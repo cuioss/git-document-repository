@@ -1799,7 +1799,7 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-2
 
 A key of `signing.allowed-signers` may be restricted to paths of the repository. A commit of such a key that changes a
 path outside them is unverified with its own reason, and the store holds the branch before it. Rationale and the
-owner's decisions q1 to q6 of 2026-12-14:
+owner's decisions q1 to q9 of 2026-12-14:
 xref:../../doc/concepts/identity-and-signing.adoc#_paths_of_a_signing_key[Identity and Signing, Paths of a Signing Key].
 
 *The option.* `AllowedSigners` reads `paths="<path>,..."` among the options of a line (<<GDR-STORE-14>>); the
@@ -1854,10 +1854,12 @@ line and never ignores the restriction (`GitVerifyCommitCompatibilityTest`).
 
 *Clone-only fetch namespace.* Every fetch of the store, of a save attempt, of a finalize attempt, of a due check and of
 `StoreWriter.fetch`, uses `StoreReferences.FETCH_REF_SPECS`: the remote's `refs/heads/*` into
-`refs/fetched/heads/*`, `refs/tags/*` and `refs/notes/*` to the same names, each forced, with prune. Only the package-
-private `BranchHold` writes a commit to the clone's own `refs/heads/<branch>`, the reference every reader of the clone
-reads: `StoreIndex`, the `CommitListener` dispatch, and the components that read `StoreWriter.repository()`, such as
-`CloneReader` of `git-forms` and `MainTip` of `git-directory`, which are unchanged. `refs/fetched/` lies outside
+`refs/fetched/heads/*`, `refs/tags/*` and `refs/notes/*` to the same names, each forced, with prune. The clone's own
+`refs/heads/<branch>` is moved to a checked commit only: by the package-private `BranchHold` to the held tip of a
+fetched branch, and by a save or finalize to the commit it pushed, which it checked before the push (_Own commits_
+below) on top of a tip the hold checked. That reference is the one every reader of the clone reads: `StoreIndex`, the
+`CommitListener` dispatch, and the components that read `StoreWriter.repository()`, such as `CloneReader` of
+`git-forms` and `MainTip` of `git-directory`, which are unchanged. `refs/fetched/` lies outside
 `refs/heads/`, `refs/tags/` and `refs/notes/`, so `PUSH_REF_SPECS` never push it and no checkpoint lists it
 (`StoreReferencesTest`). The reference updates handed to the index and the listeners leave it out. After a push the
 remote accepted, a save or finalize writes the pushed commit to the fetched reference of its branch, as the next fetch
@@ -1946,6 +1948,20 @@ finalize whose working or collection branch or `main` is held ends as `REFUSED`,
 tip of a held branch is no lease the remote would accept, and a version would merge unchecked commits. Drafts stay
 writable: they are never pushed (<<GDR-STORE-2>>). No configuration overrides the hold.
 
+*Own commits.* The store does not push a commit its own hold would hold. Before the push, a save checks the commit it
+wrote, and a finalize the version commit before it writes the version reference, with `SignatureVerification.check`
+against the allowed signers of `signing.allowed-signers` (`BranchHold.outsidePaths`). The commit is compared with each
+of its parents (_Changed paths_ above), so a version that merges the working branch into `main` changes what differs
+from either. When the check is
+`OUTSIDE_PATHS`, which happens only when the store's own signing key is listed with `paths` that do not cover what the
+operation writes, the save ends as `NotSaved` and the finalize as a result, both `REFUSED` with the detail
+`<target branch>: outside the paths of its key, not pushed` (`BranchHold.OUTSIDE_OWN_PATHS`; a finalize names
+`refs/heads/main`). Nothing is pushed, no branch, fetched reference or version reference moves, and the drafts are
+kept. Pushed, the commit would be held by the next open or fetch of every clone, this one included. Without
+`signing.allowed-signers`, or when no entry carries `paths`, nothing is checked; a file that cannot be read ends the operation with the result of
+`AllowedSigners.from`, and a commit that cannot be read as the passed-on `FAILED` naming the exception class. The
+refusal is logged at debug level with the alias only.
+
 *Checkpoints.* While any branch is held, a due check creates no new checkpoint; versions are still anchored, and the
 due checkpoint is created by the first due check after every hold is released (<<GDR-STORE-16>>, owner's decision q6).
 
@@ -1975,17 +1991,19 @@ pair.
   `OUTSIDE_PATHS`, both verify with an unrestricted key; a root commit, a rename and a merge; an expired restricted key
   stays `OUTSIDE_VALIDITY`. `VerifySignaturesTest` prints the reason and no key, principal or path.
 * `BranchHoldTest`: on a local remote whose third commit of `main` is signed by a restricted key and changes a file
-  outside its paths, `open` and `fetch` hold `main` at the second commit, `repository()` reads it and the fetched tip
-  stays in `refs/fetched/heads/main`; a save and a finalize are `REFUSED` with the offending commit in the detail, the
-  remote tip unchanged, a draft still written; an unsigned commit and one of an unknown key are not held; an unsigned
-  revert keeps the hold and a restoring commit of an unrestricted key releases it; an offending merge is restored by
-  the merged content, one of more than two parents or with two merge bases by its first parent's only; one commit
-  releases stacked offenses, and an offense carried in from an old commit does not let a merge roll back; a directory
-  whose bytes differ from a listed one in UTF-8 lies outside the paths; a fetch
-  judges an offense on a side line as an open does; a deleted branch is released; a hold that failed is followed by a
-  full check; a name that is not UTF-8 and an empty name are compared; a tree that ends inside an entry ends the open;
-  without the file nothing is checked; an unreadable file ends `open` and `fetch`; no log record
-  names a key, principal or path.
+  outside its paths, `open` and `fetch` hold `main` at the second commit, `repository()` and a `StoreIndex` over it
+  read that commit, `heldBranches()` names it and the fetched tip stays in `refs/fetched/heads/main`; with the
+  writer's own key restricted to paths, a save and a finalize outside them are `REFUSED`, nothing pushed, no version
+  reference written and the drafts kept, inside them both succeed; a save and a finalize onto the held branch are
+  `REFUSED` with the offending commit in the detail, the remote tip unchanged, a draft still written; an unsigned
+  commit and one of an unknown key are not held; an unsigned revert keeps the hold and a restoring commit of an
+  unrestricted key releases it; an offending merge is restored by the merged content, one of more than two parents or
+  with two merge bases by its first parent's only; one commit releases stacked offenses, and an offense carried in
+  from an old commit does not let a merge roll back; a directory whose bytes differ from a listed one in UTF-8 lies
+  outside the paths; a fetch judges an offense on a side line as an open does; a deleted branch is released; a hold
+  that failed is followed by a full check; a name that is not UTF-8 and an empty name are compared; a tree that ends
+  inside an entry ends the open; without the file nothing is checked; an unreadable file ends `open` and `fetch`; no
+  log record names a key, principal or path.
 * `AnchorEngineTest` (nested class `Held`): no checkpoint while a branch is held, the version anchored, the checkpoint
   created after the release.
 * `StoreReferencesTest`: the namespace and its specifications; `PUSH_REF_SPECS` never carry `refs/fetched/`.

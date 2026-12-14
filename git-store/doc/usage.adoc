@@ -405,6 +405,15 @@ absent from the clone) and the offending commit, never a key, principal or path.
 The hold is logged as `GIT_STORE-115` (WARN), its release as `GIT_STORE-11` (INFO) (xref:LogMessages.adoc[Log
 Messages]). No configuration overrides it.
 
+*The store's own key.* When the store's own signing key (`signing.key`) is listed in `signing.allowed-signers` with
+`paths`, those paths must cover every path the store writes: the saved documents, and for a finalize every path in
+which the version commit differs from either of its parents, `main` and the working branch alike. The store does not
+push a commit its own hold would hold. A save or finalize whose commit changes a path outside them ends as `REFUSED`
+(a save as `NotSaved`), detail `<target branch>: outside the paths of its key, not pushed`; nothing is pushed, no
+branch or version reference moves and the draft is kept (`BranchHoldTest.ownCommitOutsidePathsRefused`;
+`BranchHoldTest.ownCommitInsidePathsPushed` for a save and a finalize inside them). The administrator widens the
+paths of the store's key, or lists it without `paths`, and the application saves or finalizes again.
+
 *Release.* The administrator pushes a commit, signed with a key valid and unrestricted at its committer time, that
 restores every file the offending commit changed outside its paths; the next fetch releases the hold. An unsigned
 revert keeps it (`BranchHoldTest.restoreReleases`), as does one signed with a restricted, unknown or expired key
@@ -505,7 +514,8 @@ input.
 |`REFUSED` |A step, key source or provider refused, a finalize would exceed version 999999999, or the call came from a
 callback holding a lock of the clone; call again after the callback returned. With the detail
 `<branch>: held before <commit id>`, the branch is held (<<_restrict_a_signing_key_to_paths>>): the administrator
-restores the files.
+restores the files. With the detail `<branch>: outside the paths of its key, not pushed`, the commit would leave the
+paths of the store's own key: the administrator widens them.
 |`UNAVAILABLE` |A key source or a provider cannot be reached, or a save step refused with it (detail
 `<target>: step: refused`); retry later.
 |`INCOMPLETE` |A finalize whose push of the version failed, or a due check that ended early: finalize again, or let
