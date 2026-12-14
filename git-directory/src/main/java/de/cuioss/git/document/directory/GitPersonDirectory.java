@@ -975,7 +975,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      * {@code erasures.yaml} on the tip of an attempt records the pseudonym, an erasure published meanwhile, nothing is
      * written either, so an erased pseudonym never gets an entry again, and the held pseudonym is dropped: the pair is
      * refused with {@value #NO_LOGIN} until its next {@link #login(String, String)} holds a new pseudonym, which
-     * nothing links to the erased one. A new entry file is
+     * nothing links to the erased one. While {@code erasures.yaml} on the tip of an attempt does not read as a
+     * sequence, nothing is written and the held pseudonym is kept, so a create after an operator has repaired the file
+     * saves under it. A new entry file is
      * refused when the tip of an attempt holds {@value PersonIndex#MAX_ENTRY_FILES} entry files already, since every
      * read of the directory would fail with one more; it may take the last of them.
      *
@@ -985,7 +987,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param memberships the memberships the user entered
      * @param attestation what the application attests about the user
      * @return {@link DirectoryOutcome#OK} with the pseudonym of the entry; the passed-on {@link StoreOutcome#MALFORMED}
-     *         with the detail {@value #BLANK_NAME}, {@value #BLANK_MEMBERSHIP} or {@value #ENTRY_TOO_LARGE}, or as
+     *         with the detail {@value #BLANK_NAME}, {@value #BLANK_MEMBERSHIP}, {@value #ENTRY_TOO_LARGE} or
+     *         {@value #ERASURES_UNREADABLE_DETAIL}, or as
      *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#REFUSED} with the detail
      *         {@value #NO_LOGIN} for a pair without a login in progress, with {@value #ERASED_DETAIL} for an erased
      *         pseudonym, which is no longer held then, or with {@value #TOO_MANY_ENTRIES_DETAIL}, nothing written; the

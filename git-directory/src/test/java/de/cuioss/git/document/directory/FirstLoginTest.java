@@ -326,6 +326,7 @@ class FirstLoginTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             recorded(persons.login(AUTHORITY, subject));
+            String held = value(persons.pseudonym(AUTHORITY, subject));
             ObjectId tip = commitOnMain(remote.repository(),
                     Map.of("README.md", word(), PersonIndex.ERASURES, content));
 
@@ -337,8 +338,14 @@ class FirstLoginTest {
                     () -> assertEquals(GitPersonDirectory.ERASURES_UNREADABLE_DETAIL, created.detail(),
                             "the fixed detail"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
-                    () -> assertTrue(entryFiles(remote.repository()).isEmpty(), "no entry file"));
+                    () -> assertTrue(entryFiles(remote.repository()).isEmpty(), "no entry file"),
+                    () -> assertEquals(held, value(persons.pseudonym(AUTHORITY, subject)), "the pseudonym is kept"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+
+            commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES, "[]\n"));
+            var repaired = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+
+            assertEquals(held, value(repaired), () -> "the repaired file admits the create: " + repaired.detail());
         }
     }
 
