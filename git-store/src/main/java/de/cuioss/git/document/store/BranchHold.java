@@ -28,9 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -684,7 +682,7 @@ final class BranchHold {
                     case MergeResult.Merged merged -> Set.of(clean.get(path));
                     case MergeResult.Conflicting(List<String> conflicting)
                     when conflicting.contains(RawParseUtils.decode(path.array())) ->
-                        Stream.of(first, second).collect(Collectors.toSet());
+                        new HashSet<>(List.of(first, second));
                     case MergeResult.Conflicting conflicting ->
                         Set.of(threeWay(original.getOrDefault(path, ABSENT), first, second));
                     case MergeResult.NotMerged notMerged -> Set.of(first);

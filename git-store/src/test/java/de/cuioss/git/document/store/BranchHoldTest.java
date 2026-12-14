@@ -695,10 +695,6 @@ class BranchHoldTest {
         try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
             var rolledBack = writer.heldBranches();
             var repaired = files(offendingFiles, paths.outside(), changed.get(paths.outside()));
-            repaired.remove(paths.other());
-            if (crissCross) {
-                repaired.put(paths.other(), sideFiles.get(paths.other()));
-            }
             commit(repository, StoreReferences.MAIN, keys.unrestricted(), repaired, alone);
 
             value(writer.fetch());
