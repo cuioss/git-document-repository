@@ -106,13 +106,10 @@ final class MalformedCommits {
     static ObjectId truncatedDirectoryCommit(Repository repository, String directory, String name)
             throws IOException {
         var root = new TreeFormatter();
+        ObjectId tree;
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             root.append(directory, FileMode.TREE,
                     inserter.insert(Constants.OBJ_TREE, ("100644 " + name).getBytes(US_ASCII)));
-            inserter.flush();
-        }
-        ObjectId tree;
-        try (ObjectInserter inserter = repository.newObjectInserter()) {
             tree = inserter.insert(root);
             inserter.flush();
         }

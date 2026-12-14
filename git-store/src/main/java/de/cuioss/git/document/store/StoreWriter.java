@@ -113,9 +113,6 @@ public final class StoreWriter implements AutoCloseable {
     /** The name of the step argument in its null check. */
     private static final String STEP = "step";
 
-    /** The name of the receipt argument in its null check. */
-    private static final String RECEIPT = "receipt";
-
     /** The name of the expected commit id argument in its null check. */
     private static final String EXPECTED_COMMIT_ID = "expectedCommitId";
 
@@ -376,8 +373,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveReceipt receipt) {
-        return authored.save(caller, attestation, key, expectedBlobIds, message, null,
-                Objects.requireNonNull(receipt, RECEIPT));
+        return authored.save(caller, attestation, key, expectedBlobIds, message, null, receipt);
     }
 
     /**
@@ -449,7 +445,7 @@ public final class StoreWriter implements AutoCloseable {
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveStep step, SaveReceipt receipt) {
         return authored.save(caller, attestation, key, expectedBlobIds, message, Objects.requireNonNull(step, STEP),
-                Objects.requireNonNull(receipt, RECEIPT));
+                receipt);
     }
 
     /**
@@ -557,7 +553,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             SaveReceipt receipt) {
-        return authored.finalizeVersion(caller, attestation, key, null, Objects.requireNonNull(receipt, RECEIPT));
+        return authored.finalizeVersion(caller, attestation, key, null, receipt);
     }
 
     /**
@@ -622,7 +618,7 @@ public final class StoreWriter implements AutoCloseable {
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             String expectedCommitId, SaveReceipt receipt) {
         return authored.finalizeVersion(caller, attestation, key,
-                Objects.requireNonNull(expectedCommitId, EXPECTED_COMMIT_ID), Objects.requireNonNull(receipt, RECEIPT));
+                Objects.requireNonNull(expectedCommitId, EXPECTED_COMMIT_ID), receipt);
     }
 
     /**

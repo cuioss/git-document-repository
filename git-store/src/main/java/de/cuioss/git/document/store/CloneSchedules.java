@@ -223,7 +223,7 @@ final class CloneSchedules {
             registration.executor.execute(() -> {
                 registration.queued.set(false);
                 if (!registration.ended && !closed.get()) {
-                    handedOverDueCheck();
+                    anchors.dueCheck(closed::get);
                 }
             });
         } catch (RejectedExecutionException e) {
@@ -270,15 +270,6 @@ final class CloneSchedules {
                 LOGGER.warn(GitStoreLogMessages.WARN.SCHEDULE_ENDED, ANCHORING, clone.alias());
             }
         }
-    }
-
-    /**
-     * One due check handed over after a save, a finalize or a fetch, off the caller's thread. It is no run of the
-     * schedule and logs no end of it: an exception, one of an {@link AnchorProvider} included, propagates to the
-     * executor that ran it.
-     */
-    private void handedOverDueCheck() {
-        anchors.dueCheck(closed::get);
     }
 
     private static long nanos(Duration duration) {

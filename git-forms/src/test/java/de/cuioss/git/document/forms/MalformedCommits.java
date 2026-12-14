@@ -66,12 +66,11 @@ final class MalformedCommits {
      * @param repository the repository
      * @param directory  the name of the directory
      * @param name       the name of the entry of the truncated tree
-     * @param parents    the parents of the commit
      * @return the id of the commit
      * @throws IOException if the repository cannot be written
      */
-    static ObjectId truncatedDirectoryCommit(Repository repository, String directory, String name,
-            ObjectId... parents) throws IOException {
+    static ObjectId truncatedDirectoryCommit(Repository repository, String directory, String name)
+            throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             var root = new TreeFormatter();
             root.append(directory, FileMode.TREE,
@@ -79,7 +78,6 @@ final class MalformedCommits {
             var commit = new CommitBuilder();
             var ident = new PersonIdent("a", "");
             commit.setTreeId(inserter.insert(root));
-            commit.setParentIds(parents);
             commit.setAuthor(ident);
             commit.setCommitter(ident);
             commit.setMessage("m");

@@ -455,8 +455,8 @@ public final class StoreIndex<E> implements AutoCloseable {
             var scope = new Scope(List.copyOf(collections.values()), null);
             String commitId = read.commitId();
             // no failure record: a snapshot calls the contributor of every document, so it leaves none out silently
-            return StoreResult.ok(new Snapshot<>(commitId,
-                    contribute(scope, files, (key, blobs) -> contributeUnrecorded(key, commitId, blobs))));
+            return StoreResult.ok(new Snapshot<>(commitId, contribute(scope, files, (key, blobs) -> contributor(key)
+                    .contribute(new IndexContributor.Document(key, commitId, contents(blobs))))));
         } catch (IOException e) {
             String type = e.getClass().getSimpleName();
             LOGGER.debug("The snapshot of %s was not built: %s", alias, type);
@@ -748,15 +748,6 @@ public final class StoreIndex<E> implements AutoCloseable {
                 failures.remove(source);
             }
         }
-    }
-
-    /**
-     * Calls the contributor of one document with its files, with no failure record: the call of a snapshot. An
-     * exception of the contributor is not caught: it ends the snapshot and propagates.
-     */
-    private @Nullable E contributeUnrecorded(DocumentKey key, String source, Map<String, ObjectId> blobs)
-            throws IOException {
-        return contributor(key).contribute(new IndexContributor.Document(key, source, contents(blobs)));
     }
 
     /** Reads the blobs of one document, each bounded by {@link ExplicitSave#BLOB_LIMIT}. */
