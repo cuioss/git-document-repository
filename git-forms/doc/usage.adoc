@@ -463,7 +463,9 @@ Optional<String> commitId = receipt.commitId();        // the pushed save commit
 Source: `RunningNumbersTest.firstSaveWithThrowingListenerFillsTheReceipt`, where a listener on the collection branch
 throws an `IllegalStateException`; the `try` stands for the application's handling of what its own callback throws.
 The caller performs the next transition under `saved`, as after `Performed.key()`. For a `finalize` transition the
-receipt holds the `Version` too (`DocumentTransitionsTest.throwingListenerLeavesTheReceipt`).
+receipt holds the `Version` too (`DocumentTransitionsTest.throwingListenerLeavesTheReceipt`). A save that pushed
+nothing, for example after a refused signature, leaves the key of the call, the draft's ULID, and no commit
+(`RunningNumbersTest.firstSaveThatPushesNothingKeepsTheKeyOfTheCall`).
 
 An `intermediate-save` writes a draft only and records nothing. When a save changed nothing and the output on the
 saved commit is stale, the second save that rewrites the output records its commit in the same receipt

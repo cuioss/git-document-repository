@@ -139,7 +139,7 @@ import org.jspecify.annotations.Nullable;
  * commit of the save, also of the second save that rewrites a stale output, and the version of the finalize before
  * those callbacks run, and the step records the key of the
  * running number it allocated to a new entry before the commit is pushed (GDR-FORMS-9), so the caller finds the entry
- * and performs the transition again under that key.
+ * and performs the transition again under that key; a save that pushed nothing leaves the key of the call there.
  * <p>
  * The current state is read through the bare clone of the writer, which the caller opens on the git directory it
  * passed to {@link StoreWriter#open}; this class only reads it, through the package-private {@link CloneReader}. This
@@ -293,7 +293,8 @@ public final class DocumentTransitions {
      * second save that rewrites an output that is stale on the commit of an unchanged save, replacing the commit of the
      * first, whose own save wrote no commit and recorded the tip of the target branch; the step of
      * the first save of a new entry of a numbered kind replaces the key of the call with the key of the running number
-     * it allocated, before the commit is pushed. When an {@link de.cuioss.git.document.store.IndexContributor} or a
+     * it allocated, before the commit is pushed, and a save that pushed nothing gets the key of the call back once it
+     * returned or threw. When an {@link de.cuioss.git.document.store.IndexContributor} or a
      * {@link de.cuioss.git.document.store.CommitListener} throws after the push, its exception propagates in place of
      * the result, and the receipt still holds the commit, the version of a completed finalize and the allocated key,
      * under which the caller finds the entry and performs the transition again. An {@code intermediate-save} writes

@@ -212,6 +212,34 @@ class RunningNumbersTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-FORMS-9: the first save of an entry that pushes nothing leaves the key of the call in the receipt")
+    void firstSaveThatPushesNothingKeepsTheKeyOfTheCall(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var entry = RunningNumbers.newKey(numbered());
+        var author = TestPersons.caller("p-author");
+        var target = StoreReferences.target(entry);
+        // the source refuses every signature, so the attempt that allocated R-001 is never committed or pushed
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                new DocumentTransitionsTest.TestSigning(0))) {
+            var receipt = new SaveReceipt();
+            var change = DocumentTransitions.Change.of(List.of(new GitTreeEdit.Put(COLLECTION + "/" + entry.id()
+                    + ".yaml", data("First", "owner", null))), "Transition submit");
+
+            var result = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class,
+                    fixture.transitions().perform(author, ATTESTATION, entry, "submit", change, receipt));
+
+            assertAll("the receipt",
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), result.outcome(),
+                            "the refused signature"),
+                    () -> assertEquals(Optional.of(entry), receipt.key(), "the key of the call, not R-001"),
+                    () -> assertEquals(Optional.empty(), receipt.commitId(), "no commit"),
+                    () -> assertFalse(files(remote.repository(), target).containsKey(COLLECTION + "/R-001.yaml"),
+                            "nothing is saved under R-001"));
+        }
+    }
+
     private static List<ObjectId> parents(LocalRemote remote, ObjectId commit) throws IOException {
         try (RevWalk walk = new RevWalk(remote.repository())) {
             return Arrays.stream(walk.parseCommit(commit).getParents()).map(AnyObjectId::toObjectId).toList();

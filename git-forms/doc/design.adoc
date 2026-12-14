@@ -1655,7 +1655,10 @@ unchanged. The receipt holds the commit, the version and the key also when the c
 * *Key.* The store records the key of the call. The step of the first save of a new numbered entry records the key of
   the call on every attempt and replaces it with the key of the number it allocates (`TransitionStep`), before the
   store commits and pushes. So the receipt holds the key of the attempt the store pushed, under which the caller finds
-  the entry and performs the transition again.
+  the entry and performs the transition again. A save that pushes nothing, because every attempt lost its lease, the
+  push was rejected or unreachable, the signature failed or a later attempt ended before the step, records no commit,
+  and once it returned or threw the transition puts the key of the call back (`TransitionSave`), so the receipt never
+  names a number this call wrote nothing under.
 * *Commit.* The save that ran the transition step records the commit it pushed, before its events are emitted. A save
   that changed nothing writes no commit and records the tip of the target branch; when the output on that tip is stale,
   the second save that rewrites it (`UnchangedSave`) takes the same receipt and replaces that commit with its own,
@@ -1667,7 +1670,8 @@ unchanged. The receipt holds the commit, the version and the key also when the c
 thread of its call, so two transitions running at the same time each take their own.
 
 Tests: `RunningNumbersTest.firstSaveWithThrowingListenerFillsTheReceipt` (the allocated key `R-001` and the pushed
-commit after a throwing listener), `DocumentTransitionsTest.throwingListenerLeavesTheReceipt` (the commit of a save
+commit after a throwing listener), `RunningNumbersTest.firstSaveThatPushesNothingKeepsTheKeyOfTheCall` (the key of the
+call and no commit after a refused signature), `DocumentTransitionsTest.throwingListenerLeavesTheReceipt` (the commit of a save
 and the version of a finalize) and `DocumentTransitionsTest.throwingListenerAfterStaleOutputRewriteLeavesItsCommit`
 (the commit of the second save that rewrote a stale output).
 

@@ -19,6 +19,7 @@ import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
@@ -124,18 +125,42 @@ final class TransitionSave {
         }
         TransitionStep step;
         SaveResult saved;
+        Optional<String> commitBefore = receipt.commitId();
         try (var restoreGuard = new DraftRestoreGuard(call, drafted)) {
             step = context.step(call, Objects.requireNonNull(base.value()));
             step.recordAllocationsIn(receipt, call.key());
             saved = writer.save(call.caller(), call.commitAttestation(), call.key(),
                     call.change().expectedBlobIds(), call.change().message(), step, receipt);
             restoreGuard.returned();
+        } finally {
+            keepKeyOfPushedSave(receipt, call.key(), commitBefore);
         }
         return switch (saved) {
             case SaveResult.Saved(String commitId) -> afterSave(call, step, commitId, receipt);
             case SaveResult.Conflicting(List<String> paths) -> notSaved(call, drafted, new Result.Conflicting(paths));
             case SaveResult.NotSaved notSaved -> notSaved(call, drafted, TransitionOutcomes.refused(step, notSaved));
         };
+    }
+
+    /**
+     * Puts the key of the call back into the receipt when the save recorded no commit of its own, whether it returned
+     * or threw: the store records a commit only for a save that ends {@link SaveResult.Saved}, before its events are
+     * emitted, so a receipt that holds no commit, or the commit it held before the save, belongs to a save that pushed
+     * nothing, and the key of a running number its step allocated on an attempt names nothing this call wrote
+     * (GDR-FORMS-9). The step records the key of an allocated number on an attempt whose edits it returns, and a save
+     * that is {@link SaveResult.Saved} on such an attempt writes and pushes a commit, since its tree holds the new entry
+     * file the tip lacks; so a receipt with a commit of this save keeps the key of the number pushed. A receipt without
+     * a key, as after a person directory that answered no pseudonym, stays without one.
+     *
+     * @param receipt      the receipt of the call
+     * @param callKey      the key of the call: the ULID of the draft of a new entry
+     * @param commitBefore the commit the receipt held before the save
+     */
+    private static void keepKeyOfPushedSave(SaveReceipt receipt, DocumentKey callKey, Optional<String> commitBefore) {
+        Optional<String> commitAfter = receipt.commitId();
+        if (receipt.key().isPresent() && (commitAfter.isEmpty() || commitAfter.equals(commitBefore))) {
+            receipt.recordKey(callKey);
+        }
     }
 
     /**

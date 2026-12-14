@@ -315,8 +315,9 @@ final class TransitionStep implements SaveStep {
      * Records the keys of the running numbers this step allocates in the receipt of the save (GDR-FORMS-9,
      * GDR-STORE-10): every attempt first records the key of the call, and an attempt that allocates a number replaces
      * it with the key of that number before the store commits, so the receipt holds the key of the attempt the store
-     * pushed, also when an exception after the push replaces the result of the save. A step that allocates nothing
-     * records nothing.
+     * pushed, also when an exception after the push replaces the result of the save. A save that pushed nothing, whose
+     * last attempt may still have recorded an allocated key, gets the key of the call back from {@link TransitionSave}
+     * once the save returned or threw. A step that allocates nothing records nothing.
      *
      * @param saveReceipt the receipt of the save, confined to the saving thread
      * @param key         the key of the call: the ULID of the draft of a new entry
