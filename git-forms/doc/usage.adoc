@@ -327,8 +327,10 @@ refuses the following as the passed-on `MALFORMED`, naming the reason and never 
   `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkSplit`);
 * a `pattern` or a key of `patternProperties` that is no Java regular expression, such as `"pattern": "["`, with the
   detail `<pointer>/pattern: not a regular expression that compiles` naming the keyword location, never the pattern.
-  A key of an enclosing `patternProperties` is a pattern as well, so the pointer names it as `*`
-  (`/patternProperties/*/pattern: …`). The validator would otherwise drop the keyword unenforced
+  A key of an enclosing `patternProperties` keyword is a pattern as well, so the pointer names it as `*`
+  (`/patternProperties/*/pattern: …`), also in the keyword of a property or a `$defs` entry that is itself named
+  `patternProperties` (`/properties/patternProperties/patternProperties/*/pattern: …`); the name of such a property
+  is printed like any other. The validator would otherwise drop the keyword unenforced
   (`SchemaChecks.checkPatterns`).
 
 `required` is checked apart from the validation: when a transition leaves the initial state or finalizes, and when a

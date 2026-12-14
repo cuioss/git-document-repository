@@ -233,9 +233,13 @@ array, an anchor no schema declares, a non-canonical array index.
 expression that compiles`)
 | A `pattern` value or a `patternProperties` key that `java.util.regex.Pattern.compile`, without flags, refuses, such as
 `{"pattern": "["}`. The detail names the keyword location, the JSON Pointer of the schema holding the keyword, never
-the pattern. A key of an enclosing `patternProperties` is itself a pattern, so the pointer names every segment that
-directly follows a `patternProperties` segment as `*`: a bad pattern below the key `^[a-z]+@example\.org$` is
-`/patternProperties/*/pattern: …` (`SchemaValidatorTest`).
+the pattern. A key of an enclosing `patternProperties` keyword is itself a pattern, so the pointer names every such
+key as `*`: a bad pattern below the key `^[a-z]+@example\.org$` is `/patternProperties/*/pattern: …`. The pointer is
+walked over the schema file, and a `patternProperties` segment counts as the keyword only where the object holding it
+is a schema object; a property or a `$defs` entry that is merely named `patternProperties` is a name like any other.
+So a bad pattern below that key in the keyword of a property named `patternProperties` is
+`/properties/patternProperties/patternProperties/*/pattern: …`, and the key is never printed
+(`SchemaChecks.withoutPatternKeys`, `SchemaValidatorTest`).
 |===
 
 Every `pattern` and every `patternProperties` key of a schema object is compiled at parse with the engine and flags

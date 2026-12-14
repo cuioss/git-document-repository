@@ -121,8 +121,10 @@ final class SchemaChecks {
             Map<?, ?> schema = schemas.get(index);
             problem = checkReferenced(resources, schema, topLevelProperties.contains(schema));
         }
+        Set<Object> schemaObjects = FormSchema.identitySet();
+        schemaObjects.addAll(schemas);
         for (int index = 0; problem == null && index < schemas.size(); index++) {
-            problem = checkPatterns(resources, schemas.get(index));
+            problem = checkPatterns(resources, root, schemaObjects, schemas.get(index));
         }
         return problem;
     }
@@ -137,13 +139,18 @@ final class SchemaChecks {
      * meta-schema is an annotation only. Refused at parse, no validation and no walk of {@code required}
      * ({@link MandatoryFields}, {@link EvaluatedLocations}) ever meets a pattern that does not compile.
      *
+     * @param resources     the resources of the file, which give the JSON Pointer of the schema
+     * @param root          the root of the schema file, from which that pointer is walked
+     * @param schemaObjects the schema objects of the file, compared by identity
+     * @param schema        the schema whose patterns are checked
      * @return the reason naming the keyword location, the JSON Pointer of the schema with the keyword in which every
      *         key of an enclosing {@value #PATTERN_PROPERTIES} is {@code *} ({@link #withoutPatternKeys}), and never a
      *         pattern; {@code null} when every pattern compiles
      */
-    private static @Nullable String checkPatterns(SchemaResources resources, Map<?, ?> schema) {
+    private static @Nullable String checkPatterns(SchemaResources resources, Map<?, ?> root, Set<Object> schemaObjects,
+            Map<?, ?> schema) {
         @Nullable String pointer = resources.pointerOf(schema);
-        String location = pointer == null ? "" : withoutPatternKeys(pointer);
+        String location = pointer == null ? "" : withoutPatternKeys(root, schemaObjects, pointer);
         if (schema.get(PATTERN) instanceof String pattern && !compiles(pattern)) {
             return location + "/" + PATTERN + ": " + NOT_A_PATTERN;
         }
@@ -158,27 +165,33 @@ final class SchemaChecks {
     }
 
     /**
-     * A JSON Pointer with every segment that directly follows a {@value #PATTERN_PROPERTIES} segment replaced by
-     * {@code *}: that segment is a key of {@value #PATTERN_PROPERTIES}, a pattern of the schema, which a reason never
-     * names (GDR-NFR-3). The segment after a replaced key is a keyword again. A segment that only looks like the
-     * keyword, such as a property named {@value #PATTERN_PROPERTIES}, makes the next segment {@code *} as well, which
-     * hides more, never less.
+     * A JSON Pointer with every key of an enclosing {@value #PATTERN_PROPERTIES} keyword replaced by {@code *}: such a
+     * key is a pattern of the schema, which a reason never names (GDR-NFR-3). The pointer is walked from the root over
+     * the values of the file, so a segment counts as the keyword {@value #PATTERN_PROPERTIES} only where the object
+     * that holds it is a schema object; a member that only has the name, such as a property or an entry of
+     * {@code $defs} named {@value #PATTERN_PROPERTIES}, is a name like any other, and the segment after it is not
+     * replaced for that. Nothing else decides which segment is a key: neither the spelling of the segment before it nor
+     * of the key itself.
      *
-     * @param pointer a JSON Pointer of the file, {@code ""} for the root
+     * @param root          the root of the schema file
+     * @param schemaObjects the schema objects of the file, compared by identity
+     * @param pointer       a JSON Pointer of the file, {@code ""} for the root
      * @return the pointer with those segments replaced
      */
-    private static String withoutPatternKeys(String pointer) {
-        String[] segments = pointer.split("/", -1);
-        boolean key = false;
-        for (int index = 0; index < segments.length; index++) {
-            if (key) {
-                segments[index] = "*";
-                key = false;
-            } else {
-                key = PATTERN_PROPERTIES.equals(segments[index]);
-            }
+    private static String withoutPatternKeys(Map<?, ?> root, Set<Object> schemaObjects, String pointer) {
+        if (pointer.isEmpty()) {
+            return pointer;
         }
-        return String.join("/", segments);
+        StringBuilder location = new StringBuilder();
+        @Nullable Object node = root;
+        boolean key = false;
+        for (String segment : pointer.substring(1).split("/", -1)) {
+            location.append('/').append(key ? "*" : segment);
+            key = schemaObjects.contains(node)
+                    && PATTERN_PROPERTIES.equals(SchemaResources.decodeSegment(segment));
+            node = SchemaResources.child(node, segment);
+        }
+        return location.toString();
     }
 
     /** Whether a text compiles as a regular expression of {@link Pattern}, without flags. */

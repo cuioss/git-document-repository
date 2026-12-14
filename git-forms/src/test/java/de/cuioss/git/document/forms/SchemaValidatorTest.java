@@ -353,7 +353,19 @@ class SchemaValidatorTest {
                     Arguments.of("a patternProperties key that does not compile below an e-mail shaped key",
                             "{ \"type\": \"object\", \"patternProperties\": { \"^[a-z]+@example\\\\.org$\":"
                                     + " { \"type\": \"object\", \"patternProperties\": { \"[\": {} } } } }",
-                            "/patternProperties/*/patternProperties: a key not a regular expression that compiles"));
+                            "/patternProperties/*/patternProperties: a key not a regular expression that compiles"),
+                    Arguments.of("a pattern below an e-mail shaped key in a property named patternProperties",
+                            "{ \"type\": \"object\", \"properties\": { \"patternProperties\": { \"type\": \"object\","
+                                    + " \"patternProperties\": { \"^[a-z]+@example\\\\.org$\":"
+                                    + " { \"type\": \"string\", \"pattern\": \"[\" } } } } }",
+                            "/properties/patternProperties/patternProperties/*/pattern:"
+                                    + " not a regular expression that compiles"),
+                    Arguments.of("a pattern below an e-mail shaped key in a $defs entry named patternProperties",
+                            "{ \"$defs\": { \"patternProperties\": { \"type\": \"object\","
+                                    + " \"patternProperties\": { \"^[a-z]+@example\\\\.org$\":"
+                                    + " { \"type\": \"string\", \"pattern\": \"[\" } } } } }",
+                            "/$defs/patternProperties/patternProperties/*/pattern:"
+                                    + " not a regular expression that compiles"));
         }
 
         @ParameterizedTest(name = "GDR-FORMS-2: {0} is MALFORMED, naming the schema file")
