@@ -71,8 +71,8 @@ import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
-import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.jspecify.annotations.Nullable;
@@ -1089,7 +1089,7 @@ class BranchHoldTest {
             offendingFiles = base;
             offending = large
                     ? oversized(repository, StoreReferences.MAIN, keys.unrestricted(), offendingFiles, first, root,
-                            third)
+                    third)
                     : commit(repository, StoreReferences.MAIN, keys.restricted(), offendingFiles, first, root, third);
         }
         var alone = commit(repository, StoreReferences.MAIN, keys.unrestricted(),

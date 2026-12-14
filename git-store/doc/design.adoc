@@ -1957,7 +1957,7 @@ held back; the verification lists it.
 unresolved offending commit is reachable; without one the branch is absent from the clone. A branch held before its
 fetched tip is recorded as `StoreWriter.HeldBranch(branch, heldCommitId, offendingCommitId)`: the full branch name, the
 held commit (`null` when the branch is absent) and the oldest unresolved offending commit the next commit of the chain
-reaches. The record carries commit ids only, never a key, principal or path. `StoreWriter.heldBranches()` returns the
+reaches. The record carries the branch name and commit ids only, never a key, principal or path. `StoreWriter.heldBranches()` returns the
 holds as the last open or fetch left them, sorted by branch. A hold is released by the hold after which the fetched tip
 reaches no unresolved offending commit, or finds the branch deleted on the remote.
 

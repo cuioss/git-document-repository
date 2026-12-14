@@ -153,7 +153,7 @@ paths. No configuration override.
 |q5: a restored file after an offending merge
 |The content a clean three-way merge of its parents gives; for a file on which the parents conflict, either parent's
 content. Files merge whole: a file both parents changed differently conflicts (owner, 2026-12-14).
-|The library merges no file content (xref:../adr/0001-Git_on_the_server_is_the_document_store.adoc[ADR-0001]).
+|The library merges no file content (xref:../adr/0001-Documents_are_written_in_core_without_working_trees_and_references_move_by_compare-and-swap.adoc[ADR-0001]).
 
 |q6: checkpoints while a branch is held
 |The store creates no new checkpoint; versions are still anchored.

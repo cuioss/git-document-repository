@@ -328,7 +328,9 @@ public final class StoreWriter implements AutoCloseable {
      *         kept), {@link StoreOutcome#REFUSED} for a
      *         signing key source that refuses or a key of another type than Ed25519, or with the detail
      *         {@code <target>: held before <commit id>} for a target branch held after the fetch of an attempt
-     *         ({@link #heldBranches()}, GDR-STORE-26), nothing pushed,
+     *         ({@link #heldBranches()}, GDR-STORE-26), or with the detail
+     *         {@code <target>: outside the paths of its key, not pushed} for a save commit the store would hold the
+     *         target before, nothing pushed,
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that cannot be reached,
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing draft,
      *         {@link de.cuioss.git.document.core.GitOutcome#REJECTED} after the last attempt lost its lease (detail
@@ -458,7 +460,9 @@ public final class StoreWriter implements AutoCloseable {
      *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written or pushed; {@link StoreOutcome#REFUSED} with
      *         the detail {@code <branch>: held before <commit id>} when the working or collection branch or
      *         {@code main} is held after the fetch of an attempt ({@link #heldBranches()}, GDR-STORE-26), nothing
-     *         written or pushed; {@link StoreOutcome#REFUSED} or
+     *         written or pushed; {@link StoreOutcome#REFUSED} with the detail
+     *         {@code refs/heads/main: outside the paths of its key, not pushed} for a version commit the store would
+     *         hold {@code main} before, nothing pushed; {@link StoreOutcome#REFUSED} or
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that refuses or cannot be reached, or
      *         {@link StoreOutcome#REFUSED} for a key of another type than Ed25519, nothing pushed; the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing working or collection branch,
@@ -740,7 +744,8 @@ public final class StoreWriter implements AutoCloseable {
      * newest commit of its first-parent chain that reaches no such commit, the index and the listeners read nothing
      * beyond, and a save or finalize onto the branch is refused with {@link StoreOutcome#REFUSED}; a new checkpoint is
      * not created while any branch is held. The hold is released by the fetch after which the remote branch no longer reaches an
-     * unrestored commit, or is gone. The list names commit ids only, never a key, a principal or a path.
+     * unrestored commit, or is gone. The list names branches and commit ids only, never a key, a principal or a
+     * path.
      *
      * @return the held branches, possibly none
      */
