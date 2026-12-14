@@ -2,10 +2,10 @@
   "id": "PLAN-06",
   "slug": "directory-leftovers",
   "workstream": "WS-02",
-  "status": "running",
+  "status": "shipped",
   "lane": "plan-marshall",
   "plan_marshall_plan_id": "directory-leftovers",
-  "pr": "",
-  "landing": "",
+  "pr": "#156",
+  "landing": "landings/PLAN-06.md",
   "seq": 7
 }

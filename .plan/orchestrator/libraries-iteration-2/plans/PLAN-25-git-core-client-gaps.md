@@ -112,17 +112,17 @@ is a lead, not a fact. Breaking changes are allowed before 1.0, without a shim.
 ## Claim Labels
 
 - OBSERVED: `git-core` has no merge-base read and no blame; the only use of `RevFilter.MERGE_BASE` is inside `InCoreMerger` (`InCoreMerger.java` 27, 51 at `9f9acab`).
-  - verdict: corroborated | checked_at: 9f9acab | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: InCoreMerger.java 27 and 51 use RevFilter.MERGE_BASE internally; no mergeBase or blame in git-core/src/main
+  - verdict: corroborated | checked_at: 1518243b | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-core unchanged since 9f9acab (git diff 9f9acab 1518243b -- git-core is empty)
 - OBSERVED: `WorktreeOperations.worktreeStatus` reports three sets and no ignored path (`WorktreeOperations.java` 150-151, 194-197 at `9f9acab`).
-  - verdict: corroborated | checked_at: 9f9acab | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: WorktreeOperations.java 150-151 reports three sets, ignored files not reported; 194-197 the record
+  - verdict: corroborated | checked_at: 1518243b | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-core unchanged since 9f9acab (git diff 9f9acab 1518243b -- git-core is empty)
 - OBSERVED: `GitCommitInput(root, message, author, committer)` carries no path set (`WorktreeOperations.java` 301 at `9f9acab`).
-  - verdict: corroborated | checked_at: 9f9acab | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: WorktreeOperations.java 301 GitCommitInput(root, message, author, committer)
+  - verdict: corroborated | checked_at: 1518243b | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-core unchanged since 9f9acab (git diff 9f9acab 1518243b -- git-core is empty)
 - OBSERVED: `RepositoryReader.FileKind` has `REGULAR` and `EXECUTABLE` only, and `snapshot(Repository, String)` takes no path prefix (`RepositoryReader.java` 85-91, 202 at `9f9acab`).
-  - verdict: corroborated | checked_at: 9f9acab | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: RepositoryReader.java 85-91 FileKind REGULAR and EXECUTABLE; 202 snapshot(Repository, String)
+  - verdict: corroborated | checked_at: 1518243b | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-core unchanged since 9f9acab (git diff 9f9acab 1518243b -- git-core is empty)
 - OBSERVED: `readFile` answers `NOT_A_REPOSITORY` for a git directory that is not bare (`JGitRepositoryOperations.java` 536-540 at `9f9acab`).
-  - verdict: corroborated | checked_at: 9f9acab | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: JGitRepositoryOperations.java 536-540 NOT_A_REPOSITORY with NO_BARE_REPOSITORY
+  - verdict: corroborated | checked_at: 1518243b | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-core unchanged since 9f9acab (git diff 9f9acab 1518243b -- git-core is empty)
 - OBSERVED: `GitOutcome` names none of `NO_COMMON_ANCESTOR`, `BINARY_FILE`, `RANGE_REFUSED`, `PATH_NOT_FOUND`, `UNAVAILABLE` (`GitOutcome.java` at `9f9acab`).
-  - verdict: corroborated | checked_at: 9f9acab | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: GitOutcome constants listed: OK to WORKTREE_LOCKED, none of the five requested
+  - verdict: corroborated | checked_at: 1518243b | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-core unchanged since 9f9acab (git diff 9f9acab 1518243b -- git-core is empty)
 - HYPOTHESIS: a `switch` over `GitOutcome` in `git-store`, `git-forms` or `git-directory` has no default branch and needs one arm per new constant — confirm or refute at `StoreResult.java` 114 and the mapping sites (verify-at-outline).
 - HYPOTHESIS: the JGit version in `pom.xml` offers `BlameCommand` with rename following and `RevFilter.MERGE_BASE` with a stable order for a criss-cross history — confirm or refute against the JGit source of that version (verify-at-outline).
 - Verify-first clause: the client's statements about `pm-provider-git` (its tie-break, its refusal rules, its tests and ADRs) are leads, not facts; the plan reads the behaviour it is asked for from the requests and from the tests it writes.
