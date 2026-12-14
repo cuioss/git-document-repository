@@ -954,7 +954,13 @@ class StageOperationsTest {
 
             var result = complete(fixture, key, "assessment");
 
-            assertEquals(FormsOutcome.STAGES_OPEN, result.outcome(), "the result is the one of the operation");
+            var staged = files(fixture.bareClone(), draft).get(directory(key) + "assessment.yaml");
+            assertNotNull(staged, "the draft holds the part");
+            assertAll(
+                    () -> assertEquals(FormsOutcome.STAGES_OPEN, result.outcome(),
+                            "the result is the one of the operation"),
+                    () -> assertTrue(value(new YamlDocumentCodec(schema()).part("assessment").decode(bytes(staged)))
+                            .containsKey(Stages.COMPLETION), "the staged completion is left in the draft"));
             LogAsserts.assertSingleLogMessagePresent(TestLogLevel.WARN,
                     GitFormsLogMessages.WARN.RESTORE_INCOMPLETE.format(Mechanism.SAVE.fileName(),
                             DraftStaging.Restoration.FAILED.name()));
