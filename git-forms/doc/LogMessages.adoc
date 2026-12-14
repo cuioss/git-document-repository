@@ -44,12 +44,13 @@ verification refused it; never the name of the transition, a state, a pseudonym,
 [cols="1,1,2,2", options="header"]
 |===
 |ID |Component |Message |Description
-|GIT_FORMS-100 |GIT_FORMS |Did not fully restore the draft of a stage operation on the mechanism %s: %s
-|Logged when a `complete` or `reopen` was not performed and the restore of the author's draft
-(xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]) put nothing back, `FAILED`, because the clone
+|GIT_FORMS-100 |GIT_FORMS |Did not fully restore the draft of a transition on the mechanism %s: %s
+|Logged when a `complete` or `reopen` was not performed
+(xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]), or a transition's draft write overtook an
+autosave of the author, and the restore of the author's draft put nothing back, `FAILED`, because the clone
 could not be read or the draft write failed, or put back only the paths no later draft write changed,
-`PARTLY_RESTORED`: the mechanism it maps onto, `save`, and the name of what the restore did; never a path, a
-pseudonym, a state or a value. The result of the operation is the same either way. The restore after a step or a save
+`PARTLY_RESTORED`: the mechanism it maps onto, `save` or `finalize`, and the name of what the restore did; never a
+path, a pseudonym, a state or a value. The result of the operation is the same either way. The restore after a step or a save
 that threw logs nothing: the exception reaches the caller.
 |===
 

@@ -471,8 +471,8 @@ In code, `new OutputCheck(kind, schema, template).check(repository, revision)` r
 
 A caller reads the findings from the variant and never parses a detail. `toResult()` turns any variant into a
 `FormsResult<String>` with the commit id. When the save of a transition does not succeed, the draft written before it
-stays, as every draft of the user does. The draft of a stage operation is restored instead, best effort (Javadoc of
-`DocumentTransitions`).
+stays, as every draft of the user does. The draft of a stage operation, and of a transition whose draft write
+overtook an autosave, is restored instead, best effort (Javadoc of `DocumentTransitions`).
 
 [cols="1,2,3"]
 |===
@@ -572,8 +572,9 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 
 == Known gaps
 
-* The restore of the draft after a stage operation that saved nothing is best effort and not atomic. A draft write
-  that lands between its check and its write is overwritten. An incomplete restore after a save that saved nothing is
-  logged as WARN `GIT_FORMS-100`; one after a step or a save that threw is not logged.
+* The restore of the draft after a stage operation that saved nothing, or after a transition that overtook an autosave,
+  is best effort and not atomic. A draft write that lands between its check and its write is overwritten. An
+  incomplete restore of a transition that saved nothing is logged as WARN `GIT_FORMS-100`; one after a step or a save
+  that threw is not logged.
 * `format` other than `gdr-link` and `gdr-person` is an annotation only: `"format": "date"` accepts any string.
 * The YAML output is YAML 1.2; a YAML 1.1 reader reads strings such as `yes` or `2026-11-23` as other types.

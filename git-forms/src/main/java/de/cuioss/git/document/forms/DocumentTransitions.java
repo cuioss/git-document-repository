@@ -93,10 +93,12 @@ import org.jspecify.annotations.Nullable;
  * state, is not resumed. The saved state has no version when the tip of the target branch holds the file in that state
  * and, for a document, no version of the key points at a commit that has the tip in its history, so the version is
  * decided by commit ancestry and a cycle back to data byte-identical to an earlier version is finalized again; for a
- * numbered entry, whose version commit has only {@code main} as its parent, when the trailer {@code Source-Commit} of
- * the highest version's commit, the finalized source commit the store records, does not name the tip, so a cycle
- * byte-identical to that version that was never finalized is finalized on retry; only a version commit without that
- * trailer falls back to the comparison of the file of the highest version with the file of the tip, byte for byte.
+ * numbered entry, whose version commit has only {@code main} as its parent, when the commit the trailer
+ * {@code Source-Commit} of the highest version's commit names, the finalized source commit the store records, does not
+ * have in its history the newest commit of the tip that changed the entry's file, so a cycle byte-identical to that
+ * version that was never finalized is finalized on retry, and a save of another entry does not lead to a second
+ * version; only a version commit without that trailer falls back to the comparison of the file of the highest version
+ * with the file of the tip, byte for byte.
  * A branch that moved since is refused by the pin with nothing written.
  * Any other transition whose {@code from} is not the current state stays {@link FormsOutcome#TRANSITION_REFUSED}, and
  * so does a finalize transition whose saved state already has its version.
@@ -105,7 +107,8 @@ import org.jspecify.annotations.Nullable;
  * step are applied to the files of that commit, a refusal ends the transition as a refusal of the step would, and an
  * output that is stale on that commit is rewritten through a second draft and save, whose commit is the one finalized.
  * The draft written before the save of a transition stays when the save does not succeed, as every draft of the user
- * does; the draft of a stage operation is restored instead, as described below.
+ * does; the draft of a stage operation is restored instead, as described below, and so is the draft of a transition
+ * whose draft write overtook one of the author ({@link Result.Conflicting}).
  * <p>
  * For a workflow that declares stages (GDR-FORMS-5), {@link #complete} and {@link #reopen} write and remove
  * {@value Stages#COMPLETION} in the part of a stage by a save that keeps the state, and every save checks on every

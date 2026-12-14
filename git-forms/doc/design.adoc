@@ -1242,9 +1242,9 @@ changed the part, which then holds what that write left.
 
 `TransitionSave.notSaved` logs what the restore did when it is incomplete: a restore that put nothing back because the
 clone could not be read or the draft write failed (`FAILED`), or that put back only the paths no later write changed
-(`PARTLY_RESTORED`), is logged as WARN `GIT_FORMS-100` with the mechanism, `save`, and the name of the restoration only,
-never a path, a pseudonym or a value (link:LogMessages.adoc[Log Messages]). The result of the operation is the same
-either way.
+(`PARTLY_RESTORED`), is logged as WARN `GIT_FORMS-100` with the mechanism, `save` or, for a `finalize` transition
+that overtook an autosave, `finalize`, and the name of the restoration only, never a path, a pseudonym or a value
+(link:LogMessages.adoc[Log Messages]). The result of the operation is the same either way.
 
 The same restore runs when the step or the save throws, for example a signing key source whose exception the store
 passes on before anything is pushed. `TransitionSave` runs step and save inside a try-with-resources statement. Its

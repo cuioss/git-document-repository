@@ -43,8 +43,8 @@ import org.jspecify.annotations.Nullable;
  */
 final class DraftStaging {
 
-    /** The message of the draft commit that restores the draft of a stage operation that was not performed. */
-    private static final String RESTORE_MESSAGE = "Restore the draft of a stage operation that was not performed";
+    /** The message of the draft commit that restores the draft of a transition that was not performed. */
+    private static final String RESTORE_MESSAGE = "Restore the draft of a transition that was not performed";
 
     private final StoreWriter writer;
     private final TransitionContext context;
@@ -86,10 +86,11 @@ final class DraftStaging {
 
     /**
      * Writes the caller's edits and the file of the document or entry with the state {@code to} as a draft, so the
-     * draft always has a change; the step makes the final content of that file on every attempt. For a stage operation
-     * the draft commit the write made is recorded together with, at every written path, the content and mode it staged
-     * and the file with its mode that the first parent of that commit holds there, so that {@link #restore} can put
-     * the earlier files back when the operation is not performed, at the paths no later draft write changed. The
+     * draft always has a change; the step makes the final content of that file on every attempt. For a stage operation,
+     * and for a transition whose write overtook one of the author (below), the draft commit the write made is recorded
+     * together with, at every written path, the content and mode it staged and the file with its mode that the first
+     * parent of that commit holds there, so that {@link #restore} can put the earlier files back when the transition is
+     * not performed, at the paths no later draft write changed. The
      * earlier files are read from the first parent of the commit {@link StoreWriter#draft} returned, the draft tip the
      * write applied the edits onto, or the target branch or {@code main} a new draft started from, and not from a read
      * before the write: draft writes take no lock, so an autosave of the author that lands between such a read and the
@@ -187,8 +188,8 @@ final class DraftStaging {
     }
 
     /**
-     * Restores the author's draft after a stage operation that was not performed (GDR-FORMS-5): one more draft commit
-     * puts back, at the paths the draft write of {@link #draftWithState} changed, the file the first parent of the draft
+     * Restores the author's draft after a stage operation that was not performed (GDR-FORMS-5), and after a transition
+     * whose draft write overtook one of the author ({@link #draftWithState}): one more draft commit puts back, at the paths the draft write of {@link #draftWithState} changed, the file the first parent of the draft
      * commit that write made holds there, the draft as it was right before the write or the branch a new draft started
      * from, with its content and its mode (regular, executable or symbolic link), and deletes a path that held none. So
      * the staged part with {@value Stages#COMPLETION} added or removed, the file of the document or entry and the caller's edits of the call leave no change behind: the next save or stage
@@ -204,13 +205,13 @@ final class DraftStaging {
      * written again after a save deleted the draft, started from another commit, a pushed one that carries what the
      * call staged for example, and is left as it is. A draft that no longer exists is not written again. The
      * restore is best effort: a failed read of the clone or a failed draft write leaves the draft as it is, and the
-     * result of the operation is reported either way; what happened is returned, never thrown. A restore for a caller
+     * result of the transition is reported either way; what happened is returned, never thrown. A restore for a caller
      * whose pseudonym the directory answers differently now than when the call staged is {@link Restoration#SKIPPED}:
      * it writes nothing, and the staged edits stay in the draft of the first pseudonym. The check and the
      * write are not atomic, so a draft write that lands between them is not detected. A transition that is no stage
-     * operation restores nothing.
+     * operation and overtook no write restores nothing.
      *
-     * @param call    the stage operation that was not performed
+     * @param call    the transition that was not performed
      * @param drafted the draft its call wrote
      * @return what the restore did
      */
@@ -435,7 +436,7 @@ final class DraftStaging {
     }
 
     /**
-     * What restores the draft of a stage operation: the draft reference, the draft commit the call wrote and, per path
+     * What restores the draft of a transition: the draft reference, the draft commit the call wrote and, per path
      * the call wrote, the restoring edit with the content the call staged there.
      *
      * @param draftRef the full name of the draft reference
@@ -484,9 +485,9 @@ final class DraftStaging {
         }
     }
 
-    /** What {@link #restore} did; the result of the stage operation is the same in every case. */
+    /** What {@link #restore} did; the result of the transition is the same in every case. */
     enum Restoration {
-        /** There was nothing to restore: no stage operation, or no path to put back. */
+        /** There was nothing to restore: no stage operation and no overtaken write, or no path to put back. */
         NOTHING,
         /** Every path the call wrote was put back. */
         RESTORED,
