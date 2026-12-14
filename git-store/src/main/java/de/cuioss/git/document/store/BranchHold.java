@@ -60,9 +60,11 @@ import org.jspecify.annotations.Nullable;
  * against JGit 7.8.1).
  * <p>
  * Every fetch of the store writes the remote branches to the clone-only references {@link StoreReferences#FETCHED_HEADS}
- * ({@link StoreReferences#FETCH_REF_SPECS}); of the clone's {@code refs/heads/<branch>}, the reference every reader of
+ * ({@link StoreReferences#FETCH_REF_SPECS}); the clone's {@code refs/heads/<branch>}, the reference every reader of
  * the clone reads ({@link StoreIndex}, the {@link CommitListener}s and the components that read
- * {@link StoreWriter#repository()}), only this class writes a commit, and only a checked one. A branch the remote
+ * {@link StoreWriter#repository()}), is moved to a checked commit only: by this class to the held tip of a fetched
+ * branch, and by a save or finalize to the commit it pushed, which it checked before the push ({@link #outsidePaths})
+ * on top of a tip this class checked. A branch the remote
  * deleted is removed by the pruning fetch itself as well: JGit 7.8.1 {@code Transport.fetch} adds the configured
  * {@code remote.origin.fetch} specification of the clone, whose source is the requested one, and
  * {@code FetchProcess.deleteStaleTrackingRefs} prunes by it. The hold covers branches: the Git tags, the version tags
@@ -98,7 +100,11 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The hold runs under the transport lock of the clone, which every fetch, save and finalize takes; {@link #open} runs
  * before the writer is returned. A save or finalize onto a held branch is refused by its caller with the detail
- * {@code <branch>}{@value #HELD_BEFORE}{@code <offending commit id>}.
+ * {@code <branch>}{@value #HELD_BEFORE}{@code <offending commit id>}. A save or finalize also checks the commit it wrote
+ * before pushing it ({@link #outsidePaths}): a commit whose check is {@link SignatureVerification.Reason#OUTSIDE_PATHS},
+ * because the store's own key is listed with {@code paths} that do not cover it, is refused with the detail
+ * {@code <target branch>}{@value #OUTSIDE_OWN_PATHS} and never pushed, so the store does not publish a commit the hold
+ * of every other instance would hold the branch before.
  * <p>
  * Expected failures are results: an {@link IOException} of the clone, a malformed commit ({@link CommitParsing}) and a
  * tree that ends inside an entry included, and JGit's {@link LargeObjectException} for an object too large to load are the passed-on
@@ -112,6 +118,12 @@ final class BranchHold {
 
     /** The detail, between the branch and the offending commit id, of a save or finalize onto a held branch. */
     static final String HELD_BEFORE = ": held before ";
+
+    /**
+     * The detail, after the target branch, of a save or finalize whose commit lies outside the paths of the store's own
+     * key; the commit is not pushed.
+     */
+    static final String OUTSIDE_OWN_PATHS = ": outside the paths of its key, not pushed";
 
     /** The detail, after the branch, of a branch whose compare-and-swap was lost on every attempt. */
     static final String NOT_MOVED = ": the held tip was not moved";
@@ -230,6 +242,41 @@ final class BranchHold {
         if (result == RefUpdate.Result.IO_FAILURE || result == RefUpdate.Result.LOCK_FAILURE
                 || result == RefUpdate.Result.REJECTED) {
             throw new IOException("the fetched reference of a branch was not written: " + result);
+        }
+    }
+
+    /**
+     * Checks a commit a save or finalize wrote before it is pushed, so the store never publishes a commit its own hold
+     * would hold a branch before: the per-commit check of {@link SignatureVerification} with the allowed signers read
+     * from {@code signing.allowed-signers}. Called under the transport lock. Without that key, or with a file in which
+     * no entry carries {@code paths}, no commit is outside.
+     *
+     * @param commit the written commit
+     * @return {@link StoreOutcome#OK} with whether the check of the commit is
+     *         {@link SignatureVerification.Reason#OUTSIDE_PATHS}; the result of {@link AllowedSigners#from} for a
+     *         configured file that cannot be read; or the passed-on {@link GitOutcome#FAILED} with
+     *         {@code <alias>: hold: <class name>} for a commit that cannot be read
+     */
+    StoreResult<Boolean> outsidePaths(ObjectId commit) {
+        if (configuration.signing().allowedSigners() == null) {
+            return StoreResult.ok(Boolean.FALSE);
+        }
+        var read = AllowedSigners.from(configuration);
+        if (!read.isOk()) {
+            return new StoreResult<>(read.outcome(), null, read.detail());
+        }
+        AllowedSigners allowed = Objects.requireNonNull(read.value());
+        if (!allowed.restricted()) {
+            return StoreResult.ok(Boolean.FALSE);
+        }
+        try (RevWalk walk = SignatureVerification.walk(clone.repository())) {
+            var check = SignatureVerification.check(walk, commit, allowed);
+            return StoreResult.ok(check.reason() == SignatureVerification.Reason.OUTSIDE_PATHS);
+        }
+        // as for a hold: an unreadable clone, a malformed commit or tree, and JGit 7.8.1's unchecked
+        // LargeObjectException for an object too large to load end the check as a result
+        catch (IOException | LargeObjectException e) {
+            return failed(e.getClass());
         }
     }
 

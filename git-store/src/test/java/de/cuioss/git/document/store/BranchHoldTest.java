@@ -36,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -78,11 +79,13 @@ import org.junit.jupiter.params.provider.ValueSource;
  * The hold of the clone's branches before a commit outside the paths of its key (GDR-STORE-26), through
  * {@link StoreWriter} against a {@code git-testing} local remote: a branch whose newest commit is signed by a key
  * restricted to a directory and changes a file outside it is held at the commit before, on open and on fetch; the clone
- * reads that commit, a save and a finalize onto the branch are {@code REFUSED} naming the offending commit while a draft
- * is still written; an unsigned commit or one of an unknown key is not held; a commit of an unrestricted key that
- * restores the files releases the hold, an unsigned revert does not; an offending merge is restored by the content of
- * the clean three-way merge of its parents; without {@code signing.allowed-signers} nothing is checked, and an
- * unreadable configured file ends open and fetch with its result. No log record names a key, a principal or a path.
+ * and an index over it read that commit, a save and a finalize onto the branch are {@code REFUSED} naming the
+ * offending commit while a draft is still written; with the writer's own key restricted to paths, a save and a finalize
+ * outside them are {@code REFUSED} and push nothing, inside them they succeed; an unsigned commit or one of an unknown
+ * key is not held; a commit of an unrestricted key that restores the files releases the hold, an unsigned revert does
+ * not; an offending merge is restored by the content of the clean three-way merge of its parents; without
+ * {@code signing.allowed-signers} nothing is checked, and an unreadable configured file ends open and fetch with its
+ * result. No log record names a key, a principal or a path.
  * <p>
  * Principals, paths and contents are generated; the configuration keys, the reference layout, the outcomes and the
  * details are the specified vocabulary and kept as literals.
@@ -343,7 +346,7 @@ class BranchHoldTest {
     }
 
     @Test
-    @DisplayName("GDR-STORE-26: open and fetch hold main at the commit before the one outside the paths of its key")
+    @DisplayName("GDR-STORE-26: open and fetch hold main, and the index over it, at the commit before the one outside the paths of its key")
     void heldOnOpenAndFetch(@Remote LocalRemote remote) throws Exception {
         var keys = Keys.generate();
         var paths = Paths.generate();
@@ -351,18 +354,28 @@ class BranchHoldTest {
         var third = commit(remote.repository(), StoreReferences.MAIN, keys.restricted(),
                 files(history.inside(), paths.outside(), word()), history.second());
         var expected = new StoreWriter.HeldBranch(StoreReferences.MAIN, history.second().name(), third.name());
+        var held = Optional.of(history.second().name());
+        IndexContributor<String> contributor = document -> document.key().id();
+        var collection = value(DocumentCollection.of("c" + word(), Kind.MAIN));
 
-        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))));
+             var index = value(StoreIndex.open(writer, Map.of(collection, contributor)))) {
             var opened = writer.heldBranches();
+            var openedTip = tip(writer.repository(), StoreReferences.MAIN);
+            var openedIndex = index.commitId(StoreReferences.MAIN);
             var fetched = value(writer.fetch());
             var text = logged();
 
             assertAll(
                     () -> assertEquals(List.of(expected), opened, "open holds main before the third commit"),
+                    () -> assertEquals(history.second(), openedTip, "after open the clone reads the second commit"),
+                    () -> assertEquals(held, openedIndex, "after open the index reads the second commit"),
                     () -> assertEquals(List.of(expected), writer.heldBranches(), "the fetch keeps the hold"),
                     () -> assertEquals(List.of(), fetched, "the fetch moved no branch of the clone"),
                     () -> assertEquals(history.second(), tip(writer.repository(), StoreReferences.MAIN),
-                            "the clone reads the second commit"),
+                            "after the fetch the clone reads the second commit"),
+                    () -> assertEquals(held, index.commitId(StoreReferences.MAIN),
+                            "after the fetch the index reads the second commit"),
                     () -> assertEquals(third, tip(writer.repository(), StoreReferences.FETCHED_HEADS + "main"),
                             "the fetched tip is kept apart"),
                     () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
@@ -431,6 +444,90 @@ class BranchHoldTest {
                     () -> assertEquals(third, tip(remote.repository(), StoreReferences.MAIN),
                             "the remote tip is unchanged"));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a save and a finalize of a writer key restricted to paths are REFUSED outside them, nothing pushed")
+    void ownCommitOutsidePathsRefused(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var mainKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
+        var documentKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
+                Ulid.next()));
+        var working = commit(remote.repository(), StoreReferences.target(documentKey), keys.unrestricted(),
+                files(history.inside(), paths.other(), word()), history.second());
+        var author = persons.caller(word() + "P0");
+        var refused = "refs/heads/main: outside the paths of its key, not pushed";
+
+        try (var writer = value(open(remote, keys, signersFile(writerRestricted(keys, paths))))) {
+            var draft = writer.draft(author, mainKey,
+                    List.of(new GitTreeEdit.Put(paths.outside(), word().getBytes(StandardCharsets.UTF_8))), word());
+            var saved = writer.save(author, ATTESTATION, mainKey, Map.of(), word());
+            var finalized = writer.finalizeVersion(author, ATTESTATION, documentKey);
+            var clone = writer.repository();
+
+            var notSaved = assertInstanceOf(SaveResult.NotSaved.class, saved, "the save is refused");
+            assertAll(
+                    () -> assertTrue(draft.isOk(), () -> "the draft is written: " + draft.detail()),
+                    () -> assertEquals(StoreOutcome.REFUSED, notSaved.outcome(), "refused"),
+                    () -> assertEquals(refused, notSaved.reason(), "the detail names the target branch only"),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED, refused), finalized,
+                            "the finalize is refused"),
+                    () -> assertEquals(history.second(), tip(remote.repository(), StoreReferences.MAIN),
+                            "the remote tip is unchanged"),
+                    () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(documentKey)),
+                            "the remote working branch is unchanged"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(documentKey, 1)),
+                            "no version reference is pushed"),
+                    () -> assertEquals(history.second(), tip(clone, StoreReferences.MAIN),
+                            "the clone's main stays"),
+                    () -> assertEquals(history.second(), tip(clone, StoreReferences.FETCHED_HEADS + "main"),
+                            "the fetched main stays"),
+                    () -> assertNull(tip(clone, StoreReferences.version(documentKey, 1)),
+                            "no local version reference is left"),
+                    () -> assertFalse(clone.getRefDatabase().getRefsByPrefix(StoreReferences.DRAFTS).isEmpty(),
+                            "the draft is kept"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "nothing is held"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a save and a finalize of a writer key restricted to paths succeed inside them")
+    void ownCommitInsidePathsPushed(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var mainKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
+        var documentKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
+                Ulid.next()));
+        var texts = GitGenerators.distinctTexts();
+        commit(remote.repository(), StoreReferences.target(documentKey), keys.unrestricted(),
+                files(history.inside(), paths.directory() + texts.next(), word()), history.second());
+        var author = persons.caller(word() + "P0");
+
+        try (var writer = value(open(remote, keys, signersFile(writerRestricted(keys, paths))))) {
+            value(writer.draft(author, mainKey, List.of(new GitTreeEdit.Put(paths.directory() + texts.next(),
+                    word().getBytes(StandardCharsets.UTF_8))), word()));
+            var saved = writer.save(author, ATTESTATION, mainKey, Map.of(), word());
+            var finalized = writer.finalizeVersion(author, ATTESTATION, documentKey);
+
+            var commit = assertInstanceOf(SaveResult.Saved.class, saved, () -> "the save is pushed: " + saved);
+            var version = value(finalized);
+            assertAll(
+                    () -> assertEquals(commit.commitId(), remote.repository().resolve(version.commitId() + "^1").name(),
+                            "the version commit merges onto the saved commit"),
+                    () -> assertEquals(ObjectId.fromString(version.commitId()),
+                            tip(remote.repository(), StoreReferences.MAIN), "the remote main holds the version"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "nothing is held"));
+        }
+    }
+
+    /** The lines of an allowed-signers file in which the writer's own key is restricted to the directory. */
+    private static List<String> writerRestricted(Keys keys, Paths paths) {
+        return List.of(keys.restrictedPrincipal() + " " + paths.restricted() + " " + keys.restricted().publicKeyLine(),
+                keys.unrestrictedPrincipal() + " " + keys.unrestricted().publicKeyLine(),
+                word() + "@example.org " + paths.restricted() + " " + keys.writer().key().publicKeyLine());
     }
 
     @ParameterizedTest(name = "signed: {0}")

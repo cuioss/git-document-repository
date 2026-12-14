@@ -104,7 +104,11 @@ import org.jspecify.annotations.Nullable;
  * only pushes a missing reference never asks the source; a source that refuses or cannot be reached ends the finalize
  * with {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} after the fetch of that attempt and before
  * anything is written, and a signature that fails while an attempt writes its commit ends it with the outcome of the
- * source, nothing pushed.
+ * source, nothing pushed. A written version commit is checked by {@link BranchHold#outsidePaths} before its local
+ * reference is written and before anything is pushed: a version commit outside the paths the allowed signers list for
+ * the store's own key, compared with each of its parents, ends the finalize as {@link StoreOutcome#REFUSED} with the
+ * detail {@code refs/heads/main}{@value BranchHold#OUTSIDE_OWN_PATHS}, no reference written or moved, and a configured
+ * allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}.
  * <p>
  * A finalize may be pinned to a commit, the full id of the commit a save wrote. Then every attempt, after its fetch and
  * before it prepares the signing or writes anything, compares the fetched tip of the working or collection branch with
@@ -260,7 +264,10 @@ final class DocumentFinalization {
      *         another commit; {@link StoreOutcome#MALFORMED} for content without versions, an invalid pseudonym, an
      *         expected commit id that is no full commit id or a gitlink among the paths ({@value #GITLINK});
      *         {@link StoreOutcome#REFUSED} with {@value #VERSIONS_EXHAUSTED} when the next version would exceed
-     *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written;
+     *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written; {@link StoreOutcome#REFUSED} with
+     *         {@code <branch>}{@value BranchHold#HELD_BEFORE}{@code <commit id>} for a held branch and with
+     *         {@code refs/heads/main}{@value BranchHold#OUTSIDE_OWN_PATHS} for a version commit outside the paths of
+     *         the store's own key, nothing pushed;
      *         {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} of the signing key source; the
      *         passed-on {@link GitOutcome#NOT_FOUND} for a missing working or collection branch,
      *         {@link GitOutcome#CONFLICT} for a conflicting merge, a branch that no longer points to the expected
@@ -429,6 +436,18 @@ final class DocumentFinalization {
             return Optional.of(unsigned.orElseGet(() -> StoreResult.passOn(written)));
         }
         ObjectId commit = ObjectId.fromString(Objects.requireNonNull(written.value()));
+        // a version commit the hold of every other instance would hold main before is never published; checked
+        // before the local version reference is written, so none points at it
+        var outside = hold.outsidePaths(commit);
+        if (!outside.isOk()) {
+            return Optional.of(new StoreResult<>(outside.outcome(), null, outside.detail()));
+        }
+        if (Boolean.TRUE.equals(outside.value())) {
+            LOGGER.debug("A finalize in %s is refused: its version commit is outside the paths of the store's key",
+                    clone.alias());
+            return Optional.of(StoreResult.of(StoreOutcome.REFUSED,
+                    StoreReferences.MAIN + BranchHold.OUTSIDE_OWN_PATHS));
+        }
         if (!createReference(repository, state.reference(), commit)) {
             return Optional.of(passedOn(GitOutcome.REJECTED, state.reference() + ": exists"));
         }

@@ -99,7 +99,11 @@ import org.jspecify.annotations.Nullable;
  * {@link InCoreWriter}, with the author and committer of {@link CommitIdentities}, the caller's message followed by the
  * {@link IdentityTrailers} of the author's pseudonym and the checked trailers of the caller's {@link Attestation}
  * (GDR-STORE-13), and signed through
- * {@link CommitSignatures} (GDR-STORE-12), and pushed to the target with the lease of the base. A blank message is
+ * {@link CommitSignatures} (GDR-STORE-12), and pushed to the target with the lease of the base. Before the push the
+ * written commit is checked by {@link BranchHold#outsidePaths}: a commit outside the paths the allowed signers list for
+ * the store's own key ends the save as {@link StoreOutcome#REFUSED} with the detail
+ * {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}, nothing pushed, no reference moved and the draft kept, and a
+ * configured allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}. A blank message is
  * replaced by the subject {@code Save <collection>/<id>} ({@link #defaultSubject}), so the trailers never become the
  * subject; a message whose first paragraph is the subject of a finalize of the document
  * ({@link DocumentFinalization#isFinalizeSubject}), and on a save onto {@code main}, where every version commit lands,
@@ -397,7 +401,10 @@ final class ExplicitSave {
      *         a gitlink among its changed paths (detail {@value #GITLINK}),
      *         the outcome a refusal of the step carries ({@link StoreOutcome#REFUSED} by default, detail
      *         {@code <target>}{@value #STEP_REFUSED}), {@link StoreOutcome#REFUSED} for a refusal of the signing key
-     *         source, {@link StoreOutcome#UNAVAILABLE} for a signing key source that
+     *         source, for a target branch held before a commit outside the paths of its key (detail
+     *         {@code <target>}{@value BranchHold#HELD_BEFORE}{@code <commit id>}) and for a save commit outside the
+     *         paths of the store's own key (detail {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}),
+     *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that
      *         cannot be reached, {@link GitOutcome#NOT_FOUND} for a missing draft, the passed-on
      *         {@link GitOutcome#FAILED} for a step that threw an {@link java.io.UncheckedIOException} (every other
      *         exception of the step propagates), {@link GitOutcome#REJECTED} after every attempt lost its lease, when the pause after a lost
@@ -643,6 +650,17 @@ final class ExplicitSave {
         }
         ObjectId draft = drafted.draft();
         String commit = Objects.requireNonNull(written.value());
+        // a commit the hold of every other instance would hold the target before is never published
+        var outside = hold.outsidePaths(ObjectId.fromString(commit));
+        if (!outside.isOk()) {
+            return Optional.of(SaveResult.NotSaved.of(outside));
+        }
+        if (Boolean.TRUE.equals(outside.value())) {
+            LOGGER.debug("A save in %s is refused: its commit is outside the paths of the store's key",
+                    clone.alias());
+            return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED,
+                    request.target() + BranchHold.OUTSIDE_OWN_PATHS));
+        }
         var pushed = operations.push(PushInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
                 .localRef(commit).remoteRef(request.target()).expectedRemoteHead(base.lease().name())
                 .credentials(user.credentials()).build());
