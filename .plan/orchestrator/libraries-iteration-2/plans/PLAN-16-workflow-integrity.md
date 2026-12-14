@@ -58,6 +58,12 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
 
+## Inbound from the descriptor-contracts finding (2026-12-14)
+
+`inbox/data-contracts-ingestion-2026-12-14-001.md` (operator, read at `ea18209`; line numbers there have moved) proposes one contract rule for the descriptors. A lead from a read-only analysis, spot-checked by the orchestrator (the unknown-key divergences in `git-forms`, `git-directory` and `git-store` hold). Not a deliverable of this plan unless the plan has room; the owner decides.
+
+- **D8**: a `when` or deadline field that names no property of the schema is refused at load or logged once per load, decided in advance and written in the workflow design; deliverable 5's schema cross-check is where it belongs.
+
 ## Standing Constraints
 
 - **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where

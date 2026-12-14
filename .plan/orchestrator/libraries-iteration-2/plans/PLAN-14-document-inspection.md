@@ -54,6 +54,13 @@ What someone inspecting by hand should get:
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
 
+## Inbound from the descriptor-contracts finding (2026-12-14)
+
+`inbox/data-contracts-ingestion-2026-12-14-001.md` (operator, read at `ea18209`; line numbers there have moved) proposes one contract rule for the descriptors. A lead from a read-only analysis, spot-checked by the orchestrator (the unknown-key divergences in `git-forms`, `git-directory` and `git-store` hold). Not a deliverable of this plan unless the plan has room; the owner decides.
+
+- **D2** (reserve the `gdr-` keyword prefix in schemas: an unknown `gdr-*` keyword is `MALFORMED` at parse, with `gdr-title`) belongs to deliverable 1 if it fits.
+- **D3** (a `VerifyConfiguration` main: load `kinds.yaml`, every schema, workflow and template through `Definition.of`, the `directory.catalogs` schemas and catalog files, cross-check `when` and deadline pointers) and **D4** (`--validate`: the schema validator over every stored document of a kind, keys and pointers only) go beside deliverable 3's `ListDocuments`, or into a new inspection plan if this one would pass six.
+
 ## Standing Constraints
 
 - **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
