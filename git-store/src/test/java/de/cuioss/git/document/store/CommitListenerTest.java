@@ -995,7 +995,7 @@ class CommitListenerTest {
 
     @Test
     @DisplayName("GDR-STORE-10: a listener skipped by a throwing one receives the commit on the next dispatch, also of another branch")
-    void skippedListenerCatchesUpOnTheNextDispatch(@Remote LocalRemote remote) throws IOException {
+    void skippedListenerCatchesUpOnTheNextDispatch(@Remote LocalRemote remote) throws Exception {
         var layout = layout(remote.repository());
         var author = Author.of(pseudonym());
         var thrown = new IllegalStateException(content());
@@ -1029,7 +1029,7 @@ class CommitListenerTest {
 
     @Test
     @DisplayName("GDR-STORE-10: a throwing index contributor keeps no subscription from its commits beyond the next dispatch")
-    void throwingContributorKeepsNoSubscriptionBehind(@Remote LocalRemote remote) throws IOException {
+    void throwingContributorKeepsNoSubscriptionBehind(@Remote LocalRemote remote) throws Exception {
         var layout = layout(remote.repository());
         var author = Author.of(pseudonym());
         var thrown = new IllegalStateException(content());

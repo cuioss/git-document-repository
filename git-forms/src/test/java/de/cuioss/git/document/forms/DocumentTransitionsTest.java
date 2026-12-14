@@ -507,8 +507,8 @@ class DocumentTransitionsTest {
             var submit = DocumentTransitions.Change.of(List.of(), "Transition submit");
             IllegalStateException submitFailure;
             try (var onTarget = fixture.writer().subscribe(target, (branch, commitId) -> {
-                throw thrown;
-            })) {
+                     throw thrown;
+                 })) {
                 submitFailure = assertThrows(IllegalStateException.class,
                         () -> transitions.perform(author, ATTESTATION, key, "submit", submit, submitReceipt),
                         "the exception of the listener replaces the result of the save");
@@ -520,8 +520,8 @@ class DocumentTransitionsTest {
             var approve = DocumentTransitions.Change.of(List.of(), "Transition approve");
             IllegalStateException approveFailure;
             try (var onMain = fixture.writer().subscribe(StoreReferences.MAIN, (branch, commitId) -> {
-                throw thrown;
-            })) {
+                     throw thrown;
+                 })) {
                 approveFailure = assertThrows(IllegalStateException.class,
                         () -> transitions.perform(author, ATTESTATION, key, "approve", approve, approveReceipt),
                         "the exception of the listener replaces the result of the finalize");

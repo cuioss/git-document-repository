@@ -627,7 +627,7 @@ final class PersonSave {
                     try (var walk = new RevWalk(reader)) {
                         RevTree tree = CommitReads.parseCommit(walk, ObjectId.fromString(commitId)).getTree();
                         try (TreeWalk found = CommitReads.read(tree, "tree",
-                                () -> TreeWalk.forPath(reader, path, tree))) {
+                                     () -> TreeWalk.forPath(reader, path, tree))) {
                             if (found == null) {
                                 return null;
                             }

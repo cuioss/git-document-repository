@@ -355,7 +355,7 @@ class SaveReceiptTest {
 
     @Test
     @DisplayName("GDR-STORE-10: two concurrent saves of one key on two threads each hold their own commit")
-    void concurrentSavesHoldTheirOwnCommits(@Remote LocalRemote remote) throws InterruptedException {
+    void concurrentSavesHoldTheirOwnCommits(@Remote LocalRemote remote) throws Exception {
         var layout = layout(remote.repository());
         CommitListener throwing = (branch, commitId) -> {
             throw new IllegalStateException(commitId);

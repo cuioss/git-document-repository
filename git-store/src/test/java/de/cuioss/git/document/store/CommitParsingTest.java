@@ -78,7 +78,7 @@ class CommitParsingTest {
 
     @Test
     @DisplayName("A tree line that is no object id is corrupt, with the InvalidObjectIdException as its cause")
-    void invalidObjectIdIsKept(@InMemory Repository repository) throws IOException {
+    void invalidObjectIdIsKept(@InMemory Repository repository) throws Exception {
         var id = MalformedObjects.invalidTreeIdCommit(repository);
 
         try (var walk = new RevWalk(repository)) {
@@ -90,7 +90,7 @@ class CommitParsingTest {
 
     @Test
     @DisplayName("A commit that ends after its tree line is corrupt, with the ArrayIndexOutOfBoundsException as cause")
-    void commitEndingInItsHeaderIsKept(@InMemory Repository repository) throws IOException {
+    void commitEndingInItsHeaderIsKept(@InMemory Repository repository) throws Exception {
         // JGit 7.8.1 RevCommit.parseCanonical reads the byte after the tree line to look for a parent line
         byte[] raw = ("tree " + unheldId().name() + "\n").getBytes(US_ASCII);
         var id = insert(repository, Constants.OBJ_COMMIT, raw);
@@ -105,7 +105,7 @@ class CommitParsingTest {
 
     @Test
     @DisplayName("A tree line naming an object the walk holds as a blob is corrupt, with the ClassCastException as cause")
-    void classCastIsKept(@InMemory Repository repository) throws IOException {
+    void classCastIsKept(@InMemory Repository repository) throws Exception {
         var blob = unheldId();
         byte[] raw = ("tree " + blob.name() + "\n\n").getBytes(US_ASCII);
         var id = insert(repository, Constants.OBJ_COMMIT, raw);
@@ -122,7 +122,7 @@ class CommitParsingTest {
 
     @Test
     @DisplayName("A committer time beyond Instant.MAX is corrupt, with the DateTimeException as its cause")
-    void committerOutOfRangeIsKept(@InMemory Repository repository) throws IOException {
+    void committerOutOfRangeIsKept(@InMemory Repository repository) throws Exception {
         var commit = new CommitBuilder();
         commit.setTreeId(insert(repository, Constants.OBJ_TREE, new byte[0]));
         commit.setAuthor(MalformedObjects.committedAt(word()));
@@ -142,7 +142,7 @@ class CommitParsingTest {
 
     @Test
     @DisplayName("A commit without a committer line is corrupt, with no cause, as there is no exception to keep")
-    void missingCommitterHasNoCause(@InMemory Repository repository) throws IOException {
+    void missingCommitterHasNoCause(@InMemory Repository repository) throws Exception {
         byte[] raw = ("tree " + insert(repository, Constants.OBJ_TREE, new byte[0]).name() + "\n\n" + word())
                 .getBytes(US_ASCII);
         var id = insert(repository, Constants.OBJ_COMMIT, raw);
@@ -159,7 +159,7 @@ class CommitParsingTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
     @DisplayName("A tree that ends inside an entry is corrupt, with the ArrayIndexOutOfBoundsException as its cause")
-    void truncatedTreeIsKept(String shape, @InMemory Repository repository) throws IOException {
+    void truncatedTreeIsKept(String shape, @InMemory Repository repository) throws Exception {
         var directory = word();
         var commitId = MalformedObjects.truncatedDirectoryCommit(repository, Constants.R_HEADS + word(), directory,
                 word(), shape);
@@ -186,7 +186,7 @@ class CommitParsingTest {
 
     @Test
     @DisplayName("A read that succeeds returns its result unchanged")
-    void readReturnsTheResult() throws IOException {
+    void readReturnsTheResult() throws Exception {
         var result = word();
 
         assertSame(result, CommitParsing.read(unheldId(), "tree", () -> result));

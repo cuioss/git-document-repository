@@ -2060,7 +2060,7 @@ class ExplicitSaveTest {
 
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.FAILED),
-                                target + ": " + CorruptObjectException.class.getSimpleName()), result,
+                                        target + ": " + CorruptObjectException.class.getSimpleName()), result,
                                 "failed, naming the converted class"),
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "no push"),
                         () -> assertEquals(start, tip(remote.repository(), target), "the remote is unchanged"));
