@@ -36,8 +36,10 @@ package de.cuioss.git.document.store;
  * {@link StoreWriter#subscribe} when the subscription delivers while it starts: the commit stays pushed, and the
  * listeners after it are not called then. A listener left uncalled that way, because another listener or an
  * {@link IndexContributor} threw, receives the commit with a later save, finalize or fetch of the writer that moves a
- * reference, whichever branch it moves; each other listener and each document whose contributor newly fails can delay
- * it by at most one such operation. The listeners are called in ascending order of when they last threw, one that
+ * reference and is not made from within a listener call, whichever branch it moves; each other listener and each
+ * document whose contributor newly fails can delay it by at most one such operation. An operation a listener makes
+ * from within its call delivers only the branches it moves, so the exception of another listener never leaves that
+ * call. The listeners are called in ascending order of when they last threw, one that
  * never threw first and equal ones in the order they subscribed, so a listener that threw goes behind every listener
  * that has not thrown since: a listener that keeps failing never keeps another from its commits. Every commit of the
  * move the throwing listener was handed, the one it threw on included, counts as delivered and is never delivered

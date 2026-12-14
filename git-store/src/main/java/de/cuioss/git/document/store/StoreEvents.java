@@ -46,7 +46,8 @@ import org.jspecify.annotations.Nullable;
  * of a {@link CommitListener}, ends the emission and propagates unchanged to the caller of the operation that emitted
  * the events (GDR-STORE-10); the observers after it are not called. Since the moves are queued for the subscriptions
  * in a finally block around the observer calls, a subscription the failed emission did not reach receives them with a
- * later emission of the writer that moves a reference, whichever branch it moves; each other listener and each
+ * later emission of the writer that moves a reference and is not made from within a listener call, whichever branch
+ * it moves; each other listener and each
  * document whose contributor newly fails can delay that by at most one such emission ({@link ListenerDispatch}). The
  * one exception is an emission run by an
  * {@link Emission} closed while the operation itself is already propagating an exception: the observer's exception is

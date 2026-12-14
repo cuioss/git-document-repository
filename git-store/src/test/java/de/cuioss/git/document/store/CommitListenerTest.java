@@ -770,6 +770,60 @@ class CommitListenerTest {
         }
     }
 
+    /**
+     * A listener whose call moves another branch, as a save from within the call does, while another subscription has
+     * a move queued: the nested dispatch does not catch that subscription up, so its exception cannot cut the call
+     * short; the outer dispatch catches it up after the call returned.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: a dispatch within a listener call does not catch up another subscription")
+    void nestedDispatchCatchesNoOtherSubscriptionUp(@Remote LocalRemote remote) {
+        var repository = remote.repository();
+        var queuedBranch = branch();
+        var callingBranch = branch();
+        var nestedBranch = branch();
+        var queuedTip = commit(repository, queuedBranch, files());
+        var callingTip = commit(repository, callingBranch, files());
+        var nestedTip = commit(repository, nestedBranch, files());
+        var dispatch = new ListenerDispatch(word(), repository);
+        List<String> events = Collections.synchronizedList(new ArrayList<>());
+        var thrown = new IllegalStateException(content());
+        int[] queuedCalls = new int[1];
+        CommitListener failingTwice = (name, commitId) -> {
+            events.add("queued " + commitId);
+            queuedCalls[0]++;
+            if (queuedCalls[0] <= 2) {
+                throw thrown;
+            }
+        };
+        var nested = commit(repository, nestedBranch, files(), nestedTip);
+        CommitListener moving = (name, commitId) -> {
+            events.add("start " + commitId);
+            dispatch.moved(List.of(new StoreEvents.Update(nestedBranch, nestedTip.name(), nested.name())));
+            events.add("end " + commitId);
+        };
+
+        try (var queued = dispatch.subscribe(queuedBranch, failingTwice);
+             var calling = dispatch.subscribe(callingBranch, moving)) {
+            var one = commit(repository, queuedBranch, files(), queuedTip);
+            var two = commit(repository, queuedBranch, files(), one);
+            var queuedMove = List.of(new StoreEvents.Update(queuedBranch, queuedTip.name(), two.name()));
+            assertThrows(IllegalStateException.class, () -> dispatch.moved(queuedMove),
+                    "the first call throws and leaves the second commit queued");
+            var called = commit(repository, callingBranch, files(), callingTip);
+            var callingMove = List.of(new StoreEvents.Update(callingBranch, callingTip.name(), called.name()));
+
+            var failure = assertThrows(IllegalStateException.class, () -> dispatch.moved(callingMove),
+                    "the queued subscription throws again when the outer dispatch catches it up");
+
+            assertAll(
+                    () -> assertSame(thrown, failure, "unchanged"),
+                    () -> assertEquals(List.of("queued " + one.name(), "start " + called.name(), "end " + called.name(),
+                            "queued " + two.name()), List.copyOf(events),
+                            "the call that moved another branch ran to its end before the queued commit was delivered"));
+        }
+    }
+
     @Test
     @DisplayName("GDR-STORE-10: a listener that throws on a move queued while it subscribes leaves no subscription")
     void throwingListenerInSubscribeLeavesNoSubscription(@Remote LocalRemote remote) {

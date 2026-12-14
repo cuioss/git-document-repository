@@ -21,8 +21,8 @@ each reports an expected failure as a result where its contract has one, and wha
 the caller of the operation, as each section's _Failure behaviour_ states. The store turns only the
 `UncheckedIOException` of a save step into a result (xref:design.adoc#failure-analysis[Failure analysis]). It limits
 what an exception costs without catching it: an index holds a contributor failure to its document; a listener left
-uncalled receives the commit with a later operation of the writer that moves a reference (an operation that moves
-none dispatches nothing), each other listener and each newly failing document delaying it by at most one such
+uncalled receives the commit with a later operation of the writer that moves a reference and is not made from within
+a listener call (an operation that moves none dispatches nothing), each other listener and each newly failing document delaying it by at most one such
 operation; a listener that keeps failing never keeps it from its commits; a save or finalize fills the caller's
 `SaveReceipt` before it calls either; and a schedule that ends is logged and readable through `failure()`.
 
@@ -333,9 +333,12 @@ or fetch that triggered the call, or out of `subscribe` when the subscription de
 * The commit stays pushed and counts as delivered; the listeners of the subscriptions after it are not called then.
   A caller that passed a `SaveReceipt` still reads what the save or finalize wrote.
 * A subscription left uncalled, because another listener or an `IndexContributor` threw, keeps the move queued and
-  receives the commit with a later save, finalize or fetch of the writer that moves a reference, whichever branch it
-  moves. Each other listener and each newly failing document can delay it by at most one such operation
-  (`CommitListenerTest`).
+  receives the commit with a later save, finalize or fetch of the writer that moves a reference and is not made from
+  within a listener call, whichever branch it moves. Each other listener and each newly failing document can delay it
+  by at most one such operation (`CommitListenerTest`).
+* A save, finalize or fetch a listener makes from within its call delivers only the branches it moves and catches no
+  other subscription up, so the exception of another listener never ends that call
+  (`CommitListenerTest.nestedDispatchCatchesNoOtherSubscriptionUp`).
 * The indexes are called before any listener, but when a contributor threw, an index may not hold the commit when the
   listener gets it: an index whose refresh threw keeps its previous state until a later operation refreshes it, and
   the document the contributor threw on keeps its previous entry while its content is unchanged.

@@ -90,8 +90,8 @@ import org.eclipse.jgit.lib.Repository;
  * the operation that called it, and is documented on that operation. A save step's {@link java.io.UncheckedIOException}
  * is the one exception the writer turns into a result. An operation whose events were emitted keeps what it pushed when
  * a contributor or listener throws; the remaining observers and listeners of that operation are not called, and a
- * listener so skipped receives the commit with a later operation of the writer that moves a reference, whichever
- * branch that is; each other listener and each document whose contributor newly fails can delay it by at most one
+ * listener so skipped receives the commit with a later operation of the writer that moves a reference and is not
+ * made from within a listener call, whichever branch that is; each other listener and each document whose contributor newly fails can delay it by at most one
  * such operation, and a listener that keeps failing never keeps it from its commits. A save or finalize given a {@link SaveReceipt} records what it wrote there before the events are
  * emitted, so its caller reads the commit and the version from the receipt when the exception replaced the result. On the
  * caller's executor, an exception ends the periodic fetch or the periodic anchoring that ran into it; the writer logs
@@ -793,9 +793,10 @@ public final class StoreWriter implements AutoCloseable {
      * pushed and the remaining listeners of that commit are not called. The move is queued for every subscription of
      * the branch once every index was called, also when one threw, and before any listener is called, so a
      * subscription whose listener was not called, because another listener or an {@link IndexContributor} threw,
-     * receives the commit with a later save, finalize or fetch of this writer that moves a reference, whichever branch
-     * it moves; each other listener and each document whose contributor newly fails can delay it by at most one such
-     * operation. The listeners are called in ascending order of when they last threw, one that never threw first and
+     * receives the commit with a later save, finalize or fetch of this writer that moves a reference and is not made
+     * from within a listener call, whichever branch it moves; each other listener and each document whose contributor
+     * newly fails can delay it by at most one such operation. An operation a listener makes from within its call
+     * delivers only the branches it moves, so the exception of another listener never leaves that call. The listeners are called in ascending order of when they last threw, one that never threw first and
      * equal ones in the order they subscribed, so a listener that threw goes behind every listener that has not thrown
      * since, and a listener that keeps failing never keeps another from its commits. Every commit of the move the
      * listener was handed, the one it threw on included, counts as delivered and is not delivered again; the later

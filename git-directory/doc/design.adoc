@@ -108,8 +108,8 @@ without a log record, and the exception propagates out of the listener. So the i
 returns `UNAVAILABLE` as above until the next commit of `main` is read successfully, and no value of the former tip is
 served as current. `git-store` catches nothing around a listener, so the exception reaches the caller of the save,
 finalize or fetch that delivered the commit; a listener of another subscription it left uncalled receives the commit
-with a later operation of the writer that moves a reference, each other listener and each newly failing document of an
-index delaying it by at most one such operation
+with a later operation of the writer that moves a reference and is not made from within a listener call, each other
+listener and each newly failing document of an index delaying it by at most one such operation
 (xref:../../git-store/doc/design.adoc#GDR-STORE-10[`git-store`, GDR-STORE-10]).
 
 *A save the clone does not show.* The store reports a save once the remote accepted it, even when the clone's `main`

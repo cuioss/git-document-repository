@@ -73,11 +73,14 @@ import org.jspecify.annotations.Nullable;
  * first and equal ones in the order of subscription, so a subscription whose listener threw goes behind every one
  * whose listener has not thrown since, and a listener that throws on every commit keeps no other from its commits. A move is
  * queued for every subscription of its branch once every index was called, also when one threw, and before any
- * listener is called ({@link #queue}), and every dispatch drains every subscription with a queued move, not only those
- * of the branches it moved ({@link #moved}), so a subscription skipped because another listener or an
- * {@link IndexContributor} threw receives its commits with a later dispatch of the writer, whichever branch that
- * dispatch moved: each other listener, which goes behind it once it threw, and each document whose contributor newly
- * fails, which ends its emission before the dispatch, can delay that by at most one operation that moves a reference.
+ * listener is called ({@link #queue}), and every dispatch outside a listener call drains every subscription with a
+ * queued move, not only those of the branches it moved ({@link #moved}), so a subscription skipped because another
+ * listener or an {@link IndexContributor} threw receives its commits with a later such dispatch of the writer,
+ * whichever branch that dispatch moved: each other listener, which goes behind it once it threw, and each document
+ * whose contributor newly fails, which ends its emission before the dispatch, can delay that by at most one operation
+ * outside a listener call that moves a reference. A dispatch within a listener call, of a save the listener makes,
+ * delivers only the branches its operation moved and catches no other subscription up, so the exception of another
+ * subscription's listener never leaves the call of a listener that did not throw.
  * The indexes were called before the dispatch, but that does not mean they hold the commit: an index whose refresh a
  * contributor ended keeps its previous state until a later operation refreshes it, and the document the contributor
  * threw on keeps its previous entry while its content is unchanged. Every commit of the move the listener was
@@ -203,7 +206,9 @@ final class ListenerDispatch implements StoreEvents.Observer {
      * threw first, in the order of subscription, then the others, the one whose listener threw longest ago first: one
      * of a branch this operation moved as a delivery does it, waiting for its lock outside a listener call; any other
      * while its lock is free, so a subscription whose delivery an exception skipped before receives its commits now,
-     * whichever branch moved, and no thread waits for the lock of a subscription it did not move. The first listener
+     * whichever branch moved, and no thread waits for the lock of a subscription it did not move. An operation within
+     * a listener call catches no other subscription up: its exception would leave the call of a listener that did not
+     * throw, so that subscription waits for the next dispatch outside a listener call. The first listener
      * that throws ends the loop, and the subscriptions after it keep their queue for the next operation; since that
      * listener then comes after them, a listener that throws on every commit keeps no other from its commits for
      * more than one operation.
@@ -222,11 +227,15 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 movedHere.add(subscription);
             }
         });
+        // within a listener call only the moves of this operation are delivered: the catch-up of another subscription
+        // would let that subscription's exception cut short the call of a listener that did not throw; the dispatch
+        // outside the call catches it up
+        boolean nested = inCallback();
         for (Turn turn : turns()) {
             Subscription subscription = turn.subscription();
             if (movedHere.contains(subscription)) {
                 subscription.deliver();
-            } else {
+            } else if (!nested) {
                 subscription.catchUp();
             }
         }
