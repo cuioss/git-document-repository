@@ -222,7 +222,7 @@ class RunningNumbersTest {
         var target = StoreReferences.target(entry);
         // the source refuses every signature, so the attempt that allocated R-001 is never committed or pushed
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
-                new DocumentTransitionsTest.TestSigning(0))) {
+                     new DocumentTransitionsTest.TestSigning(0))) {
             var receipt = new SaveReceipt();
             var change = DocumentTransitions.Change.of(List.of(new GitTreeEdit.Put(COLLECTION + "/" + entry.id()
                     + ".yaml", data("First", "owner", null))), "Transition submit");

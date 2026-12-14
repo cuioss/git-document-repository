@@ -819,7 +819,7 @@ class CommitListenerTest {
             assertAll(
                     () -> assertSame(thrown, failure, "unchanged"),
                     () -> assertEquals(List.of("queued " + one.name(), "start " + called.name(), "end " + called.name(),
-                            "queued " + two.name()), List.copyOf(events),
+                                    "queued " + two.name()), List.copyOf(events),
                             "the call that moved another branch ran to its end before the queued commit was delivered"));
         }
     }
@@ -1124,7 +1124,7 @@ class CommitListenerTest {
 
     @Test
     @DisplayName("GDR-STORE-10: a listener that throws on every commit keeps no other listener of its branch from its commits")
-    void alwaysThrowingListenerStarvesNoOther(@Remote LocalRemote remote) throws IOException {
+    void alwaysThrowingListenerStarvesNoOther(@Remote LocalRemote remote) throws Exception {
         var layout = layout(remote.repository());
         var author = Author.of(pseudonym());
         var thrown = new IllegalStateException(content());
