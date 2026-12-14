@@ -170,6 +170,7 @@ an anchor provider call (xref:design.adoc#GDR-STORE-16[the design of GDR-STORE-1
 and the detail `close: refused inside a callback that holds a lock of the clone`. The close returns at once without
 waiting; the writer stays open and usable, and a close after the callback returned closes it.
 |GIT_STORE-115 |GIT_STORE |Held a branch of repository %s at commit %s before the commit %s outside the paths of its key
+or above 16 MiB
 |Logged once when an open or fetch held a branch of the clone before a commit signed with a key restricted to paths
 that changes a path outside them, or before a commit above 16 MiB while a key is restricted, or held it at another
 commit

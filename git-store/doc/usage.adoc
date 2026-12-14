@@ -417,7 +417,7 @@ Messages]). No configuration overrides it.
 `paths`, those paths must cover every path the store writes: the saved documents, and for a finalize every path in
 which the version commit differs from either of its parents, `main` and the working branch alike. The store does not
 push a commit its own hold would hold. A save or finalize whose commit changes a path outside them ends as `REFUSED`
-(a save as `NotSaved`), detail `<target branch>: outside the paths of its key, not pushed`; nothing is pushed, no
+(a save as `NotSaved`), detail `<target branch>: outside the paths of its key or above 16 MiB, not pushed`; nothing is pushed, no
 branch or version reference moves and the draft is kept (`BranchHoldTest.ownCommitOutsidePathsRefused`;
 `BranchHoldTest.ownCommitInsidePathsPushed` for a save and a finalize inside them). The administrator widens the
 paths of the store's key, or lists it without `paths`, and the application saves or finalizes again.
@@ -445,7 +445,9 @@ works file by file and merges no lines: a file both parents changed differently 
 and a file with both changes combined does not restore it, even where `git merge` would combine them without a conflict
 (`BranchHoldTest.changesOfBothParentsToOneFileConflict`). For a merge of
 more parents, or with two merge bases, only what its first parent holds
-(`BranchHoldTest.unmergeableMergeRestoredByFirstParent`). Several offending commits on one file are released by one
+(`BranchHoldTest.unmergeableMergeRestoredByFirstParent`); so too for a merge of two parents whose trees JGit's merger
+refuses, for a path it rejects or a tree with two entries of one name
+(`BranchHoldTest.refusedPathMergeRestoredByFirstParent`, `BranchHoldTest.mergeOfATreeWithTwoEntriesOfOneName`). Several offending commits on one file are released by one
 commit that puts the file back to what it held before the first of them
 (`BranchHoldTest.stackedOffensesSettledByOneRepair`). The exception is a merge whose other parent changed the same
 file without offense: the repair then takes two commits, first the content the earlier offense asks for, then one the
@@ -539,7 +541,7 @@ input.
 |`REFUSED` |A step, key source or provider refused, a finalize would exceed version 999999999, or the call came from a
 callback holding a lock of the clone; call again after the callback returned. With the detail
 `<branch>: held before <commit id>`, the branch is held (<<_restrict_a_signing_key_to_paths>>): the administrator
-restores the files. With the detail `<branch>: outside the paths of its key, not pushed`, the commit would leave the
+restores the files. With the detail `<branch>: outside the paths of its key or above 16 MiB, not pushed`, the commit would leave the
 paths of the store's own key: the administrator widens them; or the commit would be above 16 MiB while a key is
 restricted: the application writes less, for example a shorter message.
 |`UNAVAILABLE` |A key source or a provider cannot be reached, or a save step refused with it (detail

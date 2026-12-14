@@ -162,9 +162,13 @@ fetched.
 The fetch refspecs are `+refs/heads/*:refs/heads/*`, `+refs/tags/*:refs/tags/*` and `+refs/notes/*:refs/notes/*`; their
 only source is the public unmodifiable list `JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS`. A caller that prunes a
 clone passes that list to `fetch`, so the prune of <<GDR-CORE-7>> deletes only references below the mirrored namespaces,
-whatever the clone's configuration holds. JGit 7.8.1 `Transport.fetch` falls back to the configured refspecs only for an
-empty list, and `FetchProcess.deleteStaleTrackingRefs` deletes only references matching the destination of a fetched
-refspec.
+and below the destination of a configured refspec whose source is a mirrored one: in a clone this method created, the
+mirrored namespaces again. JGit 7.8.1 `Transport.fetch` falls back to the configured refspecs for an empty list; to a
+non-empty list it adds each configured refspec that has a destination and whose source equals a requested one.
+`FetchProcess` writes a remote reference only to the destination of the first refspec of the list that matches it, a
+requested one before an added one, and `FetchProcess.deleteStaleTrackingRefs` deletes the references matching the
+destination of any refspec of the list, the added ones included (checked in the sources of JGit
+7.8.1.202611041320-r).
 
 The stored origin is built from an allowlist of the URL's components, scheme, host, port and path, as a URL is rendered
 for a detail (<<GDR-CORE-7>>). No user information, query data or fragment reaches the clone's configuration, and the

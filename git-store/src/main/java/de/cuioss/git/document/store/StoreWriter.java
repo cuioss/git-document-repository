@@ -329,7 +329,8 @@ public final class StoreWriter implements AutoCloseable {
      *         signing key source that refuses or a key of another type than Ed25519, or with the detail
      *         {@code <target>: held before <commit id>} for a target branch held after the fetch of an attempt
      *         ({@link #heldBranches()}, GDR-STORE-26), or with the detail
-     *         {@code <target>: outside the paths of its key, not pushed} for a save commit the store would hold the
+     *         {@code <target>: outside the paths of its key or above 16 MiB, not pushed} for a save commit the store
+     *         would hold the
      *         target before, nothing pushed,
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that cannot be reached,
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing draft,
@@ -461,7 +462,8 @@ public final class StoreWriter implements AutoCloseable {
      *         the detail {@code <branch>: held before <commit id>} when the working or collection branch or
      *         {@code main} is held after the fetch of an attempt ({@link #heldBranches()}, GDR-STORE-26), nothing
      *         written or pushed; {@link StoreOutcome#REFUSED} with the detail
-     *         {@code refs/heads/main: outside the paths of its key, not pushed} for a version commit the store would
+     *         {@code refs/heads/main: outside the paths of its key or above 16 MiB, not pushed} for a version commit
+     *         the store would
      *         hold {@code main} before, nothing pushed; {@link StoreOutcome#REFUSED} or
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that refuses or cannot be reached, or
      *         {@link StoreOutcome#REFUSED} for a key of another type than Ed25519, nothing pushed; the passed-on

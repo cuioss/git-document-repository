@@ -384,11 +384,16 @@ hold then moves every branch of the clone to its checked tip. A target held befo
 key ends the save as `NotSaved`, `REFUSED`, detail `<target>: held before <commit id>`, nothing written or pushed; the
 draft is kept. The base is the target's local tip, so a target the remote deleted starts at `main` again.
 
-JGit 7.8.1 `Transport.fetch` uses the clone's configured specifications only for an empty list, and
-`FetchProcess.deleteStaleTrackingRefs` deletes only references matching a fetched destination
+JGit 7.8.1 `Transport.fetch` adds to the given list each configured specification of the clone that has a destination
+and whose source equals a given one: in the store's clone the `remote.origin.fetch` specifications
+`+refs/heads/*:refs/heads/*`, `+refs/tags/*:refs/tags/*` and `+refs/notes/*:refs/notes/*`. `FetchProcess` writes a
+remote reference only to the destination of the first specification that matches it, a given one before an added one,
+so the added `refs/heads/*` writes nothing; `FetchProcess.deleteStaleTrackingRefs` deletes the references matching the
+destination of any specification of the list, the added ones included, which prunes a branch the remote deleted (_Clone-only fetch namespace_ in <<GDR-STORE-26>>)
 (link:{jgit-src}/transport/FetchProcess.java[JGit 7.8.1 `FetchProcess`], checked in the sources jar of
-`org.eclipse.jgit` 7.8.1.202611041320-r). So drafts and `refs/applied/` are never pruned, even in a reused clone whose
-stored specifications reach further.
+`org.eclipse.jgit` 7.8.1.202611041320-r). No specification of the list has a destination below `refs/drafts/` or
+`refs/applied/`, so drafts and applied-draft references are never pruned; a configured specification whose source is
+one of the given ones and whose destination lies there would be added too.
 
 *Changes.* The draft's changes are the paths changed from the merge base of draft tip and base (JGit's
 `RevFilter.MERGE_BASE`) to the draft tip, read with `RepositoryReader.changes`. Without a merge base, also on a first
@@ -1903,7 +1908,8 @@ remote accepted, a save or finalize writes the pushed commit to the fetched refe
 would, so a later hold does not take the branch back.
 
 A branch the remote deleted is removed by the pruning fetch itself as well: `Transport.fetch` adds the configured
-`remote.origin.fetch` specification of the clone, `+refs/heads/*:refs/heads/*`, whose source is the requested one, and
+`remote.origin.fetch` specification of the clone, `+refs/heads/*:refs/heads/*`, whose source is the requested one;
+`FetchProcess` writes no branch through it, since the requested specification matched every remote branch first, and
 `FetchProcess.deleteStaleTrackingRefs` prunes by it (sources of JGit 7.8.1.202611041320-r). The hold visits every
 branch it holds as well as every reference, so the hold of such a branch is released.
 
@@ -1952,9 +1958,10 @@ content (xref:../../doc/requirements/git-core.adoc#GDR-CORE-6[GDR-CORE-6],
 xref:../../doc/adr/0001-Documents_are_written_in_core_without_working_trees_and_references_move_by_compare-and-swap.adoc[ADR 0001]):
 a file is taken from the side that changed it, and one both parents changed
 differently conflicts, also where their lines would merge cleanly. The hold applies the rule file by file to the merge
-base and the two parents, all read through its own walk. Whether JGit refuses the merge, for a path it rejects or a tree
-too large, is asked by running its merger on the three trees alone, which reads no commit (checked in the sources of
-JGit 7.8.1.202611041320-r). Unlike `InCoreMerger`, which returns a failed read as a refusal, the hold ends as `FAILED`
+base and the two parents, all read through its own walk. Whether JGit refuses the merge, for a path it rejects, a tree
+with two entries of one name or a tree too large, is asked by running its merger on the three trees alone, which reads
+no commit (checked in the sources of JGit 7.8.1.202611041320-r: for two entries of one name, two files or a file and a
+directory, `DirCacheBuilder.finish` throws an `IllegalStateException` out of the merger). Unlike `InCoreMerger`, which returns a failed read as a refusal, the hold ends as `FAILED`
 when an object cannot be read.
 
 The signer chooses the parents of a merge. Were any parent's content accepted where the merger cannot say what the
@@ -2002,7 +2009,7 @@ of its parents (_Changed paths_ above), so a version that merges the working bra
 from either. When the check is
 `OUTSIDE_PATHS`, which happens only when the store's own signing key is listed with `paths` that do not cover what the
 operation writes, or when a key is restricted and the commit is above the read bound, the save ends as `NotSaved` and the finalize as a result, both `REFUSED` with the detail
-`<target branch>: outside the paths of its key, not pushed` (`BranchHold.OUTSIDE_OWN_PATHS`; a finalize names
+`<target branch>: outside the paths of its key or above 16 MiB, not pushed` (`BranchHold.OUTSIDE_OWN_PATHS`; a finalize names
 `refs/heads/main`). Nothing is pushed, no branch, fetched reference or version reference moves, and the drafts are
 kept. Pushed, the commit would be held by the next open or fetch of every clone, this one included. Without
 `signing.allowed-signers`, or when no entry carries `paths`, nothing is checked; a file that cannot be read ends the operation with the result of
@@ -2055,10 +2062,12 @@ pair.
   repair releases it, also a root commit and with a later offense on the file; such a merge is restored by the three-way
   content, also with a conflicting file and with a parent that cannot be loaded whole, and by the first parent's with two
   merge bases or more than two parents; a merge the merger refuses for a path is restored by the first parent's, also
-  above the bound; a file both parents changed in different lines is restored by either parent's content and not by the
+  above the bound, and so is a merge of a parent tree with two entries of one name, two files or a file and a
+  directory, on the changed path or elsewhere, in one parent or both; a file both parents changed in different lines is restored by either parent's content and not by the
   combined one, with and without a commit above the bound in the history; on a
   loose object that cannot be loaded whole, `open` holds it and moves the branch back, with and without the fetched
-  reference; an own save or finalize above the bound is `REFUSED` and not pushed, and pushed without a restricted key.
+  reference; an own save or finalize above the bound is `REFUSED` and not pushed, and an own save above the bound is
+  pushed without a restricted key.
 * `AnchorEngineTest` (nested class `Held`): no checkpoint while a branch is held, the version anchored, the checkpoint
   created after the release.
 * `StoreReferencesTest`: the namespace and its specifications; `PUSH_REF_SPECS` never carry `refs/fetched/`.
@@ -2252,7 +2261,9 @@ after the fetch ran and with no branch moved by the hold. The `IOException`, `Co
 name>`, logged at DEBUG with the class only. A lost swap is read and checked again, up to three times, then the
 passed-on `FAILED`, detail `<branch>: the held tip was not moved`. A save, finalize or due check ends with that
 result, as with any failed fetch. The merger's `InvalidPathException` and `LargeObjectException` on an offending
-merge's trees are caught by type and read as a refused merge (<<GDR-STORE-26>>). Every other exception propagates; an `IllegalStateException` (`a held commit reaches no offending commit`) would mark a broken
+merge's trees, and the `IllegalStateException` its `DirCacheBuilder.finish` throws for a tree with two entries of one
+name, are caught by type around the merger alone and read as a refused merge (<<GDR-STORE-26>>). Every other exception
+propagates; an `IllegalStateException` elsewhere (`a held commit reaches no offending commit`) would mark a broken
 invariant of the hold, not an expected failure.
 
 | `BranchHold.pushed`, the fetched reference of a branch after an accepted push of a save or finalize

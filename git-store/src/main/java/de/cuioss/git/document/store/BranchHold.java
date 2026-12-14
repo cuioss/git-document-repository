@@ -66,7 +66,8 @@ import org.jspecify.annotations.Nullable;
  * branch, and by a save or finalize to the commit it pushed, which it checked before the push ({@link #outsidePaths})
  * on top of a tip this class passed. A branch the remote
  * deleted is removed by the pruning fetch itself as well: JGit 7.8.1 {@code Transport.fetch} adds the configured
- * {@code remote.origin.fetch} specification of the clone, whose source is the requested one, and
+ * {@code remote.origin.fetch} specification of the clone, whose source is the requested one, through which
+ * {@code FetchProcess} writes no branch, since the requested specification matched every remote branch first, and
  * {@code FetchProcess.deleteStaleTrackingRefs} prunes by it. The hold covers branches: the Git tags, the version tags
  * among them, are fetched into the clone as the remote holds them, unchecked. The allowed signers are read from
  * {@code signing.allowed-signers} on every open and every fetch, never from the repository. Without that key, or with a
@@ -126,9 +127,9 @@ final class BranchHold {
 
     /**
      * The detail, after the target branch, of a save or finalize whose commit lies outside the paths of the store's own
-     * key; the commit is not pushed.
+     * key, or is above {@link ExplicitSave#BLOB_LIMIT} while a key is restricted; the commit is not pushed.
      */
-    static final String OUTSIDE_OWN_PATHS = ": outside the paths of its key, not pushed";
+    static final String OUTSIDE_OWN_PATHS = ": outside the paths of its key or above 16 MiB, not pushed";
 
     /** The detail, after the branch, of a branch whose compare-and-swap was lost on every attempt. */
     static final String NOT_MOVED = ": the held tip was not moved";
@@ -711,8 +712,8 @@ final class BranchHold {
         }
 
         /**
-         * Whether JGit's merger refuses the trees of a merge with at most one merge base, for a path it rejects or a
-         * tree too large to load. It is given the trees alone, so it reads no commit.
+         * Whether JGit's merger refuses the trees of a merge with at most one merge base, for a path it rejects, a tree
+         * with two entries of one name or a tree too large to load. It is given the trees alone, so it reads no commit.
          *
          * @throws CorruptObjectException if a tree ends inside an entry, which no check of a commit reads for a tree of
          *                                the merge base: JGit 7.8.1 {@code CanonicalTreeParser} throws an unchecked
@@ -726,7 +727,14 @@ final class BranchHold {
                         : CommitParsing.parseCommit(walk, bases.getFirst()).getTree();
                 inserter.flush();
                 trees.setBase(base);
-                trees.merge(ours.getTree(), theirs.getTree());
+                try {
+                    trees.merge(ours.getTree(), theirs.getTree());
+                } catch (IllegalStateException e) {
+                    // JGit 7.8.1 DirCacheBuilder.finish, which the merger calls, throws it for a tree with two
+                    // entries of one name: two files ("Duplicate stages not allowed"), or a file and a directory
+                    // (its subclass DirCacheNameConflictException); the tree reads, the merger refuses it
+                    return true;
+                }
                 return false;
             } catch (InvalidPathException | LargeObjectException e) {
                 return true;

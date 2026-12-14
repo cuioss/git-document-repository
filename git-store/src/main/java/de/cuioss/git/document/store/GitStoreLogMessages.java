@@ -304,7 +304,8 @@ public final class GitStoreLogMessages {
          * path.
          */
         public static final LogRecord BRANCH_HELD = LogRecordModel.builder()
-                .template("Held a branch of repository %s at commit %s before the commit %s outside the paths of its key")
+                .template("Held a branch of repository %s at commit %s before the commit %s outside the paths of its key"
+                        + " or above 16 MiB")
                 .prefix(PREFIX)
                 .identifier(115)
                 .build();

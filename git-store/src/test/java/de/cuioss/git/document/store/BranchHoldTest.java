@@ -37,6 +37,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -75,6 +77,7 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -524,7 +527,7 @@ class BranchHoldTest {
         var working = commit(remote.repository(), StoreReferences.target(documentKey), keys.unrestricted(),
                 files(history.inside(), paths.other(), word()), history.second());
         var author = persons.caller(word() + "P0");
-        var refused = "refs/heads/main: outside the paths of its key, not pushed";
+        var refused = "refs/heads/main: outside the paths of its key or above 16 MiB, not pushed";
 
         try (var writer = value(open(remote, keys, signersFile(writerRestricted(keys, paths))))) {
             var draft = writer.draft(author, mainKey,
@@ -831,7 +834,7 @@ class BranchHoldTest {
         var working = commit(remote.repository(), StoreReferences.target(documentKey), keys.unrestricted(),
                 files(history.inside(), paths.other(), word()), history.second());
         var author = persons.caller(word() + "P0");
-        var refused = "refs/heads/main: outside the paths of its key, not pushed";
+        var refused = "refs/heads/main: outside the paths of its key or above 16 MiB, not pushed";
         var file = signersFile(keys.lines(paths));
 
         try (var writer = value(open(remote, keys, file))) {
@@ -1435,5 +1438,140 @@ class BranchHoldTest {
         try (RevWalk walk = new RevWalk(repository)) {
             return walk.parseCommit(commit).getTree().copy();
         }
+    }
+
+    /** The shapes of a tree with two entries of one name. */
+    enum Duplicate {
+        FILE_ELSEWHERE, FILE_AND_DIRECTORY_ELSEWHERE, FILE_ON_CHANGED_PATH, FILE_AND_DIRECTORY_ON_CHANGED_PATH,
+        FILE_IN_BOTH_PARENTS
+    }
+
+    /** One raw entry of a tree. */
+    private record RawEntry(byte[] name, FileMode mode, ObjectId id) {
+    }
+
+    /** The top-level entries of a tree. */
+    private static List<RawEntry> entriesOf(Repository repository, ObjectId tree) throws IOException {
+        List<RawEntry> entries = new ArrayList<>();
+        try (var walk = new TreeWalk(repository)) {
+            walk.addTree(tree);
+            while (walk.next()) {
+                entries.add(new RawEntry(walk.getRawPath(), walk.getFileMode(0), walk.getObjectId(0)));
+            }
+        }
+        return entries;
+    }
+
+    /** Writes a tree of the entries in Git's order, keeping two entries of one name, which TreeFormatter allows. */
+    private static ObjectId rawTree(Repository repository, List<RawEntry> entries) throws IOException {
+        List<RawEntry> sorted = new ArrayList<>(entries);
+        sorted.sort((a, b) -> Arrays.compareUnsigned(sortName(a), sortName(b)));
+        var tree = new TreeFormatter();
+        for (RawEntry entry : sorted) {
+            tree.append(entry.name(), entry.mode(), entry.id());
+        }
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var id = inserter.insert(tree);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    private static byte[] sortName(RawEntry entry) {
+        return FileMode.TREE.equals(entry.mode())
+                ? (new String(entry.name(), StandardCharsets.UTF_8) + "/").getBytes(StandardCharsets.UTF_8)
+                : entry.name();
+    }
+
+    private static ObjectId blob(Repository repository) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var id = inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8));
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /** A tree of the given one with two more entries of the name: two files, or a file and a directory. */
+    private static ObjectId withTwice(Repository repository, ObjectId tree, String name, boolean directory)
+            throws IOException {
+        List<RawEntry> entries = new ArrayList<>(entriesOf(repository, tree));
+        byte[] raw = name.getBytes(StandardCharsets.UTF_8);
+        entries.add(new RawEntry(raw, FileMode.REGULAR_FILE, blob(repository)));
+        entries.add(directory
+                ? new RawEntry(raw, FileMode.TREE, rawTree(repository,
+                List.of(new RawEntry(word().getBytes(StandardCharsets.UTF_8), FileMode.REGULAR_FILE, blob(repository)))))
+                : new RawEntry(raw, FileMode.REGULAR_FILE, blob(repository)));
+        return rawTree(repository, entries);
+    }
+
+    /**
+     * A tree of the given one whose directory {@code a} of the path {@code a/b} holds the file {@code b} as before and
+     * a second entry {@code b}: a file of another content, or a directory.
+     */
+    private static ObjectId withChangedPathTwice(Repository repository, ObjectId tree, String path, boolean directory)
+            throws IOException {
+        String[] parts = path.split("/", 2);
+        List<RawEntry> entries = new ArrayList<>();
+        for (RawEntry entry : entriesOf(repository, tree)) {
+            if (Arrays.equals(entry.name(), parts[0].getBytes(StandardCharsets.UTF_8))) {
+                entries.add(new RawEntry(entry.name(), FileMode.TREE,
+                        withTwice(repository, entry.id(), parts[1], directory)));
+            } else {
+                entries.add(entry);
+            }
+        }
+        return rawTree(repository, entries);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Duplicate.class)
+    @DisplayName("GDR-STORE-26: an offending merge of a parent tree with two entries of one name, which the merger refuses, is restored only as its first parent holds the files")
+    void mergeOfATreeWithTwoEntriesOfOneName(Duplicate shape, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        Map<String, String> base = new LinkedHashMap<>();
+        base.put(paths.inside(), word());
+        base.put(paths.outside(), word());
+        var root = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base);
+        var changed = files(base, paths.outside(), word());
+        var changedTree = tree(repository, changed, new byte[0], null);
+        var baseTree = treeOf(repository, root);
+        var sideTree = switch (shape) {
+            case FILE_ELSEWHERE, FILE_IN_BOTH_PARENTS -> withTwice(repository, baseTree, paths.other(), false);
+            case FILE_AND_DIRECTORY_ELSEWHERE -> withTwice(repository, baseTree, paths.other(), true);
+            case FILE_ON_CHANGED_PATH -> withChangedPathTwice(repository, baseTree, paths.outside(), false);
+            case FILE_AND_DIRECTORY_ON_CHANGED_PATH -> withChangedPathTwice(repository, baseTree, paths.outside(), true);
+        };
+        var firstTree = shape == Duplicate.FILE_IN_BOTH_PARENTS
+                ? rawTree(repository, mergedEntries(repository, changedTree, sideTree, paths.other()))
+                : changedTree;
+        var first = commitTree(repository, StoreReferences.MAIN, keys.unrestricted(), firstTree, root);
+        var sideCommit = commitTree(repository, side(), keys.unrestricted(), sideTree, root);
+        var offending = commitTree(repository, StoreReferences.MAIN, keys.restricted(), sideTree, first, sideCommit);
+        var expected = heldMain(first, offending);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            var rolledBack = writer.heldBranches();
+            commitTree(repository, StoreReferences.MAIN, keys.unrestricted(), firstTree, offending);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(expected, rolledBack, "held before the merge"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "the first parent's content restores"));
+        }
+    }
+
+    /** The entries of a tree with the entries of another tree of one name added. */
+    private static List<RawEntry> mergedEntries(Repository repository, ObjectId tree, ObjectId from, String name)
+            throws IOException {
+        List<RawEntry> entries = new ArrayList<>(entriesOf(repository, tree));
+        for (RawEntry entry : entriesOf(repository, from)) {
+            if (Arrays.equals(entry.name(), name.getBytes(StandardCharsets.UTF_8))) {
+                entries.add(entry);
+            }
+        }
+        return entries;
     }
 }
