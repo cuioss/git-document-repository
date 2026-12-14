@@ -216,6 +216,12 @@ continue the first login, call `login` again, which holds a new pseudonym that n
 then `create` or `bind` (`FirstLoginTest#shouldDropErasedPseudonymAfterRefusedCreate`); no `drop` is needed. Every
 other refusal of `create` keeps the held pseudonym.
 
+While `erasures.yaml` of the tip does not read as a sequence (larger than 1 MiB, no YAML, or another root), `create`
+cannot tell whether the held pseudonym is erased: it is `MALFORMED` with
+`erasures.yaml: does not read as a sequence of at most 1048576 bytes`, so no person gets a new entry until the file is
+repaired (`FirstLoginTest#shouldRefuseCreateOverUnreadableErasures`). A file without content, or with comments only,
+records no erasure.
+
 While a first login holds a pseudonym, `pseudonym(authority, subject)` answers it on every thread, so a write the
 application makes for that person meanwhile is authored under a pseudonym that has no entry yet. A `create` gives that
 pseudonym its entry. If the person binds another, prefilled entry instead, or `create` and `bind` answer the pseudonym
@@ -339,7 +345,8 @@ What the application owes:
 * *Close the subscription* `attach` returned when the instance is no longer used; this ends the store's calls.
 * *Initialise `erasures.yaml` as a block sequence or as the empty flow sequence `[]`* when creating it. A file that
   holds `[]` on a line of its own is appended to as an empty sequence; any other flow sequence refuses every erasure
-  with `erasures.yaml: not a block sequence`, because an erasure appends an item line.
+  with `erasures.yaml: not a block sequence`, because an erasure appends an item line. A file that does not read as a
+  sequence at all refuses every `create` of a first login too.
 * *Keep `main` protected* on the Git server: only the technical user may push, nobody may force-push, and nobody but
   the technical user may delete it (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-8[GDR-DIR-8]).
 * *Assign no person's name or e-mail address as a catalog id*: the path of a catalog entry file holds its id and can

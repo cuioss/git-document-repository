@@ -697,6 +697,18 @@ final class PersonYaml {
         return kept.toString().getBytes(UTF_8);
     }
 
+    /**
+     * Tells whether a content holds no document content: every line is blank, a comment, a directive or a start marker,
+     * after a byte order mark if it starts with one.
+     */
+    static boolean holdsNoContent(byte[] content) {
+        String text = new String(content, UTF_8);
+        if (!text.isEmpty() && text.charAt(0) == BYTE_ORDER_MARK) {
+            text = text.substring(1);
+        }
+        return text.lines().allMatch(PersonYaml::isOutsideContent);
+    }
+
     /** Tells whether a line holds no content of the document: blank, a comment, a directive or the start marker. */
     private static boolean isOutsideContent(String line) {
         String trimmed = line.strip();

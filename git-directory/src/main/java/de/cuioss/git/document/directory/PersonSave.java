@@ -27,6 +27,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.function.ToLongFunction;
 import java.util.stream.Stream;
 
@@ -65,6 +66,10 @@ import org.jspecify.annotations.Nullable;
  * any draft is written, so an unchanged save never skips the check; so are edits whose form merged with the edits the
  * check adds changes nothing, which then write no draft either. A tip that holds them only after the fetch of the save
  * itself is left to the store, which writes no commit for a tree the tip already holds.
+ * <p>
+ * The store also calls no step for a draft it finds unchanged against the tip the draft started on, which a draft left
+ * behind can be while {@code main} holds other content. The store deletes that draft, and the save runs once more, so
+ * a save that is reported as saved has run its check.
  * <p>
  * A step that refuses records its {@link Reason} in itself, since a {@link SaveStep.Refusal} carries no text, and the
  * save maps it to {@link Result.Refused}.
@@ -145,7 +150,13 @@ final class PersonSave {
          * {@code erasures.yaml} with the item would be larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes, which the
          * reading leaves out whole, so that every former member would stop resolving.
          */
-        ERASURES_TOO_LARGE
+        ERASURES_TOO_LARGE,
+
+        /**
+         * {@code erasures.yaml} on the tip does not read as a sequence, so whether it records the pseudonym of a new
+         * entry cannot be told.
+         */
+        ERASURES_UNREADABLE
     }
 
     /**
@@ -257,8 +268,13 @@ final class PersonSave {
      * tip, the check runs on that tip, its refusal ends the save as {@link Refused} and its acceptance as
      * {@link Saved} with no commit written; edits the check adds that would change the tip are saved with the draft's.
      * Otherwise the draft is saved, its step checking the tip of every attempt.
+     * <p>
+     * A draft a failed or refused save left behind can hold these edits already. The store then finds no change in the
+     * draft, calls no step and deletes it, although {@code main} may hold other content meanwhile. The save therefore
+     * runs once more, without that draft; a second run that ends the same way is the passed-on
+     * {@link GitOutcome#CONFLICT}.
      *
-     * @param writer      the attached writer of the persons' repository
+     * @param writer     the attached writer of the persons' repository
      * @param clone       the bare clone of the writer, whose {@code main} the check of unchanged edits reads
      * @param caller      the caller of the commit, whose pseudonym the writer resolves as its author and
      *                    {@code Actor}: the pair of the first login, the administrator for a prefilled entry
@@ -275,25 +291,40 @@ final class PersonSave {
     @SuppressWarnings("java:S107")
     static Result save(StoreWriter writer, Repository clone, Caller caller, String pseudonym, Attestation attestation,
             List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
+        Supplier<Optional<Result>> run = () -> run(new Target(writer, clone), caller, pseudonym, attestation, edits,
+                message, index, check);
+        return run.get().or(run).orElseGet(() -> new Failed(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
+                MainTip.MAIN + ": the draft of the entry changed during the save"))));
+    }
+
+    /**
+     * One run of a save: the check of unchanged edits, else the save of their draft.
+     *
+     * @return the result, or empty when the store found the draft unchanged and asked no check
+     */
+    // the eight arguments are the independent inputs of one save of the store, none derived from another
+    @SuppressWarnings("java:S107")
+    private static Optional<Result> run(Target target, Caller caller, String pseudonym, Attestation attestation,
+            List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
         List<GitTreeEdit> draftEdits = edits;
         try {
-            StoreResult<MainTip> local = MainTip.read(clone, PersonIndex.SCOPE);
+            StoreResult<MainTip> local = MainTip.read(target.repository(), PersonIndex.SCOPE);
             if (!local.isOk()) {
-                return new Failed(local);
+                return Optional.of(new Failed(local));
             }
             if (unchangedOn(Objects.requireNonNull(local.value()), edits, index, check)) {
-                Unchanged unchanged = onFetchedTip(writer, clone, edits, index, check);
+                Unchanged unchanged = onFetchedTip(target.writer(), target.repository(), edits, index, check);
                 Result ended = unchanged.result();
                 if (ended != null) {
-                    return ended;
+                    return Optional.of(ended);
                 }
                 draftEdits = unchanged.edits();
             }
         } catch (IOException | UncheckedIOException e) {
-            return new Failed(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
-                    MainTip.MAIN + ": " + e.getClass().getSimpleName())));
+            return Optional.of(new Failed(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
+                    MainTip.MAIN + ": " + e.getClass().getSimpleName()))));
         }
-        return saveDraft(new Target(writer, clone), caller, pseudonym, attestation, draftEdits, message, index, check);
+        return saveDraft(target, caller, pseudonym, attestation, draftEdits, message, index, check);
     }
 
     /**
@@ -366,10 +397,14 @@ final class PersonSave {
     private record Unchanged(@Nullable Result result, List<GitTreeEdit> edits) {
     }
 
-    /** Saves the draft of the edits, its step checking the tip of every attempt. */
+    /**
+     * Saves the draft of the edits, its step checking the tip of every attempt.
+     *
+     * @return the result, or empty when the store found the draft unchanged and asked no check
+     */
     // the eight arguments are the independent inputs of one save of the store, none derived from another
     @SuppressWarnings("java:S107")
-    private static Result saveDraft(Target target, Caller caller, String pseudonym, Attestation attestation,
+    private static Optional<Result> saveDraft(Target target, Caller caller, String pseudonym, Attestation attestation,
             List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
         var key = new DocumentKey(PERSONS, pseudonym);
         StoreWriter writer = target.writer();
@@ -377,20 +412,22 @@ final class PersonSave {
         // the save as the store's identity conflict instead of looking for the draft under another pseudonym
         StoreResult<String> author = writer.pseudonym(caller);
         if (!author.isOk()) {
-            return new Failed(author);
+            return Optional.of(new Failed(author));
         }
         Caller expecting = caller.expecting(Objects.requireNonNull(author.value()));
         StoreResult<String> drafted = writer.draft(expecting, key, edits, message);
         if (!drafted.isOk()) {
-            return new Failed(drafted);
+            return Optional.of(new Failed(drafted));
         }
         var step = new Step(check, index, target.repository());
         SaveResult saved = writer.save(expecting, attestation, key, Map.of(), message, step);
         return switch (saved) {
-            case SaveResult.Saved(String commitId) -> new Saved(commitId, step.wrote(commitId));
+            case SaveResult.Saved ignored when !step.applied -> Optional.empty();
+            case SaveResult.Saved(String commitId) -> Optional.of(new Saved(commitId, step.wrote(commitId)));
             case SaveResult.NotSaved notSaved when notSaved.outcome() == StoreOutcome.REFUSED
-                    && step.refusal() instanceof Refuse(Reason reason, String holder) -> new Refused(reason, holder);
-            default -> new Failed(saved.toResult());
+                    && step.refusal() instanceof Refuse(Reason reason, String holder) ->
+                Optional.of(new Refused(reason, holder));
+            default -> Optional.of(new Failed(saved.toResult()));
         };
     }
 
@@ -468,11 +505,11 @@ final class PersonSave {
         }
 
         /**
-         * Whether the save that ended at a commit wrote it: an attempt ran, and the commit is not the tip of the last
-         * one, which the store reports for edits that leave that tip as it is.
+         * Whether a save whose attempt ran wrote the commit it ended at: that commit is not the tip of the last
+         * attempt, which the store reports for edits that leave that tip as it is.
          */
         boolean wrote(String commitId) {
-            return applied && !commitId.equals(tip);
+            return !commitId.equals(tip);
         }
 
         /** The refusal of the last attempt, or {@code null} when it went ahead or none ran. */
@@ -680,20 +717,20 @@ final class PersonSave {
         }
 
         /**
-         * Tells whether {@code erasures.yaml} on the tip records a pseudonym, as
-         * {@link PersonIndex#erasureRecords(byte[], String)} decides it. Its size is asked before its content is read,
-         * so a file larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes, which the reading reads as empty, records
-         * none and never fails the check.
+         * Tells what {@code erasures.yaml} on the tip says about a pseudonym, as
+         * {@link PersonIndex#erasure(byte[], String)} decides it; a tip without the file records none. Its size is
+         * asked before its content is read, so a file larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes is
+         * unreadable without being loaded.
          *
          * @param pseudonym the pseudonym
-         * @return whether an item of the file records it
+         * @return what the file says about it
          */
-        boolean erased(String pseudonym) {
+        PersonIndex.Erasure erasure(String pseudonym) {
             if (size(PersonIndex.ERASURES).orElse(0) > DirectoryYaml.MAX_FILE_BYTES) {
-                return false;
+                return PersonIndex.Erasure.UNREADABLE;
             }
-            return content(PersonIndex.ERASURES).map(erasures -> PersonIndex.erasureRecords(erasures, pseudonym))
-                    .orElse(false);
+            return content(PersonIndex.ERASURES).map(erasures -> PersonIndex.erasure(erasures, pseudonym))
+                    .orElse(PersonIndex.Erasure.NOT_RECORDED);
         }
 
         /**

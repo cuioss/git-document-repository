@@ -18,8 +18,8 @@ its schema and to offer the catalogs as its `CatalogResolver`. Person entries ar
 The statements here rest on the JGit 7.8.1 API: the exceptions of a blob read (<<failure-analysis>>), the reads of an
 object by id and the tree walks that find the files.
 
-<<GDR-DIR-1>> to <<GDR-DIR-8>> are implemented; the later requirements are met in part or not at all, as their notes
-in the requirements say. The module has the outcome list `DirectoryOutcome` and the
+<<GDR-DIR-1>>, <<GDR-DIR-3>> to <<GDR-DIR-6>> and <<GDR-DIR-8>> are implemented; <<GDR-DIR-2>>, <<GDR-DIR-7>> and
+the later requirements are met in part or not at all, as their notes in the requirements say. The module has the outcome list `DirectoryOutcome` and the
 result `DirectoryResult` (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]). The provider writes through
 its attested methods, which take the application's attestation
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]) and, for the administrator writes and the
@@ -413,8 +413,16 @@ would author a write of the person under a former member; `pseudonym` refuses th
 new pseudonym, which nothing links to the erased one, and a `create` after that login saves under it
 (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6],
 `FirstLoginTest#shouldDropErasedPseudonymAfterRefusedCreate`). Every other refusal of `create` keeps the held
-pseudonym. A file too large to read, or one that
-does not read as YAML, records none, as the reading reads it (<<GDR-DIR-4>>). `saveUnbound` draws a fresh pseudonym,
+pseudonym.
+
+While `erasures.yaml` does not read as a sequence, because it is larger than 1 MiB, no YAML or has another root,
+`create` cannot tell whether it records the held pseudonym: it is `MALFORMED` with
+`erasures.yaml: does not read as a sequence of at most 1048576 bytes`, writes nothing and keeps the held pseudonym,
+so it succeeds after the operator repairs the file
+(`FirstLoginTest#shouldRefuseCreateOverUnreadableErasures`). A file that holds only blank lines, comments, directives
+and document start markers records no erasure and refuses nothing
+(`FirstLoginTest#shouldCreateOverAnErasureFileWithoutItems`). The reading of the directory still reads an unreadable
+file as empty (<<GDR-DIR-4>>). `saveUnbound` draws a fresh pseudonym,
 which is equal to an erased one with a chance of 2^-128^; this is accepted, and such an entry resolves to the new
 member, since a member wins over an erasure item.
 
@@ -550,6 +558,11 @@ leaves that draft unchanged in the local bare clone, never pushed (`StoreWriter.
 the draft stays until the application calls `StoreWriter.expireDrafts` and the draft is unchanged for
 `drafts.expiry` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]), which the module never calls,
 or until a later save of the same entry by the same pseudonym adds onto it and, once saved, deletes it.
+
+Such a draft can hold the edits of a later save already, after `main` moved to other content. The store then finds no
+change in the draft, asks no step and deletes it (`ExplicitSave`). `PersonSave.save` therefore runs once more when the
+store saved without asking the step, now without that draft, so a reported save has checked the tip and `main` holds
+its edits (`PersonSaveTest#shouldSaveFormerValueOverALeftoverDraft`). A second such end is the passed-on `CONFLICT`.
 
 `FirstLoginTest` covers the first login.
 

@@ -187,6 +187,13 @@ public final class GitPersonDirectory implements PersonDirectory {
             + DirectoryYaml.MAX_FILE_BYTES + " bytes with the item";
 
     /**
+     * The detail of a new entry while {@code erasures.yaml} on the tip does not read as a sequence, so that whether it
+     * records the pseudonym of the entry cannot be told; it names no value.
+     */
+    static final String ERASURES_UNREADABLE_DETAIL = PersonIndex.ERASURES + ": does not read as a sequence of at most "
+            + DirectoryYaml.MAX_FILE_BYTES + " bytes";
+
+    /**
      * The detail of a new entry that would bring the entry files on the tip above the most the reading takes, so that
      * the directory would stop reading; it names no value.
      */
@@ -1030,10 +1037,11 @@ public final class GitPersonDirectory implements PersonDirectory {
                         if (tip.content(PersonSave.path(pseudonym)).isPresent()) {
                             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
                         }
-                        if (tip.erased(pseudonym)) {
-                            return new PersonSave.Refuse(PersonSave.Reason.PSEUDONYM_ERASED, null);
-                        }
-                        return newEntryAdmitted(tip);
+                        return switch (tip.erasure(pseudonym)) {
+                            case RECORDED -> new PersonSave.Refuse(PersonSave.Reason.PSEUDONYM_ERASED, null);
+                            case UNREADABLE -> new PersonSave.Refuse(PersonSave.Reason.ERASURES_UNREADABLE, null);
+                            case NOT_RECORDED -> newEntryAdmitted(tip);
+                        };
                     });
         }
     }
@@ -1454,6 +1462,8 @@ public final class GitPersonDirectory implements PersonDirectory {
                     ERASURES_DETAIL));
             case ERASURES_TOO_LARGE -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
                     ERASURES_FULL_DETAIL));
+            case ERASURES_UNREADABLE -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                    ERASURES_UNREADABLE_DETAIL));
             case TOO_MANY_ENTRIES -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
                     TOO_MANY_ENTRIES_DETAIL));
             case ENTRY_BOUND, SUBJECT_HASH_BOUND, NO_MATCHING_MEMBERSHIP ->
@@ -1760,7 +1770,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             case ENTRY_BOUND, NO_MATCHING_MEMBERSHIP ->
                 DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
             case ENTRY_MISSING, ENTRY_EXISTS, PSEUDONYM_ERASED, AUTHOR_UNBOUND, ENTRY_UNBOUND, ENTRY_TOO_LARGE,
-                ENTRY_NOT_EDITABLE, TOO_MANY_ENTRIES, ERASURES_NOT_A_SEQUENCE, ERASURES_TOO_LARGE ->
+                ENTRY_NOT_EDITABLE, TOO_MANY_ENTRIES, ERASURES_NOT_A_SEQUENCE, ERASURES_TOO_LARGE,
+                ERASURES_UNREADABLE ->
                 prefillRefused(reason);
         };
     }

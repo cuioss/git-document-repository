@@ -82,6 +82,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * GDR-DIR-3: the first login of a user against the person directory {@code git}, through a real {@code StoreWriter} of
@@ -307,6 +309,54 @@ class FirstLoginTest {
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
                     () -> assertTrue(entryFiles(remote.repository()).isEmpty(), "no entry file"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"pseudonym: p-00000000000000000000000001\n", "<<<<<<< ours\n- a\n", "too large"})
+    @DisplayName("GDR-DIR-3, GDR-DIR-6: create is MALFORMED and writes nothing while erasures.yaml of the tip does not read")
+    void shouldRefuseCreateOverUnreadableErasures(String erasures, @Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String name = word();
+        String content = "too large".equals(erasures) ? "# " + "x".repeat(DirectoryYaml.MAX_FILE_BYTES) + "\n"
+                : erasures;
+
+        try (var ignored = attached(remote, alias, persons)) {
+            recorded(persons.login(AUTHORITY, subject));
+            ObjectId tip = commitOnMain(remote.repository(),
+                    Map.of("README.md", word(), PersonIndex.ERASURES, content));
+
+            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), created.outcome(),
+                            () -> "an erased pseudonym cannot be told apart: " + created.detail()),
+                    () -> assertEquals(GitPersonDirectory.ERASURES_UNREADABLE_DETAIL, created.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertTrue(entryFiles(remote.repository()).isEmpty(), "no entry file"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "# none yet\n", "[]\n"})
+    @DisplayName("GDR-DIR-3: create writes the entry while erasures.yaml of the tip holds no item")
+    void shouldCreateOverAnErasureFileWithoutItems(String erasures, @Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES, erasures));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            recorded(persons.login(AUTHORITY, subject));
+
+            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+
+            assertTrue(created.isOk(), () -> "no erasure is recorded: " + created.detail());
         }
     }
 

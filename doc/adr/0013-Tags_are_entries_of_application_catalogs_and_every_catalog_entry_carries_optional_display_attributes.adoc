@@ -56,7 +56,7 @@ it?
 * *A catalog search leaves out retired entries* unless the query asks for them.
 * *A retired tag is never newly set* on a person, an entry or a document. Existing references still resolve, and a
   document already holding one stays saveable. On catalog entries this binds whoever edits a catalog; the libraries
-  cannot enforce it there.
+  do not enforce it there.
 * *One window is accepted* (2026-12-08) in that check, as
   xref:../requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11] states it.
 

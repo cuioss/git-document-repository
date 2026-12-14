@@ -341,23 +341,41 @@ final class PersonIndex {
         }
     }
 
+    /** What {@value #ERASURES} says about a pseudonym. */
+    enum Erasure {
+
+        /** An item records the pseudonym. */
+        RECORDED,
+
+        /** No item records the pseudonym. */
+        NOT_RECORDED,
+
+        /** The file does not read as a sequence, so whether it records the pseudonym cannot be told. */
+        UNREADABLE
+    }
+
     /**
-     * Tells whether the content of {@value #ERASURES} records a pseudonym, without logging; the check of a save step
+     * Tells what the content of {@value #ERASURES} says about a pseudonym, without logging; the check of a save step
      * that must not write an entry under an erased pseudonym. An item records the pseudonym when it is a mapping whose
      * {@code pseudonym} is that pseudonym, also an item the reading leaves out for another rule, so an erasure is never
-     * undone by a broken date. A file the reading reads as empty, larger than {@value DirectoryYaml#MAX_FILE_BYTES}
-     * bytes, no YAML or no sequence at its root, records none.
+     * undone by a broken date. A file that holds only blank lines, comments, directives and document start markers
+     * records none. Any other file that the reading reads as empty, larger than {@value DirectoryYaml#MAX_FILE_BYTES}
+     * bytes, no YAML or no sequence at its root, is {@link Erasure#UNREADABLE}.
      *
      * @param content   the content of {@value #ERASURES}
      * @param pseudonym the pseudonym
-     * @return whether an item records it
+     * @return what the file says about it
      */
-    static boolean erasureRecords(byte[] content, String pseudonym) {
+    static Erasure erasure(byte[] content, String pseudonym) {
         StoreResult<Object> read = DirectoryYaml.read(content);
-        if (!read.isOk() || !(read.value() instanceof List<?> items)) {
-            return false;
+        if (read.isOk() && read.value() instanceof List<?> items) {
+            boolean recorded = items.stream()
+                    .anyMatch(item -> item instanceof Map<?, ?> keys && pseudonym.equals(keys.get(PSEUDONYM)));
+            return recorded ? Erasure.RECORDED : Erasure.NOT_RECORDED;
         }
-        return items.stream().anyMatch(item -> item instanceof Map<?, ?> keys && pseudonym.equals(keys.get(PSEUDONYM)));
+        return content.length <= DirectoryYaml.MAX_FILE_BYTES && PersonYaml.holdsNoContent(content)
+                ? Erasure.NOT_RECORDED
+                : Erasure.UNREADABLE;
     }
 
     /** Checks a required ISO 8601 calendar date and returns it. */

@@ -19,7 +19,8 @@ Roles stay descriptive and assignments immediate:
 * *Hence no staging.* An assignment is valid at once, without pending state or confirmation by a team lead or an
   administrator. The directory's history shows who changed what.
 * *Roles and teams come from a catalog*, picked, not typed; the person directory checks only that they are not
-  blank. A missing entry is requested and added by a commit outside the libraries (<<_catalogs>>).
+  blank. A missing entry is requested and added by a commit on `main`, which the libraries check only when the
+  application asks for it (<<_catalogs>>).
 * *Tags grant nothing either* (<<_tags>>).
 
 Should a later iteration derive rights from roles, self-chosen ones must not grant them: such assignments need a
