@@ -170,8 +170,7 @@ final class SchemaChecks {
      * the values of the file, so a segment counts as the keyword {@value #PATTERN_PROPERTIES} only where the object
      * that holds it is a schema object; a member that only has the name, such as a property or an entry of
      * {@code $defs} named {@value #PATTERN_PROPERTIES}, is a name like any other, and the segment after it is not
-     * replaced for that. Nothing else decides which segment is a key: neither the spelling of the segment before it nor
-     * of the key itself.
+     * replaced for that.
      *
      * @param root          the root of the schema file
      * @param schemaObjects the schema objects of the file, compared by identity
