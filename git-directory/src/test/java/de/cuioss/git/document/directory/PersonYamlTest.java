@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
+import java.util.Objects;
 import java.util.Set;
 
 
@@ -47,6 +48,31 @@ class PersonYamlTest {
     private static final String BOUND_HEAD = "subject-hash: " + "a".repeat(64) + "\n";
     /** The lines of a bound entry below its {@code confirmed}. */
     private static final String BOUND_TAIL = "name: x\nmemberships: []\nsince: 2020-01-01\n";
+
+    @Test
+    @DisplayName("A comment with a byte that is no UTF-8 is not taken for an empty content")
+    void shouldNotTakeInvalidUtf8ForNoContent() {
+        byte[] broken = {'#', ' ', (byte) 0xFF, '\n'};
+
+        assertAll(
+                () -> assertTrue(PersonYaml.holdsNoContent("# comment\n".getBytes(UTF_8)), "a comment"),
+                () -> assertFalse(PersonYaml.holdsNoContent(broken), "the same with a broken byte"),
+                () -> assertEquals(PersonIndex.Erasure.UNREADABLE, PersonIndex.erasure(broken, PSEUDONYM),
+                        "the erasure check"));
+    }
+
+    @Test
+    @DisplayName("Erasures with a byte that is no UTF-8 beside the empty flow sequence are not rewritten")
+    void shouldNotRewriteInvalidUtf8BesideAnEmptyFlowSequence() {
+        byte[] broken = {'#', ' ', (byte) 0xFF, '\n', '[', ']', '\n'};
+        byte[] valid = "# gelöscht\n[]\n".getBytes(UTF_8);
+        byte[] item = PersonYaml.erasureItem(PSEUDONYM, NEW_DATE, Set.of());
+
+        assertAll(
+                () -> assertTrue(new String(Objects.requireNonNull(PersonYaml.appendErasure(valid, item)), UTF_8)
+                        .startsWith("# gelöscht\n- "), "a comment in UTF-8 is kept"),
+                () -> assertNull(PersonYaml.appendErasure(broken, item), "a broken byte is refused"));
+    }
 
     @ParameterizedTest(name = "no comment in: {0}")
     @ValueSource(strings = {
@@ -239,6 +265,26 @@ class PersonYamlTest {
 
     private static String text(byte @Nullable [] content) {
         return content == null ? "(nothing emitted)" : new String(content, UTF_8);
+    }
+
+    @ParameterizedTest(name = "U+{0}")
+    @ValueSource(ints = {'\\', '"', '\n', '\r', '\t', 0x00, 0x07, 0x1B, 0x1F, 0x7F, 0x80, 0x85, 0x9F, 0x2028, 0x2029,
+            0xFEFF, 0xFFFE, 0xFFFF})
+    @DisplayName("A name and a membership holding a character the emitter escapes read back unchanged")
+    void shouldRoundTripEscapedCharacter(int codePoint) {
+        String character = Character.toString(codePoint);
+        String name = "Ada" + character + "Lovelace";
+        var membership = new Membership("team:a" + character + "b", "role:c" + character + "d");
+        LocalDate date = LocalDate.of(2026, 1, 1);
+        byte[] emitted = PersonYaml.entry("a".repeat(64), date.plusDays(1), name, Set.of(membership), date);
+
+        var read = PersonIndex.parse(emitted, PSEUDONYM);
+
+        assertAll(
+                () -> assertTrue(read.isPresent(), () -> "the emitted entry reads: " + new String(emitted, UTF_8)),
+                () -> assertEquals(name, read.orElseThrow().member().name(), "the name"),
+                () -> assertEquals(Set.of(membership), read.orElseThrow().member().memberships(),
+                        "the membership"));
     }
 
     @Test

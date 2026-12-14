@@ -15,16 +15,17 @@ its schema and to offer the catalogs as its `CatalogResolver`. Person entries ar
 * Requirements: xref:../../doc/requirements/git-directory.adoc[`git-directory` Requirements]
 * Use and extension: xref:usage.adoc[Using `git-directory`] and xref:extending.adoc[Extending `git-directory`]
 
-No statement here depends on a JGit API beyond the `Repository` of a bare clone and the exceptions of a blob read,
-which <<failure-analysis>> names as JGit 7.8.1 declares them.
+The statements here rest on the JGit 7.8.1 API: the exceptions of a blob read (<<failure-analysis>>), the reads of an
+object by id and the tree walks that find the files.
 
-Every requirement is implemented: <<GDR-DIR-1>> to <<GDR-DIR-8>>, with the outcome list `DirectoryOutcome` and the
+<<GDR-DIR-1>>, <<GDR-DIR-3>> to <<GDR-DIR-6>> and <<GDR-DIR-8>> are implemented; <<GDR-DIR-2>>, <<GDR-DIR-7>> and
+the later requirements are met in part or not at all, as their notes in the requirements say. The module has the outcome list `DirectoryOutcome` and the
 result `DirectoryResult` (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]). The provider writes through
 its attested methods, which take the application's attestation
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]) and, for the administrator writes and the
-confirmation, the `Caller` of `git-store` whose pseudonym the writer resolves through this directory as the author. The `PersonDirectory` writes without them
-(`save`, `saveUnbound`, `bind`, `erase`) return `REFUSED` with a detail naming the operation and the attested methods,
-and write nothing.
+confirmation, the `Caller` of `git-store` whose pseudonym the writer resolves through this directory as the author.
+The `PersonDirectory` interface of `git-store` only reads (`id`, `pseudonym`, `entry`, `holders`), so writing needs the
+concrete `GitPersonDirectory`; `unbound(memberships)` is one of its own public methods (<<GDR-DIR-3>>).
 
 [#configuration]
 == Configuration
@@ -76,8 +77,10 @@ passes the provider to `StoreProviders.select` as a candidate, where `directory.
 and opens the writers. It attaches each with `attach(StoreWriter, Repository)` to the writer of its repository
 (`directory.repository` for the catalogs, `directory.persons.repository` for the persons) and that writer's bare
 clone, which `StoreWriter.repository()` returns; a writer of another alias is refused. The signature of `attach` keeps
-both arguments, and the module does not check that the clone is the writer's own: passing `writer.repository()` is the
-caller's obligation.
+both arguments, and the public `attach` checks that the clone is the very instance `writer.repository()` returns: any
+other repository, a second clone of the same alias included, is `MALFORMED` with `directory: not the writer's clone`,
+refused before anything is reserved or subscribed. The package-private `attach` taking the subscription as a function
+(see _A failed attach_ below) does not check it, so the tests can pass a failing clone.
 
 *Reading.* The attach reads the tip of `main` and subscribes a `CommitListener`, which reads again on every new commit
 of `main` the store delivers after a save, finalize or fetch
@@ -148,9 +151,9 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]
 |===
 
 Common fields: `id` (required, immutable, without the prefix: `payments` is referenced as `team:payments`), `name`
-(required), `description`, `retired` (default `false`). On which branch a catalog change is saved, and whether it
-passes a finalize, is an open question of
-xref:../../doc/concepts/directory-and-catalogs.adoc#_open_questions[Directory and Catalogs].
+(required), `description`, `retired` (default `false`). A catalog change is saved on `main` through the store's
+generic write path, with the check of <<catalog-check>> as its step, and passes no finalize
+(xref:../../doc/concepts/directory-and-catalogs.adoc#_catalogs[Directory and Catalogs, Catalogs]).
 
 The file layout is the module's own, since the data layout of `git-forms` reads a mapping at the root:
 
@@ -217,6 +220,94 @@ that delivered it, marking nothing stale (<<GDR-DIR-8>>).
   parent: team:payments
 ----
 
+[#catalog-check]
+=== The Catalog Check
+
+`Catalogs.saveStep()` returns the `SaveStep` (xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, Explicit
+Save]) an application passes to `StoreWriter.save` for a catalog save on the `MAIN` collection of the directory's
+repository. The libraries offer no catalog write of their own: the application writes the catalog files as a draft and
+saves it with the step. The step is the package-private `CatalogCheck`; no public type is added.
+
+*What it refuses.* On every attempt the check reads the catalogs of the tree the draft's changes produce on the tip and
+answers `new Refusal(StoreOutcome.MALFORMED)`, so the save ends as `MALFORMED` with the store's fixed detail naming the
+target, nothing pushed and the draft and the target kept, when:
+
+* a catalog of the produced tree is unreadable: a duplicate id, a team `parent` naming no team of the catalog, a team
+  naming itself, a cycle of parents, an entry that violates its schema, a directory above 10000 entry files, a missing
+  schema file and every other rule of this section;
+* the read leaves out an entry of the produced tree (`GIT_DIRECTORY-100`), a team below a left-out parent included;
+* an entry the tip serves, by catalog and id, is missing from the produced tree: an entry is retired, never deleted.
+  An unreadable catalog of the tip serves no entry, so a save that repairs it is judged on the produced tree alone.
+
+Otherwise it answers `new Edits(List.of())` and adds nothing to the save. The check refuses whatever the draft
+changes, so a save on a tip whose catalogs are already unreadable passes only when it repairs them.
+
+*One reader.* The reader of `CatalogSnapshot` takes a source of files: the content and the blob id of a path, and the
+files below a directory. `MainTip` is the source for the read of `main`; the check makes one source of the attempt's
+tip (`tipContent`, `tipBlobIds`, `tipModes`) and one of the produced tree (`content`, `blobIds`, `modes`). So the rules
+live once, for the read of `main` and for the check alike. A snapshot also records whether a readable catalog left out
+an entry, which the check refuses.
+
+*The files the read of `main` sees.* `MainTip` takes only regular and executable files; a symbolic link is skipped, so
+a catalog file stored as a link serves no entry on `main`. The view of the attempt lists a link among its blob ids, so
+each source of the check keeps a listed file only when `tipModes` or `modes` gives it as a regular or executable file.
+A draft that puts a catalog file as a link, valid content or not, therefore removes that file as the read of `main`
+sees it: its entries are missing from the produced tree and the save is refused, unless the tip served none. A link
+already on the tip serves no entry either, so a save that replaces it with a regular file is judged on the produced
+tree alone. The modes come from one walk per directory and side, never from `mode(path)` per file, which walks the
+tree from its root for every path.
+
+*Reuse by blob id.* The read of the attempt's tip reuses the snapshot `Catalogs` published, stale or not, for every
+catalog whose files have the same blob ids at the same paths. The read of the produced tree reuses that of the tip for
+every such catalog the tip holds whole, readable and without an entry left out (`CatalogSnapshot.Reuse.WHOLE_CATALOGS`);
+a catalog of the tip that is not whole is parsed again, so its refusal is logged. An attempt therefore parses only the
+catalogs the draft or a new tip changed and those that are not whole. The source lists the blob ids and the modes of
+each directory once per attempt, from the trees without reading a blob. The check needs only the configuration, so it
+also works unattached, then without a published snapshot to reuse.
+
+*Log.* Every refusal of the check is logged once, with the path and the rule only
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The refusal's detail names the target only, so the
+log is where an operator finds the file and the rule.
+
+* The read of the produced tree logs what the read of `main` logs, `GIT_DIRECTORY-100` for an entry left out and
+  `GIT_DIRECTORY-101` for a refused file, also for a broken catalog the draft leaves unchanged, since that catalog is
+  parsed again.
+* A catalog that lacks an entry the tip serves is logged as `GIT_DIRECTORY-101` with its list file, or the directory of
+  an application catalog of one file per entry, and the rule `an entry the tip serves is missing; an entry is retired,
+  never deleted`; the id is not named. It is logged only when every catalog of the produced tree is whole, so no
+  refusal is logged twice.
+* The read of the tip is quiet, since it would log the state of `main`, which the read of `main` logs.
+
+The check adds no `LogRecord` of its own; the read of `main` and its log are those of <<GDR-DIR-1>>.
+
+*Limits.* The view gives no size of a file, so the check reads a catalog file whole and bounds it then at the
+1 MiB of the YAML reader, where the read of `main` bounds before it reads. The check runs under the store's locks and
+reads the view only. An `UncheckedIOException` of the view propagates as the `SaveStep` contract says, and so does
+every other exception of the reader.
+
+A catalog file above 16 MiB, the bound of the reads of `git-store`, reaches `main` only through a commit outside the
+libraries. The view does not read it, so a save in which the check has to read that file ends with the passed-on
+`FAILED`, not `MALFORMED`, and without a line of the check: a save whose draft leaves the file unchanged, and, while the
+catalogs are unattached, every save, the repairing one included. Such a file is repaired by a commit outside the
+libraries.
+
+*Tests.* `CatalogCheckTest` saves through a real `StoreWriter.save` on a `git-testing` remote with the step and shows
+each refusal as `MALFORMED` with nothing pushed and the draft kept: a deleted entry, an unknown team `parent`, a cycle
+of two teams, a duplicate id, an entry left out for an `id` that is no string, and `catalog/roles.yaml` put as a
+symbolic link with otherwise valid content (`shouldRefuseCatalogFileAsSymbolicLink`). A valid change, a new entry and a
+retired flag set, is saved, and so is a regular `catalog/roles.yaml` with fewer entries in place of a link on the tip,
+which serves none (`shouldSaveReplacementOfSymbolicLinkOnTip`). Each refusal test fails without the check.
+
+* The log: a draft that changes `roles.yaml` on a tip whose unchanged `teams.yaml` has a cycle, and one that changes
+  `teams.yaml` on a tip whose unchanged `roles.yaml` leaves out an entry, are refused with exactly one
+  `GIT_DIRECTORY-101` or `GIT_DIRECTORY-100` naming that file and its rule; a deleted entry with exactly one
+  `GIT_DIRECTORY-101` naming the list file or the directory.
+* The bound: a `catalog/roles.yaml` of exactly 1 MiB is saved, one byte more is refused with the rule
+  `larger than 1048576 bytes`.
+* Application catalogs, a list file and a directory with their schemas: a valid change of both is saved; a list entry
+  and an entry file that violate their schema, a deleted entry file, a schema the unchanged entries violate and a
+  removed schema file are refused.
+
 [#GDR-DIR-2]
 == GDR-DIR-2: Person Directory in Git
 
@@ -247,11 +338,30 @@ The read takes every file `persons/<pseudonym>.yaml` directly below `persons/` w
 * A tip with more than 10000 entry files is a failed read (<<GDR-DIR-8>>). A write adding an entry file to a tip that
   holds 10000 is therefore refused; one added to a tip of 9999 takes the last place (<<GDR-DIR-3>>, <<GDR-DIR-7>>).
 
+[#scoped-read]
+*Scoped and bounded read of the tip.* A read of `main` walks only the paths its reader needs, never the whole tree.
+`MainTip.read` takes the reader's scope, single files and directories with a bound, and walks the tip tree with a
+`TreeWalk` filtered by `PathFilterGroup.createFromStrings` to those paths. Not recursive, it enters only a directory of
+the scope or one on the way to a path of the scope, and takes from a directory of the scope only its direct entry files
+`<name>.yaml`, at most one beyond the bound. A file nested deeper or outside the scope is never walked (checked against
+the JGit 7.8.1 sources of `TreeWalk`, `PathFilterGroup` and `TreeWalk.isPathPrefix`). The cost of a read is thus
+bounded by its scope, and a tip beyond a bound still reads as beyond it.
+
+* The persons' scope (`PersonIndex.SCOPE`): the entry files directly below `persons/`, bound 10000, and
+  `erasures.yaml`. The read of a tip with more than 10000 stays the failed read above.
+* The catalogs' scope (`CatalogSnapshot.scope`): `catalog/roles.yaml`, `catalog/teams.yaml`, the list file or the
+  directory of every application catalog, bound 10000 per directory, since a directory catalog reads only its direct
+  entry files (<<GDR-DIR-1>>), and the file of every schema.
+
+Where persons and catalogs share one repository, each reads the tip with its own scope, so unrelated files of the
+repository cost nothing. A clone without `main` reads as an empty tip, and a failure of the read is the passed-on
+`FAILED` naming the exception class (<<failure-analysis>>). `MainTipTest` pins the scope, the bound and the empty tip.
+
 [#pseudonyms]
 === Pseudonyms
 
-A pseudonym is random, carries nothing of the person, and is held in memory from a first login until a save writes it
-or the application drops it. Sources: `Pseudonyms`, `SubjectHash`, `GitPersonDirectory`,
+A pseudonym is random, carries nothing of the person, and is held in memory from a first login until a save writes it,
+the application drops it or a `create` is refused because the pseudonym is erased. Sources: `Pseudonyms`, `SubjectHash`, `GitPersonDirectory`,
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] and
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3].
 
@@ -272,8 +382,8 @@ repository.
 . *Drawn.* For a pair without a bound entry, `login(authority, subject)` draws one and holds it by subject hash; it is
   the only place a pseudonym for a pair is drawn. `pseudonym(authority, subject)` only looks up: the bound entry's
   pseudonym, else the held one, else `REFUSED` with `pseudonym: no entry and no login in progress`
-  (`FirstLoginTest#shouldRefuseUnknownPairWithoutLogin`). Every call with the pair returns the held one until an entry
-  holds the subject hash. So the store, which asks `pseudonym` for the author of every write
+  (`FirstLoginTest#shouldRefuseUnknownPairWithoutLogin`). Every call with the pair returns the held one until it is
+  written or released (below). So the store, which asks `pseudonym` for the author of every write
   (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]), never creates a pseudonym by writing.
 . *Bounded.* At most `MAX_HELD_IN_MEMORY`, 10000, are held. Beyond that `login` holds nothing and answers the
   passed-on `REFUSED` with `pseudonym: too many held in memory`.
@@ -282,7 +392,8 @@ repository.
   so the writer resolves it as the author of that save, and the pair answers it once the save bound it
   (`FirstLoginTest#shouldKeepHeldPseudonymStableUntilBound`). Meanwhile a resolution of the pair on any other thread
   gets what it would get without the bind (`FirstLoginTest#shouldConfineBindHoldToTheBindsThread`). A successful save of either releases the held one, as
-  does every read of `main` that finds the subject hash in an entry.
+  do every read of `main` that finds the subject hash in an entry and a `create` refused because `erasures.yaml`
+  records the held pseudonym (see below).
 . *Released.* `drop(authority, subject)` releases it when the application ends a first login without an entry. After a
   `drop` or a restart the pair gets a new one; nothing refers to the old one, since no save happened under it.
 
@@ -293,9 +404,28 @@ when `persons/<pseudonym>.yaml` exists, `saveUnbound` is `REFUSED` with `pseudon
 `NOT_BINDABLE` with `pseudonym: not bindable`. Nothing is written and nothing is drawn again; `create` keeps the held
 pseudonym, so a retry meets the same refusal until the application drops it.
 
-An erased pseudonym is not checked: `erasures.yaml` lists it, but no file under `persons/` holds it. A new pseudonym
-equal to it is saved and resolves to the new entry, since a member wins over an erasure item (<<GDR-DIR-4>>). This is
-accepted: two drawn pseudonyms are equal with a chance of 2^-128^.
+An erased pseudonym has no file under `persons/`, but `erasures.yaml` lists it. The save step of `create` therefore
+also reads `erasures.yaml` of the tip of every attempt: when an item, a broken one included, records the held
+pseudonym, `create` is `REFUSED` with `pseudonym: erased` and writes nothing. This covers a held pseudonym erased
+meanwhile by another instance, so an erased pseudonym never names a member again. The refusal also drops the held
+pseudonym (`remove(key, value)`, so only that one goes): the pair is no longer answered the erased pseudonym, which
+would author a write of the person under a former member; `pseudonym` refuses the pair until its next `login` draws a
+new pseudonym, which nothing links to the erased one, and a `create` after that login saves under it
+(xref:../../doc/requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6],
+`FirstLoginTest#shouldDropErasedPseudonymAfterRefusedCreate`). Every other refusal of `create` keeps the held
+pseudonym.
+
+While `erasures.yaml` does not read as a sequence, because it is larger than 1 MiB, has another root or is YAML the
+reader refuses (not well-formed, or with an anchor, an alias, an explicit tag or a second document, for example),
+`create` cannot tell whether it records the held pseudonym: it is `MALFORMED` with
+`erasures.yaml: does not read as a sequence of at most 1048576 bytes`, writes nothing and keeps the held pseudonym,
+so it succeeds after the operator repairs the file
+(`FirstLoginTest#shouldRefuseCreateOverUnreadableErasures`). A file that holds only blank lines, comments, directives
+and document start markers records no erasure and refuses nothing
+(`FirstLoginTest#shouldCreateOverAnErasureFileWithoutItems`). The reading of the directory still reads an unreadable
+file as empty (<<GDR-DIR-4>>). `saveUnbound` draws a fresh pseudonym,
+which is equal to an erased one with a chance of 2^-128^; this is accepted, and such an entry resolves to the new
+member, since a member wins over an erasure item.
 
 [#GDR-DIR-3]
 == GDR-DIR-3: First Login
@@ -338,9 +468,11 @@ The draft and the save of one first-login write run as one operation of the stor
 answers for the pair is resolved once and expected on both, so a binding another instance published between them,
 which the bound entry's precedence over the hold lets the save resolve, ends the save as the store's identity conflict
 and never as `NOT_FOUND` of a draft looked up under another pseudonym
-(`IdentityScopeTest#bindingBetweenDraftAndSaveIsAnIdentityConflict`). `create` and `bind` then answer the pseudonym of
+(`IdentityScopeTest#bindingBetweenDraftAndSaveIsAnIdentityConflict`, and on the writer's own path
+`FirstLoginTest#shouldAnswerEntryBoundBetweenDraftAndSave`). `create` and `bind` then answer the pseudonym of
 the entry that holds the pair now, as they do for a held subject hash found on the tip, and the conflict itself when
-there is none (`IdentityScopeTest#identityConflictAnswersTheHolder`). The draft written before stays for its expiry.
+there is none (`IdentityScopeTest#identityConflictAnswersTheHolder`). The draft written before stays in the clone, as
+_Drafts_ below describes.
 
 *Kept lines.* An edit replaces only the keys the operation owns. The comment at the end of a single-line owned key
 (`confirmed: 2020-01-01 # verified`) stays after the new value. An owned key written over several lines that holds a
@@ -391,19 +523,50 @@ subject hash, saved by another instance meanwhile, nothing is written and `creat
 entry's pseudonym. A step's refusal carries no text, so the step records its last reason, which the module maps to the
 outcome.
 
-The check reads the size of each entry file first and skips one above 1 MiB, as the reading does. A stray oversized
-file named like a pseudonym, even one beyond the read limit of the store, thus fails no first login, bind or erasure
-(<<GDR-DIR-6>>) and stays untouched.
+*Cost per attempt.* The step lists the entry files of the attempt's tip once, with their blob ids, in one call of
+`Attempt.tipBlobIds("persons")`, which reads the trees and no blob. An entry file whose blob id the published index
+parsed, as entry or as a file it left out, is answered from the index: it is neither read, nor sized, nor hashed. Only
+another file is sized, from its object header by its blob id with the one `ObjectReader` of the clone the attempt uses
+(JGit 7.8.1 `ObjectReader.getObjectSize`), and then read by the same blob id through the same reader (JGit 7.8.1
+`ObjectReader.open(AnyObjectId, int)`), not with `Attempt.tipContent`, which finds a file with a `TreeWalk` of its
+own. So the holder checks of an attempt read only the entry files that changed since the published index, and open no
+`RevWalk` or `TreeWalk` per file. Besides them, `save`, `bind` and `confirm` read the one entry file they write on
+every attempt, changed or not, since they write their keys into its lines (`TipView.content`); it is read the same way,
+by the blob id the listing gave, without its size asked first. `create` and `saveUnbound` look for the file of their
+new entry, which the tip normally lacks, in the listing, and read nothing when it is absent. The one lookup outside
+`persons/` is `erasures.yaml`, found once per attempt with `TreeWalk.forPath` over the same reader and read by the
+blob id found. The check of unchanged edits on the tip of `main` takes the blob id from the scoped read
+(<<scoped-read>>) and hashes nothing. A blob is read up to the bound of `Attempt.tipContent`, 16 MiB
+(`TipObjects.READ_LIMIT`): a larger one, compared by the size of its loader before its bytes are taken, or one that
+cannot be read throws an `UncheckedIOException`, which ends the save as the store's passed-on `FAILED`. `TipViewTest`
+pins the reuse by the holder checks, the read of the written entry by its blob id, and the read limit: a blob of
+exactly 16 MiB is read whole, one byte more fails.
+
+The size of a file the holder checks do not take from the index is read first, and one above 1 MiB is skipped, as the
+reading does; the entry file an edit reads is read without its size asked first. A
+stray oversized file named like a pseudonym, even one beyond the read limit of the store, thus fails no first login,
+bind or erasure (<<GDR-DIR-6>>) and stays untouched.
 
 After a save the index is read again, so the next resolution returns the entry. The save is logged by operation and
 pseudonym (`GIT_DIRECTORY-3`); the commit message names only these, never a name, a subject or a subject hash.
 
 *Drafts.* A refused or failed save writes nothing to `main`, a bind refused at the check of the commit included. One
-that ends before its draft is written leaves no draft: a refusal by the checks before the save, or an end at the
-fetch, the tip read, the check on the fetched tip or as already saved. Any later refusal or failure leaves the draft
-reference in the local bare clone, never pushed. It stays until the application calls `StoreWriter.expireDrafts` and
-the draft is unchanged for `drafts.expiry` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]);
-the module never calls it.
+that ends before its draft is written leaves no draft: a refusal by the checks before the save, an end at the read of
+the local tip, or, for edits that change nothing there, at the fetch, the read of the fetched tip, the check on it or
+as already saved; a failed resolution of the author; or a draft write that fails itself (`PersonSave.save`,
+`onFetchedTip`, `saveDraft`). A refusal of the step or another end of the store's save after the draft was written
+leaves that draft unchanged in the local bare clone, never pushed (`StoreWriter.save`). The store schedules no expiry:
+the draft stays until the application calls `StoreWriter.expireDrafts` and the draft is unchanged for
+`drafts.expiry` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]), which the module never calls,
+or until a later save of the same entry by the same pseudonym adds onto it and, once saved, deletes it.
+
+Such a draft can hold the edits of a later save already, after `main` moved to other content. The store then finds no
+change in the draft, asks no step and deletes it (`ExplicitSave`). `PersonSave.save` therefore runs once more when the
+store saved without asking the step, now without that draft, so a reported save has checked the tip and `main` holds
+its edits (`PersonSaveTest#shouldSaveFormerValueOverALeftoverDraft`). A second such end is the passed-on `CONFLICT`.
+That second run writes its draft only where none exists (`StoreWriter.newDraft`): a draft added between the two runs
+is kept as it is, and the save ends as the passed-on `CONFLICT`
+(`PersonSaveTest#shouldKeepADraftAddedBetweenTheTwoRuns`).
 
 `FirstLoginTest` covers the first login.
 
@@ -444,6 +607,16 @@ of every attempt. Refused, nothing written:
 * a file not editable line by line whose canonical form would drop a comment or a further key at any depth, one
   inside a membership item included: `REFUSED` (<<GDR-DIR-3>>).
 
+A confirmation that changes no file writes no commit and answers `OK`: the save compares the tree its edits and the
+edits its step adds would produce with the tip, both before the draft and on the fetched tip, so a same-day
+re-confirmation of an entry an operator extended, whose step rewrites the file to the bytes it holds, writes no draft.
+A clone that has not yet fetched the first confirmation passes that check on its old tip; the store then writes no
+commit, since the tip it fetches already holds the change
+(xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, GDR-STORE-3]).
+A save that ends without the writer's save checks the attestation itself (`StoreWriter.checkAttestation`), so one
+without a required trailer is `MALFORMED` whether or not the file changes
+(`PersonSaveTest#shouldCheckTheAttestationOfAnUnchangedSave`).
+
 `ConfirmationTest` covers the periodic confirmation.
 
 [#GDR-DIR-6]
@@ -470,7 +643,10 @@ xref:../../doc/concepts/data-protection.adoc#_erasing_a_person[Data Protection, 
 of the tip on every attempt and appends the item to its bytes, keeping earlier items byte for byte. Two erasures saved
 one after the other, a concurrent one re-applied included, never overwrite each other. Refused, nothing written:
 
-* an `erasures.yaml` that holds no block sequence at its root: `MALFORMED`;
+* an `erasures.yaml` that holds no block sequence at its root: `MALFORMED`. A file whose only content, blank lines,
+  comments, directives and the document start marker aside, is the empty flow sequence `[]` on a line of its own reads
+  as no item and is appended to as an empty sequence: that line gives way to the item, its trailing comment kept on a
+  line of its own, so write and read agree. Any other flow sequence is refused;
 * an entry missing on the tip: `NOT_FOUND`;
 * an `erasures.yaml` larger than the 1 MiB the reading reads, beyond the 16 MiB the store reads of a blob included,
   or one the items would make larger: `REFUSED` with a fixed detail naming the file and the bound. The size is read
@@ -536,11 +712,25 @@ Besides `org.jspecify:jspecify`, which every module declares
 * `cui-java-tools`, for `CuiLogger`;
 * `org.snakeyaml:snakeyaml-engine`, directly, because the module reads YAML files whose root is a sequence, which the
   public codec of `git-forms` does not decode; the root POM manages its version;
-* in test scope `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, and ArchUnit for the check of
-  the domain terms (approved by the owner on 2026-12-04).
+* in test scope `git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, ArchUnit for the check of
+  the domain terms, and EasyMock for the doubles of simple functional contracts, such as a `PersonDirectory` that
+  answers a scripted pseudonym. The owner approved ArchUnit on 2026-12-04 and EasyMock on 2026-12-07. The version of
+  ArchUnit comes from `cui-java-bom`, that of EasyMock from `cui-java-parent`; neither reaches a consumer.
 
 It requires `git-forms` transitively. `cui-java-tools` and snakeyaml-engine reach it through `git-forms` already, so
 the module adds no artifact beyond those of `git-forms`.
+
+[#GDR-GEN-4]
+== GDR-GEN-4: Logging in `git-directory`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]. Shared design:
+xref:../../git-core/doc/design.adoc#GDR-GEN-4[`git-core`, GDR-GEN-4].
+
+The `LogRecord` holder is `GitDirectoryLogMessages`; its catalogue is xref:LogMessages.adoc[]. The test
+`GitDirectoryLogMessagesTest` reads the holder by reflection over its nested classes `INFO` and `WARN`, and `ERROR`
+should one appear. It fails when a record lacks the prefix `GIT_DIRECTORY`, when an identifier lies outside the range
+of its level (INFO 1-99, WARN 100-199, ERROR 200-299), when a record is declared under a nested class named after no
+level, or when an identifier is used twice. It reads no document.
 
 [#GDR-NFR-3]
 == GDR-NFR-3: Secrets
@@ -594,7 +784,8 @@ specific type and returned as a result, every other exception propagates and is 
 |`Catalogs.attach`, the first read
 a|Reading the tip of `main` and its blobs, and parsing the YAML files:
 
-* `MainTip.read` returns the failures of reading the reference and the snapshot as results.
+* `MainTip.read` returns the failures of reading the reference, the commit and the trees of its scope as results, the
+  passed-on `FAILED` naming the exception class; an unchecked exception of the reference read propagates.
 * `MainTip.content` reads a blob through JGit 7.8.1 `ObjectLoader.getBytes(int)`, which declares `IOException`,
   `MissingObjectException` (an `IOException`) and the unchecked `LargeObjectException`: for an object above the limit
   and, as `LargeObjectException.OutOfMemory`, for an array it cannot allocate (checked against

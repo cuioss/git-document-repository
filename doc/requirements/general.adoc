@@ -144,7 +144,8 @@ constants:
 remote holds at another commit (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]). A version the remote refused because it
 already holds it at the version commit completes the finalize
 |`UNAVAILABLE` |unavailable |anchor proof: the provider cannot be reached, the subject stays pending; a signing
-key source that cannot be reached
+key source that cannot be reached; a save whose per-attempt step refused with it, nothing pushed
+(xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3])
 |`REFUSED` |refused a|
 * anchor proof: the provider refuses (`signed` because its clock is behind, an RFC 3161 authority by an
   error response); the subject stays pending
@@ -159,9 +160,11 @@ key source that cannot be reached
 against the allowed signers or `timestamp.trust`, or the proof cannot be read
 |`CHAIN_BROKEN` |chain broken |verification of the `signed` chain: a gap in the sequence numbers, a wrong predecessor
 or a decreasing time
-|`NOT_SUPPORTED` |not supported |operator-maintained `PersonDirectory` source: saving an entry, unbound
-entries, binding
-|`MANAGED_BY_SOURCE` |managed by source |operator-maintained `PersonDirectory` source: erasing a pseudonym
+|`NOT_SUPPORTED` |not supported |person search: a `PersonDirectory` provider that cannot evaluate a criterion, such as
+unbound entries (xref:git-store.adoc#GDR-STORE-24[GDR-STORE-24], not met); no operation raises it today
+|`MANAGED_BY_SOURCE` |managed by source |an operator-maintained `PersonDirectory` source asked for a change the
+operator makes in that source; no operation raises it today, since `PersonDirectory` only reads
+(xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19])
 |`MALFORMED` |malformed a|
 * start: a configuration that lacks a required key, or holds a malformed value, an invalid or duplicate alias, a
   remote with user information or an anchor key equal to the commit-signing key, or names a provider that is missing,
@@ -179,8 +182,10 @@ entries, binding
 * a save or finalize whose attestation is malformed or lacks a trailer `commit.required-trailers` names; detail
   `attestation: trailer <n>: <rule>` or `attestation: required trailer <n>: missing`
   (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13])
+* a save whose per-attempt step refused with it; nothing is pushed, and the detail names the target only
+  (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3])
 
-The detail names the key, alias, path, argument, class of path or provider interface, never the value.
+The detail names the key, alias, path, argument, class of path, provider interface or target, never the value.
 |===
 
 `FormsOutcome` (`git-forms`), with the result `FormsResult` of the same shape; its outcome is a constant of

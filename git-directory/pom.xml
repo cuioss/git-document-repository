@@ -74,6 +74,13 @@
             <artifactId>archunit</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Test doubles of simple functional contracts in the tests of this module (AGENTS.md conventions), approved
+             by the owner on 2026-12-07 (GDR-GEN-1); the version comes from cui-java-parent. -->
+        <dependency>
+            <groupId>org.easymock</groupId>
+            <artifactId>easymock</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
     <build>
         <plugins>

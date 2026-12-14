@@ -18,6 +18,7 @@ package de.cuioss.git.document.directory;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.ToLongFunction;
 import java.util.stream.Stream;
 
 
@@ -41,14 +43,13 @@ import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
-import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevTree;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
@@ -61,12 +62,27 @@ import org.jspecify.annotations.Nullable;
  * administrator for a prefilled entry; then the save with a {@link SaveStep} that
  * checks the tip on every attempt and may add edits of the tip, such as an item appended to {@code erasures.yaml}.
  * Edits that change nothing on the fetched tip, for which the store calls no step, are checked against that tip before
- * any draft is written, so an unchanged save never skips the check.
+ * any draft is written, so an unchanged save never skips the check; so are edits whose form merged with the edits the
+ * check adds changes nothing, which then write no draft either. A tip that holds them only after the fetch of the save
+ * itself is left to the store, which writes no commit for a tree the tip already holds.
+ * <p>
+ * The store also calls no step for a draft it finds unchanged against the tip the draft started on, which a draft left
+ * behind can be while {@code main} holds other content. The store deletes that draft, and the save runs once more, so
+ * a save that is reported as saved has run its check. The second run adds onto no draft: one another writer added
+ * between the two runs is kept, and the save ends as a conflict.
  * <p>
  * A step that refuses records its {@link Reason} in itself, since a {@link SaveStep.Refusal} carries no text, and the
- * save maps it to {@link Result.Refused}. A refused or failed save leaves the draft reference of the attempt in the
- * clone until the draft expiry of the store removes it (GDR-STORE-7); a draft is never pushed. Whether the attached clone
- * is the writer's own clone, {@link StoreWriter#repository()}, is not checked.
+ * save maps it to {@link Result.Refused}.
+ * <p>
+ * A save that ends before {@code StoreWriter.draft} writes the draft leaves none: a failed read of the local tip, an
+ * end decided for unchanged edits on the fetched tip (a failed fetch or read, a refusal, or a save with nothing to
+ * write), a failed resolution of the author, or a draft write that fails itself. A save the step refused, or the store
+ * ended otherwise, after the draft was written leaves that draft unchanged in the clone, never pushed: the store
+ * schedules no expiry, so it stays until the application calls {@link StoreWriter#expireDrafts} and the draft is
+ * unchanged for {@code drafts.expiry} (GDR-STORE-7), or until a later save of the same key by the same pseudonym adds
+ * onto it and, once saved, deletes it. A successful save deletes its draft. The clone is the
+ * writer's own, {@link StoreWriter#repository()}, which the public {@code attach} of {@link GitPersonDirectory}
+ * checks.
  */
 final class PersonSave {
 
@@ -97,6 +113,9 @@ final class PersonSave {
         /** The tip holds an entry under the pseudonym of a new entry already. */
         ENTRY_EXISTS,
 
+        /** {@code erasures.yaml} on the tip records the pseudonym of a new entry, which is never written again. */
+        PSEUDONYM_ERASED,
+
         /** The pseudonym of the author names an unbound entry on the tip, which authors no save before its binding. */
         AUTHOR_UNBOUND,
 
@@ -121,14 +140,23 @@ final class PersonSave {
          */
         TOO_MANY_ENTRIES,
 
-        /** {@code erasures.yaml} on the tip holds no block sequence at its root, so no item can be appended. */
+        /**
+         * {@code erasures.yaml} on the tip holds neither a block sequence nor the empty flow sequence {@code []} at its
+         * root, so no item can be appended.
+         */
         ERASURES_NOT_A_SEQUENCE,
 
         /**
          * {@code erasures.yaml} with the item would be larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes, which the
          * reading leaves out whole, so that every former member would stop resolving.
          */
-        ERASURES_TOO_LARGE
+        ERASURES_TOO_LARGE,
+
+        /**
+         * {@code erasures.yaml} on the tip does not read as a sequence, so whether it records the pseudonym of a new
+         * entry cannot be told.
+         */
+        ERASURES_UNREADABLE
     }
 
     /**
@@ -235,10 +263,18 @@ final class PersonSave {
      * Saves the edits of the entry of a pseudonym.
      * <p>
      * The store calls no step for a draft without changes, so edits that change nothing on the tip of {@code main} of
-     * the clone are checked here instead: the clone is fetched, and when the edits still change nothing on the fetched
+     * the clone, by themselves or merged with the edits the check adds on that tip, are checked here instead: the clone
+     * is fetched, and when the edits still change nothing on the fetched
      * tip, the check runs on that tip, its refusal ends the save as {@link Refused} and its acceptance as
      * {@link Saved} with no commit written; edits the check adds that would change the tip are saved with the draft's.
-     * Otherwise the draft is saved, its step checking the tip of every attempt.
+     * Otherwise the draft is saved, its step checking the tip of every attempt. An end decided on the fetched tip
+     * checks the attestation first ({@link StoreWriter#checkAttestation}), as the writer does for a save it takes.
+     * <p>
+     * A draft a failed or refused save left behind can hold these edits already. The store then finds no change in the
+     * draft, calls no step and deletes it, although {@code main} may hold other content meanwhile. The save therefore
+     * runs once more. That run writes its draft only where none exists ({@link StoreWriter#newDraft}): a draft it finds
+     * is one another writer added meanwhile, which is kept as it is and ends the save as the passed-on
+     * {@link GitOutcome#CONFLICT}, as does a second run that ends the same way.
      *
      * @param writer      the attached writer of the persons' repository
      * @param clone       the bare clone of the writer, whose {@code main} the check of unchanged edits reads
@@ -257,34 +293,54 @@ final class PersonSave {
     @SuppressWarnings("java:S107")
     static Result save(StoreWriter writer, Repository clone, Caller caller, String pseudonym, Attestation attestation,
             List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
+        Function<Target, Optional<Result>> run = target -> run(target, caller, pseudonym, attestation, edits, message,
+                index, check);
+        return run.apply(new Target(writer, clone, false))
+                .or(() -> run.apply(new Target(writer, clone, true)))
+                .orElseGet(() -> new Failed(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
+                        MainTip.MAIN + ": the draft of the entry changed during the save"))));
+    }
+
+    /**
+     * One run of a save: the check of unchanged edits, else the save of their draft.
+     *
+     * @return the result, or empty when the store found the draft unchanged and asked no check
+     */
+    // the eight arguments are the independent inputs of one save of the store, none derived from another
+    @SuppressWarnings("java:S107")
+    private static Optional<Result> run(Target target, Caller caller, String pseudonym, Attestation attestation,
+            List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
         List<GitTreeEdit> draftEdits = edits;
         try {
-            StoreResult<MainTip> local = MainTip.read(clone);
+            StoreResult<MainTip> local = MainTip.read(target.repository(), PersonIndex.SCOPE);
             if (!local.isOk()) {
-                return new Failed(local);
+                return Optional.of(new Failed(local));
             }
-            if (changesNothing(Objects.requireNonNull(local.value()), edits)) {
-                Unchanged unchanged = onFetchedTip(writer, clone, edits, index, check);
+            if (unchangedOn(Objects.requireNonNull(local.value()), edits, index, check)) {
+                Unchanged unchanged = onFetchedTip(target.writer(), target.repository(), attestation, edits, index,
+                        check);
                 Result ended = unchanged.result();
                 if (ended != null) {
-                    return ended;
+                    return Optional.of(ended);
                 }
                 draftEdits = unchanged.edits();
             }
         } catch (IOException | UncheckedIOException e) {
-            return new Failed(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
-                    MainTip.MAIN + ": " + e.getClass().getSimpleName())));
+            return Optional.of(new Failed(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
+                    MainTip.MAIN + ": " + e.getClass().getSimpleName()))));
         }
-        return saveDraft(new Target(writer, clone), caller, pseudonym, attestation, draftEdits, message, index, check);
+        return saveDraft(target, caller, pseudonym, attestation, draftEdits, message, index, check);
     }
 
     /**
      * The writer a save goes through and its bare clone, which holds the tip of every attempt.
      *
-     * @param writer     the attached writer
-     * @param repository the bare clone of the writer
+     * @param writer       the attached writer
+     * @param repository   the bare clone of the writer
+     * @param newDraftOnly whether the draft is written only where none exists: the second run, which follows a save
+     *                     that settled the draft of the first, so a draft it finds is another writer's
      */
-    private record Target(StoreWriter writer, Repository repository) {
+    private record Target(StoreWriter writer, Repository repository, boolean newDraftOnly) {
     }
 
     /**
@@ -295,30 +351,53 @@ final class PersonSave {
      *         the edits the check added
      * @throws IOException if a blob cannot be read
      */
-    private static Unchanged onFetchedTip(StoreWriter writer, Repository clone, List<GitTreeEdit> edits,
-            @Nullable PersonIndex index, Check check) throws IOException {
+    private static Unchanged onFetchedTip(StoreWriter writer, Repository clone, Attestation attestation,
+            List<GitTreeEdit> edits, @Nullable PersonIndex index, Check check) throws IOException {
         StoreResult<?> fetched = writer.fetch();
         if (!fetched.isOk()) {
             return new Unchanged(new Failed(fetched), edits);
         }
-        StoreResult<MainTip> read = MainTip.read(clone);
+        StoreResult<MainTip> read = MainTip.read(clone, PersonIndex.SCOPE);
         if (!read.isOk()) {
             return new Unchanged(new Failed(read), edits);
         }
         MainTip tip = Objects.requireNonNull(read.value());
         String commitId = tip.commitId();
-        if (commitId == null || !changesNothing(tip, edits)) {
+        if (commitId == null || !unchangedOn(tip, edits, index, check)) {
             return new Unchanged(null, edits);
+        }
+        // an end decided here never reaches the writer, which checks the attestation of every save it takes
+        StoreResult<Void> attested = writer.checkAttestation(attestation);
+        if (!attested.isOk()) {
+            return new Unchanged(new Failed(attested), edits);
         }
         Decision decision = check.decide(TipView.of(tip, index));
         if (decision instanceof Refuse(Reason reason, String holder)) {
             return new Unchanged(new Refused(reason, holder), edits);
         }
-        List<GitTreeEdit> checked = ((Proceed) decision).edits();
+        List<GitTreeEdit> checked = merged(edits, ((Proceed) decision).edits());
         if (changesNothing(tip, checked)) {
             return new Unchanged(new Saved(commitId, false), edits);
         }
-        return new Unchanged(null, merged(edits, checked));
+        return new Unchanged(null, checked);
+    }
+
+    /**
+     * Tells whether a save would change nothing on a tip: its edits change nothing, or the check accepts the tip and
+     * the edits merged with those it adds change nothing. The second case is a canonical put whose content differs
+     * from an entry file an operator extended, while the check writes the owned keys into that file in place and so
+     * leaves it as it is; such a save writes no draft and no commit. A refusal of the check is not decided here: the
+     * draft's edits change something, so the store's step decides it on every attempt.
+     *
+     * @throws IOException if a blob of the tip cannot be read
+     */
+    private static boolean unchangedOn(MainTip tip, List<GitTreeEdit> edits, @Nullable PersonIndex index,
+            Check check) throws IOException {
+        if (changesNothing(tip, edits)) {
+            return true;
+        }
+        return check.decide(TipView.of(tip, index)) instanceof Proceed(List<GitTreeEdit> added)
+                && changesNothing(tip, merged(edits, added));
     }
 
     /**
@@ -330,10 +409,14 @@ final class PersonSave {
     private record Unchanged(@Nullable Result result, List<GitTreeEdit> edits) {
     }
 
-    /** Saves the draft of the edits, its step checking the tip of every attempt. */
+    /**
+     * Saves the draft of the edits, its step checking the tip of every attempt.
+     *
+     * @return the result, or empty when the store found the draft unchanged and asked no check
+     */
     // the eight arguments are the independent inputs of one save of the store, none derived from another
     @SuppressWarnings("java:S107")
-    private static Result saveDraft(Target target, Caller caller, String pseudonym, Attestation attestation,
+    private static Optional<Result> saveDraft(Target target, Caller caller, String pseudonym, Attestation attestation,
             List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
         var key = new DocumentKey(PERSONS, pseudonym);
         StoreWriter writer = target.writer();
@@ -341,21 +424,23 @@ final class PersonSave {
         // the save as the store's identity conflict instead of looking for the draft under another pseudonym
         StoreResult<String> author = writer.pseudonym(caller);
         if (!author.isOk()) {
-            return new Failed(author);
+            return Optional.of(new Failed(author));
         }
         Caller expecting = caller.expecting(Objects.requireNonNull(author.value()));
-        StoreResult<String> drafted = writer.draft(expecting, key, edits, message);
+        StoreResult<String> drafted = target.newDraftOnly() ? writer.newDraft(expecting, key, edits, message)
+                : writer.draft(expecting, key, edits, message);
         if (!drafted.isOk()) {
-            return new Failed(drafted);
+            return Optional.of(new Failed(drafted));
         }
         var step = new Step(check, index, target.repository());
         SaveResult saved = writer.save(expecting, attestation, key, Map.of(), message, step);
         return switch (saved) {
-            // a draft the store found unchanged on its fetched base, the tip having moved meanwhile, writes nothing
-            case SaveResult.Saved(String commitId) -> new Saved(commitId, step.applied);
+            case SaveResult.Saved ignored when !step.applied -> Optional.empty();
+            case SaveResult.Saved(String commitId) -> Optional.of(new Saved(commitId, step.wrote(commitId)));
             case SaveResult.NotSaved notSaved when notSaved.outcome() == StoreOutcome.REFUSED
-                    && step.refusal() instanceof Refuse(Reason reason, String holder) -> new Refused(reason, holder);
-            default -> new Failed(saved.toResult());
+                    && step.refusal() instanceof Refuse(Reason reason, String holder) ->
+                Optional.of(new Refused(reason, holder));
+            default -> Optional.of(new Failed(saved.toResult()));
         };
     }
 
@@ -397,8 +482,8 @@ final class PersonSave {
     }
 
     /**
-     * The step of one save: runs the check on every attempt and records the refusal of the last one, and whether an
-     * attempt ran at all, which the store skips for a draft without changes.
+     * The step of one save: runs the check on every attempt and records the refusal of the last one, the tip of the
+     * last one, and whether an attempt ran at all, which the store skips for a draft without changes.
      */
     private static final class Step implements SaveStep {
 
@@ -407,6 +492,7 @@ final class PersonSave {
         private final Repository clone;
         private final AtomicReference<@Nullable Refuse> refusal = new AtomicReference<>();
         private volatile boolean applied;
+        private volatile @Nullable String tip;
 
         Step(Check check, @Nullable PersonIndex index, Repository clone) {
             this.check = check;
@@ -417,13 +503,26 @@ final class PersonSave {
         @Override
         public Outcome apply(Attempt attempt) {
             applied = true;
-            Decision decision = check.decide(TipView.of(attempt, index, clone));
+            tip = attempt.tip();
+            Decision decision;
+            // one reader of the clone per attempt sizes and reads every blob the check asks about
+            try (ObjectReader reader = clone.newObjectReader()) {
+                decision = check.decide(TipView.of(attempt, index, TipObjects.of(reader)));
+            }
             if (decision instanceof Refuse refuse) {
                 refusal.set(refuse);
                 return new Refusal();
             }
             refusal.set(null);
             return new Edits(((Proceed) decision).edits());
+        }
+
+        /**
+         * Whether a save whose attempt ran wrote the commit it ended at: that commit is not the tip of the last
+         * attempt, which the store reports for edits that leave that tip as it is.
+         */
+        boolean wrote(String commitId) {
+            return !commitId.equals(tip);
         }
 
         /** The refusal of the last attempt, or {@code null} when it went ahead or none ran. */
@@ -434,67 +533,169 @@ final class PersonSave {
     }
 
     /**
+     * The objects of the clone a view of an attempt reads by the blob ids the attempt lists: the size of a blob, read
+     * from its object header, the content of a blob, and the blob id of a file outside {@value PersonSave#COLLECTION},
+     * such as {@value PersonIndex#ERASURES}, which {@link SaveStep.Attempt#tipBlobIds(String)} lists by directory only.
+     * A failed read throws an {@link UncheckedIOException}, which ends the save as the store's passed-on
+     * {@link GitOutcome#FAILED}.
+     */
+    interface TipObjects {
+
+        /**
+         * The largest blob {@link #content(String)} reads, in bytes: the bound of
+         * {@link SaveStep.Attempt#tipContent(String)}, so a blob the store's view of the attempt would not read fails
+         * the save as it did there.
+         */
+        int READ_LIMIT = 16 * 1024 * 1024;
+
+        /**
+         * Returns the size of a blob, read from its object header without loading its content.
+         *
+         * @param blobId the full blob id
+         * @return the size in bytes
+         * @throws UncheckedIOException if the object cannot be read
+         */
+        long size(String blobId);
+
+        /**
+         * Returns the content of a blob, found by its id without a walk of a tree.
+         *
+         * @param blobId the full blob id
+         * @return the content
+         * @throws UncheckedIOException if the object cannot be read or is larger than {@value #READ_LIMIT} bytes
+         */
+        byte[] content(String blobId);
+
+        /**
+         * Returns the blob id of a file of a commit.
+         *
+         * @param commitId the full id of the commit
+         * @param path     the repository-relative path
+         * @return the full blob id, or {@code null} when the commit holds no regular file, executable file or symbolic
+         *         link there
+         * @throws UncheckedIOException if the commit or a tree cannot be read
+         */
+        @Nullable
+        String blobId(String commitId, String path);
+
+        /**
+         * The objects of a clone, read through one reader. The size is read with JGit 7.8.1
+         * {@code ObjectReader.getObjectSize}, which opens a loader by default and which the reader of a repository on
+         * disk ({@code org.eclipse.jgit.internal.storage.file.WindowCursor}) overrides to read the size without
+         * inflating the content; the content is read with JGit 7.8.1 {@code ObjectReader.open(AnyObjectId, int)}, whose
+         * loader's {@code getSize()} is compared to {@value #READ_LIMIT} before {@code ObjectLoader.getBytes(int)},
+         * since its {@code getCachedBytes(int)} returns a cached object whole whatever the limit unless the object
+         * {@code isLarge()}; the blob id of a file is found with JGit 7.8.1
+         * {@code TreeWalk.forPath(ObjectReader, String, AnyObjectId...)} on the tree of the commit, parsed by a
+         * {@code RevWalk} over the same reader. The statements on {@code ObjectReader}, {@code WindowCursor} and
+         * {@code ObjectLoader} are checked against the sources of {@code org.eclipse.jgit} 7.8.1.202611041320-r.
+         *
+         * @param reader the reader of the clone, open for as long as the objects are asked
+         * @return the objects
+         */
+        static TipObjects of(ObjectReader reader) {
+            return new TipObjects() {
+
+                @Override
+                public long size(String blobId) {
+                    try {
+                        return reader.getObjectSize(ObjectId.fromString(blobId), Constants.OBJ_BLOB);
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
+
+                @Override
+                public byte[] content(String blobId) {
+                    try {
+                        ObjectLoader loader = reader.open(ObjectId.fromString(blobId), Constants.OBJ_BLOB);
+                        if (loader.getSize() <= READ_LIMIT) {
+                            return loader.getBytes(READ_LIMIT);
+                        }
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                    throw new UncheckedIOException(new IOException("blob larger than " + READ_LIMIT + " bytes"));
+                }
+
+                @Override
+                public @Nullable String blobId(String commitId, String path) {
+                    try (var walk = new RevWalk(reader)) {
+                        RevTree tree = walk.parseCommit(ObjectId.fromString(commitId)).getTree();
+                        try (TreeWalk found = TreeWalk.forPath(reader, path, tree)) {
+                            if (found == null) {
+                                return null;
+                            }
+                            int mode = found.getRawMode(0);
+                            return FileMode.TREE.equals(mode) || FileMode.GITLINK.equals(mode) ? null
+                                    : found.getObjectId(0).name();
+                        }
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
+            };
+        }
+    }
+
+    /**
      * The view of the person entries on a tip, that of one attempt of a save or the tip of {@code main} of the clone:
-     * reuses what the published index parsed of a file whose blob id is unchanged and parses only the others.
+     * reuses what the published index parsed of a file whose blob id is unchanged, without reading, sizing or hashing
+     * it, and sizes and parses only the others.
      */
     static final class TipView {
 
+        /** Finds the blob id of a file on the tip. */
+        @FunctionalInterface
+        private interface BlobIds {
+
+            /** The blob id of the file at a path, or {@code null} when the tip holds none there. */
+            @Nullable
+            String of(String path);
+        }
+
         private final Function<String, Optional<byte[]>> files;
         private final Function<String, List<String>> listing;
-        private final Function<String, OptionalLong> sizes;
+        private final BlobIds blobIds;
+        private final ToLongFunction<String> sizes;
         private final @Nullable PersonIndex index;
 
         private TipView(Function<String, Optional<byte[]>> files, Function<String, List<String>> listing,
-                Function<String, OptionalLong> sizes, @Nullable PersonIndex index) {
+                BlobIds blobIds, ToLongFunction<String> sizes,
+                @Nullable PersonIndex index) {
             this.files = files;
             this.listing = listing;
+            this.blobIds = blobIds;
             this.sizes = sizes;
             this.index = index;
         }
 
         /**
-         * The view of the tip of one attempt of a save. The size of a file is read from the object header in the
-         * clone, which holds the tip of the attempt, so no content is loaded for it. A blob that cannot be read throws
-         * an {@link UncheckedIOException} from the check that reads it.
+         * The view of the tip of one attempt of a save. The blob ids of the entry files come from one call of
+         * {@link SaveStep.Attempt#tipBlobIds(String)} for {@value PersonSave#COLLECTION}, made the first time an entry
+         * is asked about, and that of a file outside it, such as {@value PersonIndex#ERASURES}, from one lookup per
+         * attempt in the objects of the clone; the candidates are those of {@link SaveStep.Attempt#paths(String)}. A
+         * file whose blob id the published index parsed is answered from the index; only another file is sized, from
+         * its object header. Every file read, the entry file an edit writes its keys into included, is read by that blob
+         * id from the objects of the clone, never with {@link SaveStep.Attempt#tipContent(String)}, which would find it
+         * with a walk of its own. A blob that cannot be read throws an {@link UncheckedIOException} from the check that
+         * reads it.
          *
          * @param attempt the attempt
          * @param index   the published index, or {@code null}
-         * @param clone   the bare clone of the writer, which holds the tip of the attempt
+         * @param objects the objects of the clone, which holds the tip of the attempt
          * @return the view
          */
-        static TipView of(SaveStep.Attempt attempt, @Nullable PersonIndex index, Repository clone) {
-            return new TipView(attempt::tipContent, attempt::paths, path -> sizeOnCommit(clone, attempt.tip(), path),
-                    index);
-        }
-
-        /** The size of the blob at a path of a commit, read from its object header; empty when there is none. */
-        private static OptionalLong sizeOnCommit(Repository repository, @Nullable String commitId, String path) {
-            if (commitId == null) {
-                return OptionalLong.empty();
-            }
-            try (var walk = new RevWalk(repository)) {
-                RevCommit commit = walk.parseCommit(ObjectId.fromString(commitId));
-                try (TreeWalk found = TreeWalk.forPath(repository, path, commit.getTree())) {
-                    if (found == null || FileMode.TREE.equals(found.getRawMode(0))) {
-                        return OptionalLong.empty();
-                    }
-                    return blobSize(repository, found.getObjectId(0));
-                }
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }
-
-        /** The size of a blob, read from its object header only. */
-        private static OptionalLong blobSize(Repository repository, AnyObjectId blob) throws IOException {
-            try (ObjectReader reader = repository.newObjectReader()) {
-                return OptionalLong.of(reader.getObjectSize(blob, Constants.OBJ_BLOB));
-            }
+        static TipView of(SaveStep.Attempt attempt, @Nullable PersonIndex index, TipObjects objects) {
+            var ids = new AttemptBlobIds(attempt, objects);
+            return new TipView(path -> Optional.ofNullable(ids.blobId(path)).map(objects::content), attempt::paths,
+                    ids::blobId, objects::size, index);
         }
 
         /**
-         * The view of the tip of {@code main} of the clone. A blob that cannot be read throws an
-         * {@link UncheckedIOException} from the check that reads it.
+         * The view of the tip of {@code main} of the clone, read with {@link PersonIndex#SCOPE}. The blob id of a file
+         * is {@link MainTip#blobId(String)}. A blob that cannot be read throws an {@link UncheckedIOException} from the
+         * check that reads it.
          *
          * @param tip   the tip
          * @param index the published index, or {@code null}
@@ -511,15 +712,9 @@ final class PersonSave {
                     throw new UncheckedIOException(e);
                 }
             }, directory -> tip.files().keySet().stream().filter(path -> path.startsWith(directory + "/")).sorted()
-                    .toList(), path -> {
-                String blobId = tip.blobId(path);
-                if (blobId == null) {
-                    return OptionalLong.empty();
-                }
-                try {
-                    return blobSize(tip.repository(), ObjectId.fromString(blobId));
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
+                    .toList(), tip::blobId, blobId -> {
+                try (ObjectReader reader = tip.repository().newObjectReader()) {
+                    return TipObjects.of(reader).size(blobId);
                 }
             }, index);
         }
@@ -531,7 +726,8 @@ final class PersonSave {
          * @return the size in bytes, or empty when the tip holds no file there
          */
         OptionalLong size(String path) {
-            return sizes.apply(path);
+            String blobId = blobIds.of(path);
+            return blobId == null ? OptionalLong.empty() : OptionalLong.of(sizes.applyAsLong(blobId));
         }
 
         /**
@@ -545,25 +741,45 @@ final class PersonSave {
         }
 
         /**
+         * Tells what {@code erasures.yaml} on the tip says about a pseudonym, as
+         * {@link PersonIndex#erasure(byte[], String)} decides it; a tip without the file records none. Its size is
+         * asked before its content is read, so a file larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes is
+         * unreadable without being loaded.
+         *
+         * @param pseudonym the pseudonym
+         * @return what the file says about it
+         */
+        PersonIndex.Erasure erasure(String pseudonym) {
+            if (size(PersonIndex.ERASURES).orElse(0) > DirectoryYaml.MAX_FILE_BYTES) {
+                return PersonIndex.Erasure.UNREADABLE;
+            }
+            return content(PersonIndex.ERASURES).map(erasures -> PersonIndex.erasure(erasures, pseudonym))
+                    .orElse(PersonIndex.Erasure.NOT_RECORDED);
+        }
+
+        /**
          * Returns the entry of a pseudonym on the tip.
          *
          * @param pseudonym the pseudonym
-         * @return the entry, or empty when the tip holds none or one the reading leaves out
+         * @return the entry, or empty when the tip holds none or one the reading leaves out, a file larger than
+         *         {@value DirectoryYaml#MAX_FILE_BYTES} bytes included
          */
         Optional<PersonIndex.Entry> entry(String pseudonym) {
             String path = path(pseudonym);
-            Optional<byte[]> content = files.apply(path);
-            if (content.isEmpty()) {
+            String blobId = blobIds.of(path);
+            if (blobId == null) {
                 return Optional.empty();
             }
             PersonIndex published = index;
-            if (published != null) {
-                Optional<PersonIndex.Entry> reused = published.parsedAt(path, blobId(content.get()));
-                if (reused.isPresent()) {
-                    return reused;
-                }
+            if (published != null && published.parsed(path, blobId)) {
+                return published.parsedAt(path, blobId);
             }
-            return PersonIndex.parse(content.get(), pseudonym);
+            // the size is asked before the content is read, so a file beyond the read limit of the store, which the
+            // reading leaves out, never fails the check
+            if (sizes.applyAsLong(blobId) > DirectoryYaml.MAX_FILE_BYTES) {
+                return Optional.empty();
+            }
+            return files.apply(path).flatMap(content -> PersonIndex.parse(content, pseudonym));
         }
 
         /**
@@ -589,17 +805,17 @@ final class PersonSave {
         }
 
         /**
-         * The entries in path order on the tip, other than that of a pseudonym, that hold a subject hash. The size of
-         * every candidate is asked before its content is read: a file larger than {@value DirectoryYaml#MAX_FILE_BYTES}
-         * bytes, which the reading leaves out, is skipped, so one beyond the read limit of the store never fails the
-         * check.
+         * The entries in path order on the tip, other than that of a pseudonym, that hold a subject hash, each as
+         * {@link #entry(String)} returns it: a file whose blob id the published index parsed is neither read nor sized,
+         * and of every other candidate the size is asked before its content is read, so a file larger than
+         * {@value DirectoryYaml#MAX_FILE_BYTES} bytes, which the reading leaves out, is skipped and one beyond the read
+         * limit of the store never fails the check.
          */
         private Stream<PersonIndex.Entry> holders(String subjectHash, @Nullable String excluded) {
             return listing.apply(COLLECTION).stream()
                     .filter(PersonIndex::isEntryFile)
                     .map(path -> path.substring(PersonIndex.PERSONS.length(), path.length() - ".yaml".length()))
                     .filter(pseudonym -> !pseudonym.equals(excluded) && Pseudonyms.isValid(pseudonym))
-                    .filter(pseudonym -> size(path(pseudonym)).orElse(0) <= DirectoryYaml.MAX_FILE_BYTES)
                     .map(this::entry)
                     .flatMap(Optional::stream)
                     .filter(found -> subjectHash.equals(found.subjectHash()));
@@ -614,11 +830,42 @@ final class PersonSave {
         int entryFileCount() {
             return (int) listing.apply(COLLECTION).stream().filter(PersonIndex::isEntryFile).count();
         }
+    }
 
-        private static String blobId(byte[] content) {
-            try (var formatter = new ObjectInserter.Formatter()) {
-                return formatter.idFor(Constants.OBJ_BLOB, content).name();
+    /**
+     * The tip blob ids of one attempt: those of the entry files from one call of
+     * {@link SaveStep.Attempt#tipBlobIds(String)} for {@value PersonSave#COLLECTION}, made on the first ask; that of a
+     * file outside it from the objects of the clone, looked up once per path.
+     */
+    private static final class AttemptBlobIds {
+
+        private final SaveStep.Attempt attempt;
+        private final TipObjects objects;
+        private final Map<String, Optional<String>> others = new HashMap<>();
+        private @Nullable Map<String, String> entries;
+
+        AttemptBlobIds(SaveStep.Attempt attempt, TipObjects objects) {
+            this.attempt = attempt;
+            this.objects = objects;
+        }
+
+        /** The blob id of a file on the tip of the attempt, or {@code null} when the tip holds none there. */
+        @Nullable
+        String blobId(String path) {
+            if (path.startsWith(PersonIndex.PERSONS)) {
+                Map<String, String> listed = entries;
+                if (listed == null) {
+                    listed = attempt.tipBlobIds(COLLECTION);
+                    entries = listed;
+                }
+                return listed.get(path);
             }
+            String tip = attempt.tip();
+            if (tip == null) {
+                return null;
+            }
+            // computeIfAbsent records no null, so a file the tip lacks is remembered as an empty value
+            return others.computeIfAbsent(path, asked -> Optional.ofNullable(objects.blobId(tip, asked))).orElse(null);
         }
     }
 }

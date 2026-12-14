@@ -43,6 +43,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.logging.LogRecord;
 
 
@@ -80,6 +81,9 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The per-attempt step of an explicit save against a {@code git-testing} local remote (GDR-STORE-3): the step runs on
@@ -578,6 +582,206 @@ class SaveStepTest {
         }
     }
 
+    /** The blob ids of the files of a commit, path to full id, without a gitlink. */
+    private static Map<String, String> blobIds(Repository repository, ObjectId id) throws IOException {
+        Map<String, String> ids = new TreeMap<>();
+        try (TreeWalk walk = new TreeWalk(repository)) {
+            walk.addTree(parse(repository, id).getTree());
+            walk.setRecursive(true);
+            while (walk.next()) {
+                if (!FileMode.GITLINK.equals(walk.getRawMode(0))) {
+                    ids.put(walk.getPathString(), walk.getObjectId(0).name());
+                }
+            }
+        }
+        return ids;
+    }
+
+    /** The entries of a map whose path lies below a directory. */
+    private static <V> Map<String, V> below(Map<String, V> ids, String directory) {
+        Map<String, V> found = new TreeMap<>();
+        ids.forEach((path, id) -> {
+            if (path.startsWith(directory + "/")) {
+                found.put(path, id);
+            }
+        });
+        return found;
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: the view gives the blob ids of the tip and those the pushed save commit then holds")
+    void blobIdsOfTipAndProducedTree(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var directory = word() + "d";
+        var kept = directory + "/" + word() + "a";
+        var modified = directory + "/" + word() + "b";
+        var added = directory + "/" + word() + "e";
+        var deleted = word() + "c";
+        var outside = word() + "f";
+        var tipId = commit(remote.repository(), target, Map.of(kept, content(), modified, content(), deleted,
+                content(), outside, content()));
+        var author = Author.of(pseudonym());
+        Map<String, Object> seen = new LinkedHashMap<>();
+
+        try (var fixture = open(remote)) {
+            List<GitTreeEdit> draftEdits = new ArrayList<>();
+            draftEdits.add(new GitTreeEdit.Delete(deleted));
+            draftEdits.addAll(puts(Map.of(modified, content(), added, content())));
+            fixture.draft(author, key, draftEdits);
+
+            var result = fixture.save(author, key, attempt -> {
+                seen.put("tip", attempt.tipBlobIds(""));
+                seen.put("tip directory", attempt.tipBlobIds(directory));
+                seen.put("produced", attempt.blobIds(""));
+                seen.put("produced directory", attempt.blobIds(directory));
+                seen.put("paths", attempt.paths(""));
+                seen.put("directory paths", attempt.paths(directory));
+                return new SaveStep.Edits(List.of());
+            });
+
+            var saved = assertInstanceOf(SaveResult.Saved.class, result, () -> "saved: " + result);
+            var tipIds = blobIds(remote.repository(), tipId);
+            var savedIds = blobIds(remote.repository(), ObjectId.fromString(saved.commitId()));
+            @SuppressWarnings("unchecked")
+            var produced = (Map<String, String>) seen.get("produced");
+            @SuppressWarnings("unchecked")
+            var producedDirectory = (Map<String, String>) seen.get("produced directory");
+            assertAll(
+                    () -> assertEquals(tipIds, seen.get("tip"), "the blob ids of the fetched tip's tree"),
+                    () -> assertEquals(below(tipIds, directory), seen.get("tip directory"),
+                            "the tip's blob ids below the directory"),
+                    () -> assertEquals(savedIds, produced, "the ids the pushed save commit's tree holds"),
+                    () -> assertEquals(savedIds.get(added), produced.get(added),
+                            "a draft put has the id the save commit holds at its path"),
+                    () -> assertEquals(below(savedIds, directory), producedDirectory,
+                            "the produced blob ids below the directory"),
+                    () -> assertFalse(produced.containsKey(deleted), "a deleted path is absent"),
+                    () -> assertEquals(seen.get("paths"), List.copyOf(produced.keySet()),
+                            "the keys are the paths, in path order"),
+                    () -> assertEquals(seen.get("directory paths"), List.copyOf(producedDirectory.keySet()),
+                            "the keys below the directory are its paths"),
+                    () -> assertTrue(produced.values().stream().allMatch(id -> id.matches("[0-9a-f]{40}")),
+                            "full lowercase ids"));
+        }
+    }
+
+    /**
+     * A draft whose second commit puts a file where its first deleted the only file of a directory of the tip: the
+     * view of the attempt lists the file in place of the directory. The step refuses, since the in-core writer of
+     * {@code git-core} refuses a delete and a put of a parent in one write.
+     */
+    @Test
+    @DisplayName("GDR-STORE-3: a directory a draft put replaced leaves the produced blob ids, its file stays on the tip")
+    void blobIdsLeaveAReplacedDirectory(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var replaced = word() + "r";
+        var replacedFile = replaced + "/" + word();
+        var other = word() + "o";
+        var tipId = commit(remote.repository(), target, Map.of(replacedFile, content(), other, content()));
+        var putContent = content();
+        var author = Author.of(pseudonym());
+        Map<String, Object> seen = new LinkedHashMap<>();
+
+        try (var fixture = open(remote)) {
+            fixture.draft(author, key, List.of(new GitTreeEdit.Delete(replacedFile)));
+            fixture.draft(author, key, puts(Map.of(replaced, putContent)));
+
+            var result = fixture.save(author, key, attempt -> {
+                seen.put("tip", attempt.tipBlobIds(""));
+                seen.put("produced", attempt.blobIds(""));
+                seen.put("paths", attempt.paths(""));
+                return new SaveStep.Refusal();
+            });
+
+            var tipIds = blobIds(remote.repository(), tipId);
+            var putId = new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, bytes(putContent)).name();
+            @SuppressWarnings("unchecked")
+            var produced = (Map<String, String>) seen.get("produced");
+            assertAll(
+                    () -> assertInstanceOf(SaveResult.NotSaved.class, result, () -> "the step refused: " + result),
+                    () -> assertEquals(tipIds, seen.get("tip"), "the tip keeps the directory's file"),
+                    () -> assertEquals(new TreeMap<>(Map.of(replaced, putId, other, tipIds.get(other))), produced,
+                            "the put replaces the directory, the other file keeps the tip's id"),
+                    () -> assertEquals(seen.get("paths"), List.copyOf(produced.keySet()), "the keys are the paths"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a gitlink of the tip is listed by neither blob-id map")
+    void blobIdsListNoGitlink(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var gitlink = word() + "g";
+        var file = word() + "f";
+        var tipId = commitWithModes(remote.repository(), target,
+                Map.of(gitlink, FileMode.GITLINK, file, FileMode.REGULAR_FILE));
+        var fileId = blobIds(remote.repository(), tipId).get(file);
+        var put = word() + "p";
+        var putContent = content();
+        var author = Author.of(pseudonym());
+        Map<String, Object> seen = new LinkedHashMap<>();
+
+        try (var fixture = open(remote)) {
+            fixture.draft(author, key, puts(Map.of(put, putContent)));
+
+            var result = fixture.save(author, key, attempt -> {
+                seen.put("tip", attempt.tipBlobIds(""));
+                seen.put("produced", attempt.blobIds(""));
+                seen.put("paths", attempt.paths(""));
+                return new SaveStep.Refusal();
+            });
+
+            var putId = new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, bytes(putContent)).name();
+            List<String> pathsWithoutGitlink = new ArrayList<>((List<?>) seen.get("paths")).stream()
+                    .map(String::valueOf).filter(path -> !gitlink.equals(path)).toList();
+            @SuppressWarnings("unchecked")
+            var produced = (Map<String, String>) seen.get("produced");
+            assertAll(
+                    () -> assertInstanceOf(SaveResult.NotSaved.class, result, "the step refused"),
+                    () -> assertEquals(Map.of(file, fileId), seen.get("tip"), "the tip without the gitlink"),
+                    () -> assertEquals(new TreeMap<>(Map.of(file, fileId, put, putId)), produced,
+                            "the produced tree without the gitlink, the put by the id of its content"),
+                    () -> assertEquals(pathsWithoutGitlink, List.copyOf(produced.keySet()),
+                            "the keys are the paths, the gitlink of the tip excepted"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: without a tip the tip's blob ids are empty")
+    void blobIdsWithoutTip(@Remote LocalRemote remote) {
+        var key = key();
+        var put = word() + "p";
+        var putContent = content();
+        var absent = word() + "n";
+        var author = Author.of(pseudonym());
+        Map<String, Object> seen = new LinkedHashMap<>();
+
+        try (var fixture = open(remote)) {
+            fixture.draft(author, key, puts(Map.of(put, putContent)));
+
+            var result = fixture.save(author, key, attempt -> {
+                seen.put("tip commit", String.valueOf(attempt.tip()));
+                seen.put("tip", attempt.tipBlobIds(""));
+                seen.put("tip directory", attempt.tipBlobIds(absent));
+                seen.put("produced", attempt.blobIds(""));
+                seen.put("produced directory", attempt.blobIds(absent));
+                return new SaveStep.Refusal();
+            });
+
+            var putId = new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, bytes(putContent)).name();
+            assertAll(
+                    () -> assertInstanceOf(SaveResult.NotSaved.class, result, "the step refused"),
+                    () -> assertEquals("null", seen.get("tip commit"), "the save commit would be a root commit"),
+                    () -> assertEquals(Map.of(), seen.get("tip"), "no blob id without a tip"),
+                    () -> assertEquals(Map.of(), seen.get("tip directory"), "nor below a directory"),
+                    () -> assertEquals(Map.of(put, putId), seen.get("produced"), "only the draft's put"),
+                    () -> assertEquals(Map.of(), seen.get("produced directory"),
+                            "nothing below a directory without files"));
+        }
+    }
+
     @Test
     @DisplayName("GDR-STORE-3: a refusal pushes nothing and leaves draft and branch unchanged, outcome REFUSED")
     void refusalChangesNothing(@Remote LocalRemote remote) {
@@ -609,6 +813,63 @@ class SaveStepTest {
                     () -> assertNothingLeaks(notSaved.reason(),
                             List.of(path, baseContent, draftContent, author.pseudonym())));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a refusal carrying MALFORMED ends the save as MALFORMED with the fixed detail")
+    void refusalCarriesItsOutcome(@Remote LocalRemote remote) {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var path = word();
+        var baseContent = content();
+        var draftContent = content();
+        var tipId = commit(remote.repository(), target, Map.of(path, baseContent));
+        var author = Author.of(pseudonym());
+
+        try (var fixture = open(remote)) {
+            var draft = fixture.draft(author, key, puts(Map.of(path, draftContent)));
+
+            var result = fixture.save(author, key, attempt -> new SaveStep.Refusal(StoreOutcome.MALFORMED));
+
+            var notSaved = assertInstanceOf(SaveResult.NotSaved.class, result);
+            assertAll(
+                    () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED, target + ": step: refused"),
+                            result, "the carried outcome, the detail names the target only"),
+                    () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
+                    () -> assertEquals(tipId, tip(remote.repository(), target), "the remote is unchanged"),
+                    () -> assertEquals(ObjectId.fromString(draft),
+                            fixture.localTip(value(StoreReferences.draft(author.pseudonym(), key))),
+                            "the draft is unchanged"),
+                    () -> assertNothingLeaks(notSaved.reason(),
+                            List.of(path, baseContent, draftContent, author.pseudonym())));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: the default refusal carries REFUSED")
+    void defaultRefusalIsRefused() {
+        assertEquals(StoreOutcome.REFUSED, new SaveStep.Refusal().outcome());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StoreOutcome.class, names = {"REFUSED", "UNAVAILABLE", "MALFORMED"})
+    @DisplayName("GDR-STORE-3: a refusal carries an outcome a save may report")
+    void refusalCarriesListedOutcome(StoreOutcome outcome) {
+        assertEquals(outcome, new SaveStep.Refusal(outcome).outcome());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StoreOutcome.class, mode = EnumSource.Mode.EXCLUDE,
+            names = {"REFUSED", "UNAVAILABLE", "MALFORMED"})
+    @DisplayName("GDR-STORE-3: a refusal cannot carry an outcome a save does not report, OK included")
+    void refusalRejectsUnlistedOutcome(StoreOutcome outcome) {
+        assertThrows(IllegalArgumentException.class, () -> new SaveStep.Refusal(outcome));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a refusal requires an outcome")
+    void refusalRejectsNull() {
+        assertThrows(NullPointerException.class, () -> new SaveStep.Refusal(null));
     }
 
     /** The modes of the files of a commit, path to mode. */
@@ -666,6 +927,136 @@ class SaveStepTest {
                     () -> assertEquals(FileMode.SYMLINK, modes.get(link), "saved as a link"),
                     () -> assertEquals(script, files.get(executable), "the script content"),
                     () -> assertEquals(linkTarget, files.get(link), "the link target"));
+        }
+    }
+
+    /** The modes of the files of a commit as the view names them, path to mode, without a gitlink. */
+    private static Map<String, GitTreeEdit.Mode> viewModes(Repository repository, ObjectId id) throws IOException {
+        Map<String, GitTreeEdit.Mode> modes = new TreeMap<>();
+        modes(repository, id).forEach((path, mode) -> {
+            if (FileMode.SYMLINK.equals(mode)) {
+                modes.put(path, GitTreeEdit.Mode.SYMLINK);
+            } else if (FileMode.EXECUTABLE_FILE.equals(mode)) {
+                modes.put(path, GitTreeEdit.Mode.EXECUTABLE_FILE);
+            } else if (!FileMode.GITLINK.equals(mode)) {
+                modes.put(path, GitTreeEdit.Mode.REGULAR_FILE);
+            }
+        });
+        return modes;
+    }
+
+    /** Writes a commit of the files, each with its mode, as the new branch {@code target} of a repository. */
+    private static ObjectId commitWithModes(Repository repository, String target, Map<String, FileMode> files)
+            throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            DirCache index = DirCache.newInCore();
+            DirCacheBuilder builder = index.builder();
+            for (Map.Entry<String, FileMode> file : new TreeMap<>(files).entrySet()) {
+                var entry = new DirCacheEntry(file.getKey());
+                entry.setFileMode(file.getValue());
+                // a gitlink names a commit of another repository, which this repository does not hold
+                entry.setObjectId(FileMode.GITLINK.equals(file.getValue())
+                        ? new ObjectInserter.Formatter().idFor(Constants.OBJ_COMMIT, bytes(content()))
+                        : inserter.insert(Constants.OBJ_BLOB, bytes(content())));
+                builder.add(entry);
+            }
+            builder.finish();
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent(pseudonym(), "");
+            commit.setTreeId(index.writeTree(inserter));
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage(word());
+            var id = inserter.insert(commit);
+            inserter.flush();
+            RefUpdate update = repository.updateRef(target);
+            update.setNewObjectId(id);
+            assertEquals(RefUpdate.Result.NEW, update.update(), "the fixture branch is written");
+            return id;
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: the view gives the modes of the tip and those the pushed save commit then holds")
+    void modesOfTipAndProducedTree(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var directory = word() + "d";
+        var regular = directory + "/" + word() + "a";
+        var link = directory + "/" + word() + "b";
+        var executable = directory + "/" + word() + "c";
+        var added = directory + "/" + word() + "e";
+        var outside = word() + "f";
+        var tipId = commitWithModes(remote.repository(), target, Map.of(regular, FileMode.REGULAR_FILE, link,
+                FileMode.SYMLINK, executable, FileMode.EXECUTABLE_FILE, outside, FileMode.SYMLINK));
+        var author = Author.of(pseudonym());
+        Map<String, Object> seen = new LinkedHashMap<>();
+
+        try (var fixture = open(remote)) {
+            fixture.draft(author, key, List.of(new GitTreeEdit.Put(link, bytes(content())),
+                    new GitTreeEdit.Put(added, bytes(word()), GitTreeEdit.Mode.SYMLINK),
+                    new GitTreeEdit.Delete(executable)));
+
+            var result = fixture.save(author, key, attempt -> {
+                seen.put("tip", attempt.tipModes(""));
+                seen.put("tip directory", attempt.tipModes(directory));
+                seen.put("produced", attempt.modes(""));
+                seen.put("produced directory", attempt.modes(directory));
+                seen.put("produced ids", attempt.blobIds(""));
+                seen.put("link", attempt.mode(link));
+                return new SaveStep.Edits(List.of());
+            });
+
+            var saved = assertInstanceOf(SaveResult.Saved.class, result, () -> "saved: " + result);
+            var tipModes = viewModes(remote.repository(), tipId);
+            var savedModes = viewModes(remote.repository(), ObjectId.fromString(saved.commitId()));
+            @SuppressWarnings("unchecked")
+            var produced = (Map<String, GitTreeEdit.Mode>) seen.get("produced");
+            @SuppressWarnings("unchecked")
+            var producedIds = (Map<String, String>) seen.get("produced ids");
+            assertAll(
+                    () -> assertEquals(tipModes, seen.get("tip"), "the modes of the fetched tip's tree"),
+                    () -> assertEquals(GitTreeEdit.Mode.SYMLINK, tipModes.get(link), "the tip holds the link"),
+                    () -> assertEquals(below(tipModes, directory), seen.get("tip directory"),
+                            "the tip's modes below the directory"),
+                    () -> assertEquals(savedModes, produced, "the modes the pushed save commit's tree holds"),
+                    () -> assertEquals(GitTreeEdit.Mode.REGULAR_FILE, produced.get(link),
+                            "a regular put replaces the link"),
+                    () -> assertEquals(GitTreeEdit.Mode.SYMLINK, produced.get(added), "a put link is a link"),
+                    () -> assertEquals(GitTreeEdit.Mode.SYMLINK, produced.get(outside),
+                            "a link the draft left keeps its mode"),
+                    () -> assertFalse(produced.containsKey(executable), "a deleted path is absent"),
+                    () -> assertEquals(Optional.of(produced.get(link)), seen.get("link"),
+                            "the mode equals that of mode(String)"),
+                    () -> assertEquals(producedIds.keySet(), produced.keySet(), "the keys are those of the blob ids"),
+                    () -> assertEquals(below(savedModes, directory), seen.get("produced directory"),
+                            "the produced modes below the directory"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: without a tip the tip's modes are empty")
+    void modesWithoutTip(@Remote LocalRemote remote) {
+        var key = key();
+        var put = word() + "p";
+        var author = Author.of(pseudonym());
+        Map<String, Object> seen = new LinkedHashMap<>();
+
+        try (var fixture = open(remote)) {
+            fixture.draft(author, key, List.of(new GitTreeEdit.Put(put, bytes(content()),
+                    GitTreeEdit.Mode.EXECUTABLE_FILE)));
+
+            var result = fixture.save(author, key, attempt -> {
+                seen.put("tip", attempt.tipModes(""));
+                seen.put("produced", attempt.modes(""));
+                return new SaveStep.Refusal();
+            });
+
+            assertAll(
+                    () -> assertInstanceOf(SaveResult.NotSaved.class, result, "the step refused"),
+                    () -> assertEquals(Map.of(), seen.get("tip"), "no mode without a tip"),
+                    () -> assertEquals(Map.of(put, GitTreeEdit.Mode.EXECUTABLE_FILE), seen.get("produced"),
+                            "only the draft's put, with its mode"));
         }
     }
 
@@ -909,6 +1300,52 @@ class SaveStepTest {
                     () -> assertInstanceOf(SaveResult.Saved.class,
                             fixture.save(author, key, attempt -> new SaveStep.Edits(List.of())),
                             "the locks of the save were released: a second save succeeds"));
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+    @DisplayName("GDR-STORE-3: a tree of the tip that ends inside an entry ends a save whose step reads it as FAILED")
+    void brokenTreeOfTheTipFailsTheReadOfTheStep(String shape, @Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var directory = word();
+        var name = word();
+        var path = directory + "/" + name;
+        var start = commit(remote.repository(), target, Map.of(word(), content()));
+        var author = Author.of(pseudonym());
+        List<Consumer<SaveStep.Attempt>> reads = new ArrayList<>(List.of(
+                attempt -> attempt.paths(directory),
+                attempt -> attempt.tipBlobIds(directory),
+                attempt -> attempt.blobIds(directory),
+                attempt -> attempt.tipModes(directory),
+                attempt -> attempt.modes(directory),
+                attempt -> attempt.tipContent(path)));
+        // the mode of an entry cut inside its object id still reads; cut inside its name, the entry does not
+        if (MalformedObjects.ENDS_IN_NAME.equals(shape)) {
+            reads.add(attempt -> attempt.mode(path));
+        }
+
+        try (var fixture = open(remote)) {
+            fixture.draft(author, key, puts(Map.of(word() + "x", content())));
+            // the fetch of JGit 7.8.1 refuses such a tree itself, so it is written into the clone and not fetched
+            try (Repository clone = new FileRepositoryBuilder().setGitDir(fixture.gitDir().toFile()).setMustExist(true)
+                         .build()) {
+                MalformedObjects.truncatedDirectoryCommit(clone, target, directory, name, shape, start);
+            }
+            fixture.operations().unchangedFetches(reads.size());
+
+            for (Consumer<SaveStep.Attempt> read : reads) {
+                var result = fixture.save(author, key, attempt -> {
+                    read.accept(attempt);
+                    return new SaveStep.Edits(List.of());
+                });
+
+                var notSaved = assertInstanceOf(SaveResult.NotSaved.class, result);
+                assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), notSaved.outcome(), "the read failed");
+                assertNothingLeaks(notSaved.reason(), List.of(directory, name));
+            }
+            assertEquals(List.of(), fixture.operations().pushes(), "nothing was pushed");
         }
     }
 

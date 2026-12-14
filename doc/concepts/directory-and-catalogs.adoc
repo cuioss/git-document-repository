@@ -19,7 +19,8 @@ Roles stay descriptive and assignments immediate:
 * *Hence no staging.* An assignment is valid at once, without pending state or confirmation by a team lead or an
   administrator. The directory's history shows who changed what.
 * *Roles and teams come from a catalog*, picked, not typed; the person directory checks only that they are not
-  blank. A missing entry is requested and added by a commit outside the libraries (<<_catalogs>>).
+  blank. A missing entry is requested and added by a commit on `main`, which the libraries check only when the
+  application asks for it (<<_catalogs>>).
 * *Tags grant nothing either* (<<_tags>>).
 
 Should a later iteration derive rights from roles, self-chosen ones must not grant them: such assignments need a
@@ -82,13 +83,18 @@ entries:
 * *Stable ids.* Documents refer to `role:security-champion` and `team:payments`; a rename breaks nothing.
 * *Retire, not delete.* An entry gets `retired: true` and still resolves, so old documents keep their meaning
   (xref:../requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4]). The rule binds whoever edits a catalog
-  (xref:../requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]); the libraries only read, so they cannot enforce it.
-* *Read only.* `git-directory` reads the catalogs from the tip of `main` and resolves references against them. No
-  operation changes a catalog, and nothing validates a changed file before its commit.
-* *Changed by a commit on `main`*, outside the libraries or through the store's generic write path
-  (`StoreWriter.draft` and `save` on a `MAIN` collection), which checks nothing of the catalog. Who may change it is
-  the operator's and the application's matter. Whether and where the libraries write catalogs is open
-  (<<_open_questions>>).
+  (xref:../requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]); the catalog check below, when the application passes
+  it to the save, refuses a save that deletes an entry.
+* *Read, and checked before a save when the application asks for it.* `git-directory` reads the catalogs from the tip
+  of `main` and resolves references against them. No operation of the libraries writes a catalog.
+* *Changed by a commit on `main`*, through the store's generic write path (`StoreWriter.draft` and `save` on a `MAIN`
+  collection) or outside the libraries. The catalog check runs only when the application passes `Catalogs.saveStep()`
+  to the save as its step; nothing applies it otherwise. Passed, it refuses as `MALFORMED`, before the commit, a change
+  that the read would refuse or leave out, or that deletes an entry
+  (xref:../../git-directory/doc/design.adoc#GDR-DIR-1[`git-directory`, GDR-DIR-1]). A save without the step, and a
+  commit made outside the libraries, are not checked, so a deleted entry or a broken catalog can reach `main` that way.
+  A catalog change needs no review or finalize, since catalogs are no schema-driven documents. Who may change a catalog
+  is the operator's and the application's matter.
 * *Further catalogs are configuration*, for example of services: a name (the reference prefix), one list file or a
   directory of one file per entry, and a schema, at paths relative to the repository root.
 * *Listed by a search.* By design, `Catalogs.find(CatalogQuery)` lists a catalog's entries for picking (<<_search>>).
@@ -236,8 +242,9 @@ directory:
   saveable.
 * *One window is accepted* (owner, 2026-12-08): a write checks the catalogs as last read, not atomically with its push.
   A tag retired in between may still be set once.
-* *No check before a commit.* The catalog check of PLAN-06 is not implemented, so nothing refuses a change that deletes
-  a tag.
+* *Checked before a commit.* A tag is a catalog entry, so the catalog check `Catalogs.saveStep()` (<<_catalogs>>)
+  refuses a catalog save that deletes a tag, when the application passes it to the save. A save without the step, and a
+  commit made outside the libraries, are not checked.
 
 A tag entry carries the display attributes like any catalog entry:
 
@@ -296,7 +303,8 @@ entries:
 * An entry of a tag catalog holds no tags, so tag hierarchies stay open.
 * A team's tags do not reach its members; inheritance is open (<<_open_questions>>).
 * An invalid tag has the disposition of another invalid catalog value: its catalog is unreadable.
-* Whoever edits a catalog must add no retired tag. The libraries only read catalogs and cannot enforce this rule.
+* Whoever edits a catalog must add no retired tag. The libraries write no catalog, and the check they offer for a
+  catalog save does not refuse a retired tag, so they do not enforce this rule.
 * While a tag catalog cannot be read, the catalogs carrying its tags stay usable (owner, 2026-12-10). Only those tags
   cannot be checked or searched.
 
@@ -478,12 +486,6 @@ drift, not remove it; hence no right depends on it in the first iteration.
   a former member, not to an unbound entry.
 . *Whether and when an unbound entry nobody binds expires.* None does today; see
   xref:data-protection.adoc#_open_questions[Data Protection, Open Questions].
-. *Whether the libraries write catalogs at all.* Today `git-directory` only reads them
-  (xref:../requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1],
-  xref:../requirements/git-directory.adoc#GDR-DIR-4[GDR-DIR-4]); <<_catalogs>> states what stays unchecked.
-. *Where a catalog change would be saved:* on `main` like a person entry, or on a working branch with review and
-  finalize. Catalogs are no schema-driven documents (<<_catalogs>>), so `git-forms` review and finalize do not apply as
-  they are.
 . *Which legal basis the directory rests on, legitimate interest or employee data protection?* Each operator settles
   this with its data protection officer, not the library.
 ** The German employee data protection rule (link:https://www.gesetze-im-internet.de/bdsg_2018/__26.html[§ 26 BDSG])

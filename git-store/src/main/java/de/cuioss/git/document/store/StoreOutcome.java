@@ -40,14 +40,15 @@ public enum StoreOutcome implements StoreResult.Outcome {
 
     /**
      * Unavailable: raised when obtaining an anchor proof and the provider cannot be reached, the subject staying
-     * pending, and by a signing key source that cannot be reached.
+     * pending, by a signing key source that cannot be reached, and by a save whose per-attempt step refused with it
+     * ({@code SaveStep.Refusal(UNAVAILABLE)}), nothing being pushed.
      */
     UNAVAILABLE,
 
     /**
      * Refused: raised when obtaining an anchor proof and the provider refuses it, the subject staying pending, by a
      * signing key source that refuses to sign or to hand out a public key, and by a save whose per-attempt step
-     * refused, nothing being pushed.
+     * refused with the default refusal ({@code SaveStep.Refusal()}), nothing being pushed.
      */
     REFUSED,
 
@@ -70,22 +71,25 @@ public enum StoreOutcome implements StoreResult.Outcome {
     CHAIN_BROKEN,
 
     /**
-     * Not supported: raised by a {@code PersonDirectory} provider whose source the operator maintains, for saving an
-     * entry, for unbound entries and for binding.
+     * Not supported: for a {@code PersonDirectory} provider that cannot evaluate a criterion of the person search, such
+     * as unbound entries (GDR-STORE-24, not yet implemented). No operation of {@code git-store} or of its providers
+     * raises it today.
      */
     NOT_SUPPORTED,
 
     /**
-     * Managed by source: raised by a {@code PersonDirectory} provider whose source the operator maintains, for
-     * erasing a pseudonym.
+     * Managed by source: for a {@code PersonDirectory} provider whose source the operator maintains, when it is asked
+     * for a change the operator makes in that source. No operation of {@code git-store} or of its providers raises it
+     * today: {@code PersonDirectory} only reads.
      */
     MANAGED_BY_SOURCE,
 
     /**
      * Malformed: raised at start for a configuration that lacks a required key, holds a malformed value, an invalid or
      * duplicate alias, a remote with user information or an anchor key equal to the commit-signing key, or that names
-     * a provider that is missing or not unique; and by a {@code Codec} for a content it cannot decode. The detail
-     * names the key, alias, path or provider id, never the value.
+     * a provider that is missing or not unique; by a {@code Codec} for a content it cannot decode; and by a save whose
+     * per-attempt step refused with it ({@code SaveStep.Refusal(MALFORMED)}), nothing being pushed. The detail names
+     * the key, alias, path, provider id or, for the step, the target, never the value.
      */
     MALFORMED
 }

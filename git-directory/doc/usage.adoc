@@ -14,7 +14,7 @@ The module has two entry types, each built from the shared configuration map and
 `git-store` and its bare clone:
 
 * `Catalogs` resolves a reference `<catalog>:<id>` of the directory's repository to a `CatalogEntry`; it is the
-  `CatalogResolver` of `git-forms`.
+  `CatalogResolver` of `git-forms`. Its `saveStep()` checks a catalog save before the commit.
 * `GitPersonDirectory`, the person directory `git`, resolves persons and writes the first login, the prefilled
   entries, the confirmation and the erasure onto `main` of the persons' repository.
 
@@ -112,8 +112,9 @@ clone of their fixture. The tests drop the returned subscriptions; an applicatio
   catalog links of a document are checked on every save.
 
 A second attach is `REFUSED`. A writer of another alias is `MALFORMED` (`directory.repository: another repository`,
-`directory.persons.repository: another repository`). Before `attach`, every read is `UNAVAILABLE` with
-`directory: not attached`.
+`directory.persons.repository: another repository`), and so is a clone that is not the very repository
+`StoreWriter.repository()` returns for the writer (`directory: not the writer's clone`), refused before anything is
+subscribed. Before `attach`, every read is `UNAVAILABLE` with `directory: not attached`.
 
 == Tasks
 
@@ -135,6 +136,38 @@ An unknown reference is the passed-on `NOT_FOUND`, a malformed one `MALFORMED`. 
 check of `CatalogResolver`, answers `OK` with `true` for an existing entry, a retired one included.
 
 The built-in catalogs are `catalog/roles.yaml` and `catalog/teams.yaml`; ids match `[A-Za-z0-9_-]+`.
+
+=== Check catalog saves
+
+The module writes no catalog. An application changes a catalog as a draft on the `MAIN` collection of the directory's
+repository and saves it with the step `Catalogs.saveStep()`, which checks every attempt before the commit:
+
+[source,java]
+----
+SaveStep check = catalogs.saveStep();
+SaveResult saved = writer.save(caller, attestation, key, leases, message, check);
+----
+
+Source: `CatalogCheckTest`, which saves catalog drafts through a real `StoreWriter` on a `git-testing` remote.
+
+The save ends as `MALFORMED`, with nothing pushed and the draft kept, when the produced catalogs would be unreadable
+(a duplicate id, an unknown team `parent`, a cycle of parents, a schema violation and every other rule of the read),
+when the read would leave out an entry (an `id` or `name` that YAML reads as no string), or when an entry of the tip is
+missing: retire an entry with `retired: true`, never delete it. The check refuses whatever the draft changes, so a
+save on a tip whose catalogs are already broken passes only when it repairs them. One case is outside this: a catalog
+file above 16 MiB on `main`, which only a commit outside the libraries can put there, ends a save that has to read it
+as `FAILED`, and is repaired by such a commit (xref:design.adoc#GDR-DIR-1[design]). The detail is the store's fixed text
+naming the target; every refusal is logged once, naming the refused file and the rule (`GIT_DIRECTORY-100`,
+`GIT_DIRECTORY-101`), also when the broken catalog is one the draft did not change. When every catalog of the save
+reads whole, a missing entry is logged as `GIT_DIRECTORY-101` with the list file or the directory of its catalog, never
+the id. A valid change, a new entry or a
+retired flag set, is saved. Write every catalog file as a regular file: the read of `main` skips a symbolic link, so a
+catalog file put as a link serves no entry, and the check judges it so, refusing the save when the link would drop
+entries the tip serves.
+
+The step needs only the configuration, so it works unattached. While the catalogs are attached it reuses their
+published snapshot for every catalog file the attempt leaves unchanged. The check runs only when the application passes
+the step to the save; a save without it, and a commit made outside the libraries, are not checked.
 
 === Resolve persons
 
@@ -175,7 +208,28 @@ entry that is bound or holds none of the entered memberships is `NOT_BINDABLE` (
 . If the first login ends without an entry, call `drop(authority, subject)` to release the held pseudonym.
 
 When another instance saved an entry for the same subject hash meanwhile, `create` and `bind` answer `OK` with the
-pseudonym of that entry.
+pseudonym of that entry. When an erasure of the pseudonym `create` would write was published meanwhile, `create` is
+`REFUSED` with `pseudonym: erased` and writes nothing, so an erased pseudonym never gets an entry again. That refusal
+also drops the held pseudonym: until the next `login` of the pair, `pseudonym(authority, subject)` is `REFUSED` with
+`pseudonym: no entry and no login in progress`, so no write of the person is authored under the erased pseudonym. To
+continue the first login, call `login` again, which holds a new pseudonym that nothing links to the erased one, and
+then `create` or `bind` (`FirstLoginTest#shouldDropErasedPseudonymAfterRefusedCreate`); no `drop` is needed. Every
+other refusal of `create` keeps the held pseudonym.
+
+While `erasures.yaml` of the tip does not read as a sequence, `create` cannot tell whether the held pseudonym is
+erased: it is `MALFORMED` with `erasures.yaml: does not read as a sequence of at most 1048576 bytes`, keeps the held
+pseudonym and writes no entry until the file is repaired
+(`FirstLoginTest#shouldRefuseCreateOverUnreadableErasures`). A file does not read when it is larger than 1 MiB, has
+another root, or is YAML the reader of the directory refuses: not well-formed, or with an anchor, an alias, an explicit
+tag or a second document, for example. `bind` and `saveUnbound` do not check the file. A file without content, or with
+comments only, records no erasure.
+
+While a first login holds a pseudonym, `pseudonym(authority, subject)` answers it on every thread, so a write the
+application makes for that person meanwhile is authored under a pseudonym that has no entry yet. A `create` gives that
+pseudonym its entry. If the person binds another, prefilled entry instead, or `create` and `bind` answer the pseudonym
+of an entry another instance saved meanwhile, those writes stay under the held pseudonym: they are orphaned, linked to
+no entry. The module keeps this behaviour (owner's decision of 2026-12-08); an application that needs every write
+linked to an entry makes no write for a person before the first login has ended with an entry.
 
 === Prefilled entries
 
@@ -214,6 +268,9 @@ var confirmed = persons.confirm(due, caller(subject), attestation());
 Source: `ConfirmationTest#shouldConfirmEntry`, whose `caller(subject)` is `Caller.of(AUTHORITY, subject)`, the pair
 bound to `due`.
 
+A confirmation on the day the entry was last confirmed changes no file, also for an entry file an operator extended,
+and writes no commit. Its attestation is checked all the same: one without a required trailer is `MALFORMED`.
+
 Without the interval, `unconfirmed()` lists nothing. The module schedules nothing: the application decides when to
 list and how to ask.
 
@@ -234,9 +291,9 @@ and receives a new pseudonym (`ErasureTest#shouldGiveNewPseudonymAfterErasure`).
 
 Every write takes the application's `Attestation` and saves onto `main` of the persons' repository, the trailer
 `Actor` naming the author: for `create` and `bind` the pair's own pseudonym, for the administrator writes and
-`confirm` the pseudonym the writer resolves for the `Caller` passed. Hold the instance as `GitPersonDirectory` to write: the `PersonDirectory` writes without an
-attestation (`save`, `saveUnbound`, `bind`, `erase`) answer `REFUSED` with
-`<operation>: needs an author and an attestation, use the attested methods of GitPersonDirectory`.
+`confirm` the pseudonym the writer resolves for the `Caller` passed. Hold the instance as `GitPersonDirectory` to write
+and to list the binding candidates (`unbound`): the `PersonDirectory` interface of `git-store` only reads (`id`,
+`pseudonym`, `entry`, `holders`) and declares no write.
 
 == Outcomes
 
@@ -273,6 +330,11 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
 
 * At most 10000 entry files are read per catalog directory and from `persons/`, and at most 10000 pseudonyms are held
   in memory.
+* The persons' and the catalogs' reads of `main` walk only their own paths: `persons/` and `erasures.yaml`, and the
+  catalog files, directories and schemas of the configuration. Unrelated files of a shared repository, and files
+  nested below an entry directory, cost them nothing. A save of a person entry reads, of the other entry files, only
+  those that changed since the last read of `main`; `save`, `bind` and `confirm` also read the entry file they edit,
+  changed or not.
 * A failed read after a new commit of `main` marks the instance stale and logs `GIT_DIRECTORY-102`. Every read then
   answers `UNAVAILABLE` with `directory: stale, the last read of main failed` until a later commit of `main` is read
   successfully.
@@ -282,11 +344,11 @@ What the application owes:
 
 * *Drop held pseudonyms* of first logins it ends, so the ceiling of 10000 is not reached; beyond it a `login` that
   would hold a new one is `REFUSED` (`pseudonym: too many held in memory`).
-* *Pass the writer's own clone* to `attach`: `StoreWriter.repository()` of the same writer. The module does not check
-  that the two belong together.
 * *Close the subscription* `attach` returned when the instance is no longer used; this ends the store's calls.
-* *Initialise `erasures.yaml` as a block sequence* when creating it. A flow sequence `[]` is read, but every erasure
-  is then refused with `erasures.yaml: not a block sequence`, because an erasure appends an item line.
+* *Initialise `erasures.yaml` as a block sequence or as the empty flow sequence `[]`* when creating it. A file that
+  holds `[]` on a line of its own is appended to as an empty sequence; any other flow sequence refuses every erasure
+  with `erasures.yaml: not a block sequence`, because an erasure appends an item line. A file that does not read as a
+  sequence at all refuses every `create` of a first login too.
 * *Keep `main` protected* on the Git server: only the technical user may push, nobody may force-push, and nobody but
   the technical user may delete it (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-8[GDR-DIR-8]).
 * *Assign no person's name or e-mail address as a catalog id*: the path of a catalog entry file holds its id and can
@@ -294,4 +356,5 @@ What the application owes:
 
 == Known gaps
 
-* The catalogs are read-only: the module offers no write of a catalog entry.
+* The module offers no write of a catalog entry; a catalog changes by a save of the application, checked by
+  `Catalogs.saveStep()` when the application passes it, or by a commit outside the libraries, which nothing checks.

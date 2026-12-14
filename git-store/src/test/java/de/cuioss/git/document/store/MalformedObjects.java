@@ -27,11 +27,13 @@ import java.util.Arrays;
 
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
 
 /**
  * Objects a remote may send that JGit 7.8.1 reads with an unchecked exception (checked against the sources of
@@ -105,6 +107,29 @@ final class MalformedObjects {
     static ObjectId truncatedTreeCommit(Repository repository, String ref, String name, String message, String shape,
             ObjectId... parents) throws IOException {
         return truncatedTreeCommit(repository, ref, truncatedTree(name, shape), message, parents);
+    }
+
+    /**
+     * Writes a commit whose tree holds one directory with a truncated tree onto a reference, forcing it: the root tree
+     * is whole, the tree of the directory ends inside its one entry.
+     *
+     * @param repository the repository
+     * @param ref        the reference, for example a branch
+     * @param directory  the name of the directory
+     * @param name       the name of the entry of the truncated tree
+     * @param shape      {@link #ENDS_IN_ID} or {@link #ENDS_IN_NAME}
+     * @param parents    the parents of the commit
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    static ObjectId truncatedDirectoryCommit(Repository repository, String ref, String directory, String name,
+            String shape, ObjectId... parents) throws IOException {
+        var root = new TreeFormatter();
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            root.append(directory, FileMode.TREE, inserter.insert(Constants.OBJ_TREE, truncatedTree(name, shape)));
+            inserter.flush();
+        }
+        return truncatedTreeCommit(repository, ref, root.toByteArray(), "m", parents);
     }
 
     private static ObjectId truncatedTreeCommit(Repository repository, String ref, byte[] tree, String message,

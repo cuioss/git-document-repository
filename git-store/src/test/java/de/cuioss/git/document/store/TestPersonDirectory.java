@@ -32,8 +32,7 @@ import org.jspecify.annotations.Nullable;
  * {@code META-INF/services}, and a test creates it under any id. It behaves as a provider over the operator's own
  * source: {@link #pseudonym(String, String)} answers from a scripted map of authority and subject to pseudonym, filled
  * by {@link #register(String, String, String)} or {@link #caller(String)}, and {@link StoreOutcome#UNAVAILABLE} for a
- * pair the map does not hold; {@link #failWith(StoreResult)} scripts a non-success for every pair. Lookups are empty,
- * writes are not supported and an erasure is managed by the source.
+ * pair the map does not hold; {@link #failWith(StoreResult)} scripts a non-success for every pair. Lookups are empty.
  * <p>
  * The map and the scripted non-success are safe for concurrent writers.
  */
@@ -44,8 +43,6 @@ public class TestPersonDirectory implements PersonDirectory {
 
     /** The detail of a pair the scripted map does not hold. */
     public static final String UNKNOWN_PAIR = "the test directory assigns no pseudonym";
-
-    private static final String NOT_SUPPORTED = "the test directory is maintained by its source";
 
     private final String id;
 
@@ -181,28 +178,4 @@ public class TestPersonDirectory implements PersonDirectory {
         return StoreResult.ok(List.of());
     }
 
-    @Override
-    public StoreResult<PersonEntry.Member> save(PersonEntry.Member entry) {
-        return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-    }
-
-    @Override
-    public StoreResult<String> saveUnbound(String name, Set<Membership> memberships) {
-        return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-    }
-
-    @Override
-    public StoreResult<List<PersonEntry.Member>> unbound(Set<Membership> memberships) {
-        return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-    }
-
-    @Override
-    public StoreResult<String> bind(String pseudonym, String authority, String subject) {
-        return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-    }
-
-    @Override
-    public StoreResult<String> erase(String pseudonym) {
-        return StoreResult.of(StoreOutcome.MANAGED_BY_SOURCE, NOT_SUPPORTED);
-    }
 }

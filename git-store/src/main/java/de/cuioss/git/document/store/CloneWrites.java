@@ -90,6 +90,21 @@ final class CloneWrites {
         return clone.guard().shared(() -> parts.drafts().write(author, key, edits, message));
     }
 
+    /**
+     * Writes a draft only where the author holds none, under the shared side of the maintenance lock; see
+     * {@link StoreWriter#newDraft}.
+     */
+    StoreResult<String> newDraft(Author author, DocumentKey key, List<GitTreeEdit> edits, String message) {
+        return clone.guard().shared(() -> parts.drafts().writeNew(author, key, edits, message));
+    }
+
+    /** Checks an attestation as {@link #save} checks it; see {@link StoreWriter#checkAttestation}. */
+    StoreResult<Void> checkAttestation(Attestation attestation) {
+        var checked = IdentityTrailers.read(attestation, requiredTrailers);
+        return checked.isOk() ? new StoreResult<>(StoreOutcome.OK, null, null)
+                : new StoreResult<>(checked.outcome(), null, checked.detail());
+    }
+
     /** Lists the drafts of a user under the shared side of the maintenance lock; see {@link StoreWriter#drafts}. */
     StoreResult<List<Draft>> drafts(String pseudonym) {
         return clone.guard().shared(() -> parts.drafts().list(pseudonym));

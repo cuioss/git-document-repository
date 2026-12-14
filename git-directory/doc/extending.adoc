@@ -53,6 +53,13 @@ Source: `CatalogsTest.SYSTEM_SCHEMA`. Its list file holds the entry `id: billing
 *Registration.* The entry of `directory.catalogs` (xref:usage.adoc#_setup[Using `git-directory`, Setup]). A schema or
 catalog file changes by a commit to `main`; the attached `Catalogs` reads it with that commit.
 
+*Checking a change.* An application that saves its catalog changes through the store passes `Catalogs.saveStep()` as
+the `SaveStep` of `StoreWriter.save` (xref:../../git-store/doc/extending.adoc[Extending `git-store`]). The step checks
+the application catalog with the same rules as the read, its schema included, and refuses as `MALFORMED` a change that
+would make it unreadable, leave out an entry or delete one
+(xref:usage.adoc#_check_catalog_saves[Using `git-directory`, Check catalog saves]). It is the module's own step, not an
+extension point: its rules cannot be replaced or extended.
+
 *Failure behaviour.*
 
 * An entry whose `id` or `name` is read as a number, a boolean or `null` is left out alone and logged as
@@ -70,9 +77,10 @@ catalog file changes by a commit to `main`; the attached `Catalogs` reads it wit
 === A further `PersonDirectory`
 
 *Contract.* The SPI is that of `git-store`
-(xref:../../git-store/doc/extending.adoc#_persondirectory[Extending `git-store`, `PersonDirectory`]): `id()`, the
-resolution (`pseudonym`, `entry`, `holders`, `unbound`) and the writes (`save`, `saveUnbound`, `bind`, `erase`). The
-provider `git` shows what a provider must do beyond the interface:
+(xref:../../git-store/doc/extending.adoc#_persondirectory[Extending `git-store`, `PersonDirectory`]): `id()` and the
+resolution (`pseudonym`, `entry`, `holders`). The interface has no write: the writes, `unbound`, the first login and
+the binding are methods of the concrete `GitPersonDirectory`. The provider `git` shows what a provider must do beyond
+the interface:
 
 * *Keep a pseudonym stable* for the same authority and subject while its entry exists, and give a new one, linked to
   nothing, after an erasure (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
@@ -111,7 +119,7 @@ is, to `StoreProviders.select` as a candidate to replace it.
 
 *Failure behaviour.* That of the store (xref:../../git-store/doc/extending.adoc[Extending `git-store`]). An
 application that replaces `git` loses the operations of `GitPersonDirectory` outside the interface: the first login
-`login` and `create`, the confirmation and the attested writes.
+`login`, `unbound`, `create` and `bind`, the confirmation, the erasure and the other attested writes.
 
 == What is not an extension point
 

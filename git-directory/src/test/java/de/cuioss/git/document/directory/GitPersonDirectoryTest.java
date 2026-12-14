@@ -67,7 +67,6 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
-import org.eclipse.jgit.lib.ObjectId;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -119,7 +118,7 @@ class GitPersonDirectoryTest {
 
     /** Opens the writer of the alias, with the directory as the selected person directory. */
     private DirectoryFixtures.Opened opened(LocalRemote remote, String alias, Map<String, Object> section,
-            GitPersonDirectory persons) throws IOException {
+            GitPersonDirectory persons) {
         return open(remote, alias, tree(section, GitPersonDirectory.PROVIDER_ID), temp, List.of(persons));
     }
 
@@ -147,6 +146,31 @@ class GitPersonDirectoryTest {
                     () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(unbound)),
                             "the unbound entry"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO, "GIT_DIRECTORY-2"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-8: a clone that is not the writer's own is MALFORMED and subscribes nothing; the writer's own attaches")
+    void shouldRefuseForeignClone(@Remote LocalRemote remote) throws Exception {
+        String bound = new Pseudonyms().next();
+        String subject = word();
+        commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var opened = opened(remote, alias, directory(alias), persons);
+             var foreign = new ThrowingClone(opened.repository())) {
+            var refused = persons.attach(opened.writer(), foreign);
+            var whileRefused = persons.pseudonym(AUTHORITY, subject);
+            var attached = persons.attach(opened.writer(), opened.writer().repository());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), refused.outcome(),
+                            "a second repository over the same clone is refused"),
+                    () -> assertEquals(Catalogs.FOREIGN_CLONE, refused.detail(), "the fixed detail"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, whileRefused.outcome(), "nothing is attached"),
+                    () -> assertTrue(attached.isOk(), () -> "the writer's own clone attaches: " + attached.detail()),
+                    () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)), "the index is read"));
         }
     }
 
@@ -505,43 +529,6 @@ class GitPersonDirectoryTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-3: the interface writes save, saveUnbound, bind and erase are REFUSED naming the attested methods and push nothing; unbound reads the index")
-    void shouldRefuseWriteOperations(@Remote LocalRemote remote) throws Exception {
-        String pseudonym = new Pseudonyms().next();
-        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(pseudonym), unbound(word())));
-        var alias = word();
-        var persons = directoryOf(directory(alias));
-
-        try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
-            var memberships = Set.of(new Membership(TEAM, ROLE));
-
-            List<StoreResult<?>> results = List.of(
-                    persons.save(new PersonEntry.Member(pseudonym, word(), memberships)),
-                    persons.saveUnbound(word(), memberships),
-                    persons.bind(pseudonym, AUTHORITY, word()),
-                    persons.erase(pseudonym));
-            var candidates = persons.unbound(memberships);
-
-            for (int index = 0; index < results.size(); index++) {
-                var result = results.get(index);
-                String operation = List.of("save", "saveUnbound", "bind", "erase").get(index);
-                assertAll(operation,
-                        () -> assertEquals(StoreOutcome.REFUSED, result.outcome(), "the outcome"),
-                        () -> assertEquals(operation + GitPersonDirectory.WRITE_REFUSED, result.detail(),
-                                "the detail names the operation"),
-                        () -> assertTrue(String.valueOf(result.detail()).contains("attested methods"),
-                                "the detail names the attested methods"));
-            }
-            assertAll(
-                    () -> assertEquals(List.of(pseudonym), value(candidates).stream().map(PersonEntry.Member::pseudonym)
-                            .toList(), "unbound reads the published index"),
-                    () -> assertEquals(tip, remote.repository().exactRef(MainTip.MAIN).getObjectId(),
-                            "nothing pushed"));
-        }
-    }
-
-    @Test
     @DisplayName("GDR-DIR-2: StoreProviders.select with directory.persons.provider git selects the instance of from")
     void shouldBeSelectedByStoreProviders() {
         var alias = word();
@@ -704,7 +691,8 @@ class GitPersonDirectoryTest {
 
         try (var opened = opened(remote, alias, directory(alias), persons);
              var clone = new ThrowingClone(opened.repository())) {
-            value(persons.attach(opened.writer(), clone));
+            var writer = opened.writer();
+            value(persons.attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener)));
             clone.plant(planted);
 
             var thrown = assertThrows(IllegalStateException.class, persons::refresh,
@@ -759,7 +747,7 @@ class GitPersonDirectoryTest {
                     () -> persons.attach(writer, clone, deliveringQueuedCommits), "the unchecked exception propagates");
             clone.heal();
             var pseudonym = persons.pseudonym(AUTHORITY, subject);
-            var again = persons.attach(writer, clone);
+            var again = persons.attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener));
 
             assertAll(
                     () -> assertEquals(bound, value(Objects.requireNonNull(publishedMeanwhile.get())),

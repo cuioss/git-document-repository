@@ -1,0 +1,209 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
+import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
+import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
+import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.value;
+import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static de.cuioss.git.document.directory.PersonSave.path;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.store.Caller;
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.Draft;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.lib.ObjectId;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * GDR-DIR-3, GDR-DIR-5: one save of a person entry through {@link PersonSave} against a {@code git-testing} local
+ * remote: what a draft a former save left behind changes about it, and that a save changing nothing writes no draft.
+ */
+@EnableGeneratorController
+@DisplayName("One save of a person entry")
+class PersonSaveTest {
+
+    private static final String AUTHORITY = "https://idp.example";
+
+    @TempDir
+    Path temp;
+
+    private static List<GitTreeEdit> put(String path, String content) {
+        return List.of(new GitTreeEdit.Put(path, content.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** A writer of the persons' repository with its directory, and the caller of its saves. */
+    private record Persons(DirectoryFixtures.Opened opened, Caller caller) implements AutoCloseable {
+
+        PersonSave.Result save(String entry, String content, PersonSave.Check check) {
+            return PersonSave.save(opened.writer(), opened.repository(), caller, entry, attestation(),
+                    put(path(entry), content), "save", null, check);
+        }
+
+        @Override
+        public void close() {
+            opened.close();
+        }
+    }
+
+    private Persons attached(LocalRemote remote) {
+        var alias = word();
+        var tree = tree(directory(alias), GitPersonDirectory.PROVIDER_ID);
+        var persons = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {
+        }));
+        var opened = openPersons(remote, alias, tree, temp, persons);
+        value(persons.attach(opened.writer(), opened.repository()));
+        return new Persons(opened, loggedIn(persons, AUTHORITY));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: a save of the former value saves it, although a refused save left its draft and main moved on")
+    void shouldSaveFormerValueOverALeftoverDraft(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String former = "name: " + word() + "\n";
+        String refused = "name: " + word() + word() + "\n";
+        String other = "name: " + word() + word() + word() + "\n";
+        commitOnMain(remote.repository(), Map.of(path(entry), former));
+
+        try (var persons = attached(remote)) {
+            var first = persons.save(entry, refused,
+                    tip -> new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null));
+            commitOnMain(remote.repository(), Map.of(path(entry), other));
+
+            var again = persons.save(entry, former, tip -> new PersonSave.Proceed(List.of()));
+
+            assertInstanceOf(PersonSave.Refused.class, first, "the first save leaves its draft");
+            var saved = assertInstanceOf(PersonSave.Saved.class, again, () -> "the save succeeds: " + again);
+            assertAll(
+                    () -> assertEquals(former, fileOnMain(remote.repository(), path(entry)).orElse(""),
+                            "main holds the value of the save"),
+                    () -> assertEquals(mainCommit(remote.repository()).getName(), saved.commitId(), "its commit"),
+                    () -> assertTrue(saved.written(), "which the save wrote"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: a draft another writer adds before the second run is kept and the save is a conflict")
+    void shouldKeepADraftAddedBetweenTheTwoRuns(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String former = "name: " + word() + "\n";
+        String refused = "name: " + word() + word() + "\n";
+        String other = "name: " + word() + word() + word() + "\n";
+        String concurrent = "name: " + word() + word() + word() + word() + "\n";
+        commitOnMain(remote.repository(), Map.of(path(entry), former));
+
+        try (var persons = attached(remote)) {
+            persons.save(entry, refused, tip -> new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null));
+            commitOnMain(remote.repository(), Map.of(path(entry), other));
+            var writer = persons.opened().writer();
+            var key = new DocumentKey(PersonSave.PERSONS, entry);
+            var checks = new AtomicInteger();
+            var added = new AtomicReference<String>();
+
+            var again = persons.save(entry, former, tip -> {
+                // the second check is that of the second run, before it writes its draft
+                if (checks.incrementAndGet() == 2) {
+                    added.set(value(writer.draft(persons.caller(), key, put(path(entry), concurrent), "concurrent")));
+                }
+                return new PersonSave.Proceed(List.of());
+            });
+
+            var author = value(writer.pseudonym(persons.caller()));
+            var failed = assertInstanceOf(PersonSave.Failed.class, again, () -> "the save is a conflict: " + again);
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), failed.result().outcome()),
+                    () -> assertEquals(List.of(added.get()),
+                            value(writer.drafts(author)).stream().map(Draft::commitId).toList(),
+                            "the added draft is kept as it was written"),
+                    () -> assertEquals(other, fileOnMain(remote.repository(), path(entry)).orElse(""),
+                            "main is unchanged"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: a save that changes nothing checks the attestation as a save does")
+    void shouldCheckTheAttestationOfAnUnchangedSave(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String held = "name: " + word() + "\n";
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(entry), held));
+        var alias = word();
+        var tree = tree(directory(alias), GitPersonDirectory.PROVIDER_ID);
+        tree.put("commit", Map.of("required-trailers", List.of("Required-Key")));
+        var directory = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {
+        }));
+        var opened = openPersons(remote, alias, tree, temp, directory);
+        value(directory.attach(opened.writer(), opened.repository()));
+
+        try (var persons = new Persons(opened, Caller.of(AUTHORITY, word()))) {
+            var result = persons.save(entry, held, view -> new PersonSave.Proceed(List.of()));
+
+            var failed = assertInstanceOf(PersonSave.Failed.class, result, () -> "refused: " + result);
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, failed.result().outcome()),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: a save that changes nothing runs its check without a draft and writes no commit")
+    void shouldWriteNoDraftForAnUnchangedSave(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String held = "name: " + word() + "\n";
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(entry), held));
+
+        try (var persons = attached(remote)) {
+            var author = value(persons.opened().writer().pseudonym(persons.caller()));
+            List<Integer> draftsAtCheck = new ArrayList<>();
+
+            var result = persons.save(entry, held, view -> {
+                draftsAtCheck.add(value(persons.opened().writer().drafts(author)).size());
+                return new PersonSave.Proceed(List.of());
+            });
+
+            assertAll(
+                    () -> assertEquals(new PersonSave.Saved(tip.name(), false), result, "saved with the tip"),
+                    () -> assertEquals(List.of(0), draftsAtCheck, "the check ran once, with no draft written"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit"));
+        }
+    }
+}

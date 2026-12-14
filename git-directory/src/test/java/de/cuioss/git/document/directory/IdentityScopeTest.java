@@ -274,7 +274,12 @@ class IdentityScopeTest {
         }
     }
 
-    /** A person directory that answers one pseudonym and, after a number of lookups, another. */
+    /**
+     * A person directory that answers one pseudonym and, after a number of lookups, another. It stays written by hand:
+     * its answer depends on a count of lookups that the test sets again between the writes of one test, while the
+     * writer it is attached to keeps asking; an EasyMock mock would need a reset and a new replay for each change of
+     * the count, between calls the writer makes.
+     */
     private static final class Scripted implements PersonDirectory {
 
         private static final String NOT_SUPPORTED = "the scripted directory keeps no entries";
@@ -310,31 +315,6 @@ class IdentityScopeTest {
 
         @Override
         public StoreResult<List<String>> holders(String team, String role) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<PersonEntry.Member> save(PersonEntry.Member entry) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<String> saveUnbound(String name, Set<Membership> memberships) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<List<PersonEntry.Member>> unbound(Set<Membership> memberships) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<String> bind(String pseudonym, String authority, String subject) {
-            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-        }
-
-        @Override
-        public StoreResult<String> erase(String pseudonym) {
             return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
         }
     }

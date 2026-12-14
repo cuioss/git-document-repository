@@ -56,12 +56,14 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
 
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
@@ -80,6 +82,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * GDR-DIR-3: the first login of a user against the person directory {@code git}, through a real {@code StoreWriter} of
@@ -138,8 +142,7 @@ class FirstLoginTest {
     }
 
     /** Opens a clone of the persons' repository and attaches the directory to it. */
-    private DirectoryFixtures.Opened attached(LocalRemote remote, String alias, GitPersonDirectory persons)
-            throws IOException {
+    private DirectoryFixtures.Opened attached(LocalRemote remote, String alias, GitPersonDirectory persons) {
         var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                 persons);
         value(persons.attach(opened.writer(), opened.repository()));
@@ -280,6 +283,134 @@ class FirstLoginTest {
     }
 
     @Test
+    // the erasure of the held pseudonym is committed onto the remote behind the clone's back, as another instance does,
+    // so only the check of the fetched tip sees it
+    @DisplayName("GDR-DIR-3: create of a held pseudonym that erasures.yaml of the tip records is REFUSED and writes nothing")
+    void shouldRefuseCreateOfErasedPseudonym(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            recorded(persons.login(AUTHORITY, subject));
+            String held = value(persons.pseudonym(AUTHORITY, subject));
+            ObjectId tip = commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES,
+                    "- pseudonym: " + held + "\n  date: 2026-11-30\n  memberships: []\n"));
+
+            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), created.outcome(),
+                            () -> "an erased pseudonym gets no entry: " + created.detail()),
+                    () -> assertEquals(GitPersonDirectory.ERASED_DETAIL, created.detail(), "the fixed detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertTrue(entryFiles(remote.repository()).isEmpty(), "no entry file"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"pseudonym: p-00000000000000000000000001\n", "<<<<<<< ours\n- a\n", "- [a\n", "- &a x\n",
+            "too large"})
+    @DisplayName("GDR-DIR-3, GDR-DIR-6: create is MALFORMED and writes nothing while erasures.yaml of the tip does not read")
+    void shouldRefuseCreateOverUnreadableErasures(String erasures, @Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String name = word();
+        String content = "too large".equals(erasures) ? "# " + "x".repeat(DirectoryYaml.MAX_FILE_BYTES) + "\n"
+                : erasures;
+
+        try (var ignored = attached(remote, alias, persons)) {
+            recorded(persons.login(AUTHORITY, subject));
+            String held = value(persons.pseudonym(AUTHORITY, subject));
+            ObjectId tip = commitOnMain(remote.repository(),
+                    Map.of("README.md", word(), PersonIndex.ERASURES, content));
+
+            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), created.outcome(),
+                            () -> "an erased pseudonym cannot be told apart: " + created.detail()),
+                    () -> assertEquals(GitPersonDirectory.ERASURES_UNREADABLE_DETAIL, created.detail(),
+                            "the fixed detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertTrue(entryFiles(remote.repository()).isEmpty(), "no entry file"),
+                    () -> assertEquals(held, value(persons.pseudonym(AUTHORITY, subject)), "the pseudonym is kept"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+
+            commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES, "[]\n"));
+            var repaired = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertEquals(held, value(repaired),
+                            () -> "the repaired file admits the create: " + repaired.detail()),
+                    () -> assertEquals(List.of(path(held)), entryFiles(remote.repository()),
+                            "main holds the entry of the held pseudonym"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "# none yet\n", "[]\n"})
+    @DisplayName("GDR-DIR-3: create writes the entry while erasures.yaml of the tip holds no item")
+    void shouldCreateOverAnErasureFileWithoutItems(String erasures, @Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES, erasures));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            recorded(persons.login(AUTHORITY, subject));
+
+            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+
+            assertTrue(created.isOk(), () -> "no erasure is recorded: " + created.detail());
+        }
+    }
+
+    @Test
+    // the erasure of the held pseudonym is committed onto the remote behind the clone's back, as in
+    // shouldRefuseCreateOfErasedPseudonym
+    @DisplayName("GDR-DIR-3, GDR-DIR-6: a create refused as erased drops the held pseudonym, and the next login holds a new one the next create saves")
+    void shouldDropErasedPseudonymAfterRefusedCreate(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        String name = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            recorded(persons.login(AUTHORITY, subject));
+            String erased = value(persons.pseudonym(AUTHORITY, subject));
+            commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES,
+                    "- pseudonym: " + erased + "\n  date: 2026-11-30\n  memberships: []\n"));
+            var refused = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+
+            var afterRefusal = persons.pseudonym(AUTHORITY, subject);
+            details.add(String.valueOf(afterRefusal.detail()));
+            var login = recorded(persons.login(AUTHORITY, subject));
+            String fresh = value(persons.pseudonym(AUTHORITY, subject));
+            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+
+            assertAll(
+                    () -> assertEquals(GitPersonDirectory.ERASED_DETAIL, refused.detail(), "the create is refused"),
+                    () -> assertEquals(StoreOutcome.REFUSED, afterRefusal.outcome(),
+                            "the pair is no longer answered the erased pseudonym"),
+                    () -> assertEquals(GitPersonDirectory.NO_LOGIN, afterRefusal.detail(), "no login in progress"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, login.outcome(), "the next login"),
+                    () -> assertNotEquals(erased, fresh, "the next login holds a new pseudonym"),
+                    () -> assertEquals(fresh, value(created),
+                            () -> "the next create saves under the new pseudonym: " + created.detail()),
+                    () -> assertEquals(List.of(path(fresh)), entryFiles(remote.repository()),
+                            "main holds the entry of the new pseudonym only"));
+            assertNotDisclosed(remote.repository(), name, subject, hash(subject));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-3: after a login the pseudonym of the pair is stable, for every resolution and every further login, until bound")
     void shouldKeepHeldPseudonymStableUntilBound(@Remote LocalRemote remote) throws Exception {
         String chosen = new Pseudonyms().next();
@@ -408,6 +539,55 @@ class FirstLoginTest {
     }
 
     @Test
+    // the window between the draft and the save is reached through the person directory the writer resolves every
+    // author through: the resolution of PersonSave, the draft and the save are the writer's three lookups of one save,
+    // and the double runs the second instance's create and a fetch of this instance before the third
+    @DisplayName("GDR-DIR-3, GDR-STORE-19: a create whose pair another instance binds between its draft and its save answers that entry, and nothing is pushed under the held pseudonym")
+    void shouldAnswerEntryBoundBetweenDraftAndSave(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        String subject = word();
+        var persons = directoryOf(alias);
+        var other = directoryOf(alias);
+        var resolving = new HookedResolution(persons);
+        var opened = openPersons(remote, alias, tree(directory(alias), HookedResolution.ID), temp, resolving);
+        AtomicReference<String> boundByOther = new AtomicReference<>();
+
+        try (opened; var ignored = attached(remote, alias, other)) {
+            value(persons.attach(opened.writer(), opened.repository()));
+            recorded(persons.login(AUTHORITY, subject));
+            String held = value(persons.pseudonym(AUTHORITY, subject));
+            resolving.beforeLookup(3, () -> {
+                recorded(other.login(AUTHORITY, subject));
+                boundByOther.set(value(recorded(other.create(AUTHORITY, subject, word(), MEMBERSHIPS,
+                        attestation()))));
+                value(opened.writer().fetch());
+            });
+
+            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+            StoreResult<String> atSave = resolving.answered();
+
+            assertAll(
+                    () -> assertNotEquals(held, boundByOther.get(), "the other instance binds another pseudonym"),
+                    () -> assertEquals(StoreResult.ok(boundByOther.get()), atSave,
+                            "the save resolves the entry bound meanwhile, not the pseudonym of the draft"),
+                    () -> assertEquals(boundByOther.get(), value(created),
+                            () -> "create answers the entry that holds the subject hash: " + created.detail()),
+                    () -> assertEquals(boundByOther.get(), value(persons.pseudonym(AUTHORITY, subject)),
+                            "the pair resolves to it"),
+                    () -> assertEquals(1, value(opened.writer().drafts(held)).size(),
+                            "the draft written under the held pseudonym stays in the clone"),
+                    () -> assertEquals(boundByOther.get(), mainCommit(remote.repository()).getAuthorIdent().getName(),
+                            "the last commit of main is the other instance's"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(held)).isEmpty(),
+                            "no entry file of the held pseudonym is pushed"),
+                    () -> assertEquals(List.of(path(boundByOther.get())), entryFiles(remote.repository()),
+                            "main holds the other instance's entry only"));
+            assertNotDisclosed(remote.repository(), subject, hash(subject));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-3: a new entry may take the last entry file the reading takes, one beyond it is REFUSED; a bind of an existing entry is not")
     void shouldRefuseCreateBeyondEntryFileCeiling(@Remote LocalRemote remote) throws Exception {
         var pseudonyms = new Pseudonyms();
@@ -506,7 +686,11 @@ class FirstLoginTest {
         }
     }
 
-    /** A clock fixed at {@link #TODAY} that runs a hook, once, whenever it is read. */
+    /**
+     * A clock fixed at {@link #TODAY} that runs a hook, once, whenever it is read. It stays written by hand:
+     * {@link Clock} is an abstract class of the JDK, not a functional contract, and the hook replaces itself on its first
+     * run, a side effect an EasyMock answer would have to restate.
+     */
     private static final class HookedClock extends Clock {
 
         private final AtomicReference<Runnable> hook;
@@ -530,6 +714,67 @@ class FirstLoginTest {
             hook.getAndSet(() -> {
             }).run();
             return TODAY.atStartOfDay().toInstant(ZoneOffset.UTC);
+        }
+    }
+
+    /**
+     * The person directory of a writer that delegates every call to the directory under test and runs a hook, once,
+     * before a counted resolution of a pseudonym, recording what that resolution answered. It stays written by hand: it
+     * delegates to a real directory and adds a one-time side effect at a counted call, which an EasyMock mock would have
+     * to re-implement as that delegation.
+     */
+    private static final class HookedResolution implements PersonDirectory {
+
+        /** The id of the double, the value of {@code directory.persons.provider} that selects it. */
+        static final String ID = "hooked-resolution";
+
+        private final PersonDirectory directory;
+        private final AtomicInteger remaining = new AtomicInteger();
+        private final AtomicReference<Runnable> hook = new AtomicReference<>(() -> {
+        });
+        private final AtomicReference<@Nullable StoreResult<String>> answered = new AtomicReference<>();
+
+        HookedResolution(PersonDirectory directory) {
+            this.directory = directory;
+        }
+
+        /** Runs the action before the given resolution from now on, counting from 1. */
+        void beforeLookup(int lookup, Runnable action) {
+            hook.set(action);
+            remaining.set(lookup);
+        }
+
+        /** What the hooked resolution answered, or {@code null} before it ran. */
+        @Nullable
+        StoreResult<String> answered() {
+            return answered.get();
+        }
+
+        @Override
+        public String id() {
+            return ID;
+        }
+
+        @Override
+        public StoreResult<String> pseudonym(String authority, String subject) {
+            if (remaining.decrementAndGet() != 0) {
+                return directory.pseudonym(authority, subject);
+            }
+            hook.getAndSet(() -> {
+            }).run();
+            StoreResult<String> resolved = directory.pseudonym(authority, subject);
+            answered.set(resolved);
+            return resolved;
+        }
+
+        @Override
+        public StoreResult<PersonEntry> entry(String pseudonym) {
+            return directory.entry(pseudonym);
+        }
+
+        @Override
+        public StoreResult<List<String>> holders(String team, String role) {
+            return directory.holders(team, role);
         }
     }
 

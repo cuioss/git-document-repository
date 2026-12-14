@@ -16,6 +16,7 @@
 package de.cuioss.git.document.store;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -31,7 +32,8 @@ import org.jspecify.annotations.Nullable;
  * conflict check and before the save commit is written. The step sees the attempt through a read-only
  * {@link Attempt}: the tip the attempt commits on and the tree the draft's changes produce on it. It returns
  * {@link Edits}, which are written into the same single save commit, or a {@link Refusal}, which ends the save with
- * {@link StoreOutcome#REFUSED}: nothing is pushed, and the draft and the target branch on the remote stay unchanged;
+ * the outcome it carries, {@link StoreOutcome#REFUSED} by default, and a fixed detail naming the target only: nothing
+ * is pushed, and the draft and the target branch on the remote stay unchanged;
  * the fetch of the attempt, which ran before the step, may have moved the local mirror of the target. An
  * {@link java.io.UncheckedIOException}, thrown by the store's own {@link Attempt} view when a blob of the attempt cannot
  * be read or by the step for an I/O failure of its own, ends the save with the passed-on
@@ -39,7 +41,8 @@ import org.jspecify.annotations.Nullable;
  * ({@link Class#getName()}) only, and is not retried. Every other exception of the step, a {@code null} returned
  * included, is not caught: it propagates unchanged to the caller of {@link StoreWriter#save}, with nothing pushed, the
  * draft and the target branch on the remote unchanged and the locks of the save released (GDR-STORE-3). A draft
- * without changes writes no commit, so its save calls no step.
+ * without changes writes no commit, so its save calls no step. A step is still called for a save that then writes no
+ * commit because the draft's changes and the step's edits together leave the tip of the target branch as it is.
  * <p>
  * The step runs under the locks of the save: the shared side of the clone's maintenance lock, the lock of the draft and
  * the transport lock. Every other save, finalize and fetch of the clone waits while it runs, so a step is expected to
@@ -67,6 +70,11 @@ public interface SaveStep {
      * The view is the tip's tree overlaid with the draft's edits; it writes no object and gives the step no repository
      * and no credential. Every path is repository-relative, its segments separated by {@code /}, without a leading or
      * trailing {@code /}. Contents are copies: changing a returned array changes nothing the save writes.
+     * <p>
+     * A step that parses the files of a directory on every attempt reuses what it parsed by the blob ids of
+     * {@link #tipBlobIds(String)} and {@link #blobIds(String)}: a file whose id it has seen needs no read, so a
+     * re-application onto a new tip reads only the files that changed. The ids are read from the trees, never from a
+     * blob. A read failure of the store's view is an {@link java.io.UncheckedIOException}.
      *
      * @since 0.1
      */
@@ -120,6 +128,61 @@ public interface SaveStep {
          * @throws NullPointerException if {@code directory} is {@code null}
          */
         List<String> paths(String directory);
+
+        /**
+         * The blob ids of every file below a directory of the tip, at any depth: the ids the tip holds, so a step can
+         * reuse what it parsed of a file whose id is unchanged and read only the others. A regular file, an executable
+         * file and a symbolic link count; a gitlink, which names a commit of another repository and is no file, is not
+         * listed. No blob is read.
+         *
+         * @param directory the repository-relative directory; the empty string for the whole tree
+         * @return the full lowercase hexadecimal blob id by repository-relative path, in path order, possibly none;
+         *         empty when the tip is absent
+         * @throws NullPointerException          if {@code directory} is {@code null}
+         * @throws java.io.UncheckedIOException if the store's view cannot read a tree of the tip
+         */
+        Map<String, String> tipBlobIds(String directory);
+
+        /**
+         * The blob ids of every file below a directory of the tree the draft's changes produce on the tip, at any
+         * depth: the id the tip holds for a file the draft left as it is, and the id of the content the draft puts for
+         * every other, computed without writing an object. A step compares them with {@link #tipBlobIds(String)} to
+         * find the files the attempt changes. A regular file, an executable file and a symbolic link count; a gitlink
+         * of the tip is not listed. No blob is read. The keys are those of {@link #paths(String)} for the same
+         * directory, a gitlink of the tip excepted.
+         *
+         * @param directory the repository-relative directory; the empty string for the whole tree
+         * @return the full lowercase hexadecimal blob id by repository-relative path, in path order, possibly none
+         * @throws NullPointerException          if {@code directory} is {@code null}
+         * @throws java.io.UncheckedIOException if the store's view cannot read a tree of the tip
+         */
+        Map<String, String> blobIds(String directory);
+
+        /**
+         * The mode of every file below a directory of the tip, at any depth, by one walk of its trees: the files of
+         * {@link #tipBlobIds(String)} for the same directory with the modes the tip holds them in, so a step that reads
+         * only regular or executable files, as a reader of a tree that skips symbolic links does, can leave out a
+         * symbolic link without asking {@link #mode(String)} for every path. A gitlink is not listed. No blob is read.
+         *
+         * @param directory the repository-relative directory; the empty string for the whole tree
+         * @return the mode by repository-relative path, in path order, possibly none; empty when the tip is absent
+         * @throws NullPointerException          if {@code directory} is {@code null}
+         * @throws java.io.UncheckedIOException if the store's view cannot read a tree of the tip
+         */
+        Map<String, GitTreeEdit.Mode> tipModes(String directory);
+
+        /**
+         * The mode of every file below a directory of the tree the draft's changes produce on the tip, at any depth:
+         * the mode the tip holds a file in that the draft left as it is, and the mode of the draft's put for every
+         * other, each as {@link #mode(String)} answers it. The keys are those of {@link #blobIds(String)} for the same
+         * directory. No blob is read.
+         *
+         * @param directory the repository-relative directory; the empty string for the whole tree
+         * @return the mode by repository-relative path, in path order, possibly none
+         * @throws NullPointerException          if {@code directory} is {@code null}
+         * @throws java.io.UncheckedIOException if the store's view cannot read a tree of the tip
+         */
+        Map<String, GitTreeEdit.Mode> modes(String directory);
     }
 
     /**
@@ -151,11 +214,38 @@ public interface SaveStep {
     }
 
     /**
-     * The refusal of the attempt: the save ends with {@link StoreOutcome#REFUSED} and a fixed detail naming the target
-     * only. A refusal carries no text of the caller, so nothing GDR-NFR-3 forbids can reach a detail or a log.
+     * The refusal of the attempt: the save ends with the outcome the refusal carries, {@link StoreOutcome#REFUSED} by
+     * default, and a fixed detail naming the target only. Nothing is pushed, and the draft and the target branch on the
+     * remote stay unchanged. A refusal carries no text of the caller, only an outcome of the closed list, so nothing
+     * GDR-NFR-3 forbids can reach a detail or a log.
      *
+     * @param outcome the outcome the save ends with: {@link StoreOutcome#REFUSED}, {@link StoreOutcome#UNAVAILABLE} or
+     *        {@link StoreOutcome#MALFORMED}, the constants a save may report (GDR-STORE-3)
      * @since 0.1
      */
-    record Refusal() implements Outcome {
+    record Refusal(StoreOutcome outcome) implements Outcome {
+
+        /**
+         * Checks the outcome.
+         *
+         * @param outcome the outcome the save ends with
+         * @throws NullPointerException if {@code outcome} is {@code null}
+         * @throws IllegalArgumentException if {@code outcome} is none of {@link StoreOutcome#REFUSED},
+         *         {@link StoreOutcome#UNAVAILABLE} and {@link StoreOutcome#MALFORMED}
+         */
+        public Refusal {
+            Objects.requireNonNull(outcome, "outcome");
+            if (outcome != StoreOutcome.REFUSED && outcome != StoreOutcome.UNAVAILABLE
+                    && outcome != StoreOutcome.MALFORMED) {
+                throw new IllegalArgumentException("A save does not report " + outcome + " for a refusal");
+            }
+        }
+
+        /**
+         * The default refusal: the save ends with {@link StoreOutcome#REFUSED}.
+         */
+        public Refusal() {
+            this(StoreOutcome.REFUSED);
+        }
     }
 }

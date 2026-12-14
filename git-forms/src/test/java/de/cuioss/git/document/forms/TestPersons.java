@@ -18,7 +18,6 @@ package de.cuioss.git.document.forms;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -26,7 +25,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.store.Caller;
-import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -183,31 +181,6 @@ final class TestPersons implements PersonDirectory {
 
     @Override
     public StoreResult<List<String>> holders(String team, String role) {
-        return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-    }
-
-    @Override
-    public StoreResult<PersonEntry.Member> save(PersonEntry.Member entry) {
-        return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-    }
-
-    @Override
-    public StoreResult<String> saveUnbound(String name, Set<Membership> memberships) {
-        return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-    }
-
-    @Override
-    public StoreResult<List<PersonEntry.Member>> unbound(Set<Membership> memberships) {
-        return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-    }
-
-    @Override
-    public StoreResult<String> bind(String pseudonym, String authority, String subject) {
-        return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
-    }
-
-    @Override
-    public StoreResult<String> erase(String pseudonym) {
         return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
     }
 }
