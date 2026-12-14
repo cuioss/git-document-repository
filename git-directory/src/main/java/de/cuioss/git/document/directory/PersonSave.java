@@ -274,7 +274,7 @@ final class PersonSave {
      * runs once more, without that draft; a second run that ends the same way is the passed-on
      * {@link GitOutcome#CONFLICT}.
      *
-     * @param writer     the attached writer of the persons' repository
+     * @param writer      the attached writer of the persons' repository
      * @param clone       the bare clone of the writer, whose {@code main} the check of unchanged edits reads
      * @param caller      the caller of the commit, whose pseudonym the writer resolves as its author and
      *                    {@code Actor}: the pair of the first login, the administrator for a prefilled entry

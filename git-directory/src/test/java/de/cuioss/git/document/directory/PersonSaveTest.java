@@ -25,6 +25,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static de.cuioss.git.document.directory.PersonSave.path;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -59,10 +60,6 @@ class PersonSaveTest {
 
     @TempDir
     Path temp;
-
-    private static String path(String pseudonym) {
-        return PersonIndex.PERSONS + pseudonym + ".yaml";
-    }
 
     private static List<GitTreeEdit> put(String path, String content) {
         return List.of(new GitTreeEdit.Put(path, content.getBytes(StandardCharsets.UTF_8)));
