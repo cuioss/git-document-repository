@@ -1563,6 +1563,80 @@ class BranchHoldTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-STORE-26: an offending merge of a parent tree with an entry of a mode without a file type, which the merger refuses, is restored only as its first parent holds the files")
+    void mergeOfATreeWithAModeWithoutAType(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var file = signersFile(keys.lines(paths));
+        var gitDir = temp.resolve(word() + ".git");
+        ObjectId first;
+        ObjectId offending;
+
+        // JGit's object walk refuses to serve such a tree, so it is written into the clone, which the second open reads
+        try (var writer = value(open(remote, keys, file, gitDir))) {
+            var clone = writer.repository();
+            List<RawEntry> entries = new ArrayList<>(entriesOf(clone, treeOf(clone, history.second())));
+            entries.add(new RawEntry(word().getBytes(StandardCharsets.UTF_8), FileMode.fromBits(0644), blob(clone)));
+            var sideTree = rawTree(clone, entries);
+            var sideCommit = commitTree(clone, side(), keys.unrestricted(), sideTree, history.second());
+            first = commit(clone, side(), keys.unrestricted(), files(history.inside(), paths.other(), word()),
+                    history.second());
+            offending = commitTree(clone, StoreReferences.FETCHED_HEADS + "main", keys.restricted(), sideTree, first,
+                    sideCommit);
+        }
+        var expected = heldMain(first, offending);
+
+        try (var writer = value(open(remote, keys, file, gitDir))) {
+            assertEquals(expected, writer.heldBranches(), "held before the merge");
+        }
+    }
+
+    @ParameterizedTest(name = "the directory kept: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-STORE-26: an empty directory of a file's name does not stand for the file, neither to restore it nor against its repair")
+    void emptyDirectoryBesideAFileDoesNotStandForIt(boolean kept, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        Map<String, String> base = new LinkedHashMap<>();
+        base.put(paths.inside(), word());
+        base.put(paths.other(), word());
+        var root = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base);
+        // changes no file, so it lies within the paths of the restricted key
+        var shadowed = commitTree(repository, StoreReferences.MAIN, keys.restricted(),
+                withEmptyDirectory(repository, treeOf(repository, root), paths.other()), root);
+        var changed = withEmptyDirectory(repository,
+                tree(repository, files(base, paths.other(), word()), new byte[0], null), paths.other());
+        var offending = commitTree(repository, StoreReferences.MAIN, keys.restricted(), changed, shadowed);
+        var expected = heldMain(shadowed, offending);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            var before = writer.heldBranches();
+            if (kept) {
+                commitTree(repository, StoreReferences.MAIN, keys.unrestricted(), changed, offending);
+            } else {
+                commit(repository, StoreReferences.MAIN, keys.unrestricted(), base, offending);
+            }
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(expected, before, "held before the changed file"),
+                    () -> assertEquals(kept ? expected : List.of(), writer.heldBranches(),
+                            "only the file's content restores it"));
+        }
+    }
+
+    /** A tree of the given one with an empty directory of the name added, beside a file of that name. */
+    private static ObjectId withEmptyDirectory(Repository repository, ObjectId tree, String name) throws IOException {
+        List<RawEntry> entries = new ArrayList<>(entriesOf(repository, tree));
+        entries.add(new RawEntry(name.getBytes(StandardCharsets.UTF_8), FileMode.TREE,
+                rawTree(repository, List.of())));
+        return rawTree(repository, entries);
+    }
+
     /** The entries of a tree with the entries of another tree of one name added. */
     private static List<RawEntry> mergedEntries(Repository repository, ObjectId tree, ObjectId from, String name)
             throws IOException {

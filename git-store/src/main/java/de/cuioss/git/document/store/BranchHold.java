@@ -35,7 +35,6 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.tools.logging.CuiLogger;
-import org.eclipse.jgit.dircache.InvalidPathException;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
@@ -712,8 +711,9 @@ final class BranchHold {
         }
 
         /**
-         * Whether JGit's merger refuses the trees of a merge with at most one merge base, for a path it rejects, a tree
-         * with two entries of one name or a tree too large to load. It is given the trees alone, so it reads no commit.
+         * Whether JGit's merger refuses the trees of a merge with at most one merge base, for a path or a file mode it
+         * rejects, a tree with two entries of one name or a tree too large to load. It is given the trees alone, so it
+         * reads no commit.
          *
          * @throws CorruptObjectException if a tree ends inside an entry, which no check of a commit reads for a tree of
          *                                the merge base: JGit 7.8.1 {@code CanonicalTreeParser} throws an unchecked
@@ -729,14 +729,17 @@ final class BranchHold {
                 trees.setBase(base);
                 try {
                     trees.merge(ours.getTree(), theirs.getTree());
-                } catch (IllegalStateException e) {
-                    // JGit 7.8.1 DirCacheBuilder.finish, which the merger calls, throws it for a tree with two
-                    // entries of one name: two files ("Duplicate stages not allowed"), or a file and a directory
-                    // (its subclass DirCacheNameConflictException); the tree reads, the merger refuses it
+                }
+                // trees that read and that JGit 7.8.1's merger refuses: DirCacheBuilder throws an
+                // IllegalStateException for two entries of one name, two files ("Duplicate stages not allowed") or a
+                // file and a directory (its subclass DirCacheNameConflictException); an IllegalArgumentException comes
+                // from DirCacheEntry.setFileMode for a mode without a file type, such as 644, and as its subclass
+                // InvalidPathException for a path it rejects
+                catch (IllegalStateException | IllegalArgumentException e) {
                     return true;
                 }
                 return false;
-            } catch (InvalidPathException | LargeObjectException e) {
+            } catch (LargeObjectException e) {
                 return true;
             } catch (ArrayIndexOutOfBoundsException e) {
                 throw new CorruptObjectException(ours, "tree");
@@ -779,7 +782,8 @@ final class BranchHold {
         /**
          * The state of each of the paths in a tree, {@link BranchHold#ABSENT} for one it lacks. The paths are compared
          * byte for byte, so a name that is not UTF-8, and an empty name, which JGit 7.8.1 {@code PathFilter.create}
-         * refuses, are found.
+         * refuses, are found. Every path is that of a file, so a directory of the name is not taken for it: a tree may
+         * hold both, and an empty one added beside a file changes no file.
          *
          * @throws CorruptObjectException if a tree on the way ends inside an entry
          */
@@ -790,7 +794,7 @@ final class BranchHold {
                 walk.addTree(tree);
                 while (walk.next()) {
                     ByteBuffer path = ByteBuffer.wrap(walk.getRawPath());
-                    if (found.containsKey(path)) {
+                    if (!walk.isSubtree() && found.containsKey(path)) {
                         found.put(path, new Entry(walk.getObjectId(0), walk.getRawMode(0)));
                     }
                     if (walk.isSubtree() && leadsTo(path, paths)) {

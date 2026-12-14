@@ -1937,7 +1937,9 @@ never from the repository.
 *Offending and restored.* A commit whose check is `OUTSIDE_PATHS` is offending. Seen from a later commit, it is
 resolved when a commit between the two, itself included, is signed with a key valid and unrestricted at its committer
 time and holds every file the offending commit changed outside its paths as restored. A file is compared by object id
-and mode; an absent file is a state of its own. Its path is compared byte for byte, so a name that is not UTF-8 and an
+and mode; an absent file is a state of its own. A directory of the file's name is not the file: a tree may hold both,
+and an empty directory added beside a file changes no file, so it neither restores the file nor stands in the way of a
+repair. Its path is compared byte for byte, so a name that is not UTF-8 and an
 empty name are found: JGit's `PathFilter.create` encodes a path as UTF-8 and refuses an empty one (checked in the
 sources of JGit 7.8.1.202611041320-r).
 
@@ -1958,11 +1960,12 @@ content (xref:../../doc/requirements/git-core.adoc#GDR-CORE-6[GDR-CORE-6],
 xref:../../doc/adr/0001-Documents_are_written_in_core_without_working_trees_and_references_move_by_compare-and-swap.adoc[ADR 0001]):
 a file is taken from the side that changed it, and one both parents changed
 differently conflicts, also where their lines would merge cleanly. The hold applies the rule file by file to the merge
-base and the two parents, all read through its own walk. Whether JGit refuses the merge, for a path it rejects, a tree
-with two entries of one name or a tree too large, is asked by running its merger on the three trees alone, which reads
-no commit (checked in the sources of JGit 7.8.1.202611041320-r: for two entries of one name, two files or a file and a
-directory, `DirCacheBuilder.finish` throws an `IllegalStateException` out of the merger). Unlike `InCoreMerger`, which returns a failed read as a refusal, the hold ends as `FAILED`
-when an object cannot be read.
+base and the two parents, all read through its own walk. Whether JGit refuses the merge, for a path or a file mode it
+rejects, a tree with two entries of one name or a tree too large, is asked by running its merger on the three trees
+alone, which reads no commit (checked in the sources of JGit 7.8.1.202611041320-r: for two entries of one name, two
+files or a file and a directory, `DirCacheBuilder` throws an `IllegalStateException` out of the merger; for a mode
+without a file type, such as `644`, `DirCacheEntry.setFileMode` throws an `IllegalArgumentException`). Unlike
+`InCoreMerger`, which returns a failed read as a refusal, the hold ends as `FAILED` when an object cannot be read.
 
 The signer chooses the parents of a merge. Were any parent's content accepted where the merger cannot say what the
 merge should hold, a merge of the branch with an old commit would roll a file back and be restored by itself.
@@ -2063,7 +2066,9 @@ pair.
   content, also with a conflicting file and with a parent that cannot be loaded whole, and by the first parent's with two
   merge bases or more than two parents; a merge the merger refuses for a path is restored by the first parent's, also
   above the bound, and so is a merge of a parent tree with two entries of one name, two files or a file and a
-  directory, on the changed path or elsewhere, in one parent or both; a file both parents changed in different lines is restored by either parent's content and not by the
+  directory, on the changed path or elsewhere, in one parent or both, and a merge of a parent tree with an entry of a
+  mode without a file type; an empty directory of a file's name neither restores the file nor stands in the way of its
+  repair; a file both parents changed in different lines is restored by either parent's content and not by the
   combined one, with and without a commit above the bound in the history; on a
   loose object that cannot be loaded whole, `open` holds it and moves the branch back, with and without the fetched
   reference; an own save or finalize above the bound is `REFUSED` and not pushed, and an own save above the bound is
@@ -2260,9 +2265,10 @@ after the fetch ran and with no branch moved by the hold. The `IOException`, `Co
 `LargeObjectException` are caught by type and end it as the passed-on `FAILED`, detail `<alias>: hold: <simple class
 name>`, logged at DEBUG with the class only. A lost swap is read and checked again, up to three times, then the
 passed-on `FAILED`, detail `<branch>: the held tip was not moved`. A save, finalize or due check ends with that
-result, as with any failed fetch. The merger's `InvalidPathException` and `LargeObjectException` on an offending
-merge's trees, and the `IllegalStateException` its `DirCacheBuilder.finish` throws for a tree with two entries of one
-name, are caught by type around the merger alone and read as a refused merge (<<GDR-STORE-26>>). Every other exception
+result, as with any failed fetch. The merger's `LargeObjectException` on an offending merge's trees, the
+`IllegalStateException` it throws for a tree with two entries of one name and the `IllegalArgumentException` it throws
+for a file mode or, as `InvalidPathException`, for a path it rejects are caught by type around the merger and read as a
+refused merge (<<GDR-STORE-26>>). Every other exception
 propagates; an `IllegalStateException` elsewhere (`a held commit reaches no offending commit`) would mark a broken
 invariant of the hold, not an expected failure.
 
