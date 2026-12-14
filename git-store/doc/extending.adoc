@@ -246,9 +246,15 @@ without one is not indexed.
 for.
 
 * *During a refresh* it propagates out of the save, finalize or fetch whose refresh called it, once. That operation
-  keeps what it pushed or mirrored, and its remaining indexes and listeners are not called; a caller that passed a
-  `SaveReceipt` still reads what was written. The index keeps its previous entries for that refresh, is marked stale,
-  and records the document on its source with its content.
+  keeps what it pushed or mirrored, still calls every other index of the writer and then calls no listener; a caller
+  that passed a `SaveReceipt` still reads what was written. The index keeps its previous entries for that refresh, is
+  marked stale, and records the document on its source with its content.
+* *Several indexes throwing in one operation* are all called; the exception of the first one that throws propagates,
+  and that of each later one is added as suppressed to the exception of the previous one that threw, so each is
+  reachable from the one that propagates. When an index throws the very same instance as the previous one that threw,
+  Java's try-with-resources cannot suppress an exception into itself: an `IllegalArgumentException` with that instance
+  as its cause takes the place of both (`StoreEvents`, `CommitListenerTest.twoThrowingIndexesAreBothCalled`,
+  `CommitListenerTest.twoIndexesThrowingOneInstance`).
 * *The next refresh*, run by the next operation even if it moves nothing, does not call the contributor for that
   document while its content on that source is unchanged: the document keeps its previous entry, or stays out when it
   is new. A refresh ends at the first document whose contributor throws, so each failing document costs one

@@ -2039,19 +2039,25 @@ class StoreIndexTest {
             }
         }
 
+        /**
+         * The contributor of the first of two indexes throws: the emission still refreshes the second index, and the
+         * next operation, which moves nothing, retries the first. Before every index was called also when one before it
+         * threw, the emission ended at the first index, and the assertion "the failed emission refreshed the second
+         * index" failed.
+         */
         @Test
-        @DisplayName("GDR-STORE-9: an index a failed emission skipped is refreshed by the next operation, also one that moves nothing")
-        void indexSkippedByFailedEmissionIsRefreshed(@Remote LocalRemote remote) {
+        @DisplayName("GDR-STORE-9: a failed emission refreshes every other index; the next operation retries the failed one")
+        void failedEmissionRefreshesEveryOtherIndex(@Remote LocalRemote remote) {
             var repository = remote.repository();
             var layout = layout(repository);
             var events = new StoreEvents(updates -> {
                 // no listeners
             });
             var throwing = new Recorder();
-            var skipped = new Recorder();
+            var other = new Recorder();
 
             try (var first = direct(repository, layout, throwing, events);
-                 var second = direct(repository, layout, skipped, events)) {
+                 var second = direct(repository, layout, other, events)) {
                 var before = tip(second, layout.workingBranch());
                 var text = content();
                 var path = path(layout.working(), ".json");
@@ -2064,19 +2070,19 @@ class StoreIndexTest {
 
                 var failure = assertThrows(IllegalStateException.class, () -> events.emit(update),
                         "the contributor of the first index throws");
-                var skippedTip = tip(second, layout.workingBranch());
+                var secondTip = tip(second, layout.workingBranch());
+                var failedTip = tip(first, layout.workingBranch());
                 throwing.poison = null;
                 events.emit(List.of());
 
                 assertAll(
                         () -> assertEquals(text, failure.getMessage(), "the first exception propagates unchanged"),
-                        () -> assertEquals(before, skippedTip, "the emission did not reach the second index"),
-                        () -> assertEquals(moved, tip(second, layout.workingBranch()),
-                                "the next operation, which moved nothing, refreshed the skipped index"),
+                        () -> assertEquals(moved, secondTip, "the failed emission refreshed the second index"),
                         () -> assertEquals(text, second.entries(layout.workingBranch(), layout.documents())
                                 .get(layout.working()), "the document as the clone holds it"),
+                        () -> assertEquals(before, failedTip, "the index whose contributor threw kept its tip"),
                         () -> assertEquals(moved, tip(first, layout.workingBranch()),
-                                "and retried the index whose contributor threw"));
+                                "the next operation, which moved nothing, retried the index whose contributor threw"));
             }
         }
 

@@ -1204,6 +1204,101 @@ class CommitListenerTest {
         }
     }
 
+    /**
+     * A contributor that, once {@code failing} is set, records its name and throws on the given document; every other
+     * document gets its id.
+     */
+    private static IndexContributor<String> throwingOn(DocumentKey key, AtomicBoolean failing, String name,
+            List<String> calls, IllegalStateException thrown) {
+        return document -> {
+            if (failing.get() && document.key().equals(key)) {
+                calls.add(name);
+                throw thrown;
+            }
+            return document.key().id();
+        };
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: two indexes whose contributors throw on one document are both called; the listener follows with the next operation")
+    void twoThrowingIndexesAreBothCalled(@Remote LocalRemote remote) throws Exception {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var key = layout.key();
+        var failing = new AtomicBoolean();
+        List<String> calls = Collections.synchronizedList(new ArrayList<>());
+        var firstThrown = new IllegalStateException(content());
+        var secondThrown = new IllegalStateException(content());
+        var listener = new Recording();
+
+        try (var writer = open(remote);
+             var first = value(StoreIndex.open(writer,
+                     Map.of(key.collection(), throwingOn(key, failing, "first", calls, firstThrown))));
+             var second = value(StoreIndex.open(writer,
+                     Map.of(key.collection(), throwingOn(key, failing, "second", calls, secondThrown))));
+             var subscription = writer.subscribe(layout.working(), listener)) {
+            failing.set(true);
+            var file = layout.file();
+            var text = content();
+            var failure = assertThrows(IllegalStateException.class, () -> save(writer, author, key, file, text),
+                    "the exception of a contributor reaches the caller of the save");
+            List<String> callsOfTheSave = List.copyOf(calls);
+            var pushed = Objects.requireNonNull(remote.repository().exactRef(layout.working()), "the working branch")
+                    .getObjectId().name();
+            List<String> beforeNext = listener.commits();
+
+            var moved = moveMainAndFetch(remote, writer, layout);
+
+            assertAll(
+                    () -> assertSame(firstThrown, failure, "the exception of the index opened first propagates unchanged"),
+                    () -> assertEquals(List.of(secondThrown), List.of(failure.getSuppressed()),
+                            "the exception of the second index is kept as suppressed"),
+                    () -> assertEquals(List.of("first", "second"), callsOfTheSave,
+                            "the save called the contributors of both indexes"),
+                    () -> assertEquals(List.of(), beforeNext, "the listener was not reached by the failing save"),
+                    () -> assertEquals(List.of(StoreReferences.MAIN), moved,
+                            "the next operation, which passes both recorded documents, moved main only"),
+                    () -> assertEquals(List.of("first", "second"), List.copyOf(calls),
+                            "neither contributor was called again for the recorded document"),
+                    () -> assertEquals(List.of(pushed), listener.commits(),
+                            "the listener received the commit with that operation"));
+        }
+    }
+
+    /**
+     * As {@link #twoThrowingIndexesAreBothCalled}, but both contributors throw one and the same instance: the JDK lets no
+     * exception suppress itself, so the try-with-resources that adds the second index's exception to the first one's
+     * raises an {@link IllegalArgumentException} with that instance as its cause.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: two indexes throwing one and the same instance propagate it as the cause of an IllegalArgumentException")
+    void twoIndexesThrowingOneInstance(@Remote LocalRemote remote) {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var key = layout.key();
+        var failing = new AtomicBoolean();
+        List<String> calls = Collections.synchronizedList(new ArrayList<>());
+        var thrown = new IllegalStateException(content());
+
+        try (var writer = open(remote);
+             var first = value(StoreIndex.open(writer,
+                     Map.of(key.collection(), throwingOn(key, failing, "first", calls, thrown))));
+             var second = value(StoreIndex.open(writer,
+                     Map.of(key.collection(), throwingOn(key, failing, "second", calls, thrown))))) {
+            failing.set(true);
+            var file = layout.file();
+            var text = content();
+
+            var failure = assertThrows(IllegalArgumentException.class, () -> save(writer, author, key, file, text),
+                    "the JDK refuses to add the instance to itself as suppressed");
+
+            assertAll(
+                    () -> assertSame(thrown, failure.getCause(), "the shared instance is the cause, not lost"),
+                    () -> assertEquals(List.of("first", "second"), List.copyOf(calls),
+                            "the save called the contributors of both indexes"));
+        }
+    }
+
     @Test
     @DisplayName("GDR-STORE-10: a listener that throws on every commit keeps no other listener of its branch from its commits")
     void alwaysThrowingListenerStarvesNoOther(@Remote LocalRemote remote) throws Exception {

@@ -966,7 +966,20 @@ version or commit the clone lacks is the passed-on `NOT_FOUND` of `RepositoryRea
 *Contributor failure.* A contributor is not isolated, but its failure is held to the document it was called for (the
 owner's decision of 2026-12-14: per document, not per source). Its exception during a refresh is not caught: it ends
 the refresh and propagates unchanged to the caller of the save, finalize or fetch whose refresh called it. That
-operation keeps what it pushed or mirrored and calls none of its emission's remaining indexes and listeners.
+operation keeps what it pushed or mirrored, still calls every other index of the writer, and then calls no listener.
+
+* *Several indexes.* Every index of the writer is called also when the contributor of another one threw (the owner's
+  decision of 2026-12-14), so the first newly failing document of each index is recorded by the same operation.
+  `StoreEvents` calls the indexes through a recursive chain of try-with-resources, whose resource calls the indexes
+  after the current one: no exception is caught, the exception of the first index that throws propagates, and that of
+  each later one is added as suppressed to the exception of the previous one that threw, so each is reachable from the
+  one that propagates. When an index throws the very same instance as the previous one that threw, `addSuppressed`
+  refuses to suppress an exception into itself (Java SE 21 API, `Throwable.addSuppressed`): an
+  `IllegalArgumentException` with that instance as its cause takes the place of both. Avoiding it would need a catch
+  and rethrow of the raw exception, which the rule of 2026-12-07 forbids
+  (`CommitListenerTest.twoThrowingIndexesAreBothCalled`, `CommitListenerTest.twoIndexesThrowingOneInstance`). The
+  retry of a stale index by an operation that moves nothing (`StoreEvents.Observer.unchanged`) calls every index the
+  same way.
 
 * *Record.* The contributor of each document is called in a `try`/`finally` with a completion flag. When the call does
   not complete, the `finally` records the document on its source with the content it failed with, the blob id of each
@@ -1006,8 +1019,9 @@ the next operation, a later finalize of another document not throwing, the retry
 that still throws.
 
 Every index of the writer is marked stale before an emission calls its first index (`StoreEvents.Observer.invalidate`).
-So an index the failed emission did not reach is refreshed by the next operation too, even a fetch that moves nothing
-(`StoreIndexTest.indexSkippedByFailedEmissionIsRefreshed`). A successful refresh clears the mark.
+So an index whose refresh did not complete is refreshed by the next operation too, even a fetch that moves nothing
+(`StoreIndexTest.failedEmissionRefreshesEveryOtherIndex`, which also shows the emission refreshing the other index).
+A successful refresh clears the mark.
 
 *Contributor time.* A contributor runs on the refresh thread under the index lock, and the triggering operation returns
 only after it. It should take milliseconds per document, decode the given files, and call no remote service. Calling
@@ -1116,11 +1130,13 @@ commit stays pushed, and the listeners of the subscriptions after it are not cal
   that operation moves, also one another listener makes from within its call (_Nested dispatch_). Each other listener
   whose call an exception leaves and each newly failing document (a contributor that throws on a content the index has
   not recorded as failing) can delay it by at most one such operation: a refresh that throws ends the emission before
-  the dispatch, and a listener whose call an exception left goes behind every listener whose call none has left since
-  (_Order_). A listener that keeps failing therefore never keeps it from its commits (`CommitListenerTest`: with one
-  throwing listener, the second of two subscriptions receives the commit with the next dispatch, also when that
-  dispatch moved another branch, and with one document whose contributor throws, no subscription waits beyond the next
-  dispatch).
+  the dispatch, but only after every other index was called, so the first newly failing document of each index is
+  recorded by that one operation, and a listener whose call an exception left goes behind every listener whose call
+  none has left since (_Order_). A listener that keeps failing therefore never keeps it from its commits
+  (`CommitListenerTest`: with one throwing listener, the second of two subscriptions receives the commit with the next
+  dispatch, also when that dispatch moved another branch, with one document whose contributor throws, no subscription
+  waits beyond the next dispatch, and with the contributors of two indexes throwing in one save, both are called by it
+  and the listener receives the commit with the next operation, `twoThrowingIndexesAreBothCalled`).
 * *Nested dispatch.* An operation a listener makes from within its call, a save say, dispatches on the listener's
   thread while that call is open. That dispatch works like any other, the catch-up included (the owner's decision of
   2026-12-14: the requirement names no exception for an operation made from within a listener call), except that it
@@ -1190,8 +1206,9 @@ each recording the version commit (`incompleteFinalizeRecordsTheVersionCommit`).
 
 *No isolation rule.* The store catches no `RuntimeException`, `Error` or `Throwable` around a callback. The observers of
 `StoreEvents`, a `CommitListener`, an `IndexContributor`, a `SaveStep`, an `Attestation` and an `AnchorProvider` report
-an expected failure as a result or throw. What they throw reaches the operation's caller; the first throwing observer
-ends the emission.
+an expected failure as a result or throw. What they throw reaches the operation's caller. An index that throws keeps
+no other index from its call, but the emission then ends before the listener dispatch (<<GDR-STORE-9>>); the first
+listener that throws ends the dispatch.
 
 * A save, a finalize and a due check emit their fetch updates through `StoreEvents.Emission`, closed by
   try-with-resources, so the moves reach the observers even when the operation throws. An observer's exception is then
@@ -1940,10 +1957,14 @@ cannot parse is the result `FAILED` with the detail `CorruptObjectException`, wh
 
 | `StoreEvents.emit`, the observers of an operation
 | An index refresh or the listener dispatch throws (a contributor or a listener).
-| Not caught: the first observer that throws ends the emission and the exception reaches the caller of the save,
-finalize, fetch or due check; the references stay moved. The emission marks every observer outdated, then calls them,
+| Not caught: every index is called also when one before it threw, through a recursive chain of try-with-resources;
+then the exception of the first index that threw reaches the caller of the save, finalize, fetch or due check, with
+those of the later ones reachable from it as suppressed, or an `IllegalArgumentException` caused by an instance two of
+them threw
+(<<GDR-STORE-9>>), and the listener dispatch does not deliver. A listener that throws ends the dispatch. The
+references stay moved. The emission marks every observer outdated, then calls them,
 and in a `finally` around those calls the listener dispatch queues the moves for its subscriptions; only then does it
-deliver. So the next operation, even one that moves nothing, refreshes an index the emission missed, and a later
+deliver. So the next operation, even one that moves nothing, refreshes an index whose refresh did not complete, and a later
 operation that moves a reference delivers the queued moves (see _Catch-up_ under <<GDR-STORE-10>> for the bound).
 Save, finalize and due check emit through a `StoreEvents.Emission` in try-with-resources, also when a step, key source
 or anchor provider throws; an observer's exception is then added as suppressed. A save or finalize has filled the

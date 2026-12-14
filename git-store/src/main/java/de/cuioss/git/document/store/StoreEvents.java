@@ -20,6 +20,7 @@ import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 
 import de.cuioss.git.document.core.RepositoryOperations;
@@ -39,22 +40,31 @@ import org.jspecify.annotations.Nullable;
  * ({@link ListenerDispatch}, GDR-STORE-10) comes last: the registered observers, the indexes ({@link StoreIndex}), are
  * called first, in the order of their registration; only once they were called, also when one of them threw, are the
  * moves queued for the subscriptions ({@link Observer#queue}), so no thread, not even one already draining a
- * subscription, can hand a moved commit to a listener before the indexes were called. That does not mean a listener
+ * subscription, can hand a moved commit to a listener before the indexes were called. The one case in which the moves
+ * are queued without the indexes having been called with them is an exception while the observers are marked outdated
+ * ({@link Observer#invalidate}), which a {@link StoreIndex} does not throw. That does not mean a listener
  * finds every index holding the commit ({@link ListenerDispatch}). Then the listener dispatch delivers.
  * <p>
- * The events isolate no observer: an exception an observer throws, for example one of an {@link IndexContributor} or
- * of a {@link CommitListener}, ends the emission and propagates unchanged to the caller of the operation that emitted
- * the events (GDR-STORE-10); the observers after it are not called. Since the moves are queued for the subscriptions
+ * The events isolate no observer, but an exception of a registered observer, for example one of an
+ * {@link IndexContributor}, keeps no other registered observer from its call: every registered observer is called, also
+ * when one before it threw, and only then does the exception leave, so the listener dispatch is not called. The
+ * exception of the first observer that threw propagates unchanged to the caller of the operation that emitted the
+ * events (GDR-STORE-10); the exception of each later observer that threw is added as suppressed to the exception of the
+ * observer that threw before it, by the semantics of try-with-resources, so every one is reachable from the one that
+ * propagates. Where an observer throws the very same instance as the next observer that threw, the JDK refuses that,
+ * since no exception may suppress itself ({@link Throwable#addSuppressed}): an {@link IllegalArgumentException} with
+ * that instance as its cause stands for both. An exception the listener dispatch throws, one of a
+ * {@link CommitListener}, ends the emission and propagates unchanged. Since the moves are queued for the subscriptions
  * in a finally block around the observer calls, a subscription the failed emission did not reach receives them with a
  * later emission of the writer that moves a reference, whichever branch it moves, also one of an operation a listener
  * makes from within its call; each other listener whose call an exception leaves and each document whose contributor
  * newly fails can delay that by at most one such emission ({@link ListenerDispatch}). The
  * one exception is an emission run by an
- * {@link Emission} closed while the operation itself is already propagating an exception: the observer's exception is
+ * {@link Emission} closed while the operation itself is already propagating an exception: the emission's exception is
  * then added to that exception as suppressed, by the semantics of try-with-resources, and the operation's exception
  * propagates. Since every registered observer is told that a move
- * may outdate it before the first one is called ({@link Observer#invalidate}), an index the failed emission did not
- * reach is marked stale and refreshed by the next operation of the writer, also one that moves nothing. The references
+ * may outdate it before the first one is called ({@link Observer#invalidate}), an index whose refresh did not complete
+ * stays marked stale and is refreshed by the next operation of the writer, also one that moves nothing. The references
  * the operation moved stay moved, since the emission runs after the operation completed.
  * <p>
  * The events of two operations may reach an observer in either order, since each is emitted by its own thread once its
@@ -145,9 +155,9 @@ final class StoreEvents {
         /**
          * Called on every registered observer once per operation that moved a reference, before the first observer is
          * told of the move ({@link #moved}): an observer whose state the move may outdate marks it so, and clears the
-         * mark when {@link #moved} brought it up to date. An observer the emission did not reach, because an observer
-         * before it threw, keeps the mark, so the next operation, also one that moves nothing ({@link #unchanged}),
-         * brings it up to date. Does nothing by default.
+         * mark when {@link #moved} brought it up to date. An observer whose {@link #moved} threw keeps the mark, so the
+         * next operation, also one that moves nothing ({@link #unchanged}), brings it up to date. Does nothing by
+         * default.
          */
         default void invalidate() {
             // no state the move outdates
@@ -235,26 +245,30 @@ final class StoreEvents {
     /**
      * Hands the updates of one operation to every observer; called after every lock of the store was released. Every
      * registered observer is first told that the move may outdate it ({@link Observer#invalidate}) and then called in
-     * the order of registration; once they were called, also when one of them threw, the listener dispatch queues the
-     * moves for its subscriptions ({@link Observer#queue}), so no thread delivers them before the indexes were called,
-     * and then delivers. An exception an observer or the listener dispatch throws propagates unchanged and the
-     * observers after it are not called; they keep the mark, so the next operation brings them up to date, and the
+     * the order of registration, each also when one before it threw ({@link #callEach}); once they were called, also
+     * when one of them threw, the listener dispatch queues the moves for its subscriptions ({@link Observer#queue}), so
+     * no thread delivers them before the indexes were called, and then delivers unless a registered observer threw. An
+     * exception of a registered observer leaves once every registered observer was called, as {@link #callEach}
+     * describes; one thrown while the observers are told that the move may outdate them leaves before any of them is
+     * called with the move. An exception of the listener dispatch ends the emission and propagates unchanged. An
+     * observer whose call with the move threw keeps the mark, so the next operation brings it up to date, and the
      * queued moves reach the subscriptions with a later emission that moves a reference.
      *
      * @param updates the updates of the operation; when there are none, every registered observer is told that the
-     *                operation moved nothing ({@link Observer#unchanged}) and the listener dispatch is not called
+     *                operation moved nothing ({@link Observer#unchanged}), each also when one before it threw, and the
+     *                listener dispatch is not called
      */
     void emit(List<Update> updates) {
         if (updates.isEmpty()) {
-            observers.forEach(Observer::unchanged);
+            callEach(List.copyOf(observers), 0, Observer::unchanged);
             return;
         }
         List<Update> moved = List.copyOf(updates);
         try {
-            // every observer is marked outdated first, so one that an exception of an earlier observer keeps from its
-            // call is brought up to date by the next operation of the writer
-            observers.forEach(Observer::invalidate);
-            observers.forEach(observer -> observer.moved(moved));
+            // every observer is marked outdated first, so one whose refresh does not complete is brought up to date by
+            // the next operation of the writer
+            callEach(List.copyOf(observers), 0, Observer::invalidate);
+            callEach(List.copyOf(observers), 0, observer -> observer.moved(moved));
         } finally {
             // the moves are queued for the subscriptions only once every observer was called, so no other thread can
             // drain them into a listener before the indexes were called; in a finally block, so an exception of an
@@ -262,6 +276,37 @@ final class StoreEvents {
             listeners.queue(moved);
         }
         listeners.moved(moved);
+    }
+
+    /**
+     * Calls every observer from the given position on, in order, also when one of them threw. Each call runs as the
+     * body of a try-with-resources whose resource calls the observers after it when it is closed, so an exception
+     * leaves only once every observer was called: the exception of the first observer that threw propagates, and the
+     * exception of each later one is added as suppressed to the exception of the previous observer that threw, by the
+     * semantics of try-with-resources, so each is reachable from the one that propagates and none is lost.
+     * Nothing is caught. When an observer throws the very same instance that propagates from the observers after it,
+     * the JDK does not let an exception suppress itself ({@link Throwable#addSuppressed}): an
+     * {@link IllegalArgumentException} then propagates, with that instance as its cause.
+     *
+     * @param each the observers, a copy taken once, so an observer registered or removed meanwhile changes no call
+     * @param from the position of the first observer to call
+     * @param call the call of one observer
+     */
+    private static void callEach(List<Observer> each, int from, Consumer<Observer> call) {
+        if (from == each.size()) {
+            return;
+        }
+        try (Rest rest = () -> callEach(each, from + 1, call)) {
+            call.accept(each.get(from));
+        }
+    }
+
+    /** The calls of the observers after the current one, run when it is closed; it throws no checked exception. */
+    @FunctionalInterface
+    private interface Rest extends AutoCloseable {
+
+        @Override
+        void close();
     }
 
     /**

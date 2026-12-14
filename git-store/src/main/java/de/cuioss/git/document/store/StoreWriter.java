@@ -88,8 +88,12 @@ import org.eclipse.jgit.lib.Repository;
  * The writer isolates none of the code it calls back: an exception of an {@link Attestation}, a {@link SaveStep}, an
  * {@link IndexContributor}, a {@link CommitListener} or an {@link AnchorProvider} propagates unchanged to the caller of
  * the operation that called it, and is documented on that operation. A save step's {@link java.io.UncheckedIOException}
- * is the one exception the writer turns into a result. An operation whose events were emitted keeps what it pushed when
- * a contributor or listener throws; the remaining observers and listeners of that operation are not called, and a
+ * is the one exception the writer turns into a result; when the contributors of several indexes throw in one
+ * operation, the first exception propagates and the later ones are kept as suppressed; one instance thrown by two of them
+ * can instead propagate as the cause of an {@link IllegalArgumentException} ({@link StoreIndex}). An
+ * operation whose events were emitted keeps what it pushed when a contributor or listener throws; every index of the
+ * writer is called by that operation also when the contributor of another one throws, but then no listener is called,
+ * and when a listener throws, the listeners after it are not called. A
  * listener so skipped receives the commit with a later operation of the writer that moves a reference, whichever branch
  * that is, also one another listener makes from within its call; each other listener whose call an exception leaves
  * and each document whose contributor newly fails can delay it by at most one such operation, and a listener that keeps
@@ -317,8 +321,9 @@ public final class StoreWriter implements AutoCloseable {
      * pushed and the attestation not read. An exception of the attestation's {@link Attestation#trailers()} propagates
      * unchanged before anything is read or
      * written. An exception of an {@link IndexContributor} or a {@link CommitListener} called after the save pushed its
-     * commit propagates unchanged as well, in place of the result: the commit stays pushed and the draft deleted, and
-     * the remaining indexes and listeners of the save are not called. A caller that must learn the commit then passes
+     * commit propagates unchanged as well, in place of the result: the commit stays pushed and the draft deleted; every
+     * index is still called, but after an exception of a contributor no listener of the save is, and after one of a
+     * listener the listeners after it are not. A caller that must learn the commit then passes
      * a {@link SaveReceipt} ({@link #save(Caller, Attestation, DocumentKey, Map, String, SaveReceipt)}).
      *
      * @param caller          the caller, whose pseudonym names the draft reference, the commit's author and the
@@ -494,7 +499,8 @@ public final class StoreWriter implements AutoCloseable {
      * An exception of the attestation's {@link Attestation#trailers()} propagates unchanged before anything is fetched,
      * written or pushed. An exception of an {@link IndexContributor} or a {@link CommitListener} called after the
      * finalize pushed propagates unchanged as well, in place of the result: the references the finalize pushed stay
-     * pushed, and the remaining indexes and listeners of the finalize are not called. When {@code main} was pushed and
+     * pushed; every index is still called, but after an exception of a contributor no listener of the finalize is, and
+     * after one of a listener the listeners after it are not. When {@code main} was pushed and
      * the push of the version reference failed, the result the exception replaced was {@link StoreOutcome#INCOMPLETE},
      * so only {@code main} is pushed. While the remote lacks the version reference, a later finalize of the same key
      * pushes it on that version commit; when the remote holds the reference at another commit, the later finalize counts
@@ -678,7 +684,8 @@ public final class StoreWriter implements AutoCloseable {
      * {@link StoreIndex} opened over this writer, which refreshes. A fetch that moved no reference still lets an index
      * whose last refresh failed retry it; the listeners are called only for moved references. An exception of an
      * {@link IndexContributor} or a {@link CommitListener} propagates unchanged to the caller; the clone keeps what the
-     * fetch mirrored, and the remaining indexes and listeners of the fetch are not called.
+     * fetch mirrored. Every index is still called, but after an exception of a contributor no listener of the fetch
+     * is, and after one of a listener the listeners after it are not.
      *
      * @return {@link StoreOutcome#OK} with the full names of the references the fetch moved, created or deleted, sorted,
      *         possibly none; or the passed-on Git outcome of the fetch, for example
