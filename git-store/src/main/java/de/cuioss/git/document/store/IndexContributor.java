@@ -31,12 +31,22 @@ import org.jspecify.annotations.Nullable;
  * every document of that collection it reads, with the key, the source reference the document was read from and the
  * document's files ({@link DocumentPaths}); the index keeps only the value the contributor returns, never the files.
  * A contributor that returns {@code null} leaves the document out of the index. A contributor throws nothing; the
- * index catches nothing around the call. An exception it throws ends the read of the index and propagates unchanged to
- * the caller of the operation that read: {@link StoreIndex#open}, which then closes the index it began,
- * {@link StoreIndex#snapshot(String)}, or the save, finalize or fetch whose refresh called it, which keeps what it pushed
- * or mirrored and calls none of the remaining indexes and listeners. A refreshed index keeps its previous entries and is
- * marked stale, so the next fetch reads it again. On a periodic fetch the exception reaches the caller's executor and
- * ends that schedule ({@link StoreWriter#fetchPeriodically}).
+ * index catches nothing around the call.
+ * <p>
+ * An exception it throws during the refresh of an index reaches the caller of the refreshing operation once: the save,
+ * finalize or fetch whose refresh called it, which keeps what it pushed or mirrored and calls none of the remaining
+ * indexes and listeners. The index keeps its previous entries for that refresh and is marked stale, and it records the
+ * document the exception was thrown for, on its source, with its content. The next operation of the writer refreshes
+ * the index again, also one that moves nothing, and does not pass that document to the contributor again while its
+ * content on that source is unchanged: the document keeps its previous entry, or stays out of the index when it is new,
+ * and every other document is indexed, by the next operation at the latest. A changed content of the document is
+ * passed again. The same content on another source, for example after the document is finalized onto {@code main}, is
+ * passed once more. On a periodic fetch the exception reaches the caller's executor and ends that schedule
+ * ({@link StoreWriter#fetchPeriodically}).
+ * <p>
+ * The opening of an index and a snapshot still propagate the exception each time: {@link StoreIndex#open} closes the
+ * index it began before the exception leaves, so a new opening passes the document again, and
+ * {@link StoreIndex#snapshot(String)} passes every document of the version or commit, leaving none out.
  * <p>
  * A contributor is called on the thread that refreshes the index, one document after the other, under the lock of the
  * index, after the operation that moved the references released the locks of the clone. Every refresh, snapshot and

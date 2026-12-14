@@ -18,6 +18,7 @@ package de.cuioss.git.document.store;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -68,14 +69,29 @@ import org.jspecify.annotations.Nullable;
  * commit is no longer in the clone, the source is read in full. A document whose contributor returns {@code null} is
  * left out.
  * <p>
- * A contributor is not isolated: an exception it throws ends the refresh, the previous index stays published and is
- * marked stale, and the exception propagates unchanged to the caller of the operation that refreshed the index, the
- * {@link #open(StoreWriter, Map)} of the index or the save, finalize or fetch of the writer, whose remaining observers
- * and listeners are then not called ({@link StoreEvents}), or to the caller of {@link #snapshot(String)}. Every index of
- * the writer is marked stale before an emission calls its first index, so another index the failed emission did not
- * reach is refreshed by the next operation of the writer as well, also one that moves nothing. On a
- * periodic fetch it ends the schedule ({@link StoreWriter#fetchPeriodically}). An index whose opening ended by such an
- * exception is closed before the exception leaves {@code open}.
+ * A contributor is not isolated, but its failure is held to the document it was called for. An exception it throws
+ * during a refresh is not caught: it ends that refresh, the previous index stays published and is marked stale, and the
+ * exception propagates unchanged to the caller of the operation that refreshed the index, the save, finalize or fetch
+ * of the writer, whose remaining observers and listeners are then not called ({@link StoreEvents}). Before it leaves, a
+ * {@code finally} records the document on its source together with the content it failed with, the blob id of each of
+ * its files. The next refresh, which the next operation of the writer runs because the index is stale, also one that
+ * moves nothing, does not call the contributor for that document while its content on that source is unchanged: the
+ * document keeps the entry it had on that source before, or stays out of the index when it had none, and every other
+ * document of the source is read, so the source, {@code main} included, is published at its new tip and the exception
+ * reaches the caller once. Skipping a recorded document is no unread source and does not keep the index stale. A
+ * changed content of the document, a new blob id of any of its files, calls the contributor again; a document that is
+ * gone from its source, and every document of a source whose branch is gone, is no longer recorded. The limit of the
+ * rule: the document's entry stays at its previous content until its content changes, and the same content on another
+ * source, for example after it is finalized onto {@code main}, is a new document on that source, for which the
+ * contributor is called once more. Every index of the writer is marked stale before an emission calls its first index,
+ * so another index the failed emission did not reach is refreshed by the next operation of the writer as well, also
+ * one that moves nothing. On a periodic fetch it ends the schedule ({@link StoreWriter#fetchPeriodically}).
+ * <p>
+ * The opening of an index and a snapshot skip no document. An exception a contributor throws while
+ * {@link #open(StoreWriter, Map)} builds the index closes that index before it leaves {@code open}; its record belongs to
+ * the closed index, so a new opening calls the contributor again. One thrown during {@link #snapshot(String)}
+ * propagates every time, and the current index stays as it is: a snapshot neither reads nor writes the record, so it
+ * never leaves a document out of a reporting index silently.
  * <p>
  * Each source is read in isolation: a source that cannot be read, for example because a blob of its tip is missing
  * from the clone, keeps the entries it was indexed with before (a new source stays out of the index), is logged
@@ -203,7 +219,8 @@ public final class StoreIndex<E> implements AutoCloseable {
          * next operation retries the refresh even when it moves no reference. The failure is marked under the lock of
          * the index, so {@code unchanged()} never reads the flag between the failed refresh and its mark. An
          * {@link IOException} of the references is logged at debug level; an exception of a contributor propagates
-         * after the mark.
+         * after the mark, its document recorded, so the retry skips that document while its content is unchanged and
+         * does not throw again for it.
          */
         private void refreshQuietly() {
             lock.lock();
@@ -218,6 +235,14 @@ public final class StoreIndex<E> implements AutoCloseable {
         }
     };
     private final AtomicReference<Map<String, Source<E>>> current = new AtomicReference<>(Map.of());
+
+    /**
+     * The documents whose contributor threw during a refresh: by source reference and key, the blob id of each file of
+     * the document as it was handed to the contributor. Read and written only under the lock of the index, by the
+     * refresh that calls the contributors, so the check of a document and the call or skip that follows are one
+     * critical section; a snapshot never touches it.
+     */
+    private final Map<String, Map<DocumentKey, Map<String, ObjectId>>> failures = new HashMap<>();
 
     /** Whether the last refresh failed, so the index may lag behind the clone until a refresh succeeds. */
     private volatile boolean stale;
@@ -428,7 +453,10 @@ public final class StoreIndex<E> implements AutoCloseable {
         lock.lock();
         try {
             var scope = new Scope(List.copyOf(collections.values()), null);
-            return StoreResult.ok(new Snapshot<>(read.commitId(), contribute(scope, read.commitId(), files)));
+            String commitId = read.commitId();
+            // no failure record: a snapshot calls the contributor of every document, so it leaves none out silently
+            return StoreResult.ok(new Snapshot<>(commitId,
+                    contribute(scope, files, (key, blobs) -> contributeUnrecorded(key, commitId, blobs))));
         } catch (IOException e) {
             String type = e.getClass().getSimpleName();
             LOGGER.debug("The snapshot of %s was not built: %s", alias, type);
@@ -459,7 +487,11 @@ public final class StoreIndex<E> implements AutoCloseable {
      * source whose tip did not move is kept, one whose tip moved re-reads its changed documents, a new one is read in
      * full, and a gone one is dropped. Each source is read in isolation: one that cannot be read keeps its previous
      * entries, or stays out when it is new, is logged by its class and marks the index stale; the others are
-     * published fresh.
+     * published fresh. A document recorded as failed is skipped while its content is unchanged, keeping its previous
+     * entry; the records of a source whose branch is gone are dropped.
+     * <p>
+     * An exception a contributor throws is not caught: its document is recorded ({@link #contributeRecorded}), the
+     * previous index stays published and is marked stale, and the exception propagates.
      *
      * @throws IOException when the references of the clone cannot be read; the previous index stays published
      */
@@ -471,14 +503,21 @@ public final class StoreIndex<E> implements AutoCloseable {
             movedDuringRefresh = false;
             Map<String, Source<E>> before = current.get();
             Map<String, Source<E>> next = new HashMap<>();
+            Set<String> present = new HashSet<>();
             boolean unread = false;
             for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
                 @Nullable Scope scope = scope(ref.getName());
                 @Nullable ObjectId tip = ref.getObjectId();
-                if (scope != null && tip != null && !refreshSource(ref.getName(), scope, tip, before, next)) {
+                if (scope == null || tip == null) {
+                    continue;
+                }
+                present.add(ref.getName());
+                if (!refreshSource(ref.getName(), scope, tip, before, next)) {
                     unread = true;
                 }
             }
+            // a source whose branch is gone takes the records of its documents with it
+            failures.keySet().retainAll(present);
             current.set(Map.copyOf(next));
             stale = unread || movedDuringRefresh;
             published = true;
@@ -494,7 +533,9 @@ public final class StoreIndex<E> implements AutoCloseable {
 
     /**
      * Puts one source into the next index: kept when its tip did not move, else read again; a source that cannot be
-     * read keeps its previous entries, or stays out when it is new, and is logged by its class.
+     * read keeps its previous entries, or stays out when it is new, and is logged by its class. A document recorded as
+     * failed with its current content is skipped and keeps its previous entry, which leaves the source current. An
+     * exception a contributor throws is not caught: its document is recorded and the exception leaves the refresh.
      *
      * @return whether the source is current in the next index; {@code false} when it could not be read
      */
@@ -552,7 +593,9 @@ public final class StoreIndex<E> implements AutoCloseable {
 
     /**
      * Reads one source at a commit: only the changed documents when the source was indexed before and the changed
-     * paths can be read, otherwise every document.
+     * paths can be read, otherwise every document. A document read in full that is recorded as failed with its
+     * current content keeps the entry it had in the indexed source, or stays out; the records of documents the commit
+     * no longer holds are dropped.
      */
     private Source<E> read(String source, Scope scope, @Nullable Source<E> indexed, ObjectId tip)
             throws IOException {
@@ -577,12 +620,29 @@ public final class StoreIndex<E> implements AutoCloseable {
             LOGGER.debug("The changes of a source of %s since its indexed commit were not read: %s", alias,
                     changes.outcome());
         }
-        return new Source<>(commit.copy(), contribute(scope, source, files(commit.getTree(), scope.collections())));
+        Map<String, ObjectId> files = files(commit.getTree(), scope.collections());
+        var entries = contribute(scope, files,
+                (key, blobs) -> contributeRecorded(key, source, blobs, previous(indexed, key)));
+        @Nullable Map<DocumentKey, Map<String, ObjectId>> recorded = failures.get(source);
+        if (recorded != null) {
+            // a document the commit no longer holds takes its record with it
+            recorded.keySet().retainAll(DocumentPaths.documents(scope.collections(), files.keySet()).keySet());
+            if (recorded.isEmpty()) {
+                failures.remove(source);
+            }
+        }
+        return new Source<>(commit.copy(), entries);
+    }
+
+    /** The entry a document had in an indexed source, or {@code null} when the source or the document was not indexed. */
+    private static <E> @Nullable E previous(@Nullable Source<E> indexed, DocumentKey key) {
+        return indexed == null ? null : indexed.entries().getOrDefault(key.collection(), Map.of()).get(key);
     }
 
     /**
      * Re-reads the documents of the source with a changed path and keeps every other entry. The files of a collection
-     * are enumerated once per collection, however many of its documents changed.
+     * are enumerated once per collection, however many of its documents changed. A changed document recorded as failed
+     * with its current content keeps its entry; a document that is gone drops its record.
      */
     private Map<DocumentCollection, Map<DocumentKey, E>> reread(String source, Scope scope, Source<E> indexed,
             RevTree tree, List<String> changedPaths) throws IOException {
@@ -603,7 +663,13 @@ public final class StoreIndex<E> implements AutoCloseable {
                 files.put(path, collectionFiles.files().get(path));
             }
             Map<DocumentKey, E> values = entries.computeIfAbsent(key.collection(), c -> new LinkedHashMap<>());
-            @Nullable E value = files.isEmpty() ? null : contribute(key, source, files);
+            @Nullable E value;
+            if (files.isEmpty()) {
+                forget(source, key);
+                value = null;
+            } else {
+                value = contributeRecorded(key, source, files, values.get(key));
+            }
             if (value == null) {
                 values.remove(key);
             } else {
@@ -619,9 +685,9 @@ public final class StoreIndex<E> implements AutoCloseable {
         return new CollectionFiles(files, DocumentPaths.documents(List.of(collection), files.keySet()));
     }
 
-    /** Calls the contributors for every document of the scope among the files. */
-    private Map<DocumentCollection, Map<DocumentKey, E>> contribute(Scope scope, String source,
-            Map<String, ObjectId> files) throws IOException {
+    /** Takes the entry value of every document of the scope among the files from the given call. */
+    private Map<DocumentCollection, Map<DocumentKey, E>> contribute(Scope scope, Map<String, ObjectId> files,
+            DocumentCall<E> call) throws IOException {
         Map<DocumentKey, List<String>> documents = DocumentPaths.documents(scope.collections(), files.keySet());
         Map<DocumentCollection, Map<DocumentKey, E>> entries = new LinkedHashMap<>();
         for (Map.Entry<DocumentKey, List<String>> document : documents.entrySet()) {
@@ -631,7 +697,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             }
             Map<String, ObjectId> own = new LinkedHashMap<>();
             document.getValue().forEach(path -> own.put(path, files.get(path)));
-            @Nullable E value = contribute(key, source, own);
+            @Nullable E value = call.contribute(key, own);
             if (value != null) {
                 entries.computeIfAbsent(key.collection(), c -> new LinkedHashMap<>()).put(key, value);
             }
@@ -640,16 +706,83 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
-     * Calls the contributor of one document with its files. An exception of the contributor is not caught: it ends
-     * the refresh or snapshot that called it and propagates.
+     * Calls the contributor of one document of a refresh, under the lock of the index, unless the document is recorded
+     * as failed on this source with the same files and blob ids: then the contributor is not called and the previous
+     * entry is returned. The call runs in a {@code try}/{@code finally} with a completion flag: when it does not
+     * complete, the {@code finally} records the document with its blob ids before the exception, which is not caught,
+     * leaves the refresh; when it completes, the record of the document is dropped, so a changed content that the
+     * contributor accepts clears it.
+     *
+     * @param previous the entry the document had on the source before, returned when it is skipped; {@code null} when
+     *                 it had none
+     * @return the entry value of the document, or {@code null} to leave it out
+     * @throws IOException if a blob of the document cannot be read; the document is then not recorded
      */
-    private @Nullable E contribute(DocumentKey key, String source, Map<String, ObjectId> blobs) throws IOException {
+    private @Nullable E contributeRecorded(DocumentKey key, String source, Map<String, ObjectId> blobs,
+            @Nullable E previous) throws IOException {
+        @Nullable Map<DocumentKey, Map<String, ObjectId>> recorded = failures.get(source);
+        if (recorded != null && blobs.equals(recorded.get(key))) {
+            return previous;
+        }
+        Map<String, byte[]> contents = contents(blobs);
+        boolean completed = false;
+        try {
+            @Nullable E value = contributor(key).contribute(new IndexContributor.Document(key, source, contents));
+            completed = true;
+            return value;
+        } finally {
+            if (completed) {
+                forget(source, key);
+            } else {
+                failures.computeIfAbsent(source, s -> new HashMap<>()).put(key, Map.copyOf(blobs));
+            }
+        }
+    }
+
+    /** Drops the record of one document on a source, and the source's record once it holds no document. */
+    private void forget(String source, DocumentKey key) {
+        @Nullable Map<DocumentKey, Map<String, ObjectId>> recorded = failures.get(source);
+        if (recorded != null) {
+            recorded.remove(key);
+            if (recorded.isEmpty()) {
+                failures.remove(source);
+            }
+        }
+    }
+
+    /**
+     * Calls the contributor of one document with its files, with no failure record: the call of a snapshot. An
+     * exception of the contributor is not caught: it ends the snapshot and propagates.
+     */
+    private @Nullable E contributeUnrecorded(DocumentKey key, String source, Map<String, ObjectId> blobs)
+            throws IOException {
+        return contributor(key).contribute(new IndexContributor.Document(key, source, contents(blobs)));
+    }
+
+    /** Reads the blobs of one document, each bounded by {@link ExplicitSave#BLOB_LIMIT}. */
+    private Map<String, byte[]> contents(Map<String, ObjectId> blobs) throws IOException {
         Map<String, byte[]> contents = new LinkedHashMap<>();
         for (Map.Entry<String, ObjectId> blob : blobs.entrySet()) {
             contents.put(blob.getKey(), ExplicitSave.readBlob(repository, blob.getValue()));
         }
-        IndexContributor<? extends E> contributor = Objects.requireNonNull(contributors.get(key.collection()));
-        return contributor.contribute(new IndexContributor.Document(key, source, contents));
+        return contents;
+    }
+
+    private IndexContributor<? extends E> contributor(DocumentKey key) {
+        return Objects.requireNonNull(contributors.get(key.collection()));
+    }
+
+    /**
+     * The call that yields the entry value of one document: the contributor of a snapshot, or the recorded contribution
+     * of a refresh.
+     *
+     * @param <E> the type of the entry values
+     */
+    @FunctionalInterface
+    private interface DocumentCall<E> {
+
+        @Nullable
+        E contribute(DocumentKey key, Map<String, ObjectId> blobs) throws IOException;
     }
 
     /**

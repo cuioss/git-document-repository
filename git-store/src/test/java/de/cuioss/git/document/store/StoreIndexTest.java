@@ -92,7 +92,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  * a working branch and a collection branch; the refresh after a save, a finalize and a fetch; the re-read of only the
  * changed documents after a save, counted by the contributor; the periodic fetch at {@code fetch.interval} on a test
  * executor; the snapshot of a version and of a commit, which leaves the current index unchanged; and a throwing contributor,
- * whose exception reaches the caller of the operation that read the index and ends a periodic fetch.
+ * whose exception reaches the caller of the operation that refreshed the index once, holds back only the document it was
+ * thrown for until that document's content changes, and ends a periodic fetch, while the opening of an index and a
+ * snapshot propagate it every time.
  * With every log record captured down to trace, no path, content, id or pseudonym reaches a log record or a detail
  * (GDR-NFR-3).
  * <p>
@@ -913,11 +915,12 @@ class StoreIndexTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-9: a contributor throwing on the refresh after a save propagates; the index goes stale")
-        void throwingContributorPropagatesFromTheSave(@Remote LocalRemote remote) {
+        @DisplayName("GDR-STORE-9: a contributor throwing after a save propagates once; the document waits for new content")
+        void throwingContributorPropagatesFromTheSave(@Remote LocalRemote remote) throws Exception {
             var layout = layout(remote.repository());
             var author = Author.of(pseudonym());
             var text = content();
+            var changed = content();
 
             try (var fixture = open(remote, layout)) {
                 fixture.recorder().poison = text;
@@ -929,16 +932,128 @@ class StoreIndexTest {
                         () -> save(writer, author, key, file, text),
                         "the exception of the contributor reaches the caller of the save");
                 var entriesAfterFailure = fixture.entries(layout.workingBranch(), layout.documents());
-                fixture.recorder().poison = null;
-                var nothingMoved = value(fixture.writer().fetch());
+                var savedTip = Objects.requireNonNull(remote.repository().exactRef(layout.workingBranch()),
+                        "the save was pushed").getObjectId().name();
+                fixture.recorder().reset();
+                var nothingMoved = assertDoesNotThrow(() -> writer.fetch(), "the next operation does not throw again");
+                var callsAfterRetry = fixture.recorder().calls();
+                var entriesAfterRetry = fixture.entries(layout.workingBranch(), layout.documents());
+                var commitAfterRetry = fixture.index().commitId(layout.workingBranch());
+                var retried = save(writer, author, key, file, changed);
 
                 assertAll(
                         () -> assertEquals(text, failure.getMessage(), "the contributor's own exception"),
                         () -> assertEquals(entriesBefore, entriesAfterFailure, "the previous index stays published"),
-                        () -> assertEquals(List.of(), nothingMoved, "the save commit was pushed and mirrored"),
-                        () -> assertEquals(Map.of(layout.working(), text),
+                        () -> assertEquals(List.of(), value(nothingMoved), "the save commit was pushed and mirrored"),
+                        () -> assertEquals(List.of(), callsAfterRetry,
+                                "the contributor is not called again for the unchanged content"),
+                        () -> assertEquals(entriesBefore, entriesAfterRetry,
+                                "the failing document keeps its previous entry"),
+                        () -> assertEquals(Optional.of(savedTip), commitAfterRetry,
+                                "the working branch is published at the save commit by the next operation"),
+                        () -> assertEquals(Map.of(layout.working(), changed),
                                 fixture.entries(layout.workingBranch(), layout.documents()),
-                                "the stale index is read again by the next fetch, after the locks were released"));
+                                "a changed content calls the contributor again"),
+                        () -> assertEquals(Optional.of(retried), fixture.index().commitId(layout.workingBranch()),
+                                "at the commit of the changed content"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-9: a contributor throwing for one new document on main holds back that document only")
+        void throwingContributorHoldsBackOneNewDocumentOnMain(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var poison = content();
+            var changed = content();
+            var failing = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            Map<String, String> otherFiles = Map.of(path(other, ".json"), content());
+
+            try (var fixture = open(remote, layout)) {
+                fixture.recorder().poison = poison;
+                var outside = commit(remote.repository(), StoreReferences.MAIN,
+                        merged(merged(layout.main(), otherFiles), Map.of(path(failing, ".json"), poison)),
+                        layout.mainTip());
+                var writer = fixture.writer();
+                fixture.recorder().reset();
+
+                var failure = assertThrows(IllegalStateException.class, writer::fetch,
+                        "the exception of the contributor reaches the caller of the fetch");
+                var mainAfterFailure = fixture.index().commitId(StoreReferences.MAIN);
+                var nothingMoved = assertDoesNotThrow(() -> writer.fetch(), "the next operation does not throw again");
+                var callsAfterRetry = fixture.recorder().calls();
+                var mainAfterRetry = fixture.index().commitId(StoreReferences.MAIN);
+                var entriesAfterRetry = fixture.entries(StoreReferences.MAIN, layout.documents());
+                fixture.recorder().reset();
+                var version = assertDoesNotThrow(() -> writer.finalizeVersion(persons.caller(pseudonym()),
+                        ATTESTATION, layout.working()), "the finalize of another document does not throw");
+                var callsOfFinalize = fixture.recorder().calls();
+                var mainAfterFinalize = fixture.index().commitId(StoreReferences.MAIN);
+                var entriesAfterFinalize = fixture.entries(StoreReferences.MAIN, layout.documents());
+                var author = Author.of(pseudonym());
+                save(writer, author, failing, path(failing, ".json"), changed);
+                value(writer.finalizeVersion(persons.caller(author), ATTESTATION, failing));
+
+                assertAll(
+                        () -> assertEquals(poison, failure.getMessage(), "the contributor's own exception"),
+                        () -> assertEquals(Optional.of(layout.mainTip().name()), mainAfterFailure,
+                                "the previous index stays published after the failure"),
+                        () -> assertEquals(List.of(), value(nothingMoved), "the next fetch moves nothing"),
+                        () -> assertEquals(1, Collections.frequency(callsAfterRetry, failing),
+                                "the contributor is called once for the failing content"),
+                        () -> assertEquals(Optional.of(outside.name()), mainAfterRetry,
+                                "main is published at its new tip by the next operation"),
+                        () -> assertEquals(entry(otherFiles), entriesAfterRetry.get(other),
+                                "with the other new document"),
+                        () -> assertFalse(entriesAfterRetry.containsKey(failing),
+                                "the failing new document stays out"),
+                        () -> assertEquals(Optional.of(value(version).commitId()), mainAfterFinalize,
+                                "the finalize of another document is indexed"),
+                        () -> assertFalse(callsOfFinalize.contains(failing),
+                                "the contributor is not called again for the unchanged content"),
+                        () -> assertEquals(Set.of(layout.finalized(), other, layout.working()),
+                                entriesAfterFinalize.keySet(), "main holds every document but the failing one"),
+                        () -> assertEquals(changed,
+                                fixture.entries(StoreReferences.MAIN, layout.documents()).get(failing),
+                                "a changed content of the failing document calls the contributor again"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-9: a contributor throwing for a changed document on main keeps its previous entry")
+        void throwingContributorKeepsThePreviousEntryOnMain(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var poison = content();
+            var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            Map<String, String> otherFiles = Map.of(path(other, ".json"), content());
+            var previous = entry(filesOf(layout.finalized(), layout.main()));
+
+            try (var fixture = open(remote, layout)) {
+                fixture.recorder().poison = poison;
+                var outside = commit(remote.repository(), StoreReferences.MAIN,
+                        merged(merged(layout.main(), otherFiles), Map.of(path(layout.finalized(), ".json"), poison)),
+                        layout.mainTip());
+                var writer = fixture.writer();
+                var index = fixture.index();
+                var revision = outside.name();
+
+                var failure = assertThrows(IllegalStateException.class, writer::fetch,
+                        "the exception of the contributor reaches the caller of the fetch");
+                assertDoesNotThrow(() -> writer.fetch(), "the next operation does not throw again");
+                var entries = fixture.entries(StoreReferences.MAIN, layout.documents());
+                var snapshotFailure = assertThrows(IllegalStateException.class, () -> index.snapshot(revision),
+                        "a snapshot still calls the contributor for the failing content");
+
+                assertAll(
+                        () -> assertEquals(poison, failure.getMessage(), "the contributor's own exception"),
+                        () -> assertEquals(Optional.of(outside.name()), index.commitId(StoreReferences.MAIN),
+                                "main is published at its new tip by the next operation"),
+                        () -> assertEquals(previous, entries.get(layout.finalized()),
+                                "the failing document keeps its previous entry"),
+                        () -> assertEquals(entry(otherFiles), entries.get(other), "the other document is indexed"),
+                        () -> assertEquals(poison, snapshotFailure.getMessage(), "the snapshot propagates"),
+                        () -> assertEquals(Optional.of(outside.name()), index.commitId(StoreReferences.MAIN),
+                                "the snapshot leaves the current index as it is"));
             }
         }
 
