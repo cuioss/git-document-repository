@@ -127,11 +127,11 @@ class TypedLinkCheckTest {
             "/details/source");
 
     /** The catalog of the tests: {@code team} holds {@code payments} and the retired {@code legacy}. */
-    private static final Map<String, Boolean> TEAMS = Map.of("payments", false, "legacy", true);
+    private static final Set<String> TEAMS = Set.of("payments", "legacy");
 
     /** Resolves an entry of {@link #TEAMS}, a retired one included, as the contract of the resolver requires. */
     private static final CatalogResolver CATALOGS = (catalog, id) -> StoreResult.ok("team".equals(catalog)
-            && TEAMS.containsKey(id));
+            && TEAMS.contains(id));
 
     /**
      * The catalog provider of the tests over {@link #TEAMS}: it answers from its entries, a retired one resolving as the
@@ -145,7 +145,7 @@ class TypedLinkCheckTest {
         @Override
         public StoreResult<Boolean> resolve(String catalog, String id) {
             asked.add(catalog + ":" + id);
-            return StoreResult.ok("team".equals(catalog) && TEAMS.containsKey(id));
+            return StoreResult.ok("team".equals(catalog) && TEAMS.contains(id));
         }
     }
 

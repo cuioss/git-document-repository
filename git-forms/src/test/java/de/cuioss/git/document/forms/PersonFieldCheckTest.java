@@ -31,8 +31,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -384,6 +386,73 @@ class PersonFieldCheckTest {
                     () -> assertEquals("review", saved(remote, key), "saved with the held value"),
                     () -> verify(persons));
         }
+    }
+
+    /** A schema with a person field and a split part. */
+    private static final String SPLIT_SCHEMA = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "properties": {"title": {"type": "string"}, "owner": {"type": "string"}, "state": {"type": "string"},
+                            "reviewer": {"type": "string", "format": "gdr-person"},
+                            "details": {"type": "object", "gdr-split": true,
+                                        "properties": {"note": {"type": "string"}}}},
+             "required": ["title", "owner"]}
+            """;
+
+    @Test
+    @DisplayName("GDR-FORMS-13: a tip whose data cannot be read refuses the save, the directory not asked")
+    void unreadableTipData(@Remote LocalRemote remote) {
+        var key = document();
+        PersonDirectory persons = mock(PersonDirectory.class);
+        replay(persons);
+        var schema = Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SPLIT_SCHEMA)).value());
+        var details = directory(key) + "details.yaml";
+        try (var fixture = open(remote, persons, schema)) {
+            var seeded = DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
+                    Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                                    bytes("title: Reviewed\nowner: owner\nstate: draft\n"),
+                            details, bytes("note: [unterminated\n")),
+                    tip(remote.repository(), StoreReferences.MAIN));
+            value(fixture.fixture().writer().fetch());
+            List<GitTreeEdit> edits = new ArrayList<>(item(key, pseudonym()));
+            edits.add(new GitTreeEdit.Put(details, bytes("note: readable\n")));
+
+            var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", edits);
+            var afterRefusal = tip(remote.repository(), StoreReferences.target(key));
+            // the control: without a person field the tip data are not read, so the same save goes through
+            List<GitTreeEdit> withoutPerson = new ArrayList<>(item(key, null));
+            withoutPerson.add(new GitTreeEdit.Put(details, bytes("note: readable\n")));
+            var control = fixture.perform(AUTHOR, ATTESTATION, key, "submit", withoutPerson);
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), result.outcome(),
+                            "the outcome of the unreadable tip passed on"),
+                    () -> assertEquals(seeded, afterRefusal, "nothing saved"),
+                    () -> performed(control),
+                    () -> verify(persons));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-13: transitions without a person directory are refused at construction")
+    void withoutDirectory(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(),
+                Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
+            var writer = fixture.writer();
+            var clone = fixture.bareClone();
+            var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index());
+            PersonDirectory none = nullValue();
+
+            assertThrows(NullPointerException.class, () -> new DocumentTransitions(writer, clone, definition, links,
+                    none, DocumentTransitionsTest.VERIFY_EVERY));
+        }
+    }
+
+    /** Returns {@code null} where the signature forbids it. */
+    private static <T> @Nullable T nullValue() {
+        return null;
     }
 
     @Test

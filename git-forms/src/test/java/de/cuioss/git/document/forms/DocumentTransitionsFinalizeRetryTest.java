@@ -545,7 +545,7 @@ class DocumentTransitionsFinalizeRetryTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a numbered entry is finalized when its highest version names the tip as source")
+    @DisplayName("GDR-FORMS-5: a numbered entry is resumed until its highest version holds the saved state")
     void numberedEntryComparedWithHighestVersion(@Remote LocalRemote remote) {
         seedMain(remote);
         var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
@@ -603,6 +603,43 @@ class DocumentTransitionsFinalizeRetryTest {
                     () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, repeated.outcome(), "v1 holds the entry"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.version(first, 2)), "no second version"));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a version without Source-Commit holds a saved state only with the same bytes of the file")
+    void versionWithoutSourceComparedByBytes(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
+                DocumentTransitionsTest.VERIFY_EVERY, new ScriptedOperations())) {
+            value(fixture.writer().fetch());
+            var same = submittedEntry(fixture, "Data A");
+            performed(fixture.perform(AUTHOR, ATTESTATION, same, "approve", List.of()));
+            var other = submittedEntry(fixture, "Data B");
+            performed(fixture.perform(AUTHOR, ATTESTATION, other, "approve", List.of()));
+            // a second version of each, written by hand onto a commit without the trailer
+            writtenVersion(remote, same, files(remote.repository(), StoreReferences.target(same)).get(entryPath(same)));
+            writtenVersion(remote, other, "title: other\n");
+            value(fixture.writer().fetch());
+
+            var sameBytes = fixture.perform(AUTHOR, ATTESTATION, same, "approve", List.of());
+            var otherBytes = performed(fixture.perform(AUTHOR, ATTESTATION, other, "approve", List.of()));
+
+            assertAll(
+                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, sameBytes.outcome(), "v2 holds the file"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(same, 3)), "no third version"),
+                    () -> assertEquals(3, Objects.requireNonNull(otherBytes.version()).number(),
+                            "v2 does not hold the file: finalized as v3"));
+        }
+    }
+
+    private static String entryPath(DocumentKey key) {
+        return COLLECTION + "/" + key.id() + ".yaml";
+    }
+
+    /** Writes version 2 of an entry onto a commit on the remote that holds the content and no trailer. */
+    private static void writtenVersion(LocalRemote remote, DocumentKey key, String content) {
+        commit(remote.repository(), StoreReferences.version(key, 2), Map.of(entryPath(key), bytes(content)));
     }
 
     /** A new entry of the numbered kind, saved by {@code submit}. */

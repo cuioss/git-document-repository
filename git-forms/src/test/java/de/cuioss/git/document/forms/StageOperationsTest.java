@@ -25,6 +25,9 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
+import static org.easymock.EasyMock.mock;
+import static org.easymock.EasyMock.replay;
+import static org.easymock.EasyMock.verify;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -37,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -50,6 +54,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
+import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -750,6 +755,8 @@ class StageOperationsTest {
                                     + " a restore skipped by the identity change, the fourth lookup, leaves it"),
                     () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft(other, key))),
                             "nothing was written into a draft of the pseudonym the directory answers now"));
+            // a skipped restore logs no warning
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "Did not fully restore");
         } finally {
             TestPersons.forget(caller);
         }
@@ -929,6 +936,70 @@ class StageOperationsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5: a restore whose draft write fails logs GIT_FORMS-100 with FAILED and leaves the draft")
+    void failedRestoreIsLogged(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var draft = value(StoreReferences.draft(TestPersons.pseudonymOf(AUTHOR), key));
+        seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
+        AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
+        var operations = new ScriptedOperations().beforePush(target, () -> {
+            reopenOnRemote(remote, key);
+            lock(Objects.requireNonNull(opened.get()).bareClone(), draft);
+        });
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
+                     new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, operations)) {
+            opened.set(fixture);
+            value(fixture.writer().fetch());
+
+            var result = complete(fixture, key, "assessment");
+
+            assertEquals(FormsOutcome.STAGES_OPEN, result.outcome(), "the result is the one of the operation");
+            LogAsserts.assertSingleLogMessagePresent(TestLogLevel.WARN,
+                    GitFormsLogMessages.WARN.RESTORE_INCOMPLETE.format(Mechanism.SAVE.fileName(),
+                            DraftStaging.Restoration.FAILED.name()));
+        }
+    }
+
+    /** Takes the lock file of a reference, so that no write of it succeeds. */
+    private static void lock(Repository repository, String ref) {
+        try {
+            Files.createFile(repository.getDirectory().toPath().resolve(ref + ".lock"));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-7: a malformed attestation refuses complete and reopen before anything is written")
+    void malformedAttestationRefusesStageOperations(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = seed(remote, key, completed(Map.of("relevant", true)), null, null);
+        IdentityVerifier neverCalled = mock(IdentityVerifier.class);
+        replay(neverCalled);
+        Attestation withoutTrailers = () -> null;
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(true),
+                     new TestSigning(Integer.MAX_VALUE), neverCalled)) {
+            value(fixture.writer().fetch());
+
+            var completed = fixture.transitions().complete(AUTHOR, withoutTrailers, key, "assessment",
+                    change(List.of()));
+            var reopened = fixture.transitions().reopen(AUTHOR, withoutTrailers, key, "triage", change(List.of()));
+
+            var refused = new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                    "attestation: no trailers");
+            assertAll(
+                    () -> assertEquals(refused, completed, "complete"),
+                    () -> assertEquals(refused, reopened, "reopen"),
+                    () -> verify(neverCalled),
+                    () -> assertNull(tip(fixture.bareClone(),
+                            value(StoreReferences.draft(TestPersons.pseudonymOf(AUTHOR), key))), "no draft"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: an autosave between the read of the staged part and the draft write survives the restore")
     void autosaveBeforeStagingWriteSurvivesRestore(@Remote LocalRemote remote) {
         var key = document();
@@ -955,6 +1026,8 @@ class StageOperationsTest {
                     () -> assertEquals(Map.of("finding", "autosaved"),
                             value(new YamlDocumentCodec(schema()).part("assessment").decode(bytes(restored))),
                             "the autosave restored, neither the content read before it nor a completion"));
+            // a complete restore logs no warning
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "Did not fully restore");
         } finally {
             TestPersons.forget(caller);
         }
@@ -988,7 +1061,7 @@ class StageOperationsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: an autosave of the file of the document between the read and the write of a transition")
+    @DisplayName("GDR-FORMS-5: an autosave of the document file between read and write of a transition is kept, Conflicting")
     void autosaveBeforeTransitionWriteIsKept(@Remote LocalRemote remote) {
         var key = document();
         var documentPath = directory(key) + DocumentLayout.DOCUMENT_FILE;
@@ -1167,6 +1240,8 @@ class StageOperationsTest {
                             draftPut(fixture, key, documentPath), "the later document file kept"),
                     () -> assertEquals(Optional.of(new GitTreeEdit.Put(added, bytes("later\n"))),
                             draftPut(fixture, key, added), "the later file kept"));
+            // a skipped restore logs no warning
+            LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "Did not fully restore");
         }
     }
 

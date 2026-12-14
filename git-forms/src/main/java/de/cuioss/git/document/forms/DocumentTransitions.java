@@ -663,8 +663,10 @@ public final class DocumentTransitions {
 
         /**
          * A save that conflicts on at least one path (GDR-STORE-4, GDR-STORE-5), or a transition whose draft write
-         * overtook a write of the author's draft it had not read, an autosave for example, at those paths
-         * (GDR-FORMS-5): nothing was saved, and in the second case the draft holds what the author wrote.
+         * overtook a change it had not read, at those paths (GDR-FORMS-5): an autosave of the author, or, where there
+         * was no draft yet, a commit that moved the branch the new draft started from. Nothing was saved. In the second
+         * case the draft is restored, best effort, to what it held right before the write. A restore that fails or is
+         * skipped leaves the write of the transition in the draft, so read the draft before performing again.
          *
          * @param paths the conflicting paths, repository-relative, sorted and distinct; never empty
          * @since 0.1

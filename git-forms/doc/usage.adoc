@@ -518,8 +518,10 @@ resolver that fails on its I/O (`UncheckedIOException`); `CONFLICT`, `REJECTED` 
 Each passed-on outcome and what to do:
 
 * *Conflicting save*: `Result.Conflicting` with the paths. Read again, resolve, perform again.
-* *Autosave overtaken*: `Result.Conflicting` with the paths, when the author wrote the draft while the call ran, at a
-file the call had read. Nothing is saved and the draft holds what the author wrote. Perform again.
+* *Autosave overtaken*: `Result.Conflicting` with the paths, when a file the call had read changed before its draft
+write: the author wrote the draft while the call ran, or, where there was no draft yet, the branch the new draft starts
+from moved. Nothing is saved. The draft is restored, best effort, to what it held right before the write. A restore that
+fails or is skipped leaves the write of the call in the draft, so read the draft before performing again.
 * *Draft write that lost every attempt*: `Result.NotPerformed`, `CONFLICT`. Read again, perform again.
 * *Finalize conflict*: `Result.NotPerformed`, `CONFLICT`; the saved state stays on the branch. See the retry below.
 * *`UNAVAILABLE` of the verifier*: draft and branches unchanged. Perform again later.
@@ -573,8 +575,9 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 == Known gaps
 
 * The restore of the draft after a stage operation that saved nothing, or after a transition that overtook an autosave,
-  is best effort and not atomic. A draft write that lands between its check and its write is overwritten. An
-  incomplete restore of a transition that saved nothing is logged as WARN `GIT_FORMS-100`; one after a step or a save
-  that threw is not logged.
+  is best effort and not atomic. A draft write that lands between its check and its write is overwritten. A restore of
+  a transition that saved nothing is logged as WARN `GIT_FORMS-100` when it failed or put back only some paths. A
+  skipped restore is not logged: the directory answers another pseudonym, the draft is gone or started from another
+  commit, or later writes changed every path. A restore after a step or a save that threw is not logged either.
 * `format` other than `gdr-link` and `gdr-person` is an annotation only: `"format": "date"` accepts any string.
 * The YAML output is YAML 1.2; a YAML 1.1 reader reads strings such as `yes` or `2026-11-23` as other types.

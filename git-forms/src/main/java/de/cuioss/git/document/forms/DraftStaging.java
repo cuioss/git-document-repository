@@ -100,10 +100,12 @@ final class DraftStaging {
      * <p>
      * The write puts whole files, so it must not overtake a write it did not see. The files read before it, the file
      * of the document or entry unless the caller edits it and the part of a stage operation, are compared with what the
-     * first parent of the written commit holds. A file that differs was written by the author meanwhile: the transition
-     * is {@link Result.Conflicting} at those paths, and its draft is restored as that of an operation that is not
-     * performed, so that the draft holds what the author wrote; the caller performs the transition again. A first
-     * parent that cannot be read for this comparison ends the transition with the failed read.
+     * first parent of the written commit holds. A file that differs changed after it was read: the author wrote the
+     * draft meanwhile, an autosave for example, or, where there was no draft yet, the branch the new draft starts from
+     * moved. The transition is {@link Result.Conflicting} at those paths, and its draft is restored as that of an
+     * operation that is not performed, best effort, to what it held right before the write; the caller performs the
+     * transition again. A first parent that cannot be read for this comparison ends the transition with the failed
+     * read.
      *
      * @param call     the transition
      * @param draftRef the full name of the draft reference
@@ -189,9 +191,10 @@ final class DraftStaging {
 
     /**
      * Restores the author's draft after a stage operation that was not performed (GDR-FORMS-5), and after a transition
-     * whose draft write overtook one of the author: one more draft commit puts back, at the paths the draft write of
-     * {@link #draftWithState} changed, the file the first parent of the draft commit that write made holds there, the
-     * draft as it was right before the write or the branch a new draft started from, with its content and its mode
+     * whose draft write overtook a change it had not read: one more draft commit puts back, at the paths the draft
+     * write of {@link #draftWithState} changed, the file the first parent of the draft commit that write made holds
+     * there, the draft as it was right before the write or the branch a new draft started from, with its content and its
+     * mode
      * (regular, executable or symbolic link), and deletes a path that held none. So the staged part with
      * {@value Stages#COMPLETION} added or removed, the file of the document or entry and the caller's edits of the call
      * leave no change behind: the next save or stage operation of the author sees the draft as it was before the call,

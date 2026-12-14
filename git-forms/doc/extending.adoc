@@ -98,10 +98,10 @@ within milliseconds, read only in-memory state, and call no remote service and n
 
 [source,java]
 ----
-private static final Map<String, Boolean> TEAMS = Map.of("payments", false, "legacy", true);
+private static final Set<String> TEAMS = Set.of("payments", "legacy");
 
 private static final CatalogResolver CATALOGS = (catalog, id) -> StoreResult.ok("team".equals(catalog)
-        && TEAMS.containsKey(id));
+        && TEAMS.contains(id));
 ----
 
 Source: `TypedLinkCheckTest.TEAMS` and `TypedLinkCheckTest.CATALOGS`. The catalogs of `git-directory` are a

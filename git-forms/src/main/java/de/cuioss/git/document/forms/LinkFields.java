@@ -89,7 +89,8 @@ final class LinkFields {
      * @param fields the fields of one format of {@code data}
      * @param data   the data the fields were collected from
      * @param held   the values of the tip that count, each with its pointer: the fields of the same format of the tip,
-     *               so that a value the tip holds in another kind of field is not held
+     *               so that a value the tip holds in another kind of field is not held; for a tip the schema no longer
+     *               accepts, which has no annotations, every string of the tip
      * @param tip    the data of the tip, empty when there is none
      * @return the fields whose value is newly entered, in the order of {@code fields}
      */

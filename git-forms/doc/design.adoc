@@ -976,8 +976,8 @@ Completeness is decided per kind of key:
   another entry never leads to a second version, and an entry whose cycle returns to data byte-identical to the highest
   version, but whose finalize failed, is resumed and finalized as the next version. Only a version commit without the
   trailer falls back to the file: its finalize counts as complete when its entry file equals, byte for byte, the entry
-  file on the tip. No test reaches this fallback, because the store writes the trailer on every version commit it
-  creates.
+  file on the tip. The store writes the trailer on every version commit it creates, so the test of this fallback
+  writes the version commit itself (`DocumentTransitionsFinalizeRetryTest`).
 
 The resumed path saves nothing and so runs no step. It first applies the finalize-time checks to the tip's data: the
 document's or entry's file on the tip, as it is, joined with its parts through the step's data path, validated, its
@@ -1044,8 +1044,8 @@ the sealed `DocumentTransitions.Result`, which carries its findings as data, as 
 the transition (<<GDR-FORMS-9>>), and the `Version` of a finalize (`version()`).
 | `Refused` | The `ValidationResult` of `INVALID` or `MANDATORY_FIELDS_MISSING`, its violations or JSON Pointers as
 data.
-| `Conflicting` | The conflicting paths of the save, or those where the transition's draft write overtook an autosave
-(<<GDR-FORMS-5>>).
+| `Conflicting` | The conflicting paths of the save, or those where the transition's draft write overtook a change it
+had not read, such as an autosave (<<GDR-FORMS-5>>).
 | `NotPerformed` | `TRANSITION_REFUSED`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_FINALIZED`, `STAGES_OPEN`, or the passed-on
 outcome of the store or Git. `allocatedKey` holds the running number's key this call's save allocated, when that save
 succeeded and its finalize failed or finalized no saved state (<<GDR-FORMS-9>>); `null` for every other result. The
@@ -1217,10 +1217,12 @@ the restore writes nothing and reports `FAILED`.
 The draft write puts whole files, and the content of two of them comes from a read before it: the part of a stage
 operation, and the file of the document or entry when the caller does not edit it. So the write can overtake an
 autosave it never read. `DraftStaging` therefore compares what it read with what the parent of the written commit
-holds, for every transition, not only a stage operation. When they differ, nothing is saved: the draft is restored as
-above, so it holds what the author wrote, and the result is `Conflicting` at those paths. The caller performs the
-transition again, which then reads the autosave. A file the caller edits is not compared: the caller's content is
-meant to replace it.
+holds, for every transition, not only a stage operation. When they differ, nothing is saved, the draft is restored as
+above and the result is `Conflicting` at those paths. They also differ when there was no draft yet and the branch the
+new draft starts from moved between the read and the write. The restore is best effort, as below: when it fails or is
+skipped, the draft keeps the write of the call, and the autosave stays only in the history of the draft. After a
+restore, the transition performed again reads the autosave. A file the caller edits is not compared: the caller's
+content is meant to replace it.
 
 Draft writes take no lock against a running save, so the author may write the draft again while the operation runs.
 The restore does not overwrite a write it sees:
@@ -1286,7 +1288,8 @@ rules on every attempt against that attempt's tip. Each breach is a `Violation` 
   `stage: completion is written by complete and reopen only`.
 
 `complete` and `reopen` are logged as `GIT_FORMS-2` or `GIT_FORMS-3` with the mechanism `save`, as every transition
-is; no log message is added. Stages are checked only for a kind whose workflow declares them. The checks read the tip's
+is; stages add no message of their own. An incomplete restore is logged as `GIT_FORMS-100` (above). Stages are checked
+only for a kind whose workflow declares them. The checks read the tip's
 data as `StageChecks.tipData` joins it: the document file with every split part, not only the stages' parts.
 
 [#GDR-FORMS-6]
