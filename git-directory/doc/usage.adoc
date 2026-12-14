@@ -316,13 +316,37 @@ entry file (xref:design.adoc#pseudonyms[Design, Pseudonyms]).
 |any other passed-on store outcome |The save of a write ended with it, for example `CONFLICT` or `UNREACHABLE`.
 |===
 
-A failed read of `main`, the tip or a blob of it unreadable, is a passed-on `FAILED` naming the exception class. Any
-other exception of a read propagates unchanged:
+A failed read of `main`, the tip or a blob of it unreadable, is a passed-on `FAILED` naming the exception class; a tip
+commit or tree JGit cannot parse is one too, `refs/heads/main: CorruptObjectException`, never a raw JGit exception
+(`MainTipTest`). Any other exception of a read propagates unchanged:
 
 * out of `attach`, also from a read the subscription runs before it returns; nothing stays subscribed or published,
   so the instance may be attached again;
-* out of the read after a new commit of `main`, marking nothing stale, to the caller of the `save`, `finalizeVersion` or
-  `fetch` that delivered the commit, a write of `GitPersonDirectory` included.
+* out of the read after a new commit of `main`, to the caller of the `save`, `finalizeVersion` or `fetch` that
+  delivered the commit, a write of `GitPersonDirectory` included. That read marks the instance stale before the
+  exception leaves, as a failed read does, but logs nothing.
+
+[[_unavailable_after_a_failed_read]]
+=== `UNAVAILABLE` after a failed read, and when it clears
+
+After a read of a new commit of `main` failed, as a result or by an exception, the instance fails closed: it serves no
+value of the former tip as current. Every read answers the passed-on `UNAVAILABLE`, `pseudonym`, `entry` and `holders`
+of the person directory and `resolve` and `entry` of the catalogs alike:
+
+[source,java]
+----
+var pseudonym = persons.pseudonym(AUTHORITY, subject);
+// pseudonym.outcome() is UNAVAILABLE, pseudonym.detail() is GitPersonDirectory.STALE
+----
+
+Source: `GitPersonDirectoryTest.shouldPropagateUncheckedExceptionOfRefresh`, which plants an exception in the read and
+asserts both; `CatalogsTest.shouldPropagateUncheckedExceptionOfRefresh` does the same for the catalogs with
+`Catalogs.STALE`. The detail reads `directory: stale, the last read of main failed`.
+
+The mark clears with the next commit of `main` the instance reads successfully, delivered by a save, finalize or fetch
+of the writer. While the person directory is stale, the store, which asks it for the author of every draft, save and
+finalize, ends those with its passed-on `UNAVAILABLE`, nothing written; a fetch asks no author and delivers a commit
+another writer made.
 
 The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis].
 
@@ -335,9 +359,9 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
   nested below an entry directory, cost them nothing. A save of a person entry reads, of the other entry files, only
   those that changed since the last read of `main`; `save`, `bind` and `confirm` also read the entry file they edit,
   changed or not.
-* A failed read after a new commit of `main` marks the instance stale and logs `GIT_DIRECTORY-102`. Every read then
-  answers `UNAVAILABLE` with `directory: stale, the last read of main failed` until a later commit of `main` is read
-  successfully.
+* A failed read after a new commit of `main` marks the instance stale; a failed result logs `GIT_DIRECTORY-102`, an
+  exception propagates unlogged. Every read then answers `UNAVAILABLE` with `directory: stale, the last read of main
+  failed` until a later commit of `main` is read successfully (<<_unavailable_after_a_failed_read>>).
 * A rewind or deletion of `main` delivers no commit and leaves the last published state.
 
 What the application owes:

@@ -1287,7 +1287,8 @@ the restore is added to it as suppressed, never in its place (JLS 21, 14.20.3.1)
 A listener or contributor throws after the remote accepted the push and the store settled the draft, and also on the
 fetch moves of a save that pushed nothing: the references the fetches of its attempts moved reach the listeners and
 contributors as well, and such a save applied no draft. The exception alone does not tell whether the save applied
-what the operation staged; the Git state decides (`DraftStaging.restoreUnapplied`):
+what the operation staged; the Git state decides (`DraftStaging.restoreUnapplied`). A caller that passed a
+`SaveReceipt` to `complete` or `reopen` reads the pushed commit there (<<transition-receipt>>):
 
 * A draft the save deleted is not written again.
 * A draft the author wrote again after the save deleted it, while a listener or contributor ran, started from the
@@ -1640,6 +1641,34 @@ is allocated and committed all the same. `DocumentTransitions.Result.NotPerforme
 `null` for every other result, a failed save included. The caller performs the transition again under that key, not
 the draft's ULID. The entry is then in the finalize transition's `to` state on the collection branch, so the retry
 resumes the finalize (<<GDR-FORMS-5>>), finalizes the entry under its number and allocates no second number.
+
+[#transition-receipt]
+=== The Receipt of a Transition
+
+An exception of an `IndexContributor` or a `CommitListener` after a save or finalize of the transition pushed propagates
+in place of the result, as the store documents
+(xref:../../git-store/doc/design.adoc#GDR-STORE-10[design of GDR-STORE-10]). The caller then has no `Result`, so
+neither `Performed.key()` nor `NotPerformed.allocatedKey()`. `perform`, `complete` and `reopen` therefore each have one
+overload with a trailing `SaveReceipt` of `git-store` (the owner's decision of 2026-12-14); the forms without one are
+unchanged. The receipt holds the commit, the version and the key also when the call throws:
+
+* *Key.* The store records the key of the call. The step of the first save of a new numbered entry records the key of
+  the call on every attempt and replaces it with the key of the number it allocates (`TransitionStep`), before the
+  store commits and pushes. So the receipt holds the key of the attempt the store pushed, under which the caller finds
+  the entry and performs the transition again.
+* *Commit.* The save that ran the transition step records the commit it pushed, before its events are emitted.
+* *Version.* The finalize of a `finalize` transition, a resumed one included, records the version commit and, when it
+  completed, the `Version`.
+
+*What takes no receipt.* The receipt covers only the save that ran the transition step, and the finalize. An
+`intermediate-save` writes a draft only and records nothing. The second save that rewrites a stale output after an
+unchanged save (`UnchangedSave`) takes none either: the receipt then holds the commit of the first save, and the
+`Result.Performed` names the commit the transition continued with. A receipt is confined to the thread of its call, so
+two transitions running at the same time each take their own.
+
+Tests: `RunningNumbersTest.firstSaveWithThrowingListenerFillsTheReceipt` (the allocated key `R-001` and the pushed
+commit after a throwing listener) and `DocumentTransitionsTest.throwingListenerLeavesTheReceipt` (the commit of a save
+and the version of a finalize).
 
 [#GDR-FORMS-13]
 == GDR-FORMS-13: Person Fields

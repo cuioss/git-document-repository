@@ -75,8 +75,13 @@ which creates none, and `Author` is package-private. With `Caller.expecting` a p
 writes refuses a write the directory answers differently for (`CONFLICT`, `Caller.IDENTITY_CHANGED`). Save and
 version commits are SSH-signed and carry an `Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI. Anchoring:
 `anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. From the exception handling: `CommitParsing` turns JGit's
-unchecked parse failures into `CorruptObjectException`; `StoreEvents.Emission` emits an operation's updates however it
-ends. Log messages: `GitStoreLogMessages`. Details: [`git-store/README.adoc`](git-store/README.adoc).
+unchecked parse failures into `CorruptObjectException`, keeping the JGit exception as its cause; `StoreEvents.Emission`
+emits an operation's updates however it ends. A callback exception still propagates, but its effects are contained:
+`SaveReceipt`, passed to an overload of `save` and `finalizeVersion`, holds the commit and the version a call wrote
+even when a contributor or listener throws; an index holds a contributor failure to its document; a listener left
+uncalled catches up with the next operation; a schedule that ends logs `GIT_STORE-115` and `FetchSchedule.failure()` /
+`AnchorSchedule.failure()` return the exception. Log messages: `GitStoreLogMessages`. Details:
+[`git-store/README.adoc`](git-store/README.adoc).
 
 ### `git-forms`
 
@@ -87,7 +92,9 @@ Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `T
 `CatalogResolver`, and `RunningNumbers`. `DocumentTransitions` runs a transition or a stage operation over
 `StoreWriter`, on a `Definition` built by `Definition.of`, which returns a stage that does not match the schema or the
 template as `MALFORMED`. Every save checks a newly entered field of the format `gdr-person` for a current member of the
-`PersonDirectory` the transitions take (GDR-FORMS-13). Package-private helpers include `SchemaResources`, `EvaluatedLocations`, `LinkFields`, `StateMerge`,
+`PersonDirectory` the transitions take (GDR-FORMS-13). `perform`, `complete` and `reopen` each have an overload taking
+a `SaveReceipt`, which holds the commit, the version and the key of an allocated running number also when a callback
+throws after the push. `CloneReader` converts malformed commits with their cause. Package-private helpers include `SchemaResources`, `EvaluatedLocations`, `LinkFields`, `StateMerge`,
 `TransitionCall` and `TransitionOutcomes`. Details: [`git-forms/README.adoc`](git-forms/README.adoc).
 
 ### `git-timestamp`
@@ -108,7 +115,9 @@ entry is deleted.
 `GitPersonDirectory` is the default `PersonDirectory` of `git-store`: first login, prefilled entries, periodic
 confirmation and erasure, each write taking an `Attestation`. Both are built by `from` from the shared configuration
 (read by the package-private `DirectoryConfiguration`) and attached to a writer. They answer from memory and reread
-on every new commit of `main`. An entry holds the `SubjectHash` (SHA-256), never authority or subject.
+on every new commit of `main`. A reread that fails, as a result or by an unchecked exception, marks them stale (fail
+closed): every read answers `UNAVAILABLE` until the next commit of `main` is read. The package-private `CommitReads`
+converts malformed commits with their cause. An entry holds the `SubjectHash` (SHA-256), never authority or subject.
 `GitPersonDirectory` is provided to `ServiceLoader`. Details: [`git-directory/README.adoc`](git-directory/README.adoc).
 
 ## Build checks

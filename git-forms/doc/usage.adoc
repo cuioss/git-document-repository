@@ -440,6 +440,40 @@ Source: `RunningNumbersTest#numberPadded`. A new entry of a numbered kind is dra
 `RunningNumbers.newKey(kind)`, a ULID. It receives its number on its first `save` or `finalize`;
 `Result.Performed.key()` then holds the key of the number, which the caller uses from then on.
 
+[[_read_the_allocated_key_after_a_throwing_call]]
+=== Read the allocated key and the commit after a throwing call
+
+After the save or finalize of a transition pushed, the store refreshes the indexes and calls the listeners. When one
+of them throws, its exception replaces the `Result`, so neither `Performed.key()` nor `NotPerformed.allocatedKey()`
+reaches the caller, although the entry is saved under its number. Pass a `SaveReceipt` of `git-store` to the form of
+`perform`, `complete` or `reopen` that takes one:
+
+[source,java]
+----
+var receipt = new SaveReceipt();
+try {
+    transitions.perform(author, attestation, entry, "submit", change, receipt);
+} catch (IllegalStateException e) {
+    // the listener's exception replaced the result; the entry is saved
+}
+DocumentKey saved = receipt.key().orElseThrow();       // the key of the allocated number, R-001
+Optional<String> commitId = receipt.commitId();        // the pushed save commit
+----
+
+Source: `RunningNumbersTest.firstSaveWithThrowingListenerFillsTheReceipt`, where a listener on the collection branch
+throws an `IllegalStateException`; the `try` stands for the application's handling of what its own callback throws.
+The caller performs the next transition under `saved`, as after `Performed.key()`. For a `finalize` transition the
+receipt holds the `Version` too (`DocumentTransitionsTest.throwingListenerLeavesTheReceipt`).
+
+The receipt covers only the save that ran the transition step, and the finalize:
+
+* an `intermediate-save` writes a draft only and records nothing;
+* the second save that rewrites a stale output after an unchanged save takes no receipt, so the receipt holds the
+  commit of the first save.
+
+Create one receipt per call; the forms without a receipt are unchanged. Details:
+xref:design.adoc#transition-receipt[`git-forms` Design, The Receipt of a Transition].
+
 === Check the output from CI
 
 [source,text]

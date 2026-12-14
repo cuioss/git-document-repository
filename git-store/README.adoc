@@ -65,8 +65,11 @@ view `SaveStep.Attempt` gives the contents, modes and paths of the attempt and, 
 ids of a directory on the tip and in the produced tree, by `tipModes` and `modes` their modes
 |`SaveResult` |The result of a save: `Saved`, `Conflicting` or `NotSaved`
 |`Version` |A version created by a finalize: reference, commit id, number, `newerSaveExists`
-|`FetchSchedule` |The periodic fetch on the caller's executor
-|`AnchorSchedule` |The periodic anchoring due check on the caller's executor
+|`SaveReceipt` |What one save or finalize wrote, its key, commit and version, filled before the indexes and listeners
+are called, so the caller reads it also when one of them throws
+|`FetchSchedule` |The periodic fetch on the caller's executor; `failure()` returns the exception that ended it
+|`AnchorSchedule` |The periodic anchoring due check on the caller's executor; `failure()` returns the exception that
+ended it
 |`StoreIndex` |The in-memory index of one repository
 |`IndexContributor` |The consumer's code that turns one document into the value the index keeps
 |`CommitListener` |A listener of the new commits of one branch

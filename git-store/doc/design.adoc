@@ -948,22 +948,53 @@ sorted full names of the moved references, or the passed-on Git outcome.
 of `fetch.interval`; the writer starts no thread. The caller ends it by cancelling the returned `FetchSchedule` or
 shutting the executor down. `FetchSchedule` wraps the `ScheduledFuture<?>` of `scheduleWithFixedDelay`, so no public
 signature carries a wildcard. Its `cancel()` starts no further fetch and lets a running one complete; `isDone()` tells
-whether it ended. A non-success is logged as `GIT_STORE-107` with alias and outcome, and the schedule goes on. An
-exception, a contributor's or listener's included, reaches the executor uncaught; `scheduleWithFixedDelay` (Java SE 21
-API) then runs the task no more, and `isDone()` turns `true`.
+whether it ended. A non-success is logged as `GIT_STORE-107` with alias and outcome, and the schedule goes on.
+
+*A schedule that ends.* An exception of a run, a contributor's or listener's included, reaches the executor uncaught;
+`scheduleWithFixedDelay` (Java SE 21 API) then runs the task no more, and `isDone()` turns `true`. The run's body sits
+in a `try`/`finally` with a completion flag: a `finally` that sees no completion logs `GIT_STORE-115` once, naming the
+schedule (`fetch`) and the alias, without the exception, which a `finally` does not see. `FetchSchedule.failure()`
+returns that exception. It reads the cause of the `ExecutionException` that `Future.get()` throws for a done future,
+calls `get()` only once `isDone()` is `true` and the future is not cancelled, and so never blocks on a running schedule;
+it is empty while the schedule runs and after a cancel (`ScheduleFailureTest`).
 
 *Snapshot.* `snapshot(versionOrCommit)` takes a version, by the full name of the Git tag that stores it or its name
 below `refs/tags/`, or a full commit id, and builds a separate `StoreIndex.Snapshot` of that commit, indexed like
 `main`; the current index is unchanged. Any other Git tag, such as a checkpoint tag, is accepted the same way. A
 version or commit the clone lacks is the passed-on `NOT_FOUND` of `RepositoryReader.snapshot`, detail naming the field `revision`.
 
-*Contributor failure.* A contributor is not isolated. Its exception ends the read and propagates unchanged to the
-caller of `open`, which closes the index it began, of `snapshot`, or of the save, finalize or fetch whose refresh called
-it. That operation keeps what it pushed or mirrored and calls none of its emission's remaining observers and listeners.
+*Contributor failure.* A contributor is not isolated, but its failure is held to the document it was called for (the
+owner's decision of 2026-12-14: per document, not per source). Its exception during a refresh is not caught: it ends
+the refresh and propagates unchanged to the caller of the save, finalize or fetch whose refresh called it. That
+operation keeps what it pushed or mirrored and calls none of its emission's remaining indexes and listeners.
 
-A refresh that ended so publishes nothing and marks the previous index stale, so the next operation retries it. Every
-index of the writer is marked stale before an emission calls its first index (`StoreEvents.Observer.invalidate`). So
-an index the failed emission did not reach is refreshed by the next operation too, even a fetch that moves nothing
+* *Record.* The contributor of each document is called in a `try`/`finally` with a completion flag. When the call does
+  not complete, the `finally` records the document on its source with the content it failed with, the blob id of each
+  of its files. A completed call drops the document's record.
+* *Once.* The refresh that ended so publishes nothing and marks the previous index stale, so the next operation,
+  even one that moves nothing, refreshes again. That refresh does not call the contributor for a recorded document
+  while its content on that source is unchanged: the document keeps the entry it had there before, or stays out when it
+  had none. Every other document of the source is read, so the source, `main` included, is published at its new tip,
+  and the exception reaches a caller once. Skipping a recorded document leaves the source current, not stale.
+* *Retry.* A changed content, a new blob id of any of the document's files, calls the contributor again. A document gone
+  from its source, and every document of a source whose branch is gone, drops its record, so the record never outgrows
+  the documents present.
+* *Limit.* The document's entry stays at its previous content until its content changes. The same content on another
+  source, for example after the document is finalized onto `main`, is a new document there, for which the contributor
+  is called once more.
+* *Lock.* The record is read and written only under the index lock, under which every contributor call of a refresh
+  runs, so the check of a document and the call or skip that follows are one critical section.
+* *Opening and snapshot.* Both skip no document. An exception during `open` closes the index it began before it leaves;
+  the record belongs to that closed index, so a new `open` calls the contributor again. One during `snapshot`
+  propagates every time and leaves the current index as it is: a snapshot neither reads nor writes the record, so it
+  never leaves a document out of a reporting index silently.
+
+The tests are in `StoreIndexTest`: a contributor throwing for one document on `main`, the other documents published by
+the next operation, a later save of another document not throwing, the retry on a changed content and the snapshot that
+still throws.
+
+Every index of the writer is marked stale before an emission calls its first index (`StoreEvents.Observer.invalidate`).
+So an index the failed emission did not reach is refreshed by the next operation too, even a fetch that moves nothing
 (`StoreIndexTest.indexSkippedByFailedEmissionIsRefreshed`). A successful refresh clears the mark.
 
 *Contributor time.* A contributor runs on the refresh thread under the index lock, and the triggering operation returns
@@ -1018,6 +1049,14 @@ onto the branch, a finalize that pushed `main`, or a fetch that moved the branch
 once every store lock is released and every index of the writer refreshed, or on the thread of a concurrent trigger
 already delivering to the subscription. So a listener may call the store, a save included, without deadlock.
 
+Before any index is called, the emission hands the moves to the dispatch, which queues the new id of each moved branch
+for every subscription of that branch (`StoreEvents.Observer.queue`); queuing never waits. The delivery after the
+indexes then drains every subscription with a queued id, in the order of subscription, not only those of the branches
+the operation moved: one of a moved branch waiting for its lock outside a listener call, any other only while its lock
+is free (`tryLock`), whose holder drains the queue before it lets go. A queued id is walked only under the lock of its
+subscription, so it is neither lost nor delivered twice, and the catch-up never waits for a subscription the operation
+did not move.
+
 *Oldest first, exactly once.* What is new comes from the Git state, never from an event's old id. Two operations emit on
 their own threads once their locks are free, so events may arrive in either order, and an old id may be history
 another operation moved past: a finalize may merge a saved commit into `main` before the save emits its event.
@@ -1049,8 +1088,15 @@ deadlock, and a listener re-entering the store gets its own new commits after it
 *Listener failure.* A listener is not isolated
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10]). Its exception propagates unchanged to the
 caller of the triggering save, finalize or fetch, or of `subscribe` when it delivers a move queued while it started. The
-commit stays pushed; the commit's remaining listeners are not called.
+commit stays pushed, and the listeners of the subscriptions after it are not called then.
 
+* *Catch-up.* A subscription skipped that way, because another listener or an `IndexContributor` threw, keeps its
+  queued id. The next operation of the writer that moves a reference delivers it, whichever branch that operation moves
+  (`CommitListenerTest`: the second of two subscriptions receives the commit with the next dispatch, also when that
+  dispatch moved another branch, and a throwing contributor keeps no subscription from its commits beyond the next
+  dispatch).
+* *What was written.* The exception replaces the result of the save or finalize. A caller that passes a `SaveReceipt`
+  still reads what was written; see _Receipt_ below.
 * A `finally` of the walk counts every commit of the move handed to the listener as delivered, the throwing one
   included. So a merge parent on another line is not walked again, and no commit is delivered twice.
 * When the listener threw before the move's last commit, the same `finally` re-queues the move's new id. The
@@ -1059,7 +1105,30 @@ commit stays pushed; the commit's remaining listeners are not called.
   the drain does not walk the id again (`laterCommitsOfAThrowingMoveStayQueued` of `CommitListenerTest`).
 * A subscription whose listener throws inside `subscribe` is closed before the exception propagates (a `finally` around
   its drain), since no handle reaches the caller; its queued commits are never delivered.
-* Other queued moves wait for the next delivery. A listener exception on a periodic fetch ends that schedule.
+* A listener exception on a periodic fetch ends that schedule, logged once as `GIT_STORE-115` (<<GDR-STORE-9>>).
+
+*Receipt.* `SaveReceipt` (public) lets a caller read what a save or finalize wrote, also when an exception of a
+contributor or listener replaced the result (GDR-STORE-10). It supersedes a lookup of the last write per key, which two
+concurrent saves of one key would have shared.
+
+* *Shape.* `StoreWriter` has one overload of each `save` and each `finalizeVersion` with a trailing `SaveReceipt` (the
+  owner's decision of 2026-12-14); the forms without one are unchanged. A caller creates one receipt per call.
+* *Filled before the emission.* The store records the key of the call before anything is read or written. Inside the
+  try-with-resources of the `StoreEvents.Emission` it computes the result, records it, and only then returns, so the
+  receipt is filled on the calling thread before `Emission.close()` calls the first observer. `ExplicitSave` records
+  the save commit, or the tip of a save that wrote no commit (<<GDR-STORE-3>>). `DocumentFinalization` records the
+  `Version` of a complete finalize and its commit, and the version commit pushed onto `main` of an `INCOMPLETE` one.
+* *Empty parts.* A save that conflicts or is not saved records no commit; a finalize that pushed nothing records neither
+  commit nor version.
+* *Thread confinement.* A receipt is not synchronised: two calls that run at the same time each take their own. The
+  recording methods are public so a component above the store records the key it allocates, as `git-forms` does with a
+  running number (xref:../../git-forms/doc/design.adoc[`git-forms` design]); an application only reads.
+* *Secrets.* `toString()` renders the key, the commit id and the version number only
+  (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+`SaveReceiptTest` shows a save and a finalize whose emission throws, through a throwing listener and a throwing
+contributor, leaving the commit and the version in the receipt, and two concurrent saves of one key each reading their
+own commit.
 
 *No isolation rule.* The store catches no `RuntimeException`, `Error` or `Throwable` around a callback. The observers of
 `StoreEvents`, a `CommitListener`, an `IndexContributor`, a `SaveStep`, an `Attestation` and an `AnchorProvider` report
@@ -1071,7 +1140,10 @@ ends the emission.
   added to the operation's as suppressed.
 * Only a save step's `UncheckedIOException` becomes a result (<<GDR-STORE-3>>).
 * The two scheduled runners, the periodic fetch and the anchoring due check on the caller's executor, catch nothing
-  either; an exception ends the schedule.
+  either; an exception ends the schedule, and a `finally` with a completion flag logs that once (`GIT_STORE-115`).
+  `FetchSchedule.failure()` and `AnchorSchedule.failure()` return the exception.
+* What contains the effect of a throwing callback is state, never a catch: a `finally` with a completion flag, the
+  per-document failure record of an index, the queue of each subscription and the caller's `SaveReceipt`.
 
 Every site is listed in <<failure-analysis>>.
 
@@ -1369,6 +1441,14 @@ A provider is not isolated beyond its results. An exception of `obtain` leaves t
 unchanged to the caller of `anchor()` or to the executor; one of `id()` or `verify` ends `AnchorVerification` and
 propagates to its caller (<<failure-analysis>>). The due checks after a save, finalize or fetch run on the caller's
 executor, so a failing provider never reaches or fails them, as the requirement demands.
+
+*A schedule that ends.* An exception of a scheduled due check ends the periodic anchoring of `anchorPeriodically`, as
+`scheduleWithFixedDelay` (Java SE 21 API) runs a task no further once it threw. The scheduled run sits in a
+`try`/`finally` with a completion flag, which logs `GIT_STORE-115` once, naming the schedule (`anchoring`) and the
+alias, and `AnchorSchedule.failure()` returns the exception without blocking, as `FetchSchedule.failure()` does
+(<<GDR-STORE-9>>). The scheduled run is its own method: a due check handed to the executor after a save, finalize or
+fetch calls the plain due check, so its exception ends only that due check and logs no end of the schedule
+(`ScheduleFailureTest`).
 
 `StoreProviders.load` instantiates the anchor provider candidates only when `anchor.provider` names an id other than
 the built-in `signed`. A provider that cannot be loaded therefore does not stop a start that does not need it.
@@ -1766,11 +1846,28 @@ The owner's rule of 2026-12-07 (`AGENTS.md`, _Conventions_) forbids catching or 
 as a result, any other propagates and is documented. `git-store` catches no such type around a callback or a
 scheduled run. Every JGit exception named below was read in the sources of JGit 7.8.1.202611041320-r.
 
+An exception of a callback still propagates, but its effects are contained by state, never by a catch:
+
+* *Index.* A contributor failure is held to its document: the next refresh skips the document while its content is
+  unchanged and indexes the rest of its source (<<GDR-STORE-9>>).
+* *Listeners.* Every move is queued for its subscriptions before any index or listener is called, and every dispatch
+  drains every subscription with a queued move, so a skipped listener catches up with the next operation that moves a
+  reference (<<GDR-STORE-10>>).
+* *Caller.* A save or finalize records what it wrote into the caller's `SaveReceipt` before the emission, so an
+  exception that replaces the result costs the caller nothing it wrote (<<GDR-STORE-10>>).
+* *Schedules.* A scheduled run that throws ends its schedule, logged once as `GIT_STORE-115`, and `failure()` of the
+  schedule returns the exception (<<GDR-STORE-9>>, <<GDR-STORE-15>>).
+
 Several sites parse fetched commits. A malformed commit raises three unchecked parse failures of
 `RevCommit.parseCanonical` (listed under `SignatureVerification.verify`). The package-private `CommitParsing` wraps
 `RevWalk.parseCommit`, `parseAny`, `next`, `isMergedInto` and `RevCommit.parse`, catches the three by type and throws
 `CorruptObjectException`, an `IOException`. `CommitParsing.committer` does the same for a committer line that cannot
-be read or whose seconds lie beyond `Instant.MAX`.
+be read or whose seconds lie beyond `Instant.MAX` (`DateTimeException`). `CommitParsing.read` wraps a tree walk the same
+way, for a tree that ends inside an entry (`ArrayIndexOutOfBoundsException`). Every `CorruptObjectException` it creates
+keeps the JGit exception as its cause (`initCause`; the constructor `CorruptObjectException(AnyObjectId, String)` sets
+none), and its message names the object id (`CommitParsingTest`, which covers all four conversions). `git-forms` and
+`git-directory` cannot reach the package-private class and convert the same failures themselves, with the cause kept
+(xref:../../git-directory/doc/design.adoc#failure-analysis[`git-directory`, Failure analysis]).
 
 [cols="2,3,4",options="header"]
 |===
@@ -1779,23 +1876,31 @@ be read or whose seconds lie beyond `Instant.MAX`.
 | `StoreEvents.emit`, the observers of an operation
 | An index refresh or the listener dispatch throws (a contributor or a listener).
 | Not caught: the first observer that throws ends the emission and the exception reaches the caller of the save,
-finalize, fetch or due check; the references stay moved. Every observer is marked outdated first, so the next
-operation, even one that moves nothing, refreshes an index the emission missed. Save, finalize and due check emit
-through a `StoreEvents.Emission` in try-with-resources, also when a step, key source or anchor provider throws; an
-observer's exception is then added as suppressed.
+finalize, fetch or due check; the references stay moved. Before any observer is called, the listener dispatch queues
+the moves for its subscriptions, and every observer is marked outdated, so the next operation, even one that moves
+nothing, refreshes an index the emission missed, and the next one that moves a reference delivers the queued moves.
+Save, finalize and due check emit through a `StoreEvents.Emission` in try-with-resources, also when a step, key source
+or anchor provider throws; an observer's exception is then added as suppressed. A save or finalize has filled the
+caller's `SaveReceipt` before the emission (`SaveReceiptTest`).
 
 | `ListenerDispatch`, the call of a `CommitListener`
 | The listener throws.
-| Not caught (<<GDR-STORE-10>>): propagates to the caller of the operation or of `subscribe`. A `finally` of the walk
-counts every commit handed to the listener as delivered, the throwing one included, so none is delivered twice; one of
-`subscribe` closes a subscription whose listener threw there. An `IOException` of the walk (a missing commit, a
-released repository) delivers nothing, and so does a malformed commit (`CommitParsing.next`;
-`CommitListenerTest.malformedCommitDeliversNothing`). No committer time or tree is read.
+| Not caught (<<GDR-STORE-10>>): propagates to the caller of the operation or of `subscribe`, and the subscriptions
+after it are not called then. They keep their queued moves, and the next dispatch drains every subscription with one,
+whichever branch it moved (`CommitListenerTest`). A `finally` of the walk counts every commit handed to the listener as
+delivered, the throwing one included, so none is delivered twice; one of `subscribe` closes a subscription whose
+listener threw there. An `IOException` of the walk (a missing commit, a released repository) delivers nothing, and so
+does a malformed commit (`CommitParsing.next`; `CommitListenerTest.malformedCommitDeliversNothing`). No committer time
+or tree is read.
 
 | `StoreIndex`, the call of an `IndexContributor`
 | The contributor throws.
-| Not caught (<<GDR-STORE-9>>): propagates to the caller of `open`, `snapshot` or the refreshing operation. A refresh
-that did not publish marks the index stale, and `open` closes the index it began (both `finally`). An `IOException`
+| Not caught (<<GDR-STORE-9>>): propagates to the caller of `open`, `snapshot` or the refreshing operation. During a
+refresh, a `finally` with a completion flag records the document on its source with its blob ids; the next refresh
+skips it while that content is unchanged, keeping its previous entry, and indexes every other document, so the
+exception reaches a caller once and the source is published at its new tip. A changed content calls the contributor
+again. `open` and `snapshot` record nothing and propagate each time. A refresh that did not publish marks the index
+stale, and `open` closes the index it began (both `finally`). An `IOException`
 of a clone read is caught per source (`GIT_STORE-113`); commits are parsed through `CommitParsing`. A truncated tree's
 `ArrayIndexOutOfBoundsException` (see `AnchorNotes`) in `StoreIndex.files` or `RepositoryReader.changes` of `git-core`
 is caught there and thrown as `CorruptObjectException`; that source is unread, a new one stays out, a known one keeps
@@ -1923,18 +2028,31 @@ seconds lie beyond `Instant.MAX` (`DateTimeException`).
 `IOException` or a `LargeObjectException` ends the verification as the passed-on `FAILED`
 (`<reference>: <simple class name>`). Every other exception propagates (<<GDR-STORE-14>>).
 
+| `ExplicitSave` and `DocumentFinalization`, the reads of a fetched or clone commit
+| A fetched tip, draft or base commit is malformed, or a tree of it ends inside an entry. JGit's fetch refuses a
+truncated tree it receives, so a damaged clone or a local process writes one.
+| Every commit parse (`parseCommit`, `parseAny`, `next`, `isMergedInto`) and every tree walk of the tip, the base and
+the source goes through `CommitParsing`, so the failure is a `CorruptObjectException` with the JGit exception as its
+cause. It ends the save as the passed-on `FAILED` (`<target>: CorruptObjectException`) and the finalize as the
+passed-on `FAILED` naming the class (`<source>: org.eclipse.jgit.errors.CorruptObjectException`); nothing is pushed
+(`ExplicitSaveTest`, `FinalizeVersionTest`, both on a truncated tree of the fetched tip).
+
 | `CloneSchedules`, the periodic fetch
 | The fetch returns a non-success; a run throws (a contributor or a listener).
 | A non-success is logged (`GIT_STORE-107`) and the schedule goes on. An exception reaches the executor, and
-`ScheduledExecutorService.scheduleWithFixedDelay` (Java SE 21 API) runs a task no further once a run threw.
+`ScheduledExecutorService.scheduleWithFixedDelay` (Java SE 21 API) runs a task no further once a run threw. The
+`finally` of the run, which sees no completion, logs `GIT_STORE-115` once; `FetchSchedule.failure()` returns the
+exception (<<GDR-STORE-9>>, `ScheduleFailureTest`).
 
 | `CloneSchedules`, the due check on the caller's executor
 | The due check throws (the provider, a contributor or a listener).
-| Reaches the executor. One of the periodic due check ends the periodic anchoring; one of a due check handed over
-after a save, finalize or fetch ends only that due check, and the periodic anchoring goes on.
+| Reaches the executor. One of the periodic due check ends the periodic anchoring, logged once as `GIT_STORE-115`;
+`AnchorSchedule.failure()` returns the exception (<<GDR-STORE-15>>). One of a due check handed over after a save,
+finalize or fetch ends only that due check, logs no end, and the periodic anchoring goes on.
 |===
 
-No log record is written for a throwing contributor or listener: the exception reaches the caller. The identifiers
+No log record is written for a throwing contributor or listener on the caller's thread: the exception reaches the
+caller. Only the end of a schedule, whose exception reaches no caller, is logged (`GIT_STORE-115`). The identifiers
 `GIT_STORE-108` and `GIT_STORE-109` are not assigned.
 
 [#GDR-GEN-1]

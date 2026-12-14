@@ -103,8 +103,12 @@ and its sources), other servers are not checked.
 to reuse what it parsed. The next successful read of `main`, the read after a save of the person directory included,
 clears the mark. A read and its mark are one operation, so a failed read never marks a newer value stale.
 
-Any other exception of the read propagates out of the listener, marks nothing stale and leaves the published value.
-`git-store` isolates no listener, so it reaches the caller of the save, finalize or fetch that delivered the commit
+Any other exception of the read is not caught. A `finally` that sees the read not completed marks the instance stale,
+without a log record, and the exception propagates out of the listener. So the instance fails closed: every read
+returns `UNAVAILABLE` as above until the next commit of `main` is read successfully, and no value of the former tip is
+served as current. `git-store` catches nothing around a listener, so the exception reaches the caller of the save,
+finalize or fetch that delivered the commit; a listener of another subscription it left uncalled receives the commit
+with the writer's next operation that moves a reference
 (xref:../../git-store/doc/design.adoc#GDR-STORE-10[`git-store`, GDR-STORE-10]).
 
 *A save the clone does not show.* The store reports a save once the remote accepted it, even when the clone's `main`
@@ -208,7 +212,7 @@ Such a number marks only its own catalog unreadable.
 the JSON data model, which the reader rules out already; it marks only the catalog being read unreadable
 (`GIT_DIRECTORY-101`, no exception text). Any other exception propagates (<<failure-analysis>>): out of an attach after
 its rollback, so a later attach is possible, or out of a read after a commit of `main` to the caller of the operation
-that delivered it, marking nothing stale (<<GDR-DIR-8>>).
+that delivered it, marking the catalogs stale (<<GDR-DIR-8>>).
 
 [source,yaml]
 ----
@@ -777,6 +781,21 @@ outcome. The owner's rule of 2026-12-07 (xref:../../AGENTS.md[`AGENTS.md`, Conve
 `Throwable`, `Exception`, `RuntimeException` or `Error` outside framework code: an expected failure is caught by its
 specific type and returned as a result, every other exception propagates and is documented.
 
+Two rules keep a failed read from being served as current, without a catch:
+
+* *Fail closed.* `Catalogs.refresh` and `GitPersonDirectory.refresh` run the read in a `try`/`finally` with a
+  completion flag. A failed result marks the published state stale, and so does a `finally` that sees the read not
+  completed, before the unchecked exception propagates. Every later read answers `UNAVAILABLE` with the fixed detail
+  `Catalogs.STALE` or `GitPersonDirectory.STALE`, until the next commit of `main` is read successfully. The read and the
+  mark are one operation under the monitor of the instance, so no other read publishes between them.
+* *Malformed commits.* A commit or tree a remote may send that JGit 7.8.1 reads with an unchecked exception
+  (`InvalidObjectIdException`, `ArrayIndexOutOfBoundsException`, `ClassCastException`, checked against the sources of
+  `org.eclipse.jgit` 7.8.1.202611041320-r) is converted by the package-private `CommitReads` into a
+  `CorruptObjectException`, an `IOException`, that keeps the JGit exception as its cause. It mirrors `CommitParsing` of
+  `git-store` (xref:../../git-store/doc/design.adoc#failure-analysis[`git-store`, Failure analysis]), which is
+  package-private there, so the module edge stays as it is. `MainTip.read`, `PersonSave.TipObjects.blobId` and
+  `GitPersonDirectory.contains` parse and walk through it.
+
 [cols="2,3,3"]
 |===
 |Site |What can go wrong there, and its source |Outcome
@@ -785,7 +804,8 @@ specific type and returned as a result, every other exception propagates and is 
 a|Reading the tip of `main` and its blobs, and parsing the YAML files:
 
 * `MainTip.read` returns the failures of reading the reference, the commit and the trees of its scope as results, the
-  passed-on `FAILED` naming the exception class; an unchecked exception of the reference read propagates.
+  passed-on `FAILED` naming the exception class, `refs/heads/main: CorruptObjectException` for a tip commit or a tree
+  of the scope JGit cannot parse (`MainTipTest`); an unchecked exception of the reference read propagates.
 * `MainTip.content` reads a blob through JGit 7.8.1 `ObjectLoader.getBytes(int)`, which declares `IOException`,
   `MissingObjectException` (an `IOException`) and the unchecked `LargeObjectException`: for an object above the limit
   and, as `LargeObjectException.OutOfMemory`, for an array it cannot allocate (checked against
@@ -809,11 +829,15 @@ subscribed or published.
 
 |`Catalogs.refresh`, the read after a commit of `main`
 |As for the first read.
-|A failed result marks the catalogs stale and logs `GIT_DIRECTORY-102`. Every other exception propagates out of the
-`CommitListener`, marks nothing stale and leaves the published snapshot; `git-store` isolates no listener, so it
-reaches the caller of the save, finalize or fetch that delivered the commit.
-`shouldPropagateUncheckedExceptionOfRefresh` plants the exception in the reference read of the attached repository
-(`ThrowingClone`, a test `FileRepository` over the same clone), so a catch around the read would fail it.
+|A failed result marks the catalogs stale and logs `GIT_DIRECTORY-102`. Every other exception is not caught: the
+`finally` of the refresh marks the catalogs stale, unlogged, and the exception propagates out of the `CommitListener`.
+`git-store` catches nothing around a listener, so it reaches the caller of the save, finalize or fetch that delivered
+the commit; a listener of another subscription that it left uncalled receives the commit with the writer's next
+operation that moves a reference (xref:../../git-store/doc/design.adoc#GDR-STORE-10[`git-store`, GDR-STORE-10]). Every
+read answers `UNAVAILABLE` until the next commit of `main` is read.
+`CatalogsTest.shouldPropagateUncheckedExceptionOfRefresh` plants the exception in the reference read of the attached
+repository (`ThrowingClone`, a test `FileRepository` over the same clone) and asserts the exception, the `UNAVAILABLE`
+reads and the clearing by the next commit.
 
 |`GitPersonDirectory.attach`, the first read
 |As for `Catalogs`: `MainTip.read`, `MainTip.content` and `DirectoryYaml`, read by `PersonIndex.read`.
@@ -821,7 +845,22 @@ reaches the caller of the save, finalize or fetch that delivered the commit.
 
 |`GitPersonDirectory.refresh`
 |As for the first read.
-|As for `Catalogs.refresh`; the directory is marked stale only for a failed result.
+|As for `Catalogs.refresh`: a failed result and an unchecked exception alike mark the directory stale, and `pseudonym`,
+`entry` and `holders` answer `UNAVAILABLE` until the next commit of `main` is read
+(`GitPersonDirectoryTest.shouldPropagateUncheckedExceptionOfRefresh`). The store, which asks the directory for the
+author of every draft, save and finalize, then passes that `UNAVAILABLE` on with nothing written.
+
+|`GitPersonDirectory.contains`, whether a published tip holds a commit a save reported saved
+|A commit on the way JGit cannot parse, or an id that is no object id.
+|`CommitReads` converts the parse failure into `CorruptObjectException`, caught as an `IOException` together with the
+`IllegalArgumentException` of `ObjectId.fromString`: the tip counts as lacking the commit, so the directory stays stale
+rather than serve an index that may lack it (`GitPersonDirectoryTest.shouldTreatAnUnparsableHistoryAsLackingTheCommit`).
+
+|`PersonSave.TipObjects.blobId`, the blob of a person entry on a commit
+|The commit or a tree on the path JGit cannot parse.
+|`CommitReads` converts it into `CorruptObjectException` with the JGit exception as its cause, thrown wrapped in
+`UncheckedIOException`, which ends the save as the passed-on `FAILED`, as for any other I/O failure of the read
+(`PersonSaveTest.shouldFailTheBlobIdOfAMalformedCommit`).
 
 |`CatalogSnapshot`, the schema validation of an application entry
 |`SchemaValidator.validate` and `SchemaValidator.required` of `git-forms` declare one exception, an
