@@ -306,6 +306,17 @@ Done when every staged plan has landed and nothing the first epic left open is u
   `verify -Ppre-commit` explicitly as the last task, commit what it rewrites, record the run" in the specs of PLAN-07,
   09, 10, 11, 14, 15, 16, 17, 19, 20, 21, 23, 24 and 25 (not PLAN-04 and PLAN-06: already running), and in `CLAUDE.md`
   of the repository (a separate PR).
+- 2026-12-14 — **PLAN-04 shipped** (`forms-leftovers`, PR #155, `2558a25f`; landings/PLAN-04.md). One read-only leaf
+  read the 51 files: no blocker, the five deliverables are met, four with residuals. The person check is decided from
+  the attempt's own tip and names no pseudonym. Two majors: the check is tested on a submit save only (PLAN-15 gets
+  deliverable 6: the other paths, and a test that cannot fail removed), and GDR-FORMS-13 goes beyond the owner's Q3
+  (owner question, Watch). The landing's "`TestPersons` may conflict with PLAN-06" is refuted: the class is
+  package-private test code of `git-forms`. Twenty-three candidate lessons consolidated into three
+  (`2026-12-14-09-001` to `-003`); 22 concern `plan-marshall`. Not emitted: PLAN-23 and PLAN-25 are admitted but
+  overlap the live PLAN-06 worktree by 13 and 15 files; the operator decides.
+- 2026-12-14 — **Branches and worktrees cleaned** (operator): 13 local branches whose pull requests are merged and
+  `feature/plan-22-domain-terms` (closed #143, work landed in #144 to #146) deleted; kept the ledger worktree and the
+  running `feature/directory-leftovers` (PR #156).
 
 ## Open Defects
 
@@ -397,3 +408,9 @@ Done when every staged plan has landed and nothing the first epic left open is u
   [keep: open_item — owner questions remain unanswered]
 
 <!-- condensed: history.md -->
+
+- **GDR-FORMS-13 and the person check go beyond the owner's Q3** (PLAN-04 landing M2, 2026-12-14): the format name
+  `gdr-person`, "at the field's pointer", "every save and every finalizing transition", and the list rule (a value
+  held as often as the tip holds it, which `design.adoc:1671` calls "owner's decision of 2026-12-13", not in the
+  ledger). Confirmation owed; the question is in PLAN-15.
+  [keep: open_item — retire on the owner's word]

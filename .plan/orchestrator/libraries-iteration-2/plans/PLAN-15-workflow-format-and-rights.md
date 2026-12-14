@@ -65,6 +65,24 @@ and the evidence in the commit; the application owns who holds a right and how a
    GDR-FORMS-5 and GDR-FORMS-7 extended; design, usage (the format with the UI's example), extending (`AccessCheck`).
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
+6. **Person-field check on every path, from PLAN-04's landing.** `PersonFieldCheckTest` runs the check (GDR-FORMS-13)
+   through a submit save only. The check sits in `TransitionStep`, which a `complete`, a `reopen`, a resumed finalize
+   and the first save of a numbered entry also build; add a test per path with a `gdr-person` schema: an unknown
+   pseudonym is `INVALID` at the field's pointer on `complete` and `reopen`, a stale directory is `UNAVAILABLE` there, a
+   numbered entry's first save with a departed pseudonym already in the draft is refused (as the design says), and a
+   resumed finalize asks the directory for nothing (state it in a test, since a tip written outside
+   `DocumentTransitions` would finalize an unchecked person). Delete
+   `StageOperationsTest.completionWrittenInOrder`: it cannot fail, `YamlDocumentCodec.ordered` already sorts the keys.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+
+## Inbound from PLAN-04's landing (2026-12-14)
+
+PLAN-04 shipped the person-field check (`format: gdr-person`, GDR-FORMS-13, landings/PLAN-04.md). Deliverable 6 is its
+missing path tests. Owner question, not decided here: the requirement names the format `gdr-person` and counts a
+value in a list as held as often as the tip holds it; both go beyond the owner's Q3 of 2026-12-08, and the design
+cites an "owner's decision of 2026-12-13" the ledger does not hold. If the owner changes either, this plan's
+workflow format (deliverable 1) is where the format name is named once.
 
 ## Standing Constraints
 
