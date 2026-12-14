@@ -576,7 +576,8 @@ public final class StoreWriter implements AutoCloseable {
      * @return {@link StoreOutcome#OK} with the full names of the references of the clone the fetch moved, created or
      *         deleted, sorted, possibly none, never a {@code refs/fetched/} reference; the non-success of reading a
      *         configured {@code signing.allowed-signers}, for example {@link StoreOutcome#MALFORMED}, with no branch
-     *         moved; or the passed-on Git outcome of the fetch, for example
+     *         moved by the hold, though a branch the remote deleted is pruned by then and reaches the indexes and
+     *         listeners; or the passed-on Git outcome of the fetch, for example
      *         {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE} or
      *         {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID}, or
      *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone the hold cannot read
@@ -627,13 +628,14 @@ public final class StoreWriter implements AutoCloseable {
      * turn. The refusal does not wait, logs nothing and reaches no index and no listener.
      *
      * @return {@link StoreOutcome#OK} with the anchored and the pending subjects; or the non-success that ended the
-     *         due check before any subject was asked for, for example the passed-on outcome of its fetch,
-     *         {@link StoreOutcome#INCOMPLETE} with the detail {@code anchor: <class name of the exception>} for an
-     *         {@link java.io.IOException} or a JGit {@code LargeObjectException} of the clone while it repaired or
-     *         planned, {@link StoreOutcome#REFUSED} with the detail
-     *         {@code anchor: the writer is closed} after {@link #close()}, or {@link StoreOutcome#REFUSED} with the
-     *         detail {@code anchor: refused inside a callback that holds a lock of the clone} for a call from a thread
-     *         that holds a lock of the clone
+     *         due check before any subject was asked for, for example the passed-on outcome of its fetch, the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone or a fetched commit the hold of that
+     *         fetch cannot read (GDR-STORE-26), {@link StoreOutcome#INCOMPLETE} with the detail
+     *         {@code anchor: <class name of the exception>} for an {@link java.io.IOException} or a JGit
+     *         {@code LargeObjectException} of the clone while it repaired or planned, {@link StoreOutcome#REFUSED} with
+     *         the detail {@code anchor: the writer is closed} after {@link #close()}, or {@link StoreOutcome#REFUSED}
+     *         with the detail {@code anchor: refused inside a callback that holds a lock of the clone} for a call from a
+     *         thread that holds a lock of the clone
      */
     public StoreResult<Anchoring> anchor() {
         return clone.schedules().anchor();
@@ -722,10 +724,13 @@ public final class StoreWriter implements AutoCloseable {
      * {@link #close()}; the caller never closes it, and does not use it after the writer was closed.
      *
      * <p>
-     * A branch of the returned repository, {@code refs/heads/<branch>}, points only at a commit the writer checked: a
-     * branch held before a commit outside the paths of its key (GDR-STORE-26) stays at its held tip, or is absent when
-     * no commit of it can be read, and the commits the remote holds beyond are below the clone-only
-     * {@code refs/fetched/heads/<branch>}, which a component does not read ({@link #heldBranches()}).
+     * A branch of the returned repository, {@code refs/heads/<branch>}, is moved by the writer only: a branch held
+     * before a commit outside the paths of its key (GDR-STORE-26) stays at its held tip, or is absent when no commit of
+     * it can be read, and the commits the remote holds beyond are below the clone-only
+     * {@code refs/fetched/heads/<branch>}, which a component does not read ({@link #heldBranches()}). The hold is no
+     * verification of the commits: without a restricted key in {@code signing.allowed-signers} it checks none, and
+     * with one it still passes an unsigned commit, or one of an unknown or expired key, of at most 16 MiB. A component
+     * that needs verified commits verifies them ({@link VerifySignatures}).
      *
      * @return the opened bare clone
      */

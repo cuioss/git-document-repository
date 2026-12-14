@@ -94,9 +94,9 @@ public final class StoreReferences {
     /**
      * The prefix of the clone-only references of the fetched branches, {@code refs/fetched/heads/} (GDR-STORE-26): every
      * fetch of the store writes the remote branch {@code refs/heads/<branch>} to {@code refs/fetched/heads/<branch>},
-     * and the store moves its own {@code refs/heads/<branch>} only to a checked commit ({@link BranchHold}), so no
-     * reader of the clone sees an unchecked tip. Outside {@code refs/heads/}, {@code refs/tags/} and
-     * {@code refs/notes/}, so it is never pushed and never listed by a checkpoint.
+     * and the store moves its own {@code refs/heads/<branch>} itself, through the hold ({@link BranchHold}), so while
+     * a key is restricted no reader of the clone sees a tip past an offending commit. Outside {@code refs/heads/},
+     * {@code refs/tags/} and {@code refs/notes/}, so it is never pushed and never listed by a checkpoint.
      */
     static final String FETCHED_HEADS = "refs/fetched/heads/";
 

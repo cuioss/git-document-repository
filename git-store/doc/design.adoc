@@ -956,7 +956,8 @@ the technical user's credentials, under the shared maintenance side and the tran
 remote branches land in `refs/fetched/heads/`; the hold moves each branch of the clone to its checked tip, so the index
 reads no commit past one outside the paths of its key (<<GDR-STORE-26>>). It returns `OK` with the sorted full names of
 the moved references of the clone, never a `refs/fetched/` reference; the non-success of reading a configured
-`signing.allowed-signers`, with no branch moved; or the passed-on Git outcome.
+`signing.allowed-signers`, with no branch moved by the hold, though a branch the remote deleted is pruned by then; or
+the passed-on Git outcome.
 
 `StoreWriter.fetchPeriodically(executor)` runs that fetch on the caller's `ScheduledExecutorService` with a fixed delay
 of `fetch.interval`; the writer starts no thread. The caller ends it by cancelling the returned `FetchSchedule` or
@@ -1576,7 +1577,9 @@ The first failure ends the due check; its subject and every later one stay pendi
   part that pushed, anything else as `GIT_STORE-111`. An empty proof and one above `AnchorEngine.PROOF_LIMIT` (three
   quarters of the blob read bound) are refused before they are kept.
 * An exception of the provider propagates (<<failure-analysis>>).
-* An `IOException` or JGit `LargeObjectException` of the preparation is `INCOMPLETE` naming the exception class.
+* The preparation fetches through the hold (<<GDR-STORE-26>>), whose non-success ends the due check unchanged, the
+  passed-on `FAILED` for a fetched commit it cannot read among them. After that fetch, an `IOException` or JGit
+  `LargeObjectException` of the preparation is `INCOMPLETE` naming the exception class.
 
 However the due check ends, closing its `StoreEvents.Emission` emits the fetched reference updates; an observer's
 exception is added to the provider's as suppressed. The closed flag is read under the anchoring lock, which `close()`
@@ -1869,12 +1872,14 @@ line with it (`bad options: unknown key option`, checked with OpenSSH 8.9p1:
 xref:../../doc/concepts/identity-and-signing.adoc#_stock_tools[Identity and Signing, Stock Tools]), so it verifies no key listed only on such a
 line and never ignores the restriction (`GitVerifyCommitCompatibilityTest`).
 
-*Clone-only fetch namespace.* Every fetch of the store, of a save attempt, of a finalize attempt, of a due check and of
-`StoreWriter.fetch`, uses `StoreReferences.FETCH_REF_SPECS`: the remote's `refs/heads/*` into
-`refs/fetched/heads/*`, `refs/tags/*` and `refs/notes/*` to the same names, each forced, with prune. The clone's own
-`refs/heads/<branch>` is moved to a checked commit only: by the package-private `BranchHold` to the held tip of a
+*Clone-only fetch namespace.* Every fetch of the store's branches, of a save attempt, of a finalize attempt, of a due
+check and of `StoreWriter.fetch`, uses `StoreReferences.FETCH_REF_SPECS`: the remote's `refs/heads/*` into
+`refs/fetched/heads/*`, `refs/tags/*` and `refs/notes/*` to the same names, each forced, with prune. The one other fetch
+reads back a single version reference after its push was refused, without prune, and moves no branch. The clone's own
+`refs/heads/<branch>` is moved by the store only: by the package-private `BranchHold` to the held tip of a
 fetched branch, and by a save or finalize to the commit it pushed, which it checked before the push (_Own commits_
-below) on top of a tip the hold checked. That reference is the one every reader of the clone reads: `StoreIndex`, the
+below) on top of a tip the hold passed. The hold is no verification of the commits (_When the hold checks_ below). That
+reference is the one every reader of the clone reads: `StoreIndex`, the
 `CommitListener` dispatch, and the components that read `StoreWriter.repository()`, such as `CloneReader` of
 `git-forms` and `MainTip` of `git-directory`, which are unchanged. `refs/fetched/` lies outside
 `refs/heads/`, `refs/tags/` and `refs/notes/`, so `PUSH_REF_SPECS` never push it and no checkpoint lists it
@@ -2136,8 +2141,9 @@ tree parsers of `TreeWalk`.
 | Every commit parse of the phase (`AnchorEngine`, `Checkpoints`, `AnchorNotes`) goes through `CommitParsing`.
 `AnchorNotes.notes` and `Checkpoints.refsFileBlob` catch a truncated tree's `ArrayIndexOutOfBoundsException` by type
 and throw `CorruptObjectException` (`truncatedCheckpointTreeEndsIncomplete`). These and the `LargeObjectException`
-end the due check as `INCOMPLETE` (`anchor: <class name>`), so the periodic anchoring goes on. Every other exception
-propagates.
+end the due check as `INCOMPLETE` (`anchor: <class name>`), so the periodic anchoring goes on. A commit the hold of
+the phase's fetch reads first ends the due check with the hold's result instead (<<GDR-STORE-26>>). Every other
+exception propagates.
 
 *Tests.* The malformed commit sits behind a kept checkpoint reference, since cloning a local remote that holds one
 fails as `transport failed` (observed with JGit 7.8.1 in `AnchorEngineTest`). JGit's transport walks every tree it

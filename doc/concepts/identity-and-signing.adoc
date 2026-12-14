@@ -218,10 +218,10 @@ Stock tools verify no key listed only on a line with `paths`, so none of them si
   link:https://git-scm.com/docs/git-config[git-config(1)]). `GitVerifyCommitCompatibilityTest` shows it does not
   verify such a key.
 
-=== Answer to Audit Notary
+=== The Expected Reaction
 
-Audit Notary asked the libraries to confirm or counter that the store stops reading at the last commit before an
-offending commit and reports it, so that an administrator repairs it with a revert. The operator sends this answer back:
+The expectation the libraries were asked to confirm or counter was that the store stops reading at the last commit
+before an offending commit and reports it, so that an administrator repairs it with a revert. The answer:
 
 * Confirmed: the store stops reading the branch before the offending commit and reports that commit.
 * Extended: it also refuses saves and finalizes onto that branch, and creates no new checkpoint until every hold ends.
