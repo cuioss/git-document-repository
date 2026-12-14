@@ -1827,14 +1827,20 @@ The `toString()` of an entry and of a path scope names the number of paths only.
 *Scope of a key.* The package-private `AllowedSigners.checkCommit(key, time)` returns the match of
 <<GDR-STORE-14>> and, for a valid key, its scope at the committer time: the union of the paths of every entry of the
 key that is valid then and used for the namespace `git`. One such entry without `paths` lets the key count for every
-path. A path is inside the scope when it equals a listed file or lies below a listed directory.
+path. A path is inside the scope when it equals a listed file or lies below a listed directory, its bytes compared
+with the UTF-8 bytes of the listed entry. Decoded, a name in another encoding can read as a listed one: the bytes of
+`dï/` in ISO-8859-1 are another directory than `dï/` in UTF-8 and lie outside it.
 
-*Changed paths.* `SignatureVerification.changedPaths` compares the commit's tree with the tree of each parent, tree to
+*Changed paths.* `SignatureVerification.changedRawPaths` compares the commit's tree with the tree of each parent, tree to
 tree with JGit 7.8.1 `TreeWalk` and `TreeFilter.ANY_DIFF`, recursively and without rename detection, as
 `RepositoryReader.changes` of `git-core` does. The union over all parents is the set of changed paths, so a merge
 changes what differs from either parent and a rename changes both names. A root commit changes every file. A parent's
 tree id is streamed from the first line of its header, so a parent of any size is read bounded. Only the commits of a
-valid, restricted key are compared; a larger commit stays `MALFORMED` (<<GDR-STORE-21>>).
+valid, restricted key are compared; a larger commit stays `MALFORMED` (<<GDR-STORE-21>>). Each path is the bytes of
+`TreeWalk.getRawPath`, which the scope and the hold compare. `CommitCheck.outsidePaths()` decodes them as
+`TreeWalk.getPathString` does (`RawParseUtils.decode`: UTF-8, else the platform default, else ISO-8859-1), for reading
+only. A tree that ends inside an entry raises `ArrayIndexOutOfBoundsException` in `CanonicalTreeParser.parseEntry`,
+which is converted into `CorruptObjectException`. All were checked in the sources of JGit 7.8.1.202611041320-r.
 
 *Reason.* `OUTSIDE_PATHS` is checked last, after the key was found valid (<<GDR-STORE-14>>). The package-private
 `SignatureVerification.check` returns, per commit, the reason, the changed paths outside the scope (for the store's
@@ -1849,20 +1855,29 @@ line and never ignores the restriction (`GitVerifyCommitCompatibilityTest`).
 *Clone-only fetch namespace.* Every fetch of the store, of a save attempt, of a finalize attempt, of a due check and of
 `StoreWriter.fetch`, uses `StoreReferences.FETCH_REF_SPECS`: the remote's `refs/heads/*` into
 `refs/fetched/heads/*`, `refs/tags/*` and `refs/notes/*` to the same names, each forced, with prune. Only the package-
-private `BranchHold` moves the clone's own `refs/heads/<branch>`, the reference every reader of the clone reads:
-`StoreIndex`, the `CommitListener` dispatch, and the components that read `StoreWriter.repository()`, such as
+private `BranchHold` writes a commit to the clone's own `refs/heads/<branch>`, the reference every reader of the clone
+reads: `StoreIndex`, the `CommitListener` dispatch, and the components that read `StoreWriter.repository()`, such as
 `CloneReader` of `git-forms` and `MainTip` of `git-directory`, which are unchanged. `refs/fetched/` lies outside
 `refs/heads/`, `refs/tags/` and `refs/notes/`, so `PUSH_REF_SPECS` never push it and no checkpoint lists it
 (`StoreReferencesTest`). The reference updates handed to the index and the listeners leave it out. After a push the
 remote accepted, a save or finalize writes the pushed commit to the fetched reference of its branch, as the next fetch
 would, so a later hold does not take the branch back.
 
+A branch the remote deleted is removed by the pruning fetch itself as well: `Transport.fetch` adds the configured
+`remote.origin.fetch` specification of the clone, `+refs/heads/*:refs/heads/*`, whose source is the requested one, and
+`FetchProcess.deleteStaleTrackingRefs` prunes by it (sources of JGit 7.8.1.202611041320-r). The hold visits every
+branch it holds as well as every reference, so the hold of such a branch is released.
+
+*Branches only.* The Git tags are fetched straight into the clone. A tag under `refs/tags/` pushed at an offending
+commit, a version tag included, is neither checked nor held: its readers read it, and it is anchored like any
+version. Anyone who may push can likewise tag an unsigned commit.
+
 *When the hold checks.* The allowed signers are read from `signing.allowed-signers` on every open and every fetch,
 never from the repository.
 
 * Without the key, or when no entry carries `paths`, nothing is checked and every branch moves to its fetched tip.
 * A configured file that cannot be read ends the opening, the clone released, or the fetch, after the fetch ran and
-  with no branch moved, with the result of `AllowedSigners.from`.
+  with no branch moved by the hold, with the result of `AllowedSigners.from`.
 * `BranchHold.open` runs in `StoreWriter.open` under the shared maintenance side and the transport lock, before the
   writer is returned. A branch without a fetched reference, in a new clone or a clone written before the namespace,
   first gets one at its tip. Then every commit of every fetched tip is checked.
@@ -1870,11 +1885,16 @@ never from the repository.
   on the first-parent chain of the fetched tip and the file lists the same lines as at the previous check
   (`AllowedSigners.sameLines`). Otherwise, also after any change of the file, it checks every commit again, since a
   changed file may make an earlier commit offending or restoring.
+* It also checks every commit again when one of those added commits is offending, since that commit may take over the
+  states of an offense before the current tip, and after a hold that failed part way, which may have moved some
+  branches under a file that the next hold no longer reads.
 
 *Offending and restored.* A commit whose check is `OUTSIDE_PATHS` is offending. Seen from a later commit, it is
 resolved when a commit between the two, itself included, is signed with a key valid and unrestricted at its committer
 time and holds every file the offending commit changed outside its paths as restored. A file is compared by object id
-and mode; an absent file is a state of its own.
+and mode; an absent file is a state of its own. Its path is compared byte for byte, so a name that is not UTF-8 and an
+empty name are found: JGit's `PathFilter.create` encodes a path as UTF-8 and refuses an empty one (checked in the
+sources of JGit 7.8.1.202611041320-r).
 
 [cols="2,3"]
 |===
@@ -1883,10 +1903,21 @@ and mode; an absent file is a state of its own.
 |one parent |as the parent holds it, absent where the parent lacks it
 |root commit |absent
 |merge of two parents |as the in-core merge of the parents (`InCoreMerger` of `git-core`) gives it; for a file on which
-the parents conflict, as either parent holds it; for a merge the merger refuses (more than one merge base, or a
-failure), as either parent holds it
-|merge of more than two parents |as any parent holds it
+the parents conflict, as either parent holds it
+|merge the merger refuses (more than one merge base, or a failure), or of more than two parents |as the first parent
+holds it, absent where it lacks it
 |===
+
+The signer chooses the parents of a merge. Were any parent's content accepted where the merger cannot say what the
+merge should hold, a merge of the branch with an old commit would roll a file back and be restored by itself.
+
+*Offenses on one file.* A later offending commit also takes over, file by file, the states that restore the offenses
+still unresolved at its parents (q8). One commit that puts a file back to what it held before the first of them then
+settles them all; without this, each would ask for another content. A merge takes a state over only when every parent
+holds the file in that state or reaches an unresolved offense on that file. Without this condition an offending commit
+made on an old commit and merged into the branch would make that commit's content restore the merge. The price: when
+another parent changed the same file without offense, one commit does not settle both offenses, and the repair takes
+two, first the content the earlier offense asks for, then one the merge asks for.
 
 The check walks the commits in topological order, parents first, and carries per commit the offending commits it
 reaches unresolved and those resolved. An unsigned commit, a commit of an unknown or expired key, and one of a
@@ -1899,7 +1930,7 @@ fetched tip is recorded as `StoreWriter.HeldBranch(branch, heldCommitId, offendi
 held commit (`null` when the branch is absent) and the oldest unresolved offending commit the next commit of the chain
 reaches. The record carries commit ids only, never a key, principal or path. `StoreWriter.heldBranches()` returns the
 holds as the last open or fetch left them, sorted by branch. A hold is released by the hold after which the fetched tip
-reaches no unresolved offending commit.
+reaches no unresolved offending commit, or finds the branch deleted on the remote.
 
 *Compare-and-swap.* The hold moves `refs/heads/<branch>` by a compare-and-swap expecting the tip it read before the
 check, forced since a hold may move the branch back, and without a reflog. A lost swap reads both tips again and checks
@@ -1928,6 +1959,13 @@ nor a key, principal or path (xref:../../doc/requirements/general.adoc#GDR-NFR-3
 (xref:../../doc/adr/0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002]),
 a fresh clone opened with the same file holds the same commits.
 
+*Limit: restricting an existing key.* The scope of a key comes from the lines valid at the committer time, which the
+signer chooses (<<GDR-STORE-14>>). An operator who narrows a key by ending its unrestricted line with `valid-before`
+and adding a line with `paths` leaves its holder able to date a commit into the old period: the commit verifies, holds
+nothing and even counts as the unrestricted repair of the holder's own offending commit. Changing the line in place
+instead makes every earlier commit of the key outside the paths offending. A restricted role therefore gets a new key
+pair.
+
 *Tests.*
 
 * `AllowedSignersTest`: `paths` read for a file, a directory and a quoted list; every refused form `MALFORMED` with
@@ -1941,7 +1979,12 @@ a fresh clone opened with the same file holds the same commits.
   stays in `refs/fetched/heads/main`; a save and a finalize are `REFUSED` with the offending commit in the detail, the
   remote tip unchanged, a draft still written; an unsigned commit and one of an unknown key are not held; an unsigned
   revert keeps the hold and a restoring commit of an unrestricted key releases it; an offending merge is restored by
-  the merged content; without the file nothing is checked; an unreadable file ends `open` and `fetch`; no log record
+  the merged content, one of more than two parents or with two merge bases by its first parent's only; one commit
+  releases stacked offenses, and an offense carried in from an old commit does not let a merge roll back; a directory
+  whose bytes differ from a listed one in UTF-8 lies outside the paths; a fetch
+  judges an offense on a side line as an open does; a deleted branch is released; a hold that failed is followed by a
+  full check; a name that is not UTF-8 and an empty name are compared; a tree that ends inside an entry ends the open;
+  without the file nothing is checked; an unreadable file ends `open` and `fetch`; no log record
   names a key, principal or path.
 * `AnchorEngineTest` (nested class `Held`): no checkpoint while a branch is held, the version anchored, the checkpoint
   created after the release.
@@ -2115,18 +2158,20 @@ seconds lie beyond `Instant.MAX` (`DateTimeException`).
 `IOException` or a `LargeObjectException` ends the verification as the passed-on `FAILED`
 (`<reference>: <simple class name>`). Every other exception propagates (<<GDR-STORE-14>>).
 
-For a commit of a key restricted to paths (<<GDR-STORE-26>>), `SignatureVerification.changedPaths` also reads the
+For a commit of a key restricted to paths (<<GDR-STORE-26>>), `SignatureVerification.changedRawPaths` also reads the
 trees of the commit and its parents: a tree that cannot be read is an `IOException`, a parent whose header names no
-tree a `CorruptObjectException`; both are handled as above.
+tree and a tree that ends inside an entry a `CorruptObjectException`; all are handled as above.
 
 | `BranchHold.open`, `BranchHold.fetch`, the hold of the branches of a clone in `StoreWriter.open`, a save or finalize
 attempt, a due check and `StoreWriter.fetch` (<<GDR-STORE-26>>)
 a| The configured `signing.allowed-signers` cannot be read or is malformed. The clone cannot be read: an
-`IOException`, a malformed commit (`CommitParsing`), a commit or tree too large to load (the unchecked
+`IOException`, a malformed commit (`CommitParsing`), a tree that ends inside an entry (the unchecked
+`ArrayIndexOutOfBoundsException` of `CanonicalTreeParser`, also out of `InCoreMerger`, converted into
+`CorruptObjectException`), a commit or tree too large to load (the unchecked
 `LargeObjectException` of `ObjectLoader.getCachedBytes`). The compare-and-swap of a branch is lost on every attempt.
 The in-core merge of an offending merge's parents conflicts or is refused.
 | A non-success of `AllowedSigners.from` ends the operation with that result: `open` after releasing the clone, a fetch
-after the fetch ran and with no branch moved. The `IOException`, `CorruptObjectException` included, and the
+after the fetch ran and with no branch moved by the hold. The `IOException`, `CorruptObjectException` included, and the
 `LargeObjectException` are caught by type and end it as the passed-on `FAILED`, detail `<alias>: hold: <simple class
 name>`, logged at DEBUG with the class only. A lost swap is read and checked again, up to three times, then the
 passed-on `FAILED`, detail `<branch>: the held tip was not moved`. A save, finalize or due check ends with that

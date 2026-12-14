@@ -375,7 +375,7 @@ NOTE: Not met: design, implemented by PLAN-19.
 [#GDR-STORE-26]
 == GDR-STORE-26: Allowed signers scoped by path
 
-Source: the owner's decisions q1 to q6 of 2026-12-14, recorded in
+Source: the owner's decisions q1 to q9 of 2026-12-14, recorded in
 xref:../concepts/identity-and-signing.adoc#_paths_of_a_signing_key[Identity and Signing, Paths of a Signing Key].
 
 * An entry of `signing.allowed-signers` may carry the option `paths="..."`: a non-empty, comma-separated list of
@@ -384,7 +384,8 @@ xref:../concepts/identity-and-signing.adoc#_paths_of_a_signing_key[Identity and 
   key, a principal or a path.
 * The changed paths of a commit must be every path that differs from any of its parents. A root commit changes every
   file; a rename changes both names.
-* A path lies inside a key's paths when it equals a listed file or lies below a listed directory.
+* A path lies inside a key's paths when it equals a listed file or lies below a listed directory, compared byte for
+  byte with the UTF-8 bytes of the listed entry.
 * Several entries of one key valid at the commit time must add up their paths. One valid entry without `paths` must
   allow every path.
 * A commit signed with a valid, restricted key that changes a path outside its paths must be unverified, with a
@@ -398,8 +399,16 @@ xref:../concepts/identity-and-signing.adoc#_paths_of_a_signing_key[Identity and 
 * The store must read on once a later commit, signed with a key valid and without restriction at its time, has
   restored every file the offending commit changed outside its paths:
 ** after an offending commit with one parent, as that parent holds the file, and absent where the parent lacks it;
-** after an offending merge, as a clean three-way merge of its parents gives the file;
-** for a file on which the parents of an offending merge conflict, as either parent holds it.
+** after an offending merge of two parents, as a clean three-way merge of them gives the file, and for a file on
+which they conflict, as either of them holds it;
+** after an offending merge of more than two parents, or of two that cannot be merged in core, only as its first
+parent holds the file, and absent where that parent lacks it.
+* A later offending commit must also be restored, file by file, by the states that restore the offenses still
+  unresolved at its parents, so that one commit which puts a file back to what it held before the first of them settles
+  them all. A merge must take such a state over only when every parent holds the file in that state or reaches an
+  unresolved offense on that file.
+* A held branch the remote deletes must be released.
+* The hold covers branches only. The Git tags, the version tags among them, are not held.
 * No configuration may override the hold.
 * Without `signing.allowed-signers`, or with no restricted entry in it, the store must check nothing.
 * A configured `signing.allowed-signers` that cannot be read must end the opening or fetch with the result of that

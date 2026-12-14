@@ -21,6 +21,7 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -29,8 +30,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Set;
-import java.util.SortedSet;
-import java.util.TreeSet;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -50,6 +49,7 @@ import org.eclipse.jgit.revwalk.RevTag;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.eclipse.jgit.treewalk.filter.TreeFilter;
+import org.eclipse.jgit.util.RawParseUtils;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -301,24 +301,35 @@ public final class SignatureVerification {
      * @param time         its commit time in seconds; 0 when a larger commit's committer line carries none
      * @param parents      its parents
      * @param reason       why its signature is not valid; {@code null} for a valid one
-     * @param outsidePaths for {@link Reason#OUTSIDE_PATHS}, the changed paths outside the key's paths, sorted; empty
-     *                     for every other result. They are for the store's own comparison and never logged or
-     *                     returned in a detail (GDR-NFR-3)
+     * @param outsideRawPaths for {@link Reason#OUTSIDE_PATHS}, the changed paths outside the key's paths, each as the
+     *                     bytes its trees hold, wrapping an array of its own; empty for every other result. They are
+     *                     for the store's own comparison and never logged or returned in a detail (GDR-NFR-3)
      * @param unrestricted whether the signature is valid and its key counts for every path at the committer time: no
      *                     valid entry of the key carries {@code paths}, or one valid entry carries none; {@code false}
      *                     for every unverified commit and for a valid one of a restricted key
      */
     record CommitCheck(ObjectId id, long time, List<ObjectId> parents, @Nullable Reason reason,
-    List<String> outsidePaths, boolean unrestricted) {
+    List<ByteBuffer> outsideRawPaths, boolean unrestricted) {
 
         CommitCheck {
             parents = List.copyOf(parents);
-            outsidePaths = List.copyOf(outsidePaths);
+            outsideRawPaths = List.copyOf(outsideRawPaths);
+        }
+
+        /**
+         * The paths outside the key's paths, decoded as JGit 7.8.1 {@code TreeWalk.getPathString} decodes a path
+         * ({@code RawParseUtils.decode}: UTF-8, else the platform default, else ISO-8859-1), sorted. A decoded path
+         * does not identify a file.
+         *
+         * @return the decoded paths
+         */
+        List<String> outsidePaths() {
+            return outsideRawPaths.stream().map(path -> RawParseUtils.decode(path.array())).sorted().toList();
         }
 
         @Override
         public String toString() {
-            return "CommitCheck[id=" + id.name() + ", reason=" + reason + ", outsidePaths=" + outsidePaths.size()
+            return "CommitCheck[id=" + id.name() + ", reason=" + reason + ", outsidePaths=" + outsideRawPaths.size()
                     + ", unrestricted=" + unrestricted + "]";
         }
     }
@@ -398,7 +409,7 @@ public final class SignatureVerification {
         try {
             List<ObjectId> parents = Arrays.stream(commit.getParents()).map(AnyObjectId::copy).toList();
             Verdict verdict = check(reader, raw, commit, allowedSigners);
-            return new CommitCheck(id, commit.getCommitTime(), parents, verdict.reason(), verdict.outsidePaths(),
+            return new CommitCheck(id, commit.getCommitTime(), parents, verdict.reason(), verdict.outsideRawPaths(),
                     verdict.unrestricted());
         } finally {
             commit.disposeBody();
@@ -409,10 +420,10 @@ public final class SignatureVerification {
      * The verdict on a commit within {@link ExplicitSave#BLOB_LIMIT}.
      *
      * @param reason       why its signature is not valid; {@code null} for a valid one
-     * @param outsidePaths for {@link Reason#OUTSIDE_PATHS}, the changed paths outside the key's paths
+     * @param outsideRawPaths for {@link Reason#OUTSIDE_PATHS}, the changed paths outside the key's paths
      * @param unrestricted whether the signature is valid and its key counts for every path
      */
-    private record Verdict(@Nullable Reason reason, List<String> outsidePaths, boolean unrestricted) {
+    private record Verdict(@Nullable Reason reason, List<ByteBuffer> outsideRawPaths, boolean unrestricted) {
 
         /** A valid signature of a key that counts for every path. */
         static final Verdict VALID = new Verdict(null, List.of(), true);
@@ -469,42 +480,51 @@ public final class SignatureVerification {
     /** The verdict on a commit signed with a valid key restricted to a scope of paths. */
     private static Verdict scoped(ObjectReader reader, RevCommit commit, AllowedSigners.PathScope scope)
             throws IOException {
-        List<String> outside = changedPaths(reader, commit).stream().filter(path -> !scope.contains(path)).toList();
+        List<ByteBuffer> outside = changedRawPaths(reader, commit).stream()
+                .filter(path -> !scope.contains(path.array())).toList();
         return outside.isEmpty() ? Verdict.VALID_IN_SCOPE : new Verdict(Reason.OUTSIDE_PATHS, outside, false);
     }
 
     /**
      * The changed paths of a commit (GDR-STORE-26): every path that differs from any parent, compared tree to tree
-     * without rename detection, so a rename changes both names; every file of a root commit. Sorted.
+     * without rename detection, so a rename changes both names; every file of a root commit. Each is the bytes its
+     * trees hold ({@code TreeWalk.getRawPath}), wrapping an array of its own: the identity of a path, which its decoded
+     * form loses for a name that is not UTF-8.
      *
      * @throws IOException if a tree cannot be read, or a parent's tree line cannot be read
-     *                     ({@code CorruptObjectException})
+     *                     ({@code CorruptObjectException}, also for a tree that ends inside an entry)
      */
-    static SortedSet<String> changedPaths(ObjectReader reader, RevCommit commit) throws IOException {
-        SortedSet<String> changed = new TreeSet<>();
+    static Set<ByteBuffer> changedRawPaths(ObjectReader reader, RevCommit commit) throws IOException {
+        Set<ByteBuffer> changed = new HashSet<>();
         RevCommit[] parents = commit.getParents();
-        if (parents.length == 0) {
-            try (TreeWalk tree = new TreeWalk(reader)) {
-                tree.addTree(commit.getTree());
-                tree.setRecursive(true);
-                while (tree.next()) {
-                    changed.add(tree.getPathString());
+        try {
+            if (parents.length == 0) {
+                try (TreeWalk tree = new TreeWalk(reader)) {
+                    tree.addTree(commit.getTree());
+                    tree.setRecursive(true);
+                    while (tree.next()) {
+                        changed.add(ByteBuffer.wrap(tree.getRawPath()));
+                    }
+                }
+                return changed;
+            }
+            for (RevCommit parent : parents) {
+                try (TreeWalk tree = new TreeWalk(reader)) {
+                    tree.addTree(treeOf(reader, parent));
+                    tree.addTree(commit.getTree());
+                    tree.setRecursive(true);
+                    tree.setFilter(TreeFilter.ANY_DIFF);
+                    while (tree.next()) {
+                        changed.add(ByteBuffer.wrap(tree.getRawPath()));
+                    }
                 }
             }
             return changed;
         }
-        for (RevCommit parent : parents) {
-            try (TreeWalk tree = new TreeWalk(reader)) {
-                tree.addTree(treeOf(reader, parent));
-                tree.addTree(commit.getTree());
-                tree.setRecursive(true);
-                tree.setFilter(TreeFilter.ANY_DIFF);
-                while (tree.next()) {
-                    changed.add(tree.getPathString());
-                }
-            }
+        // JGit 7.8.1 CanonicalTreeParser.parseEntry reads a tree that ends inside an entry past its end
+        catch (ArrayIndexOutOfBoundsException e) {
+            throw new CorruptObjectException(commit, "tree");
         }
-        return changed;
     }
 
     /**

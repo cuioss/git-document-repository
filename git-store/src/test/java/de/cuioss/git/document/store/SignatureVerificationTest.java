@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -60,6 +61,7 @@ import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.internal.storage.dfs.DfsRepositoryDescription;
 import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
 import org.eclipse.jgit.internal.storage.file.FileRepository;
@@ -78,6 +80,7 @@ import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.eclipse.jgit.util.RawParseUtils;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -774,6 +777,20 @@ class SignatureVerificationTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-26: a tree that ends inside an entry, of a commit of a restricted key, is corrupt")
+    void truncatedTreeIsCorrupt(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var paths = BranchHoldTest.Paths.generate();
+        var commit = BranchHoldTest.commitTree(remote.repository(), StoreReferences.MAIN, key,
+                BranchHoldTest.truncatedTree(remote.repository()));
+        var signers = allowed(line(paths.restricted(), key));
+
+        try (RevWalk walk = SignatureVerification.walk(remote.repository())) {
+            assertThrows(CorruptObjectException.class, () -> SignatureVerification.check(walk, commit, signers));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-26: a rename changes both names, so moving a file into the paths is OUTSIDE_PATHS")
     void renameCountsBothNames(@Remote LocalRemote remote) throws Exception {
         var key = TestKeys.ed25519();
@@ -790,8 +807,9 @@ class SignatureVerificationTest {
         try (RevWalk walk = SignatureVerification.walk(remote.repository())) {
             assertAll(
                     () -> assertEquals(Set.of(paths.outside(), paths.inside()),
-                            Set.copyOf(SignatureVerification.changedPaths(walk.getObjectReader(),
-                                    walk.parseCommit(renamed))), "both names of the rename"),
+                            SignatureVerification.changedRawPaths(walk.getObjectReader(), walk.parseCommit(renamed))
+                                    .stream().map(path -> RawParseUtils.decode(path.array()))
+                                    .collect(Collectors.toSet()), "both names of the rename"),
                     () -> assertEquals(List.of(unverified(renamed, Reason.OUTSIDE_PATHS)),
                             verify(remote, StoreReferences.MAIN, signers), "the old name lies outside"));
         }

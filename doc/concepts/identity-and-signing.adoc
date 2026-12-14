@@ -160,7 +160,25 @@ content.
 |A checkpoint lists every pushed reference
 (xref:../adr/0007-Releases_and_checkpoints_are_anchored_through_a_pluggable_provider.adoc[ADR-0007]). It would list a
 held tip that differs from the remote, or anchor a tip past an offending commit. A version needs a finalize, which a hold already refuses on its branches.
+
+|q7: an offending merge of more than two parents, or one that cannot be merged
+|Restored only as its first parent holds the file. A merge of two parents that merge or conflict keeps q5.
+|The signer chooses the parents, so accepting any of them lets such a merge roll a file back and restore itself.
+
+|q8: several offending commits on one file
+|Putting the file back to what it held before the first unresolved one also settles the later ones, an offending merge
+that carries an offending commit included.
+|One repair commit must release the branch.
+
+|q9: version tags
+|The hold covers branches only; no check of fetched tags.
+|Recorded without a reason.
 |===
+
+The owner confirmed the same day one condition on q8. A merge takes over an earlier state only when every parent
+holds the file in that state or reaches an unresolved offense on that file. Otherwise an offending commit made on an old
+commit and merged into the branch would reopen what q7 closes. Where another parent changed the same file without
+offense, the repair takes two commits.
 
 === Consequences
 
@@ -171,6 +189,9 @@ The decisions have these consequences, which an operator has to know.
 * *No hold for other commits.* An unsigned commit, one with an unknown key or one with an expired key is listed by the
   verification, but holds no branch.
 * *Only a signed repair.* A commit signed with an unrestricted key resumes reading; an unsigned revert does not.
+* *A new key for a restricted role.* The committer time, at which the lines of a key are chosen, is set by whoever
+  signs. Narrowing a used key by validity periods can therefore be undone by back-dating a commit.
+* *Versions are not held.* A version tag pushed at an offending commit is read.
 * *How commits reach `main`.* Only the technical user pushes to `main`
   (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]). An administrator's commit, and a repair, therefore
   reach `main` only through a push with the technical user's credential; other branches take them as the Git server's

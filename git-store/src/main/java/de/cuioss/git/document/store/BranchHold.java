@@ -16,6 +16,7 @@
 package de.cuioss.git.document.store;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -27,6 +28,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -35,6 +39,7 @@ import de.cuioss.git.document.core.MergeResult;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.ObjectId;
@@ -47,6 +52,7 @@ import org.eclipse.jgit.revwalk.RevSort;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.treewalk.TreeWalk;
+import org.eclipse.jgit.util.RawParseUtils;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -54,31 +60,39 @@ import org.jspecify.annotations.Nullable;
  * against JGit 7.8.1).
  * <p>
  * Every fetch of the store writes the remote branches to the clone-only references {@link StoreReferences#FETCHED_HEADS}
- * ({@link StoreReferences#FETCH_REF_SPECS}); this class alone moves the clone's {@code refs/heads/<branch>}, the
- * reference every reader of the clone reads ({@link StoreIndex}, the {@link CommitListener}s and the components that
- * read {@link StoreWriter#repository()}), and only to a checked commit. The allowed signers are read from
+ * ({@link StoreReferences#FETCH_REF_SPECS}); of the clone's {@code refs/heads/<branch>}, the reference every reader of
+ * the clone reads ({@link StoreIndex}, the {@link CommitListener}s and the components that read
+ * {@link StoreWriter#repository()}), only this class writes a commit, and only a checked one. A branch the remote
+ * deleted is removed by the pruning fetch itself as well: JGit 7.8.1 {@code Transport.fetch} adds the configured
+ * {@code remote.origin.fetch} specification of the clone, whose source is the requested one, and
+ * {@code FetchProcess.deleteStaleTrackingRefs} prunes by it. The hold covers branches: the Git tags, the version tags
+ * among them, are fetched into the clone as the remote holds them, unchecked. The allowed signers are read from
  * {@code signing.allowed-signers} on every open and every fetch, never from the repository. Without that key, or with a
  * file in which no entry carries {@code paths}, nothing is checked and every branch moves to its fetched tip.
  * Otherwise, for every branch, the commits the move adds are checked with the per-commit check of
  * {@link SignatureVerification}: on {@link #open} every commit of the fetched tip, on {@link #fetch} those reachable from
  * the fetched tip and not from the branch's current tip, when that tip lies on the first-parent chain of the fetched
- * tip and the file lists the same keys as at the previous check
- * ({@link AllowedSigners#sameLines}), and every commit otherwise.
+ * tip, the file lists the same keys as at the previous check ({@link AllowedSigners#sameLines}), that check completed,
+ * and none of the added commits is offending, and every commit otherwise.
  * <p>
  * A commit whose check is {@link SignatureVerification.Reason#OUTSIDE_PATHS} is offending. Seen from a later commit, it
  * is resolved when a commit between the two, itself included, is signed with a key valid and unrestricted at its
  * committer time ({@link SignatureVerification.CommitCheck#unrestricted()}) and holds every file the offending commit
  * changed outside its paths as restored: for a commit of one parent as that parent holds it, absent where the parent
  * lacks it; for a root commit absent; for a merge of two parents as the in-core merge of the parents
- * ({@link InCoreMerger}) gives it, either parent's content for a file on which the parents conflict, and for a merge the
- * merger refuses (more than one merge base, or a failure) or of more than two parents the content of any parent. A file
- * is compared by object id and mode. Every other unverified commit is not held back; the verification lists it.
+ * ({@link InCoreMerger}) gives it, either parent's content for a file on which the parents conflict; and for a merge of
+ * more than two parents, or one the merger refuses (more than one merge base, or a failure), as its first parent holds
+ * it. A later offending commit also takes over, file by file, the states that restore the offenses still unresolved at
+ * its parents, so that putting a file back to what it held before the first of them settles them all; a merge takes a
+ * state over only when every parent holds the file in that state or reaches an unresolved offense on that file, so an
+ * offense carried in from an old commit does not let the merge roll the file back. A file is compared by object id and
+ * mode, its path byte for byte. Every other unverified commit is not held back; the verification lists it.
  * <p>
  * The held tip of a branch is the newest commit of the first-parent chain of its fetched tip from which no unresolved
  * offending commit is reachable; without one the branch is absent from the clone. The branch moves there by a
  * compare-and-swap expecting the tip read before the check, forced since a hold may move it back; a lost swap reads the
  * tip again and checks again, up to {@value #MOVE_ATTEMPTS} times. A branch whose fetched reference is gone is deleted
- * the same way. A branch held before its fetched tip is recorded as a {@link StoreWriter.HeldBranch} with the oldest
+ * the same way, and a hold recorded for it released. A branch held before its fetched tip is recorded as a {@link StoreWriter.HeldBranch} with the oldest
  * unresolved offending commit the next commit of the chain reaches, logged once as {@code GIT_STORE-115} with the
  * alias and the two commit ids, and its release as {@code GIT_STORE-11}.
  * <p>
@@ -86,8 +100,8 @@ import org.jspecify.annotations.Nullable;
  * before the writer is returned. A save or finalize onto a held branch is refused by its caller with the detail
  * {@code <branch>}{@value #HELD_BEFORE}{@code <offending commit id>}.
  * <p>
- * Expected failures are results: an {@link IOException} of the clone, a malformed commit included
- * ({@link CommitParsing}), and JGit's {@link LargeObjectException} for an object too large to load are the passed-on
+ * Expected failures are results: an {@link IOException} of the clone, a malformed commit ({@link CommitParsing}) and a
+ * tree that ends inside an entry included, and JGit's {@link LargeObjectException} for an object too large to load are the passed-on
  * {@link GitOutcome#FAILED} naming the class of the exception, and a configured allowed-signers file that cannot be read
  * is the result of {@link AllowedSigners#from}. Every other exception propagates. Nothing this class logs or returns
  * names a key, a principal or a path (GDR-NFR-3); a detail names a reference and a commit id only.
@@ -119,8 +133,8 @@ final class BranchHold {
     private final Map<String, StoreWriter.HeldBranch> holds = new ConcurrentHashMap<>();
 
     /**
-     * The allowed signers the last completed hold checked with; {@code null} before the first one and without a
-     * configured file. Read and written under the transport lock of the clone only.
+     * The allowed signers the last hold checked with, when it completed; {@code null} before the first one, after one
+     * that failed and without a configured file. Read and written under the transport lock of the clone only.
      */
     private @Nullable AllowedSigners checkedWith;
 
@@ -181,7 +195,7 @@ final class BranchHold {
      * credentials of the technical user, pruning what the remote deleted below these destinations. The updates of the
      * Git tags and the notes, and every move of a branch of the clone, are added to {@code updates}; the fetched
      * references are not. A configured allowed-signers file that cannot be read ends the fetch after it ran, with no
-     * branch moved.
+     * branch moved by the hold; a branch the remote deleted is already pruned by then.
      *
      * @param updates the updates of the operation
      * @return {@link StoreOutcome#OK}; the passed-on outcome of the fetch; the result of {@link AllowedSigners#from};
@@ -269,9 +283,12 @@ final class BranchHold {
         // a changed file may make an earlier commit offending or restoring: every commit is checked again
         boolean changed = allowed == null ? checkedWith != null : !allowed.sameLines(checkedWith);
         @Nullable AllowedSigners signers = allowed != null && allowed.restricted() ? allowed : null;
+        // unset until every branch is held: after a hold that failed part way, the next one checks every commit
+        checkedWith = null;
         Repository repository = clone.repository();
         try {
-            Set<String> branches = new TreeSet<>();
+            // a held branch the remote deleted may have no reference left, so the holds are visited as well
+            Set<String> branches = new TreeSet<>(holds.keySet());
             for (Ref branch : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
                 branches.add(branch.getName());
             }
@@ -288,7 +305,7 @@ final class BranchHold {
             checkedWith = allowed;
             return StoreResult.ok(Boolean.TRUE);
         }
-        // an unreadable clone or a malformed commit (CommitParsing), and the unchecked LargeObjectException of
+        // an unreadable clone or a malformed commit or tree, and the unchecked LargeObjectException of
         // JGit 7.8.1 ObjectLoader.getCachedBytes for an object too large to load, end the hold as a result; every
         // other exception propagates
         catch (IOException | LargeObjectException e) {
@@ -382,7 +399,8 @@ final class BranchHold {
      *
      * @param fetched the fetched tip
      * @param base    the current tip of the branch, whose history was checked before; {@code null} to check every
-     *                commit, and ignored when it does not lie on the first-parent chain of the fetched tip
+     *                commit, ignored when it does not lie on the first-parent chain of the fetched tip, and dropped when
+     *                a commit after it is offending
      * @param signers the allowed signers, at least one entry restricted
      * @return the held tip and the offending commit before it, or the fetched tip without one
      */
@@ -411,6 +429,11 @@ final class BranchHold {
             for (RevCommit commit = CommitParsing.next(walk, fetched); commit != null;
                  commit = CommitParsing.next(walk, fetched)) {
                 states.add(commit, SignatureVerification.check(checks, commit, signers));
+            }
+            // an offense may take over the states of one the kept history resolved: judge on the whole history, as
+            // open does
+            if (kept != null && !states.offenses.isEmpty()) {
+                return decide(fetched, null, signers);
             }
             for (int index = 0; index < chain.size(); index++) {
                 RevCommit candidate = chain.get(index);
@@ -463,9 +486,9 @@ final class BranchHold {
     /**
      * The files an offending commit changed outside its paths, each with the states that restore it.
      *
-     * @param restored the acceptable states per path
+     * @param restored the acceptable states per path, each path as the bytes its trees hold
      */
-    private record Offense(Map<String, Set<Entry>> restored) {
+    private record Offense(Map<ByteBuffer, Set<Entry>> restored) {
     }
 
     /**
@@ -505,7 +528,7 @@ final class BranchHold {
                 }
             }
             if (check.reason() == SignatureVerification.Reason.OUTSIDE_PATHS) {
-                offenses.put(commit.copy(), offense(commit, check.outsidePaths()));
+                offenses.put(commit.copy(), takingOver(commit, offense(commit, check.outsideRawPaths()), open));
                 open.add(commit.copy());
             }
             if (!open.isEmpty()) {
@@ -532,71 +555,132 @@ final class BranchHold {
             if (offense == null) {
                 return false;
             }
-            for (Map.Entry<String, Set<Entry>> file : offense.restored().entrySet()) {
-                if (!file.getValue().contains(entry(commit.getTree(), file.getKey()))) {
-                    return false;
-                }
-            }
-            return true;
+            Map<ByteBuffer, Entry> held = entries(commit.getTree(), offense.restored().keySet());
+            return offense.restored().entrySet().stream()
+                    .allMatch(file -> file.getValue().contains(held.get(file.getKey())));
         }
 
         /** The states that restore each file an offending commit changed outside its paths. */
-        private Offense offense(RevCommit commit, List<String> paths) throws IOException {
+        private Offense offense(RevCommit commit, List<ByteBuffer> outside) throws IOException {
+            Set<ByteBuffer> files = Set.copyOf(outside);
             RevCommit[] parents = commit.getParents();
-            Map<String, Set<Entry>> restored = new HashMap<>();
             if (parents.length == 2) {
-                return new Offense(merged(parents[0], parents[1], paths));
+                return new Offense(merged(parents[0], parents[1], files));
             }
-            for (String path : paths) {
-                Set<Entry> states = new HashSet<>();
-                if (parents.length == 0) {
-                    states.add(ABSENT);
-                }
-                for (RevCommit parent : parents) {
-                    states.add(entry(parent.getTree(), path));
-                }
-                restored.put(path, Set.copyOf(states));
+            // one parent, or the first of more than two: the signer chooses the others; a root commit has none
+            Map<ByteBuffer, Entry> first = parents.length == 0 ? Map.of() : entries(parents[0].getTree(), files);
+            Map<ByteBuffer, Set<Entry>> restored = new HashMap<>();
+            for (ByteBuffer path : files) {
+                restored.put(path, Set.of(first.getOrDefault(path, ABSENT)));
             }
             return new Offense(restored);
         }
 
         /**
-         * The states that restore the files of an offending merge: as the in-core merge of its two parents gives them,
-         * either parent's state for a conflicting file, and either parent's state for every file of a merge the
-         * merger refuses.
+         * An offense with the states of the offenses still unresolved at the parents of its commit taken over, file by
+         * file. A state is taken over only when every parent holds the file in that state or reaches an unresolved
+         * offense on it: a merge that brings an offense from an old commit would otherwise accept that commit's content
+         * for a file another parent changed without offense.
          */
-        private Map<String, Set<Entry>> merged(RevCommit ours, RevCommit theirs, List<String> paths)
+        private Offense takingOver(RevCommit commit, Offense own, Set<ObjectId> earlier) throws IOException {
+            if (earlier.isEmpty()) {
+                return own;
+            }
+            RevCommit[] parents = commit.getParents();
+            List<Map<ByteBuffer, Entry>> held = new ArrayList<>();
+            for (RevCommit parent : parents) {
+                held.add(entries(parent.getTree(), own.restored().keySet()));
+            }
+            Map<ByteBuffer, Set<Entry>> restored = new HashMap<>();
+            own.restored().forEach((path, states) -> {
+                Set<Entry> accepted = new HashSet<>(states);
+                for (ObjectId offending : earlier) {
+                    for (Entry state : offenses.get(offending).restored().getOrDefault(path, Set.of())) {
+                        if (IntStream.range(0, parents.length).allMatch(index -> reachesOffenseOn(parents[index], path)
+                                || state.equals(held.get(index).get(path)))) {
+                            accepted.add(state);
+                        }
+                    }
+                }
+                restored.put(path, accepted);
+            });
+            return new Offense(restored);
+        }
+
+        /** Whether an unresolved offense on the file is seen from a commit. */
+        private boolean reachesOffenseOn(AnyObjectId commit, ByteBuffer path) {
+            return unresolved(commit).stream()
+                    .anyMatch(offending -> offenses.get(offending).restored().containsKey(path));
+        }
+
+        /**
+         * The states that restore the files of an offending merge of two parents: as the in-core merge of the parents
+         * gives them, either parent's state for a conflicting file, and the first parent's state for every file of a
+         * merge the merger refuses.
+         */
+        private Map<ByteBuffer, Set<Entry>> merged(RevCommit ours, RevCommit theirs, Set<ByteBuffer> paths)
                 throws IOException {
-            Map<String, Set<Entry>> restored = new HashMap<>();
-            var merge = merger.merge(repository, ours.name(), theirs.name());
-            @Nullable ObjectId base = merge instanceof MergeResult.Conflicting ? mergeBase(ours, theirs) : null;
-            for (String path : paths) {
-                Entry left = entry(ours.getTree(), path);
-                Entry right = entry(theirs.getTree(), path);
+            var merge = merge(ours, theirs);
+            Map<ByteBuffer, Entry> left = entries(ours.getTree(), paths);
+            Map<ByteBuffer, Entry> right = entries(theirs.getTree(), paths);
+            Map<ByteBuffer, Entry> clean = merge instanceof MergeResult.Merged(String tree)
+                    ? entries(ObjectId.fromString(tree), paths)
+                    : Map.of();
+            Map<ByteBuffer, Entry> original = merge instanceof MergeResult.Conflicting
+                    ? baseEntries(ours, theirs, paths)
+                    : Map.of();
+            Map<ByteBuffer, Set<Entry>> restored = new HashMap<>();
+            for (ByteBuffer path : paths) {
+                Entry first = left.get(path);
+                Entry second = right.get(path);
                 Set<Entry> states = switch (merge) {
-                    case MergeResult.Merged(String tree) -> Set.of(entry(ObjectId.fromString(tree), path));
-                    case MergeResult.Conflicting(List<String> conflicting) -> conflicting.contains(path)
-                            ? Set.of(left, right)
-                            : Set.of(threeWay(base, path, left, right));
-                    case MergeResult.NotMerged notMerged -> Set.of(left, right);
+                    case MergeResult.Merged merged -> Set.of(clean.get(path));
+                    case MergeResult.Conflicting(List<String> conflicting)
+                    when conflicting.contains(RawParseUtils.decode(path.array())) ->
+                        Stream.of(first, second).collect(Collectors.toSet());
+                    case MergeResult.Conflicting conflicting ->
+                        Set.of(threeWay(original.getOrDefault(path, ABSENT), first, second));
+                    case MergeResult.NotMerged notMerged -> Set.of(first);
                 };
                 restored.put(path, states);
             }
             return restored;
         }
 
-        /** The state a clean three-way merge gives a file that does not conflict. */
-        private Entry threeWay(@Nullable ObjectId base, String path, Entry left, Entry right) throws IOException {
-            if (left.equals(right)) {
-                return left;
+        /**
+         * The in-core merge of two commits.
+         *
+         * @throws CorruptObjectException if a tree of the merge base ends inside an entry, which no check of a commit
+         *                                reads: {@code InCoreMerger} passes on the
+         *                                {@code ArrayIndexOutOfBoundsException} of JGit 7.8.1
+         *                                {@code CanonicalTreeParser}
+         */
+        private MergeResult merge(RevCommit ours, RevCommit theirs) throws IOException {
+            try {
+                return merger.merge(repository, ours.name(), theirs.name());
+            } catch (ArrayIndexOutOfBoundsException e) {
+                throw new CorruptObjectException(ours, "tree");
             }
+        }
+
+        /** The states of the files in the merge base of two commits; none without a merge base. */
+        private Map<ByteBuffer, Entry> baseEntries(RevCommit ours, RevCommit theirs, Set<ByteBuffer> paths)
+                throws IOException {
+            @Nullable ObjectId base = mergeBase(ours, theirs);
             if (base == null) {
-                return left.equals(ABSENT) ? right : left;
+                return Map.of();
             }
             try (RevWalk walk = new RevWalk(reader)) {
-                Entry original = entry(CommitParsing.parseCommit(walk, base).getTree(), path);
-                return left.equals(original) ? right : left;
+                return entries(CommitParsing.parseCommit(walk, base).getTree(), paths);
             }
+        }
+
+        /**
+         * The state a clean three-way merge gives a file that does not conflict, from its state in the merge base,
+         * {@link BranchHold#ABSENT} without one.
+         */
+        private Entry threeWay(Entry original, Entry left, Entry right) {
+            return left.equals(right) || right.equals(original) ? left : right;
         }
 
         /** The one merge base of two commits; {@code null} for none. */
@@ -610,11 +694,40 @@ final class BranchHold {
             }
         }
 
-        /** The state of a path in a tree. */
-        private Entry entry(AnyObjectId tree, String path) throws IOException {
-            try (TreeWalk found = TreeWalk.forPath(reader, path, tree)) {
-                return found == null ? ABSENT : new Entry(found.getObjectId(0), found.getRawMode(0));
+        /**
+         * The state of each of the paths in a tree, {@link BranchHold#ABSENT} for one it lacks. The paths are compared
+         * byte for byte, so a name that is not UTF-8, and an empty name, which JGit 7.8.1 {@code PathFilter.create}
+         * refuses, are found.
+         *
+         * @throws CorruptObjectException if a tree on the way ends inside an entry
+         */
+        private Map<ByteBuffer, Entry> entries(AnyObjectId tree, Set<ByteBuffer> paths) throws IOException {
+            Map<ByteBuffer, Entry> found = new HashMap<>();
+            paths.forEach(path -> found.put(path, ABSENT));
+            try (TreeWalk walk = new TreeWalk(reader)) {
+                walk.addTree(tree);
+                while (walk.next()) {
+                    ByteBuffer path = ByteBuffer.wrap(walk.getRawPath());
+                    if (found.containsKey(path)) {
+                        found.put(path, new Entry(walk.getObjectId(0), walk.getRawMode(0)));
+                    }
+                    if (walk.isSubtree() && leadsTo(path, paths)) {
+                        walk.enterSubtree();
+                    }
+                }
             }
+            // JGit 7.8.1 CanonicalTreeParser.parseEntry reads a tree that ends inside an entry past its end
+            catch (ArrayIndexOutOfBoundsException e) {
+                throw new CorruptObjectException(tree, "tree");
+            }
+            return found;
+        }
+
+        /** Whether one of the paths lies below a directory. */
+        private boolean leadsTo(ByteBuffer directory, Set<ByteBuffer> paths) {
+            int length = directory.limit();
+            return paths.stream().anyMatch(path -> path.limit() > length && path.get(length) == '/'
+                    && path.duplicate().limit(length).equals(directory));
         }
     }
 }

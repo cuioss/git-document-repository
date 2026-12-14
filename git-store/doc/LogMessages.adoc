@@ -78,7 +78,8 @@ xref:../../doc/requirements/git-store.adoc#GDR-STORE-18[GDR-STORE-18]): the prov
 tags, of subjects (checkpoint and version commits), of proofs verified in chain order and of findings; counts only,
 never a commit id, a reference name or a proof.
 |GIT_STORE-11 |GIT_STORE |Released the hold of a branch of repository %s before commit %s, now at commit %s
-|Logged when an open or fetch found that a branch held before a commit outside the paths of its key reaches no such
+|Logged when an open or fetch found that a branch held before a commit outside the paths of its key was deleted on the
+remote, or reaches no such
 commit unrestored any more, so the clone reads on
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]): the repository alias, the full id of the
 offending commit that held the branch and the full id of the commit the branch of the clone points at now (`none` when

@@ -414,17 +414,18 @@ public final class AllowedSigners {
         }
 
         /**
-         * Whether a path lies inside the scope.
+         * Whether a path lies inside the scope. The path is compared byte for byte with the UTF-8 bytes of the listed
+         * entries: decoded, a name in another encoding can read as a listed one without being it.
          *
-         * @param path a repository-relative path of a file, as Git writes it
+         * @param path a repository-relative path of a file, as the bytes a Git tree holds
          * @return {@code true} when the path equals a listed file or lies below a listed directory
          */
-        boolean contains(String path) {
-            if (paths.contains(path)) {
-                return true;
-            }
+        boolean contains(byte[] path) {
             for (String listed : paths) {
-                if (listed.endsWith("/") && path.startsWith(listed)) {
+                byte[] entry = listed.getBytes(StandardCharsets.UTF_8);
+                if (listed.endsWith("/")
+                        ? path.length >= entry.length && Arrays.equals(path, 0, entry.length, entry, 0, entry.length)
+                        : Arrays.equals(path, entry)) {
                     return true;
                 }
             }

@@ -71,6 +71,11 @@ class AllowedSignersTest {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 8, 16).next() + "@example.org";
     }
 
+    /** Whether the scope holds a path, given as the bytes Git writes for it. */
+    private static boolean contains(AllowedSigners.PathScope scope, String path) {
+        return scope.contains(path.getBytes(StandardCharsets.UTF_8));
+    }
+
     private static <V> V value(StoreResult<V> result) {
         assertTrue(result.isOk(), () -> "accepted: " + result.detail());
         return Objects.requireNonNull(result.value(), "a success carries its value");
@@ -554,13 +559,13 @@ class AllowedSignersTest {
 
         assertAll(
                 () -> assertEquals(AllowedSigners.Match.VALID, checked.match(), "valid"),
-                () -> assertTrue(scope.contains(file), "the listed file"),
-                () -> assertTrue(scope.contains(directory + texts.next()), "a file in the directory"),
-                () -> assertTrue(scope.contains(directory + texts.next() + "/" + texts.next()), "a file deeper"),
-                () -> assertFalse(scope.contains(directory.substring(0, directory.length() - 1)),
+                () -> assertTrue(contains(scope, file), "the listed file"),
+                () -> assertTrue(contains(scope, directory + texts.next()), "a file in the directory"),
+                () -> assertTrue(contains(scope, directory + texts.next() + "/" + texts.next()), "a file deeper"),
+                () -> assertFalse(contains(scope, directory.substring(0, directory.length() - 1)),
                         "the directory name without its slash"),
-                () -> assertFalse(scope.contains(file + texts.next()), "a longer name that starts like the file"),
-                () -> assertFalse(scope.contains(texts.next() + "/" + file), "the file name in another directory"),
+                () -> assertFalse(contains(scope, file + texts.next()), "a longer name that starts like the file"),
+                () -> assertFalse(contains(scope, texts.next() + "/" + file), "the file name in another directory"),
                 () -> assertEquals(AllowedSigners.Match.VALID, signers.check(key.publicKeyBlob(), Instant.EPOCH),
                         "the path-free check still accepts the key"),
                 () -> assertFalse(scope.toString().contains(file), "the rendering names no path"));
@@ -606,14 +611,14 @@ class AllowedSignersTest {
         var scope = Objects.requireNonNull(signers.checkCommit(key.publicKeyBlob(), now).scope(), "restricted");
 
         assertAll(
-                () -> assertTrue(scope.contains(first + texts.next()), "the first entry"),
-                () -> assertTrue(scope.contains(second + texts.next()), "the second entry"),
-                () -> assertFalse(scope.contains(elsewhere), "an entry not valid at the time adds nothing"),
+                () -> assertTrue(contains(scope, first + texts.next()), "the first entry"),
+                () -> assertTrue(contains(scope, second + texts.next()), "the second entry"),
+                () -> assertFalse(contains(scope, elsewhere), "an entry not valid at the time adds nothing"),
                 () -> assertEquals(new AllowedSigners.CommitKey(AllowedSigners.Match.VALID, null),
                         signers.checkCommit(widened.publicKeyBlob(), now), "an unrestricted entry allows all"),
-                () -> assertTrue(Objects.requireNonNull(signers.checkCommit(widened.publicKeyBlob(),
-                        Instant.parse("2025-06-01T00:00:00Z")).scope(), "only the restricted entry is valid")
-                        .contains(first + texts.next()), "before the unrestricted entry, its paths only"));
+                () -> assertTrue(contains(Objects.requireNonNull(signers.checkCommit(widened.publicKeyBlob(),
+                                Instant.parse("2025-06-01T00:00:00Z")).scope(), "only the restricted entry is valid"),
+                        first + texts.next()), "before the unrestricted entry, its paths only"));
     }
 
     @ParameterizedTest(name = "{0}")

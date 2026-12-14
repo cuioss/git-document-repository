@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -37,6 +38,7 @@ import java.util.Map;
 import java.util.Objects;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
@@ -58,10 +60,12 @@ import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -156,9 +160,13 @@ class BranchHoldTest {
     }
 
     private StoreResult<StoreWriter> open(LocalRemote remote, Keys keys, @Nullable Path allowedSigners) {
+        return open(remote, keys, allowedSigners, temp.resolve(word() + ".git"));
+    }
+
+    private StoreResult<StoreWriter> open(LocalRemote remote, Keys keys, @Nullable Path allowedSigners, Path gitDir) {
         var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
         return StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
-                temp.resolve(word() + ".git"),
+                gitDir,
                 new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),
                 configuration(allowedSigners), List.of(), new StoreProviders(keys.writer(), persons, null),
                 new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(now, ZoneOffset.UTC));
@@ -177,27 +185,33 @@ class BranchHoldTest {
     /** The same commit at a given committer time. */
     static ObjectId commit(Repository repository, String ref, Instant when, TestKeys.@Nullable Ed25519 key,
             Map<String, String> files, ObjectId... parents) throws IOException {
+        return commitTree(repository, ref, when, key, tree(repository, files, new byte[0], null), parents);
+    }
+
+    /** Writes a commit of a tree at a random time onto a reference, signed by the key or unsigned without one. */
+    static ObjectId commitTree(Repository repository, String ref, TestKeys.@Nullable Ed25519 key, ObjectId tree,
+            ObjectId... parents) throws IOException {
+        return commitTree(repository, ref,
+                Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next()), key, tree, parents);
+    }
+
+    private static ObjectId commitTree(Repository repository, String ref, Instant when,
+            TestKeys.@Nullable Ed25519 key, ObjectId tree, ObjectId... parents) throws IOException {
+        var commit = new CommitBuilder();
+        var ident = new PersonIdent(word(), "", when, ZoneOffset.UTC);
+        commit.setTreeId(tree);
+        commit.setParentIds(parents);
+        commit.setAuthor(ident);
+        commit.setCommitter(ident);
+        commit.setMessage(word());
+        return write(repository, ref, key, commit.build());
+    }
+
+    /** Writes a raw commit onto a reference, forcing it, signed by the key or unsigned without one. */
+    private static ObjectId write(Repository repository, String ref, TestKeys.@Nullable Ed25519 key, byte[] payload)
+            throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
-            DirCache index = DirCache.newInCore();
-            DirCacheBuilder builder = index.builder();
-            for (var file : files.entrySet()) {
-                var entry = new DirCacheEntry(file.getKey());
-                entry.setFileMode(FileMode.REGULAR_FILE);
-                entry.setObjectId(inserter.insert(Constants.OBJ_BLOB, file.getValue().getBytes(StandardCharsets.UTF_8)));
-                builder.add(entry);
-            }
-            builder.finish();
-            var commit = new CommitBuilder();
-            var ident = new PersonIdent(word(), "", Instant.ofEpochSecond(
-                    Generators.integers(1_500_000_000, 1_900_000_000).next()), ZoneOffset.UTC);
-            commit.setTreeId(index.writeTree(inserter));
-            commit.setParentIds(parents);
-            commit.setAuthor(ident);
-            commit.setCommitter(ident);
-            commit.setMessage(word());
-            byte[] payload = commit.build();
-            var id = key == null ? inserter.insert(Constants.OBJ_COMMIT, payload)
-                    : inserter.insert(Constants.OBJ_COMMIT, withSignature(payload, key));
+            var id = inserter.insert(Constants.OBJ_COMMIT, key == null ? payload : withSignature(payload, key));
             inserter.flush();
             RefUpdate update = repository.updateRef(ref);
             update.setNewObjectId(id);
@@ -207,6 +221,76 @@ class BranchHoldTest {
                     || result == RefUpdate.Result.FAST_FORWARD, () -> "the fixture reference is written: " + result);
             return id;
         }
+    }
+
+    /**
+     * Writes the tree of the given files and, unless its content is {@code null}, of one more file whose name is given
+     * as bytes, which need not be UTF-8.
+     */
+    private static ObjectId tree(Repository repository, Map<String, String> files, byte[] name,
+            @Nullable String content) throws IOException {
+        Map<byte[], String> entries = new LinkedHashMap<>();
+        files.forEach((path, text) -> entries.put(path.getBytes(StandardCharsets.UTF_8), text));
+        if (content != null) {
+            entries.put(name, content);
+        }
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            DirCache index = DirCache.newInCore();
+            DirCacheBuilder builder = index.builder();
+            for (var file : entries.entrySet()) {
+                var entry = new DirCacheEntry(file.getKey());
+                entry.setFileMode(FileMode.REGULAR_FILE);
+                entry.setObjectId(inserter.insert(Constants.OBJ_BLOB, file.getValue().getBytes(StandardCharsets.UTF_8)));
+                builder.add(entry);
+            }
+            builder.finish();
+            var tree = index.writeTree(inserter);
+            inserter.flush();
+            return tree;
+        }
+    }
+
+    /**
+     * The tree of a commit with one more file of an empty name, written as raw bytes: JGit's index and tree formatter
+     * refuse to write it.
+     */
+    private static ObjectId withEmptyName(Repository repository, ObjectId commit) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter();
+             ObjectReader reader = repository.newObjectReader()) {
+            var raw = new ByteArrayOutputStream();
+            var blob = inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8));
+            raw.write("100644 \0".getBytes(StandardCharsets.UTF_8));
+            blob.copyRawTo(raw);
+            raw.write(reader.open(treeOf(repository, commit), Constants.OBJ_TREE).getBytes());
+            var tree = inserter.insert(Constants.OBJ_TREE, raw.toByteArray());
+            inserter.flush();
+            return tree;
+        }
+    }
+
+    /** A tree that ends inside the object id of its one entry. */
+    static ObjectId truncatedTree(Repository repository) throws IOException {
+        byte[] entry = ("100644 " + word() + "\0" + word().substring(0, 8)).getBytes(StandardCharsets.UTF_8);
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = inserter.insert(Constants.OBJ_TREE, entry);
+            inserter.flush();
+            return tree;
+        }
+    }
+
+    private static void delete(Repository repository, String ref) throws IOException {
+        RefUpdate update = repository.updateRef(ref);
+        update.setForceUpdate(true);
+        assertEquals(RefUpdate.Result.FORCED, update.delete(), "the fixture reference is deleted");
+    }
+
+    /** A reference no fetch carries, for a commit only a merge reaches. */
+    private static String side() {
+        return "refs/side/" + word();
+    }
+
+    private static List<StoreWriter.HeldBranch> heldMain(ObjectId held, ObjectId offending) {
+        return List.of(new StoreWriter.HeldBranch(StoreReferences.MAIN, held.name(), offending.name()));
     }
 
     /** The raw commit with the {@code gpgsig} header of an SSH signature of the payload in the namespace git. */
@@ -474,6 +558,354 @@ class BranchHoldTest {
                             "no branch moved"),
                     () -> assertEquals(third, tip(writer.repository(), StoreReferences.FETCHED_HEADS + "main"),
                             "the fetch itself ran"));
+        }
+    }
+
+    @ParameterizedTest(name = "two merge bases: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-STORE-26: an offending merge of more than two parents, or with two merge bases, is restored only as its first parent holds the file")
+    void unmergeableMergeRestoredByFirstParent(boolean crissCross, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        Map<String, String> base = new LinkedHashMap<>();
+        base.put(paths.inside(), word());
+        base.put(paths.outside(), word());
+        var root = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base);
+        var changed = files(base, paths.outside(), word());
+        var sideFiles = files(base, paths.other(), word());
+        var first = commit(repository, StoreReferences.MAIN, keys.unrestricted(), changed, root);
+        ObjectId offending;
+        Map<String, String> offendingFiles;
+        if (crissCross) {
+            var second = commit(repository, side(), keys.unrestricted(), sideFiles, root);
+            var left = commit(repository, StoreReferences.MAIN, keys.unrestricted(),
+                    files(changed, paths.other(), sideFiles.get(paths.other())), first, second);
+            var right = commit(repository, side(), keys.unrestricted(), sideFiles, second, first);
+            first = left;
+            offendingFiles = sideFiles;
+            offending = commit(repository, StoreReferences.MAIN, keys.restricted(), offendingFiles, left, right);
+        } else {
+            var third = commit(repository, side(), keys.unrestricted(), sideFiles, root);
+            offendingFiles = base;
+            offending = commit(repository, StoreReferences.MAIN, keys.restricted(), offendingFiles, first, root,
+                    third);
+        }
+        var alone = commit(repository, StoreReferences.MAIN, keys.unrestricted(),
+                files(offendingFiles, paths.inside(), word()), offending);
+        var expected = heldMain(first, offending);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            var rolledBack = writer.heldBranches();
+            var repaired = files(offendingFiles, paths.outside(), changed.get(paths.outside()));
+            repaired.remove(paths.other());
+            if (crissCross) {
+                repaired.put(paths.other(), sideFiles.get(paths.other()));
+            }
+            commit(repository, StoreReferences.MAIN, keys.unrestricted(), repaired, alone);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(expected, rolledBack, "a commit that leaves the file alone restores nothing"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "the first parent's content restores"));
+        }
+    }
+
+    @ParameterizedTest(name = "carried by a merge: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-STORE-26: restoring what a file held before the first offending change also settles the later ones")
+    void stackedOffensesSettledByOneRepair(boolean merge, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        Map<String, String> base = new LinkedHashMap<>();
+        base.put(paths.inside(), word());
+        base.put(paths.outside(), word());
+        var root = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base);
+        var first = files(base, paths.outside(), word());
+        ObjectId held;
+        ObjectId offending;
+        ObjectId tip;
+        Map<String, String> repaired;
+        if (merge) {
+            repaired = files(base, paths.other(), word());
+            held = commit(repository, StoreReferences.MAIN, keys.unrestricted(), repaired, root);
+            offending = commit(repository, side(), keys.restricted(), first, root);
+            tip = commit(repository, StoreReferences.MAIN, keys.restricted(),
+                    files(repaired, paths.outside(), first.get(paths.outside())), held, offending);
+        } else {
+            repaired = base;
+            held = root;
+            offending = commit(repository, StoreReferences.MAIN, keys.restricted(), first, root);
+            tip = commit(repository, StoreReferences.MAIN, keys.restricted(),
+                    files(first, paths.outside(), word()), offending);
+        }
+        var expected = heldMain(held, offending);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            var before = writer.heldBranches();
+            var repair = commit(repository, StoreReferences.MAIN, keys.unrestricted(), repaired, tip);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(expected, before, "held before the repair"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "one repair commit releases"),
+                    () -> assertEquals(repair, tip(writer.repository(), StoreReferences.MAIN), "read up to it"));
+        }
+    }
+
+    @ParameterizedTest(name = "octopus: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-STORE-26: an offense a merge carries in from an old commit does not let the merge roll a file back")
+    void carriedOffenseDoesNotRestoreARollback(boolean octopus, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        Map<String, String> base = new LinkedHashMap<>();
+        base.put(paths.inside(), word());
+        base.put(paths.outside(), word());
+        var root = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base);
+        var changed = files(base, paths.outside(), word());
+        var first = commit(repository, StoreReferences.MAIN, keys.unrestricted(), changed, root);
+        var decoy = commit(repository, side(), keys.restricted(), files(base, paths.outside(), word()), root);
+        var parents = octopus ? new ObjectId[]{first, decoy, root} : new ObjectId[]{first, decoy};
+        var offending = commit(repository, StoreReferences.MAIN, keys.restricted(), base, parents);
+        var alone = commit(repository, StoreReferences.MAIN, keys.unrestricted(), files(base, paths.inside(), word()),
+                offending);
+        var expected = heldMain(first, decoy);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            var rolledBack = writer.heldBranches();
+            commit(repository, StoreReferences.MAIN, keys.unrestricted(), changed, alone);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(expected, rolledBack, "the old content restores the decoy, not the merge"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "the first parent's content releases"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: an offense on a side line is judged on a fetch as on an open")
+    void sideOffenseJudgedAsOnOpen(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        Map<String, String> base = new LinkedHashMap<>();
+        base.put(paths.inside(), word());
+        base.put(paths.outside(), word());
+        var root = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base);
+        var offending = commit(repository, StoreReferences.MAIN, keys.restricted(),
+                files(base, paths.outside(), word()), root);
+        var sideLine = commit(repository, side(), keys.restricted(), files(base, paths.outside(), word()), offending);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            var restored = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base, offending);
+            value(writer.fetch());
+            var released = writer.heldBranches();
+            var merged = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base, restored, sideLine);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(List.of(), released, "released before the merge"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "the merge holds what restores both"),
+                    () -> assertEquals(merged, tip(writer.repository(), StoreReferences.MAIN), "read up to it"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a held branch the remote deletes is released, also one without a readable commit")
+    void deletedBranchReleasesItsHold(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        var history = history(repository, keys, paths);
+        var branch = "refs/heads/" + word();
+        var orphan = "refs/heads/" + word();
+        commit(repository, branch, keys.restricted(), files(history.inside(), paths.outside(), word()),
+                history.second());
+        commit(repository, orphan, keys.restricted(), Map.of(paths.outside(), word()));
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            var before = writer.heldBranches();
+            delete(repository, branch);
+            delete(repository, orphan);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(2, before.size(), "both held before"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "no hold of a deleted branch"),
+                    () -> assertNull(tip(writer.repository(), branch), "the clone has no such branch"),
+                    () -> assertNull(tip(writer.repository(), orphan), "nor the other"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO,
+                            GitStoreLogMessages.INFO.HOLD_RELEASED.resolveIdentifierString()));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: after a hold that failed part way every commit is checked again")
+    void recheckedAfterAFailedHold(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        var history = history(repository, keys, paths);
+        var third = commit(repository, StoreReferences.MAIN, keys.restricted(),
+                files(history.inside(), paths.outside(), word()), history.second());
+        var looser = List.of(keys.restrictedPrincipal() + " " + keys.restricted().publicKeyLine(),
+                keys.unrestrictedPrincipal() + " " + keys.unrestricted().publicKeyLine(),
+                word() + "@example.org " + keys.writer().key().publicKeyLine(),
+                word() + "@example.org " + paths.restricted() + " " + TestKeys.ed25519().publicKeyLine());
+        // one rendering of the file: every call of lines() writes a new principal, which is another file
+        var strict = keys.lines(paths);
+        var file = signersFile(strict);
+        var failing = "refs/heads/zz" + word();
+        var expected = heldMain(history.second(), third);
+
+        try (var writer = value(open(remote, keys, file))) {
+            var before = writer.heldBranches();
+            Files.writeString(file, String.join("\n", looser) + "\n");
+            // a verifying signature on a commit without a committer line fails the check of its branch
+            write(repository, failing, keys.unrestricted(), ("tree " + treeOf(repository, history.second()).name()
+                    + "\nparent " + history.second().name() + "\nauthor a <> 1 +0000\n\nm\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            var failed = writer.fetch();
+            var movedByTheFailedHold = tip(writer.repository(), StoreReferences.MAIN);
+            Files.writeString(file, String.join("\n", strict) + "\n");
+            delete(repository, failing);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(expected, before, "held under the first file"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), failed.outcome(),
+                            "the second hold fails"),
+                    () -> assertTrue(failed.detail().endsWith(": hold: CorruptObjectException"), failed::detail),
+                    () -> assertEquals(third, movedByTheFailedHold, "it released main before it failed"),
+                    () -> assertEquals(expected, writer.heldBranches(), "held again under the first file"),
+                    () -> assertEquals(history.second(), tip(writer.repository(), StoreReferences.MAIN),
+                            "the clone reads the second commit"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a file whose name is not UTF-8 is restored only by its content")
+    void nameThatIsNotUtf8ComparedByBytes(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        byte[] name = {(byte) 0xe9, 'x'};
+        Map<String, String> inside = Map.of(paths.inside(), word());
+        var original = tree(repository, inside, name, word());
+        var root = commitTree(repository, StoreReferences.MAIN, keys.unrestricted(), original);
+        var changed = tree(repository, inside, name, word());
+        var offending = commitTree(repository, StoreReferences.MAIN, keys.restricted(), changed, root);
+        var alone = commitTree(repository, StoreReferences.MAIN, keys.unrestricted(), changed, offending);
+        var expected = heldMain(root, offending);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            var unchanged = writer.heldBranches();
+            commitTree(repository, StoreReferences.MAIN, keys.unrestricted(), original, alone);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(expected, unchanged, "the file left changed restores nothing"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "its content before releases"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a directory whose bytes are not those of a listed one in UTF-8 lies outside the paths")
+    void scopeComparedByBytes(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var directory = word() + "ï/";
+        var paths = new Paths(directory, directory + word(), word() + "/" + word(), word());
+        var repository = remote.repository();
+        Map<String, String> base = Map.of(paths.inside(), word());
+        var root = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base);
+        var written = files(base, directory + word(), word());
+        var inside = commit(repository, StoreReferences.MAIN, keys.restricted(), written, root);
+        // the same directory name in ISO-8859-1: other bytes, which JGit decodes to the same text
+        byte[] lookalike = (directory + word()).getBytes(StandardCharsets.ISO_8859_1);
+        var offending = commitTree(repository, StoreReferences.MAIN, keys.restricted(),
+                tree(repository, written, lookalike, word()), inside);
+        var expected = heldMain(inside, offending);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            var before = writer.heldBranches();
+            commit(repository, StoreReferences.MAIN, keys.unrestricted(), written, offending);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(expected, before, "held before the file outside, not before the one inside"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "released without the file"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a file of an empty name holds its branch and is removed by the repair")
+    void emptyNameHeldAndRepaired(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        var history = history(repository, keys, paths);
+        var offending = commitTree(repository, StoreReferences.MAIN, keys.restricted(),
+                withEmptyName(repository, history.second()), history.second());
+        var expected = heldMain(history.second(), offending);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            var before = writer.heldBranches();
+            commit(repository, StoreReferences.MAIN, keys.unrestricted(), history.inside(), offending);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(expected, before, "held before the commit"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "released without the file"));
+        }
+    }
+
+    @ParameterizedTest(name = "in the merge base: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-STORE-26: a tree that ends inside an entry ends the open with its result")
+    void truncatedTreeEndsOpenWithItsResult(boolean inTheMergeBase, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var file = signersFile(keys.lines(paths));
+        var gitDir = temp.resolve(word() + ".git");
+
+        // no transport of JGit carries such a tree, so it is written into the clone, which the second open reads
+        try (var writer = value(open(remote, keys, file, gitDir))) {
+            var clone = writer.repository();
+            var fetched = StoreReferences.FETCHED_HEADS + "main";
+            if (inTheMergeBase) {
+                var base = commitTree(clone, side(), null, truncatedTree(clone), history.second());
+                var left = commit(clone, side(), (TestKeys.Ed25519) null, Map.of(paths.inside(), word()), base);
+                var right = commit(clone, side(), (TestKeys.Ed25519) null, Map.of(paths.other(), word()), base);
+                commit(clone, fetched, keys.restricted(), Map.of(paths.outside(), word()), left, right);
+            } else {
+                commitTree(clone, fetched, keys.restricted(), truncatedTree(clone), history.second());
+            }
+        }
+
+        var opened = open(remote, keys, file, gitDir);
+
+        assertAll(
+                () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), opened.outcome(), "a failure"),
+                () -> assertTrue(opened.detail().endsWith(": hold: CorruptObjectException"), opened::detail),
+                () -> assertNull(opened.value(), "no writer"));
+    }
+
+    private static ObjectId treeOf(Repository repository, ObjectId commit) throws IOException {
+        try (RevWalk walk = new RevWalk(repository)) {
+            return walk.parseCommit(commit).getTree().copy();
         }
     }
 }

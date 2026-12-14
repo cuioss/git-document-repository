@@ -377,7 +377,8 @@ comma-separated list of repository-relative files and directories, a directory w
 ----
 
 Source: `BranchHoldTest`, whose fixture file holds this line. The option combines with `namespaces`, `valid-after`
-and `valid-before`. Several lines of one key add up their paths, and one line of the key without `paths` lets it
+and `valid-before`. A path is compared byte for byte with the UTF-8 bytes of the listed entry
+(`BranchHoldTest.scopeComparedByBytes`). Several lines of one key add up their paths, and one line of the key without `paths` lets it
 count for every path. The file `anchor.signed.allowed-signers` takes no `paths`: a line with it is `MALFORMED`
 (xref:design.adoc#GDR-STORE-18[GDR-STORE-18]).
 
@@ -407,13 +408,29 @@ Messages]). No configuration overrides it.
 *Release.* The administrator pushes a commit, signed with a key valid and unrestricted at its committer time, that
 restores every file the offending commit changed outside its paths; the next fetch releases the hold. An unsigned
 revert keeps it (`BranchHoldTest.restoreReleases`), as does one signed with a restricted, unknown or expired key
-(xref:design.adoc#GDR-STORE-26[GDR-STORE-26]). For an offending merge the
-restored state is the merge of its parents (`BranchHoldTest.mergeRestoredByThreeWayContent`). Without the file, or
+(xref:design.adoc#GDR-STORE-26[GDR-STORE-26]). For an offending merge of two
+parents the restored state is the merge of its parents (`BranchHoldTest.mergeRestoredByThreeWayContent`); for one of
+more parents, or with two merge bases, only what its first parent holds
+(`BranchHoldTest.unmergeableMergeRestoredByFirstParent`). Several offending commits on one file are released by one
+commit that puts the file back to what it held before the first of them
+(`BranchHoldTest.stackedOffensesSettledByOneRepair`). The exception is a merge whose other parent changed the same
+file without offense: the repair then takes two commits, first the content the earlier offense asks for, then one the
+merge asks for (`BranchHoldTest.carriedOffenseDoesNotRestoreARollback`). Deleting the branch on the remote releases
+its hold as well (`BranchHoldTest.deletedBranchReleasesItsHold`). Without the file, or
 without a line that carries `paths`, nothing is checked (`BranchHoldTest.nothingCheckedWithoutFile`); a configured file
 that cannot be read ends `open` and `fetch` with its non-success (`BranchHoldTest.unreadableFileEndsOpenAndFetch`).
 
 The file is read only from the configuration, never from the repository, and again on every open and fetch: a changed
 file is applied to every commit at the next fetch.
+
+*Give a restricted role a new key.* Do not narrow a key that already signed without restriction by ending its line
+with `valid-before` and adding a line with `paths`: the committer time is set by whoever signs, so the holder can date
+a commit into the old period, which holds nothing and even repairs the holder's own offending commit. Changing the line
+in place instead holds the branches before every earlier commit of that key outside the paths.
+
+*The hold covers branches only.* A Git tag, a version tag included, is fetched into the clone as the remote holds it:
+a tag pushed at an offending commit is read as it is
+(xref:design.adoc#GDR-STORE-26[GDR-STORE-26]).
 
 [#_listen_to_new_commits]
 === Listen to new commits
