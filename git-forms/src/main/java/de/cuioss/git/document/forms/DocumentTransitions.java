@@ -28,6 +28,8 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.PersonDirectory;
+import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.git.document.store.Version;
@@ -36,7 +38,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The transitions of the workflow of one kind of document over the mechanisms of the store (GDR-FORMS-4, GDR-FORMS-5,
- * GDR-FORMS-7, GDR-FORMS-8, GDR-FORMS-9).
+ * GDR-FORMS-7, GDR-FORMS-8, GDR-FORMS-9, GDR-FORMS-13).
  * <p>
  * {@link #perform} looks the transition up in the current state of the document, the field {@value TransitionStep#STATE}
  * of {@value DocumentLayout#DOCUMENT_FILE} or the entry file on the local target branch (else {@code main}); a missing
@@ -63,7 +65,8 @@ import org.jspecify.annotations.Nullable;
  * with a {@link TransitionStep}. On every attempt the step checks the state on the remote tip, writes the file of the
  * document or entry as the merge of {@link StateMerge} (the tip's file with the keys the draft changed against the file
  * it started from, and the state), validates the data, checks that the target of every link field exists through the
- * {@link LinkTargets} of the application (GDR-FORMS-8), checks {@code required} when the transition leaves the initial
+ * {@link LinkTargets} of the application (GDR-FORMS-8), checks that every newly entered person field names a current
+ * member of the {@link PersonDirectory} (GDR-FORMS-13), checks {@code required} when the transition leaves the initial
  * state or finalizes (GDR-FORMS-2), and regenerates the output from the data of that attempt (GDR-FORMS-4). The file
  * the draft started from is read before the save: the file at the merge base of the draft and the branch of the key,
  * else the file on that branch. When the caller edits that file in the call, its content is explicit whole-file intent
@@ -72,10 +75,13 @@ import org.jspecify.annotations.Nullable;
  * <li>{@code finalize} is the same single save, whose commit carries the state and the regenerated output, followed by
  * {@link StoreWriter#finalizeVersion(Caller, Attestation, DocumentKey, String)}, pinned to the commit the transition
  * saved, so a new version commit is written only from that commit. When an earlier version of the document is merged
- * into {@code main} but its reference is missing, the store only completes that earlier version, whose commit holds an
- * older state, and reports {@link Version#newerSaveExists()}: the transition is then
- * {@link FormsOutcome#SAVED_NOT_FINALIZED}, and {@link Result.Performed} is returned only for a version of the saved
- * state. A finalize that fails after the save is passed on and leaves the saved state in place; a branch that moved
+ * into {@code main} but its reference is missing, the store only completes that earlier version, whose commit holds the
+ * state of an earlier save. The transition is then {@link FormsOutcome#SAVED_NOT_FINALIZED} when the store reports
+ * {@link Version#newerSaveExists()}, and, for a numbered entry, also when the version's {@code Source-Commit} does not
+ * have in its history the newest commit of the saved commit that changed the entry's file, although the entry's file
+ * has the same bytes: the store compares only those bytes for a numbered entry. {@link Result.Performed} is returned
+ * only for a version of the saved state. A finalize that fails after the save is passed on and leaves the saved state
+ * in place; a branch that moved
  * after the save refuses the finalize with the passed-on outcome of the store, the saved state stays in place, and no
  * compensating write is made.</li>
  * </ul>
@@ -90,8 +96,12 @@ import org.jspecify.annotations.Nullable;
  * state, is not resumed. The saved state has no version when the tip of the target branch holds the file in that state
  * and, for a document, no version of the key points at a commit that has the tip in its history, so the version is
  * decided by commit ancestry and a cycle back to data byte-identical to an earlier version is finalized again; for a
- * numbered entry, whose version commit does not name the saved commit, when the file of the highest version is not
- * byte for byte the file of the tip (a cycle byte-identical to that version still reads as finalized).
+ * numbered entry, whose version commit has only {@code main} as its parent, when the commit the trailer
+ * {@code Source-Commit} of the highest version's commit names, the finalized source commit the store records, does not
+ * have in its history the newest commit of the tip that changed the entry's file, so a cycle byte-identical to that
+ * version that was never finalized is finalized on retry, and a save of another entry does not lead to a second
+ * version; only a version commit without that trailer falls back to the comparison of the file of the highest version
+ * with the file of the tip, byte for byte.
  * A branch that moved since is refused by the pin with nothing written.
  * Any other transition whose {@code from} is not the current state stays {@link FormsOutcome#TRANSITION_REFUSED}, and
  * so does a finalize transition whose saved state already has its version.
@@ -100,7 +110,8 @@ import org.jspecify.annotations.Nullable;
  * step are applied to the files of that commit, a refusal ends the transition as a refusal of the step would, and an
  * output that is stale on that commit is rewritten through a second draft and save, whose commit is the one finalized.
  * The draft written before the save of a transition stays when the save does not succeed, as every draft of the user
- * does; the draft of a stage operation is restored instead, as described below.
+ * does; the draft of a stage operation is restored instead, as described below, and so is the draft of a transition
+ * whose draft write overtook one of the author ({@link Result.Conflicting}).
  * <p>
  * For a workflow that declares stages (GDR-FORMS-5), {@link #complete} and {@link #reopen} write and remove
  * {@value Stages#COMPLETION} in the part of a stage by a save that keeps the state, and every save checks on every
@@ -146,7 +157,7 @@ public final class DocumentTransitions {
     /** The detail of a transition whose verifier returned no result. */
     static final String VERIFIER_NO_RESULT_DETAIL = "identity: verifier: no result";
 
-    /** The detail of a finalize that only completed an earlier finalize of an older state. */
+    /** The detail of a finalize that only completed an earlier finalize of another save. */
     static final String SAVED_NOT_FINALIZED_DETAIL = "finalize: an earlier finalize was completed, the saved state is not"
             + " finalized";
 
@@ -163,6 +174,10 @@ public final class DocumentTransitions {
      * @param repository the bare clone of the writer, read for the current state and the draft
      * @param definition the kind, its schema, its workflow and its template
      * @param links      the resolution of the targets of the link fields (GDR-FORMS-8)
+     * @param persons    the person directory that decides whether a newly entered value of a field of the format
+     *                   {@code gdr-person} names a current member (GDR-FORMS-13), read through its interface only,
+     *                   usually the active directory of the writer; it is asked while a save holds the locks of the
+     *                   store, so it must answer from memory, as {@code GitPersonDirectory} of {@code git-directory} does
      * @param verifier   the verification of the identity of the user the application decides (GDR-FORMS-7), called
      *                   for every transition and stage operation that requires it; {@code null} only for a workflow
      *                   none of whose transitions and stage operations requires it
@@ -172,11 +187,12 @@ public final class DocumentTransitions {
      *                                  and no verifier was passed; the detail names the transition or the stage
      */
     public DocumentTransitions(StoreWriter writer, Repository repository, Definition definition, LinkTargets links,
-            @Nullable IdentityVerifier verifier) {
+            PersonDirectory persons, @Nullable IdentityVerifier verifier) {
         Objects.requireNonNull(writer, "writer");
         Objects.requireNonNull(repository, "repository");
         Objects.requireNonNull(definition, "definition");
         Objects.requireNonNull(links, "links");
+        Objects.requireNonNull(persons, "persons");
         if (verifier == null) {
             definition.workflow().transitions().stream().filter(Transition::verifyIdentity).findFirst()
                     .ifPresent(transition -> {
@@ -190,7 +206,7 @@ public final class DocumentTransitions {
                                 + " requires identity verification and no verifier was passed");
                     });
         }
-        this.runner = new TransitionRunner(writer, repository, definition, links, verifier);
+        this.runner = new TransitionRunner(writer, repository, definition, links, persons, verifier);
     }
 
     /**
@@ -200,7 +216,15 @@ public final class DocumentTransitions {
      * {@link CatalogResolver} of the {@link LinkTargets}, an {@link java.io.UncheckedIOException} ends the transition
      * with the passed-on {@link GitOutcome#FAILED}, as the store ends a save whose step throws one, and every other
      * exception propagates unchanged out of the save that checks the link, nothing being pushed.
-     *
+     * <p>
+     * Every save and finalize checks the fields of the format {@code gdr-person} of valid data (GDR-FORMS-13) on every
+     * attempt: a value the tip the attempt commits on holds in the same field is held and stays valid, also for a
+     * former member. In a list the field is the pointer with its indices left open, and a value is held as often as the
+     * tip holds it there. A newly entered value must be a current member of the {@link PersonDirectory}, else it
+     * is a {@link Violation} at its JSON Pointer with the message {@code person: not a current member}, which never
+     * carries the value; a directory that is not attached or is stale ends the transition with the passed-on
+     * {@link StoreOutcome#UNAVAILABLE}.
+     * <p>
      * The pseudonym of the caller is resolved once through {@link StoreWriter#pseudonym(Caller)}, after the collection
      * check and before anything is read or written: it is the pseudonym of the {@link VerificationRequest}. Every
      * write of the store asks the person directory again for the owner of the draft and the author of its commits, and
@@ -223,18 +247,22 @@ public final class DocumentTransitions {
      *         findings
      *         for {@link FormsOutcome#INVALID} or {@link FormsOutcome#MANDATORY_FIELDS_MISSING}, a link field of the
      *         data whose text is of neither link form or whose target does not exist being a {@link Violation} at its
-     *         JSON Pointer with the message {@code link: no such target} for a missing target (GDR-FORMS-8);
+     *         JSON Pointer with the message {@code link: no such target} for a missing target (GDR-FORMS-8), and a newly
+     *         entered person field that names no current member a {@link Violation} at its JSON Pointer with the
+     *         message {@code person: not a current member} (GDR-FORMS-13);
      *         {@link Result.Conflicting} with the conflicting paths; or {@link Result.NotPerformed} with
      *         {@link FormsOutcome#TRANSITION_REFUSED}, {@link FormsOutcome#IDENTITY_NOT_VERIFIED} when the verifier
      *         returned {@link VerificationResult#NOT_VERIFIED}, {@link FormsOutcome#SAVED_NOT_FINALIZED} for a
-     *         finalize that only completed an earlier finalize of an older state, the saved state staying on the branch until the
-     *         transition is performed again, or the passed-on outcome of the store or of Git, for example
+     *         finalize that only completed an earlier finalize of another save, the saved state staying on the branch
+     *         until the transition is performed again, or the passed-on outcome of the store or of Git, for example
      *         the non-success of the person directory that resolves the pseudonym of the caller,
      *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} when the verifier could not decide,
      *         {@link GitOutcome#FAILED} when it returned no result,
      *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file of the document
      *         that cannot be read or an attestation the store refuses, the outcome of a failed resolution of a link
-     *         target, or {@link GitOutcome#REJECTED} after the last attempt of the save; a finalize whose save
+     *         target, the non-success of the person directory for a newly entered person field, among them
+     *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} for a directory that is not attached or is
+     *         stale, or {@link GitOutcome#REJECTED} after the last attempt of the save; a finalize whose save
      *         allocated a running number and that failed, or that created no version of the saved state, carries the key of that
      *         number in {@link Result.NotPerformed#allocatedKey()}, under which the transition is performed again
      * @throws NullPointerException     if an argument is {@code null}
@@ -270,10 +298,10 @@ public final class DocumentTransitions {
      * a mandatory field as {@link FormsOutcome#MANDATORY_FIELDS_MISSING} (the part written, the draft's edits included),
      * its JSON Pointers all starting with the part;
      * a change of the part or a fragment of another, completed stage, or of {@value Stages#COMPLETION} of another
-     * stage, as {@link FormsOutcome#INVALID}. Then the data are validated, the links checked and the output regenerated
-     * as by every save. The operation is never finalized. When its save saves nothing, refused, conflicting or
-     * passed on, the author's draft is restored, best effort, to the files it held before the call at the paths the
-     * operation wrote, except at a path a later draft write of the author is seen to have changed meanwhile. The
+     * stage, as {@link FormsOutcome#INVALID}. Then the data are validated, the links and the newly entered person
+     * fields checked (GDR-FORMS-13, as for {@link #perform}) and the output regenerated as by every save. The
+     * operation is never finalized. When its save saves nothing, refused, conflicting or passed on, the author's draft
+     * is restored, best effort, to the files it held before the call at the paths the operation wrote, except at a path a later draft write of the author is seen to have changed meanwhile. The
      * check and the write of the restore are not atomic, because the store has no compare-and-swap on a draft, so
      * a draft write that lands between them is not detected.
      *
@@ -307,10 +335,11 @@ public final class DocumentTransitions {
      * holds none) without {@value Stages#COMPLETION} and refuses a part that
      * holds none on the tip as {@link FormsOutcome#TRANSITION_REFUSED} with the detail
      * {@value TransitionOutcomes#STAGE_NOT_COMPLETED}, and a change of the part or a fragment of another, completed
-     * stage, or of {@value Stages#COMPLETION} of another stage, as {@link FormsOutcome#INVALID}. The operation is never
-     * finalized. When its save saves nothing, the author's draft is restored as for {@link #complete}, best effort,
-     * not at a path a later draft write of the author is seen to have changed, and without an atomic check and write
-     * (see {@link #complete}).
+     * stage, or of {@value Stages#COMPLETION} of another stage, as {@link FormsOutcome#INVALID}; the data, the links and
+     * the newly entered person fields are checked as by every save (GDR-FORMS-13, as for {@link #perform}). The
+     * operation is never finalized. When its save saves nothing, the author's draft is restored as for
+     * {@link #complete}, best effort, not at a path a later draft write of the author is seen to have changed, and
+     * without an atomic check and write (see {@link #complete}).
      *
      * @param caller      the caller: by its pseudonym the owner of the draft and the author of the commit, resolved
      *                    once as for {@link #perform}
@@ -347,59 +376,114 @@ public final class DocumentTransitions {
      * The stages of the workflow are checked against the schema and the template (GDR-FORMS-5): a numbered kind has
      * no stages, the part of every stage is a split part of the schema (a top-level property of type {@code object}
      * with {@value FormSchema#SPLIT} {@code true}), and every narrative name of a stage is a fragment the template
-     * inserts with {@code {{>name}}}, a kind without a template inserting none.
+     * inserts with {@code {{>name}}}, a kind without a template inserting none. A stage that breaks one of these rules
+     * is a configuration the application read, so {@link #of} returns it as a result; a template given to a kind
+     * without one, or none given to a kind with one, is a wiring error of the caller and is thrown.
      *
-     * @param kind     the kind of document
-     * @param schema   the schema of the kind
-     * @param workflow the workflow of the kind
-     * @param template the template of the kind, {@code null} exactly when the kind declares none
      * @since 0.1
      */
-    public record Definition(Kind kind, FormSchema schema, Workflow workflow, @Nullable DocumentTemplate template) {
+    public static final class Definition {
+
+        private final Kind kind;
+        private final FormSchema schema;
+        private final Workflow workflow;
+        private final @Nullable DocumentTemplate template;
+
+        private Definition(Kind kind, FormSchema schema, Workflow workflow, @Nullable DocumentTemplate template) {
+            this.kind = kind;
+            this.schema = schema;
+            this.workflow = workflow;
+            this.template = template;
+        }
 
         /**
-         * Checks the components.
+         * Creates the definition of a kind, checking the stages of its workflow against the kind, the schema and the
+         * template (GDR-FORMS-5).
          *
-         * @param kind     the kind
-         * @param schema   the schema
-         * @param workflow the workflow
-         * @param template the template, or {@code null}
-         * @throws NullPointerException     if a component other than {@code template} is {@code null}
-         * @throws IllegalArgumentException if a template is given for a kind without one or none for a kind with one,
-         *                                  or a stage of the workflow does not match the kind, the schema or the
-         *                                  template; the message names the key path of the stage and the rule, never a
-         *                                  value
+         * @param kind     the kind of document
+         * @param schema   the schema of the kind
+         * @param workflow the workflow of the kind
+         * @param template the template of the kind, {@code null} exactly when the kind declares none
+         * @return {@link FormsOutcome#OK} with the definition; or the passed-on
+         *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a stage that does not match, with the
+         *         detail {@code stages: a numbered kind has no stages},
+         *         {@code stages[<n>].part: not a split object property of the schema} or
+         *         {@code stages[<n>].narrative[<m>]: a fragment the template does not insert}, naming the key path and
+         *         the rule, never a value
+         * @throws NullPointerException     if an argument other than {@code template} is {@code null}
+         * @throws IllegalArgumentException if a template is given for a kind without one or none for a kind with one
          */
-        public Definition {
+        public static FormsResult<Definition> of(Kind kind, FormSchema schema, Workflow workflow,
+                @Nullable DocumentTemplate template) {
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(schema, "schema");
             Objects.requireNonNull(workflow, "workflow");
             if ((kind.template() == null) != (template == null)) {
                 throw new IllegalArgumentException("template: given exactly when the kind declares one");
             }
-            checkStages(kind, schema, workflow, template);
+            return stageMismatch(kind, schema, workflow, template)
+                    .<FormsResult<Definition>>map(detail -> FormsResult.passOn(
+                            StoreResult.of(StoreOutcome.MALFORMED, detail)))
+                    .orElseGet(() -> FormsResult.ok(new Definition(kind, schema, workflow, template)));
         }
 
-        private static void checkStages(Kind kind, FormSchema schema, Workflow workflow,
+        private static Optional<String> stageMismatch(Kind kind, FormSchema schema, Workflow workflow,
                 @Nullable DocumentTemplate template) {
             List<Stage> stages = workflow.stages();
             if (!stages.isEmpty() && kind.isNumbered()) {
-                throw new IllegalArgumentException("stages: a numbered kind has no stages");
+                return Optional.of("stages: a numbered kind has no stages");
             }
             Set<String> inserted = template == null ? Set.of() : template.fragmentNames();
             for (int index = 0; index < stages.size(); index++) {
                 Stage stage = stages.get(index);
                 String path = "stages[" + index + "]";
                 if (!schema.splitProperties().contains(stage.part())) {
-                    throw new IllegalArgumentException(path + ".part: not a split object property of the schema");
+                    return Optional.of(path + ".part: not a split object property of the schema");
                 }
                 for (int position = 0; position < stage.narrative().size(); position++) {
                     if (!inserted.contains(stage.narrative().get(position))) {
-                        throw new IllegalArgumentException(path + ".narrative[" + position
+                        return Optional.of(path + ".narrative[" + position
                                 + "]: a fragment the template does not insert");
                     }
                 }
             }
+            return Optional.empty();
+        }
+
+        /**
+         * The kind of document.
+         *
+         * @return the kind
+         */
+        public Kind kind() {
+            return kind;
+        }
+
+        /**
+         * The schema of the kind.
+         *
+         * @return the schema
+         */
+        public FormSchema schema() {
+            return schema;
+        }
+
+        /**
+         * The workflow of the kind.
+         *
+         * @return the workflow
+         */
+        public Workflow workflow() {
+            return workflow;
+        }
+
+        /**
+         * The template of the kind.
+         *
+         * @return the template, {@code null} exactly when the kind declares none
+         */
+        public @Nullable DocumentTemplate template() {
+            return template;
         }
     }
 
@@ -581,7 +665,16 @@ public final class DocumentTransitions {
         }
 
         /**
-         * A save that conflicts on at least one path (GDR-STORE-4, GDR-STORE-5): nothing was saved.
+         * A save that conflicts on at least one path (GDR-STORE-4, GDR-STORE-5), or a transition whose draft write
+         * overtook a change it had not read, at those paths (GDR-FORMS-5): an autosave of the author, or, where there
+         * was no draft yet, a commit that moved the branch the new draft started from. Nothing was saved. In the second
+         * case the draft is restored, best effort, to what it held right before the write. A restore that fails leaves
+         * the draft as it is, the write of the transition included, and so does one that is skipped because the person
+         * directory now answers another pseudonym for the caller. A restore skipped for any other reason writes
+         * nothing and leaves the draft as later writes left it: a later draft write of the author changed every path
+         * the transition wrote, the draft no longer exists, or it was written again from a commit that does not have
+         * the transition's draft commit in its history. A path a later draft write changed is left as that write left
+         * it also when the other paths are restored. Either way, read the draft before performing again.
          *
          * @param paths the conflicting paths, repository-relative, sorted and distinct; never empty
          * @since 0.1

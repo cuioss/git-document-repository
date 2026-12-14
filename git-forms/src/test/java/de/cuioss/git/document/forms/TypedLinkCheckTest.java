@@ -21,6 +21,10 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.mock;
+import static org.easymock.EasyMock.replay;
+import static org.easymock.EasyMock.verify;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -76,6 +80,9 @@ import org.junit.jupiter.api.io.TempDir;
  * {@link UncheckedIOException} of the resolver on an unchanged save or a resumed finalize ends the transition as the
  * passed-on {@code FAILED} naming the class only; and no link text appears in a detail of a result or in a log record.
  * <p>
+ * A resolver that throws one fixed exception is an EasyMock double expecting the one lookup of {@code team:payments}
+ * and verified; the catalogs over {@link #TEAMS} and the resolver that starts throwing during a test stay fixtures.
+ * <p>
  * The schema, the catalog and the link forms are literals, being the contract; the ids of the documents are generated
  * ULIDs, unique enough to appear in no text by chance.
  */
@@ -120,11 +127,11 @@ class TypedLinkCheckTest {
             "/details/source");
 
     /** The catalog of the tests: {@code team} holds {@code payments} and the retired {@code legacy}. */
-    private static final Map<String, Boolean> TEAMS = Map.of("payments", false, "legacy", true);
+    private static final Set<String> TEAMS = Set.of("payments", "legacy");
 
     /** Resolves an entry of {@link #TEAMS}, a retired one included, as the contract of the resolver requires. */
     private static final CatalogResolver CATALOGS = (catalog, id) -> StoreResult.ok("team".equals(catalog)
-            && TEAMS.containsKey(id));
+            && TEAMS.contains(id));
 
     /**
      * The catalog provider of the tests over {@link #TEAMS}: it answers from its entries, a retired one resolving as the
@@ -138,11 +145,7 @@ class TypedLinkCheckTest {
         @Override
         public StoreResult<Boolean> resolve(String catalog, String id) {
             asked.add(catalog + ":" + id);
-            return StoreResult.ok("team".equals(catalog) && TEAMS.containsKey(id));
-        }
-
-        boolean retired(String id) {
-            return TEAMS.getOrDefault(id, false);
+            return StoreResult.ok("team".equals(catalog) && TEAMS.contains(id));
         }
     }
 
@@ -153,13 +156,24 @@ class TypedLinkCheckTest {
         return Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SCHEMA)).value());
     }
 
+    /** A resolver that throws {@code failure} on its one expected lookup, {@code team:payments}; verify it at the end. */
+    private static CatalogResolver throwingOnPayments(RuntimeException failure) {
+        CatalogResolver resolver = mock(CatalogResolver.class);
+        expect(resolver.resolve("team", "payments")).andThrow(failure);
+        replay(resolver);
+        return resolver;
+    }
+
     private static DocumentTransitions.Definition definition() {
-        return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), schema(),
+        return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(),
                 Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
     }
 
-    /** A writer over the remote and the transitions of the kind whose links resolve over its index and {@link #CATALOGS}. */
-    private record Linking(DocumentTransitionsTest.Fixture fixture, DocumentTransitions transitions)
+    /**
+     * A writer over the remote, the link targets over its index and a catalog resolver, and the transitions of the kind
+     * whose links resolve through them.
+     */
+    private record Linking(DocumentTransitionsTest.Fixture fixture, LinkTargets links, DocumentTransitions transitions)
             implements AutoCloseable {
 
         /** Saves a complete item with the given link fields by {@code submit}, the save that checks the links. */
@@ -195,8 +209,8 @@ class TypedLinkCheckTest {
         var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                 new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
         var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), catalogs);
-        return new Linking(fixture, new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
-                DocumentTransitionsTest.VERIFY_EVERY));
+        return new Linking(fixture, links, new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition,
+                links, TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY));
     }
 
     private static FormSchema locationsSchema() {
@@ -321,15 +335,18 @@ class TypedLinkCheckTest {
         try (var fixture = open(remote, definition(), catalog)) {
             var toRetired = fixture.submit(retired, Map.of("related", "team:legacy"));
             var askedForRetired = List.copyOf(catalog.asked);
+            var resolved = fixture.links().exists(Objects.requireNonNull(TypedLink.parse("team:legacy").value()));
             var toActive = fixture.submit(active, Map.of("related", "team:payments"));
             var refusal = refused(fixture.submit(dangling, Map.of("related", "team:unknown")));
 
             assertAll(
-                    () -> assertTrue(catalog.retired("legacy"), "the catalog answers that the entry is retired"),
+                    () -> assertEquals(FormsResult.ok(true), resolved, "the retired entry resolves as existing"),
                     () -> assertTrue(askedForRetired.contains("team:legacy"),
                             "the save of the retired link asked the catalog"),
                     () -> assertTrue(catalog.asked.contains("team:unknown"), "the refused link asked the catalog"),
                     () -> performed(toRetired),
+                    () -> assertEquals("review", saved(remote, retired),
+                            "the save linking the retired entry is performed"),
                     () -> performed(toActive),
                     () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/related",
                             TransitionStep.NO_SUCH_TARGET))), refusal.findings(), "the missing entry"),
@@ -367,7 +384,7 @@ class TypedLinkCheckTest {
     void danglingLinksAtEveryLocation(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);
         var dangling = document();
-        var definition = new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), locationsSchema(),
+        var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), locationsSchema(),
                 Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
         try (var fixture = open(remote, definition, CATALOGS)) {
             var target = existing(fixture);
@@ -392,7 +409,7 @@ class TypedLinkCheckTest {
     void resolvingLinksAtEveryLocation(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);
         var linking = document();
-        var definition = new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), locationsSchema(),
+        var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), locationsSchema(),
                 Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
         try (var fixture = open(remote, definition, CATALOGS)) {
             var target = existing(fixture);
@@ -434,14 +451,14 @@ class TypedLinkCheckTest {
         };
         var workflow = Objects.requireNonNull(Workflow.parse("workflows/self-loop.yaml", bytes(SELF_LOOP_WORKFLOW))
                 .value());
-        var definition = new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), schema(), workflow,
+        var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(), workflow,
                 DocumentTransitionsTest.template());
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
             var transitions = new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
-                    DocumentTransitionsTest.VERIFY_EVERY);
-            var linking = new Linking(fixture, transitions);
+                    TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY);
+            var linking = new Linking(fixture, links, transitions);
             performed(linking.submit(key, Map.of("related", "team:payments")));
             var savedTip = tip(remote.repository(), StoreReferences.target(key));
             throwing.set(true);
@@ -522,18 +539,17 @@ class TypedLinkCheckTest {
                 Map.of(path, codec.encode(linkingData("review"))), main);
         var approved = DocumentTransitionsTest.commit(remote.repository(), target,
                 Map.of(path, codec.encode(linkingData("approved"))), inReview);
-        CatalogResolver resolver = (catalog, id) -> {
-            throw failure;
-        };
+        var resolver = throwingOnPayments(failure);
         var definition = definition();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
             var transitions = new DocumentTransitions(fixture.writer(), fixture.bareClone(), definition, links,
-                    DocumentTransitionsTest.VERIFY_EVERY);
+                    TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY);
             check.run(approved, () -> transitions.perform(TestPersons.caller("p-author"), ATTESTATION, key, "approve",
                     DocumentTransitions.Change.of(List.of(), "Approve")));
         }
+        verify(resolver);
     }
 
     /** The data of a complete item in {@code state} whose field {@code related} links the catalog entry {@code payments}. */
@@ -600,15 +616,13 @@ class TypedLinkCheckTest {
         var key = document();
         var secret = "resolver-" + Ulid.next();
         var thrown = new IllegalStateException(secret);
-        CatalogResolver resolver = (catalog, id) -> {
-            throw thrown;
-        };
+        var resolver = throwingOnPayments(thrown);
         var definition = definition();
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index(), resolver);
-            var linking = new Linking(fixture, new DocumentTransitions(fixture.writer(), fixture.bareClone(),
-                    definition, links, DocumentTransitionsTest.VERIFY_EVERY));
+            var linking = new Linking(fixture, links, new DocumentTransitions(fixture.writer(), fixture.bareClone(),
+                    definition, links, TestPersons.DIRECTORY, DocumentTransitionsTest.VERIFY_EVERY));
             var link = Map.of("related", "team:payments");
 
             var propagated = assertThrows(IllegalStateException.class, () -> linking.submit(key, link),
@@ -618,7 +632,8 @@ class TypedLinkCheckTest {
                     () -> assertSame(thrown, propagated, "the exception the resolver threw, not a wrapper"),
                     () -> assertTrue(logTexts().stream().noneMatch(text -> text.contains(secret)),
                             "no log record carries the message of the exception"),
-                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
+                    () -> verify(resolver));
         }
     }
 

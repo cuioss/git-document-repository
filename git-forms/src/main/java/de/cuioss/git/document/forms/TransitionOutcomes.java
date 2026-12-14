@@ -83,8 +83,22 @@ final class TransitionOutcomes {
      * @return the result
      */
     static Result readFailed(ReadFailure failure) {
+        return readFailed(failure, null);
+    }
+
+    /**
+     * The result of an I/O failure while reading the clone after a save, as {@link #readFailed(ReadFailure)}, with the
+     * key of the running number that save allocated, so the caller performs the transition again under that key
+     * (GDR-FORMS-9).
+     *
+     * @param failure      the failure
+     * @param allocatedKey the key of the running number the save of this call allocated; {@code null} when it
+     *                     allocated none
+     * @return the result
+     */
+    static Result readFailed(ReadFailure failure, @Nullable DocumentKey allocatedKey) {
         return new Result.NotPerformed(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
-                "read: " + failure.getCause().getClass().getSimpleName());
+                "read: " + failure.getCause().getClass().getSimpleName(), allocatedKey);
     }
 
     /**
@@ -137,9 +151,10 @@ final class TransitionOutcomes {
     }
 
     /**
-     * The result of a finalize that completed only an earlier, incomplete finalize of an older state, the branch having
-     * moved on since ({@link de.cuioss.git.document.store.Version#newerSaveExists()}): the state the transition saved
-     * has no version (GDR-FORMS-5).
+     * The result of a finalize that completed only an earlier, incomplete finalize of another save: the store reports
+     * that the branch moved on since ({@link de.cuioss.git.document.store.Version#newerSaveExists()}), or, for a
+     * numbered entry, the completed version commit does not hold the saved state, although its entry file has the same
+     * bytes ({@link TransitionContext#versionHolds}). The state the transition saved has no version (GDR-FORMS-5).
      *
      * @param allocatedKey the key of the running number the save of this call allocated (GDR-FORMS-9), under which the
      *                     caller performs the transition again; {@code null} when the save allocated none
@@ -157,7 +172,20 @@ final class TransitionOutcomes {
      * @return its outcome and detail
      */
     static Result notPerformed(FormsResult<?> result) {
-        return new Result.NotPerformed(result.outcome(), Objects.requireNonNull(result.detail()));
+        return notPerformed(result, null);
+    }
+
+    /**
+     * The result of a non-success of the forms after a save, with the key of the running number that save allocated,
+     * so the caller performs the transition again under that key (GDR-FORMS-9).
+     *
+     * @param result       the non-success
+     * @param allocatedKey the key of the running number the save of this call allocated; {@code null} when it
+     *                     allocated none
+     * @return its outcome, its detail and the allocated key
+     */
+    static Result notPerformed(FormsResult<?> result, @Nullable DocumentKey allocatedKey) {
+        return new Result.NotPerformed(result.outcome(), Objects.requireNonNull(result.detail()), allocatedKey);
     }
 
     /**

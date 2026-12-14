@@ -83,7 +83,9 @@ public final class SchemaValidator {
     private static final String AT_MOST = "must have at most ";
 
     /**
-     * Validates data against a schema, the keyword {@code required} not evaluated.
+     * Validates data against a schema, the keyword {@code required} not evaluated. A {@code pattern} or a key of
+     * {@code patternProperties} that does not compile as a regular expression is refused by
+     * {@link FormSchema#parse(String, byte[])}, so every pattern this method meets compiles and none throws here.
      *
      * @param schema the schema of the kind
      * @param data   the data of the document
@@ -110,6 +112,7 @@ public final class SchemaValidator {
      * schema that fails, so an annotation of a branch of {@code anyOf} or {@code oneOf} the value does not satisfy is
      * gone, while one reached through {@code $ref} or {@code allOf} stays; {@code Validator.Result.getAnnotations}
      * returns them. Only for a valid result are the annotations complete, because a failing root discards them all.
+     * As for {@link #validate(FormSchema, Map)}, every pattern of the schema compiles, refused at parse otherwise.
      *
      * @param schema the schema of the kind
      * @param data   the data of the document

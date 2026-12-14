@@ -135,7 +135,7 @@ class ConcurrentNumberingTest {
     @DisplayName("GDR-FORMS-9: concurrent creators of one numbered kind receive distinct numbers without a gap")
     void concurrentCreatorsReceiveDistinctNumbers(@Remote LocalRemote remote) throws Exception {
         DocumentTransitionsTest.seedMain(remote);
-        var definition = new DocumentTransitions.Definition(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
         List<DocumentTransitionsTest.Fixture> fixtures = new ArrayList<>();
         ExecutorService executor = Executors.newFixedThreadPool(THREADS);
         try {
@@ -195,7 +195,7 @@ class ConcurrentNumberingTest {
     @DisplayName("GDR-FORMS-9: a creator that loses the collection branch re-reads the counter on its re-applied attempt")
     void loserReReadsTheCounterOnItsReappliedAttempt(@Remote LocalRemote remote) throws Exception {
         DocumentTransitionsTest.seedMain(remote);
-        var definition = new DocumentTransitions.Definition(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
         var branch = StoreReferences.target(new DocumentKey(DocumentTransitionsTest.collection(numbered()), "R-001"));
         var author = TestPersons.caller("p-author");
         var operations = new ScriptedOperations();

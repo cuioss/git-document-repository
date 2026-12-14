@@ -22,7 +22,9 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAmount;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -284,45 +286,155 @@ public final class Workflow {
 
     /**
      * Refuses a cycle of {@code after}, a stage after itself included, naming the first stage of the file that lies on
-     * one. The stages no cycle reaches are removed first, those without predecessors left, so only the stages that
-     * remain are searched, each once, for a path back to itself.
+     * one. One linear pass of Kahn's algorithm, with the number of unsettled predecessors per stage and a queue of the
+     * stages whose predecessors are all settled, settles every stage no cycle reaches, in time linear in the stages and
+     * their {@code after} entries. Only when stages remain, each on a cycle or after one, are they searched once more,
+     * again in linear time ({@link CycleSearch}), for the stages that lie on a cycle. The number of stages and entries
+     * is bounded by the size of the workflow file, at most {@value #MAX_FILE_BYTES} bytes; there is no further limit.
      */
     private static void refuseCycles(List<Stage> stages) {
         Map<String, List<String>> after = new LinkedHashMap<>();
-        stages.forEach(stage -> after.put(stage.name(), stage.after()));
+        Map<String, List<String>> successors = new HashMap<>();
+        Map<String, Integer> unsettled = new HashMap<>();
+        for (Stage stage : stages) {
+            after.put(stage.name(), stage.after());
+            unsettled.put(stage.name(), stage.after().size());
+            for (String predecessor : stage.after()) {
+                successors.computeIfAbsent(predecessor, name -> new ArrayList<>()).add(stage.name());
+            }
+        }
+        ArrayDeque<String> ready = new ArrayDeque<>();
+        unsettled.forEach((name, count) -> {
+            if (count == 0) {
+                ready.add(name);
+            }
+        });
         Set<String> settled = new HashSet<>();
-        boolean progress = true;
-        while (progress) {
-            progress = false;
-            for (Map.Entry<String, List<String>> stage : after.entrySet()) {
-                if (!settled.contains(stage.getKey()) && settled.containsAll(stage.getValue())) {
-                    settled.add(stage.getKey());
-                    progress = true;
+        while (!ready.isEmpty()) {
+            String name = ready.poll();
+            settled.add(name);
+            for (String successor : successors.getOrDefault(name, List.of())) {
+                if (unsettled.merge(successor, -1, Integer::sum) == 0) {
+                    ready.add(successor);
                 }
             }
         }
+        if (settled.size() == stages.size()) {
+            return;
+        }
+        Set<String> cyclic = new CycleSearch(after, settled).run();
         for (int index = 0; index < stages.size(); index++) {
-            String name = stages.get(index).name();
-            if (!settled.contains(name) && reachesItself(name, after)) {
+            if (cyclic.contains(stages.get(index).name())) {
                 throw new Malformed(STAGES + "[" + index + "]." + AFTER + ": a cycle of after");
             }
         }
     }
 
-    /** Whether a stage reaches itself over {@code after}, searched over an explicit stack. */
-    private static boolean reachesItself(String start, Map<String, List<String>> after) {
-        Set<String> seen = new HashSet<>();
-        ArrayDeque<String> pending = new ArrayDeque<>(after.get(start));
-        while (!pending.isEmpty()) {
-            String next = pending.pop();
-            if (next.equals(start)) {
-                return true;
+    /**
+     * The search for the stages that lie on a cycle of {@code after}: those of a strongly connected component of more
+     * than one stage, and a stage after itself, found among the stages Kahn's pass left unsettled by Tarjan's algorithm
+     * over an explicit stack of {@link Visit}s, each stage entered once and each of its {@code after} entries followed
+     * once, so the search is linear in the unsettled stages and their entries.
+     */
+    private static final class CycleSearch {
+
+        private final Map<String, List<String>> after;
+        private final Set<String> settled;
+        private final Map<String, Integer> order = new HashMap<>();
+        private final Map<String, Integer> low = new HashMap<>();
+        private final ArrayDeque<String> component = new ArrayDeque<>();
+        private final Set<String> onComponent = new HashSet<>();
+        private final Set<String> cyclic = new HashSet<>();
+
+        CycleSearch(Map<String, List<String>> after, Set<String> settled) {
+            this.after = after;
+            this.settled = settled;
+        }
+
+        /** Searches from every unsettled stage not yet entered and returns the stages on a cycle. */
+        Set<String> run() {
+            for (String start : after.keySet()) {
+                if (!settled.contains(start) && !order.containsKey(start)) {
+                    search(start);
+                }
             }
-            if (seen.add(next)) {
-                pending.addAll(after.get(next));
+            return cyclic;
+        }
+
+        /** The depth-first search from one stage, over an explicit stack. */
+        private void search(String start) {
+            ArrayDeque<Visit> visits = new ArrayDeque<>();
+            visits.push(enter(start));
+            while (!visits.isEmpty()) {
+                Visit visit = visits.peek();
+                if (visit.predecessors().hasNext()) {
+                    follow(visit, visit.predecessors().next(), visits);
+                } else {
+                    visits.pop();
+                    leave(visit, visits.peek());
+                }
             }
         }
-        return false;
+
+        /** Follows one {@code after} entry of the visited stage: enters an unvisited stage, or lowers the link. */
+        private void follow(Visit visit, String next, ArrayDeque<Visit> visits) {
+            if (settled.contains(next)) {
+                return;
+            }
+            if (!order.containsKey(next)) {
+                visits.push(enter(next));
+            } else if (onComponent.contains(next)) {
+                low.merge(visit.stage(), order.get(next), Math::min);
+            }
+        }
+
+        /**
+         * Leaves a visited stage: passes its link to the stage it was entered from, and closes its component when it is
+         * the root of one.
+         *
+         * @param parent the visit it was entered from, {@code null} for the start of the search
+         */
+        private void leave(Visit visit, @Nullable Visit parent) {
+            String stage = visit.stage();
+            if (parent != null) {
+                low.merge(parent.stage(), low.get(stage), Math::min);
+            }
+            if (low.get(stage).equals(order.get(stage))) {
+                closeComponent(stage);
+            }
+        }
+
+        /** Pops the component of its root; a component of more than one stage, or a stage after itself, is cyclic. */
+        private void closeComponent(String root) {
+            List<String> members = new ArrayList<>();
+            String member;
+            do {
+                member = component.pop();
+                onComponent.remove(member);
+                members.add(member);
+            } while (!member.equals(root));
+            if (members.size() > 1 || after.get(root).contains(root)) {
+                cyclic.addAll(members);
+            }
+        }
+
+        /** Numbers a stage and puts it on the stack of its component. */
+        private Visit enter(String stage) {
+            order.put(stage, order.size());
+            low.put(stage, order.get(stage));
+            component.push(stage);
+            onComponent.add(stage);
+            return new Visit(stage, after.get(stage).iterator());
+        }
+    }
+
+    /**
+     * A stage of {@link CycleSearch} under visit, with the predecessors not yet followed.
+     *
+     * @param stage        the stage
+     * @param predecessors its {@code after} entries not yet followed
+     */
+    private record Visit(String stage, Iterator<String> predecessors) {
     }
 
     /** Whether a text is a name segment of the layout: not empty, no {@code /}, no leading {@code .}. */

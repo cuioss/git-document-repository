@@ -29,7 +29,10 @@ public enum FormsOutcome implements FormsResult.Outcome {
     /** Success: the operation completed. */
     OK,
 
-    /** Invalid: raised by schema validation, by typed links and by a person field without a known pseudonym. */
+    /**
+     * Invalid: raised by schema validation, by typed links (GDR-FORMS-8) and by a newly entered person field without a
+     * known pseudonym of a current member (GDR-FORMS-13).
+     */
     INVALID,
 
     /** Mandatory fields missing: raised by a transition that checks {@code required} (GDR-FORMS-2). */
@@ -49,9 +52,10 @@ public enum FormsOutcome implements FormsResult.Outcome {
 
     /**
      * Saved, not finalized: raised by a transition on {@code finalize} whose save succeeded but whose finalize only
-     * completed an earlier, incomplete finalize of an older state ({@code Version.newerSaveExists()}); the saved state
-     * stays on the working or collection branch, and performing the transition again finalizes it into a version
-     * (GDR-FORMS-5).
+     * completed an earlier, incomplete finalize of another save: the store reports {@code Version.newerSaveExists()},
+     * or, for a numbered entry, the completed version's {@code Source-Commit} does not hold the saved state although the
+     * entry file has the same bytes. The saved state stays on the working or collection branch, and performing the
+     * transition again finalizes it into a version (GDR-FORMS-5).
      */
     SAVED_NOT_FINALIZED,
 

@@ -17,7 +17,9 @@ package de.cuioss.git.document.forms;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 
@@ -25,7 +27,10 @@ import de.cuioss.git.document.forms.DocumentTransitions.Change;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
+import de.cuioss.git.document.store.Trailer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -37,8 +42,10 @@ import org.jspecify.annotations.Nullable;
  * @param caller         the caller, passed to every draft, save and finalize of the store
  * @param pseudonym      the pseudonym of the caller, resolved once through {@link StoreWriter#pseudonym(Caller)}
  *                       before the transition ran: the owner of the draft and the {@code by} of a completion
- * @param attestation    what the caller attests about themselves, as the caller passed it
- * @param verified       whether the identity of the caller was verified for this transition
+ * @param attestation    what the caller attests about themselves, frozen once through {@link #freeze}: an immutable
+ *                       attestation of the trailers the caller's attestation returned, carrying no mark of
+ *                       {@link Attestation#verified(Attestation)} the caller may have set
+ * @param verified      whether the identity of the caller was verified for this transition
  * @param key            the document or entry
  * @param transition     the transition
  * @param change         the caller's edits, expected blob ids and message
@@ -60,7 +67,7 @@ Transition transition, Change change, String documentPath, @Nullable StageOperat
      *
      * @param caller       the caller
      * @param pseudonym    the pseudonym of the caller, resolved once before the transition ran
-     * @param attestation  what the caller attests about themselves
+     * @param attestation  what the caller attests about themselves, frozen through {@link #freeze}
      * @param verified     whether the identity of the caller was verified
      * @param key          the document or entry
      * @param transition   the transition
@@ -87,9 +94,42 @@ Transition transition, Change change, String documentPath, @Nullable StageOperat
     }
 
     /**
-     * The attestation the store writes into a save or version commit of the transition: the caller's attestation,
+     * Freezes the caller's attestation once: reads {@link Attestation#trailers()} a single time and builds an
+     * immutable attestation of them through {@link Attestation#of(Trailer...)}, which checks their syntax as the store
+     * checks it on every save and finalize. The frozen attestation carries no mark of
+     * {@link Attestation#verified(Attestation)}: a caller that passes a marked attestation for a transition that
+     * requires no verification gets no {@code Identity-Verification} trailer, since only {@link #commitAttestation()}
+     * marks it, and only after the verifier confirmed the identity. Every save and finalize of the transition reads
+     * the same trailers, however the caller's implementation answers a second call.
+     * <p>
+     * An exception of {@link Attestation#trailers()} is not caught: it propagates unchanged to the caller of the
+     * transition, before anything is written.
+     *
+     * @param attestation the attestation the caller passed
+     * @return {@link StoreOutcome#OK} with the frozen attestation; {@link StoreOutcome#MALFORMED} with the detail
+     *         {@code attestation: no trailers} when {@code trailers()} returned {@code null},
+     *         {@code attestation: trailer <n>: missing} for a {@code null} trailer, or the detail of
+     *         {@link Attestation#of(Trailer...)} for a trailer that breaks a syntax rule; never a key or a value
+     */
+    static StoreResult<Attestation> freeze(Attestation attestation) {
+        @Nullable List<@Nullable Trailer> trailers = attestation.trailers();
+        if (trailers == null) { // NOSONAR java:S2583 - an application attestation may return null against its contract
+            return StoreResult.of(StoreOutcome.MALFORMED, "attestation: no trailers");
+        }
+        // copied once, so the null check and the freeze see the same entries
+        List<@Nullable Trailer> copied = new ArrayList<>(trailers);
+        for (int index = 0; index < copied.size(); index++) {
+            if (copied.get(index) == null) {
+                return StoreResult.of(StoreOutcome.MALFORMED, "attestation: trailer " + (index + 1) + ": missing");
+            }
+        }
+        return Attestation.of(copied.toArray(Trailer[]::new));
+    }
+
+    /**
+     * The attestation the store writes into a save or version commit of the transition: the frozen attestation,
      * marked through {@link Attestation#verified(Attestation)} when the identity was verified, so the commit carries
-     * the trailer {@code Identity-Verification: performed} after it.
+     * the trailer {@code Identity-Verification: performed} after it, and unmarked otherwise.
      *
      * @return the attestation of the commits
      */

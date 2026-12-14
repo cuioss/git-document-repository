@@ -336,7 +336,36 @@ class SchemaValidatorTest {
                             "required: not an array of unique strings"),
                     Arguments.of("a reference outside the file in contentSchema",
                             "{ \"contentSchema\": { \"$ref\": \"other.schema.json\" } }",
-                            "$ref: a reference outside the schema file"));
+                            "$ref: a reference outside the schema file"),
+                    Arguments.of("a pattern that does not compile", "{ \"pattern\": \"[\" }",
+                            "/pattern: not a regular expression that compiles"),
+                    Arguments.of("a pattern that does not compile in a property",
+                            "{ \"properties\": { \"a\": { \"type\": \"string\", \"pattern\": \"[\" } } }",
+                            "/properties/a/pattern: not a regular expression that compiles"),
+                    Arguments.of("a patternProperties key that does not compile",
+                            "{ \"type\": \"object\", \"patternProperties\": { \"[\": { \"type\": \"string\" } },"
+                                    + " \"required\": [\"a\"] }",
+                            "/patternProperties: a key not a regular expression that compiles"),
+                    Arguments.of("a pattern that does not compile below an e-mail shaped patternProperties key",
+                            "{ \"type\": \"object\", \"patternProperties\": { \"^[a-z]+@example\\\\.org$\":"
+                                    + " { \"type\": \"string\", \"pattern\": \"[\" } } }",
+                            "/patternProperties/*/pattern: not a regular expression that compiles"),
+                    Arguments.of("a patternProperties key that does not compile below an e-mail shaped key",
+                            "{ \"type\": \"object\", \"patternProperties\": { \"^[a-z]+@example\\\\.org$\":"
+                                    + " { \"type\": \"object\", \"patternProperties\": { \"[\": {} } } } }",
+                            "/patternProperties/*/patternProperties: a key not a regular expression that compiles"),
+                    Arguments.of("a pattern below an e-mail shaped key in a property named patternProperties",
+                            "{ \"type\": \"object\", \"properties\": { \"patternProperties\": { \"type\": \"object\","
+                                    + " \"patternProperties\": { \"^[a-z]+@example\\\\.org$\":"
+                                    + " { \"type\": \"string\", \"pattern\": \"[\" } } } } }",
+                            "/properties/patternProperties/patternProperties/*/pattern:"
+                                    + " not a regular expression that compiles"),
+                    Arguments.of("a pattern below an e-mail shaped key in a $defs entry named patternProperties",
+                            "{ \"$defs\": { \"patternProperties\": { \"type\": \"object\","
+                                    + " \"patternProperties\": { \"^[a-z]+@example\\\\.org$\":"
+                                    + " { \"type\": \"string\", \"pattern\": \"[\" } } } } }",
+                            "/$defs/patternProperties/patternProperties/*/pattern:"
+                                    + " not a regular expression that compiles"));
         }
 
         @ParameterizedTest(name = "GDR-FORMS-2: {0} is MALFORMED, naming the schema file")
