@@ -232,22 +232,9 @@ final class DraftStaging {
         if (paths.isEmpty()) {
             return Restoration.NOTHING;
         }
-        CloneReader clone = context.reader();
-        List<GitTreeEdit> edits = new ArrayList<>(paths.size());
+        List<GitTreeEdit> edits;
         try {
-            Optional<String> tip = clone.tip(restoring.draftRef());
-            if (tip.isEmpty()) {
-                return Restoration.SKIPPED;
-            }
-            boolean untouched = tip.get().equals(restoring.commitId());
-            if (!untouched && !clone.contains(tip.get(), restoring.commitId())) {
-                return Restoration.SKIPPED;
-            }
-            for (PathRestore path : paths) {
-                if (untouched || path.holdsStaged(clone.file(restoring.draftRef(), path.path()))) {
-                    edits.add(path.restore());
-                }
-            }
+            edits = restoreEdits(restoring, paths);
         } catch (ReadFailure e) {
             return Restoration.FAILED;
         }
@@ -261,6 +248,36 @@ final class DraftStaging {
             return Caller.IDENTITY_CHANGED.equals(restored.detail()) ? Restoration.SKIPPED : Restoration.FAILED;
         }
         return edits.size() == paths.size() ? Restoration.RESTORED : Restoration.PARTLY_RESTORED;
+    }
+
+    /**
+     * The edits that restore the draft, by the rules of {@link #restore}: every restoring edit when the tip of the draft
+     * is still the commit the call wrote; only those of the paths that still hold exactly what the call staged when the
+     * tip is a later draft commit with the call's commit in its history; none when the draft no longer exists or its
+     * tip does not have the call's commit in its history.
+     *
+     * @param restoring what restores the draft
+     * @param paths     its restoring edits, not empty
+     * @return the edits to write, in the order of {@code paths}; empty when nothing is to be put back
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    private List<GitTreeEdit> restoreEdits(Restoring restoring, List<PathRestore> paths) {
+        CloneReader clone = context.reader();
+        Optional<String> tip = clone.tip(restoring.draftRef());
+        if (tip.isEmpty()) {
+            return List.of();
+        }
+        boolean untouched = tip.get().equals(restoring.commitId());
+        if (!untouched && !clone.contains(tip.get(), restoring.commitId())) {
+            return List.of();
+        }
+        List<GitTreeEdit> edits = new ArrayList<>(paths.size());
+        for (PathRestore path : paths) {
+            if (untouched || path.holdsStaged(clone.file(restoring.draftRef(), path.path()))) {
+                edits.add(path.restore());
+            }
+        }
+        return edits;
     }
 
     /**

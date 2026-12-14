@@ -254,7 +254,7 @@ final class TransitionContext {
         if (!finalized.isOk()) {
             return new FormsResult<>(finalized.outcome(), null, finalized.detail());
         }
-        return FormsResult.ok(Objects.requireNonNull(finalized.value()) ? Optional.empty() : tip);
+        return FormsResult.ok(Boolean.TRUE.equals(finalized.value()) ? Optional.empty() : tip);
     }
 
     /**

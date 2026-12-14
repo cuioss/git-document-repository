@@ -145,6 +145,7 @@ final class LinkFields {
                 }
             }
             case null, default -> {
+                // null, a boolean or a number holds no string, so it adds no field
             }
         }
     }

@@ -265,17 +265,19 @@ class WorkflowStagesTest {
                 "workflows/stages.yaml", new Numbering("R-", 3));
         var stagedSchema = schema();
         var stagedTemplate = template();
+        var withTemplate = DocumentTransitionsTest.perDocument();
+        var defaultWorkflow = Workflow.defaultWorkflow();
 
         assertAll(
                 () -> assertEquals("template: given exactly when the kind declares one",
                         assertThrows(IllegalArgumentException.class,
-                                () -> DocumentTransitions.Definition.of(DocumentTransitionsTest.perDocument(),
-                                        stagedSchema, fine, null)).getMessage(),
+                                () -> DocumentTransitions.Definition.of(withTemplate, stagedSchema, fine, null))
+                                .getMessage(),
                         "no template for a kind with one"),
                 () -> assertEquals("template: given exactly when the kind declares one",
                         assertThrows(IllegalArgumentException.class,
                                 () -> DocumentTransitions.Definition.of(withoutTemplate, stagedSchema,
-                                        Workflow.defaultWorkflow(), stagedTemplate)).getMessage(),
+                                        defaultWorkflow, stagedTemplate)).getMessage(),
                         "a template for a kind without one"));
     }
 

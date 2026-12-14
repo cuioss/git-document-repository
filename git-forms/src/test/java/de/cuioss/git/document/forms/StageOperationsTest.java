@@ -984,11 +984,25 @@ class StageOperationsTest {
         IdentityVerifier neverCalled = mock(IdentityVerifier.class);
         replay(neverCalled);
         Attestation withoutTrailers = () -> null;
-        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(true),
+        // complete and reopen of triage both require verification, so each call would reach the verifier if the
+        // attestation were checked after it
+        var parsed = Workflow.parse("workflows/stages.yaml", bytes(TRANSITIONS + """
+                stages:
+                  - { name: triage, part: triage, complete: { verify-identity: true }, reopen: { verify-identity: true } }
+                  - name: assessment
+                    part: assessment
+                    after: [triage]
+                    when: { field: /triage/relevant, equals: true }
+                    narrative: [assessment-notes]
+                  - { name: response, part: response, after: [assessment] }
+                """));
+        assertTrue(parsed.isOk(), () -> "the workflow is read: " + parsed.detail());
+        var verifiedTriage = definition(Objects.requireNonNull(parsed.value()));
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, verifiedTriage,
                      new TestSigning(Integer.MAX_VALUE), neverCalled)) {
             value(fixture.writer().fetch());
 
-            var completed = fixture.transitions().complete(AUTHOR, withoutTrailers, key, "assessment",
+            var completed = fixture.transitions().complete(AUTHOR, withoutTrailers, key, "triage",
                     change(List.of()));
             var reopened = fixture.transitions().reopen(AUTHOR, withoutTrailers, key, "triage", change(List.of()));
 

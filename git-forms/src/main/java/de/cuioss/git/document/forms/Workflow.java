@@ -340,60 +340,103 @@ public final class Workflow {
      * @return the stages on a cycle
      */
     private static Set<String> onCycle(Map<String, List<String>> after, Set<String> settled) {
-        Map<String, Integer> order = new HashMap<>();
-        Map<String, Integer> low = new HashMap<>();
-        ArrayDeque<String> component = new ArrayDeque<>();
-        Set<String> onComponent = new HashSet<>();
-        Set<String> cyclic = new HashSet<>();
-        for (String start : after.keySet()) {
-            if (settled.contains(start) || order.containsKey(start)) {
-                continue;
+        return new CycleSearch(after, settled).run();
+    }
+
+    /**
+     * Tarjan's algorithm of {@link #onCycle} over an explicit stack of {@link Visit}s, each stage entered once and each
+     * of its {@code after} entries followed once, so the search is linear in the unsettled stages and their entries.
+     */
+    private static final class CycleSearch {
+
+        private final Map<String, List<String>> after;
+        private final Set<String> settled;
+        private final Map<String, Integer> order = new HashMap<>();
+        private final Map<String, Integer> low = new HashMap<>();
+        private final ArrayDeque<String> component = new ArrayDeque<>();
+        private final Set<String> onComponent = new HashSet<>();
+        private final Set<String> cyclic = new HashSet<>();
+
+        CycleSearch(Map<String, List<String>> after, Set<String> settled) {
+            this.after = after;
+            this.settled = settled;
+        }
+
+        /** Searches from every unsettled stage not yet entered and returns the stages on a cycle. */
+        Set<String> run() {
+            for (String start : after.keySet()) {
+                if (!settled.contains(start) && !order.containsKey(start)) {
+                    search(start);
+                }
             }
+            return cyclic;
+        }
+
+        /** The depth-first search from one stage, over an explicit stack. */
+        private void search(String start) {
             ArrayDeque<Visit> visits = new ArrayDeque<>();
-            visits.push(enter(start, after, order, low, component, onComponent));
+            visits.push(enter(start));
             while (!visits.isEmpty()) {
                 Visit visit = visits.peek();
                 if (visit.predecessors().hasNext()) {
-                    String next = visit.predecessors().next();
-                    if (settled.contains(next)) {
-                        continue;
-                    }
-                    if (!order.containsKey(next)) {
-                        visits.push(enter(next, after, order, low, component, onComponent));
-                    } else if (onComponent.contains(next)) {
-                        low.merge(visit.stage(), order.get(next), Math::min);
-                    }
-                    continue;
-                }
-                visits.pop();
-                if (!visits.isEmpty()) {
-                    low.merge(visits.peek().stage(), low.get(visit.stage()), Math::min);
-                }
-                if (low.get(visit.stage()).equals(order.get(visit.stage()))) {
-                    List<String> members = new ArrayList<>();
-                    String member;
-                    do {
-                        member = component.pop();
-                        onComponent.remove(member);
-                        members.add(member);
-                    } while (!member.equals(visit.stage()));
-                    if (members.size() > 1 || after.get(visit.stage()).contains(visit.stage())) {
-                        cyclic.addAll(members);
-                    }
+                    follow(visit, visit.predecessors().next(), visits);
+                } else {
+                    visits.pop();
+                    leave(visit, visits.peek());
                 }
             }
         }
-        return cyclic;
-    }
 
-    /** Numbers a stage for {@link #onCycle} and puts it on the stack of its component. */
-    private static Visit enter(String stage, Map<String, List<String>> after, Map<String, Integer> order,
-            Map<String, Integer> low, ArrayDeque<String> component, Set<String> onComponent) {
-        order.put(stage, order.size());
-        low.put(stage, order.get(stage));
-        component.push(stage);
-        onComponent.add(stage);
-        return new Visit(stage, after.get(stage).iterator());
+        /** Follows one {@code after} entry of the visited stage: enters an unvisited stage, or lowers the link. */
+        private void follow(Visit visit, String next, ArrayDeque<Visit> visits) {
+            if (settled.contains(next)) {
+                return;
+            }
+            if (!order.containsKey(next)) {
+                visits.push(enter(next));
+            } else if (onComponent.contains(next)) {
+                low.merge(visit.stage(), order.get(next), Math::min);
+            }
+        }
+
+        /**
+         * Leaves a visited stage: passes its link to the stage it was entered from, and closes its component when it is
+         * the root of one.
+         *
+         * @param parent the visit it was entered from, {@code null} for the start of the search
+         */
+        private void leave(Visit visit, @Nullable Visit parent) {
+            String stage = visit.stage();
+            if (parent != null) {
+                low.merge(parent.stage(), low.get(stage), Math::min);
+            }
+            if (low.get(stage).equals(order.get(stage))) {
+                closeComponent(stage);
+            }
+        }
+
+        /** Pops the component of its root; a component of more than one stage, or a stage after itself, is cyclic. */
+        private void closeComponent(String root) {
+            List<String> members = new ArrayList<>();
+            String member;
+            do {
+                member = component.pop();
+                onComponent.remove(member);
+                members.add(member);
+            } while (!member.equals(root));
+            if (members.size() > 1 || after.get(root).contains(root)) {
+                cyclic.addAll(members);
+            }
+        }
+
+        /** Numbers a stage and puts it on the stack of its component. */
+        private Visit enter(String stage) {
+            order.put(stage, order.size());
+            low.put(stage, order.get(stage));
+            component.push(stage);
+            onComponent.add(stage);
+            return new Visit(stage, after.get(stage).iterator());
+        }
     }
 
     /**
