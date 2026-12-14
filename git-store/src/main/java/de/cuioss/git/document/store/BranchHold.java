@@ -690,7 +690,8 @@ final class BranchHold {
                 throws IOException {
             List<ObjectId> bases = mergeBases(ours, theirs);
             boolean firstParentOnly = bases.size() > 1 || refused(bases, ours, theirs);
-            Map<ByteBuffer, Entry> original = baseEntries(bases, paths);
+            // the merge base is not read for a merge that takes the first parent: its tree may be too large to load
+            Map<ByteBuffer, Entry> original = firstParentOnly ? Map.of() : baseEntries(bases, paths);
             Map<ByteBuffer, Entry> left = entries(ours.getTree(), paths);
             Map<ByteBuffer, Entry> right = entries(theirs.getTree(), paths);
             Map<ByteBuffer, Set<Entry>> restored = new HashMap<>();
