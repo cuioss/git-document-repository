@@ -313,7 +313,8 @@ class FirstLoginTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"pseudonym: p-00000000000000000000000001\n", "<<<<<<< ours\n- a\n", "too large"})
+    @ValueSource(strings = {"pseudonym: p-00000000000000000000000001\n", "<<<<<<< ours\n- a\n", "- [a\n", "- &a x\n",
+            "too large"})
     @DisplayName("GDR-DIR-3, GDR-DIR-6: create is MALFORMED and writes nothing while erasures.yaml of the tip does not read")
     void shouldRefuseCreateOverUnreadableErasures(String erasures, @Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
@@ -345,7 +346,11 @@ class FirstLoginTest {
             commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES, "[]\n"));
             var repaired = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
 
-            assertEquals(held, value(repaired), () -> "the repaired file admits the create: " + repaired.detail());
+            assertAll(
+                    () -> assertEquals(held, value(repaired),
+                            () -> "the repaired file admits the create: " + repaired.detail()),
+                    () -> assertEquals(List.of(path(held)), entryFiles(remote.repository()),
+                            "main holds the entry of the held pseudonym"));
         }
     }
 

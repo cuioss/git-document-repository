@@ -415,7 +415,8 @@ new pseudonym, which nothing links to the erased one, and a `create` after that 
 `FirstLoginTest#shouldDropErasedPseudonymAfterRefusedCreate`). Every other refusal of `create` keeps the held
 pseudonym.
 
-While `erasures.yaml` does not read as a sequence, because it is larger than 1 MiB, no YAML or has another root,
+While `erasures.yaml` does not read as a sequence, because it is larger than 1 MiB, has another root or is YAML the
+reader refuses (not well-formed, or with an anchor, an alias, an explicit tag or a second document, for example),
 `create` cannot tell whether it records the held pseudonym: it is `MALFORMED` with
 `erasures.yaml: does not read as a sequence of at most 1048576 bytes`, writes nothing and keeps the held pseudonym,
 so it succeeds after the operator repairs the file

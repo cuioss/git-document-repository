@@ -251,8 +251,8 @@ and domain terms, repositories of an installation, rotation of `persons`
 a|* xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]: one open defect. No `git-forms` code checks a person field
 for a known pseudonym.
 * xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]: followed by the five modules that log; `git-testing` logs nothing.
-* xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. `git-core`, `git-testing`, `git-store` and
-`git-timestamp` declare EasyMock; `git-forms` and `git-directory` declare none and write doubles of simple functional
+* xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. `git-core`, `git-testing`, `git-store`,
+`git-timestamp` and `git-directory` declare EasyMock; `git-forms` declares none and writes doubles of simple functional
 contracts by hand.
 * xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1] and xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2]: covered by tests of `git-store`.
 * xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]: covered by tests of `git-store` (write path, signature, finalize, index, listeners,

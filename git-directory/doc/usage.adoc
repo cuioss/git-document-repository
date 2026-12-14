@@ -216,11 +216,13 @@ continue the first login, call `login` again, which holds a new pseudonym that n
 then `create` or `bind` (`FirstLoginTest#shouldDropErasedPseudonymAfterRefusedCreate`); no `drop` is needed. Every
 other refusal of `create` keeps the held pseudonym.
 
-While `erasures.yaml` of the tip does not read as a sequence (larger than 1 MiB, no YAML, or another root), `create`
-cannot tell whether the held pseudonym is erased: it is `MALFORMED` with
-`erasures.yaml: does not read as a sequence of at most 1048576 bytes`, keeps the held pseudonym and writes no entry
-until the file is repaired (`FirstLoginTest#shouldRefuseCreateOverUnreadableErasures`). `bind` and `saveUnbound` do
-not check the file. A file without content, or with comments only, records no erasure.
+While `erasures.yaml` of the tip does not read as a sequence, `create` cannot tell whether the held pseudonym is
+erased: it is `MALFORMED` with `erasures.yaml: does not read as a sequence of at most 1048576 bytes`, keeps the held
+pseudonym and writes no entry until the file is repaired
+(`FirstLoginTest#shouldRefuseCreateOverUnreadableErasures`). A file does not read when it is larger than 1 MiB, has
+another root, or is YAML the reader of the directory refuses: not well-formed, or with an anchor, an alias, an explicit
+tag or a second document, for example. `bind` and `saveUnbound` do not check the file. A file without content, or with
+comments only, records no erasure.
 
 While a first login holds a pseudonym, `pseudonym(authority, subject)` answers it on every thread, so a write the
 application makes for that person meanwhile is authored under a pseudonym that has no entry yet. A `create` gives that
