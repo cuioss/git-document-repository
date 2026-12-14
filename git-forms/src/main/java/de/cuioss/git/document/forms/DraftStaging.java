@@ -189,12 +189,14 @@ final class DraftStaging {
 
     /**
      * Restores the author's draft after a stage operation that was not performed (GDR-FORMS-5), and after a transition
-     * whose draft write overtook one of the author ({@link #draftWithState}): one more draft commit puts back, at the paths the draft write of {@link #draftWithState} changed, the file the first parent of the draft
-     * commit that write made holds there, the draft as it was right before the write or the branch a new draft started
-     * from, with its content and its mode (regular, executable or symbolic link), and deletes a path that held none. So
-     * the staged part with {@value Stages#COMPLETION} added or removed, the file of the document or entry and the caller's edits of the call leave no change behind: the next save or stage
-     * operation of the author sees the draft as it was before the call, and a draft the call created holds no change.
-     * The draft's changes are those since the commit it started from, so the two commits leave none.
+     * whose draft write overtook one of the author: one more draft commit puts back, at the paths the draft write of
+     * {@link #draftWithState} changed, the file the first parent of the draft commit that write made holds there, the
+     * draft as it was right before the write or the branch a new draft started from, with its content and its mode
+     * (regular, executable or symbolic link), and deletes a path that held none. So the staged part with
+     * {@value Stages#COMPLETION} added or removed, the file of the document or entry and the caller's edits of the call
+     * leave no change behind: the next save or stage operation of the author sees the draft as it was before the call,
+     * and a draft the call created holds no change. The draft's changes are those since the commit it started from, so
+     * the two commits leave none.
      * <p>
      * Draft writes take no lock against a running save, so the author may have written the draft again meanwhile, an
      * autosave for example. The restore does not overwrite a write it sees: when the tip of the draft is still the

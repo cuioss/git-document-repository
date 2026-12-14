@@ -135,11 +135,11 @@ final class TransitionSave {
     /**
      * Ends a transition that saved nothing: a stage operation (GDR-FORMS-5), and a transition whose draft write
      * overtook one of the author, restores the author's draft first ({@link DraftStaging#restore}), so what it staged
-     * leaves no change behind. The restore is best effort: whatever it did, the result is the one passed in. A restore that put nothing back because the clone could
-     * not be read or the draft write failed ({@link DraftStaging.Restoration#FAILED}), or that put back only the paths
-     * no later draft write changed ({@link DraftStaging.Restoration#PARTLY_RESTORED}), is logged as
-     * {@code GIT_FORMS-100} with the mechanism and the name of the restoration only, under the logger of
-     * {@link DocumentTransitions}.
+     * leaves no change behind. The restore is best effort: whatever it did, the result is the one passed in. A restore
+     * that put nothing back because the clone could not be read or the draft write failed
+     * ({@link DraftStaging.Restoration#FAILED}), or that put back only the paths no later draft write changed
+     * ({@link DraftStaging.Restoration#PARTLY_RESTORED}), is logged as {@code GIT_FORMS-100} with the mechanism and the
+     * name of the restoration only, under the logger of {@link DocumentTransitions}.
      */
     private Result notSaved(TransitionCall call, DraftStaging.Drafted drafted, Result result) {
         DraftStaging.Restoration restoration = staging.restore(call, drafted);
