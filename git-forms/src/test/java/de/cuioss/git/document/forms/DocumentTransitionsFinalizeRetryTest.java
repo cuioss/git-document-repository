@@ -644,7 +644,7 @@ class DocumentTransitionsFinalizeRetryTest {
                     () -> assertEquals(lastSave, tip(remote.repository(), StoreReferences.target(key)),
                             "no further save"),
                     () -> assertEquals(List.of(lastSave.name()), new CloneReader(remote.repository())
-                                    .trailerValues(v3.commitId(), TransitionContext.SOURCE_COMMIT),
+                            .trailerValues(v3.commitId(), TransitionContext.SOURCE_COMMIT),
                             "the Source-Commit of v3 is the last save"));
         }
     }
