@@ -95,7 +95,8 @@ final class TransitionSave {
     /**
      * The save of a transition on {@code save} or {@code finalize}: the base of the merge, the draft with the state,
      * the save with the step, the verification of an unchanged save, and for {@code finalize} the finalize after it.
-     * The save and the finalize record what they wrote in the receipt before their events are emitted.
+     * The save, the second save of an unchanged save whose output is stale ({@link UnchangedSave#verifySaved}) and the
+     * finalize record what they wrote in the receipt before their events are emitted.
      */
     private Result save(TransitionCall call, SaveReceipt receipt) {
         StoreResult<String> draftRef = StoreReferences.draft(call.pseudonym(), call.key());
@@ -196,15 +197,17 @@ final class TransitionSave {
 
     /**
      * Continues after a save: a save that did not run the step was unchanged and is verified first, then the
-     * transition is performed with the saved commit, finalized for {@code finalize}. A save whose step allocated a
-     * running number (GDR-FORMS-9) continues with the key of that number: the finalize finalizes the entry under it,
-     * {@link Result.Performed#key()} reports it, and so does {@link Result.NotPerformed#allocatedKey()} of a finalize
-     * that failed or created no version of the saved state, under which the caller performs the transition again.
+     * transition is performed with the saved commit, finalized for {@code finalize}; when the verification rewrites a
+     * stale output, its second save records its commit in the receipt, replacing the first. A save whose step
+     * allocated a running number (GDR-FORMS-9) continues with the key of that number: the finalize finalizes the entry
+     * under it, {@link Result.Performed#key()} reports it, and so does {@link Result.NotPerformed#allocatedKey()} of a
+     * finalize that failed or created no version of the saved state, under which the caller performs the transition
+     * again.
      */
     private Result afterSave(TransitionCall call, TransitionStep step, String commitId, SaveReceipt receipt) {
         String saved = commitId;
         if (!step.ran()) {
-            Result verified = unchanged.verifySaved(call, commitId);
+            Result verified = unchanged.verifySaved(call, commitId, receipt);
             if (!(verified instanceof Result.Performed performed)) {
                 return verified;
             }

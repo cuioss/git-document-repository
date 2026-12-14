@@ -1656,19 +1656,20 @@ unchanged. The receipt holds the commit, the version and the key also when the c
   the call on every attempt and replaces it with the key of the number it allocates (`TransitionStep`), before the
   store commits and pushes. So the receipt holds the key of the attempt the store pushed, under which the caller finds
   the entry and performs the transition again.
-* *Commit.* The save that ran the transition step records the commit it pushed, before its events are emitted.
+* *Commit.* The save that ran the transition step records the commit it pushed, before its events are emitted. A save
+  that changed nothing writes no commit and records the tip of the target branch; when the output on that tip is stale,
+  the second save that rewrites it (`UnchangedSave`) takes the same receipt and replaces that commit with its own,
+  before its events are emitted.
 * *Version.* The finalize of a `finalize` transition, a resumed one included, records the version commit and, when it
   completed, the `Version`.
 
-*What takes no receipt.* The receipt covers only the save that ran the transition step, and the finalize. An
-`intermediate-save` writes a draft only and records nothing. The second save that rewrites a stale output after an
-unchanged save (`UnchangedSave`) takes none either: the receipt then holds the commit of the first save, and the
-`Result.Performed` names the commit the transition continued with. A receipt is confined to the thread of its call, so
-two transitions running at the same time each take their own.
+*What takes no receipt.* An `intermediate-save` writes a draft only and records nothing. A receipt is confined to the
+thread of its call, so two transitions running at the same time each take their own.
 
 Tests: `RunningNumbersTest.firstSaveWithThrowingListenerFillsTheReceipt` (the allocated key `R-001` and the pushed
-commit after a throwing listener) and `DocumentTransitionsTest.throwingListenerLeavesTheReceipt` (the commit of a save
-and the version of a finalize).
+commit after a throwing listener), `DocumentTransitionsTest.throwingListenerLeavesTheReceipt` (the commit of a save
+and the version of a finalize) and `DocumentTransitionsTest.throwingListenerAfterStaleOutputRewriteLeavesItsCommit`
+(the commit of the second save that rewrote a stale output).
 
 [#GDR-FORMS-13]
 == GDR-FORMS-13: Person Fields

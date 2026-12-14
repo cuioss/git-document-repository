@@ -465,11 +465,9 @@ throws an `IllegalStateException`; the `try` stands for the application's handli
 The caller performs the next transition under `saved`, as after `Performed.key()`. For a `finalize` transition the
 receipt holds the `Version` too (`DocumentTransitionsTest.throwingListenerLeavesTheReceipt`).
 
-The receipt covers only the save that ran the transition step, and the finalize:
-
-* an `intermediate-save` writes a draft only and records nothing;
-* the second save that rewrites a stale output after an unchanged save takes no receipt, so the receipt holds the
-  commit of the first save.
+An `intermediate-save` writes a draft only and records nothing. When a save changed nothing and the output on the
+saved commit is stale, the second save that rewrites the output records its commit in the same receipt
+(`DocumentTransitionsTest.throwingListenerAfterStaleOutputRewriteLeavesItsCommit`).
 
 Create one receipt per call; the forms without a receipt are unchanged. Details:
 xref:design.adoc#transition-receipt[`git-forms` Design, The Receipt of a Transition].

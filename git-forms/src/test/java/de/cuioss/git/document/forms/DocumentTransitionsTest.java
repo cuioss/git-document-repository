@@ -1094,6 +1094,42 @@ class DocumentTransitionsTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-10: a listener that throws after the rewrite of a stale output leaves the rewrite's commit in the receipt")
+    void throwingListenerAfterStaleOutputRewriteLeavesItsCommit(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var stale = commit(remote.repository(), target, Map.of(
+                directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved"),
+                directory(key) + "narrative/summary.adoc", bytes("A summary.\n"),
+                directory(key) + DocumentLayout.OUTPUT_FILE, bytes("stale\n")), main);
+        var thrown = new IllegalStateException("listener");
+        try (var fixture = openSelfLoops(remote)) {
+            value(fixture.writer().fetch());
+            var transitions = fixture.transitions();
+            var receipt = new SaveReceipt();
+            var resave = DocumentTransitions.Change.of(List.of(), "Transition resave");
+            IllegalStateException failure;
+            try (var onTarget = fixture.writer().subscribe(target, (branch, commitId) -> {
+                     throw thrown;
+                 })) {
+                failure = assertThrows(IllegalStateException.class,
+                        () -> transitions.perform(TestPersons.caller("p-author"), ATTESTATION, key, "resave", resave,
+                                receipt),
+                        "the exception of the listener replaces the result of the rewrite");
+            }
+
+            var rewritten = Objects.requireNonNull(tip(remote.repository(), target), "the rewrite");
+            assertAll(
+                    () -> assertEquals(thrown, failure, "the exception passed on unchanged"),
+                    () -> assertNotEquals(stale, rewritten, "the stale output rewritten by a second save"),
+                    () -> assertEquals(Optional.of(rewritten.name()), receipt.commitId(),
+                            "the receipt holds the commit of the rewrite, not of the unchanged save"),
+                    () -> assertEquals(Optional.of(key), receipt.key(), "the key of the transition"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: a self-loop save that changes data runs the step once and writes one commit")
     void changedSelfLoopSaveIsOneCommit(@Remote LocalRemote remote) {
         seedMain(remote);

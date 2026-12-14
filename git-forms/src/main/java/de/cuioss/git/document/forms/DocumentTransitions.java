@@ -136,7 +136,8 @@ import org.jspecify.annotations.Nullable;
  * {@link de.cuioss.git.document.store.CommitListener} called after a save or a finalize of the transition pushed
  * propagates in place of the result, as the store documents. The forms of {@link #perform}, {@link #complete} and
  * {@link #reopen} that take a {@link SaveReceipt} leave the caller what was written all the same: the store records the
- * commit of the save and the version of the finalize before those callbacks run, and the step records the key of the
+ * commit of the save, also of the second save that rewrites a stale output, and the version of the finalize before
+ * those callbacks run, and the step records the key of the
  * running number it allocated to a new entry before the commit is pushed (GDR-FORMS-9), so the caller finds the entry
  * and performs the transition again under that key.
  * <p>
@@ -288,7 +289,9 @@ public final class DocumentTransitions {
      * Performs a transition of the workflow on a document or entry like
      * {@link #perform(Caller, Attestation, DocumentKey, String, Change)} and records what it wrote in the caller's
      * receipt (GDR-STORE-10, GDR-FORMS-9). The save and the finalize of the transition record there, before their
-     * events reach the indexes and the listeners, the commit they wrote and the version of the finalize; the step of
+     * events reach the indexes and the listeners, the commit they wrote and the version of the finalize; so does the
+     * second save that rewrites an output that is stale on the commit of an unchanged save, replacing the commit of the
+     * first, whose own save wrote no commit and recorded the tip of the target branch; the step of
      * the first save of a new entry of a numbered kind replaces the key of the call with the key of the running number
      * it allocated, before the commit is pushed. When an {@link de.cuioss.git.document.store.IndexContributor} or a
      * {@link de.cuioss.git.document.store.CommitListener} throws after the push, its exception propagates in place of
@@ -367,7 +370,9 @@ public final class DocumentTransitions {
     /**
      * Completes a stage of a document like {@link #complete(Caller, Attestation, DocumentKey, String, Change)} and
      * records the commit its save wrote in the caller's receipt before the events of the save reach the indexes and the
-     * listeners, so the receipt holds it also when one of them throws and its exception replaces the result.
+     * listeners, so the receipt holds it also when one of them throws and its exception replaces the result. When the
+     * save changed nothing and the output is stale on the saved commit, the second save that rewrites it records its
+     * commit there in the same way.
      *
      * @param caller      the caller, as for the receipt-less form
      * @param attestation what the caller attests about themselves, as for {@link #perform}
