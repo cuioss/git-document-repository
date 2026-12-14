@@ -353,9 +353,6 @@ final class PersonIndex {
      * @return whether an item records it
      */
     static boolean erasureRecords(byte[] content, String pseudonym) {
-        if (content.length > DirectoryYaml.MAX_FILE_BYTES) {
-            return false;
-        }
         StoreResult<Object> read = DirectoryYaml.read(content);
         if (!read.isOk() || !(read.value() instanceof List<?> items)) {
             return false;
