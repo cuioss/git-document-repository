@@ -677,8 +677,7 @@ public final class StoreIndex<E> implements AutoCloseable {
         @Nullable Map<DocumentKey, Map<String, ObjectId>> recorded = failures.get(source);
         if (recorded != null) {
             for (DocumentKey key : List.copyOf(recorded.keySet())) {
-                if (scope.covers(key)
-                        && !collectionFiles(enumerated, tree, key.collection()).documents().containsKey(key)) {
+                if (!collectionFiles(enumerated, tree, key.collection()).documents().containsKey(key)) {
                     forget(source, key);
                 }
             }
