@@ -70,7 +70,8 @@ import org.jspecify.annotations.Nullable;
  * segment, a backslash and a NUL character are refused. The option is the store's own: stock
  * {@code ssh-keygen -Y verify}, and with it {@code git verify-commit}, refuses a line with it
  * ({@code bad options: unknown key option}) and so verifies no key listed only on such a line; no stock tool ignores
- * the restriction. A file of anchor keys ({@link #fromAnchor}) takes no {@code paths}.</li>
+ * the restriction. A file of anchor keys ({@link #fromAnchor}, and the file {@link VerifyAnchors} reads) takes no
+ * {@code paths}, and {@link SignedAnchorProvider#verifier} refuses allowed signers with such a line.</li>
  * </ul>
  * Each option may be given once; a line that repeats {@code valid-after}, {@code valid-before}, {@code namespaces} or
  * {@code paths}, and a line whose {@code valid-before} is not after its {@code valid-after}, is refused, so no later
@@ -188,6 +189,19 @@ public final class AllowedSigners {
      */
     public static StoreResult<AllowedSigners> read(Path file) {
         return read(file, SIGNING_KEY);
+    }
+
+    /**
+     * Reads an allowed-signers file of anchor keys, the file {@link VerifyAnchors} is given: the results of
+     * {@link #read(Path)} with the details naming {@code anchor.signed.allowed-signers}, and a line with {@code paths}
+     * refused as {@link StoreOutcome#MALFORMED} with {@code line <n>: }{@value #PATHS_NOT_FOR_ANCHOR} (GDR-STORE-26).
+     *
+     * @param file the file
+     * @return the result of the read
+     * @throws NullPointerException if {@code file} is {@code null}
+     */
+    static StoreResult<AllowedSigners> readAnchor(Path file) {
+        return read(file, ANCHOR_KEY);
     }
 
     private static StoreResult<AllowedSigners> read(Path file, String key) {

@@ -40,7 +40,9 @@ import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
  * </pre>
  *
  * It opens the repository at {@code <git-dir>} on a {@link RefusingFS}, reads the anchor allowed signers from the file
- * {@code <anchor-allowed-signers>} ({@link AllowedSigners#read}), runs {@link AnchorVerification#verifyAnchors} with
+ * {@code <anchor-allowed-signers>} as a file of anchor keys, so a line with {@code paths} ends the run as
+ * {@link StoreOutcome#MALFORMED} with {@code line <n>: paths not supported for anchor keys} (GDR-STORE-26), runs
+ * {@link AnchorVerification#verifyAnchors} with
  * {@link SignedAnchorProvider#verifier(AllowedSigners)}, and prints one line per finding to standard output:
  * {@code <kind> <subject>}, followed by the listed reference for a reference finding, by the checkpoint tag for a
  * finding of the checkpoint chain ({@link AnchorVerification.Kind#CHECKPOINT_CHAIN_BROKEN},
@@ -123,7 +125,7 @@ public final class VerifyAnchors {
             err.println(INVALID_PATH);
             return FAILED;
         }
-        var allowedSigners = AllowedSigners.read(allowedSignersFile);
+        var allowedSigners = AllowedSigners.readAnchor(allowedSignersFile);
         if (!allowedSigners.isOk()) {
             return failed(err, allowedSigners);
         }

@@ -377,6 +377,8 @@ NOTE: Not met: design, implemented by PLAN-19.
 
 Source: the owner's decisions q1 to q10 of 2026-12-14, recorded in
 xref:../concepts/identity-and-signing.adoc#_paths_of_a_signing_key[Identity and Signing, Paths of a Signing Key].
+The refusal to push a commit of the store's own that it would hold a branch before is not one of those decisions: q10
+states it for a commit above 16 MiB only, and for every other such commit it follows from the hold.
 
 * An entry of `signing.allowed-signers` may carry the option `paths="..."`: a non-empty, comma-separated list of
   repository-relative paths. Each is a file, or a directory with a trailing `/`.
@@ -420,7 +422,9 @@ parent holds the file, and absent where that parent lacks it.
 * Without `signing.allowed-signers`, or with no restricted entry in it, the store must check nothing.
 * A configured `signing.allowed-signers` that cannot be read must end the opening or fetch with the result of that
   read.
-* A path restriction in `anchor.signed.allowed-signers` must make that file unreadable (<<GDR-STORE-18>>).
+* A path restriction in `anchor.signed.allowed-signers` must make that file unreadable (<<GDR-STORE-18>>), on every
+  route it is read by: the store's configuration, the anchor verification from CI, and a verifier an application builds
+  from allowed signers it read itself. A key listed with one must never count for a proof without its restriction.
 * While any branch is held, the store must create no new checkpoint (<<GDR-STORE-16>>), and must still anchor every
   version.
 

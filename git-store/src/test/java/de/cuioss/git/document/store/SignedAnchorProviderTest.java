@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -325,6 +326,25 @@ class SignedAnchorProviderTest {
                     () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED,
                             "signed: no anchor key, the provider only verifies"), result, "refused"),
                     () -> assertEquals("signed", verifier.id(), "the id"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-26: a verifier refuses allowed signers that restrict a key to paths, naming none")
+        void verifierRefusesRestrictedSigners() throws Exception {
+            String restrictedPath = Generators.letterStrings(8, 12).next() + "/";
+            var restricted = allowedSigners(source.key(), "namespaces=\"" + SignedAnchorProvider.NAMESPACE
+                    + "\",paths=\"" + restrictedPath + "\" ");
+
+            var thrown = assertThrows(IllegalArgumentException.class, () -> SignedAnchorProvider.verifier(restricted),
+                    "a key restricted to paths is no anchor key");
+
+            String message = String.valueOf(thrown.getMessage());
+            String key = source.key().publicKeyLine().split(" ")[1];
+            assertAll(
+                    () -> assertEquals("signed: anchor keys take no paths", message, "the constant message"),
+                    () -> assertFalse(message.contains(restrictedPath), "no path"),
+                    () -> assertFalse(message.contains(PRINCIPAL), "no principal"),
+                    () -> assertFalse(message.contains(key), "no key"));
         }
     }
 

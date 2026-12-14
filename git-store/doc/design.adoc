@@ -1517,9 +1517,18 @@ a new signature unless the notes tip moved (<<anchoring-implementation>>). One s
 
 `anchor.signed.max-clock-skew`, like every configured duration, is at most 100 years (<<GDR-STORE-20>>).
 
-*No path restriction for anchor keys.* `AllowedSigners.fromAnchor` refuses a line of `anchor.signed.allowed-signers`
-with `paths` as `MALFORMED`, detail `line <n>: paths not supported for anchor keys`, and with it the whole file
-(<<GDR-STORE-26>>). An anchor key signs statements, not commits, so a path scope would have nothing to apply to.
+*No path restriction for anchor keys.* An anchor key signs statements, not commits, so a path scope would have nothing
+to apply to, and a key listed with one must not count as unrestricted (<<GDR-STORE-26>>). Every route refuses it:
+
+* `AllowedSigners.fromAnchor` refuses a line of `anchor.signed.allowed-signers` with `paths` as `MALFORMED`, detail
+  `line <n>: paths not supported for anchor keys`, and with it the whole file.
+* `VerifyAnchors` reads its `<anchor-allowed-signers>` file as a file of anchor keys (the package-private
+  `AllowedSigners.readAnchor`), so such a line ends the run with exit `2` and `MALFORMED line <n>: paths not supported
+  for anchor keys` on standard error, naming the line number only. Test: `VerifyAnchorsTest`.
+* `SignedAnchorProvider.verifier(allowedSigners)` throws an `IllegalArgumentException` with the constant message
+  `signed: anchor keys take no paths`, naming no key, principal or path (<<GDR-NFR-3>>), when the allowed signers carry
+  a line with `paths`. An application that reads the file itself with `AllowedSigners.read`, which accepts `paths` for
+  commit-signing keys, cannot build a verifier on which such a key counts. Test: `SignedAnchorProviderTest`.
 
 *Limit.* `obtain` reads the previous proof's statement for its sequence number, time and SHA-256 without verifying
 its signature: the anchor key may have been rotated, and the signing instance need not hold the anchor allowed
@@ -1622,7 +1631,8 @@ every class below the dependency threshold of Sonar's `java:S6539` without a sup
   version, magic, signature type) and checks the key against `anchor.signed.allowed-signers`
   (`AllowedSigners.fromAnchor`) at the statement's time; a key without a `namespaces` option or listing the namespace
   is usable. `StoreProviders.select` builds it for `anchor.provider` `signed` (<<GDR-STORE-15>>);
-  `SignedAnchorProvider.verifier(allowedSigners)` builds a verify-only instance for CI.
+  `SignedAnchorProvider.verifier(allowedSigners)` builds a verify-only instance for CI and refuses allowed signers with
+  a line with `paths` (<<GDR-STORE-26>>).
 * *Verification.* `AnchorVerification.verifyAnchors(repository, provider)` only reads and returns a `StoreResult` of
   an `AnchorVerification.Report`: the numbers of checkpoints, subjects and proofs, and the findings, logged as
   `GIT_STORE-10` with the counts only. A shallow repository (JGit 7.8.1 `ObjectDatabase.getShallowCommits`) is
@@ -1654,7 +1664,8 @@ that several checkpoints list unchanged.
 opens the repository read-only on `RefusingFS` and prints `<kind> <subject>` per finding, followed by the listed
 reference or the outcome where the finding has one. Exit codes and conventions are those of `VerifySignatures`
 (<<GDR-STORE-14>>): `0` without a finding, `1` with one, `2` for any other failure; UTF-8 output; no path, key or
-principal printed; the allowed-signers file from the trusted CI configuration. The checkpoint and notes commits verify
+principal printed; the allowed-signers file from the trusted CI configuration, read as a file of anchor keys, so a line
+with `paths` exits `2` as `MALFORMED` (<<GDR-STORE-26>>). The checkpoint and notes commits verify
 under `VerifySignatures` with the commit-signing key.
 
 [#GDR-STORE-19]
@@ -1822,9 +1833,13 @@ key, principal or path:
 |an entry that starts with `/` |`path absolute`
 |an entry with a `.`, `..` or empty segment |`path segment not allowed`
 |an entry with a backslash or a NUL character |`path character not allowed`
-|a line with `paths` in `anchor.signed.allowed-signers` (`AllowedSigners.fromAnchor`) |`paths not supported for anchor
-keys` (<<GDR-STORE-18>>)
+|a line with `paths` in a file of anchor keys: `anchor.signed.allowed-signers` (`AllowedSigners.fromAnchor`) or the
+file `VerifyAnchors` is given |`paths not supported for anchor keys` (<<GDR-STORE-18>>)
 |===
+
+`SignedAnchorProvider.verifier` refuses allowed signers with such a line, read with `AllowedSigners.read`, by an
+`IllegalArgumentException` with the constant message `signed: anchor keys take no paths`
+(<<GDR-STORE-18>>).
 
 The `toString()` of an entry and of a path scope names the number of paths only.
 

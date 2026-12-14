@@ -379,8 +379,16 @@ comma-separated list of repository-relative files and directories, a directory w
 Source: `BranchHoldTest`, whose fixture file holds this line. The option combines with `namespaces`, `valid-after`
 and `valid-before`. A path is compared byte for byte with the UTF-8 bytes of the listed entry
 (`BranchHoldTest.scopeComparedByBytes`). Several lines of one key add up their paths, and one line of the key without `paths` lets it
-count for every path. The file `anchor.signed.allowed-signers` takes no `paths`: a line with it is `MALFORMED`
-(xref:design.adoc#GDR-STORE-18[GDR-STORE-18]).
+count for every path. A file of anchor keys takes no `paths`, and every route refuses a line with it
+(xref:design.adoc#GDR-STORE-18[GDR-STORE-18]):
+
+* `AllowedSigners.fromAnchor` reads `anchor.signed.allowed-signers` as `MALFORMED`, detail `line <n>: paths not
+  supported for anchor keys`.
+* `VerifyAnchors` exits `2` and prints `MALFORMED line <n>: paths not supported for anchor keys` to standard error
+  (`VerifyAnchorsTest.restrictedAnchorKeyExitsTwo`).
+* An application that reads the file itself with `AllowedSigners.read` gets allowed signers on which
+  `SignedAnchorProvider.verifier` throws an `IllegalArgumentException` with the message
+  `signed: anchor keys take no paths` (`SignedAnchorProviderTest.Obtain.verifierRefusesRestrictedSigners`).
 
 A commit of a restricted key that changes a path outside its paths is unverified as `OUTSIDE_PATHS`, in
 `SignatureVerification.verify` and `VerifySignatures` alike. The writer also holds the branch before it on every open

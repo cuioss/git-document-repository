@@ -308,4 +308,24 @@ class VerifyAnchorsTest {
         assertNoSecret(unreadable, missing, gitDir(remote));
         assertNoSecret(noRepository, notRepository, signers);
     }
+
+    @Test
+    @DisplayName("GDR-STORE-26: an anchor key restricted to paths exits 2 as MALFORMED naming the line number only")
+    void restrictedAnchorKeyExitsTwo(@Remote LocalRemote remote) throws Exception {
+        commit(remote.repository(), StoreReferences.MAIN);
+        anchor(remote);
+        String restrictedPath = word() + "/";
+        String signers = Files.writeString(temp.resolve(word()), "# " + word() + "\n" + PRINCIPAL + " namespaces=\""
+                + SignedAnchorProvider.NAMESPACE + "\",paths=\"" + restrictedPath + "\" "
+                + anchorKeys.key().publicKeyLine() + "\n", US_ASCII).toString();
+
+        var run = run(gitDir(remote), signers);
+
+        assertAll(
+                () -> assertEquals(VerifyAnchors.FAILED, run.code(), "exit 2"),
+                () -> assertEquals("", run.out(), "nothing on standard output"),
+                () -> assertEquals("MALFORMED line 2: paths not supported for anchor keys\n", run.err(),
+                        "the line number and the reason"));
+        assertNoSecret(run, gitDir(remote), signers, restrictedPath);
+    }
 }
