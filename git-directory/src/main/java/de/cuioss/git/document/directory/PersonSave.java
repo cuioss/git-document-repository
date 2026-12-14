@@ -27,7 +27,6 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.function.ToLongFunction;
 import java.util.stream.Stream;
 
@@ -69,7 +68,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The store also calls no step for a draft it finds unchanged against the tip the draft started on, which a draft left
  * behind can be while {@code main} holds other content. The store deletes that draft, and the save runs once more, so
- * a save that is reported as saved has run its check.
+ * a save that is reported as saved has run its check. The second run adds onto no draft: one another writer added
+ * between the two runs is kept, and the save ends as a conflict.
  * <p>
  * A step that refuses records its {@link Reason} in itself, since a {@link SaveStep.Refusal} carries no text, and the
  * save maps it to {@link Result.Refused}.
@@ -267,12 +267,14 @@ final class PersonSave {
      * is fetched, and when the edits still change nothing on the fetched
      * tip, the check runs on that tip, its refusal ends the save as {@link Refused} and its acceptance as
      * {@link Saved} with no commit written; edits the check adds that would change the tip are saved with the draft's.
-     * Otherwise the draft is saved, its step checking the tip of every attempt.
+     * Otherwise the draft is saved, its step checking the tip of every attempt. An end decided on the fetched tip
+     * checks the attestation first ({@link StoreWriter#checkAttestation}), as the writer does for a save it takes.
      * <p>
      * A draft a failed or refused save left behind can hold these edits already. The store then finds no change in the
      * draft, calls no step and deletes it, although {@code main} may hold other content meanwhile. The save therefore
-     * runs once more, without that draft; a second run that ends the same way is the passed-on
-     * {@link GitOutcome#CONFLICT}.
+     * runs once more. That run writes its draft only where none exists ({@link StoreWriter#newDraft}): a draft it finds
+     * is one another writer added meanwhile, which is kept as it is and ends the save as the passed-on
+     * {@link GitOutcome#CONFLICT}, as does a second run that ends the same way.
      *
      * @param writer      the attached writer of the persons' repository
      * @param clone       the bare clone of the writer, whose {@code main} the check of unchanged edits reads
@@ -291,10 +293,12 @@ final class PersonSave {
     @SuppressWarnings("java:S107")
     static Result save(StoreWriter writer, Repository clone, Caller caller, String pseudonym, Attestation attestation,
             List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
-        Supplier<Optional<Result>> run = () -> run(new Target(writer, clone), caller, pseudonym, attestation, edits,
-                message, index, check);
-        return run.get().or(run).orElseGet(() -> new Failed(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
-                MainTip.MAIN + ": the draft of the entry changed during the save"))));
+        Function<Target, Optional<Result>> run = target -> run(target, caller, pseudonym, attestation, edits, message,
+                index, check);
+        return run.apply(new Target(writer, clone, false))
+                .or(() -> run.apply(new Target(writer, clone, true)))
+                .orElseGet(() -> new Failed(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
+                        MainTip.MAIN + ": the draft of the entry changed during the save"))));
     }
 
     /**
@@ -313,7 +317,8 @@ final class PersonSave {
                 return Optional.of(new Failed(local));
             }
             if (unchangedOn(Objects.requireNonNull(local.value()), edits, index, check)) {
-                Unchanged unchanged = onFetchedTip(target.writer(), target.repository(), edits, index, check);
+                Unchanged unchanged = onFetchedTip(target.writer(), target.repository(), attestation, edits, index,
+                        check);
                 Result ended = unchanged.result();
                 if (ended != null) {
                     return Optional.of(ended);
@@ -330,10 +335,12 @@ final class PersonSave {
     /**
      * The writer a save goes through and its bare clone, which holds the tip of every attempt.
      *
-     * @param writer     the attached writer
-     * @param repository the bare clone of the writer
+     * @param writer       the attached writer
+     * @param repository   the bare clone of the writer
+     * @param newDraftOnly whether the draft is written only where none exists: the second run, which follows a save
+     *                     that settled the draft of the first, so a draft it finds is another writer's
      */
-    private record Target(StoreWriter writer, Repository repository) {
+    private record Target(StoreWriter writer, Repository repository, boolean newDraftOnly) {
     }
 
     /**
@@ -344,8 +351,8 @@ final class PersonSave {
      *         the edits the check added
      * @throws IOException if a blob cannot be read
      */
-    private static Unchanged onFetchedTip(StoreWriter writer, Repository clone, List<GitTreeEdit> edits,
-            @Nullable PersonIndex index, Check check) throws IOException {
+    private static Unchanged onFetchedTip(StoreWriter writer, Repository clone, Attestation attestation,
+            List<GitTreeEdit> edits, @Nullable PersonIndex index, Check check) throws IOException {
         StoreResult<?> fetched = writer.fetch();
         if (!fetched.isOk()) {
             return new Unchanged(new Failed(fetched), edits);
@@ -358,6 +365,11 @@ final class PersonSave {
         String commitId = tip.commitId();
         if (commitId == null || !unchangedOn(tip, edits, index, check)) {
             return new Unchanged(null, edits);
+        }
+        // an end decided here never reaches the writer, which checks the attestation of every save it takes
+        StoreResult<Void> attested = writer.checkAttestation(attestation);
+        if (!attested.isOk()) {
+            return new Unchanged(new Failed(attested), edits);
         }
         Decision decision = check.decide(TipView.of(tip, index));
         if (decision instanceof Refuse(Reason reason, String holder)) {
@@ -415,7 +427,8 @@ final class PersonSave {
             return Optional.of(new Failed(author));
         }
         Caller expecting = caller.expecting(Objects.requireNonNull(author.value()));
-        StoreResult<String> drafted = writer.draft(expecting, key, edits, message);
+        StoreResult<String> drafted = target.newDraftOnly() ? writer.newDraft(expecting, key, edits, message)
+                : writer.draft(expecting, key, edits, message);
         if (!drafted.isOk()) {
             return Optional.of(new Failed(drafted));
         }
@@ -568,12 +581,14 @@ final class PersonSave {
         /**
          * The objects of a clone, read through one reader. The size is read with JGit 7.8.1
          * {@code ObjectReader.getObjectSize}, which opens a loader by default and which the reader of a repository on
-         * disk ({@code WindowCursor}) overrides to read the size without inflating the content; the content is read
-         * with JGit 7.8.1 {@code ObjectReader.open(AnyObjectId, int)}, whose loader's {@code getSize()} is compared to
-         * {@value #READ_LIMIT} before {@code ObjectLoader.getBytes(int)}, since that returns a cached object whole
-         * whatever its limit; the blob id of a file is found with JGit 7.8.1
+         * disk ({@code org.eclipse.jgit.internal.storage.file.WindowCursor}) overrides to read the size without
+         * inflating the content; the content is read with JGit 7.8.1 {@code ObjectReader.open(AnyObjectId, int)}, whose
+         * loader's {@code getSize()} is compared to {@value #READ_LIMIT} before {@code ObjectLoader.getBytes(int)},
+         * since its {@code getCachedBytes(int)} returns a cached object whole whatever the limit unless the object
+         * {@code isLarge()}; the blob id of a file is found with JGit 7.8.1
          * {@code TreeWalk.forPath(ObjectReader, String, AnyObjectId...)} on the tree of the commit, parsed by a
-         * {@code RevWalk} over the same reader.
+         * {@code RevWalk} over the same reader. The statements on {@code ObjectReader}, {@code WindowCursor} and
+         * {@code ObjectLoader} are checked against the sources of {@code org.eclipse.jgit} 7.8.1.202611041320-r.
          *
          * @param reader the reader of the clone, open for as long as the objects are asked
          * @return the objects
@@ -630,14 +645,23 @@ final class PersonSave {
      */
     static final class TipView {
 
+        /** Finds the blob id of a file on the tip. */
+        @FunctionalInterface
+        private interface BlobIds {
+
+            /** The blob id of the file at a path, or {@code null} when the tip holds none there. */
+            @Nullable
+            String of(String path);
+        }
+
         private final Function<String, Optional<byte[]>> files;
         private final Function<String, List<String>> listing;
-        private final Function<String, @Nullable String> blobIds;
+        private final BlobIds blobIds;
         private final ToLongFunction<String> sizes;
         private final @Nullable PersonIndex index;
 
         private TipView(Function<String, Optional<byte[]>> files, Function<String, List<String>> listing,
-                Function<String, @Nullable String> blobIds, ToLongFunction<String> sizes,
+                BlobIds blobIds, ToLongFunction<String> sizes,
                 @Nullable PersonIndex index) {
             this.files = files;
             this.listing = listing;
@@ -702,7 +726,7 @@ final class PersonSave {
          * @return the size in bytes, or empty when the tip holds no file there
          */
         OptionalLong size(String path) {
-            String blobId = blobIds.apply(path);
+            String blobId = blobIds.of(path);
             return blobId == null ? OptionalLong.empty() : OptionalLong.of(sizes.applyAsLong(blobId));
         }
 
@@ -742,7 +766,7 @@ final class PersonSave {
          */
         Optional<PersonIndex.Entry> entry(String pseudonym) {
             String path = path(pseudonym);
-            String blobId = blobIds.apply(path);
+            String blobId = blobIds.of(path);
             if (blobId == null) {
                 return Optional.empty();
             }
@@ -817,7 +841,7 @@ final class PersonSave {
 
         private final SaveStep.Attempt attempt;
         private final TipObjects objects;
-        private final Map<String, @Nullable String> others = new HashMap<>();
+        private final Map<String, Optional<String>> others = new HashMap<>();
         private @Nullable Map<String, String> entries;
 
         AttemptBlobIds(SaveStep.Attempt attempt, TipObjects objects) {
@@ -840,11 +864,8 @@ final class PersonSave {
             if (tip == null) {
                 return null;
             }
-            // computeIfAbsent records no null, so a file the tip lacks is remembered with an explicit put
-            if (!others.containsKey(path)) {
-                others.put(path, objects.blobId(tip, path));
-            }
-            return others.get(path);
+            // computeIfAbsent records no null, so a file the tip lacks is remembered as an empty value
+            return others.computeIfAbsent(path, asked -> Optional.ofNullable(objects.blobId(tip, asked))).orElse(null);
         }
     }
 }

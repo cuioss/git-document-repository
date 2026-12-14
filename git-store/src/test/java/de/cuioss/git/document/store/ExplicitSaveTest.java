@@ -37,6 +37,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -1277,6 +1278,81 @@ class ExplicitSaveTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-3: a step's delete of a directory changes nothing and writes no commit")
+        void deleteOfADirectoryWritesNoCommit(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var name = word();
+            var directory = word() + "d";
+            var base = files(name, directory + "/" + word());
+            var tipId = commit(remote.repository(), target, base);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.draft(author, key, puts(contents("changed", name)));
+
+                var result = fixture.writer().save(fixture.caller(author), ATTESTATION, key, Map.of(), word(),
+                        attempt -> {
+                            var restored = new ArrayList<GitTreeEdit>(puts(Map.of(name, base.get(name))));
+                            restored.add(new GitTreeEdit.Delete(directory));
+                            return new SaveStep.Edits(restored);
+                        });
+
+                assertAll(
+                        () -> assertEquals(new SaveResult.Saved(tipId.name()), result, "saved as the tip"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "no push"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-3: a delete of an invalid path is refused, although nothing else changes")
+        void invalidDeleteIsRefused(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var name = word();
+            var base = files(name);
+            var tipId = commit(remote.repository(), target, base);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.draft(author, key, puts(contents("changed", name)));
+
+                var result = fixture.writer().save(fixture.caller(author), ATTESTATION, key, Map.of(), word(),
+                        attempt -> {
+                            var restored = new ArrayList<GitTreeEdit>(puts(base));
+                            restored.add(new GitTreeEdit.Delete(word() + "//" + word()));
+                            return new SaveStep.Edits(restored);
+                        });
+
+                var refused = assertInstanceOf(SaveResult.NotSaved.class, result);
+                assertAll(
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), refused.outcome()),
+                        () -> assertEquals(tipId, tip(remote.repository(), target), "the branch is unchanged"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-2: newDraft writes a draft where none exists and keeps one that does")
+        void newDraftKeepsAnExistingDraft(@Remote LocalRemote remote) {
+            var key = key(Kind.PER_DOCUMENT);
+            commit(remote.repository(), StoreReferences.target(key), files(word()));
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var first = fixture.writer().newDraft(fixture.caller(author), key, puts(files(word() + "x")), word());
+                var second = fixture.writer().newDraft(fixture.caller(author), key, puts(files(word() + "y")),
+                        word());
+
+                assertAll(
+                        () -> assertTrue(first.isOk(), () -> "written: " + first),
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), second.outcome()),
+                        () -> assertEquals(ObjectId.fromString(first.value()),
+                                fixture.localTip(value(StoreReferences.draft(author.pseudonym(), key))),
+                                "the draft is not moved"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-3: a mode change of an unchanged content writes a commit")
         void modeChangeIsWritten(@Remote LocalRemote remote) {
             var key = key(Kind.PER_DOCUMENT);
@@ -1298,7 +1374,7 @@ class ExplicitSaveTest {
 
         @Test
         @DisplayName("GDR-STORE-3: a missing target branch is created although main already holds the changes")
-        void createsTargetBranchHeldByMain(@Remote LocalRemote remote) throws Exception {
+        void createsTargetBranchHeldByMain(@Remote LocalRemote remote) {
             var base = files(word());
             var start = commit(remote.repository(), StoreReferences.MAIN, base);
             var key = key(Kind.PER_DOCUMENT);
@@ -1549,6 +1625,23 @@ class ExplicitSaveTest {
                 assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
                         "attestation: required trailer 2: missing"), result, "the position, never the key");
                 assertNothingWritten(fixture, fetches, remote, target, tipId, author, key, draft);
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: checkAttestation answers as a save does and reads no repository")
+        void checkAttestationAnswersAsASave(@Remote LocalRemote remote) {
+            try (var present = open(remote, configuration(List.of("example-level", "Example-Key")), user(null));
+                 var missing = open(remote, configuration(List.of("Example-Key", "Missing-Key")), user(null))) {
+
+                var accepted = present.writer().checkAttestation(ATTESTATION);
+                var refused = missing.writer().checkAttestation(ATTESTATION);
+
+                assertAll(
+                        () -> assertTrue(accepted.isOk(), () -> "accepted: " + accepted),
+                        () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED,
+                                "attestation: required trailer 2: missing"), refused),
+                        () -> assertEquals(List.of(), missing.operations().fetches(), "nothing was fetched"));
             }
         }
 

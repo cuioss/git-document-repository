@@ -251,6 +251,10 @@ image::../../doc/resources/diagrams/store-reference-layout.svg["Reference layout
   (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]).
 * Drafts live only in the bare clone. The remote never secures them; they are lost with the clone unless the operator
   backs up its storage.
+* `StoreWriter.draft` adds a commit onto the draft the user holds, else starts one. `StoreWriter.newDraft` only
+  starts one: where a draft exists, also one published during the call, it writes nothing and answers the passed-on
+  `CONFLICT` (`ExplicitSaveTest#newDraftKeepsAnExistingDraft`). A caller that must not add onto a draft it has not
+  seen uses it.
 
 `StoreReferences` builds the layout: `MAIN`, the prefix `DRAFTS`, `target(key)`, `draft(pseudonym, key)`, and the
 versions of <<GDR-STORE-6>>: `versions(key)` is `refs/tags/<collection>/<id>/` below `GIT_TAGS`, `version(key, n)` the
@@ -470,7 +474,9 @@ the existing target's tip, with no commit, push or step call; without a target i
 *Nothing left to change.* A draft with changes can still leave the tree of the tip as it is: another writer made the
 same change first, or the step's edits restore the tip. After the conflict check and the step, every attempt compares
 each edit with the fetched tip: a put with the blob id of its content and the file mode, a delete with the absence of
-its path. When all of them hold on an existing target, the attempt writes no commit. Nothing is signed or pushed, so
+a file at its path, a directory there included (`deleteOfADirectoryWritesNoCommit`). An edit whose path the writer
+refuses is never one of them, so the save ends with the writer's `NOT_FOUND` (`invalidDeleteIsRefused`). When all of
+them hold on an existing target, the attempt writes no commit. Nothing is signed or pushed, so
 the attestation of this save is recorded nowhere; the draft is settled and the save is `Saved` with that tip
 (`ExplicitSaveTest.changesAlreadyOnTheTip`, `stepRestoringTheTip`). A changed mode alone is a change, and a missing
 target is created with a commit of its own, also when `main` already holds the content (`modeChangeIsWritten`,

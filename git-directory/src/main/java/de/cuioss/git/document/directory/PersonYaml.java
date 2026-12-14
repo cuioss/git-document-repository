@@ -18,6 +18,8 @@ package de.cuioss.git.document.directory;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -59,7 +61,10 @@ final class PersonYaml {
      * A line that holds only the empty flow sequence {@code []}, with optional whitespace and a trailing comment;
      * group 1 is the comment with the whitespace before it.
      */
-    private static final Pattern EMPTY_FLOW_SEQUENCE = Pattern.compile("[ \\t]*\\[[ \\t]*\\]([ \\t]+#[^\\r]*)?[ \\t]*\\r?");
+    // every quantifier is possessive: what follows each cannot match what it consumed, so a line that does not match
+    // fails in one pass, also a comment with a long run of spaces before a stray carriage return
+    private static final Pattern EMPTY_FLOW_SEQUENCE = Pattern
+            .compile("[ \\t]*+\\[[ \\t]*+\\](?:([ \\t]++#[^\\r]*+)|[ \\t]*+)\\r?+");
 
     /** U+2028, the line separator. */
     private static final char LINE_SEPARATOR = (char) 0x2028;
@@ -664,23 +669,24 @@ final class PersonYaml {
     private static byte @Nullable [] withoutEmptyFlowSequence(byte[] content) {
         String[] lines = new String(content, UTF_8).split("\n", -1);
         int found = -1;
-        @Nullable String comment = null;
         for (int index = 0; index < lines.length; index++) {
-            Matcher flow = EMPTY_FLOW_SEQUENCE.matcher(lines[index]);
-            if (flow.matches()) {
+            if (EMPTY_FLOW_SEQUENCE.matcher(lines[index]).matches()) {
                 if (found >= 0) {
                     return null;
                 }
                 found = index;
-                comment = flow.group(1);
             } else if (!isOutsideContent(lines[index])) {
                 return null;
             }
         }
-        if (found < 0) {
-            return null;
-        }
-        var kept = new StringBuilder(content.length);
+        return found < 0 ? null : withoutLine(lines, found).getBytes(UTF_8);
+    }
+
+    /** The lines joined again, the line of the empty flow sequence removed and its trailing comment kept. */
+    private static String withoutLine(String[] lines, int found) {
+        Matcher flow = EMPTY_FLOW_SEQUENCE.matcher(lines[found]);
+        @Nullable String comment = flow.matches() ? flow.group(1) : null;
+        var kept = new StringBuilder();
         for (int index = 0; index < lines.length; index++) {
             String line = lines[index];
             if (index == found) {
@@ -694,15 +700,21 @@ final class PersonYaml {
                 kept.append('\n');
             }
         }
-        return kept.toString().getBytes(UTF_8);
+        return kept.toString();
     }
 
     /**
      * Tells whether a content holds no document content: every line is blank, a comment, a directive or a start marker,
-     * after a byte order mark if it starts with one.
+     * after a byte order mark if it starts with one. A content that is no valid UTF-8 holds no such lines: it is not
+     * decoded with replacement characters, which would take a comment with a broken byte for empty.
      */
     static boolean holdsNoContent(byte[] content) {
-        String text = new String(content, UTF_8);
+        String text;
+        try {
+            text = UTF_8.newDecoder().decode(ByteBuffer.wrap(content)).toString();
+        } catch (CharacterCodingException e) {
+            return false;
+        }
         if (!text.isEmpty() && text.charAt(0) == BYTE_ORDER_MARK) {
             text = text.substring(1);
         }

@@ -167,29 +167,34 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
             walk.setFilter(PathFilterGroup.createFromStrings(scope.paths()));
             while (walk.next()) {
                 String path = walk.getPathString();
-                if (walk.isSubtree()) {
-                    if (scope.enters(path)) {
-                        walk.enterSubtree();
+                if (!walk.isSubtree()) {
+                    FileMode mode = walk.getFileMode(0);
+                    if ((FileMode.REGULAR_FILE.equals(mode) || FileMode.EXECUTABLE_FILE.equals(mode))
+                            && takes(scope, path, taken)) {
+                        files.put(path, walk.getObjectId(0).name());
                     }
-                    continue;
-                }
-                FileMode mode = walk.getFileMode(0);
-                if (!FileMode.REGULAR_FILE.equals(mode) && !FileMode.EXECUTABLE_FILE.equals(mode)) {
-                    continue;
-                }
-                int slash = path.lastIndexOf('/');
-                String parent = slash < 0 ? "" : path.substring(0, slash);
-                Integer bound = scope.directories().get(parent);
-                int count = taken.getOrDefault(parent, 0);
-                if (bound != null && path.endsWith(YAML) && count <= bound) {
-                    taken.put(parent, count + 1);
-                    files.put(path, walk.getObjectId(0).name());
-                } else if (scope.files().contains(path)) {
-                    files.put(path, walk.getObjectId(0).name());
+                } else if (scope.enters(path)) {
+                    walk.enterSubtree();
                 }
             }
         }
         return files;
+    }
+
+    /**
+     * Whether the walk of a scope takes a file, counting it when a directory of the scope takes it: a {@value #YAML}
+     * file of such a directory up to one beyond its bound, else a file the scope names.
+     */
+    private static boolean takes(Scope scope, String path, Map<String, Integer> taken) {
+        int slash = path.lastIndexOf('/');
+        String parent = slash < 0 ? "" : path.substring(0, slash);
+        Integer bound = scope.directories().get(parent);
+        int count = taken.getOrDefault(parent, 0);
+        if (bound != null && path.endsWith(YAML) && count <= bound) {
+            taken.put(parent, count + 1);
+            return true;
+        }
+        return scope.files().contains(path);
     }
 
     /**

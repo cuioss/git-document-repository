@@ -224,6 +224,39 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
+     * Writes the first intermediate save of a document: {@link #draft} only where the caller holds no draft of it. An
+     * existing draft, also one another writer publishes during this call, is kept as it is and nothing is written, so
+     * none of its edits is replaced (GDR-STORE-2). A caller that must not add onto a draft it has not seen uses this
+     * call, such as one that saves again after a save of its own settled the draft.
+     *
+     * @param caller  the caller, whose pseudonym names the draft reference and the commit's author
+     * @param key     the document or entry
+     * @param edits   the edits, applied onto the tip of the local target branch, else of {@code main}
+     * @param message the commit message
+     * @return the results of {@link #draft}, or the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT}
+     *         when the caller holds a draft of the document
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
+     */
+    public StoreResult<String> newDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
+        return authored.newDraft(caller, key, edits, message);
+    }
+
+    /**
+     * Checks an attestation by the rules {@link #save} applies to it (GDR-STORE-13), saving nothing. An application
+     * that answers a change that needs no save as saved uses this call, so a bad attestation gets the same answer
+     * whether or not a commit is written.
+     *
+     * @param attestation what the application attests about the caller
+     * @return {@link StoreOutcome#OK} without a value, or {@link StoreOutcome#MALFORMED} for a malformed attestation or
+     *         one without a required trailer, with the detail {@link #save} returns for it
+     * @throws NullPointerException if {@code attestation} is {@code null}; an exception of
+     *                              {@link Attestation#trailers()} propagates unchanged
+     */
+    public StoreResult<Void> checkAttestation(Attestation attestation) {
+        return authored.checkAttestation(attestation);
+    }
+
+    /**
      * Lists the drafts of a user, sorted by reference name (GDR-STORE-2).
      *
      * @param pseudonym the pseudonym of the user

@@ -37,10 +37,17 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Caller;
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.Draft;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -113,6 +120,68 @@ class PersonSaveTest {
                             "main holds the value of the save"),
                     () -> assertEquals(mainCommit(remote.repository()).getName(), saved.commitId(), "its commit"),
                     () -> assertTrue(saved.written(), "which the save wrote"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: a draft another writer adds before the second run is kept and the save is a conflict")
+    void shouldKeepADraftAddedBetweenTheTwoRuns(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String former = "name: " + word() + "\n";
+        String refused = "name: " + word() + word() + "\n";
+        String other = "name: " + word() + word() + word() + "\n";
+        String concurrent = "name: " + word() + word() + word() + word() + "\n";
+        commitOnMain(remote.repository(), Map.of(path(entry), former));
+
+        try (var persons = attached(remote)) {
+            persons.save(entry, refused, tip -> new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null));
+            commitOnMain(remote.repository(), Map.of(path(entry), other));
+            var writer = persons.opened().writer();
+            var key = new DocumentKey(PersonSave.PERSONS, entry);
+            var checks = new AtomicInteger();
+            var added = new AtomicReference<String>();
+
+            var again = persons.save(entry, former, tip -> {
+                // the second check is that of the second run, before it writes its draft
+                if (checks.incrementAndGet() == 2) {
+                    added.set(value(writer.draft(persons.caller(), key, put(path(entry), concurrent), "concurrent")));
+                }
+                return new PersonSave.Proceed(List.of());
+            });
+
+            var author = value(writer.pseudonym(persons.caller()));
+            var failed = assertInstanceOf(PersonSave.Failed.class, again, () -> "the save is a conflict: " + again);
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), failed.result().outcome()),
+                    () -> assertEquals(List.of(added.get()),
+                            value(writer.drafts(author)).stream().map(Draft::commitId).toList(),
+                            "the added draft is kept as it was written"),
+                    () -> assertEquals(other, fileOnMain(remote.repository(), path(entry)).orElse(""),
+                            "main is unchanged"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5: a save that changes nothing checks the attestation as a save does")
+    void shouldCheckTheAttestationOfAnUnchangedSave(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String held = "name: " + word() + "\n";
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(entry), held));
+        var alias = word();
+        var tree = tree(directory(alias), GitPersonDirectory.PROVIDER_ID);
+        tree.put("commit", Map.of("required-trailers", List.of("Required-Key")));
+        var directory = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {
+        }));
+        var opened = openPersons(remote, alias, tree, temp, directory);
+        value(directory.attach(opened.writer(), opened.repository()));
+
+        try (var persons = new Persons(opened, Caller.of(AUTHORITY, word()))) {
+            var result = persons.save(entry, held, view -> new PersonSave.Proceed(List.of()));
+
+            var failed = assertInstanceOf(PersonSave.Failed.class, result, () -> "refused: " + result);
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, failed.result().outcome()),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit"));
         }
     }
 

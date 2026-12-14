@@ -48,6 +48,18 @@ class PersonYamlTest {
     /** The lines of a bound entry below its {@code confirmed}. */
     private static final String BOUND_TAIL = "name: x\nmemberships: []\nsince: 2020-01-01\n";
 
+    @Test
+    @DisplayName("A comment with a byte that is no UTF-8 is not taken for an empty content")
+    void shouldNotTakeInvalidUtf8ForNoContent() {
+        byte[] broken = {'#', ' ', (byte) 0xFF, '\n'};
+
+        assertAll(
+                () -> assertTrue(PersonYaml.holdsNoContent("# comment\n".getBytes(UTF_8)), "a comment"),
+                () -> assertFalse(PersonYaml.holdsNoContent(broken), "the same with a broken byte"),
+                () -> assertEquals(PersonIndex.Erasure.UNREADABLE, PersonIndex.erasure(broken, PSEUDONYM),
+                        "the erasure check"));
+    }
+
     @ParameterizedTest(name = "no comment in: {0}")
     @ValueSource(strings = {
             "memberships:\n  - team: \"Team #1\"\n    role: \"C#\"\n",

@@ -195,6 +195,12 @@ numbered collection takes a readable id such as `R-042` instead of the ULID.
 A draft commit lies on `refs/drafts/<pseudonym>/<collection>/<id>` in the clone only. It is unsigned, carries no
 trailer and is never pushed. `writer.drafts(pseudonym)` lists the drafts of one user.
 
+`writer.draft` adds onto a draft the user already holds. `writer.newDraft`, with the same arguments, writes only where
+the user holds none, and answers the passed-on `CONFLICT` with that draft kept otherwise.
+
+An application that answers a change as saved without calling `save` checks the attestation with
+`writer.checkAttestation(attestation)`, which answers `MALFORMED` where `save` would.
+
 === Save a draft
 
 [source,java]

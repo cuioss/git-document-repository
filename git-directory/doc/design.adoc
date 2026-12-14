@@ -564,6 +564,9 @@ Such a draft can hold the edits of a later save already, after `main` moved to o
 change in the draft, asks no step and deletes it (`ExplicitSave`). `PersonSave.save` therefore runs once more when the
 store saved without asking the step, now without that draft, so a reported save has checked the tip and `main` holds
 its edits (`PersonSaveTest#shouldSaveFormerValueOverALeftoverDraft`). A second such end is the passed-on `CONFLICT`.
+That second run writes its draft only where none exists (`StoreWriter.newDraft`): a draft added between the two runs
+is kept as it is, and the save ends as the passed-on `CONFLICT`
+(`PersonSaveTest#shouldKeepADraftAddedBetweenTheTwoRuns`).
 
 `FirstLoginTest` covers the first login.
 
@@ -610,6 +613,9 @@ re-confirmation of an entry an operator extended, whose step rewrites the file t
 A clone that has not yet fetched the first confirmation passes that check on its old tip; the store then writes no
 commit, since the tip it fetches already holds the change
 (xref:../../git-store/doc/design.adoc#GDR-STORE-3[`git-store`, GDR-STORE-3]).
+A save that ends without the writer's save checks the attestation itself (`StoreWriter.checkAttestation`), so one
+without a required trailer is `MALFORMED` whether or not the file changes
+(`PersonSaveTest#shouldCheckTheAttestationOfAnUnchangedSave`).
 
 `ConfirmationTest` covers the periodic confirmation.
 

@@ -269,7 +269,7 @@ Source: `ConfirmationTest#shouldConfirmEntry`, whose `caller(subject)` is `Calle
 bound to `due`.
 
 A confirmation on the day the entry was last confirmed changes no file, also for an entry file an operator extended,
-and writes no commit.
+and writes no commit. Its attestation is checked all the same: one without a required trailer is `MALFORMED`.
 
 Without the interval, `unconfirmed()` lists nothing. The module schedules nothing: the application decides when to
 list and how to ask.

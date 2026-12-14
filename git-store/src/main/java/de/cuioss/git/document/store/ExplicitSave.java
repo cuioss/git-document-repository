@@ -49,10 +49,12 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.ChangeType;
 import de.cuioss.git.document.core.RepositoryReader.PathChange;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectChecker;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectLoader;
@@ -663,9 +665,11 @@ final class ExplicitSave {
     /**
      * Whether the commit of the edits would hold the tree the target branch already holds: the branch exists, every put
      * sets a file of its tip to the content and mode the tip holds it in, and every delete names a path the tip holds
-     * nothing at. Without the target branch the save commit creates it, so it is written whatever its tree. No blob is
-     * read: the id of the content of a put is computed by {@link ObjectInserter.Formatter}, which writes no object
-     * (JGit 7.8.1).
+     * no file at, a directory included (JGit 7.8.1 {@code DirCacheEditor.DeletePath} removes a single file entry).
+     * An edit whose path {@code InCoreWriter.write} refuses is never taken as unchanged, so the writer refuses it; the
+     * rules between two paths apply only to a commit that is written. Without the target branch the save commit creates
+     * it, so it is written whatever its tree. No blob is read: the id of the content of a put is computed by
+     * {@link ObjectInserter.Formatter}, which writes no object (JGit 7.8.1).
      */
     private static boolean leavesTargetAsItIs(Repository repository, Base base, List<GitTreeEdit> edits)
             throws IOException {
@@ -676,10 +680,13 @@ final class ExplicitSave {
         try (RevWalk walk = new RevWalk(repository); var formatter = new ObjectInserter.Formatter()) {
             RevTree tree = walk.parseCommit(tip).getTree();
             for (GitTreeEdit edit : edits) {
+                if (!isWritablePath(edit)) {
+                    return false;
+                }
                 // JGit 7.8.1 TreeWalk.forPath returns null for a path the tree does not hold
                 try (TreeWalk held = TreeWalk.forPath(repository, edit.path(), tree)) {
                     boolean same = switch (edit) {
-                        case GitTreeEdit.Delete delete -> held == null;
+                        case GitTreeEdit.Delete delete -> held == null || held.isSubtree();
                         // a directory or a gitlink never holds the id of a blob, so only a file reaches the mode
                         case GitTreeEdit.Put put -> held != null
                                 && held.getObjectId(0).equals(formatter.idFor(Constants.OBJ_BLOB, put.content()))
@@ -692,6 +699,23 @@ final class ExplicitSave {
             }
         }
         return true;
+    }
+
+    /**
+     * Whether the path of an edit passes the check {@code InCoreWriter.write} applies to it: a put's path the checks for
+     * every host, those of Windows and macOS included, a delete's path those JGit applies on every host.
+     */
+    private static boolean isWritablePath(GitTreeEdit edit) {
+        ObjectChecker checker = switch (edit) {
+            case GitTreeEdit.Put put -> new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
+            case GitTreeEdit.Delete delete -> new ObjectChecker();
+        };
+        try {
+            checker.checkPath(edit.path());
+            return true;
+        } catch (CorruptObjectException e) {
+            return false;
+        }
     }
 
     /**
@@ -1047,6 +1071,9 @@ final class ExplicitSave {
      */
     private static final class AttemptView implements SaveStep.Attempt {
 
+        /** The name of the argument the directory reads take, as their null checks report it. */
+        private static final String DIRECTORY = "directory";
+
         private final Repository repository;
         private final @Nullable RevCommit base;
         private final Map<String, GitTreeEdit> edits = new HashMap<>();
@@ -1112,7 +1139,7 @@ final class ExplicitSave {
 
         @Override
         public List<String> paths(String directory) {
-            Objects.requireNonNull(directory, "directory");
+            Objects.requireNonNull(directory, DIRECTORY);
             String prefix = directory.isEmpty() ? "" : directory + "/";
             Set<String> paths = new TreeSet<>();
             if (base != null) {
@@ -1140,13 +1167,13 @@ final class ExplicitSave {
 
         @Override
         public Map<String, String> tipBlobIds(String directory) {
-            Objects.requireNonNull(directory, "directory");
+            Objects.requireNonNull(directory, DIRECTORY);
             return Collections.unmodifiableMap(baseFiles(directory, false, AttemptView::blobId));
         }
 
         @Override
         public Map<String, String> blobIds(String directory) {
-            Objects.requireNonNull(directory, "directory");
+            Objects.requireNonNull(directory, DIRECTORY);
             String prefix = directory.isEmpty() ? "" : directory + "/";
             Map<String, String> ids = baseFiles(directory, true, AttemptView::blobId);
             // JGit 7.8.1 ObjectInserter.Formatter computes the id a blob of the content would have, writing nothing
@@ -1162,13 +1189,13 @@ final class ExplicitSave {
 
         @Override
         public Map<String, GitTreeEdit.Mode> tipModes(String directory) {
-            Objects.requireNonNull(directory, "directory");
+            Objects.requireNonNull(directory, DIRECTORY);
             return Collections.unmodifiableMap(baseFiles(directory, false, AttemptView::fileMode));
         }
 
         @Override
         public Map<String, GitTreeEdit.Mode> modes(String directory) {
-            Objects.requireNonNull(directory, "directory");
+            Objects.requireNonNull(directory, DIRECTORY);
             String prefix = directory.isEmpty() ? "" : directory + "/";
             Map<String, GitTreeEdit.Mode> modes = baseFiles(directory, true, AttemptView::fileMode);
             for (GitTreeEdit edit : edits.values()) {

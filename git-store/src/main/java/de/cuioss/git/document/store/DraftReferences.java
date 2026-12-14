@@ -111,6 +111,24 @@ final class DraftReferences {
      * @throws NullPointerException if an argument is {@code null}
      */
     StoreResult<String> write(Author author, DocumentKey key, List<GitTreeEdit> edits, String message) {
+        return write(author, key, edits, message, false);
+    }
+
+    /**
+     * Writes the first commit of a draft the author does not hold yet; see {@link StoreWriter#newDraft}. An existing
+     * draft, also one another writer publishes during this call, is not moved: the publication expects the reference
+     * absent.
+     *
+     * @return the result of {@link #write}, or the passed-on {@link GitOutcome#CONFLICT} when the author holds a draft
+     *         of the document
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    StoreResult<String> writeNew(Author author, DocumentKey key, List<GitTreeEdit> edits, String message) {
+        return write(author, key, edits, message, true);
+    }
+
+    private StoreResult<String> write(Author author, DocumentKey key, List<GitTreeEdit> edits, String message,
+            boolean onlyNew) {
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(key, "key");
         List<GitTreeEdit> copy = List.copyOf(Objects.requireNonNull(edits, "edits"));
@@ -121,7 +139,7 @@ final class DraftReferences {
         }
         String refName = Objects.requireNonNull(draftRef.value());
         for (int attempt = 1; attempt <= attempts; attempt++) {
-            Optional<StoreResult<String>> written = attempt(author, key, refName, copy, message);
+            Optional<StoreResult<String>> written = attempt(author, key, refName, copy, message, onlyNew);
             if (written.isPresent()) {
                 return written.get();
             }
@@ -140,10 +158,13 @@ final class DraftReferences {
      *         met a held lock or a draft another writer published first, so the next attempt reads the draft again
      */
     private Optional<StoreResult<String>> attempt(Author author, DocumentKey key, String refName, List<GitTreeEdit> edits,
-            String message) {
+            String message, boolean onlyNew) {
         try {
             if (repository.exactRef(refName) == null) {
                 return create(author, key, refName, edits, message);
+            }
+            if (onlyNew) {
+                return Optional.of(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, refName + ": a draft exists")));
             }
         } catch (IOException e) {
             return Optional.of(StoreResult.passOn(failure(alias, refName, e)));
