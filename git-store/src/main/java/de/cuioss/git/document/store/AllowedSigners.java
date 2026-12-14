@@ -64,10 +64,17 @@ import org.jspecify.annotations.Nullable;
  * ({@code !git}) overrides a matching positive one; the store does not evaluate patterns and refuses a list with an
  * entry that contains {@code !}, {@code *} or {@code ?}, so it never accepts a key for commits that OpenSSH would
  * reject. An entry listed twice is read once.</li>
+ * <li>{@code paths="<path>,..."}: the key counts for commits only under these repository-relative paths, each a file
+ * or a directory with a trailing {@code /} (GDR-STORE-26). A path is inside the list when it equals a listed file or
+ * lies below a listed directory. An empty list or entry, an absolute path, a {@code .} or {@code ..} segment, an empty
+ * segment, a backslash and a NUL character are refused. The option is the store's own: stock
+ * {@code ssh-keygen -Y verify}, and with it {@code git verify-commit}, refuses a line with it
+ * ({@code bad options: unknown key option}) and so verifies no key listed only on such a line; no stock tool ignores
+ * the restriction. A file of anchor keys ({@link #fromAnchor}) takes no {@code paths}.</li>
  * </ul>
- * Each option may be given once; a line that repeats {@code valid-after}, {@code valid-before} or {@code namespaces},
- * and a line whose {@code valid-before} is not after its {@code valid-after}, is refused, so no later clause silently
- * widens what an earlier one restricts.
+ * Each option may be given once; a line that repeats {@code valid-after}, {@code valid-before}, {@code namespaces} or
+ * {@code paths}, and a line whose {@code valid-before} is not after its {@code valid-after}, is refused, so no later
+ * clause silently widens what an earlier one restricts.
  * The store signs and verifies with Ed25519 only: a line with another key type, a line with {@code cert-authority} or
  * any other option, and a line that cannot be read are refused as {@link StoreOutcome#MALFORMED}, and with it the
  * whole file: a file that also lists an {@code ssh-rsa} key, which OpenSSH would accept, is refused at its line rather
@@ -127,7 +134,26 @@ public final class AllowedSigners {
     private static final String VALID_AFTER = "valid-after=";
     private static final String VALID_BEFORE = "valid-before=";
     private static final String NAMESPACES = "namespaces=";
+    private static final String PATHS = "paths=";
     private static final String TIMESTAMP_MALFORMED = "timestamp malformed";
+
+    /** The reason of a line with {@code paths} in a file of anchor keys. */
+    static final String PATHS_NOT_FOR_ANCHOR = "paths not supported for anchor keys";
+
+    /** The reason of a {@code paths} option without a path. */
+    static final String PATHS_EMPTY = "paths empty";
+
+    /** The reason of an empty entry of {@code paths}. */
+    static final String PATH_EMPTY = "path empty";
+
+    /** The reason of an entry of {@code paths} that starts with {@code /}. */
+    static final String PATH_ABSOLUTE = "path absolute";
+
+    /** The reason of an entry of {@code paths} with a {@code .}, {@code ..} or empty segment. */
+    static final String PATH_SEGMENT = "path segment not allowed";
+
+    /** The reason of an entry of {@code paths} with a backslash or a NUL character. */
+    static final String PATH_CHARACTER = "path character not allowed";
     private static final String OPTION_REPEATED = "option repeated";
     private static final Pattern NAMESPACE_PATTERN = Pattern.compile("[!*?]");
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("uuuuMMdd")
@@ -189,7 +215,7 @@ public final class AllowedSigners {
         if (lines.size() > MAX_LINES) {
             return StoreResult.of(StoreOutcome.REFUSED, key + TOO_LARGE);
         }
-        return parse(lines);
+        return parse(lines, SIGNING_KEY.equals(key));
     }
 
     /**
@@ -232,7 +258,8 @@ public final class AllowedSigners {
      * @return the results of {@link #read(Path)} with the details naming {@code anchor.signed.allowed-signers}:
      *         {@link StoreOutcome#OK} with the allowed signers; {@link StoreOutcome#MALFORMED} with the detail
      *         {@value #ANCHOR_MISSING} when the key is absent, with {@code anchor.signed.allowed-signers: not a path}
-     *         for a value that is no path, or with {@code line <n>: <reason>} for a line that is refused;
+     *         for a value that is no path, or with {@code line <n>: <reason>} for a line that is refused, a line with
+     *         {@code paths} included ({@value #PATHS_NOT_FOR_ANCHOR}, GDR-STORE-26);
      *         {@link StoreOutcome#UNAVAILABLE} with {@value #ANCHOR_UNREADABLE} for a file that cannot be read,
      *         without naming its path
      * @throws NullPointerException if {@code configuration} is {@code null}
@@ -267,6 +294,41 @@ public final class AllowedSigners {
      */
     Match check(byte[] publicKeyBlob, Instant time) {
         return check(publicKeyBlob, time, SshSignatures.NAMESPACE_GIT);
+    }
+
+    /**
+     * Checks a commit-signing key at a time, with the paths the key counts for (GDR-STORE-26): the check of
+     * {@link #check(byte[], Instant)} and, for {@link Match#VALID}, the scope of the key at the time. Several valid
+     * entries of the key add up their paths; one valid entry without {@code paths} lets the key count for every path.
+     *
+     * @param publicKeyBlob the SSH wire form of the public key that made the signature
+     * @param time          the committer time of the signed commit
+     * @return the match, with the scope of the key when it is {@link Match#VALID}; an unrestricted scope otherwise
+     */
+    CommitKey checkCommit(byte[] publicKeyBlob, Instant time) {
+        Optional<byte[]> key = SshSignatures.ed25519Key(publicKeyBlob);
+        if (key.isEmpty()) {
+            return new CommitKey(Match.UNKNOWN_KEY, null);
+        }
+        boolean listed = false;
+        boolean valid = false;
+        Set<String> paths = new HashSet<>();
+        for (Entry entry : entries) {
+            if (entry.usedFor(SshSignatures.NAMESPACE_GIT) && Arrays.equals(entry.key(), key.get())) {
+                listed = true;
+                if (entry.validAt(time)) {
+                    if (entry.paths() == null) {
+                        return new CommitKey(Match.VALID, null);
+                    }
+                    valid = true;
+                    paths.addAll(entry.paths());
+                }
+            }
+        }
+        if (valid) {
+            return new CommitKey(Match.VALID, new PathScope(paths));
+        }
+        return new CommitKey(listed ? Match.OUTSIDE_VALIDITY : Match.UNKNOWN_KEY, null);
     }
 
     /**
@@ -312,7 +374,52 @@ public final class AllowedSigners {
         OUTSIDE_VALIDITY
     }
 
-    private static StoreResult<AllowedSigners> parse(List<String> lines) {
+    /**
+     * The result of {@link #checkCommit}.
+     *
+     * @param match the match of the key
+     * @param scope the paths the key counts for when the match is {@link Match#VALID}; {@code null} for every path
+     */
+    record CommitKey(Match match, @Nullable PathScope scope) {
+    }
+
+    /**
+     * The paths a restricted key counts for: repository-relative files, and directories with a trailing {@code /}.
+     *
+     * @param paths the listed files and directories
+     */
+    record PathScope(Set<String> paths) {
+
+        PathScope {
+            paths = Set.copyOf(paths);
+        }
+
+        /**
+         * Whether a path lies inside the scope.
+         *
+         * @param path a repository-relative path of a file, as Git writes it
+         * @return {@code true} when the path equals a listed file or lies below a listed directory
+         */
+        boolean contains(String path) {
+            if (paths.contains(path)) {
+                return true;
+            }
+            for (String listed : paths) {
+                if (listed.endsWith("/") && path.startsWith(listed)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public String toString() {
+            // the paths may name the configuration of an application; the count is enough to identify the scope
+            return "PathScope[paths=" + paths.size() + "]";
+        }
+    }
+
+    private static StoreResult<AllowedSigners> parse(List<String> lines, boolean pathsAllowed) {
         List<Entry> entries = new ArrayList<>();
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index).strip();
@@ -323,7 +430,11 @@ public final class AllowedSigners {
             if (parsed instanceof Line.Refused(String reason)) {
                 return StoreResult.of(StoreOutcome.MALFORMED, "line " + (index + 1) + ": " + reason);
             }
-            entries.add(((Line.Parsed) parsed).entry());
+            Entry entry = ((Line.Parsed) parsed).entry();
+            if (!pathsAllowed && entry.paths() != null) {
+                return StoreResult.of(StoreOutcome.MALFORMED, "line " + (index + 1) + ": " + PATHS_NOT_FOR_ANCHOR);
+            }
+            entries.add(entry);
         }
         return StoreResult.ok(new AllowedSigners(entries));
     }
@@ -352,7 +463,7 @@ public final class AllowedSigners {
                 instanceof SshSignatures.AcceptedKey(var key))) {
             return new Line.Refused(SshSignatures.KEY_MALFORMED);
         }
-        return options == null ? new Line.Parsed(new Entry(key, null, null, null))
+        return options == null ? new Line.Parsed(new Entry(key, null, null, null, null))
                 : parseOptions(options, key);
     }
 
@@ -377,7 +488,57 @@ public final class AllowedSigners {
         if (inconsistent != null) {
             return new Line.Refused(inconsistent);
         }
-        return new Line.Parsed(new Entry(key, read.validAfter, read.validBefore, read.namespaces));
+        return new Line.Parsed(new Entry(key, read.validAfter, read.validBefore, read.namespaces, read.paths));
+    }
+
+    /**
+     * The value of {@code paths}: its entries, each once.
+     *
+     * @return the paths, or the reason of the refusal, which carries no text of the value
+     */
+    private static PathsValue paths(String value) {
+        if (value.isEmpty()) {
+            return new PathsValue(null, PATHS_EMPTY);
+        }
+        Set<String> paths = new HashSet<>();
+        // -1 keeps trailing empty entries, so "a," is refused like "a,,b"
+        for (String path : value.split(",", -1)) {
+            @Nullable String refusal = pathRefusal(path);
+            if (refusal != null) {
+                return new PathsValue(null, refusal);
+            }
+            paths.add(path);
+        }
+        return new PathsValue(Set.copyOf(paths), null);
+    }
+
+    /** The reason an entry of {@code paths} is refused; {@code null} for a repository-relative file or directory. */
+    private static @Nullable String pathRefusal(String path) {
+        if (path.isEmpty()) {
+            return PATH_EMPTY;
+        }
+        if (path.indexOf('\\') >= 0 || path.indexOf('\0') >= 0) {
+            return PATH_CHARACTER;
+        }
+        if (path.startsWith("/")) {
+            return PATH_ABSOLUTE;
+        }
+        String segments = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        for (String segment : segments.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+                return PATH_SEGMENT;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The parse of a {@code paths} value.
+     *
+     * @param paths   the paths; {@code null} when refused
+     * @param refusal the reason of the refusal; {@code null} when read
+     */
+    private record PathsValue(@Nullable Set<String> paths, @Nullable String refusal) {
     }
 
     /**
@@ -402,6 +563,8 @@ public final class AllowedSigners {
         private @Nullable Instant validAfter;
         private @Nullable Instant validBefore;
         private @Nullable Set<String> namespaces;
+        private @Nullable Set<String> paths;
+        private boolean pathsRead;
 
         /**
          * A timestamp of {@code valid-after} or {@code valid-before}, resolved strictly, so that a date the calendar
@@ -453,7 +616,20 @@ public final class AllowedSigners {
             if (lower.startsWith(NAMESPACES)) {
                 return readNamespaces(option.substring(NAMESPACES.length()));
             }
+            if (lower.startsWith(PATHS)) {
+                return readPaths(option.substring(PATHS.length()));
+            }
             return "option not supported";
+        }
+
+        private @Nullable String readPaths(String value) {
+            if (pathsRead) {
+                return OPTION_REPEATED;
+            }
+            pathsRead = true;
+            PathsValue read = AllowedSigners.paths(unquote(value));
+            paths = read.paths();
+            return read.refusal();
         }
 
         private @Nullable String readValidAfter(String value) {
@@ -565,9 +741,10 @@ public final class AllowedSigners {
      * @param validAfter  the start of the validity; {@code null} for none
      * @param validBefore the end of the validity; {@code null} for none
      * @param namespaces  the namespaces the key may sign in; {@code null} for every namespace
+     * @param paths       the paths the key counts for in commits; {@code null} for every path
      */
     private record Entry(byte[] key, @Nullable Instant validAfter, @Nullable Instant validBefore,
-    @Nullable Set<String> namespaces) {
+    @Nullable Set<String> namespaces, @Nullable Set<String> paths) {
 
         boolean usedFor(String namespace) {
             return namespaces == null || namespaces.contains(namespace);
@@ -580,20 +757,23 @@ public final class AllowedSigners {
 
         @Override
         public boolean equals(@Nullable Object other) {
-            return other instanceof Entry(var otherKey, var otherAfter, var otherBefore, var otherNamespaces)
+            return other instanceof Entry(var otherKey, var otherAfter, var otherBefore, var otherNamespaces,
+                    var otherPaths)
                     && Arrays.equals(key, otherKey) && Objects.equals(validAfter, otherAfter)
-                    && Objects.equals(validBefore, otherBefore) && Objects.equals(namespaces, otherNamespaces);
+                    && Objects.equals(validBefore, otherBefore) && Objects.equals(namespaces, otherNamespaces)
+                    && Objects.equals(paths, otherPaths);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(Arrays.hashCode(key), validAfter, validBefore, namespaces);
+            return Objects.hash(Arrays.hashCode(key), validAfter, validBefore, namespaces, paths);
         }
 
         @Override
         public String toString() {
+            // the paths themselves are not named (GDR-NFR-3 keeps details free of paths); their number is
             return "Entry[validAfter=" + validAfter + ", validBefore=" + validBefore + ", namespaces=" + namespaces
-                    + "]";
+                    + ", paths=" + (paths == null ? "all" : paths.size()) + "]";
         }
     }
 }

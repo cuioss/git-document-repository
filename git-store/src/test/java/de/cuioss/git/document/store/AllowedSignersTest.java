@@ -38,6 +38,7 @@ import java.util.Objects;
 
 
 import de.cuioss.git.document.core.RemotePolicy;
+import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.jspecify.annotations.Nullable;
@@ -53,13 +54,14 @@ import org.junit.jupiter.params.provider.ValueSource;
  * {@code namespaces} option, comments and blank lines, and every refusal with its line number and without key text or
  * a principal; the file is read from a path or from {@code signing.allowed-signers}, bounded: a file above 64 KiB or
  * 1024 lines, a directory or a FIFO, content that is not UTF-8 and a configured value with a NUL character each end as a
- * result.
+ * result. The {@code paths} option (GDR-STORE-26): its parse, the inside rule, the union of valid entries, every refused
+ * form without a path in the detail, and its refusal in a file of anchor keys.
  * <p>
  * Principals and keys are generated; the option names, the time forms and the details are the specified vocabulary and
  * kept as literals.
  */
 @EnableGeneratorController
-@DisplayName("AllowedSigners (GDR-STORE-14, GDR-STORE-18)")
+@DisplayName("AllowedSigners (GDR-STORE-14, GDR-STORE-18, GDR-STORE-26)")
 class AllowedSignersTest {
 
     @TempDir
@@ -535,5 +537,132 @@ class AllowedSignersTest {
         assertAll(
                 () -> assertEquals("AllowedSigners[entries=1]", signers.toString(), "the rendering"),
                 () -> assertFalse(signers.toString().contains(principal), "no principal"));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: paths names files and directories; a path is inside when equal or below a directory")
+    void pathsParsed() throws Exception {
+        var texts = GitGenerators.distinctTexts();
+        var directory = texts.next() + "/";
+        var file = texts.next() + ".yaml";
+        var key = TestKeys.ed25519();
+
+        var signers = value(read(principal() + " namespaces=\"git\",paths=\"" + directory + "," + file + "\" "
+                + key.publicKeyLine()));
+        var checked = signers.checkCommit(key.publicKeyBlob(), Instant.EPOCH);
+        var scope = Objects.requireNonNull(checked.scope(), "a restricted key has a scope");
+
+        assertAll(
+                () -> assertEquals(AllowedSigners.Match.VALID, checked.match(), "valid"),
+                () -> assertTrue(scope.contains(file), "the listed file"),
+                () -> assertTrue(scope.contains(directory + texts.next()), "a file in the directory"),
+                () -> assertTrue(scope.contains(directory + texts.next() + "/" + texts.next()), "a file deeper"),
+                () -> assertFalse(scope.contains(directory.substring(0, directory.length() - 1)),
+                        "the directory name without its slash"),
+                () -> assertFalse(scope.contains(file + texts.next()), "a longer name that starts like the file"),
+                () -> assertFalse(scope.contains(texts.next() + "/" + file), "the file name in another directory"),
+                () -> assertEquals(AllowedSigners.Match.VALID, signers.check(key.publicKeyBlob(), Instant.EPOCH),
+                        "the path-free check still accepts the key"),
+                () -> assertFalse(scope.toString().contains(file), "the rendering names no path"));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a key without paths counts for every path; an unknown or expired key has no scope")
+    void unrestrictedAndInvalidKeys() throws Exception {
+        var unrestricted = TestKeys.ed25519();
+        var expired = TestKeys.ed25519();
+        var unknown = TestKeys.ed25519();
+
+        var signers = value(read(principal() + " " + unrestricted.publicKeyLine() + "\n" + principal()
+                + " valid-before=\"20250101Z\",paths=\"" + GitGenerators.distinctTexts().next() + "/\" "
+                + expired.publicKeyLine()));
+        var now = Instant.parse("2026-06-01T00:00:00Z");
+
+        assertAll(
+                () -> assertEquals(new AllowedSigners.CommitKey(AllowedSigners.Match.VALID, null),
+                        signers.checkCommit(unrestricted.publicKeyBlob(), now), "every path"),
+                () -> assertEquals(new AllowedSigners.CommitKey(AllowedSigners.Match.OUTSIDE_VALIDITY, null),
+                        signers.checkCommit(expired.publicKeyBlob(), now), "an expired restricted key"),
+                () -> assertEquals(new AllowedSigners.CommitKey(AllowedSigners.Match.UNKNOWN_KEY, null),
+                        signers.checkCommit(unknown.publicKeyBlob(), now), "an unknown key"));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: the valid entries of one key add up their paths; one valid entry without paths allows all")
+    void unionOfEntries() throws Exception {
+        var texts = GitGenerators.distinctTexts();
+        var first = texts.next() + "/";
+        var second = texts.next() + "/";
+        var elsewhere = texts.next() + "/" + texts.next();
+        var key = TestKeys.ed25519();
+        var widened = TestKeys.ed25519();
+        var line = key.publicKeyLine();
+
+        var signers = value(read(principal() + " paths=\"" + first + "\" " + line + "\n" + principal() + " paths=\""
+                + second + "\" " + line + "\n" + principal() + " valid-before=\"20250101Z\",paths=\"" + elsewhere
+                + "\" " + line + "\n" + principal() + " paths=\"" + first + "\" " + widened.publicKeyLine() + "\n"
+                + principal() + " valid-after=\"20260101Z\" " + widened.publicKeyLine()));
+        var now = Instant.parse("2026-06-01T00:00:00Z");
+        var scope = Objects.requireNonNull(signers.checkCommit(key.publicKeyBlob(), now).scope(), "restricted");
+
+        assertAll(
+                () -> assertTrue(scope.contains(first + texts.next()), "the first entry"),
+                () -> assertTrue(scope.contains(second + texts.next()), "the second entry"),
+                () -> assertFalse(scope.contains(elsewhere), "an entry not valid at the time adds nothing"),
+                () -> assertEquals(new AllowedSigners.CommitKey(AllowedSigners.Match.VALID, null),
+                        signers.checkCommit(widened.publicKeyBlob(), now), "an unrestricted entry allows all"),
+                () -> assertTrue(Objects.requireNonNull(signers.checkCommit(widened.publicKeyBlob(),
+                        Instant.parse("2025-06-01T00:00:00Z")).scope(), "only the restricted entry is valid")
+                        .contains(first + texts.next()), "before the unrestricted entry, its paths only"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "paths=\"\"|paths empty",
+            "paths=\"{p}/,,{p}\"|path empty",
+            "paths=\"{p},\"|path empty",
+            "paths=\"/{p}\"|path absolute",
+            "paths=\"/\"|path absolute",
+            "paths=\"{p}/../{p}\"|path segment not allowed",
+            "paths=\"./{p}\"|path segment not allowed",
+            "paths=\"{p}/.\"|path segment not allowed",
+            "paths=\"..\"|path segment not allowed",
+            "paths=\"{p}//{p}\"|path segment not allowed",
+            "paths=\"{p}//\"|path segment not allowed",
+            "paths=\"{p}\\\\{p}\"|path character not allowed",
+            "paths=\"{p}\",paths=\"{p}/\"|option repeated",
+            "Paths=\"{p}\",PATHS=\"{p}\"|option repeated",
+            "paths=\"{p}|quote not closed"})
+    @DisplayName("GDR-STORE-26: a refused paths option is MALFORMED naming the line, never a principal, key or path")
+    void refusedPaths(String scenario) throws Exception {
+        var parts = scenario.split("\\|");
+        var path = GitGenerators.distinctTexts().next();
+        var key = TestKeys.ed25519();
+        var principal = principal();
+
+        var result = read("# a comment\n" + principal + " " + parts[0].replace("{p}", path) + " "
+                + key.publicKeyLine() + "\n");
+
+        assertAll(
+                () -> assertRefused(result, "line 2: " + parts[1], principal, key),
+                () -> assertFalse(String.valueOf(result.detail()).contains(path), "no path"));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-18, GDR-STORE-26: a file of anchor keys with paths is MALFORMED; the commit file reads it")
+    void anchorFileTakesNoPaths() throws Exception {
+        var key = TestKeys.ed25519();
+        var principal = principal();
+        var path = GitGenerators.distinctTexts().next() + "/";
+        var file = file(principal() + " " + TestKeys.ed25519().publicKeyLine() + "\n" + principal
+                + " namespaces=\"git-document-anchor\",paths=\"" + path + "\" " + key.publicKeyLine() + "\n");
+
+        var anchor = AllowedSigners.fromAnchor(anchorConfiguration(file.toString()));
+        var commit = AllowedSigners.from(configuration(file.toString()));
+
+        assertAll(
+                () -> assertRefused(anchor, "line 2: " + AllowedSigners.PATHS_NOT_FOR_ANCHOR, principal, key),
+                () -> assertFalse(String.valueOf(anchor.detail()).contains(path), "no path"),
+                () -> assertEquals(2, value(commit).size(), "the commit-signing file accepts the line"));
     }
 }

@@ -52,6 +52,7 @@ import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.store.SignatureVerification.Reason;
 import de.cuioss.git.document.store.SignatureVerification.UnverifiedCommit;
+import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
@@ -60,6 +61,9 @@ import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.dircache.DirCache;
+import org.eclipse.jgit.dircache.DirCacheBuilder;
+import org.eclipse.jgit.dircache.DirCacheEntry;
 import org.eclipse.jgit.internal.storage.dfs.DfsRepositoryDescription;
 import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
 import org.eclipse.jgit.internal.storage.file.FileRepository;
@@ -95,7 +99,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  * rules: a signed merge verifies and both parents are walked, a {@code mergetag} header is part of the signed payload, a
  * second {@code gpgsig} header is {@code INVALID}, a commit above the read bound is {@code MALFORMED}, a commit JGit
  * cannot parse, or whose tree or parent header names an object of another type, is the passed-on {@code FAILED}, any other exception of the repository propagates, and no log record
- * names the reference.
+ * names the reference. A key restricted to paths (GDR-STORE-26) verifies a commit that changes only files under them
+ * and lists one that also changes a file outside as {@code OUTSIDE_PATHS}: a root commit changes every file, a rename
+ * both names, a merge what differs from either parent; the validity of the key is checked first.
  * <p>
  * The commit time of the store is fixed per test, and every validity bound lies a day away from it, so the fixture
  * times differ by construction. Principals, paths, contents and pseudonyms are generated; the reasons, the outcomes and
@@ -103,7 +109,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 @EnableGeneratorController
 @EnableTestLogger
-@DisplayName("SignatureVerification (GDR-STORE-14)")
+@DisplayName("SignatureVerification (GDR-STORE-14, GDR-STORE-26)")
 class SignatureVerificationTest {
 
     private static final Attestation ATTESTATION = Attestation.empty();
@@ -706,6 +712,183 @@ class SignatureVerificationTest {
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO,
                         GitStoreLogMessages.INFO.SIGNATURES_VERIFIED.resolveIdentifierString()),
                 () -> assertFalse(logged.toString().contains(token), "no record names the reference"));
+    }
+
+    /** Writes a commit with the given files, signed by the key, onto a reference. */
+    private static ObjectId signedFiles(Repository repository, String ref, Instant when, TestKeys.Ed25519 key,
+            Map<String, String> files, ObjectId... parents) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            DirCache index = DirCache.newInCore();
+            DirCacheBuilder builder = index.builder();
+            for (var file : files.entrySet()) {
+                var entry = new DirCacheEntry(file.getKey());
+                entry.setFileMode(FileMode.REGULAR_FILE);
+                entry.setObjectId(inserter.insert(Constants.OBJ_BLOB, file.getValue().getBytes(StandardCharsets.UTF_8)));
+                builder.add(entry);
+            }
+            builder.finish();
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent(word(), "", when, ZoneOffset.UTC);
+            commit.setTreeId(index.writeTree(inserter));
+            commit.setParentIds(parents);
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage(word());
+            byte[] payload = commit.build();
+            var id = inserter.insert(Constants.OBJ_COMMIT, withHeaders(payload, gpgsigHeader(sign(key, payload))));
+            inserter.flush();
+            setRef(repository, ref, id);
+            return id;
+        }
+    }
+
+    /** The files of a fixture: a path inside the restricted directory and one outside, with generated contents. */
+    private record Paths(String directory, String inside, String outside, String other) {
+
+        static Paths generate() {
+            var texts = GitGenerators.distinctTexts();
+            var directory = texts.next() + "/";
+            return new Paths(directory, directory + texts.next(), texts.next() + "/" + texts.next(), texts.next());
+        }
+
+        String restricted() {
+            return "paths=\"" + directory + "\"";
+        }
+    }
+
+    private static Map<String, String> files(String... paths) {
+        Map<String, String> files = new LinkedHashMap<>();
+        for (String path : paths) {
+            files.put(path, word());
+        }
+        return files;
+    }
+
+    private static Map<String, String> with(Map<String, String> files, String path, String content) {
+        Map<String, String> changed = new LinkedHashMap<>(files);
+        changed.put(path, content);
+        return changed;
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a restricted key changing only files under its paths verifies, also as a root commit")
+    void restrictedInsidePaths(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var paths = Paths.generate();
+        var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
+        var root = files(paths.inside());
+        var first = signedFiles(remote.repository(), StoreReferences.MAIN, now, key, root);
+        signedFiles(remote.repository(), StoreReferences.MAIN, now.plusSeconds(60), key,
+                with(root, paths.directory() + word(), word()), first);
+
+        assertEquals(List.of(), verify(remote, StoreReferences.MAIN, allowed(line(paths.restricted(), key))),
+                "every change lies under the paths");
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a restricted key also changing a file outside its paths is OUTSIDE_PATHS")
+    void restrictedOutsidePaths(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var paths = Paths.generate();
+        var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
+        var root = files(paths.inside());
+        var first = signedFiles(remote.repository(), StoreReferences.MAIN, now, key, root);
+        var outside = signedFiles(remote.repository(), StoreReferences.MAIN, now.plusSeconds(60), key,
+                with(with(root, paths.inside(), word()), paths.outside(), word()), first);
+
+        assertAll(
+                () -> assertEquals(List.of(unverified(outside, Reason.OUTSIDE_PATHS)),
+                        verify(remote, StoreReferences.MAIN, allowed(line(paths.restricted(), key))),
+                        "the commit that changed a file outside"),
+                () -> assertEquals(List.of(), verify(remote, StoreReferences.MAIN, allowed(line("", key))),
+                        "an unrestricted key verifies both"));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a root commit changes every file it holds")
+    void rootCommitCountsEveryFile(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var paths = Paths.generate();
+        var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
+        var root = signedFiles(remote.repository(), StoreReferences.MAIN, now, key,
+                files(paths.inside(), paths.other()));
+        var signers = allowed(line(paths.restricted(), key));
+
+        try (RevWalk walk = SignatureVerification.walk(remote.repository())) {
+            var check = SignatureVerification.check(walk, root, signers);
+
+            assertAll(
+                    () -> assertEquals(Reason.OUTSIDE_PATHS, check.reason(), "the file outside the paths"),
+                    () -> assertEquals(List.of(paths.other()), check.outsidePaths(), "only the file outside"),
+                    () -> assertFalse(check.toString().contains(paths.other()), "the rendering names no path"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a rename changes both names, so moving a file into the paths is OUTSIDE_PATHS")
+    void renameCountsBothNames(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var unrestricted = TestKeys.ed25519();
+        var paths = Paths.generate();
+        var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
+        var content = word();
+        var base = signedFiles(remote.repository(), StoreReferences.MAIN, now, unrestricted,
+                Map.of(paths.outside(), content));
+        var renamed = signedFiles(remote.repository(), StoreReferences.MAIN, now.plusSeconds(60), key,
+                Map.of(paths.inside(), content), base);
+        var signers = allowed(line(paths.restricted(), key), line("", unrestricted));
+
+        try (RevWalk walk = SignatureVerification.walk(remote.repository())) {
+            assertAll(
+                    () -> assertEquals(Set.of(paths.outside(), paths.inside()),
+                            Set.copyOf(SignatureVerification.changedPaths(walk.getObjectReader(),
+                                    walk.parseCommit(renamed))), "both names of the rename"),
+                    () -> assertEquals(List.of(unverified(renamed, Reason.OUTSIDE_PATHS)),
+                            verify(remote, StoreReferences.MAIN, signers), "the old name lies outside"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a merge changes what differs from either parent")
+    void mergeCountsEitherParent(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var unrestricted = TestKeys.ed25519();
+        var paths = Paths.generate();
+        var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
+        var baseFiles = files(paths.inside(), paths.outside());
+        var base = signedFiles(remote.repository(), "refs/heads/" + word(), now, unrestricted, baseFiles);
+        var outsideFiles = with(baseFiles, paths.other(), word());
+        var outsideBranch = signedFiles(remote.repository(), "refs/heads/" + word(), now.plusSeconds(60),
+                unrestricted, outsideFiles, base);
+        var insideContent = word();
+        var insideBranch = signedFiles(remote.repository(), "refs/heads/" + word(), now.plusSeconds(120), key,
+                with(baseFiles, paths.inside(), insideContent), base);
+        var offending = signedFiles(remote.repository(), "refs/heads/offending", now.plusSeconds(180), key,
+                with(outsideFiles, paths.inside(), insideContent), insideBranch, outsideBranch);
+        var clean = signedFiles(remote.repository(), "refs/heads/clean", now.plusSeconds(180), key,
+                with(baseFiles, paths.inside(), insideContent), insideBranch, base);
+        var signers = allowed(line(paths.restricted(), key), line("", unrestricted));
+
+        assertAll(
+                () -> assertEquals(List.of(unverified(offending, Reason.OUTSIDE_PATHS)),
+                        verify(remote, "refs/heads/offending", signers),
+                        "against the first parent the merge brings in the file outside"),
+                () -> assertEquals(List.of(), verify(remote, "refs/heads/clean", signers),
+                        "a merge that differs from its parents only under the paths"));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: an expired restricted key stays OUTSIDE_VALIDITY, also for a change outside its paths")
+    void expiredRestrictedKey(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var paths = Paths.generate();
+        var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
+        var root = signedFiles(remote.repository(), StoreReferences.MAIN, now, key, files(paths.other()));
+        var dayBefore = TIMESTAMP.format(now.minus(Duration.ofDays(1)));
+
+        assertEquals(List.of(unverified(root, Reason.OUTSIDE_VALIDITY)), verify(remote, StoreReferences.MAIN,
+                allowed(line("valid-before=\"" + dayBefore + "\"," + paths.restricted(), key))),
+                "the validity is checked before the paths");
     }
 
     /**
