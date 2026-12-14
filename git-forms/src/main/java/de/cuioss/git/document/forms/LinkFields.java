@@ -79,40 +79,71 @@ final class LinkFields {
     }
 
     /**
-     * The fields whose value the data of the tip does not hold already (GDR-FORMS-13). A field is compared by the
-     * list field it stands in: its pointer with every index of a list left open, so that {@code /reviewers/0} and
+     * The fields whose value the tip does not hold already (GDR-FORMS-13). A field is compared by the list field it
+     * stands in: its pointer with every index of a list left open, so that {@code /reviewers/0} and
      * {@code /reviewers/1} are one field, and {@code /steps/0/owner} and {@code /steps/1/owner}. A value counts as
-     * held up to the number of times the tip holds it in that field: it may stay, move or shift, and every occurrence
-     * beyond that number is new. A value at the same pointer as in the tip is held first, so that the new occurrence
-     * is the one reported. Outside lists a field is one pointer.
+     * held up to the number of times {@code held} names it in that field: it may stay, move or shift, and every
+     * occurrence beyond that number is new. A value at the same pointer as in the tip is held first, so that the new
+     * occurrence is the one reported. Outside lists a field is one pointer.
      *
      * @param fields the fields of one format of {@code data}
      * @param data   the data the fields were collected from
+     * @param held   the values of the tip that count, each with its pointer: the fields of the same format of the tip,
+     *               so that a value the tip holds in another kind of field is not held
      * @param tip    the data of the tip, empty when there is none
      * @return the fields whose value is newly entered, in the order of {@code fields}
      */
-    static List<Field> entered(List<Field> fields, Map<String, ?> data, Map<String, ?> tip) {
+    static List<Field> entered(List<Field> fields, Map<String, ?> data, List<Field> held, Map<String, ?> tip) {
         Map<Held, Integer> unused = new HashMap<>();
+        for (Field field : held) {
+            unused.merge(new Held(openIndices(tip, field.pointer()), field.text()), 1, Integer::sum);
+        }
+        Set<Field> unmoved = new HashSet<>(held);
         Map<Field, Held> elsewhere = new LinkedHashMap<>();
         for (Field field : fields) {
-            Held held = new Held(openIndices(data, field.pointer()), field.text());
-            int left = unused.computeIfAbsent(held, key -> occurrences(tip, key.path(), key.text()));
-            if (field.text().equals(SchemaResources.pointer(tip, field.pointer()))) {
-                unused.put(held, left - 1);
+            Held value = new Held(openIndices(data, field.pointer()), field.text());
+            if (unmoved.contains(field) && unused.getOrDefault(value, 0) > 0) {
+                unused.merge(value, -1, Integer::sum);
             } else {
-                elsewhere.put(field, held);
+                elsewhere.put(field, value);
             }
         }
         List<Field> entered = new ArrayList<>();
-        elsewhere.forEach((field, held) -> {
-            int left = unused.getOrDefault(held, 0);
+        elsewhere.forEach((field, value) -> {
+            int left = unused.getOrDefault(value, 0);
             if (left > 0) {
-                unused.put(held, left - 1);
+                unused.put(value, left - 1);
             } else {
                 entered.add(field);
             }
         });
         return entered;
+    }
+
+    /**
+     * Every string of data as a field with its pointer: what a tip holds when the schema annotates nothing of it,
+     * because it no longer validates.
+     *
+     * @param data the data
+     * @return the strings, in the order of the members and items
+     */
+    static List<Field> strings(Map<String, ?> data) {
+        List<Field> strings = new ArrayList<>();
+        addStrings("", data, strings);
+        return strings;
+    }
+
+    private static void addStrings(String pointer, @Nullable Object node, List<Field> strings) {
+        if (node instanceof String text) {
+            strings.add(new Field(pointer, text));
+        } else if (node instanceof Map<?, ?> map) {
+            map.forEach((name, value) -> addStrings(
+                    pointer + "/" + String.valueOf(name).replace("~", "~0").replace("/", "~1"), value, strings));
+        } else if (node instanceof List<?> list) {
+            for (int index = 0; index < list.size(); index++) {
+                addStrings(pointer + "/" + index, list.get(index), strings);
+            }
+        }
     }
 
     /** The member names along a pointer into {@code data}, with {@code null} for every index of a list. */
@@ -130,21 +161,6 @@ final class LinkFields {
             }
         }
         return path;
-    }
-
-    /** How often {@code node} holds {@code text} at {@code path}, where {@code null} stands for every index of a list. */
-    private static int occurrences(@Nullable Object node, List<@Nullable String> path, String text) {
-        if (path.isEmpty()) {
-            return text.equals(node) ? 1 : 0;
-        }
-        String name = path.getFirst();
-        List<@Nullable String> rest = path.subList(1, path.size());
-        if (name == null) {
-            return node instanceof List<?> list
-                    ? list.stream().mapToInt(item -> occurrences(item, rest, text)).sum()
-                    : 0;
-        }
-        return node instanceof Map<?, ?> map ? occurrences(map.get(name), rest, text) : 0;
     }
 
     /** A value the tip may hold in a list field: the path with its indices open, and the text. */

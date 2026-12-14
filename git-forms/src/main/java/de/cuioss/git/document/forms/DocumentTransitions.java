@@ -659,7 +659,9 @@ public final class DocumentTransitions {
         }
 
         /**
-         * A save that conflicts on at least one path (GDR-STORE-4, GDR-STORE-5): nothing was saved.
+         * A save that conflicts on at least one path (GDR-STORE-4, GDR-STORE-5), or a transition whose draft write
+         * overtook a write of the author's draft it had not read, an autosave for example, at those paths
+         * (GDR-FORMS-5): nothing was saved, and in the second case the draft holds what the author wrote.
          *
          * @param paths the conflicting paths, repository-relative, sorted and distinct; never empty
          * @since 0.1

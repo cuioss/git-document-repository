@@ -585,6 +585,33 @@ class DocumentTransitionsFinalizeRetryTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-FORMS-5: a save of another entry on the shared branch does not finalize an entry a second time")
+    void otherEntrySaveDoesNotFinalizeAgain(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
+                DocumentTransitionsTest.VERIFY_EVERY, new ScriptedOperations())) {
+            value(fixture.writer().fetch());
+            var first = submittedEntry(fixture, "Data A");
+            performed(fixture.perform(AUTHOR, ATTESTATION, first, "approve", List.of()));
+            submittedEntry(fixture, "Data B");
+
+            var repeated = fixture.perform(AUTHOR, ATTESTATION, first, "approve", List.of());
+
+            assertAll(
+                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, repeated.outcome(), "v1 holds the entry"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(first, 2)), "no second version"));
+        }
+    }
+
+    /** A new entry of the numbered kind, saved by {@code submit}. */
+    private static DocumentKey submittedEntry(Fixture fixture, String title) {
+        var draft = RunningNumbers.newKey(numbered());
+        return performed(fixture.perform(AUTHOR, ATTESTATION, draft, "submit", List.of(new GitTreeEdit.Put(
+                COLLECTION + "/" + draft.id() + ".yaml", data(title, "owner", null))))).key();
+    }
+
     /** Performs {@code revise} with the edits and {@code submit}, each asserted performed. */
     private static void cycle(Fixture fixture, DocumentKey key, List<GitTreeEdit> edits) {
         performed(fixture.perform(AUTHOR, ATTESTATION, key, "revise", edits));

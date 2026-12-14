@@ -113,6 +113,10 @@ final class TransitionSave {
         if (ended != null) {
             return ended;
         }
+        @Nullable Result refused = drafted.refused();
+        if (refused != null) {
+            return notSaved(call, drafted, refused);
+        }
         TransitionStep step;
         SaveResult saved;
         try (var restoreGuard = new DraftRestoreGuard(call, drafted)) {

@@ -950,11 +950,65 @@ class StageOperationsTest {
                     .get(partPath);
             assertNotNull(restored, "the draft holds the part");
             assertAll(
-                    () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
-                            refused, "the open predecessor named"),
+                    () -> assertEquals(new Result.Conflicting(List.of(partPath)), refused,
+                            "the write overtook the autosave"),
                     () -> assertEquals(Map.of("finding", "autosaved"),
                             value(new YamlDocumentCodec(schema()).part("assessment").decode(bytes(restored))),
                             "the autosave restored, neither the content read before it nor a completion"));
+        } finally {
+            TestPersons.forget(caller);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: an autosave between the read and the write of a performable operation is not overwritten")
+    void autosaveBeforeStagingWriteIsKept(@Remote LocalRemote remote) {
+        var key = document();
+        var partPath = directory(key) + "triage.yaml";
+        var seeded = seed(remote, key, Map.of("relevant", true), null, null);
+        var caller = TestPersons.caller("p-overtaken");
+        try (var fixture = open(remote)) {
+            // before the staging draft write, after the part was read
+            TestPersons.beforeLookup(caller, 1, () -> value(fixture.writer().draft(caller, key,
+                    List.of(new GitTreeEdit.Put(partPath, part("triage", Map.of("relevant", false)))), "Autosave")));
+
+            var result = fixture.transitions().complete(caller, ATTESTATION, key, "triage", change(List.of()));
+
+            var kept = files(fixture.bareClone(), value(StoreReferences.draft("p-overtaken", key))).get(partPath);
+            assertNotNull(kept, "the draft holds the part");
+            assertAll(
+                    () -> assertEquals(new Result.Conflicting(List.of(partPath)), result, "nothing completed"),
+                    () -> assertEquals(Map.of("relevant", false),
+                            value(new YamlDocumentCodec(schema()).part("triage").decode(bytes(kept))),
+                            "the autosave kept"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));
+        } finally {
+            TestPersons.forget(caller);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: an autosave of the file of the document between the read and the write of a transition")
+    void autosaveBeforeTransitionWriteIsKept(@Remote LocalRemote remote) {
+        var key = document();
+        var documentPath = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        var seeded = seed(remote, key, Map.of("relevant", true), null, null);
+        var caller = TestPersons.caller("p-transitioning");
+        var autosaved = DocumentTransitionsTest.data("Autosaved", "owner", "draft");
+        try (var fixture = open(remote)) {
+            // before the draft write, after the file of the document was read
+            TestPersons.beforeLookup(caller, 1, () -> value(fixture.writer().draft(caller, key,
+                    List.of(new GitTreeEdit.Put(documentPath, autosaved)), "Autosave")));
+
+            var result = fixture.perform(caller, ATTESTATION, key, "store", List.of());
+
+            assertAll(
+                    () -> assertEquals(new Result.Conflicting(List.of(documentPath)), result, "nothing performed"),
+                    () -> assertEquals(new String(autosaved, StandardCharsets.UTF_8),
+                            files(fixture.bareClone(), value(StoreReferences.draft("p-transitioning", key)))
+                                    .get(documentPath), "the autosave kept"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
         } finally {
             TestPersons.forget(caller);
         }

@@ -21,6 +21,7 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.state;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static org.easymock.EasyMock.expect;
 import static org.easymock.EasyMock.mock;
 import static org.easymock.EasyMock.replay;
@@ -301,8 +302,93 @@ class PersonFieldCheckTest {
     /** The person fields of {@code data}, valid for {@link #LIST_SCHEMA}, that the tip does not hold. */
     private static List<LinkFields.Field> entered(Map<String, Object> data, Map<String, Object> tip) {
         var schema = Objects.requireNonNull(FormSchema.parse("schemas/list.schema.json", bytes(LIST_SCHEMA)).value());
+        return LinkFields.entered(persons(schema, data), data, persons(schema, tip), tip);
+    }
+
+    private static List<LinkFields.Field> persons(FormSchema schema, Map<String, Object> data) {
         var formats = new SchemaValidator().evaluate(schema, data).formats();
-        return LinkFields.entered(LinkFields.collect(data, formats, LinkFields.PERSON_FORMAT), data, tip);
+        return LinkFields.collect(data, formats, LinkFields.PERSON_FORMAT);
+    }
+
+    /** A schema whose field {@code value} is a person only when {@code kind} says so. */
+    private static final String CONDITIONAL_SCHEMA = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "properties": {"title": {"type": "string"}, "owner": {"type": "string"}, "state": {"type": "string"},
+                            "kind": {"type": "string"}, "value": {"type": "string"}},
+             "if": {"properties": {"kind": {"const": "person"}}},
+             "then": {"properties": {"value": {"format": "gdr-person"}}}}
+            """;
+
+    private static List<GitTreeEdit> conditional(DocumentKey key, FormSchema schema, String kind, String value) {
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("title", "Reviewed");
+        data.put("owner", "owner");
+        data.put("kind", kind);
+        data.put("value", value);
+        return List.of(
+                new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                        new YamlDocumentCodec(schema).encode(data)),
+                new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-13: a value the tip holds in a field that was no person field is newly entered")
+    void valueOfAnotherKindIsNotHeld(@Remote LocalRemote remote) {
+        var key = document();
+        var unknown = pseudonym();
+        PersonDirectory persons = mock(PersonDirectory.class);
+        expect(persons.entry(unknown)).andReturn(noEntry());
+        replay(persons);
+        var schema = Objects.requireNonNull(
+                FormSchema.parse("schemas/item.schema.json", bytes(CONDITIONAL_SCHEMA)).value());
+        try (var fixture = open(remote, persons, schema)) {
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", conditional(key, schema, "text", unknown)));
+
+            var result = fixture.perform(AUTHOR, ATTESTATION, key, "rework",
+                    conditional(key, schema, "person", unknown));
+
+            var refusal = refused(result);
+            assertAll(
+                    () -> assertEquals(new ValidationResult.Invalid(List.of(
+                                    new Violation("/value", TransitionStep.NOT_A_CURRENT_MEMBER))), refusal.findings(),
+                            "the field that became a person field"),
+                    () -> assertEquals("review", saved(remote, key), "the saved document is unchanged"),
+                    () -> verify(persons));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-13: a former member held by a tip the schema no longer accepts stays saveable")
+    void heldByTipNoLongerValid(@Remote LocalRemote remote) {
+        var key = document();
+        var leaving = pseudonym();
+        PersonDirectory persons = mock(PersonDirectory.class);
+        replay(persons);
+        try (var fixture = open(remote, persons)) {
+            // saved under an earlier schema: the title is no string
+            DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
+                    Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                            bytes("title: 7\nowner: owner\nreviewer: " + leaving + "\nstate: draft\n")),
+                    tip(remote.repository(), StoreReferences.MAIN));
+            value(fixture.fixture().writer().fetch());
+
+            var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", item(key, leaving));
+
+            assertAll(
+                    () -> performed(result),
+                    () -> assertEquals("review", saved(remote, key), "saved with the held value"),
+                    () -> verify(persons));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-13: every string of a tip is found with its pointer")
+    void stringsOfData() {
+        var first = pseudonym();
+        var second = pseudonym();
+
+        assertEquals(List.of(person("/a~1b~0c/0", first), person("/a~1b~0c/1/owner", second)),
+                LinkFields.strings(Map.of("a/b~c", List.of(first, Map.of("owner", second)))));
     }
 
     @Test

@@ -513,9 +513,15 @@ final class TransitionStep implements SaveStep {
         if (!tip.isOk()) {
             return Optional.of(refuse(tip.outcome(), Objects.requireNonNull(tip.detail()), null));
         }
-        Map<String, @Nullable Object> held = Objects.requireNonNull(tip.value());
+        Map<String, @Nullable Object> before = Objects.requireNonNull(tip.value());
+        SchemaValidator.Evaluation evaluated = validator.evaluate(schema, before);
+        // a value of the tip is held only where the tip holds it in a person field; a tip the schema no longer
+        // accepts has no annotations, so there every value of the same field counts
+        List<LinkFields.Field> held = evaluated.validation() instanceof ValidationResult.Valid
+                ? LinkFields.collect(before, evaluated.formats(), LinkFields.PERSON_FORMAT)
+                : LinkFields.strings(before);
         List<Violation> violations = new ArrayList<>();
-        for (LinkFields.Field field : LinkFields.entered(fields, values, held)) {
+        for (LinkFields.Field field : LinkFields.entered(fields, values, held, before)) {
             StoreResult<PersonEntry> entry = persons.entry(field.text());
             boolean member = entry.isOk() && entry.value() instanceof PersonEntry.Member;
             if (member) {

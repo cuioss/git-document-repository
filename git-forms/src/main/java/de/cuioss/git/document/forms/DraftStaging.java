@@ -16,6 +16,7 @@
 package de.cuioss.git.document.forms;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -95,11 +96,18 @@ final class DraftStaging {
      * write would otherwise be reverted by a restore. A commit without a parent held no file, so every staged path is
      * restored by its deletion. When the first parent cannot be read after the write, the restore reports
      * {@link Restoration#FAILED} and writes nothing.
+     * <p>
+     * The write puts whole files, so it must not overtake a write it did not see. The files read before it, the file
+     * of the document or entry unless the caller edits it and the part of a stage operation, are compared with what the
+     * first parent of the written commit holds. A file that differs was written by the author meanwhile: the transition
+     * is {@link Result.Conflicting} at those paths, and its draft is restored as that of an operation that is not
+     * performed, so that the draft holds what the author wrote; the caller performs the transition again. A first
+     * parent that cannot be read for this comparison ends the transition with the failed read.
      *
      * @param call     the transition
      * @param draftRef the full name of the draft reference
-     * @return the written draft with what restores it, or the result that ends the transition, in which case nothing
-     *         was written
+     * @return the written draft with what restores it and, when the transition must not go on, the result that ends
+     *         it; or the result that ends the transition before anything was written
      */
     Drafted draftWithState(TransitionCall call, String draftRef) {
         String documentPath = call.documentPath();
@@ -110,10 +118,14 @@ final class DraftStaging {
         } catch (ReadFailure e) {
             return Drafted.ended(TransitionOutcomes.readFailed(e));
         }
+        Map<String, Optional<byte[]>> read = new LinkedHashMap<>();
+        if (!split.edited) {
+            read.put(documentPath, content);
+        }
         List<GitTreeEdit> edits = new ArrayList<>(split.others);
         TransitionCall.@Nullable StageOperation operation = call.stageOperation();
         if (operation != null) {
-            @Nullable Result staged = stagePart(call, operation, draftRef, edits);
+            @Nullable Result staged = stagePart(call, operation, draftRef, edits, read);
             if (staged != null) {
                 return Drafted.ended(staged);
             }
@@ -134,15 +146,44 @@ final class DraftStaging {
             return Drafted.ended(TransitionOutcomes.passOn(drafted));
         }
         String commitId = Objects.requireNonNull(drafted.value());
-        if (operation == null) {
-            return new Drafted(null, null);
-        }
+        List<String> overtaken;
         try {
-            return new Drafted(null, new Restoring(draftRef, commitId, restoring(commitId, edits)));
+            overtaken = overtaken(commitId, read);
+        } catch (ReadFailure e) {
+            return new Drafted(null, new Restoring(draftRef, commitId, null), TransitionOutcomes.readFailed(e));
+        }
+        if (operation == null && overtaken.isEmpty()) {
+            return new Drafted(null, null, null);
+        }
+        @Nullable Result refused = overtaken.isEmpty() ? null : new Result.Conflicting(overtaken);
+        try {
+            return new Drafted(null, new Restoring(draftRef, commitId, restoring(commitId, edits)), refused);
         } catch (ReadFailure e) {
             // the draft is written; what it held before cannot be told, so a restore reports FAILED and writes nothing
-            return new Drafted(null, new Restoring(draftRef, commitId, null));
+            return new Drafted(null, new Restoring(draftRef, commitId, null), refused);
         }
+    }
+
+    /**
+     * The paths whose file the first parent of the written draft commit holds differently from what was read before
+     * the write, which therefore overtook a write of the author.
+     *
+     * @param commitId the full id of the draft commit the call wrote
+     * @param read     the content read before the write by path, empty for a path that held no file
+     * @return the overtaken paths, empty when there are none
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    private List<String> overtaken(String commitId, Map<String, Optional<byte[]>> read) {
+        CloneReader clone = context.reader();
+        Optional<String> parent = clone.firstParent(commitId);
+        List<String> overtaken = new ArrayList<>();
+        read.forEach((path, content) -> {
+            Optional<byte[]> held = parent.flatMap(id -> clone.readAt(id, path));
+            if (!Arrays.equals(held.orElse(null), content.orElse(null))) {
+                overtaken.add(path);
+            }
+        });
+        return overtaken;
     }
 
     /**
@@ -327,11 +368,12 @@ final class DraftStaging {
      * @param operation the operation and its stage
      * @param draftRef  the full name of the draft reference
      * @param edits     the edits of the draft, to which the part is added
+     * @param read      the content read before the write by path, to which that of the part is added
      * @return {@code null} when the part was staged, otherwise the result that ends the operation: the failed read of
      *         the clone, or the passed-on {@link StoreOutcome#MALFORMED} for a part that cannot be decoded
      */
     private @Nullable Result stagePart(TransitionCall call, TransitionCall.StageOperation operation, String draftRef,
-            List<GitTreeEdit> edits) {
+            List<GitTreeEdit> edits, Map<String, Optional<byte[]>> read) {
         Stage stage = operation.stage();
         String partPath = context.partPath(call.key(), stage);
         edits.removeIf(edit -> edit.path().equals(partPath));
@@ -341,6 +383,7 @@ final class DraftStaging {
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);
         }
+        read.put(partPath, content);
         YamlDocumentCodec partCodec = context.codec().part(stage.part());
         Map<String, @Nullable Object> part = new LinkedHashMap<>();
         if (content.isPresent()) {
@@ -379,13 +422,15 @@ final class DraftStaging {
      *
      * @param ended     the result that ended the transition; {@code null} when the draft was written
      * @param restoring what restores the draft, for {@link #restore}; {@code null} for a transition that is no stage
-     *                  operation and when the transition ended
+     *                  operation and overtook no write, and when the transition ended
+     * @param refused   the result that ends the transition although the draft was written, after the draft is
+     *                  restored; {@code null} when the transition goes on to its save
      */
-    record Drafted(@Nullable Result ended, @Nullable Restoring restoring) {
+    record Drafted(@Nullable Result ended, @Nullable Restoring restoring, @Nullable Result refused) {
 
         /** The draft of a transition that ended before anything was written. */
         static Drafted ended(Result result) {
-            return new Drafted(result, null);
+            return new Drafted(result, null, null);
         }
     }
 

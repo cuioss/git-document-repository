@@ -420,10 +420,10 @@ A field with `"format": "gdr-person"` holds the pseudonym of a person of the per
 Source: `PersonFieldCheckTest.SCHEMA`. Every save and every finalize checks a newly entered value through the
 `PersonDirectory` passed to `DocumentTransitions`: a value that is no current member refuses the save as `Refused`
 with a `Violation` at the field and the message `person: not a current member`, which never names the value. A value
-the document already holds at that field, on the tip the save commits on, is not checked again, so a document that
-names a person who left or was erased stays saveable. In a list the field is the list, not one position: such a person
-may move or shift in it, but appears no more often than before. A directory that is not attached or is stale ends the
-save with the passed-on `UNAVAILABLE`.
+the document already holds at that field as a person field, on the tip the save commits on, is not checked again, so a
+document that names a person who left or was erased stays saveable. In a list the field is the list, not one position:
+such a person may move or shift in it, but appears no more often than before. A directory that is not attached or is
+stale ends the save with the passed-on `UNAVAILABLE`.
 
 === Number entries
 
@@ -518,6 +518,8 @@ resolver that fails on its I/O (`UncheckedIOException`); `CONFLICT`, `REJECTED` 
 Each passed-on outcome and what to do:
 
 * *Conflicting save*: `Result.Conflicting` with the paths. Read again, resolve, perform again.
+* *Autosave overtaken*: `Result.Conflicting` with the paths, when the author wrote the draft while the call ran, at a
+file the call had read. Nothing is saved and the draft holds what the author wrote. Perform again.
 * *Draft write that lost every attempt*: `Result.NotPerformed`, `CONFLICT`. Read again, perform again.
 * *Finalize conflict*: `Result.NotPerformed`, `CONFLICT`; the saved state stays on the branch. See the retry below.
 * *`UNAVAILABLE` of the verifier*: draft and branches unchanged. Perform again later.

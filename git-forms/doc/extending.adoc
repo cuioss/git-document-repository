@@ -133,8 +133,8 @@ Source: `TypedLinkCheckTest.TEAMS` and `TypedLinkCheckTest.CATALOGS`. The catalo
 * `UNAVAILABLE`, for a directory that is not attached or is stale, and every other outcome refuse the save with that
   outcome passed on.
 
-A value the document already holds at the field, on the tip the save commits on, is not looked up; in a list it may
-move or shift, as often as the tip holds it. The call runs in the
+A value the document already holds at the field as a person field, on the tip the save commits on, is not looked up;
+in a list it may move or shift, as often as the tip holds it. The call runs in the
 per-attempt step of a save, under the store's save locks. The checks of an unchanged save and of a resumed finalize
 look up nothing, because the tip they check holds every value. It must answer from memory, within milliseconds, without
 a remote call and without a store operation.

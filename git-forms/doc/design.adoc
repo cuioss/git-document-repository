@@ -969,12 +969,15 @@ Completeness is decided per kind of key:
 * *Numbered key*, by the trailer `Source-Commit`, since its version commit has `main` as its only parent and so its
   ancestry does not name the saved commit. The store writes the trailer with the full id of the finalized source
   commit (xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]); `CloneReader.trailerValues` reads it
-  with `RevCommit.getFooterLines` of JGit 7.8.1, which compares the key without regard to case. The finalize is
-  complete when the trailer of the key's highest version names the collection branch's tip. Older versions are
-  ignored. So an entry whose cycle returns to data byte-identical to the highest version, but whose finalize failed, is
-  a new saved commit and is resumed and finalized as the next version. Only a version commit without the trailer falls
-  back to the file: its finalize counts as complete when its entry file equals, byte for byte, the entry file on the
-  tip. No test reaches this fallback, because the store writes the trailer on every version commit it creates.
+  with `RevCommit.getFooterLines` of JGit 7.8.1, which compares the key without regard to case. The collection branch
+  is shared by every entry, so its tip moves without the entry changing. The finalize is complete when the newest
+  commit of the tip's history that changed the entry's file (`RepositoryReader.history` of `git-core`) is in the
+  history of the commit the trailer of the key's highest version names. Older versions are ignored. So a save of
+  another entry never leads to a second version, and an entry whose cycle returns to data byte-identical to the highest
+  version, but whose finalize failed, is resumed and finalized as the next version. Only a version commit without the
+  trailer falls back to the file: its finalize counts as complete when its entry file equals, byte for byte, the entry
+  file on the tip. No test reaches this fallback, because the store writes the trailer on every version commit it
+  creates.
 
 The resumed path saves nothing and so runs no step. It first applies the finalize-time checks to the tip's data: the
 document's or entry's file on the tip, as it is, joined with its parts through the step's data path, validated, its
@@ -1041,7 +1044,8 @@ the sealed `DocumentTransitions.Result`, which carries its findings as data, as 
 the transition (<<GDR-FORMS-9>>), and the `Version` of a finalize (`version()`).
 | `Refused` | The `ValidationResult` of `INVALID` or `MANDATORY_FIELDS_MISSING`, its violations or JSON Pointers as
 data.
-| `Conflicting` | The conflicting paths of the save.
+| `Conflicting` | The conflicting paths of the save, or those where the transition's draft write overtook an autosave
+(<<GDR-FORMS-5>>).
 | `NotPerformed` | `TRANSITION_REFUSED`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_FINALIZED`, `STAGES_OPEN`, or the passed-on
 outcome of the store or Git. `allocatedKey` holds the running number's key this call's save allocated, when that save
 succeeded and its finalize failed or finalized no saved state (<<GDR-FORMS-9>>); `null` for every other result. The
@@ -1209,6 +1213,14 @@ Draft writes take no lock, so an autosave of the author can land between a read 
 operation's edits onto the draft's tip at the write, the autosave included, so the parent holds the autosave and a
 restore puts it back instead of reverting it (`StageOperationsTest`). When the parent cannot be read after the write,
 the restore writes nothing and reports `FAILED`.
+
+The draft write puts whole files, and the content of two of them comes from a read before it: the part of a stage
+operation, and the file of the document or entry when the caller does not edit it. So the write can overtake an
+autosave it never read. `DraftStaging` therefore compares what it read with what the parent of the written commit
+holds, for every transition, not only a stage operation. When they differ, nothing is saved: the draft is restored as
+above, so it holds what the author wrote, and the result is `Conflicting` at those paths. The caller performs the
+transition again, which then reads the autosave. A file the caller edits is not compared: the caller's content is
+meant to replace it.
 
 Draft writes take no lock against a running save, so the author may write the draft again while the operation runs.
 The restore does not overwrite a write it sees:
@@ -1617,9 +1629,13 @@ same rule that a non-string value is no field, and one field for a location anno
 
 The check runs in the per-attempt step of a `save` or `finalize` (<<GDR-FORMS-5>>), after the link check and before
 `required`, on the attempt's data joined with its parts. A value the data of the attempt's tip already holds in the
-same field is held and is not checked; `LinkFields.entered` decides it. The field is the pointer with every index of a
-list left open: `/reviewers/0` and `/reviewers/1` are one field, as are `/steps/0/owner` and `/steps/1/owner`. Outside
-lists a field is one pointer. A value is held up to the number of times the tip holds it in that field (owner's decision
+same field, as a person field, is held and is not checked; `LinkFields.entered` decides it. The person fields of the
+tip are collected like those of the attempt, so a text the tip holds where the schema annotated nothing, for example
+under an `if` that did not apply, is newly entered when it becomes a person field. A tip that no longer validates under
+the current schema yields no annotations; there every string of the tip counts (`LinkFields.strings`), so a schema
+change does not block a document. The field is the pointer with every index of a list left open: `/reviewers/0` and
+`/reviewers/1` are one field, as are `/steps/0/owner` and `/steps/1/owner`. Outside lists a field is one pointer. A
+value is held up to the number of times the tip holds it in that field (owner's decision
 of 2026-12-13): it may stay, move or shift in the list, and an occurrence beyond that number is newly entered, so a
 person who left is not added to a further item. A value at the same pointer as on the tip is held first, so the pointer
 of a violation is the added occurrence. A list is recognised in the data, never by the form of a pointer segment, so a
@@ -1670,6 +1686,8 @@ application's own must answer the same way: from memory, without a remote call.
   message;
 * a newly entered former member is `INVALID`;
 * a held former member stays saveable;
+* a held former member stays saveable when the tip no longer validates under the schema;
+* a text the tip holds in a field that was no person field is checked when the field becomes one;
 * a held former member in a list stays saveable after an entry before it is removed, and after the list is reordered;
 * a former member added to a further entry of a list is `INVALID` at the added entry;
 * a stale directory ends the save with the passed-on `UNAVAILABLE`;
