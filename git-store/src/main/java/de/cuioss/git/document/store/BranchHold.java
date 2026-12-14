@@ -393,7 +393,7 @@ final class BranchHold {
             List<RevCommit> chain = new ArrayList<>();
             @Nullable ObjectId kept = null;
             for (@Nullable RevCommit commit = CommitParsing.parseCommit(walk, fetched); commit != null;
-                    commit = firstParent(walk, commit)) {
+                 commit = firstParent(walk, commit)) {
                 if (commit.equals(base)) {
                     kept = base;
                     break;
@@ -409,7 +409,7 @@ final class BranchHold {
             }
             var states = new States(repository, walk.getObjectReader());
             for (RevCommit commit = CommitParsing.next(walk, fetched); commit != null;
-                    commit = CommitParsing.next(walk, fetched)) {
+                 commit = CommitParsing.next(walk, fetched)) {
                 states.add(commit, SignatureVerification.check(checks, commit, signers));
             }
             for (int index = 0; index < chain.size(); index++) {

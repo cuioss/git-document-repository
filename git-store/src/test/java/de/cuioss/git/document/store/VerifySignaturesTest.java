@@ -217,7 +217,7 @@ class VerifySignaturesTest {
 
         assertAll(
                 () -> assertEquals(new Ran(VerifySignatures.UNVERIFIED,
-                        tip.name() + " OUTSIDE_PATHS" + System.lineSeparator(), ""), ran,
+                                tip.name() + " OUTSIDE_PATHS" + System.lineSeparator(), ""), ran,
                         "the saved commit changed files outside the paths"),
                 () -> assertFalse(ran.out().contains(scope), "no listed path"),
                 () -> assertNoSecret(ran, principal, key, allowed));

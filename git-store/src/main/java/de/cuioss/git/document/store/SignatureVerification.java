@@ -309,7 +309,7 @@ public final class SignatureVerification {
      *                     for every unverified commit and for a valid one of a restricted key
      */
     record CommitCheck(ObjectId id, long time, List<ObjectId> parents, @Nullable Reason reason,
-            List<String> outsidePaths, boolean unrestricted) {
+    List<String> outsidePaths, boolean unrestricted) {
 
         CommitCheck {
             parents = List.copyOf(parents);
