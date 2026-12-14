@@ -252,8 +252,10 @@ the first index or listener:
   an `INCOMPLETE` finalize;
 * `version()`: the `Version` of a complete finalize.
 
-A part the call did not write is empty: a save that conflicts or is not saved has no commit. Create one receipt per
-call; a receipt is not safe for concurrent writers (`SaveReceiptTest` runs two saves of one key at once, each with its
+A part the call did not write is empty: a save that conflicts or is not saved has no commit. Every save and finalize
+empties the receipt first, so a receipt passed to one call after another holds nothing of the earlier one
+(`SaveReceiptTest.sharedReceiptHoldsOnlyTheLastCall`). Create one receipt per call; a receipt is not safe for
+concurrent writers (`SaveReceiptTest` runs two saves of one key at once, each with its
 own receipt). The forms without a receipt are unchanged.
 
 === Add edits on every attempt with a save step

@@ -1652,6 +1652,12 @@ neither `Performed.key()` nor `NotPerformed.allocatedKey()`. `perform`, `complet
 overload with a trailing `SaveReceipt` of `git-store` (the owner's decision of 2026-12-14); the forms without one are
 unchanged. The receipt holds the commit, the version and the key also when the call throws:
 
+* *Emptied first.* `DocumentTransitions` empties the receipt before it checks the other arguments, so it holds nothing
+  of an earlier call (`DocumentTransitionsTest.reusedReceiptHoldsNothingOfAnEarlierTransition`). The first save of the
+  transition records in that receipt. The store empties every receipt a call is given, so the second save of an
+  unchanged save and the finalize record in receipts of their own, which `TransitionSave.takeOver` carries over, also
+  when the call throws: the key, and the version with its commit, else the commit. What such a call did not record
+  keeps the value before it.
 * *Key.* The store records the key of the call. The step of the first save of a new numbered entry records the key of
   the call on every attempt and replaces it with the key of the number it allocates (`TransitionStep`), before the
   store commits and pushes. So the receipt holds the key of the attempt the store pushed, under which the caller finds
@@ -1661,10 +1667,10 @@ unchanged. The receipt holds the commit, the version and the key also when the c
   names a number this call wrote nothing under.
 * *Commit.* The save that ran the transition step records the commit it pushed, before its events are emitted. A save
   that changed nothing writes no commit and records the tip of the target branch; when the output on that tip is stale,
-  the second save that rewrites it (`UnchangedSave`) takes the same receipt and replaces that commit with its own,
-  before its events are emitted.
+  the second save that rewrites it (`UnchangedSave`) replaces that commit with its own, recorded before its events are
+  emitted; a second save that saves nothing leaves it.
 * *Version.* The finalize of a `finalize` transition, a resumed one included, records the version commit and, when it
-  completed, the `Version`.
+  completed, the `Version`. A finalize that reached no version commit leaves the commit of the save.
 
 *What takes no receipt.* An `intermediate-save` writes a draft only and records nothing. A receipt is confined to the
 thread of its call, so two transitions running at the same time each take their own.
@@ -1672,8 +1678,10 @@ thread of its call, so two transitions running at the same time each take their 
 Tests: `RunningNumbersTest.firstSaveWithThrowingListenerFillsTheReceipt` (the allocated key `R-001` and the pushed
 commit after a throwing listener), `RunningNumbersTest.firstSaveThatPushesNothingKeepsTheKeyOfTheCall` (the key of the
 call and no commit after a refused signature), `DocumentTransitionsTest.throwingListenerLeavesTheReceipt` (the commit of a save
-and the version of a finalize) and `DocumentTransitionsTest.throwingListenerAfterStaleOutputRewriteLeavesItsCommit`
-(the commit of the second save that rewrote a stale output).
+and the version of a finalize), `DocumentTransitionsTest.throwingListenerAfterStaleOutputRewriteLeavesItsCommit`
+(the commit of the second save that rewrote a stale output) and
+`DocumentTransitionsTest.reusedReceiptHoldsNothingOfAnEarlierTransition` (a refused transition leaves a reused
+receipt empty).
 
 [#GDR-FORMS-13]
 == GDR-FORMS-13: Person Fields

@@ -47,8 +47,10 @@ import org.jspecify.annotations.Nullable;
  * only creates and pushes the missing version reference of a version commit already merged onto {@code main}, as the
  * repeat of an {@link StoreOutcome#INCOMPLETE} finalize does, records that version commit before it pushes the
  * reference, so it holds it also when the reference push fails and the call is {@link StoreOutcome#INCOMPLETE}
- * again, with no version. Several calls may share a receipt one
- * after the other, a save and the finalize of what it saved, and the receipt then holds what the last of them wrote.
+ * again, with no version. Several calls may share a receipt one after the other, a save and the finalize of what it
+ * saved: every save and finalize empties the receipt first ({@link #clear()}), before it checks its other arguments,
+ * so the receipt then holds what the last of them recorded and nothing of an earlier call, also when that call
+ * returns early or throws.
  * <p>
  * A receipt is confined to the thread of its call: it is neither synchronised nor safe for concurrent writers, and two
  * calls that run at the same time, of the same key or not, each take their own receipt. The recording methods are
@@ -134,6 +136,17 @@ public final class SaveReceipt {
     public void recordVersion(Version version) {
         this.version = Objects.requireNonNull(version, "version");
         this.commitId = version.commitId();
+    }
+
+    /**
+     * Empties the receipt: removes the key, the commit and the version. Every save and finalize of {@link StoreWriter}
+     * that takes a receipt calls it first, before it checks its other arguments, so the receipt then holds only what
+     * that call records.
+     */
+    public void clear() {
+        key = null;
+        commitId = null;
+        version = null;
     }
 
     /**

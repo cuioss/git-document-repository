@@ -117,6 +117,9 @@ public final class StoreWriter implements AutoCloseable {
     /** The name of the expected commit id argument in its null check. */
     private static final String EXPECTED_COMMIT_ID = "expectedCommitId";
 
+    /** The name of the receipt argument in its null check. */
+    private static final String RECEIPT = "receipt";
+
     /** The opened clone and the parts that work on it; every operation delegates to it. */
     private final StoreClone clone;
 
@@ -374,6 +377,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveReceipt receipt) {
+        Objects.requireNonNull(receipt, RECEIPT).clear();
         return authored.save(caller, attestation, key, expectedBlobIds, message, null, receipt);
     }
 
@@ -445,6 +449,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveStep step, SaveReceipt receipt) {
+        Objects.requireNonNull(receipt, RECEIPT).clear();
         return authored.save(caller, attestation, key, expectedBlobIds, message, Objects.requireNonNull(step, STEP),
                 receipt);
     }
@@ -554,6 +559,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             SaveReceipt receipt) {
+        Objects.requireNonNull(receipt, RECEIPT).clear();
         return authored.finalizeVersion(caller, attestation, key, null, receipt);
     }
 
@@ -604,7 +610,10 @@ public final class StoreWriter implements AutoCloseable {
      * Finalizes a document or numbered entry pinned to the commit a save wrote, like
      * {@link #finalizeVersion(Caller, Attestation, DocumentKey, String)}, and records what it wrote in the caller's
      * receipt as {@link #finalizeVersion(Caller, Attestation, DocumentKey, SaveReceipt)} does. A caller that saves with
-     * a receipt and then finalizes what it saved passes the same receipt to both, which then holds the version.
+     * a receipt and then finalizes what it saved may pass the same receipt to both; each call empties it first, so it
+     * then holds what the finalize recorded: the version after a complete finalize, the version commit alone after an
+     * {@link StoreOutcome#INCOMPLETE} one, and no commit after a finalize that reached no version commit on
+     * {@code main}, although the save's commit stays pushed.
      *
      * @param caller           the user who finalizes, whose pseudonym is the author of the version commit and its
      *                         trailer {@code Actor}
@@ -618,6 +627,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             String expectedCommitId, SaveReceipt receipt) {
+        Objects.requireNonNull(receipt, RECEIPT).clear();
         return authored.finalizeVersion(caller, attestation, key,
                 Objects.requireNonNull(expectedCommitId, EXPECTED_COMMIT_ID), receipt);
     }

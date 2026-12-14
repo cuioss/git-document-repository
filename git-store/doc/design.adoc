@@ -1153,6 +1153,10 @@ concurrent saves of one key would have shared.
   version commit already merged onto `main`, as the repeat of an `INCOMPLETE` finalize does, records that commit before
   the reference push (`DocumentFinalization.pushReference`), so it holds the commit also when that push fails and the
   call is `INCOMPLETE` again, with no version.
+* *Emptied first.* Each of the four overloads empties the receipt (`SaveReceipt.clear`) before it checks its other
+  arguments, so a receipt passed to several calls one after the other holds what the last of them recorded and
+  nothing of an earlier one, also when that call returns early or throws. A save and the finalize of what it saved may
+  share one receipt; after a finalize that reached no version commit it no longer holds the save's commit.
 * *Thread confinement.* A receipt is not synchronised: two calls that run at the same time each take their own. The
   recording methods are public so a component above the store records the key it allocates, as `git-forms` does with a
   running number (xref:../../git-forms/doc/design.adoc[`git-forms` design]); an application only reads.
@@ -1160,8 +1164,10 @@ concurrent saves of one key would have shared.
   (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 `SaveReceiptTest` shows a save and a finalize whose emission throws, through a throwing listener and a throwing
-contributor, leaving the commit and the version in the receipt, and two concurrent saves of one key each reading their
-own commit.
+contributor, leaving the commit and the version in the receipt, two concurrent saves of one key each reading their
+own commit, a receipt shared by a save, its finalize and a conflicting save holding nothing of the first two
+(`sharedReceiptHoldsOnlyTheLastCall`), and an `INCOMPLETE` finalize and its repeat that only pushes the reference
+each recording the version commit (`incompleteFinalizeRecordsTheVersionCommit`).
 
 *No isolation rule.* The store catches no `RuntimeException`, `Error` or `Throwable` around a callback. The observers of
 `StoreEvents`, a `CommitListener`, an `IndexContributor`, a `SaveStep`, an `Attestation` and an `AnchorProvider` report

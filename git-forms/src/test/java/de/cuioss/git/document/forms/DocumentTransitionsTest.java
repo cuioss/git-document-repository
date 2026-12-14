@@ -541,6 +541,35 @@ class DocumentTransitionsTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-10: a receipt passed to a later transition holds nothing of an earlier one")
+    void reusedReceiptHoldsNothingOfAnEarlierTransition(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var author = TestPersons.caller("p-author");
+        try (var fixture = open(remote)) {
+            perform(fixture, key, "edit");
+            var transitions = fixture.transitions();
+            var receipt = new SaveReceipt();
+            var submit = DocumentTransitions.Change.of(List.of(), "Transition submit");
+            assertInstanceOf(DocumentTransitions.Result.Performed.class,
+                    transitions.perform(author, ATTESTATION, key, "submit", submit, receipt), "the first submit");
+            var afterSubmit = receipt.commitId();
+
+            var refused = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class,
+                    transitions.perform(author, ATTESTATION, key, "submit", submit, receipt),
+                    "a second submit is not allowed in the state review");
+
+            assertAll("the receipt",
+                    () -> assertTrue(afterSubmit.isPresent(), "the first submit recorded its commit"),
+                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, refused.outcome(),
+                            "refused before anything was written"),
+                    () -> assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty()),
+                            List.of(receipt.key(), receipt.commitId(), receipt.version()),
+                            "nothing of the first submit"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: revise of the default workflow saves draft and keeps main")
     void defaultWorkflowRevise(@Remote LocalRemote remote) {
         seedMain(remote);

@@ -288,10 +288,12 @@ public final class DocumentTransitions {
     /**
      * Performs a transition of the workflow on a document or entry like
      * {@link #perform(Caller, Attestation, DocumentKey, String, Change)} and records what it wrote in the caller's
-     * receipt (GDR-STORE-10, GDR-FORMS-9). The save and the finalize of the transition record there, before their
+     * receipt (GDR-STORE-10, GDR-FORMS-9). The receipt is emptied first, before the other arguments are checked, so it
+     * holds nothing of an earlier call. The save and the finalize of the transition record there, before their
      * events reach the indexes and the listeners, the commit they wrote and the version of the finalize; so does the
      * second save that rewrites an output that is stale on the commit of an unchanged save, replacing the commit of the
-     * first, whose own save wrote no commit and recorded the tip of the target branch; the step of
+     * first, whose own save wrote no commit and recorded the tip of the target branch. A finalize that reached no
+     * version commit and a second save that saved nothing leave the commit recorded before them; the step of
      * the first save of a new entry of a numbered kind replaces the key of the call with the key of the running number
      * it allocated, before the commit is pushed, and a save that pushed nothing gets the key of the call back once it
      * returned or threw. When an {@link de.cuioss.git.document.store.IndexContributor} or a
@@ -312,12 +314,12 @@ public final class DocumentTransitions {
      */
     public Result perform(Caller caller, Attestation attestation, DocumentKey key, String transition, Change change,
             SaveReceipt receipt) {
+        Objects.requireNonNull(receipt, RECEIPT).clear();
         Objects.requireNonNull(caller, "caller");
         Objects.requireNonNull(attestation, "attestation");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(transition, "transition");
         Objects.requireNonNull(change, "change");
-        Objects.requireNonNull(receipt, RECEIPT);
         return runner.perform(caller, attestation, key, transition, change, receipt);
     }
 
@@ -371,9 +373,11 @@ public final class DocumentTransitions {
     /**
      * Completes a stage of a document like {@link #complete(Caller, Attestation, DocumentKey, String, Change)} and
      * records the commit its save wrote in the caller's receipt before the events of the save reach the indexes and the
-     * listeners, so the receipt holds it also when one of them throws and its exception replaces the result. When the
+     * listeners, so the receipt holds it also when one of them throws and its exception replaces the result. The
+     * receipt is emptied first, before the other arguments are checked, so it holds nothing of an earlier call. When the
      * save changed nothing and the output is stale on the saved commit, the second save that rewrites it records its
-     * commit there in the same way.
+     * commit there in the same way; when that second save saves nothing, the receipt keeps the commit the first one
+     * recorded.
      *
      * @param caller      the caller, as for the receipt-less form
      * @param attestation what the caller attests about themselves, as for {@link #perform}
@@ -448,12 +452,12 @@ public final class DocumentTransitions {
 
     private Result operate(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change,
             TransitionCall.Operation operation, SaveReceipt receipt) {
+        Objects.requireNonNull(receipt, RECEIPT).clear();
         Objects.requireNonNull(caller, "caller");
         Objects.requireNonNull(attestation, "attestation");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(stage, "stage");
         Objects.requireNonNull(change, "change");
-        Objects.requireNonNull(receipt, RECEIPT);
         return runner.operate(caller, attestation, key, stage, change, operation, receipt);
     }
 

@@ -471,7 +471,9 @@ An `intermediate-save` writes a draft only and records nothing. When a save chan
 saved commit is stale, the second save that rewrites the output records its commit in the same receipt
 (`DocumentTransitionsTest.throwingListenerAfterStaleOutputRewriteLeavesItsCommit`).
 
-Create one receipt per call; the forms without a receipt are unchanged. Details:
+Each call empties the receipt first, so a receipt passed again holds nothing of the earlier transition
+(`DocumentTransitionsTest.reusedReceiptHoldsNothingOfAnEarlierTransition`). Create one receipt per call; the forms
+without a receipt are unchanged. Details:
 xref:design.adoc#transition-receipt[`git-forms` Design, The Receipt of a Transition].
 
 === Check the output from CI

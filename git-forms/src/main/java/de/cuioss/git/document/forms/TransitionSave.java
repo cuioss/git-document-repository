@@ -97,7 +97,8 @@ final class TransitionSave {
      * The save of a transition on {@code save} or {@code finalize}: the base of the merge, the draft with the state,
      * the save with the step, the verification of an unchanged save, and for {@code finalize} the finalize after it.
      * The save, the second save of an unchanged save whose output is stale ({@link UnchangedSave#verifySaved}) and the
-     * finalize record what they wrote in the receipt before their events are emitted.
+     * finalize record what they wrote before their events are emitted: the save in the receipt of the transition, the
+     * other two in receipts of their own, which {@link #takeOver} carries over.
      */
     private Result save(TransitionCall call, SaveReceipt receipt) {
         StoreResult<String> draftRef = StoreReferences.draft(call.pseudonym(), call.key());
@@ -125,7 +126,6 @@ final class TransitionSave {
         }
         TransitionStep step;
         SaveResult saved;
-        Optional<String> commitBefore = receipt.commitId();
         try (var restoreGuard = new DraftRestoreGuard(call, drafted)) {
             step = context.step(call, Objects.requireNonNull(base.value()));
             step.recordAllocationsIn(receipt, call.key());
@@ -133,7 +133,7 @@ final class TransitionSave {
                     call.change().expectedBlobIds(), call.change().message(), step, receipt);
             restoreGuard.returned();
         } finally {
-            keepKeyOfPushedSave(receipt, call.key(), commitBefore);
+            keepKeyOfPushedSave(receipt, call.key());
         }
         return switch (saved) {
             case SaveResult.Saved(String commitId) -> afterSave(call, step, commitId, receipt);
@@ -143,23 +143,42 @@ final class TransitionSave {
     }
 
     /**
-     * Puts the key of the call back into the receipt when the save recorded no commit of its own, whether it returned
-     * or threw: the store records a commit only for a save that ends {@link SaveResult.Saved}, before its events are
-     * emitted, so a receipt that holds no commit, or the commit it held before the save, belongs to a save that pushed
-     * nothing, and the key of a running number its step allocated on an attempt names nothing this call wrote
+     * Puts the key of the call back into the receipt when the save recorded no commit, whether it returned or threw:
+     * the store empties the receipt when the save starts and records a commit only for a save that ends
+     * {@link SaveResult.Saved}, before its events are emitted, so a receipt without a commit belongs to a save that
+     * pushed nothing, and the key of a running number its step allocated on an attempt names nothing this call wrote
      * (GDR-FORMS-9). The step records the key of an allocated number on an attempt whose edits it returns, and a save
      * that is {@link SaveResult.Saved} on such an attempt writes and pushes a commit, since its tree holds the new entry
-     * file the tip lacks; so a receipt with a commit of this save keeps the key of the number pushed. A receipt without
-     * a key, as after a person directory that answered no pseudonym, stays without one.
+     * file the tip lacks; so a receipt with a commit keeps the key of the number pushed. A receipt without a key, as
+     * after a person directory that answered no pseudonym, stays without one.
      *
-     * @param receipt      the receipt of the call
-     * @param callKey      the key of the call: the ULID of the draft of a new entry
-     * @param commitBefore the commit the receipt held before the save
+     * @param receipt the receipt of the call
+     * @param callKey the key of the call: the ULID of the draft of a new entry
      */
-    private static void keepKeyOfPushedSave(SaveReceipt receipt, DocumentKey callKey, Optional<String> commitBefore) {
-        Optional<String> commitAfter = receipt.commitId();
-        if (receipt.key().isPresent() && (commitAfter.isEmpty() || commitAfter.equals(commitBefore))) {
+    private static void keepKeyOfPushedSave(SaveReceipt receipt, DocumentKey callKey) {
+        if (receipt.key().isPresent() && receipt.commitId().isEmpty()) {
             receipt.recordKey(callKey);
+        }
+    }
+
+    /**
+     * Carries what a later store call of the transition recorded in a receipt of its own over into the receipt of the
+     * transition, whether the call returned or threw: its key, and its version with the version commit, else its
+     * commit. What it did not record keeps the value of the earlier call, so a finalize that reached no version commit
+     * leaves the commit of the save, and a second save that saved nothing leaves the commit the first one recorded.
+     * The store empties a receipt when a call starts, so the call writes its own receipt, not the one of the
+     * transition.
+     *
+     * @param transition the receipt of the transition
+     * @param call       the receipt the store call recorded in
+     */
+    static void takeOver(SaveReceipt transition, SaveReceipt call) {
+        call.key().ifPresent(transition::recordKey);
+        Optional<Version> version = call.version();
+        if (version.isPresent()) {
+            transition.recordVersion(version.get());
+        } else {
+            call.commitId().ifPresent(transition::recordCommit);
         }
     }
 
@@ -313,13 +332,19 @@ final class TransitionSave {
      *
      * @param allocated the key of the running number the save of this call allocated; {@code null} when it allocated
      *                  none, and for a resumed finalize
-     * @param receipt   the receipt of the call, in which the store records the version commit and the version before
-     *                  the events of the finalize are emitted
+     * @param receipt   the receipt of the transition; the finalize records in a receipt of its own, before its events
+     *                  are emitted, which {@link #takeOver} carries over, also when the finalize throws
      */
     private Result finalizeVersion(TransitionCall call, DocumentKey key, String savedCommitId,
             @Nullable DocumentKey allocated, SaveReceipt receipt) {
-        StoreResult<Version> finalized = writer.finalizeVersion(call.caller(), call.commitAttestation(), key,
-                savedCommitId, receipt);
+        var finalizeReceipt = new SaveReceipt();
+        StoreResult<Version> finalized;
+        try {
+            finalized = writer.finalizeVersion(call.caller(), call.commitAttestation(), key, savedCommitId,
+                    finalizeReceipt);
+        } finally {
+            takeOver(receipt, finalizeReceipt);
+        }
         if (!finalized.isOk()) {
             return TransitionOutcomes.passOn(finalized, allocated);
         }

@@ -18,6 +18,7 @@ package de.cuioss.git.document.store;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -44,6 +45,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
@@ -183,11 +185,15 @@ class SaveReceiptTest {
     }
 
     private StoreWriter open(LocalRemote remote) {
+        return open(remote, new ScriptedRepositoryOperations());
+    }
+
+    private StoreWriter open(LocalRemote remote, ScriptedRepositoryOperations operations) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
         return value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git"), user, configuration(), List.of(),
-                new StoreProviders(TestKeys.ed25519().source(), persons, null), new ScriptedRepositoryOperations(),
+                new StoreProviders(TestKeys.ed25519().source(), persons, null), operations,
                 Clock.fixed(now, ZoneOffset.UTC)));
     }
 
@@ -350,6 +356,76 @@ class SaveReceiptTest {
                     () -> assertSame(thrown, failure, "the exception passes unchanged"),
                     () -> assertEquals(tip(remote.repository(), StoreReferences.MAIN).name(),
                             receipt.version().orElseThrow().commitId(), "the receipt holds the version"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a receipt shared by several calls holds only what the last of them recorded")
+    void sharedReceiptHoldsOnlyTheLastCall(@Remote LocalRemote remote) {
+        var layout = layout(remote.repository());
+
+        try (var writer = open(remote)) {
+            var key = layout.key();
+            var file = layout.file("json");
+            var receipt = new SaveReceipt();
+            var saver = draft(writer, key, file);
+            var saved = assertInstanceOf(SaveResult.Saved.class,
+                    writer.save(saver, ATTESTATION, key, Map.of(), word(), receipt), "the save").commitId();
+            var version = value(writer.finalizeVersion(saver, ATTESTATION, key, saved, receipt));
+            var afterFinalize = List.of(receipt.commitId(), receipt.version());
+            var conflicting = draft(writer, key, file);
+            Map<String, String> expectAbsent = Map.of(file, ObjectId.zeroId().name());
+
+            var result = writer.save(conflicting, ATTESTATION, key, expectAbsent, word(), receipt);
+            var afterConflict = List.of(receipt.key(), receipt.commitId(), receipt.version());
+            assertThrows(NullPointerException.class,
+                    () -> writer.save(conflicting, ATTESTATION, key, expectAbsent, null, receipt), "no message");
+            var afterThrow = List.of(receipt.key(), receipt.commitId(), receipt.version());
+
+            assertAll(
+                    () -> assertEquals(List.of(Optional.of(version.commitId()), Optional.of(version)), afterFinalize,
+                            "the finalize replaced the commit of the save with its version"),
+                    () -> assertInstanceOf(SaveResult.Conflicting.class, result, "the further save conflicts"),
+                    () -> assertEquals(List.of(Optional.of(key), Optional.empty(), Optional.empty()), afterConflict,
+                            "the conflicting save leaves only its key, no commit or version of the finalize"),
+                    () -> assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty()), afterThrow,
+                            "a save that throws on its arguments leaves the receipt empty"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: an INCOMPLETE finalize and its repeat that only pushes the reference record the version commit")
+    void incompleteFinalizeRecordsTheVersionCommit(@Remote LocalRemote remote) {
+        var layout = layout(remote.repository());
+        var key = layout.key();
+        var reference = StoreReferences.version(key, 1);
+        var operations = new ScriptedRepositoryOperations().failPushTo(reference, GitOutcome.UNREACHABLE,
+                GitOutcome.UNREACHABLE);
+
+        try (var writer = open(remote, operations)) {
+            var caller = persons.caller(word());
+            var first = new SaveReceipt();
+            var repeat = new SaveReceipt();
+
+            var incomplete = writer.finalizeVersion(caller, ATTESTATION, key, first);
+            var mainTip = tip(remote.repository(), StoreReferences.MAIN).name();
+            int pushes = operations.pushes().size();
+            var repeated = writer.finalizeVersion(caller, ATTESTATION, key, repeat);
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "the reference was not pushed"),
+                    () -> assertEquals(Optional.of(mainTip), first.commitId(), "the version commit on main"),
+                    () -> assertEquals(Optional.empty(), first.version(), "no version"),
+                    () -> assertEquals(StoreOutcome.INCOMPLETE, repeated.outcome(), "the repeat failed again"),
+                    () -> assertEquals(pushes + 1, operations.pushes().size(), "the repeat pushed only once"),
+                    () -> assertEquals(reference, operations.pushes().getLast().remoteRef(),
+                            "the push of the version reference"),
+                    () -> assertEquals(mainTip, tip(remote.repository(), StoreReferences.MAIN).name(),
+                            "the repeat merged nothing"),
+                    () -> assertEquals(Optional.of(mainTip), repeat.commitId(),
+                            "the repeat recorded the version commit it pushed the reference for"),
+                    () -> assertEquals(Optional.empty(), repeat.version(), "no version"),
+                    () -> assertEquals(Optional.of(key), repeat.key(), "the key"));
         }
     }
 
