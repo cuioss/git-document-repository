@@ -409,7 +409,7 @@ class PersonFieldCheckTest {
         try (var fixture = open(remote, persons, schema)) {
             var seeded = DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
                     Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                                    bytes("title: Reviewed\nowner: owner\nstate: draft\n"),
+                            bytes("title: Reviewed\nowner: owner\nstate: draft\n"),
                             details, bytes("note: [unterminated\n")),
                     tip(remote.repository(), StoreReferences.MAIN));
             value(fixture.fixture().writer().fetch());
@@ -439,7 +439,7 @@ class PersonFieldCheckTest {
         var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(),
                 Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
-                new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
+                     new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var writer = fixture.writer();
             var clone = fixture.bareClone();
             var links = DocumentTransitionsTest.links(temp, remote, definition.kind(), fixture.index());

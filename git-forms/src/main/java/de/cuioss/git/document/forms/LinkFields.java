@@ -135,14 +135,16 @@ final class LinkFields {
     }
 
     private static void addStrings(String pointer, @Nullable Object node, List<Field> strings) {
-        if (node instanceof String text) {
-            strings.add(new Field(pointer, text));
-        } else if (node instanceof Map<?, ?> map) {
-            map.forEach((name, value) -> addStrings(
+        switch (node) {
+            case String text -> strings.add(new Field(pointer, text));
+            case Map<?, ?> map -> map.forEach((name, value) -> addStrings(
                     pointer + "/" + String.valueOf(name).replace("~", "~0").replace("/", "~1"), value, strings));
-        } else if (node instanceof List<?> list) {
-            for (int index = 0; index < list.size(); index++) {
-                addStrings(pointer + "/" + index, list.get(index), strings);
+            case List<?> list -> {
+                for (int index = 0; index < list.size(); index++) {
+                    addStrings(pointer + "/" + index, list.get(index), strings);
+                }
+            }
+            case null, default -> {
             }
         }
     }

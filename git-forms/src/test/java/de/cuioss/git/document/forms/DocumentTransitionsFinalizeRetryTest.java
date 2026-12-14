@@ -591,7 +591,7 @@ class DocumentTransitionsFinalizeRetryTest {
         seedMain(remote);
         var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
-                DocumentTransitionsTest.VERIFY_EVERY, new ScriptedOperations())) {
+                     DocumentTransitionsTest.VERIFY_EVERY, new ScriptedOperations())) {
             value(fixture.writer().fetch());
             var first = submittedEntry(fixture, "Data A");
             performed(fixture.perform(AUTHOR, ATTESTATION, first, "approve", List.of()));
@@ -611,7 +611,7 @@ class DocumentTransitionsFinalizeRetryTest {
         seedMain(remote);
         var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE),
-                DocumentTransitionsTest.VERIFY_EVERY, new ScriptedOperations())) {
+                     DocumentTransitionsTest.VERIFY_EVERY, new ScriptedOperations())) {
             value(fixture.writer().fetch());
             var same = submittedEntry(fixture, "Data A");
             performed(fixture.perform(AUTHOR, ATTESTATION, same, "approve", List.of()));
