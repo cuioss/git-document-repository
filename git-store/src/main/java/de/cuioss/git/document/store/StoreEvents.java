@@ -40,9 +40,7 @@ import org.jspecify.annotations.Nullable;
  * called first, in the order of their registration; only once they were called, also when one of them threw, are the
  * moves queued for the subscriptions ({@link Observer#queue}), so no thread, not even one already draining a
  * subscription, can hand a moved commit to a listener before the indexes were called. That does not mean a listener
- * finds every index holding the commit: when a contributor threw, an index whose refresh it ended keeps its previous
- * state until a later operation refreshes it, and the document the contributor threw on keeps its previous entry while
- * its content is unchanged. Then the listener dispatch delivers.
+ * finds every index holding the commit ({@link ListenerDispatch}). Then the listener dispatch delivers.
  * <p>
  * The events isolate no observer: an exception an observer throws, for example one of an {@link IndexContributor} or
  * of a {@link CommitListener}, ends the emission and propagates unchanged to the caller of the operation that emitted

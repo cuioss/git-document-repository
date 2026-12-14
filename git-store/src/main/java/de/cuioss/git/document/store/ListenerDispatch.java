@@ -187,9 +187,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
     /**
      * Queues the new id of every moved branch for each subscription of that branch, once every index was called and
      * before any listener is, also when an index threw, so no thread hands the move to a listener before the indexes
-     * were called and an exception of an index cannot keep the move from the subscription's next delivery. Called is
-     * not refreshed: when a contributor threw, an index may not hold the commit when a listener gets it. Queuing never
-     * waits.
+     * were called and an exception of an index cannot keep the move from the subscription's next delivery. Queuing
+     * never waits.
      *
      * @param updates the moved references of one operation
      */

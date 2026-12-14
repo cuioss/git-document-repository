@@ -255,11 +255,10 @@ public final class RepositoryReader {
      * commit that ends within its header lines or a tree that ends inside an entry
      * {@link ArrayIndexOutOfBoundsException}, and a tree or parent line naming an object the walk already holds as
      * another type {@link ClassCastException}. Once the revision is resolved, every commit and tree the walk reads, the
-     * resolved commit itself included, is read under a conversion of these three into a {@link CorruptObjectException}
-     * that names the resolved commit and keeps the JGit or JDK exception as its cause; it is returned as
-     * {@link GitOutcome#FAILED} with the detail {@code CorruptObjectException}. The resolution of the revision, which
-     * {@link #snapshot(Repository, String)} and {@code log} share, converts nothing, and every other unchecked
-     * exception propagates.
+     * resolved commit itself included, is read under a catch of these three; each is returned as
+     * {@link GitOutcome#FAILED} with the detail {@code CorruptObjectException}, the simple name of
+     * {@link CorruptObjectException}. The resolution of the revision, which {@link #snapshot(Repository, String)} and
+     * {@code log} share, catches none of them, and every other unchecked exception propagates.
      *
      * @param repository the repository
      * @param revision   a reference, by its short or full name, or a full commit id
@@ -280,11 +279,11 @@ public final class RepositoryReader {
             if (!start.isOk()) {
                 return JGitRepositoryOperations.withoutValue(start);
             }
-            ObjectId startId = Objects.requireNonNull(start.value());
             try {
-                return GitResult.ok(walkHistory(walk, startId, PathFilter.create(path), Math.max(1, maxCount)));
+                return GitResult.ok(walkHistory(walk, Objects.requireNonNull(start.value()), PathFilter.create(path),
+                        Math.max(1, maxCount)));
             } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
-                return JGitRepositoryOperations.failure(corrupt(startId, e));
+                return GitResult.of(GitOutcome.FAILED, CorruptObjectException.class.getSimpleName());
             }
         } catch (IOException e) {
             return JGitRepositoryOperations.failure(e);
@@ -315,18 +314,6 @@ public final class RepositoryReader {
             }
         }
         return List.copyOf(commits);
-    }
-
-    /**
-     * The {@link CorruptObjectException} of a walk that met a commit or tree JGit 7.8.1 cannot parse, naming the commit
-     * the walk started at, with the exception JGit or the JDK raised as its cause: the constructor
-     * {@code CorruptObjectException(AnyObjectId, String)} of JGit 7.8.1 sets none, so the cause is set by
-     * {@link Throwable#initCause}.
-     */
-    private static CorruptObjectException corrupt(ObjectId startId, RuntimeException cause) {
-        var corrupt = new CorruptObjectException(startId, "commit");
-        corrupt.initCause(cause);
-        return corrupt;
     }
 
     /**
