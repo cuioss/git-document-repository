@@ -167,8 +167,11 @@ import org.jspecify.annotations.Nullable;
  * {@link GitOutcome#FAILED} naming the class of the exception. So does a fetched commit that JGit 7.8.1 cannot parse,
  * and a tree of one that ends inside an entry: every commit parse, commit walk and tree walk of an attempt, the in-core
  * merge of {@code git-core} included, goes through {@link CommitParsing}, which turns JGit's unchecked parse failure
- * into a {@link org.eclipse.jgit.errors.CorruptObjectException} keeping it as the cause, so no raw JGit exception
- * leaves the finalize.
+ * into a {@link org.eclipse.jgit.errors.CorruptObjectException} keeping it as the cause. One read is not the store's:
+ * the version commit is written by {@link InCoreWriter#write}, whose {@code DirCache.read} of JGit 7.8.1 reads every
+ * subtree of the first parent ({@code main}, or the source when there is no {@code main}) and does not convert
+ * {@link ArrayIndexOutOfBoundsException}, so a truncated subtree of it outside the paths the finalize reads leaves the
+ * finalize as that raw exception.
  * <p>
  * A detail names a reference or a field, never a path, a content or a pseudonym, and an exception by its class name
  * ({@link Class#getName()}) only (GDR-NFR-3).

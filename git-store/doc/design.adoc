@@ -2040,9 +2040,10 @@ finalize as the passed-on `FAILED` naming the class (`<source>: org.eclipse.jgit
 nothing is pushed (`ExplicitSaveTest` and `FinalizeVersionTest` on a truncated tree of the fetched tip, and
 `ExplicitSaveTest.unparseableDraftCommitIsPassedOn` and `FinalizeVersionTest.unparseableSourceCommitIsPassedOn` on a
 commit whose tree line is no object id). One read is not the store's: the commit is written by `InCoreWriter.write` of
-`git-core`, whose JGit 7.8.1 `DirCache.read` reads every subtree of the first parent, the fetched base of a save, and
-does not convert `ArrayIndexOutOfBoundsException`. A truncated subtree of the base outside the paths the save reads
-therefore leaves the save as that raw exception.
+`git-core`, whose JGit 7.8.1 `DirCache.read` reads every subtree of the first parent (the fetched base of a save; for a
+finalize `main`, or the source when there is no `main`) and does not convert `ArrayIndexOutOfBoundsException`. A
+truncated subtree of that parent outside the paths the store reads therefore leaves the save or the finalize as that raw
+exception.
 
 | `CloneSchedules`, the periodic fetch
 | The fetch returns a non-success; a run throws (a contributor or a listener).
