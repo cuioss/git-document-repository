@@ -52,7 +52,6 @@ import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.store.SignatureVerification.Reason;
 import de.cuioss.git.document.store.SignatureVerification.UnverifiedCommit;
-import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
@@ -61,9 +60,6 @@ import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
-import org.eclipse.jgit.dircache.DirCache;
-import org.eclipse.jgit.dircache.DirCacheBuilder;
-import org.eclipse.jgit.dircache.DirCacheEntry;
 import org.eclipse.jgit.internal.storage.dfs.DfsRepositoryDescription;
 import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
 import org.eclipse.jgit.internal.storage.file.FileRepository;
@@ -714,48 +710,6 @@ class SignatureVerificationTest {
                 () -> assertFalse(logged.toString().contains(token), "no record names the reference"));
     }
 
-    /** Writes a commit with the given files, signed by the key, onto a reference. */
-    private static ObjectId signedFiles(Repository repository, String ref, Instant when, TestKeys.Ed25519 key,
-            Map<String, String> files, ObjectId... parents) throws IOException {
-        try (ObjectInserter inserter = repository.newObjectInserter()) {
-            DirCache index = DirCache.newInCore();
-            DirCacheBuilder builder = index.builder();
-            for (var file : files.entrySet()) {
-                var entry = new DirCacheEntry(file.getKey());
-                entry.setFileMode(FileMode.REGULAR_FILE);
-                entry.setObjectId(inserter.insert(Constants.OBJ_BLOB, file.getValue().getBytes(StandardCharsets.UTF_8)));
-                builder.add(entry);
-            }
-            builder.finish();
-            var commit = new CommitBuilder();
-            var ident = new PersonIdent(word(), "", when, ZoneOffset.UTC);
-            commit.setTreeId(index.writeTree(inserter));
-            commit.setParentIds(parents);
-            commit.setAuthor(ident);
-            commit.setCommitter(ident);
-            commit.setMessage(word());
-            byte[] payload = commit.build();
-            var id = inserter.insert(Constants.OBJ_COMMIT, withHeaders(payload, gpgsigHeader(sign(key, payload))));
-            inserter.flush();
-            setRef(repository, ref, id);
-            return id;
-        }
-    }
-
-    /** The files of a fixture: a path inside the restricted directory and one outside, with generated contents. */
-    private record Paths(String directory, String inside, String outside, String other) {
-
-        static Paths generate() {
-            var texts = GitGenerators.distinctTexts();
-            var directory = texts.next() + "/";
-            return new Paths(directory, directory + texts.next(), texts.next() + "/" + texts.next(), texts.next());
-        }
-
-        String restricted() {
-            return "paths=\"" + directory + "\"";
-        }
-    }
-
     private static Map<String, String> files(String... paths) {
         Map<String, String> files = new LinkedHashMap<>();
         for (String path : paths) {
@@ -764,22 +718,16 @@ class SignatureVerificationTest {
         return files;
     }
 
-    private static Map<String, String> with(Map<String, String> files, String path, String content) {
-        Map<String, String> changed = new LinkedHashMap<>(files);
-        changed.put(path, content);
-        return changed;
-    }
-
     @Test
     @DisplayName("GDR-STORE-26: a restricted key changing only files under its paths verifies, also as a root commit")
     void restrictedInsidePaths(@Remote LocalRemote remote) throws Exception {
         var key = TestKeys.ed25519();
-        var paths = Paths.generate();
+        var paths = BranchHoldTest.Paths.generate();
         var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
         var root = files(paths.inside());
-        var first = signedFiles(remote.repository(), StoreReferences.MAIN, now, key, root);
-        signedFiles(remote.repository(), StoreReferences.MAIN, now.plusSeconds(60), key,
-                with(root, paths.directory() + word(), word()), first);
+        var first = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now, key, root);
+        BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now.plusSeconds(60), key,
+                BranchHoldTest.files(root, paths.directory() + word(), word()), first);
 
         assertEquals(List.of(), verify(remote, StoreReferences.MAIN, allowed(line(paths.restricted(), key))),
                 "every change lies under the paths");
@@ -789,12 +737,13 @@ class SignatureVerificationTest {
     @DisplayName("GDR-STORE-26: a restricted key also changing a file outside its paths is OUTSIDE_PATHS")
     void restrictedOutsidePaths(@Remote LocalRemote remote) throws Exception {
         var key = TestKeys.ed25519();
-        var paths = Paths.generate();
+        var paths = BranchHoldTest.Paths.generate();
         var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
         var root = files(paths.inside());
-        var first = signedFiles(remote.repository(), StoreReferences.MAIN, now, key, root);
-        var outside = signedFiles(remote.repository(), StoreReferences.MAIN, now.plusSeconds(60), key,
-                with(with(root, paths.inside(), word()), paths.outside(), word()), first);
+        var first = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now, key, root);
+        var outside = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now.plusSeconds(60), key,
+                BranchHoldTest.files(BranchHoldTest.files(root, paths.inside(), word()), paths.outside(), word()),
+                first);
 
         assertAll(
                 () -> assertEquals(List.of(unverified(outside, Reason.OUTSIDE_PATHS)),
@@ -808,9 +757,9 @@ class SignatureVerificationTest {
     @DisplayName("GDR-STORE-26: a root commit changes every file it holds")
     void rootCommitCountsEveryFile(@Remote LocalRemote remote) throws Exception {
         var key = TestKeys.ed25519();
-        var paths = Paths.generate();
+        var paths = BranchHoldTest.Paths.generate();
         var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
-        var root = signedFiles(remote.repository(), StoreReferences.MAIN, now, key,
+        var root = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now, key,
                 files(paths.inside(), paths.other()));
         var signers = allowed(line(paths.restricted(), key));
 
@@ -829,12 +778,12 @@ class SignatureVerificationTest {
     void renameCountsBothNames(@Remote LocalRemote remote) throws Exception {
         var key = TestKeys.ed25519();
         var unrestricted = TestKeys.ed25519();
-        var paths = Paths.generate();
+        var paths = BranchHoldTest.Paths.generate();
         var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
         var content = word();
-        var base = signedFiles(remote.repository(), StoreReferences.MAIN, now, unrestricted,
+        var base = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now, unrestricted,
                 Map.of(paths.outside(), content));
-        var renamed = signedFiles(remote.repository(), StoreReferences.MAIN, now.plusSeconds(60), key,
+        var renamed = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now.plusSeconds(60), key,
                 Map.of(paths.inside(), content), base);
         var signers = allowed(line(paths.restricted(), key), line("", unrestricted));
 
@@ -853,20 +802,20 @@ class SignatureVerificationTest {
     void mergeCountsEitherParent(@Remote LocalRemote remote) throws Exception {
         var key = TestKeys.ed25519();
         var unrestricted = TestKeys.ed25519();
-        var paths = Paths.generate();
+        var paths = BranchHoldTest.Paths.generate();
         var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
         var baseFiles = files(paths.inside(), paths.outside());
-        var base = signedFiles(remote.repository(), "refs/heads/" + word(), now, unrestricted, baseFiles);
-        var outsideFiles = with(baseFiles, paths.other(), word());
-        var outsideBranch = signedFiles(remote.repository(), "refs/heads/" + word(), now.plusSeconds(60),
+        var base = BranchHoldTest.commit(remote.repository(), "refs/heads/" + word(), now, unrestricted, baseFiles);
+        var outsideFiles = BranchHoldTest.files(baseFiles, paths.other(), word());
+        var outsideBranch = BranchHoldTest.commit(remote.repository(), "refs/heads/" + word(), now.plusSeconds(60),
                 unrestricted, outsideFiles, base);
         var insideContent = word();
-        var insideBranch = signedFiles(remote.repository(), "refs/heads/" + word(), now.plusSeconds(120), key,
-                with(baseFiles, paths.inside(), insideContent), base);
-        var offending = signedFiles(remote.repository(), "refs/heads/offending", now.plusSeconds(180), key,
-                with(outsideFiles, paths.inside(), insideContent), insideBranch, outsideBranch);
-        var clean = signedFiles(remote.repository(), "refs/heads/clean", now.plusSeconds(180), key,
-                with(baseFiles, paths.inside(), insideContent), insideBranch, base);
+        var insideBranch = BranchHoldTest.commit(remote.repository(), "refs/heads/" + word(), now.plusSeconds(120), key,
+                BranchHoldTest.files(baseFiles, paths.inside(), insideContent), base);
+        var offending = BranchHoldTest.commit(remote.repository(), "refs/heads/offending", now.plusSeconds(180), key,
+                BranchHoldTest.files(outsideFiles, paths.inside(), insideContent), insideBranch, outsideBranch);
+        var clean = BranchHoldTest.commit(remote.repository(), "refs/heads/clean", now.plusSeconds(180), key,
+                BranchHoldTest.files(baseFiles, paths.inside(), insideContent), insideBranch, base);
         var signers = allowed(line(paths.restricted(), key), line("", unrestricted));
 
         assertAll(
@@ -881,9 +830,9 @@ class SignatureVerificationTest {
     @DisplayName("GDR-STORE-26: an expired restricted key stays OUTSIDE_VALIDITY, also for a change outside its paths")
     void expiredRestrictedKey(@Remote LocalRemote remote) throws Exception {
         var key = TestKeys.ed25519();
-        var paths = Paths.generate();
+        var paths = BranchHoldTest.Paths.generate();
         var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
-        var root = signedFiles(remote.repository(), StoreReferences.MAIN, now, key, files(paths.other()));
+        var root = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now, key, files(paths.other()));
         var dayBefore = TIMESTAMP.format(now.minus(Duration.ofDays(1)));
 
         assertEquals(List.of(unverified(root, Reason.OUTSIDE_VALIDITY)), verify(remote, StoreReferences.MAIN,

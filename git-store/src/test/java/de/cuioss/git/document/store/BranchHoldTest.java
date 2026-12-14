@@ -170,6 +170,13 @@ class BranchHoldTest {
      */
     static ObjectId commit(Repository repository, String ref, TestKeys.@Nullable Ed25519 key,
             Map<String, String> files, ObjectId... parents) throws IOException {
+        return commit(repository, ref,
+                Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next()), key, files, parents);
+    }
+
+    /** The same commit at a given committer time. */
+    static ObjectId commit(Repository repository, String ref, Instant when, TestKeys.@Nullable Ed25519 key,
+            Map<String, String> files, ObjectId... parents) throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
             DirCacheBuilder builder = index.builder();

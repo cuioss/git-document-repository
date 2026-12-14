@@ -332,29 +332,22 @@ public final class AllowedSigners {
      * @return the match, with the scope of the key when it is {@link Match#VALID}; an unrestricted scope otherwise
      */
     CommitKey checkCommit(byte[] publicKeyBlob, Instant time) {
-        Optional<byte[]> key = SshSignatures.ed25519Key(publicKeyBlob);
-        if (key.isEmpty()) {
-            return new CommitKey(Match.UNKNOWN_KEY, null);
+        Match match = check(publicKeyBlob, time);
+        if (match != Match.VALID) {
+            return new CommitKey(match, null);
         }
-        boolean listed = false;
-        boolean valid = false;
+        // a VALID match is a key that reads
+        byte[] key = SshSignatures.ed25519Key(publicKeyBlob).orElseThrow();
         Set<String> paths = new HashSet<>();
         for (Entry entry : entries) {
-            if (entry.usedFor(SshSignatures.NAMESPACE_GIT) && Arrays.equals(entry.key(), key.get())) {
-                listed = true;
-                if (entry.validAt(time)) {
-                    if (entry.paths() == null) {
-                        return new CommitKey(Match.VALID, null);
-                    }
-                    valid = true;
-                    paths.addAll(entry.paths());
+            if (entry.usedFor(SshSignatures.NAMESPACE_GIT) && Arrays.equals(entry.key(), key) && entry.validAt(time)) {
+                if (entry.paths() == null) {
+                    return new CommitKey(Match.VALID, null);
                 }
+                paths.addAll(entry.paths());
             }
         }
-        if (valid) {
-            return new CommitKey(Match.VALID, new PathScope(paths));
-        }
-        return new CommitKey(listed ? Match.OUTSIDE_VALIDITY : Match.UNKNOWN_KEY, null);
+        return new CommitKey(Match.VALID, new PathScope(paths));
     }
 
     /**
@@ -519,27 +512,6 @@ public final class AllowedSigners {
         return new Line.Parsed(new Entry(key, read.validAfter, read.validBefore, read.namespaces, read.paths));
     }
 
-    /**
-     * The value of {@code paths}: its entries, each once.
-     *
-     * @return the paths, or the reason of the refusal, which carries no text of the value
-     */
-    private static PathsValue paths(String value) {
-        if (value.isEmpty()) {
-            return new PathsValue(null, PATHS_EMPTY);
-        }
-        Set<String> paths = new HashSet<>();
-        // -1 keeps trailing empty entries, so "a," is refused like "a,,b"
-        for (String path : value.split(",", -1)) {
-            @Nullable String refusal = pathRefusal(path);
-            if (refusal != null) {
-                return new PathsValue(null, refusal);
-            }
-            paths.add(path);
-        }
-        return new PathsValue(Set.copyOf(paths), null);
-    }
-
     /** The reason an entry of {@code paths} is refused; {@code null} for a repository-relative file or directory. */
     private static @Nullable String pathRefusal(String path) {
         if (path.isEmpty()) {
@@ -558,15 +530,6 @@ public final class AllowedSigners {
             }
         }
         return null;
-    }
-
-    /**
-     * The parse of a {@code paths} value.
-     *
-     * @param paths   the paths; {@code null} when refused
-     * @param refusal the reason of the refusal; {@code null} when read
-     */
-    private record PathsValue(@Nullable Set<String> paths, @Nullable String refusal) {
     }
 
     /**
@@ -592,7 +555,6 @@ public final class AllowedSigners {
         private @Nullable Instant validBefore;
         private @Nullable Set<String> namespaces;
         private @Nullable Set<String> paths;
-        private boolean pathsRead;
 
         /**
          * A timestamp of {@code valid-after} or {@code valid-before}, resolved strictly, so that a date the calendar
@@ -651,13 +613,24 @@ public final class AllowedSigners {
         }
 
         private @Nullable String readPaths(String value) {
-            if (pathsRead) {
+            if (paths != null) {
                 return OPTION_REPEATED;
             }
-            pathsRead = true;
-            PathsValue read = AllowedSigners.paths(unquote(value));
-            paths = read.paths();
-            return read.refusal();
+            String listed = unquote(value);
+            if (listed.isEmpty()) {
+                return PATHS_EMPTY;
+            }
+            Set<String> read = new HashSet<>();
+            // -1 keeps trailing empty entries, so "a," is refused like "a,,b"
+            for (String path : listed.split(",", -1)) {
+                @Nullable String refusal = pathRefusal(path);
+                if (refusal != null) {
+                    return refusal;
+                }
+                read.add(path);
+            }
+            paths = Set.copyOf(read);
+            return null;
         }
 
         private @Nullable String readValidAfter(String value) {
