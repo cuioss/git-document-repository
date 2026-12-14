@@ -38,8 +38,9 @@ import org.jspecify.annotations.Nullable;
  * indexes and listeners. The index keeps its previous entries for that refresh and is marked stale, and it records the
  * document the exception was thrown for, on its source, with its content. The next operation of the writer refreshes
  * the index again, also one that moves nothing, and does not pass that document to the contributor again while its
- * content on that source is unchanged: the document keeps its previous entry, or stays out of the index when it is new,
- * and every other document is indexed, by the next operation at the latest. A changed content of the document is
+ * content on that source is unchanged: the document keeps its previous entry, or stays out of the index when it is new.
+ * A refresh ends at the first document whose contributor throws, so each failing document costs one operation: with
+ * several, every other document is indexed once each of them was recorded, one per operation. A changed content of the document is
  * passed again. The same content on another source, for example after the document is finalized onto {@code main}, is
  * passed once more. On a periodic fetch the exception reaches the caller's executor and ends that schedule
  * ({@link StoreWriter#fetchPeriodically}).

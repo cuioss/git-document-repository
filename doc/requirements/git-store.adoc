@@ -134,7 +134,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-9[GDR-STORE-9].
   remaining listeners uncalled. A write that happened must be readable by its caller all the same: a save or finalize
   must let its caller read the commit and the version it wrote, also when such an exception replaced its result.
 * A listener left uncalled by another listener's or an index contributor's exception must receive the commit with the
-  store's next operation that moves a reference, whichever branch it moves.
+  store's next operation that moves a reference, whichever branch it moves, unless a failure not seen before ends that
+  operation too; a listener that keeps failing must not keep another listener from its commits.
 * The store must keep no listener progress; work that must not be lost must be derivable from the Git state at start.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-10[GDR-STORE-10].

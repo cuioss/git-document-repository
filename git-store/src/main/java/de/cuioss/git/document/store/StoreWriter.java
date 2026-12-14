@@ -787,9 +787,12 @@ public final class StoreWriter implements AutoCloseable {
      * (GDR-STORE-10): an exception it throws propagates unchanged to the caller of the save, finalize or fetch that
      * triggered it, or of this method when the subscription delivers a move queued while it started; the commit stays
      * pushed and the remaining listeners of that commit are not called. The move is queued for every subscription of
-     * the branch before any index or listener is called, so a subscription whose listener was not called, because
-     * another listener or an {@link IndexContributor} threw, receives the commit with the next save, finalize or fetch
-     * of this writer that moves a reference, whichever branch it moves. Every commit of the move the listener was
+     * the branch once every index was called, also when one threw, and before any listener is called, so a
+     * subscription whose listener was not called, because another listener or an {@link IndexContributor} threw,
+     * receives the commit with the next save, finalize or fetch of this writer that moves a reference, whichever branch
+     * it moves, unless a failure not seen before ends that operation too. The listeners are called in ascending order of
+     * when they last threw, one that never threw first and equal ones in the order they subscribed, so a listener that
+     * keeps failing does not keep another from its commits. Every commit of the move the listener was
      * handed, the one it threw on included, counts as delivered and is not delivered again; the later commits of that
      * move stay queued and are delivered, oldest first, by the next delivery of the subscription, with that next
      * operation, also when its move no longer reaches them. When the exception leaves

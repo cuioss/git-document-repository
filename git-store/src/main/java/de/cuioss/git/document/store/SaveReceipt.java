@@ -43,7 +43,11 @@ import org.jspecify.annotations.Nullable;
  * <li>{@link #version()}: the {@link Version} of a complete finalize (GDR-STORE-6).</li>
  * </ul>
  * A read accessor is empty for what the call did not write: a save that conflicts or is not saved records no commit,
- * and a finalize that pushed nothing records neither a commit nor a version. Several calls may share a receipt one
+ * and a finalize that reached no version commit on {@code main} records neither a commit nor a version. A finalize that
+ * only creates and pushes the missing version reference of a version commit already merged onto {@code main}, as the
+ * repeat of an {@link StoreOutcome#INCOMPLETE} finalize does, records that version commit before it pushes the
+ * reference, so it holds it also when the reference push fails and the call is {@link StoreOutcome#INCOMPLETE}
+ * again, with no version. Several calls may share a receipt one
  * after the other, a save and the finalize of what it saved, and the receipt then holds what the last of them wrote.
  * <p>
  * A receipt is confined to the thread of its call: it is neither synchronised nor safe for concurrent writers, and two

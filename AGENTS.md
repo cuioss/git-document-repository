@@ -79,7 +79,8 @@ unchecked parse failures into `CorruptObjectException`, keeping the JGit excepti
 emits an operation's updates however it ends. A callback exception still propagates, but its effects are contained:
 `SaveReceipt`, passed to an overload of `save` and `finalizeVersion`, holds the commit and the version a call wrote
 even when a contributor or listener throws; an index holds a contributor failure to its document; a listener left
-uncalled catches up with the next operation that moves a reference; a schedule that ends logs `GIT_STORE-115` and `FetchSchedule.failure()` /
+uncalled catches up with the next operation that moves a reference, unless a failure not seen before ends that one too,
+and a listener that keeps failing does not keep another from its commits; a schedule that ends logs `GIT_STORE-115` and `FetchSchedule.failure()` /
 `AnchorSchedule.failure()` return the exception. Log messages: `GitStoreLogMessages`. Details:
 [`git-store/README.adoc`](git-store/README.adoc).
 

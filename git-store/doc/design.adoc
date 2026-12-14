@@ -974,8 +974,10 @@ operation keeps what it pushed or mirrored and calls none of its emission's rema
 * *Once.* The refresh that ended so publishes nothing and marks the previous index stale, so the next operation,
   even one that moves nothing, refreshes again. That refresh does not call the contributor for a recorded document
   while its content on that source is unchanged: the document keeps the entry it had there before, or stays out when it
-  had none. Every other document of the source is read, so the source, `main` included, is published at its new tip,
-  and the exception reaches a caller once. Skipping a recorded document leaves the source current, not stale.
+  had none. The other documents of the source are read, but a refresh still ends at the first one whose contributor
+  throws: a second failing document ends the next refresh in turn and is recorded then. So each failing document costs
+  one operation, its exception reaches a caller once, and once every failing document is recorded the source, `main`
+  included, is published at its new tip. Skipping a recorded document leaves the source current, not stale.
 * *Retry.* A changed content, a new blob id of any of the document's files, calls the contributor again. A document gone
   from its source, and every document of a source whose branch is gone, drops its record, so the record never outgrows
   the documents present. That includes a new document removed again before the next refresh, which no changed path
@@ -1051,10 +1053,13 @@ onto the branch, a finalize that pushed `main`, or a fetch that moved the branch
 once every store lock is released and every index of the writer refreshed, or on the thread of a concurrent trigger
 already delivering to the subscription. So a listener may call the store, a save included, without deadlock.
 
-Before any index is called, the emission hands the moves to the dispatch, which queues the new id of each moved branch
-for every subscription of that branch (`StoreEvents.Observer.queue`); queuing never waits. The delivery after the
-indexes then drains every subscription with a queued id, in the order of subscription, not only those of the branches
-the operation moved: one of a moved branch waiting for its lock outside a listener call, any other only while its lock
+Once every index was called, also when one threw (a `finally` around the index calls), the emission hands the moves to
+the dispatch, which queues the new id of each moved branch for every subscription of that branch
+(`StoreEvents.Observer.queue`); queuing never waits. Queuing only then keeps every thread, also one already draining a
+subscription for an earlier operation, from handing a commit to a listener before the indexes were refreshed with it
+(`CommitListenerTest.listenerFindsTheIndexRefreshedAcrossThreads`). The delivery then drains every subscription with a
+queued id, not only those of the branches the operation moved, in ascending order of when its listener last threw (see
+_Listener failure_): one of a moved branch waiting for its lock outside a listener call, any other only while its lock
 is free (`tryLock`), whose holder drains the queue before it lets go. A queued id is walked only under the lock of its
 subscription, so it is neither lost nor delivered twice, and the catch-up never waits for a subscription the operation
 did not move.
@@ -1092,11 +1097,19 @@ deadlock, and a listener re-entering the store gets its own new commits after it
 caller of the triggering save, finalize or fetch, or of `subscribe` when it delivers a move queued while it started. The
 commit stays pushed, and the listeners of the subscriptions after it are not called then.
 
-* *Catch-up.* A subscription skipped that way, because another listener or an `IndexContributor` threw, keeps its
-  queued id. The next operation of the writer that moves a reference delivers it, whichever branch that operation moves
-  (`CommitListenerTest`: the second of two subscriptions receives the commit with the next dispatch, also when that
-  dispatch moved another branch, and a throwing contributor keeps no subscription from its commits beyond the next
-  dispatch).
+* *Catch-up.* A subscription left uncalled that way, because another listener or an `IndexContributor` threw, keeps
+  its queued id. The next operation of the writer that moves a reference delivers it, whichever branch that operation
+  moves, unless a failure not seen before ends that operation too (`CommitListenerTest`: the second of two
+  subscriptions receives the commit with the next dispatch, also when that dispatch moved another branch, and a
+  throwing contributor keeps no subscription from its commits beyond the next dispatch).
+* *Order.* The first listener that throws still ends the dispatch (the owner's decision). So that it is not always the
+  same one that ends it, each subscription keeps the number of the last exception its listener threw, drawn from a
+  counter of the dispatch in the `finally` of the walk, `0` for none. A dispatch calls the subscriptions in ascending
+  order of that number, read once into a snapshot before the stable sort, so a listener throwing on another thread
+  cannot break the comparison; equal numbers keep the order of subscription. The list of subscriptions itself is never
+  reordered, so a move queued on another thread meanwhile reaches every subscription. A listener that threw therefore
+  comes after every other one with the next dispatch, and a listener that keeps failing does not keep another from its
+  commits (`CommitListenerTest.alwaysThrowingListenerStarvesNoOther`).
 * *What was written.* The exception replaces the result of the save or finalize. A caller that passes a `SaveReceipt`
   still reads what was written; see _Receipt_ below.
 * A `finally` of the walk counts every commit of the move handed to the listener as delivered, the throwing one
@@ -1120,8 +1133,11 @@ concurrent saves of one key would have shared.
   receipt is filled on the calling thread before `Emission.close()` calls the first observer. `ExplicitSave` records
   the save commit, or the tip of a save that wrote no commit (<<GDR-STORE-3>>). `DocumentFinalization` records the
   `Version` of a complete finalize and its commit, and the version commit pushed onto `main` of an `INCOMPLETE` one.
-* *Empty parts.* A save that conflicts or is not saved records no commit; a finalize that pushed nothing records neither
-  commit nor version.
+* *Empty parts.* A save that conflicts or is not saved records no commit; a finalize that reached no version commit on
+  `main` records neither commit nor version. A finalize that only creates and pushes the missing version reference of a
+  version commit already merged onto `main`, as the repeat of an `INCOMPLETE` finalize does, records that commit before
+  the reference push (`DocumentFinalization.pushReference`), so it holds the commit also when that push fails and the
+  call is `INCOMPLETE` again, with no version.
 * *Thread confinement.* A receipt is not synchronised: two calls that run at the same time each take their own. The
   recording methods are public so a component above the store records the key it allocates, as `git-forms` does with a
   running number (xref:../../git-forms/doc/design.adoc[`git-forms` design]); an application only reads.
@@ -1851,10 +1867,13 @@ scheduled run. Every JGit exception named below was read in the sources of JGit 
 An exception of a callback still propagates, but its effects are contained by state, never by a catch:
 
 * *Index.* A contributor failure is held to its document: the next refresh skips the document while its content is
-  unchanged and indexes the rest of its source (<<GDR-STORE-9>>).
-* *Listeners.* Every move is queued for its subscriptions before any index or listener is called, and every dispatch
-  drains every subscription with a queued move, so a skipped listener catches up with the next operation that moves a
-  reference (<<GDR-STORE-10>>).
+  unchanged and reads the rest of its source; each further failing document costs one more operation
+  (<<GDR-STORE-9>>).
+* *Listeners.* Every move is queued for its subscriptions in a `finally` once every index was called, before any
+  listener is called, and every dispatch drains every subscription with a queued move, the listeners that threw last,
+  so a listener left uncalled catches up with the next operation that moves a reference unless a failure not seen
+  before ends that one too, and a listener that keeps failing does not keep another from its commits
+  (<<GDR-STORE-10>>).
 * *Caller.* A save or finalize records what it wrote into the caller's `SaveReceipt` before the emission, so an
   exception that replaces the result costs the caller nothing it wrote (<<GDR-STORE-10>>).
 * *Schedules.* A scheduled run that throws ends its schedule, logged once as `GIT_STORE-115`, and `failure()` of the
@@ -1899,8 +1918,9 @@ or tree is read.
 | The contributor throws.
 | Not caught (<<GDR-STORE-9>>): propagates to the caller of `open`, `snapshot` or the refreshing operation. During a
 refresh, a `finally` with a completion flag records the document on its source with its blob ids; the next refresh
-skips it while that content is unchanged, keeping its previous entry, and indexes every other document, so the
-exception reaches a caller once and the source is published at its new tip. A changed content calls the contributor
+skips it while that content is unchanged, keeping its previous entry, and reads the other documents; a refresh ends at
+the first document that throws, so each failing document costs one operation, its exception reaches a caller once, and
+the source is published at its new tip once every failing document is recorded. A changed content calls the contributor
 again. `open` and `snapshot` record nothing and propagate each time. A refresh that did not publish marks the index
 stale, and `open` closes the index it began (both `finally`). An `IOException`
 of a clone read is caught per source (`GIT_STORE-113`); commits are parsed through `CommitParsing`. A truncated tree's

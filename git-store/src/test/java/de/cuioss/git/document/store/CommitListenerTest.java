@@ -1067,4 +1067,108 @@ class CommitListenerTest {
                             "the listener received the commit with that dispatch"));
         }
     }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a listener that throws on every commit keeps no other listener of its branch from its commits")
+    void alwaysThrowingListenerStarvesNoOther(@Remote LocalRemote remote) throws IOException {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var thrown = new IllegalStateException(content());
+        var later = new Recording();
+        CommitListener throwing = (branch, commitId) -> {
+            throw thrown;
+        };
+
+        try (var writer = open(remote); var first = writer.subscribe(layout.working(), throwing);
+             var second = writer.subscribe(layout.working(), later)) {
+            var key = layout.key();
+            var file = layout.file();
+            var firstFailure = assertThrows(IllegalStateException.class,
+                    () -> save(writer, author, key, file, content()), "the first save reaches the throwing listener");
+            var firstCommit = Objects.requireNonNull(remote.repository().exactRef(layout.working()),
+                    "the working branch").getObjectId().name();
+            List<String> afterFirst = later.commits();
+            var secondFailure = assertThrows(IllegalStateException.class,
+                    () -> save(writer, author, key, file, content()),
+                    "the second save reaches the throwing listener again");
+            var secondCommit = Objects.requireNonNull(remote.repository().exactRef(layout.working()),
+                    "the working branch").getObjectId().name();
+
+            assertAll(
+                    () -> assertSame(thrown, firstFailure, "the exception passes unchanged"),
+                    () -> assertSame(thrown, secondFailure, "the exception passes unchanged"),
+                    () -> assertEquals(List.of(), afterFirst, "the first save ended at the throwing listener"),
+                    () -> assertEquals(List.of(firstCommit, secondCommit), later.commits(),
+                            "the second save calls the other listener first: it receives both commits"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a listener never receives a commit before the index was refreshed with it, also not from a thread already draining its subscription")
+    void listenerFindsTheIndexRefreshedAcrossThreads(@Remote LocalRemote remote) throws Exception {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var blocking = new AtomicBoolean();
+        var contributorInside = new CountDownLatch(1);
+        var releaseContributor = new CountDownLatch(1);
+        IndexContributor<String> contributor = document -> {
+            if (blocking.get()) {
+                contributorInside.countDown();
+                await(releaseContributor);
+            }
+            return document.key().id();
+        };
+        var listenerInside = new CountDownLatch(1);
+        var releaseListener = new CountDownLatch(1);
+        var listener = new Recording();
+        CommitListener blockingOnFirst = (branch, commitId) -> {
+            listener.committed(branch, commitId);
+            if (listener.commits().size() == 1) {
+                listenerInside.countDown();
+                await(releaseListener);
+            }
+        };
+        String[] commits = new String[2];
+
+        try (var writer = open(remote);
+             var index = value(StoreIndex.open(writer, Map.of(layout.key().collection(), contributor)));
+             var subscription = writer.subscribe(layout.working(), blockingOnFirst)) {
+            var key = layout.key();
+            var file = layout.file();
+            var firstText = content();
+            var secondText = content();
+            var first = new Thread(() -> commits[0] = saved(save(writer, author, key, file, firstText)));
+            first.start();
+            assertTrue(listenerInside.await(WAIT_SECONDS, TimeUnit.SECONDS), "the listener is inside the first call");
+            blocking.set(true);
+            var second = new Thread(() -> commits[1] = saved(save(writer, author, key, file, secondText)));
+            second.start();
+            assertTrue(contributorInside.await(WAIT_SECONDS, TimeUnit.SECONDS),
+                    "the contributor is inside the refresh of the second commit");
+            releaseListener.countDown();
+            first.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+            boolean firstEnded = !first.isAlive();
+            List<String> beforeRefresh = listener.commits();
+            releaseContributor.countDown();
+            second.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+
+            assertAll(
+                    () -> assertTrue(firstEnded, "the first save ended"),
+                    () -> assertFalse(second.isAlive(), "the second save ended"),
+                    () -> assertEquals(List.of(commits[0]), beforeRefresh,
+                            "the thread draining the subscription did not hand on the second commit before the index"
+                                    + " was refreshed with it"),
+                    () -> assertEquals(List.of(commits[0], commits[1]), listener.commits(),
+                            "the second commit follows once the index was refreshed"));
+        }
+    }
+
+    /** Waits for a latch of a test, failing the waiting thread when it is not released in time. */
+    private static void await(CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(WAIT_SECONDS, TimeUnit.SECONDS), "released in time");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
 }

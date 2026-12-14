@@ -36,15 +36,17 @@ import org.jspecify.annotations.Nullable;
  * the store ({@link RepositoryGuard}), so an observer that calls the store again cannot deadlock it and never runs
  * while the transport lock is held. An operation that moved nothing emits no update: it only tells the registered
  * observers so ({@link Observer#unchanged}), and the listener dispatch is not called. The listener dispatch
- * ({@link ListenerDispatch}, GDR-STORE-10) first queues the moves for its subscriptions ({@link Observer#queue}),
- * before any observer is called; then the registered observers, the indexes ({@link StoreIndex}), are called in the
- * order of their registration, and the listener dispatch delivers last, so a listener finds the index refreshed.
+ * ({@link ListenerDispatch}, GDR-STORE-10) comes last: the registered observers, the indexes ({@link StoreIndex}), are
+ * called first, in the order of their registration; only once they were called, also when one of them threw, are the
+ * moves queued for the subscriptions ({@link Observer#queue}), so no thread, not even one already draining a
+ * subscription, can hand a moved commit to a listener before the indexes were called, and a listener finds the index
+ * refreshed. Then the listener dispatch delivers.
  * <p>
  * The events isolate no observer: an exception an observer throws, for example one of an {@link IndexContributor} or
  * of a {@link CommitListener}, ends the emission and propagates unchanged to the caller of the operation that emitted
- * the events (GDR-STORE-10); the observers after it are not called. Since the moves were queued for the subscriptions
- * before, a subscription the failed emission did not reach receives them with the next emission of the writer that
- * moves a reference, whichever branch it moves. The one exception is an emission run by an
+ * the events (GDR-STORE-10); the observers after it are not called. Since the moves are queued for the subscriptions
+ * in a finally block around the observer calls, a subscription the failed emission did not reach receives them with
+ * the next emission of the writer that moves a reference, whichever branch it moves. The one exception is an emission run by an
  * {@link Emission} closed while the operation itself is already propagating an exception: the observer's exception is
  * then added to that exception as suppressed, by the semantics of try-with-resources, and the operation's exception
  * propagates. Since every registered observer is told that a move
@@ -126,9 +128,10 @@ final class StoreEvents {
         void moved(List<Update> updates);
 
         /**
-         * Called on the listener dispatch once per operation that moved a reference, before any registered observer is
-         * told of the move: the dispatch queues the moves for its subscriptions, so an exception of an observer called
-         * after it cannot keep them from the next delivery. Does nothing by default.
+         * Called on the listener dispatch once per operation that moved a reference, after every registered observer
+         * was called, also when one of them threw: the dispatch queues the moves for its subscriptions, so no thread
+         * hands them to a listener before the indexes were called, and an exception of an observer cannot keep them
+         * from the next delivery. Does nothing by default.
          *
          * @param updates the moved references, in the order the operation moved them, never empty
          */
@@ -227,12 +230,13 @@ final class StoreEvents {
     }
 
     /**
-     * Hands the updates of one operation to every observer; called after every lock of the store was released. The
-     * listener dispatch first queues the moves for its subscriptions ({@link Observer#queue}), and every registered
-     * observer is told that the move may outdate it ({@link Observer#invalidate}). An exception an observer or the
-     * listener dispatch throws propagates unchanged and the observers after it are not called; they keep the mark, so
-     * the next operation brings them up to date, and the queued moves reach the subscriptions with the next emission
-     * that moves a reference.
+     * Hands the updates of one operation to every observer; called after every lock of the store was released. Every
+     * registered observer is first told that the move may outdate it ({@link Observer#invalidate}) and then called in
+     * the order of registration; once they were called, also when one of them threw, the listener dispatch queues the
+     * moves for its subscriptions ({@link Observer#queue}), so no thread delivers them before the indexes were called,
+     * and then delivers. An exception an observer or the listener dispatch throws propagates unchanged and the
+     * observers after it are not called; they keep the mark, so the next operation brings them up to date, and the
+     * queued moves reach the subscriptions with the next emission that moves a reference.
      *
      * @param updates the updates of the operation; when there are none, every registered observer is told that the
      *                operation moved nothing ({@link Observer#unchanged}) and the listener dispatch is not called
@@ -243,13 +247,17 @@ final class StoreEvents {
             return;
         }
         List<Update> moved = List.copyOf(updates);
-        // the moves are queued for the subscriptions first, so an exception of an index cannot keep them from the
-        // next delivery of the listener dispatch
-        listeners.queue(moved);
-        // every observer is marked outdated first, so one that an exception of an earlier observer keeps from its
-        // call is brought up to date by the next operation of the writer
-        observers.forEach(Observer::invalidate);
-        observers.forEach(observer -> observer.moved(moved));
+        try {
+            // every observer is marked outdated first, so one that an exception of an earlier observer keeps from its
+            // call is brought up to date by the next operation of the writer
+            observers.forEach(Observer::invalidate);
+            observers.forEach(observer -> observer.moved(moved));
+        } finally {
+            // the moves are queued for the subscriptions only once every observer was called, so no other thread can
+            // drain them into a listener before the indexes were refreshed; in a finally block, so an exception of an
+            // index cannot keep them from the next delivery of the listener dispatch
+            listeners.queue(moved);
+        }
         listeners.moved(moved);
     }
 

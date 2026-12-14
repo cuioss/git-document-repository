@@ -17,11 +17,13 @@ package de.cuioss.git.document.store;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
 
@@ -66,11 +68,15 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A listener is not isolated (GDR-STORE-10): an exception it throws propagates unchanged out of the dispatch to the
  * caller of the save, finalize or fetch that triggered it, or of {@code subscribe} when the subscription drains a move
- * queued while it started. The commit stays pushed, and the listeners of the subscriptions after it are not called. A
- * move is queued for every subscription of its branch before any index or listener is called ({@link #queue}), and
- * every dispatch drains every subscription with a queued move, not only those of the branches it moved ({@link #moved}),
- * so a subscription skipped because another listener or an {@link IndexContributor} threw receives its commits with
- * the next dispatch of the writer, whichever branch that dispatch moved. Every commit of the move the listener was
+ * queued while it started. The commit stays pushed, and the listeners of the subscriptions after it are not called.
+ * A dispatch calls the subscriptions in ascending order of when their listener last threw, a listener that never threw
+ * first and equal ones in the order of subscription, so a subscription whose listener threw goes behind every other
+ * one for the next dispatch, and a listener that throws on every commit keeps no other from its commits. A move is
+ * queued for every subscription of its branch once every index was called, also when one threw, and before any
+ * listener is called ({@link #queue}), and every dispatch drains every subscription with a queued move, not only those
+ * of the branches it moved ({@link #moved}), so a subscription skipped because another listener or an
+ * {@link IndexContributor} threw receives its commits with the next dispatch of the writer, whichever branch that
+ * dispatch moved. Every commit of the move the listener was
  * handed, the one it threw on included, counts as delivered, so none is delivered again; the later commits of that
  * move stay queued, its new id put back, and are delivered, oldest first, by the next delivery of the subscription,
  * also when the next move of the branch no longer reaches them. Queuing never waits, and a queued move is walked only
@@ -94,6 +100,9 @@ final class ListenerDispatch implements StoreEvents.Observer {
     private final String alias;
     private final Repository repository;
     private final List<Subscription> subscriptions = new CopyOnWriteArrayList<>();
+
+    /** The numbers of the exceptions the listeners of this dispatch threw, ascending from 1. */
+    private final AtomicLong failures = new AtomicLong();
 
     /**
      * Creates the dispatch of a clone.
@@ -172,9 +181,10 @@ final class ListenerDispatch implements StoreEvents.Observer {
     }
 
     /**
-     * Queues the new id of every moved branch for each subscription of that branch, before any index or listener is
-     * called, so an exception of either cannot keep the move from the subscription's next delivery. Queuing never
-     * waits.
+     * Queues the new id of every moved branch for each subscription of that branch, once every index was called and
+     * before any listener is, also when an index threw, so no thread hands the move to a listener before the indexes
+     * were called and an exception of an index cannot keep the move from the subscription's next delivery. Queuing
+     * never waits.
      *
      * @param updates the moved references of one operation
      */
@@ -185,11 +195,14 @@ final class ListenerDispatch implements StoreEvents.Observer {
 
     /**
      * Delivers the moves of one operation and catches up every other subscription. A move not queued yet by
-     * {@link #queue} is queued first. Then every subscription with a queued id is drained, in the order of
-     * subscription: one of a branch this operation moved as a delivery does it, waiting for its lock outside a listener
-     * call; any other while its lock is free, so a subscription whose delivery an exception skipped before receives its
-     * commits now, whichever branch moved, and no thread waits for the lock of a subscription it did not move. The first
-     * listener that throws ends the loop, and the subscriptions after it keep their queue for the next operation.
+     * {@link #queue} is queued first. Then every subscription with a queued id is drained, those whose listener never
+     * threw first, in the order of subscription, then the others, the one whose listener threw longest ago first: one
+     * of a branch this operation moved as a delivery does it, waiting for its lock outside a listener call; any other
+     * while its lock is free, so a subscription whose delivery an exception skipped before receives its commits now,
+     * whichever branch moved, and no thread waits for the lock of a subscription it did not move. The first listener
+     * that throws ends the loop, and the subscriptions after it keep their queue for the next operation; since that
+     * listener then comes after them, a listener that throws on every commit keeps no other from its commits for
+     * more than one operation.
      *
      * @param updates the moved references of one operation
      */
@@ -205,13 +218,40 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 movedHere.add(subscription);
             }
         });
-        for (Subscription subscription : subscriptions) {
+        for (Turn turn : turns()) {
+            Subscription subscription = turn.subscription();
             if (movedHere.contains(subscription)) {
                 subscription.deliver();
             } else {
                 subscription.catchUp();
             }
         }
+    }
+
+    /**
+     * The subscriptions in the order this dispatch calls them: ascending by when a call of their listener was last left
+     * by an exception, one never left so first, and in the order of subscription among equal ones. The numbers are read
+     * once, into the turns, before sorting, so a listener throwing on another thread meanwhile cannot break the
+     * comparison; the list of subscriptions itself is never reordered, so a move queued on another thread meanwhile
+     * reaches every subscription.
+     */
+    private List<Turn> turns() {
+        List<Turn> turns = new ArrayList<>();
+        for (Subscription subscription : subscriptions) {
+            turns.add(new Turn(subscription, subscription.lastFailure));
+        }
+        // List.sort is stable: equal numbers keep the order of subscription
+        turns.sort(Comparator.comparingLong(Turn::lastFailure));
+        return turns;
+    }
+
+    /**
+     * A subscription with the number it had when a dispatch took its snapshot.
+     *
+     * @param subscription the subscription
+     * @param lastFailure  the number of the last exception its listener threw, {@code 0} for none
+     */
+    private record Turn(Subscription subscription, long lastFailure) {
     }
 
     /** Calls the action with every subscription of a moved branch and the new id of the branch. */
@@ -302,6 +342,12 @@ final class ListenerDispatch implements StoreEvents.Observer {
 
         private volatile boolean closed;
 
+        /**
+         * The number of the last exception its listener threw, drawn from {@link #failures} in a finally block of the
+         * call; {@code 0} while it threw none. Orders the subscriptions of a dispatch ({@link #turns}).
+         */
+        private volatile long lastFailure;
+
         Subscription(String branch, CommitListener listener) {
             this.branch = branch;
             this.listener = listener;
@@ -382,7 +428,10 @@ final class ListenerDispatch implements StoreEvents.Observer {
                     returned = true;
                 } finally {
                     if (!returned) {
-                        // the listener threw: every commit of this move it was handed, the one that threw included,
+                        // the listener threw: its subscription moves behind every one whose listener did not throw
+                        // since, so a listener that throws on every commit keeps no other from its commits
+                        lastFailure = failures.incrementAndGet();
+                        // every commit of this move it was handed, the one that threw included,
                         // counts as delivered, also one that is no ancestor of the one that threw (a parent of a merge
                         // on another line); the later ones of this move stay queued, their new id put back for the
                         // next delivery of the subscription, which walks it against the advanced delivered tips. The

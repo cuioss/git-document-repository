@@ -21,9 +21,10 @@ each reports an expected failure as a result where its contract has one, and wha
 the caller of the operation, as each section's _Failure behaviour_ states. The store turns only the
 `UncheckedIOException` of a save step into a result (xref:design.adoc#failure-analysis[Failure analysis]). It limits
 what an exception costs without catching it: an index holds a contributor failure to its document, a listener left
-uncalled catches up with the next operation that moves a reference (an operation that moves none dispatches nothing),
-a save or finalize fills the caller's `SaveReceipt` before it calls either, and a schedule that ends is logged and
-readable through `failure()`.
+uncalled catches up with the next operation that moves a reference (an operation that moves none dispatches nothing)
+unless a failure not seen before ends that operation too, a listener that keeps failing does not keep another from
+its commits, a save or finalize fills the caller's `SaveReceipt` before it calls either, and a schedule that ends is
+logged and readable through `failure()`.
 
 == Extension points
 
@@ -250,7 +251,9 @@ for.
   and records the document on its source with its content.
 * *The next refresh*, run by the next operation even if it moves nothing, does not call the contributor for that
   document while its content on that source is unchanged: the document keeps its previous entry, or stays out when it
-  is new, and every other document is indexed. A changed content calls the contributor again. The same content on
+  is new. A refresh ends at the first document whose contributor throws, so each failing document costs one
+  operation: with several, every other document is indexed once each of them was recorded, one per operation. A
+  changed content calls the contributor again. The same content on
   another source, for example after a finalize onto `main`, is called once more.
 * *`StoreIndex.open` and `snapshot`* skip no document and propagate the exception each time; `open` closes the index it
   began.
@@ -331,7 +334,11 @@ or fetch that triggered the call, or out of `subscribe` when the subscription de
   A caller that passed a `SaveReceipt` still reads what the save or finalize wrote.
 * A subscription left uncalled, because another listener or an `IndexContributor` threw, keeps the move queued and
   receives the commit with the next save, finalize or fetch of the writer that moves a reference, whichever branch it
-  moves (`CommitListenerTest`).
+  moves, unless a failure not seen before ends that operation too (`CommitListenerTest`).
+* The listeners are called in ascending order of when they last threw, one that never threw first and equal ones in
+  the order they subscribed. A listener that threw comes after the others with the next operation, so a listener that
+  keeps failing does not keep another from its commits
+  (`CommitListenerTest.alwaysThrowingListenerStarvesNoOther`).
 * The later commits of the throwing listener's own move stay queued for its next delivery, with that next operation,
   even when the next move of the branch no longer reaches them. A subscription closed because its listener threw
   inside `subscribe` never delivers them.

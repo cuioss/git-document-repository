@@ -31,9 +31,12 @@ package de.cuioss.git.document.store;
  * A listener handles its own failures and throws nothing; the store catches nothing around the call. An exception it
  * throws propagates unchanged to the caller of the save, finalize or fetch that triggered the call, or of
  * {@link StoreWriter#subscribe} when the subscription delivers while it starts: the commit stays pushed, and the
- * listeners after it are not called then. A listener skipped that way, because another listener or an
+ * listeners after it are not called then. A listener left uncalled that way, because another listener or an
  * {@link IndexContributor} threw, receives the commit with the next save, finalize or fetch of the writer that moves a
- * reference, whichever branch it moves. Every commit of the move the throwing listener was handed, the one it threw on
+ * reference, whichever branch it moves, unless a failure not seen before ends that operation too. The listeners are
+ * called in ascending order of when they last threw, one that never threw first and equal ones in the order they
+ * subscribed, so a listener that threw comes after the others with the next operation: a listener that keeps failing
+ * does not keep another from its commits. Every commit of the move the throwing listener was handed, the one it threw on
  * included, counts as delivered and is never delivered again; the later commits of the same move stay queued and are
  * delivered by the next delivery of the subscription, with that next operation, also when the next move of the branch
  * no longer reaches them. A subscription whose listener throws inside {@link StoreWriter#subscribe} is closed before the

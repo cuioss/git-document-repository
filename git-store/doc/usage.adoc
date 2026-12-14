@@ -560,9 +560,11 @@ configuration report the finding again; the stored proof is the operator's to ex
   xref:design.adoc#failure-analysis[Failure analysis]; what the caller sees when a callback throws:
   ** a save or finalize throws in place of its result, and a passed `SaveReceipt` holds what was written;
   ** an index keeps the previous entry of the document its contributor threw for, skips that document while its
-     content is unchanged and indexes the rest, so the exception reaches a caller once; `StoreIndex.open` and
-     `snapshot` throw each time;
-  ** a listener left uncalled receives the commit with the next operation that moves a reference.
+     content is unchanged and reads the rest, so the exception reaches a caller once; a refresh ends at the first
+     document that throws, so each failing document costs one operation; `StoreIndex.open` and `snapshot` throw each
+     time;
+  ** a listener left uncalled receives the commit with the next operation that moves a reference, unless a failure
+     not seen before ends that operation too; a listener that keeps failing does not keep another from its commits.
 * *Bounded reads.* Every blob the store reads is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`): a larger document
   file can be written to a draft but not saved, finalized or indexed. A blob within the bound stored as a delta against
   a larger object still loads that object, and the signature verification loads a larger commit stored as a delta or

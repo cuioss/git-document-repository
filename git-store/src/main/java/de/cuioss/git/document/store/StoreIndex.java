@@ -76,9 +76,11 @@ import org.jspecify.annotations.Nullable;
  * {@code finally} records the document on its source together with the content it failed with, the blob id of each of
  * its files. The next refresh, which the next operation of the writer runs because the index is stale, also one that
  * moves nothing, does not call the contributor for that document while its content on that source is unchanged: the
- * document keeps the entry it had on that source before, or stays out of the index when it had none, and every other
- * document of the source is read, so the source, {@code main} included, is published at its new tip and the exception
- * reaches the caller once. Skipping a recorded document is no unread source and does not keep the index stale. A
+ * document keeps the entry it had on that source before, or stays out of the index when it had none, and the other
+ * documents of the source are read. A refresh ends at the first document whose contributor throws, so a second
+ * failing document ends the next refresh in turn and is recorded then: each failing document costs one operation, its
+ * exception reaches the caller once, and once every failing document is recorded the source, {@code main} included,
+ * is published at its new tip. Skipping a recorded document is no unread source and does not keep the index stale. A
  * changed content of the document, a new blob id of any of its files, calls the contributor again; a document that is
  * gone from its source, and every document of a source whose branch is gone, is no longer recorded. The limit of the
  * rule: the document's entry stays at its previous content until its content changes, and the same content on another
