@@ -28,6 +28,7 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
@@ -36,7 +37,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What one kind brings to the transitions of {@link DocumentTransitions}: the reader of the writer's bare clone, the
- * layout, the codec and the output check of the kind, the resolution of link targets of the application, and the
+ * layout, the codec and the output check of the kind, the resolution of link targets of the application, the person
+ * directory that decides about a newly entered person field (GDR-FORMS-13), and the
  * lookups per key that the transitions share (the
  * collection check, the path of the file, the branch the current state is read from, the current state, the
  * transition, the finalize transition a retry resumes with the commit it finalizes, decided by commit ancestry for a
@@ -49,6 +51,9 @@ import org.jspecify.annotations.Nullable;
  */
 final class TransitionContext {
 
+    /** The trailer of a version commit that names the full id of its finalized source commit, written by the store. */
+    static final String SOURCE_COMMIT = "Source-Commit";
+
     private final Definition definition;
     private final Repository repository;
     private final CloneReader clone;
@@ -57,6 +62,7 @@ final class TransitionContext {
     private final YamlDocumentCodec codec;
     private final OutputCheck output;
     private final LinkTargets links;
+    private final PersonDirectory persons;
     private final StageChecks.@Nullable Kit stageKit;
 
     /**
@@ -65,10 +71,11 @@ final class TransitionContext {
      * @param repository the bare clone of the writer
      * @param definition the kind, its schema, its workflow and its template
      * @param links      the resolution of the targets of the link fields, handed to every step
+     * @param persons    the person directory that decides about a newly entered person field, handed to every step
      * @throws NullPointerException     if {@code repository} is {@code null}
      * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout})
      */
-    TransitionContext(Repository repository, Definition definition, LinkTargets links) {
+    TransitionContext(Repository repository, Definition definition, LinkTargets links, PersonDirectory persons) {
         this.clone = new CloneReader(repository);
         this.repository = repository;
         this.definition = definition;
@@ -76,6 +83,7 @@ final class TransitionContext {
         this.codec = new YamlDocumentCodec(definition.schema());
         this.output = new OutputCheck(definition.kind(), definition.schema(), definition.template());
         this.links = links;
+        this.persons = persons;
         List<Stage> stages = definition.workflow().stages();
         // the definition refuses stages of a numbered kind, so a kit is only ever built for a per-document kind
         this.stageKit = stages.isEmpty() ? null
@@ -197,10 +205,15 @@ final class TransitionContext {
      * commit ancestry. A cycle that returns to data byte-identical to an earlier version, such as {@code approved} to
      * {@code draft} and back to {@code approved} unchanged, is a new saved commit and is finalized again.
      * <p>
-     * For a numbered key the version commit has only {@code main} as its parent, so it does not name the saved commit;
-     * the saved state has its version when the file of the highest version is byte for byte the file of the tip, older
-     * versions being ignored. The remaining limit: a cycle whose data is byte-identical to the highest version still
-     * reads as finalized, until the store records the finalized source commit.
+     * For a numbered key the version commit has only {@code main} as its parent, so its ancestry does not name the
+     * saved commit; its trailer {@value #SOURCE_COMMIT}, which the store writes with the full id of the finalized
+     * source commit, does. The target branch of a numbered kind is shared by every entry, so the tip moves without the
+     * entry changing. The saved state has its version when the newest commit of the tip's history that changed the
+     * entry's file is in the history of that trailer's commit of the highest version, older versions being ignored; so a
+     * cycle whose data is byte-identical to the highest version but that was never finalized changed the file after that
+     * commit and is finalized on retry, and a save of another entry changes nothing. Only a version commit without the
+     * trailer falls back to the byte comparison: its saved state has its version when the file of the highest version is
+     * byte for byte the file of the tip.
      * <p>
      * The caller fetches first, so the clone mirrors the remote's branches and Git tags, an unpushed local version of a
      * failed finalize attempt pruned; the finalize of the store fetches again and refuses, by its pin, a branch that
@@ -214,9 +227,10 @@ final class TransitionContext {
      * @return {@link FormsOutcome#OK} with the full id of the tip to finalize, or with empty when there is no target
      *         branch, its tip holds no file of the document or entry or one in another state, or a version of the key
      *         already holds that tip; the result of {@link TransitionStep#readState} when the file of the tip holds a
-     *         state that cannot be read, which ends the resumed finalize with that outcome passed on (GDR-FORMS-5)
-     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version commit the clone does not
-     *                                 hold included
+     *         state that cannot be read, which ends the resumed finalize with that outcome passed on (GDR-FORMS-5); for
+     *         a numbered key also the passed-on outcome of a history that cannot be read
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version or source commit the clone
+     *                                 does not hold included
      */
     FormsResult<Optional<String>> tipWithoutVersion(DocumentKey key, String documentPath, Transition transition) {
         Optional<String> tip = clone.tip(StoreReferences.target(key));
@@ -234,10 +248,13 @@ final class TransitionContext {
         if (!transition.to().equals(state.value())) {
             return FormsResult.ok(Optional.empty());
         }
-        boolean finalized = definition.kind().isNumbered()
-                ? latestVersionHolds(key, documentPath, saved.get())
-                : anyVersionContains(key, tip.get());
-        return FormsResult.ok(finalized ? Optional.empty() : tip);
+        FormsResult<Boolean> finalized = definition.kind().isNumbered()
+                ? latestVersionHolds(key, documentPath, tip.get())
+                : FormsResult.ok(anyVersionContains(key, tip.get()));
+        if (!finalized.isOk()) {
+            return new FormsResult<>(finalized.outcome(), null, finalized.detail());
+        }
+        return FormsResult.ok(Boolean.TRUE.equals(finalized.value()) ? Optional.empty() : tip);
     }
 
     /**
@@ -292,14 +309,64 @@ final class TransitionContext {
         return false;
     }
 
-    /** Whether the file of the highest version of a numbered key is byte for byte the saved file. */
-    private boolean latestVersionHolds(DocumentKey key, String documentPath, byte[] saved) {
+    /**
+     * Whether the highest version of a numbered key holds the saved state of the tip, by the rule of
+     * {@link #versionHolds}.
+     *
+     * @return {@link FormsOutcome#OK} with whether it does, {@code false} for a key without a version, or the
+     *         passed-on outcome of a history that cannot be read
+     */
+    private FormsResult<Boolean> latestVersionHolds(DocumentKey key, String documentPath, String tipCommitId) {
         Optional<String> latest = clone.latestVersionTarget(key);
         if (latest.isEmpty()) {
-            return false;
+            return FormsResult.ok(false);
         }
-        Optional<byte[]> finalized = clone.readAt(latest.get(), documentPath);
-        return finalized.isPresent() && Arrays.equals(finalized.get(), saved);
+        return versionHolds(latest.get(), documentPath, tipCommitId);
+    }
+
+    /**
+     * Whether the kind is numbered (GDR-FORMS-9).
+     *
+     * @return whether the entries of the kind carry running numbers
+     */
+    boolean numbered() {
+        return definition.kind().isNumbered();
+    }
+
+    /**
+     * Whether a version commit of a numbered entry holds the saved state of a commit (GDR-FORMS-5): the newest commit
+     * of the saved commit's history that changed the entry's file is in the history of the commit the trailer
+     * {@value #SOURCE_COMMIT} of the version commit names. The target branch of a numbered kind is shared by every
+     * entry, so the saved commit may be the save of another entry, and the trailer is never compared with it for
+     * equality. Only for a version commit without that trailer, the file of the version is byte for byte the file of
+     * the saved commit. The history is read with {@link RepositoryReader#history(Repository, String, String, int)}.
+     *
+     * @param versionCommitId the full id of the version commit, or of a Git tag of it
+     * @param documentPath    the path of the entry's file
+     * @param savedCommitId   the full id of the saved commit, which holds the entry's file
+     * @return {@link FormsOutcome#OK} with whether it does, {@code false} when the saved commit holds no such file;
+     *         or the passed-on outcome of a history that cannot be read
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version or source commit the clone
+     *                                 does not hold included
+     */
+    FormsResult<Boolean> versionHolds(String versionCommitId, String documentPath, String savedCommitId) {
+        List<String> sources = clone.trailerValues(versionCommitId, SOURCE_COMMIT);
+        if (sources.isEmpty()) {
+            Optional<byte[]> finalized = clone.readAt(versionCommitId, documentPath);
+            Optional<byte[]> saved = clone.readAt(savedCommitId, documentPath);
+            return FormsResult.ok(finalized.isPresent() && saved.isPresent()
+                    && Arrays.equals(finalized.get(), saved.get()));
+        }
+        GitResult<List<GitCommitInfo>> history = reader.history(repository, savedCommitId, documentPath, 1);
+        if (!history.isOk()) {
+            return FormsResult.passOn(StoreResult.passOn(history));
+        }
+        List<GitCommitInfo> changes = Objects.requireNonNull(history.value());
+        if (changes.isEmpty()) {
+            return FormsResult.ok(false);
+        }
+        String changed = changes.getFirst().id();
+        return FormsResult.ok(sources.stream().anyMatch(source -> clone.contains(source, changed)));
     }
 
     /**
@@ -310,7 +377,7 @@ final class TransitionContext {
      * @return a fresh step
      */
     TransitionStep step(TransitionCall call, Map<String, @Nullable Object> base) {
-        return new TransitionStep(call.transition(), initialState(), definition.schema(), output, links,
+        return new TransitionStep(call.transition(), initialState(), definition.schema(), output, links, persons,
                 call.key().id(), call.documentPath(), base, allocation(call.key()), stageChecks(call));
     }
 

@@ -111,7 +111,7 @@ class DeadlineBoundariesTest {
     }
 
     private static DocumentTransitions.Definition definition() {
-        return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(),
+        return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(),
                 DocumentTransitionsTest.schema(), workflow(), DocumentTransitionsTest.template());
     }
 

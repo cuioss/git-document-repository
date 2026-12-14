@@ -123,8 +123,14 @@ class DocumentTransitionsTest {
     /** The collection of the test kinds. */
     static final String COLLECTION = "items";
 
-    /** The attestation of every call: one trailer, as an application might record the method of a sign-in. */
-    static final Attestation ATTESTATION = value(Attestation.of(new Trailer("Auth-Method", "mfa")));
+    /**
+     * The attestation of every call: one trailer the libraries carry and never interpret, naming no authentication
+     * method, since none is part of their contract (ADR-0009).
+     */
+    static final Attestation ATTESTATION = value(Attestation.of(new Trailer("Request-Id", "r-1")));
+
+    /** The attestation trailer as it ends a commit message. */
+    static final String ATTESTATION_LINE = "Request-Id: r-1";
 
     /** The verifier of the fixtures: it verifies every transition that requires verification. */
     static final IdentityVerifier VERIFY_EVERY = request -> VerificationResult.VERIFIED;
@@ -170,6 +176,14 @@ class DocumentTransitionsTest {
     static <V> V value(StoreResult<V> result) {
         assertTrue(result.isOk(), () -> "accepted: " + result.detail());
         return Objects.requireNonNull(result.value());
+    }
+
+    /** The definition of a kind through {@link DocumentTransitions.Definition#of}, asserted to be created. */
+    static DocumentTransitions.Definition defined(Kind kind, FormSchema schema, Workflow workflow,
+            @Nullable DocumentTemplate template) {
+        var defined = DocumentTransitions.Definition.of(kind, schema, workflow, template);
+        assertTrue(defined.isOk(), () -> "the definition is created: " + defined.detail());
+        return Objects.requireNonNull(defined.value());
     }
 
     static DocumentKey document() {
@@ -367,7 +381,8 @@ class DocumentTransitionsTest {
             StoreIndex<Boolean> index = value(StoreIndex.open(writer,
                     Map.of(collection(definition.kind()), document -> Boolean.TRUE)));
             LinkTargets links = links(temp, remote, definition.kind(), index);
-            return new Fixture(writer, clone, new DocumentTransitions(writer, clone, definition, links, verifier),
+            return new Fixture(writer, clone, new DocumentTransitions(writer, clone, definition, links,
+                            TestPersons.DIRECTORY, verifier),
                     index);
         } catch (IOException e) {
             writer.close();
@@ -376,7 +391,7 @@ class DocumentTransitionsTest {
     }
 
     static DocumentTransitions.Definition perDocumentDefinition(Workflow workflow) {
-        return new DocumentTransitions.Definition(perDocument(), schema(), workflow, template());
+        return defined(perDocument(), schema(), workflow, template());
     }
 
     private Fixture open(LocalRemote remote) {
@@ -686,7 +701,7 @@ class DocumentTransitionsTest {
         var collection = value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.NUMBERED));
         var key = new DocumentKey(collection, "R-001");
         var entry = COLLECTION + "/R-001.yaml";
-        var definition = new DocumentTransitions.Definition(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var definition = defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
         var author = TestPersons.caller("p-author");
         try (var fixture = open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE))) {
             performed(fixture.perform(author, ATTESTATION, key, "submit",
@@ -866,7 +881,7 @@ class DocumentTransitionsTest {
                 new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
                 new GitTreeEdit.Put(directory(key) + "details.yaml", OutputCheckTest.nestedYaml(DataNode.MAX_DEPTH)),
                 new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
-        try (var fixture = open(temp, remote, new DocumentTransitions.Definition(perDocument(), schema,
+        try (var fixture = open(temp, remote, defined(perDocument(), schema,
                      Workflow.defaultWorkflow(), template()), new TestSigning(Integer.MAX_VALUE))) {
             var result = fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "submit", edits);
 
@@ -989,7 +1004,8 @@ class DocumentTransitionsTest {
             perform(fixture, key, "edit", "submit", "approve");
             var saved = tip(remote.repository(), target);
 
-            var republished = performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "republish", List.of()));
+            var republished = performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "republish",
+                    List.of()));
 
             var versionCommit = ObjectId.fromString(republished.commitId());
             assertAll(
@@ -1013,7 +1029,8 @@ class DocumentTransitionsTest {
         try (var fixture = openSelfLoops(remote)) {
             value(fixture.writer().fetch());
 
-            var republished = performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "republish", List.of()));
+            var republished = performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "republish",
+                    List.of()));
 
             var rewritten = tip(remote.repository(), target);
             assertAll(
@@ -1219,7 +1236,7 @@ class DocumentTransitionsTest {
     }
 
     private Fixture openLinking(LocalRemote remote) {
-        return open(temp, remote, new DocumentTransitions.Definition(perDocument(), linkSchema(),
+        return open(temp, remote, defined(perDocument(), linkSchema(),
                 Workflow.defaultWorkflow(), template()), new TestSigning(Integer.MAX_VALUE));
     }
 

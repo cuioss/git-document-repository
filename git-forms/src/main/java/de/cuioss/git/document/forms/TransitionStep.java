@@ -22,7 +22,10 @@ import java.util.Objects;
 import java.util.Optional;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.store.PersonDirectory;
+import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
@@ -47,7 +50,21 @@ import org.jspecify.annotations.Nullable;
  * that fails refuses the attempt with its outcome passed on. The links are checked on every attempt, so a re-applied
  * attempt sees the index as it is then. Data that, joined with their parts, are nested deeper than the nesting limit of
  * the data model refuse the attempt as the passed-on {@link StoreOutcome#MALFORMED} ({@link DocumentLayout#join}), so
- * the save ends with that result and never with a failure of the step. For a kind whose workflow declares stages
+ * the save ends with that result and never with a failure of the step.
+ * <p>
+ * After the link fields the step checks every person field of the valid data (GDR-FORMS-13), a value at a location a
+ * schema declares {@code "format": "gdr-person"}, through the {@link PersonDirectory}. A value the data of the attempt's
+ * tip holds in the same field, as {@link LinkFields#entered} counts it (the list indices of a field left open, and no
+ * more often than the tip holds it), is held, not newly entered, and is not checked, so a person who left or was erased
+ * does not block the next save of a document that names them. A newly entered value passes when the
+ * directory answers {@link StoreOutcome#OK} with a {@link PersonEntry.Member}; a {@link PersonEntry.FormerMember}, a
+ * {@link StoreOutcome#MALFORMED} pseudonym and the passed-on {@link GitOutcome#NOT_FOUND} of a pseudonym without entry
+ * refuse the attempt as {@link ValidationResult.Invalid} with a {@link Violation} at the pointer of the field and the
+ * message {@value #NOT_A_CURRENT_MEMBER}, which never carries the value; every other non-success, among them the
+ * {@link StoreOutcome#UNAVAILABLE} of a directory that is not attached or is stale, refuses the attempt with its outcome
+ * passed on. The fields are checked on every attempt and by {@link #check(Attempt)} and {@link #checkSaved(Attempt)},
+ * whose tip is the saved commit, so every value it holds counts as held. The directory answers from memory, so the
+ * check calls no remote service while the step holds the locks of the save. For a kind whose workflow declares stages
  * (GDR-FORMS-5) the step applies the {@link StageChecks} of the save against the tip of every attempt before the data
  * are validated: a {@code complete} or {@code reopen} writes the part of its stage as the attempt holds it, with the
  * draft's edits (the tip's part when the attempt holds none), with {@value Stages#COMPLETION} added or removed,
@@ -89,7 +106,13 @@ final class TransitionStep implements SaveStep {
     /** The message of the violation of a link field whose target does not exist (GDR-FORMS-8). */
     static final String NO_SUCH_TARGET = "link: no such target";
 
+    /** The message of the violation of a newly entered person field that names no current member (GDR-FORMS-13). */
+    static final String NOT_A_CURRENT_MEMBER = "person: not a current member";
+
     private static final CounterCodec COUNTER = new CounterCodec();
+
+    /** The outcome the directory passes on for a pseudonym without entry. */
+    private static final StoreResult.Outcome NO_ENTRY = new StoreResult.PassedOn(GitOutcome.NOT_FOUND);
 
     private final Transition transition;
     private final String initialState;
@@ -98,6 +121,7 @@ final class TransitionStep implements SaveStep {
     private final YamlDocumentCodec codec;
     private final OutputCheck output;
     private final LinkTargets links;
+    private final PersonDirectory persons;
     private final String unit;
     private final String documentPath;
     private final Map<String, @Nullable Object> base;
@@ -116,7 +140,8 @@ final class TransitionStep implements SaveStep {
      * @param schema       the schema of the kind
      * @param output       the output of the kind, which reads the data and regenerates the output
      * @param links        the resolution of the targets of the link fields
-     * @param unit         the ULID of the document, the running number of the entry, or the ULID of the draft of a new
+     * @param persons      the person directory that decides about a newly entered person field
+     * @param unit        the ULID of the document, the running number of the entry, or the ULID of the draft of a new
      *                     entry
      * @param documentPath the path of {@value DocumentLayout#DOCUMENT_FILE} or of the entry file of {@code unit}
      * @param base         the decoded file the draft started from, empty when there was none (see {@link StateMerge})
@@ -125,12 +150,12 @@ final class TransitionStep implements SaveStep {
      * @param stageChecks  the stage checks of the save for a kind whose workflow declares stages, with the stage
      *                     operation of a {@code complete} or {@code reopen}; {@code null} for a kind without stages
      */
-    // package-private, built at one site: the ten values are the independent inputs of one save, and a holder for
+    // package-private, built at one site: the eleven values are the independent inputs of one save, and a holder for
     // them would only move the parameter list
     @SuppressWarnings("java:S107")
     TransitionStep(Transition transition, String initialState, FormSchema schema, OutputCheck output,
-            LinkTargets links, String unit, String documentPath, Map<String, @Nullable Object> base,
-            @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
+            LinkTargets links, PersonDirectory persons, String unit, String documentPath,
+            Map<String, @Nullable Object> base, @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
         this.transition = transition;
         this.initialState = initialState;
         this.schema = schema;
@@ -138,6 +163,7 @@ final class TransitionStep implements SaveStep {
         this.codec = new YamlDocumentCodec(schema);
         this.output = output;
         this.links = links;
+        this.persons = persons;
         this.unit = unit;
         this.documentPath = documentPath;
         this.base = base;
@@ -180,8 +206,8 @@ final class TransitionStep implements SaveStep {
         }
         @Nullable StageChecks checks = stageChecks;
         if (checks == null) {
-            return checkedEdits(new Overlay(attempt, documentPath, content, null), content, unit, documentPath,
-                    List.of(), null);
+            return checkedEdits(attempt, new Overlay(attempt, documentPath, content, null), content, unit,
+                    documentPath, List.of(), null);
         }
         return staged(attempt, checks, content);
     }
@@ -203,8 +229,8 @@ final class TransitionStep implements SaveStep {
         }
         GitTreeEdit.@Nullable Put part = Objects.requireNonNull(operated.value()).orElse(null);
         List<GitTreeEdit> further = part == null ? List.of() : List.of(part);
-        return checkedEdits(new Overlay(attempt, documentPath, content, part), content, unit, documentPath, further,
-                new StagePass(checks, tipData, attempt));
+        return checkedEdits(attempt, new Overlay(attempt, documentPath, content, part), content, unit, documentPath,
+                further, new StagePass(checks, tipData, attempt));
     }
 
     /**
@@ -212,7 +238,8 @@ final class TransitionStep implements SaveStep {
      * (GDR-FORMS-5), whose finalize runs no save and so no step: the file of the document or entry the commit holds is
      * taken as it is, with no state read and no merge, since it already carries the {@code to} of the transition. Its
      * data, joined with their parts through the same {@link OutputCheck} data path as an attempt, are validated, their
-     * link fields checked, {@code required} checked as for every transition on {@code finalize} (GDR-FORMS-2), and the
+     * link fields and person fields checked (every person field counting as held, since the tip is that commit),
+     * {@code required} checked as for every transition on {@code finalize} (GDR-FORMS-2), and the
      * output regenerated, with the same refusal and findings, captured for {@link #captured()}, as an attempt of a save
      * of that commit. A missing file refuses as the passed-on {@link StoreOutcome#MALFORMED}. The returned edits are not
      * written.
@@ -228,8 +255,8 @@ final class TransitionStep implements SaveStep {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED), documentPath + ": missing file", null);
         }
         byte[] saved = content.get();
-        return checkedEdits(new Overlay(attempt, documentPath, saved, null), saved, unit, documentPath, List.of(),
-                null);
+        return checkedEdits(attempt, new Overlay(attempt, documentPath, saved, null), saved, unit, documentPath,
+                List.of(), null);
     }
 
     /**
@@ -265,8 +292,10 @@ final class TransitionStep implements SaveStep {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                     counterPath + ": behind the entries of the collection", null);
         }
-        Outcome outcome = checkedEdits(new Overlay(attempt, entryPath, content, null), content, assigned, entryPath,
-                List.of(new GitTreeEdit.Delete(documentPath), new GitTreeEdit.Put(counterPath, COUNTER.encode(next))), null);
+        Outcome outcome = checkedEdits(attempt, new Overlay(attempt, entryPath, content, null), content, assigned,
+                entryPath,
+                List.of(new GitTreeEdit.Delete(documentPath), new GitTreeEdit.Put(counterPath, COUNTER.encode(next))),
+                null);
         if (outcome instanceof Edits) {
             allocated = assigned;
         }
@@ -325,6 +354,7 @@ final class TransitionStep implements SaveStep {
     /**
      * Validates the data of the files and returns the edits of the file, the regenerated output and the further edits.
      *
+     * @param attempt the attempt, whose tip holds the person fields that count as held
      * @param files   the files of the attempt, the file of the document or entry replaced by the content written
      * @param written the content of the file of the document or entry
      * @param name    the ULID of the document or the running number of the entry the edits are written under
@@ -333,8 +363,8 @@ final class TransitionStep implements SaveStep {
      * @param staged  the stage checks of the attempt against its tip, applied before the validation; {@code null} for
      *                a kind without stages and for the checks of a saved commit
      */
-    private Outcome checkedEdits(OutputCheck.DocumentFiles files, byte[] written, String name, String path,
-            List<GitTreeEdit> further, @Nullable StagePass staged) {
+    private Outcome checkedEdits(Attempt attempt, OutputCheck.DocumentFiles files, byte[] written, String name,
+            String path, List<GitTreeEdit> further, @Nullable StagePass staged) {
         FormsResult<Map<String, @Nullable Object>> data = output.data(files, name);
         if (!data.isOk()) {
             return refuse(data.outcome(), Objects.requireNonNull(data.detail()), null);
@@ -352,6 +382,10 @@ final class TransitionStep implements SaveStep {
         Optional<Refusal> brokenLink = checkLinks(values, evaluation.formats());
         if (brokenLink.isPresent()) {
             return brokenLink.get();
+        }
+        Optional<Refusal> unknownPerson = checkPersons(values, evaluation.formats(), attempt, name, path);
+        if (unknownPerson.isPresent()) {
+            return unknownPerson.get();
         }
         if (checksRequired()) {
             Optional<Refusal> gateRefusal = checkGate(values);
@@ -431,7 +465,7 @@ final class TransitionStep implements SaveStep {
     private Optional<Refusal> checkLinks(Map<String, @Nullable Object> values,
             List<SchemaValidator.FormatAnnotation> formats) {
         List<Violation> violations = new ArrayList<>();
-        for (LinkFields.Field field : LinkFields.collect(values, formats)) {
+        for (LinkFields.Field field : LinkFields.collect(values, formats, LinkFields.LINK_FORMAT)) {
             FormsResult<TypedLink> parsed = TypedLink.parse(field.text());
             if (!parsed.isOk()) {
                 violations.add(new Violation(field.pointer(), Objects.requireNonNull(parsed.detail())));
@@ -450,6 +484,65 @@ final class TransitionStep implements SaveStep {
         }
         ValidationResult.Invalid invalid = new ValidationResult.Invalid(violations);
         return Optional.of(refuse(invalid.outcome(), invalid.detail().orElseThrow(), invalid));
+    }
+
+    /**
+     * Checks every newly entered person field of valid data (GDR-FORMS-13): a value the data of the attempt's tip holds
+     * in the same field, as {@link LinkFields#entered} counts it, passes unchecked; for any other value the directory
+     * decides.
+     * A current member passes; a former member, a malformed pseudonym and a pseudonym without entry are a
+     * {@link Violation} at the pointer of the field with the message {@value #NOT_A_CURRENT_MEMBER}; any other
+     * non-success of the directory, or tip data that cannot be read, ends the check with its outcome passed on.
+     *
+     * @param values  the valid data of the attempt
+     * @param formats the {@code format} annotations of their evaluation
+     * @param attempt the attempt, whose tip holds the values that count as held
+     * @param name    the ULID of the document or the running number of the entry
+     * @param path    the path of the file of the document or entry
+     * @return the refusal, or empty when every newly entered person field names a current member
+     */
+    private Optional<Refusal> checkPersons(Map<String, @Nullable Object> values,
+            List<SchemaValidator.FormatAnnotation> formats, Attempt attempt, String name, String path) {
+        List<LinkFields.Field> fields = LinkFields.collect(values, formats, LinkFields.PERSON_FORMAT);
+        if (fields.isEmpty()) {
+            return Optional.empty();
+        }
+        FormsResult<Map<String, @Nullable Object>> tip = attempt.tipContent(path).isEmpty()
+                ? FormsResult.ok(Map.of())
+                : output.data(StageChecks.tipFiles(attempt), name);
+        if (!tip.isOk()) {
+            return Optional.of(refuse(tip.outcome(), Objects.requireNonNull(tip.detail()), null));
+        }
+        Map<String, @Nullable Object> before = Objects.requireNonNull(tip.value());
+        SchemaValidator.Evaluation evaluated = validator.evaluate(schema, before);
+        // a value of the tip is held only where the tip holds it in a person field; a tip the schema no longer
+        // accepts has no annotations, so there every value of the same field counts
+        List<LinkFields.Field> held = evaluated.validation() instanceof ValidationResult.Valid
+                ? LinkFields.collect(before, evaluated.formats(), LinkFields.PERSON_FORMAT)
+                : LinkFields.strings(before);
+        List<Violation> violations = new ArrayList<>();
+        for (LinkFields.Field field : LinkFields.entered(fields, values, held, before)) {
+            StoreResult<PersonEntry> entry = persons.entry(field.text());
+            boolean member = entry.isOk() && entry.value() instanceof PersonEntry.Member;
+            if (member) {
+                continue;
+            }
+            if (!entry.isOk() && !notAMember(entry.outcome())) {
+                FormsResult<Void> passed = FormsResult.passOn(entry);
+                return Optional.of(refuse(passed.outcome(), Objects.requireNonNull(passed.detail()), null));
+            }
+            violations.add(new Violation(field.pointer(), NOT_A_CURRENT_MEMBER));
+        }
+        if (violations.isEmpty()) {
+            return Optional.empty();
+        }
+        ValidationResult.Invalid invalid = new ValidationResult.Invalid(violations);
+        return Optional.of(refuse(invalid.outcome(), invalid.detail().orElseThrow(), invalid));
+    }
+
+    /** Whether a non-success of the directory says that a pseudonym names no current member. */
+    private static boolean notAMember(StoreResult.Outcome outcome) {
+        return outcome == StoreOutcome.MALFORMED || NO_ENTRY.equals(outcome);
     }
 
     /** Whether the transition checks {@code required}: it leaves the initial state, or it finalizes (GDR-FORMS-2). */

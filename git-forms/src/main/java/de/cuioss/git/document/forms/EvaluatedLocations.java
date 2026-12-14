@@ -200,7 +200,8 @@ final class EvaluatedLocations {
 
     /**
      * The patterns of {@code patternProperties}, compiled as the validator compiles them; a pattern that does not
-     * compile is left out, and the validator refuses such a schema anyway.
+     * compile is left out, though {@link FormSchema#parse(String, byte[])} already refuses such a schema
+     * ({@code SchemaChecks}), so none reaches this method.
      */
     static List<Pattern> patterns(Map<?, ?> keywords) {
         List<Pattern> patterns = new ArrayList<>();

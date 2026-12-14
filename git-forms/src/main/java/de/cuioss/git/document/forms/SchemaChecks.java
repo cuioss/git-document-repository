@@ -21,6 +21,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 
 import org.jspecify.annotations.Nullable;
@@ -33,13 +35,26 @@ import org.jspecify.annotations.Nullable;
  * or {@code examples}, the value of {@code dependentRequired} or {@code $vocabulary}, or a map of named sub-schemas),
  * {@value FormSchema#SPLIT} that is not a boolean on a top-level property of type {@code object}, {@code required} that
  * is not an array of unique strings, and {@code required} under a keyword that decides between alternatives or
- * conditions. The checks reach every schema of the file a validator may apply, those that only a reference selects
- * (also under a keyword the dialect does not define) included. Every reason is fixed and quotes nothing of the schema.
+ * conditions, and a {@code pattern} or a key of {@code patternProperties} that does not compile as a regular expression
+ * ({@link #checkPatterns}). The checks reach every schema of the file a validator may apply, those that only a
+ * reference selects (also under a keyword the dialect does not define) included. Every reason is fixed and quotes
+ * nothing of the schema; the reason of a pattern names its keyword location, never the pattern, with every key of an
+ * enclosing {@code patternProperties} named {@code *}, since such a key is a pattern as well.
+ * <p>
+ * The chain bound is checked from every schema object of the file, so a chain that only a sub-schema deep under
+ * {@code properties} or {@code items} starts is refused as well. With the nesting limit {@value DataNode#MAX_DEPTH} of
+ * the data, the validator therefore meets at most a chain of {@value InPlaceCycles#MAX_IN_PLACE_CHAIN} schemas at each
+ * of the levels of the data, a product bounded at parse, before any data is validated.
  */
 final class SchemaChecks {
 
     private static final String REQUIRED = "required";
     private static final String PROPERTIES = "properties";
+    private static final String PATTERN = "pattern";
+    private static final String PATTERN_PROPERTIES = "patternProperties";
+
+    /** The reason of a {@value #PATTERN} or a key of {@value #PATTERN_PROPERTIES} that does not compile. */
+    static final String NOT_A_PATTERN = "not a regular expression that compiles";
 
     /** The keywords whose value is a literal JSON value, never a schema. */
     private static final List<String> LITERALS = List.of("const", "enum", "default", "examples");
@@ -106,7 +121,86 @@ final class SchemaChecks {
             Map<?, ?> schema = schemas.get(index);
             problem = checkReferenced(resources, schema, topLevelProperties.contains(schema));
         }
+        Set<Object> schemaObjects = FormSchema.identitySet();
+        schemaObjects.addAll(schemas);
+        for (int index = 0; problem == null && index < schemas.size(); index++) {
+            problem = checkPatterns(resources, root, schemaObjects, schemas.get(index));
+        }
         return problem;
+    }
+
+    /**
+     * Compiles the string value of {@value #PATTERN} and every key of {@value #PATTERN_PROPERTIES} of a schema with
+     * {@link Pattern#compile(String)}, without flags, as the validator compiles them, and refuses one that does not
+     * compile. Checked against the source of {@code dev.harrel:json-schema} 1.9.1: {@code PatternEvaluator} and
+     * {@code PatternPropertiesEvaluator} compile with {@code java.util.regex.Pattern.compile} and no flags, and
+     * {@code AbstractEvaluatorFactory.create} catches the exception of an evaluator that cannot be created and drops
+     * the keyword, so the validator would not enforce a pattern that does not compile; {@code format: regex} of the
+     * meta-schema is an annotation only. Refused at parse, no validation and no walk of {@code required}
+     * ({@link MandatoryFields}, {@link EvaluatedLocations}) ever meets a pattern that does not compile.
+     *
+     * @param resources     the resources of the file, which give the JSON Pointer of the schema
+     * @param root          the root of the schema file, from which that pointer is walked
+     * @param schemaObjects the schema objects of the file, compared by identity
+     * @param schema        the schema whose patterns are checked
+     * @return the reason naming the keyword location, the JSON Pointer of the schema with the keyword in which every
+     *         key of an enclosing {@value #PATTERN_PROPERTIES} is {@code *} ({@link #withoutPatternKeys}), and never a
+     *         pattern; {@code null} when every pattern compiles
+     */
+    private static @Nullable String checkPatterns(SchemaResources resources, Map<?, ?> root, Set<Object> schemaObjects,
+            Map<?, ?> schema) {
+        @Nullable String pointer = resources.pointerOf(schema);
+        String location = pointer == null ? "" : withoutPatternKeys(root, schemaObjects, pointer);
+        if (schema.get(PATTERN) instanceof String pattern && !compiles(pattern)) {
+            return location + "/" + PATTERN + ": " + NOT_A_PATTERN;
+        }
+        if (schema.get(PATTERN_PROPERTIES) instanceof Map<?, ?> patterns) {
+            for (Object key : patterns.keySet()) {
+                if (key instanceof String pattern && !compiles(pattern)) {
+                    return location + "/" + PATTERN_PROPERTIES + ": a key " + NOT_A_PATTERN;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A JSON Pointer with every key of an enclosing {@value #PATTERN_PROPERTIES} keyword replaced by {@code *}: such a
+     * key is a pattern of the schema, which a reason never names (GDR-NFR-3). The pointer is walked from the root over
+     * the values of the file, so a segment counts as the keyword {@value #PATTERN_PROPERTIES} only where the object
+     * that holds it is a schema object; a member that only has the name, such as a property or an entry of
+     * {@code $defs} named {@value #PATTERN_PROPERTIES}, is a name like any other, and the segment after it is not
+     * replaced for that.
+     *
+     * @param root          the root of the schema file
+     * @param schemaObjects the schema objects of the file, compared by identity
+     * @param pointer       a JSON Pointer of the file, {@code ""} for the root
+     * @return the pointer with those segments replaced
+     */
+    private static String withoutPatternKeys(Map<?, ?> root, Set<Object> schemaObjects, String pointer) {
+        if (pointer.isEmpty()) {
+            return pointer;
+        }
+        StringBuilder location = new StringBuilder();
+        @Nullable Object node = root;
+        boolean key = false;
+        for (String segment : pointer.substring(1).split("/", -1)) {
+            location.append('/').append(key ? "*" : segment);
+            key = schemaObjects.contains(node)
+                    && PATTERN_PROPERTIES.equals(SchemaResources.decodeSegment(segment));
+            node = SchemaResources.child(node, segment);
+        }
+        return location.toString();
+    }
+
+    /** Whether a text compiles as a regular expression of {@link Pattern}, without flags. */
+    private static boolean compiles(String pattern) {
+        try {
+            Pattern.compile(pattern);
+            return true;
+        } catch (PatternSyntaxException e) {
+            return false;
+        }
     }
 
     /**

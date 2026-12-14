@@ -58,8 +58,19 @@ import org.jspecify.annotations.Nullable;
  */
 final class InPlaceCycles {
 
-    /** The most schemas a chain of schemas applied to the same value may hold, the first one counting 1. */
-    static final int MAX_IN_PLACE_CHAIN = 128;
+    /**
+     * The most schemas a chain of schemas applied to the same value may hold, the first one counting 1.
+     * <p>
+     * The figure is measured, not chosen: the validator recurses once per schema of the chain and once per level of the
+     * data, so the bound is set where data nested at the full nesting limit {@value DataNode#MAX_DEPTH} under a chain at
+     * every level still validates on a thread with the JVM default stack size. Measured on 2026-12-13 through JUnit
+     * under Maven Surefire on Temurin 25.0.3 (Linux x64), on a new thread with the default stack size: data nested 128
+     * levels under a chain of 22 schemas at every level validated, a longer chain overflowed the stack in
+     * {@code dev.harrel:json-schema} 1.9.1. The bound is half that figure, rounded down, as a margin for other Java
+     * versions, platforms and JIT states. {@code NestingDepthTest} validates data nested 128 levels under a chain at this
+     * bound on the default stack and refuses a chain one longer at parse.
+     */
+    static final int MAX_IN_PLACE_CHAIN = 11;
 
     /** The keywords whose sub-schemas are applied to the same value; the references are added separately. */
     private static final List<String> IN_PLACE = List.of("allOf", "anyOf", "oneOf", "not", "if", "then", "else",

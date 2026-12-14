@@ -74,7 +74,7 @@ keeps in a configuration directory or repository of its choice:
 (required for a per-document kind), `workflow` and the optional `numbering` with `prefix` and `digits`. Read by
 `KindConfiguration` from a directory or a commit, at most 1 MiB, never through a symbolic link
 |The schema of a kind |A JSON Schema of Draft 2020-12. `"gdr-split": true` on a top-level object property stores it as
-a part of its own; `"format": "gdr-link"` marks a link field
+a part of its own; `"format": "gdr-link"` marks a link field, `"format": "gdr-person"` a person field
 |The workflow of a kind |`states`, `transitions`, the optional `deadlines` and the optional `stages`, at most 1 MiB
 |The template of a kind |The own template language, at most 1 MiB
 |===
@@ -92,6 +92,8 @@ checks `isOk()` first. Defined elsewhere:
 * `configurationDirectory`: the directory holding `kinds.yaml`.
 * `schemaBytes`, `workflowBytes`, `templateBytes`: the contents of the files the kind names.
 * `catalogs` and `verifier`: the application's code (xref:extending.adoc[Extending `git-forms`]).
+* `persons`: the `PersonDirectory` of `git-store` the writer uses, by default `GitPersonDirectory` of `git-directory`
+  attached to the writer (xref:../../git-directory/doc/usage.adoc[Using `git-directory`]).
 
 . Load the kinds, checked against the repository registry of the store, and pick one:
 +
@@ -132,13 +134,22 @@ FormSchema schema = Objects.requireNonNull(FormSchema.parse(kind.schema(), schem
 Workflow workflow = Objects.requireNonNull(Workflow.parse(kind.workflow(), workflowBytes).value());
 DocumentTemplate template = Objects.requireNonNull(
         DocumentTemplate.parse(Objects.requireNonNull(kind.template()), templateBytes).value());
-var definition = new DocumentTransitions.Definition(kind, schema, workflow, template);
+FormsResult<DocumentTransitions.Definition> defined =
+        DocumentTransitions.Definition.of(kind, schema, workflow, template);
+DocumentTransitions.Definition definition = Objects.requireNonNull(defined.value());
 ----
 +
 Source: `DocumentTransitionsTest.schema`, `DocumentTransitionsTest.template` and
-`DocumentTransitionsTest.perDocumentDefinition`. A file the loader refuses is the passed-on `MALFORMED` naming the
-file, the key path and the rule. The definition throws an `IllegalArgumentException` for a template given to a kind
-without one, for a missing template of a kind with one, and for stages that do not match the schema or the template.
+`DocumentTransitionsTest.defined`. An application checks `defined.isOk()` first. A file the loader refuses is the passed-on `MALFORMED` naming the
+file, the key path and the rule. `Definition.of` returns the passed-on `MALFORMED` for stages that do not match the
+kind, the schema or the template, with one of the details:
++
+* `stages: a numbered kind has no stages`;
+* `stages[<n>].part: not a split object property of the schema`;
+* `stages[<n>].narrative[<m>]: a fragment the template does not insert`.
++
+It throws an `IllegalArgumentException` for a template given to a kind without one and for a missing template of a
+kind with one: that is a wiring error, not a configuration the application read.
 . Open the bare clone the writer works on, for reading, and the index of the repository with a contributor per
   collection:
 +
@@ -163,15 +174,18 @@ LinkTargets links = new LinkTargets(kinds, Map.of(kind.repository(), index), cat
 ----
 +
 Source: `DocumentTransitionsTest.links`.
-. Build the transitions of the kind with the application's `IdentityVerifier`:
+. Build the transitions of the kind with the person directory and the application's `IdentityVerifier`:
 +
 [source,java]
 ----
-DocumentTransitions transitions = new DocumentTransitions(writer, clone, definition, links, verifier);
+DocumentTransitions transitions = new DocumentTransitions(writer, clone, definition, links, persons, verifier);
 ----
 +
-Source: `DocumentTransitionsTest.open`. The verifier may be `null` only when no transition and no stage operation of
-the workflow requires identity verification. The default workflow requires it on `approve` and `supersede`.
+Source: `DocumentTransitionsTest.open`. The person directory decides about every newly entered value of a field of
+the format `gdr-person` (see _Name persons in a document_ below); it must answer from memory, as `GitPersonDirectory`
+does, because it is asked while a save holds the store's locks. The verifier may be `null` only when no transition and
+no stage operation of the workflow requires identity verification. The default workflow requires it on `approve` and
+`supersede`.
 . On shutdown, close the index, the clone and the writer, in that order (`DocumentTransitionsTest.Fixture#close`). Close
   the clone only when the application opened it itself, as above: a handle from `writer.repository()` belongs to the
   writer, which releases it on `close()`, and the application never closes it.
@@ -306,16 +320,25 @@ refuses the following as the passed-on `MALFORMED`, naming the reason and never 
   validator would otherwise reach out of the file or treat data as a schema;
 * `required` under `oneOf`, `anyOf`, `not`, `if`, `then`, `else` or `contains`: removing it for the validation would
   change which alternative holds. Stages give conditional mandatory fields instead;
-* a reference cycle that returns to the same value, and a chain of more than 128 schemas applied to the same value:
-  evaluating them never ends or overflows the stack;
+* a reference cycle that returns to the same value, and a chain of more than 11 schemas applied to the same value
+  (`InPlaceCycles.MAX_IN_PLACE_CHAIN`, a measured figure): evaluating the one never ends, and the other, at every one
+  of up to 128 levels of the data, could exhaust the default thread stack;
 * `gdr-split` other than a boolean, and `"gdr-split": true` anywhere but on a top-level property of type `object`.
-  `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkSplit`).
+  `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkSplit`);
+* a `pattern` or a key of `patternProperties` that is no Java regular expression, such as `"pattern": "["`, with the
+  detail `<pointer>/pattern: not a regular expression that compiles` naming the keyword location, never the pattern.
+  A key of an enclosing `patternProperties` keyword is a pattern as well, so the pointer names it as `*`
+  (`/patternProperties/*/pattern: …`), also in the keyword of a property or a `$defs` entry that is itself named
+  `patternProperties` (`/properties/patternProperties/patternProperties/*/pattern: …`); the name of such a property
+  is printed like any other. The validator would otherwise drop the keyword unenforced
+  (`SchemaChecks.checkPatterns`).
 
 `required` is checked apart from the validation: when a transition leaves the initial state or finalizes, and when a
 stage is completed. Details: xref:design.adoc#GDR-FORMS-2[`git-forms` Design, GDR-FORMS-2].
 
 `"gdr-split": true` stores a top-level object property as the part `<collection>/<ulid>/<property>.yaml`.
-`"format": "gdr-link"` marks a link field; any other `format` is an annotation only and asserts nothing.
+`"format": "gdr-link"` marks a link field and `"format": "gdr-person"` a person field; any other `format` is an
+annotation only and asserts nothing.
 
 === Lay out the files of a document
 
@@ -389,6 +412,23 @@ Source: `TypedLinkCheckTest.SCHEMA`. Every save checks through `LinkTargets` tha
 refuses the save as `Refused` with a `Violation` at the field and the message `link: no such target`.
 `TypedLink.parse(text)` reads a link outside a save.
 
+=== Name persons in a document
+
+A field with `"format": "gdr-person"` holds the pseudonym of a person of the person directory:
+
+[source,json]
+----
+"reviewer": {"type": "string", "format": "gdr-person"},
+----
+
+Source: `PersonFieldCheckTest.SCHEMA`. Every save and every finalize checks a newly entered value through the
+`PersonDirectory` passed to `DocumentTransitions`: a value that is no current member refuses the save as `Refused`
+with a `Violation` at the field and the message `person: not a current member`, which never names the value. A value
+the document already holds at that field as a person field, on the tip the save commits on, is not checked again, so a
+document that names a person who left or was erased stays saveable. In a list the field is the list, not one position:
+such a person may move or shift in it, but appears no more often than before. A directory that is not attached or is
+stale ends the save with the passed-on `UNAVAILABLE`.
+
 === Number entries
 
 [source,java]
@@ -435,8 +475,8 @@ In code, `new OutputCheck(kind, schema, template).check(repository, revision)` r
 
 A caller reads the findings from the variant and never parses a detail. `toResult()` turns any variant into a
 `FormsResult<String>` with the commit id. When the save of a transition does not succeed, the draft written before it
-stays, as every draft of the user does. The draft of a stage operation is restored instead, best effort (Javadoc of
-`DocumentTransitions`).
+stays, as every draft of the user does. The draft of a stage operation, and of a transition whose draft write
+overtook an autosave, is restored instead, best effort (Javadoc of `DocumentTransitions`).
 
 [cols="1,2,3"]
 |===
@@ -444,8 +484,8 @@ stays, as every draft of the user does. The draft of a stage operation is restor
 
 |`OK` |The operation succeeded.
 |Use the value; for a new numbered entry, the key of `Result.Performed.key()` from then on.
-|`INVALID` |The data violate the schema, a link field has no target, a link text is of neither form, or a save changes
-a completed stage.
+|`INVALID` |The data violate the schema, a link field has no target, a link text is of neither form, a newly entered
+person field names no current member, or a save changes a completed stage.
 |Nothing saved. `Result.Refused` holds a `Violation` per finding at its JSON Pointer. Correct the data or reopen the
 stage, and perform again.
 |`MANDATORY_FIELDS_MISSING` |A field `required` by the schema is missing when a transition leaves the initial state,
@@ -461,16 +501,19 @@ does not apply, is already completed or is not completed.
 choose a transition or stage operation it allows.
 |`IDENTITY_NOT_VERIFIED` |The `IdentityVerifier` returned `NOT_VERIFIED`.
 |Nothing written. Perform again once the user is verified; every perform calls the verifier again.
-|`SAVED_NOT_FINALIZED` |The save succeeded, but the finalize only completed an earlier finalize.
+|`SAVED_NOT_FINALIZED` |The save succeeded, but the finalize only completed an earlier finalize, whose version holds
+an earlier save: for a numbered entry also when that save has the same data.
 |The saved state stays on the working or collection branch; perform the same transition again to finalize it. A new
 numbered entry is performed under `Result.NotPerformed.allocatedKey()`, which allocates no second number.
 |`STAGES_OPEN` |An applicable stage is open when a transition leaves the initial state or finalizes, or a predecessor
 is open on `complete`.
 |Nothing saved. The detail names the open stages (`stages: open: <name>, <name>`); complete them, perform again.
 |passed on |the non-success of the person directory for a caller it does not know, nothing written; `MALFORMED` for
-a configuration file, document or template the module refuses; `UNAVAILABLE` for a
-verifier that cannot decide; `FAILED` for a verifier that returns no result and for a catalog resolver that fails on
-its I/O (`UncheckedIOException`); `CONFLICT`, `REJECTED` and the other outcomes of the store and of Git.
+a configuration file, document or template the module refuses, and for a malformed attestation, refused right after
+the caller's pseudonym is resolved, before the verifier is called and with nothing written (the detail names a
+position and a rule, such as `attestation: trailer 2: key invalid`); `UNAVAILABLE` for a verifier that cannot decide and for
+a person directory that is not attached or is stale; `FAILED` for a verifier that returns no result and for a catalog
+resolver that fails on its I/O (`UncheckedIOException`); `CONFLICT`, `REJECTED` and the other outcomes of the store and of Git.
 |See <<passed-on>>.
 |===
 
@@ -480,9 +523,18 @@ its I/O (`UncheckedIOException`); `CONFLICT`, `REJECTED` and the other outcomes 
 Each passed-on outcome and what to do:
 
 * *Conflicting save*: `Result.Conflicting` with the paths. Read again, resolve, perform again.
+* *Autosave overtaken*: `Result.Conflicting` with the paths, when a file the call had read changed before its draft
+write: the author wrote the draft while the call ran, or, where there was no draft yet, the branch the new draft starts
+from moved. Nothing is saved. The draft is restored, best effort, to what it held right before the write. A restore
+that fails, or that is skipped because the person directory now answers another pseudonym for the caller, leaves the
+write of the call in the draft. A restore skipped for another reason writes nothing, and the draft is as later writes
+left it: a later draft write of the author changed every path the call wrote, the draft no longer exists, or it was
+written again after a save deleted it. Either way, read the draft before performing again.
 * *Draft write that lost every attempt*: `Result.NotPerformed`, `CONFLICT`. Read again, perform again.
 * *Finalize conflict*: `Result.NotPerformed`, `CONFLICT`; the saved state stays on the branch. See the retry below.
 * *`UNAVAILABLE` of the verifier*: draft and branches unchanged. Perform again later.
+* *`UNAVAILABLE` of the person directory*: ends the save; the draft is handled as after any unsuccessful save. Perform
+  again once the directory is attached or has reread its source.
 * *`FAILED` of the verifier*: draft and branches unchanged.
 * *`FAILED` of a catalog resolver*: ends the save; the draft is handled as after any unsuccessful save.
 * *`MALFORMED`*: refused again with the same input.
@@ -520,6 +572,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   `Workflow.MAX_FILE_BYTES`, `DocumentTemplate.MAX_TEMPLATE_BYTES`).
 * YAML and data: at most 128 nested levels, a number of at most 1,000 digits and an exponent of at most 1,000 in
   magnitude.
+* Schemas: a chain of at most 11 schemas applied to the same value.
 * Rendering: at most 1,000,000 operations and 16 Mi characters per `render` (`DocumentTemplate.MAX_RENDER_OPERATIONS`,
   `DocumentTemplate.MAX_OUTPUT_CHARS`); an output file of at most 16 MiB (`OutputCheck.MAX_FILE_BYTES`).
 * Conditions: at most 16 nested levels of `any` and `all`, 256 nodes and a `field` of 1,024 characters.
@@ -529,9 +582,10 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 
 == Known gaps
 
-* A numbered entry whose data cycle back to the byte-identical file of its highest version reads as finalized.
-  A failed finalize of such a cycle is therefore not resumed (xref:design.adoc#GDR-FORMS-5[GDR-FORMS-5]).
-* The restore of the draft after a stage operation that saved nothing is best effort and not atomic. A draft write
-  that lands between its check and its write is overwritten.
-* `format` other than `gdr-link` is an annotation only: `"format": "date"` accepts any string.
+* The restore of the draft after a stage operation that saved nothing, or after a transition that overtook an autosave,
+  is best effort and not atomic. A draft write that lands between its check and its write is overwritten. A restore of
+  a transition that saved nothing is logged as WARN `GIT_FORMS-100` when it failed or put back only some paths. A
+  skipped restore is not logged: the directory answers another pseudonym, the draft is gone or started from another
+  commit, or later writes changed every path. A restore after a step or a save that threw is not logged either.
+* `format` other than `gdr-link` and `gdr-person` is an annotation only: `"format": "date"` accepts any string.
 * The YAML output is YAML 1.2; a YAML 1.1 reader reads strings such as `yes` or `2026-11-23` as other types.

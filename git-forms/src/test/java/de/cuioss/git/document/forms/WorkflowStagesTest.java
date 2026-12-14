@@ -18,9 +18,11 @@ package de.cuioss.git.document.forms;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -38,8 +40,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 /**
  * The stages of a workflow (GDR-FORMS-5): the key {@code stages} read into {@link Stage} with its defaults, every load
  * rule refused as the passed-on {@link StoreOutcome#MALFORMED} naming the key path and the rule, and every cross-file
- * rule of {@link DocumentTransitions.Definition} against the kind, the schema and the template refused naming the key
- * path, never a value.
+ * rule of {@link DocumentTransitions.Definition#of} against the kind, the schema and the template returned as the
+ * passed-on {@link StoreOutcome#MALFORMED} naming the key path, never a value; a template that does not match the kind
+ * is thrown.
  * <p>
  * The workflows, schemas and templates are literals, being the contract.
  */
@@ -93,9 +96,16 @@ class WorkflowStagesTest {
                 TEMPLATE.getBytes(StandardCharsets.UTF_8)).value());
     }
 
+    static FormsResult<DocumentTransitions.Definition> define(Workflow workflow) {
+        return DocumentTransitions.Definition.of(DocumentTransitionsTest.perDocument(), schema(), workflow, template());
+    }
+
     static DocumentTransitions.Definition definition(Workflow workflow) {
-        return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), schema(), workflow,
-                template());
+        return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(), workflow, template());
+    }
+
+    private static FormsResult<DocumentTransitions.Definition> malformed(String detail) {
+        return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, detail));
     }
 
     @Test
@@ -164,7 +174,68 @@ class WorkflowStagesTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: the stages are checked against the schema and the template of the kind")
+    @DisplayName("GDR-FORMS-5: a long chain of after with a cycle at its end is refused, naming the stage")
+    void longChainWithCycleAtItsEnd() {
+        int count = 10_000;
+        var stages = new StringBuilder("stages:\n  - { name: s0, part: p0 }\n");
+        for (int index = 1; index < count - 2; index++) {
+            stages.append("  - { name: s").append(index).append(", part: p").append(index).append(", after: [s")
+                    .append(index - 1).append("] }\n");
+        }
+        int first = count - 2;
+        int second = count - 1;
+        stages.append("  - { name: s").append(first).append(", part: p").append(first).append(", after: [s")
+                .append(first - 1).append(", s").append(second).append("] }\n");
+        stages.append("  - { name: s").append(second).append(", part: p").append(second).append(", after: [s")
+                .append(first).append("] }\n");
+
+        var result = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> parse(stages.toString()),
+                "a long chain ends in a result");
+
+        assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                        PATH + ": stages[" + first + "].after: a cycle of after")), result,
+                "the first stage of the file on the cycle, not one of the stages before it");
+    }
+
+    /** A short stage name for a chain index, a letter and the index in base 36, so it is never read as a number. */
+    private static String chainName(int index) {
+        return "s" + Integer.toString(index, 36);
+    }
+
+    /**
+     * A chain of stages that all lie after a cycle and come before it in the file: Kahn's pass settles none of them, so
+     * a search per remaining stage for a path back to itself walks the whole rest of the chain down to the cycle each
+     * time, about 2.9 * 10^8 steps for the 24,000 stages of this file within {@link Workflow#MAX_FILE_BYTES}. Measured
+     * on 2026-12-13 through JUnit under Maven Surefire on Linux x64: a check with a search per remaining stage took
+     * about 13 seconds, one linear pass and one linear search over what remains about 0.6 seconds, the reading of the
+     * file and the start of the test class included. The bound of 3 seconds lies between the two with a margin of more
+     * than four either way. The chain of {@link #longChainWithCycleAtItsEnd()}, its stages in the order of {@code after},
+     * is settled by one pass even of a check that searches per remaining stage, so it cannot tell the two apart.
+     */
+    @Test
+    @DisplayName("GDR-FORMS-5: a long chain after a cycle, the cycle last in the file, is refused in linear time")
+    void longChainAfterCycleLastInFile() {
+        int count = 24_000;
+        var stages = new StringBuilder("stages:\n- {name: ").append(chainName(0)).append(", part: ")
+                .append(chainName(0)).append(", after: [x-0]}\n");
+        for (int index = 1; index < count; index++) {
+            stages.append("- {name: ").append(chainName(index)).append(", part: ").append(chainName(index))
+                    .append(", after: [").append(chainName(index - 1)).append("]}\n");
+        }
+        stages.append("- {name: x-0, part: x-0, after: [x-1]}\n");
+        stages.append("- {name: x-1, part: x-1, after: [x-0]}\n");
+        assertTrue((HEAD + stages).length() <= Workflow.MAX_FILE_BYTES, "the file is within the size limit");
+
+        var result = assertTimeoutPreemptively(Duration.ofSeconds(3), () -> parse(stages.toString()),
+                "one linear pass and one linear search, no search per stage");
+
+        assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                        PATH + ": stages[" + count + "].after: a cycle of after")), result,
+                "the first stage of the file on the cycle, none of the stages after it");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a stage that does not match the kind, the schema or the template is MALFORMED")
     void crossFileRules() {
         var notSplit = workflow("stages: [{ name: a, part: notes }]");
         var notInSchema = workflow("stages: [{ name: a, part: other }]");
@@ -175,19 +246,39 @@ class WorkflowStagesTest {
         var stagedSchema = schema();
 
         assertAll(
-                () -> assertEquals("stages[0].part: not a split object property of the schema",
-                        assertThrows(IllegalArgumentException.class, () -> definition(notSplit)).getMessage(),
-                        "an object property without gdr-split"),
-                () -> assertEquals("stages[0].part: not a split object property of the schema",
-                        assertThrows(IllegalArgumentException.class, () -> definition(notInSchema)).getMessage(),
-                        "no property of the schema"),
-                () -> assertEquals("stages[0].narrative[0]: a fragment the template does not insert",
-                        assertThrows(IllegalArgumentException.class, () -> definition(notInserted)).getMessage(),
-                        "a fragment the template does not insert"),
-                () -> assertEquals("stages: a numbered kind has no stages",
-                        assertThrows(IllegalArgumentException.class, () -> new DocumentTransitions.Definition(numbered,
-                                stagedSchema, fine, null)).getMessage(), "a numbered kind"),
+                () -> assertEquals(malformed("stages[0].part: not a split object property of the schema"),
+                        define(notSplit), "an object property without gdr-split"),
+                () -> assertEquals(malformed("stages[0].part: not a split object property of the schema"),
+                        define(notInSchema), "no property of the schema"),
+                () -> assertEquals(malformed("stages[0].narrative[0]: a fragment the template does not insert"),
+                        define(notInserted), "a fragment the template does not insert"),
+                () -> assertEquals(malformed("stages: a numbered kind has no stages"),
+                        DocumentTransitions.Definition.of(numbered, stagedSchema, fine, null), "a numbered kind"),
                 () -> assertEquals(fine, definition(fine).workflow(), "a fragment inserted inside a section"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a template that does not match the kind is a wiring error and is thrown")
+    void templateMismatchThrows() {
+        var fine = workflow("stages: [{ name: a, part: assessment, narrative: [assessment-notes] }]");
+        var withoutTemplate = new Kind("entry", "register", "items", "schemas/staged.schema.json", null,
+                "workflows/stages.yaml", new Numbering("R-", 3));
+        var stagedSchema = schema();
+        var stagedTemplate = template();
+        var withTemplate = DocumentTransitionsTest.perDocument();
+        var defaultWorkflow = Workflow.defaultWorkflow();
+
+        assertAll(
+                () -> assertEquals("template: given exactly when the kind declares one",
+                        assertThrows(IllegalArgumentException.class,
+                                () -> DocumentTransitions.Definition.of(withTemplate, stagedSchema, fine, null))
+                                .getMessage(),
+                        "no template for a kind with one"),
+                () -> assertEquals("template: given exactly when the kind declares one",
+                        assertThrows(IllegalArgumentException.class,
+                                () -> DocumentTransitions.Definition.of(withoutTemplate, stagedSchema,
+                                        defaultWorkflow, stagedTemplate)).getMessage(),
+                        "a template for a kind without one"));
     }
 
     @Test

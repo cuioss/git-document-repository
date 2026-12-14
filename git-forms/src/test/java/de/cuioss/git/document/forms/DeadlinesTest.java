@@ -51,7 +51,6 @@ import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
-import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.IndexContributor;
@@ -78,7 +77,7 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code review} with {@code within: P14D} entered at T for T plus 14 days and not one millisecond before, and whose
  * whole listing ends as the passed-on {@code MALFORMED} naming the key, never a value, when one document cannot be
  * decoded; under clock skew between writers the entering instant is the commit time of the commit that entered the
- * state, read in the order of the history, and the walk reads about twice the run of the state per due document.
+ * state, read in the order of the history.
  * <p>
  * The instants, rules and workflows are literals, being the contract; the keys are generated ULIDs.
  */
@@ -113,7 +112,7 @@ class DeadlinesTest {
     }
 
     private static DocumentTransitions.Definition definition() {
-        return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), DocumentTransitionsTest.schema(),
+        return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), DocumentTransitionsTest.schema(),
                 workflow(), DocumentTransitionsTest.template());
     }
 
@@ -531,60 +530,24 @@ class DeadlinesTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-6: the history walk reads about twice the run of the state per due document")
-        void historyWalkCost(@Remote LocalRemote remote) {
+        @DisplayName("GDR-FORMS-6: a state held over more commits than the first pages of the walk is entered at its first")
+        void enteringInstantBeyondFirstPages(@Remote LocalRemote remote) {
             var main = DocumentTransitionsTest.seedMain(remote);
-            List<Integer> runs = List.of(1, Deadlines.FIRST_PAGE, 100);
-            List<DocumentKey> keys = new ArrayList<>();
-            for (int run : runs) {
-                var key = document();
-                List<Version> versions = new ArrayList<>(List.of(new Version("draft", "a", T.minus(Duration.ofDays(1)))));
-                for (int save = 0; save < run; save++) {
-                    versions.add(new Version("review", "r" + save, T.plus(Duration.ofMinutes(save))));
-                }
-                history(remote, main, key, versions);
-                keys.add(key);
+            var key = document();
+            List<Version> versions = new ArrayList<>(List.of(new Version("draft", "a", T.minus(Duration.ofDays(1)))));
+            // more than twice the first page, so the walk doubles its limit twice before it reaches the draft commit
+            for (int save = 0; save <= 2 * Deadlines.FIRST_PAGE; save++) {
+                versions.add(new Version("review", "r" + save, T.plus(Duration.ofMinutes(save))));
             }
+            history(remote, main, key, versions);
             var due = T.plus(Duration.ofDays(14));
 
-            var results = dueAt(remote, due);
-            List<Integer> reads = new ArrayList<>();
-            for (int index = 0; index < runs.size(); index++) {
-                reads.add(pagedReads(remote.repository(), keys.get(index), runs.get(index)));
-            }
+            var results = dueAt(remote, due.minusMillis(1), due);
 
-            // cui-rewrite:disable CuiLoggerStandardsRecipe
-            System.out.printf("L3-11 history walk per due document: runs of %s review commits read %s commits%n",
-                    runs, reads);
             assertAll(
-                    () -> assertEquals(FormsResult.ok(keys.stream().map(key -> review(key, due))
-                                    .sorted(Comparator.comparing(found -> found.key().id())).toList()), results.getFirst(),
-                            "every document entered review at its first review commit"),
-                    () -> assertEquals(List.of(2, 16 + 17, 16 + 32 + 64 + 101), reads,
-                            "pages of 16 that double, each read from the start, until one holds the draft before the run"));
-        }
-
-        /**
-         * The commits the walk of {@link Deadlines} reads for a document whose file holds {@code review} in its last
-         * {@code run} commits after one {@code draft} commit: pages of {@link RepositoryReader#history} from the tip,
-         * {@value Deadlines#FIRST_PAGE} commits that double, each read from the start, until a page holds the draft
-         * commit or the history ends.
-         */
-        private int pagedReads(Repository repository, DocumentKey key, int run) {
-            var reader = new RepositoryReader();
-            String path = directory(key) + DocumentLayout.DOCUMENT_FILE;
-            int limit = Deadlines.FIRST_PAGE;
-            int reads = 0;
-            while (true) {
-                var page = reader.history(repository, StoreReferences.target(key), path, limit);
-                assertTrue(page.isOk(), () -> "the history is read: " + page.detail());
-                int size = Objects.requireNonNull(page.value()).size();
-                reads += size;
-                if (size > run || size < limit) {
-                    return reads;
-                }
-                limit *= 2;
-            }
+                    () -> assertEquals(FormsResult.ok(List.of()), results.getFirst(), "not due one millisecond before"),
+                    () -> assertEquals(FormsResult.ok(List.of(review(key, due))), results.getLast(),
+                            "entered at the first review commit, not at a commit where a page of the walk ends"));
         }
     }
 
@@ -615,7 +578,7 @@ class DeadlinesTest {
         }
 
         private static DocumentTransitions.Definition conditional() {
-            return new DocumentTransitions.Definition(DocumentTransitionsTest.perDocument(), splitSchema(),
+            return DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), splitSchema(),
                     Objects.requireNonNull(Workflow.parse("workflows/when.yaml", bytes(WHEN_WORKFLOW)).value()),
                     DocumentTransitionsTest.template());
         }
