@@ -29,6 +29,7 @@ import static de.cuioss.git.document.directory.PersonSave.path;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -111,7 +112,7 @@ class PersonSaveTest {
                     () -> assertEquals(former, fileOnMain(remote.repository(), path(entry)).orElse(""),
                             "main holds the value of the save"),
                     () -> assertEquals(mainCommit(remote.repository()).getName(), saved.commitId(), "its commit"),
-                    () -> assertEquals(true, saved.written(), "which the save wrote"));
+                    () -> assertTrue(saved.written(), "which the save wrote"));
         }
     }
 
