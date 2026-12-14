@@ -253,8 +253,10 @@ for.
   document while its content on that source is unchanged: the document keeps its previous entry, or stays out when it
   is new. A refresh ends at the first document whose contributor throws, so each failing document costs one
   operation: with several, every other document is indexed once each of them was recorded, one per operation. A
-  changed content calls the contributor again. The same content on
-  another source, for example after a finalize onto `main`, is called once more.
+  refresh that reads the source at a commit at which the document has other content than recorded, or none, drops the
+  record before it calls any contributor of that source; from then on the contributor is called for the document
+  whenever a refresh finds it changed against the indexed commit, also when it changed back to the content it failed
+  with. The same content on another source, for example after a finalize onto `main`, is called once more.
 * *`StoreIndex.open` and `snapshot`* skip no document and propagate the exception each time; `open` closes the index it
   began.
 * On a periodic fetch the exception ends the schedule, logged once as `GIT_STORE-115`; `FetchSchedule.failure()`

@@ -928,7 +928,7 @@ consumer walking the history from the indexed commit reads both through `sourceE
 *Refresh.* Every fetch, save and finalize hands the references it moved to the writer's `StoreEvents` once it released
 every store lock. The index then refreshes from the source tips:
 
-* an unmoved source is kept;
+* an unmoved source is kept, unless it holds the record of a failed document (_Contributor failure_ below);
 * a moved source re-reads only documents with a path changed between indexed commit and new tip
   (`RepositoryReader.changes`, xref:../../doc/requirements/git-core.adoc#GDR-CORE-9[GDR-CORE-9]), enumerating each
   collection's files once; if those paths cannot be read, say the indexed commit left the clone, it is read in full;
@@ -978,11 +978,19 @@ operation keeps what it pushed or mirrored and calls none of its emission's rema
   throws: a second failing document ends the next refresh in turn and is recorded then. So each failing document costs
   one operation, its exception reaches a caller once, and once every failing document is recorded the source, `main`
   included, is published at its new tip. Skipping a recorded document leaves the source current, not stale.
-* *Retry.* A changed content, a new blob id of any of the document's files, calls the contributor again. A document gone
-  from its source, and every document of a source whose branch is gone, drops its record, so the record never outgrows
-  the documents present. That includes a new document removed again before the next refresh, which no changed path
-  names: a refresh that reads only the changed paths looks every recorded document up in the tree
-  (`StoreIndexTest.failingNewDocumentRemovedBeforeTheNextRefreshDropsItsRecord`).
+* *Retry.* A refresh compares every record of a source with the files the document has at the commit it reads the
+  source at. It does so before it calls any contributor of that source, so also when another document of the source
+  throws in the same refresh. A record that differs, by another path or blob id of any of the document's files, or
+  because the document is gone from the source, is dropped. A source that holds a record is read even when its tip did
+  not move, so every record is compared with the commit the source is published at. From then on the document is read
+  like any other: a refresh that finds it changed against the indexed commit calls the contributor again, also when it
+  changed back to the content it failed with. Every document of a source whose branch is gone drops its record, so the
+  record never outgrows the documents present. Comparing with the tree rather than with the changed paths catches what
+  no changed path names: a new document removed again before the next refresh
+  (`StoreIndexTest.failingNewDocumentRemovedBeforeTheNextRefreshDropsItsRecord`), and a document restored to its
+  indexed content before the next refresh, whose failing content comes back later
+  (`StoreIndexTest.failingDocumentRestoredBeforeTheNextRefreshDropsItsRecord`, also when another document throws in
+  the restoring refresh: `StoreIndexTest.restoredDocumentDropsItsRecordWhenAnotherDocumentThrows`).
 * *Limit.* The document's entry stays at its previous content until its content changes. The same content on another
   source, for example after the document is finalized onto `main`, is a new document there, for which the contributor
   is called once more.
@@ -1950,9 +1958,11 @@ or tree is read.
 refresh, a `finally` with a completion flag records the document on its source with its blob ids; the next refresh
 skips it while that content is unchanged, keeping its previous entry, and reads the other documents; a refresh ends at
 the first document that throws, so each failing document costs one operation, its exception reaches a caller once, and
-the source is published at its new tip once every failing document is recorded. A changed content calls the contributor
-again. `open` and `snapshot` record nothing and propagate each time. A refresh that did not publish marks the index
-stale, and `open` closes the index it began (both `finally`). An `IOException`
+the source is published at its new tip once every failing document is recorded. A refresh that reads the source at a
+commit at which the document has other content than recorded, or none, drops the record before it calls any
+contributor of that source; from then on a refresh that finds the document changed against the indexed commit calls
+the contributor again. `open` and `snapshot` record nothing and propagate each time. A refresh that did not publish
+marks the index stale, and `open` closes the index it began (both `finally`). An `IOException`
 of a clone read is caught per source (`GIT_STORE-113`); commits are parsed through `CommitParsing`. A truncated tree's
 `ArrayIndexOutOfBoundsException` (see `AnchorNotes`) in `StoreIndex.files` or `RepositoryReader.changes` of `git-core`
 is caught there and thrown as `CorruptObjectException`; that source is unread, a new one stays out, a known one keeps

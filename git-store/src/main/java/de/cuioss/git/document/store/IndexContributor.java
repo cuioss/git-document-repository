@@ -40,10 +40,12 @@ import org.jspecify.annotations.Nullable;
  * the index again, also one that moves nothing, and does not pass that document to the contributor again while its
  * content on that source is unchanged: the document keeps its previous entry, or stays out of the index when it is new.
  * A refresh ends at the first document whose contributor throws, so each failing document costs one operation: with
- * several, every other document is indexed once each of them was recorded, one per operation. A changed content of the document is
- * passed again. The same content on another source, for example after the document is finalized onto {@code main}, is
- * passed once more. On a periodic fetch the exception reaches the caller's executor and ends that schedule
- * ({@link StoreWriter#fetchPeriodically}).
+ * several, every other document is indexed once each of them was recorded, one per operation. A refresh that reads the
+ * source at a commit at which the document has other content than recorded, or none, drops the record; from then on
+ * the document is passed again whenever a refresh finds it changed against the indexed commit, also when it changed
+ * back to the content it failed with. The same content on another source, for example after the document is finalized
+ * onto {@code main}, is passed once more. On a periodic fetch the exception reaches the caller's executor and ends
+ * that schedule ({@link StoreWriter#fetchPeriodically}).
  * <p>
  * The opening of an index and a snapshot still propagate the exception each time: {@link StoreIndex#open} closes the
  * index it began before the exception leaves, so a new opening passes the document again, and

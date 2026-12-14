@@ -1064,6 +1064,108 @@ class StoreIndexTest {
             }
         }
 
+        /**
+         * A document whose contributor throws for a changed content, restored to its indexed content before the next
+         * refresh: no path of it changed between the indexed commit and the restoring one, so only a comparison with
+         * the tree read drops the record. When the failing content comes back and the contributor now accepts it, it is
+         * contributed and indexed; a record kept for it would leave the entry of the restored content in place.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: a failing document restored before the next refresh drops its record")
+        void failingDocumentRestoredBeforeTheNextRefreshDropsItsRecord(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var poison = content();
+            var failing = layout.finalized();
+            Map<String, String> failingTree = merged(layout.main(), Map.of(path(failing, ".json"), poison));
+            var restoredEntry = entry(filesOf(failing, layout.main()));
+
+            try (var fixture = open(remote, layout)) {
+                fixture.recorder().poison = poison;
+                var changed = commit(remote.repository(), StoreReferences.MAIN, failingTree, layout.mainTip());
+                var writer = fixture.writer();
+
+                var failure = assertThrows(IllegalStateException.class, writer::fetch,
+                        "the exception of the contributor reaches the caller of the fetch");
+                var restored = commit(remote.repository(), StoreReferences.MAIN, layout.main(), changed);
+                assertDoesNotThrow(() -> value(writer.fetch()), "the fetch of the restored content does not throw");
+                var mainAfterRestore = fixture.index().commitId(StoreReferences.MAIN);
+                var entryAfterRestore = fixture.entries(StoreReferences.MAIN, layout.documents()).get(failing);
+                fixture.recorder().poison = null;
+                fixture.recorder().reset();
+                var changedAgain = commit(remote.repository(), StoreReferences.MAIN, failingTree, restored);
+                value(writer.fetch());
+
+                assertAll(
+                        () -> assertEquals(poison, failure.getMessage(), "the contributor's own exception"),
+                        () -> assertEquals(Optional.of(restored.name()), mainAfterRestore,
+                                "main is indexed at the restored content"),
+                        () -> assertEquals(restoredEntry, entryAfterRestore,
+                                "with the entry of the restored content"),
+                        () -> assertEquals(Optional.of(changedAgain.name()),
+                                fixture.index().commitId(StoreReferences.MAIN),
+                                "main is indexed at the failing content come back"),
+                        () -> assertEquals(List.of(failing), fixture.recorder().calls(),
+                                "the contributor is called again for the content it failed with before"),
+                        () -> assertEquals(entry(filesOf(failing, failingTree)),
+                                fixture.entries(StoreReferences.MAIN, layout.documents()).get(failing),
+                                "the entry is that of the content come back, not of the restored one"));
+            }
+        }
+
+        /**
+         * The restoring refresh of {@link #failingDocumentRestoredBeforeTheNextRefreshDropsItsRecord} ends at another
+         * document whose contributor throws: the record of the restored document is dropped before that contributor is
+         * called, so the next refresh, which reads the failing content come back, calls the contributor for it, while
+         * the other document, unchanged, is skipped.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: a restored document drops its record also when another document throws first")
+        void restoredDocumentDropsItsRecordWhenAnotherDocumentThrows(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var poison = content();
+            var otherPoison = content();
+            var failing = layout.finalized();
+            var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            Map<String, String> otherFiles = Map.of(path(other, ".json"), otherPoison);
+            Map<String, String> failingTree = merged(layout.main(), Map.of(path(failing, ".json"), poison));
+
+            try (var fixture = open(remote, layout)) {
+                fixture.recorder().poison = poison;
+                var changed = commit(remote.repository(), StoreReferences.MAIN, failingTree, layout.mainTip());
+                var writer = fixture.writer();
+
+                var failure = assertThrows(IllegalStateException.class, writer::fetch,
+                        "the exception of the contributor reaches the caller of the fetch");
+                fixture.recorder().poison = otherPoison;
+                var restored = commit(remote.repository(), StoreReferences.MAIN, merged(layout.main(), otherFiles),
+                        changed);
+                var otherFailure = assertThrows(IllegalStateException.class, writer::fetch,
+                        "the other document's exception reaches the caller of the fetch of the restored content");
+                var mainAfterOtherFailure = fixture.index().commitId(StoreReferences.MAIN);
+                fixture.recorder().poison = null;
+                fixture.recorder().reset();
+                var changedAgain = commit(remote.repository(), StoreReferences.MAIN, merged(failingTree, otherFiles),
+                        restored);
+                value(writer.fetch());
+
+                assertAll(
+                        () -> assertEquals(poison, failure.getMessage(), "the contributor's own exception"),
+                        () -> assertEquals(otherPoison, otherFailure.getMessage(), "the other document's exception"),
+                        () -> assertEquals(Optional.of(layout.mainTip().name()), mainAfterOtherFailure,
+                                "the previous index stays published after the second failure"),
+                        () -> assertEquals(Optional.of(changedAgain.name()),
+                                fixture.index().commitId(StoreReferences.MAIN),
+                                "main is indexed at the failing content come back"),
+                        () -> assertEquals(List.of(failing), fixture.recorder().calls(),
+                                "the contributor is called for the content come back and not for the other document"),
+                        () -> assertEquals(entry(filesOf(failing, failingTree)),
+                                fixture.entries(StoreReferences.MAIN, layout.documents()).get(failing),
+                                "the entry is that of the content come back"),
+                        () -> assertFalse(fixture.entries(StoreReferences.MAIN, layout.documents()).containsKey(other),
+                                "the other document, unchanged, stays out"));
+            }
+        }
+
         @Test
         @DisplayName("GDR-STORE-9: a contributor throwing for a changed document on main keeps its previous entry")
         void throwingContributorKeepsThePreviousEntryOnMain(@Remote LocalRemote remote) {
