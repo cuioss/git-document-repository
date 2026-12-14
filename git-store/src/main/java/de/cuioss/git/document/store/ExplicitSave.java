@@ -101,7 +101,8 @@ import org.jspecify.annotations.Nullable;
  * (GDR-STORE-13), and signed through
  * {@link CommitSignatures} (GDR-STORE-12), and pushed to the target with the lease of the base. Before the push the
  * written commit is checked by {@link BranchHold#outsidePaths}: a commit outside the paths the allowed signers list for
- * the store's own key ends the save as {@link StoreOutcome#REFUSED} with the detail
+ * the store's own key, or one above {@link #BLOB_LIMIT} while a key is restricted, ends the save as
+ * {@link StoreOutcome#REFUSED} with the detail
  * {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}, nothing pushed, no reference moved and the draft kept, and a
  * configured allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}. A blank message is
  * replaced by the subject {@code Save <collection>/<id>} ({@link #defaultSubject}), so the trailers never become the

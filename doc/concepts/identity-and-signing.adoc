@@ -152,8 +152,8 @@ paths. No configuration override.
 
 |q5: a restored file after an offending merge
 |The content a clean three-way merge of its parents gives; for a file on which the parents conflict, either parent's
-content.
-|Recorded without a reason.
+content. Files merge whole: a file both parents changed differently conflicts (owner, 2026-12-14).
+|The library merges no file content (xref:../adr/0001-Git_on_the_server_is_the_document_store.adoc[ADR-0001]).
 
 |q6: checkpoints while a branch is held
 |The store creates no new checkpoint; versions are still anchored.
@@ -173,7 +173,15 @@ that carries an offending commit included.
 |q9: version tags
 |The hold covers branches only; no check of fetched tags.
 |Recorded without a reason.
+
+|q10: a commit above the read bound of 16 MiB, whose signature is not verified
+|While a key is restricted, the store holds the branch before it, whoever signed it, and does not push one of its own.
+|Recorded without a reason.
 |===
+
+How such a commit is released was settled when q10 was implemented and is not part of the owner's answer: every path it
+changes counts as outside, so q4 to q8 apply to it as to any offending commit, and one that changes no file holds
+nothing.
 
 The owner confirmed the same day one condition on q8. A merge takes over an earlier state only when every parent
 holds the file in that state or reaches an unresolved offense on that file. Otherwise an offending commit made on an old
@@ -187,7 +195,9 @@ The decisions have these consequences, which an operator has to know.
 * *A merge of `main` by a restricted key.* It counts every file that differs from either parent. When `main` changed a
   file outside the key's paths, the merge offends.
 * *No hold for other commits.* An unsigned commit, one with an unknown key or one with an expired key is listed by the
-  verification, but holds no branch.
+  verification, but holds no branch, unless it is above 16 MiB.
+* *A commit above 16 MiB.* While a key is restricted, it holds its branch even when an unrestricted key signed it, and
+  the store refuses a save that would write one.
 * *Only a signed repair.* A commit signed with an unrestricted key resumes reading; an unsigned revert does not.
 * *A new key for a restricted role.* The committer time, at which the lines of a key are chosen, is set by whoever
   signs. Narrowing a used key by validity periods can therefore be undone by back-dating a commit.

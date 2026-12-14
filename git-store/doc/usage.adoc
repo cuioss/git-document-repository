@@ -414,11 +414,28 @@ branch or version reference moves and the draft is kept (`BranchHoldTest.ownComm
 `BranchHoldTest.ownCommitInsidePathsPushed` for a save and a finalize inside them). The administrator widens the
 paths of the store's key, or lists it without `paths`, and the application saves or finalizes again.
 
+Checkpoint and anchor note commits are signed with the same key and are not checked before the push: a checkpoint commit
+writes the file `refs` at the root, and a note commit writes files named after the ids of the annotated commits. Their
+references are no branches, so nothing is held. `SignatureVerification.verify` and `VerifySignatures` on such a
+reference list such a commit as `OUTSIDE_PATHS` when what it writes is outside the paths of the store's key: `paths` can
+name `refs`, but the note files have no names known in advance.
+
+*Commits above 16 MiB.* The signature of a commit above 16 MiB is not verified. While any line of the file carries
+`paths`, such a commit holds its branch whoever signed it, unrestricted keys and unsigned commits included: every path
+it changes counts as outside, and one that changes no file holds nothing (`BranchHoldTest.oversizedCommitHeld`,
+`BranchHoldTest.oversizedCommitWithoutChangeNotHeld`). It is released like any offending commit
+(`BranchHoldTest.oversizedCommitReleasedByRepair`). The store refuses a save or finalize of its own that would write one,
+with the detail above (`BranchHoldTest.ownOversizedCommitRefused`). `VerifySignatures` keeps listing it as
+`MALFORMED`.
+
 *Release.* The administrator pushes a commit, signed with a key valid and unrestricted at its committer time, that
 restores every file the offending commit changed outside its paths; the next fetch releases the hold. An unsigned
 revert keeps it (`BranchHoldTest.restoreReleases`), as does one signed with a restricted, unknown or expired key
 (xref:design.adoc#GDR-STORE-26[GDR-STORE-26]). For an offending merge of two
-parents the restored state is the merge of its parents (`BranchHoldTest.mergeRestoredByThreeWayContent`); for one of
+parents the restored state is the merge of its parents (`BranchHoldTest.mergeRestoredByThreeWayContent`). That merge
+works file by file and merges no lines: a file both parents changed differently is restored as either parent holds it,
+and a file with both changes combined does not restore it, even where `git merge` would combine them without a conflict
+(`BranchHoldTest.changesOfBothParentsToOneFileConflict`). For a merge of
 more parents, or with two merge bases, only what its first parent holds
 (`BranchHoldTest.unmergeableMergeRestoredByFirstParent`). Several offending commits on one file are released by one
 commit that puts the file back to what it held before the first of them
@@ -515,7 +532,8 @@ input.
 callback holding a lock of the clone; call again after the callback returned. With the detail
 `<branch>: held before <commit id>`, the branch is held (<<_restrict_a_signing_key_to_paths>>): the administrator
 restores the files. With the detail `<branch>: outside the paths of its key, not pushed`, the commit would leave the
-paths of the store's own key: the administrator widens them.
+paths of the store's own key: the administrator widens them; or the commit would be above 16 MiB while a key is
+restricted: the application writes less, for example a shorter message.
 |`UNAVAILABLE` |A key source or a provider cannot be reached, or a save step refused with it (detail
 `<target>: step: refused`); retry later.
 |`INCOMPLETE` |A finalize whose push of the version failed, or a due check that ended early: finalize again, or let
@@ -588,8 +606,8 @@ configuration report the finding again; the stored proof is the operator's to ex
   anchoring. What each leaves behind: xref:design.adoc#failure-analysis[Failure analysis].
 * *Bounded reads.* Every blob the store reads is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`): a larger document
   file can be written to a draft but not saved, finalized or indexed. A blob within the bound stored as a delta against
-  a larger object still loads that object, and the signature verification loads a larger commit stored as a delta or
-  delta base whole (JGit 7.8.1, accepted by the owner on 2026-12-03,
+  a larger object still loads that object, and the signature verification and the hold load a larger commit stored as
+  a delta or delta base whole (JGit 7.8.1, accepted by the owner on 2026-12-03,
   xref:design.adoc#GDR-STORE-21[GDR-STORE-21]).
 * *Drafts live in the clone only.* A draft is lost with the clone unless the operator backs up its storage.
 * *Validity at the committer time.* The signature verification checks a key at the committer time the commit states,

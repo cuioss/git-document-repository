@@ -734,10 +734,12 @@ public final class StoreWriter implements AutoCloseable {
      * branch, as the last open or fetch of the writer left them. A branch is held when the configured
      * {@code signing.allowed-signers}, read on every open and fetch, restricts a key to paths and a commit signed with
      * that key, valid at its committer time, changes a path outside them, and no later commit signed with an
-     * unrestricted key restores the files it changed outside its paths, as GDR-STORE-26 defines restored. The clone's branch stays at the newest commit
-     * of its first-parent chain that reaches no such commit, the index and the listeners read nothing beyond, and a
-     * save or finalize onto the branch is refused with {@link StoreOutcome#REFUSED}; a new checkpoint is not created
-     * while any branch is held. The hold is released by the fetch after which the remote branch no longer reaches an
+     * unrestricted key restores the files it changed outside its paths, as GDR-STORE-26 defines restored. While a key
+     * is restricted, a commit above 16 MiB holds its branch in the same way whoever signed it: it is not verified, and
+     * every path it changes counts as outside; one that changes no file holds nothing. The clone's branch stays at the
+     * newest commit of its first-parent chain that reaches no such commit, the index and the listeners read nothing
+     * beyond, and a save or finalize onto the branch is refused with {@link StoreOutcome#REFUSED}; a new checkpoint is
+     * not created while any branch is held. The hold is released by the fetch after which the remote branch no longer reaches an
      * unrestored commit, or is gone. The list names commit ids only, never a key, a principal or a path.
      *
      * @return the held branches, possibly none
@@ -752,9 +754,10 @@ public final class StoreWriter implements AutoCloseable {
      * @param branch            the full name of the branch, {@code refs/heads/<branch>}
      * @param heldCommitId      the full id of the commit the branch of the clone points at; {@code null} when no commit
      *                          of the branch can be read and the branch is absent from the clone
-     * @param offendingCommitId the full id of the oldest commit that changes a path outside the paths of its key and
-     *                          is not restored as seen from the next commit of the first-parent chain after the held
-     *                          one; a commit further on may already restore it
+     * @param offendingCommitId the full id of the oldest commit that changes a path outside the paths of its key, or
+     *                          is above the size bound of {@link #heldBranches()}, and is not restored as seen from the
+     *                          next commit of the first-parent chain after the held one; a commit further on may already
+     *                          restore it
      * @since 0.1
      */
     public record HeldBranch(String branch, @Nullable String heldCommitId, String offendingCommitId) {

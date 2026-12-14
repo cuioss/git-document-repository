@@ -297,8 +297,9 @@ public final class GitStoreLogMessages {
 
         /**
          * A branch of the clone is held before a commit signed with a key restricted to paths that changes a path
-         * outside them (GDR-STORE-26); the store reads and writes the branch no further until a commit signed with an
-         * unrestricted key restores the files: the repository alias, the commit id the branch is held at ({@code none}
+         * outside them, or before a commit above 16 MiB, whoever signed it, whose changed paths all count as outside
+         * (GDR-STORE-26); the store reads and writes the branch no further until a commit signed with an unrestricted
+         * key restores the files: the repository alias, the commit id the branch is held at ({@code none}
          * when no commit of it can be read) and the offending commit id, never the branch, a key, a principal or a
          * path.
          */

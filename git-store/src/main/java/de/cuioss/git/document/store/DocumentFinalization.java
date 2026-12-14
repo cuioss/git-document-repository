@@ -106,7 +106,8 @@ import org.jspecify.annotations.Nullable;
  * anything is written, and a signature that fails while an attempt writes its commit ends it with the outcome of the
  * source, nothing pushed. A written version commit is checked by {@link BranchHold#outsidePaths} before its local
  * reference is written and before anything is pushed: a version commit outside the paths the allowed signers list for
- * the store's own key, compared with each of its parents, ends the finalize as {@link StoreOutcome#REFUSED} with the
+ * the store's own key, compared with each of its parents, or one above {@link ExplicitSave#BLOB_LIMIT} while a key is
+ * restricted, ends the finalize as {@link StoreOutcome#REFUSED} with the
  * detail {@code refs/heads/main}{@value BranchHold#OUTSIDE_OWN_PATHS}, no reference written or moved, and a configured
  * allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}.
  * <p>

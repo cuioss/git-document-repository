@@ -171,7 +171,8 @@ and the detail `close: refused inside a callback that holds a lock of the clone`
 waiting; the writer stays open and usable, and a close after the callback returned closes it.
 |GIT_STORE-115 |GIT_STORE |Held a branch of repository %s at commit %s before the commit %s outside the paths of its key
 |Logged once when an open or fetch held a branch of the clone before a commit signed with a key restricted to paths
-that changes a path outside them, or held it at another commit
+that changes a path outside them, or before a commit above 16 MiB while a key is restricted, or held it at another
+commit
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]): the repository alias, the full id of the
 commit the branch of the clone is held at (`none` when no commit of it can be read and the branch is absent) and the
 full id of the offending commit. The store reads the branch no further and refuses a save or finalize onto it until a

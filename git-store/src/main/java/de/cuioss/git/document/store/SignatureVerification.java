@@ -92,7 +92,8 @@ import org.jspecify.annotations.Nullable;
  * failures grows with the number of failing commits. A larger commit is {@link Reason#MALFORMED}: its header is read as
  * a stream for its parents and its commit time only, so the commits behind it are still verified and the verification
  * goes on. A larger annotated tag the reference names is {@link Reason#MALFORMED} under its own id, read for its type
- * only; nothing behind it is reached.
+ * only; nothing behind it is reached. The store's hold of a branch and its check before a push judge a larger commit
+ * differently when a key is restricted to paths: every path it changes counts as outside (GDR-STORE-26).
  * <p>
  * The one reader of the walk, through which every commit and every annotated tag of the walk is read, carries a stream
  * threshold just above {@link ExplicitSave#BLOB_LIMIT} ({@link ObjectReader#setStreamFileThreshold}, for this reader
@@ -417,6 +418,54 @@ public final class SignatureVerification {
     }
 
     /**
+     * The check of one commit for the store's hold of a branch and for its check before a push (GDR-STORE-26): that of
+     * {@link #check(RevWalk, ObjectId, AllowedSigners)}, except for a commit above {@link ExplicitSave#BLOB_LIMIT},
+     * whose signature is never verified. Whoever signed it, every path it changes counts as outside, so it is
+     * {@link Reason#OUTSIDE_PATHS}; one that changes no file stays {@link Reason#MALFORMED}. Its body is not read.
+     *
+     * @param walk           a walk of {@link #walk(Repository)}
+     * @param id             the commit
+     * @param allowedSigners the trusted keys, at least one entry restricted
+     * @return the check of the commit
+     * @throws IOException as {@link #check(RevWalk, ObjectId, AllowedSigners)}, or if a tree of an oversized commit or
+     *                     of one of its parents cannot be read
+     */
+    static CommitCheck holdCheck(RevWalk walk, ObjectId id, AllowedSigners allowedSigners) throws IOException {
+        CommitCheck check = check(walk, id, allowedSigners);
+        ObjectReader reader = walk.getObjectReader();
+        if (check.reason() != Reason.MALFORMED
+                || reader.getObjectSize(id, Constants.OBJ_COMMIT) <= ExplicitSave.BLOB_LIMIT) {
+            return check;
+        }
+        List<ByteBuffer> changed = List.copyOf(changedRawPaths(reader, id, treeOf(reader, id), check.parents()));
+        return changed.isEmpty() ? check
+                : new CommitCheck(id, check.time(), check.parents(), Reason.OUTSIDE_PATHS, changed, false);
+    }
+
+    /**
+     * A commit of any size reduced to the header lines JGit 7.8.1 {@code RevCommit.parseCanonical} reads: its tree, its
+     * parents and its commit time, with an author and a committer of no name. The commit is read as a stream, its
+     * header only.
+     *
+     * @param reader a reader that streams a commit above {@link ExplicitSave#BLOB_LIMIT}
+     * @param id     the commit
+     * @return the raw commit without its other headers and its message
+     * @throws IOException if the commit cannot be read; a {@code CorruptObjectException} if it names no tree or a
+     *                     parent that is no object id
+     */
+    static byte[] headerOnly(ObjectReader reader, AnyObjectId id) throws IOException {
+        ObjectId tree = treeOf(reader, id);
+        try (InputStream in = new BufferedInputStream(reader.open(id, Constants.OBJ_COMMIT).openStream())) {
+            CommitHeader header = CommitHeader.read(id.toObjectId(), in);
+            var commit = new StringBuilder(TREE).append(tree.name()).append('\n');
+            header.parents().forEach(parent -> commit.append("parent ").append(parent.name()).append('\n'));
+            String identity = " x <> " + header.time() + " +0000\n";
+            commit.append("author").append(identity).append("committer").append(identity).append('\n');
+            return commit.toString().getBytes(US_ASCII);
+        }
+    }
+
+    /**
      * The verdict on a commit within {@link ExplicitSave#BLOB_LIMIT}.
      *
      * @param reason       why its signature is not valid; {@code null} for a valid one
@@ -495,12 +544,17 @@ public final class SignatureVerification {
      *                     ({@code CorruptObjectException}, also for a tree that ends inside an entry)
      */
     static Set<ByteBuffer> changedRawPaths(ObjectReader reader, RevCommit commit) throws IOException {
+        return changedRawPaths(reader, commit, commit.getTree(), Arrays.asList(commit.getParents()));
+    }
+
+    /** The changed paths of a commit given by its id, its tree and its parents, as for a parsed commit. */
+    private static Set<ByteBuffer> changedRawPaths(ObjectReader reader, AnyObjectId commit, AnyObjectId commitTree,
+            List<? extends AnyObjectId> parents) throws IOException {
         Set<ByteBuffer> changed = new HashSet<>();
-        RevCommit[] parents = commit.getParents();
         try {
-            if (parents.length == 0) {
+            if (parents.isEmpty()) {
                 try (TreeWalk tree = new TreeWalk(reader)) {
-                    tree.addTree(commit.getTree());
+                    tree.addTree(commitTree);
                     tree.setRecursive(true);
                     while (tree.next()) {
                         changed.add(ByteBuffer.wrap(tree.getRawPath()));
@@ -508,10 +562,10 @@ public final class SignatureVerification {
                 }
                 return changed;
             }
-            for (RevCommit parent : parents) {
+            for (AnyObjectId parent : parents) {
                 try (TreeWalk tree = new TreeWalk(reader)) {
                     tree.addTree(treeOf(reader, parent));
-                    tree.addTree(commit.getTree());
+                    tree.addTree(commitTree);
                     tree.setRecursive(true);
                     tree.setFilter(TreeFilter.ANY_DIFF);
                     while (tree.next()) {
@@ -533,7 +587,7 @@ public final class SignatureVerification {
      *
      * @throws CorruptObjectException if the first line names no tree
      */
-    private static ObjectId treeOf(ObjectReader reader, ObjectId commit) throws IOException {
+    private static ObjectId treeOf(ObjectReader reader, AnyObjectId commit) throws IOException {
         try (InputStream in = reader.open(commit, Constants.OBJ_COMMIT).openStream()) {
             String line = new String(in.readNBytes(TREE.length() + Constants.OBJECT_ID_STRING_LENGTH), US_ASCII);
             String id = line.startsWith(TREE) ? line.substring(TREE.length()) : "";

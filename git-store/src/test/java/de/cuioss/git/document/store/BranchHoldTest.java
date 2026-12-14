@@ -20,14 +20,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -38,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.zip.DeflaterOutputStream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -66,6 +71,7 @@ import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
+import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
@@ -74,6 +80,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -86,7 +94,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  * key is not held; a commit of an unrestricted key that restores the files releases the hold, an unsigned revert does
  * not; an offending merge is restored by the content of the clean three-way merge of its parents; without
  * {@code signing.allowed-signers} nothing is checked, and an unreadable configured file ends open and fetch with its
- * result. No log record names a key, a principal or a path.
+ * result. No log record names a key, a principal or a path. While a key is restricted, a commit above
+ * {@link ExplicitSave#BLOB_LIMIT} holds its branch whoever signed it, unless it changes no file, is restored by the same
+ * rule, is read by its header only, and is not pushed by the store itself; without a restricted key nothing changes.
  * <p>
  * Principals, paths and contents are generated; the configuration keys, the reference layout, the outcomes and the
  * details are the specified vocabulary and kept as literals.
@@ -168,10 +178,15 @@ class BranchHoldTest {
     }
 
     private StoreResult<StoreWriter> open(LocalRemote remote, Keys keys, @Nullable Path allowedSigners, Path gitDir) {
+        return open(remote, keys, allowedSigners, gitDir, word());
+    }
+
+    private StoreResult<StoreWriter> open(LocalRemote remote, Keys keys, @Nullable Path allowedSigners, Path gitDir,
+            String committer) {
         var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
         return StoreWriter.open(new StoreRepository(word(), remote.uri().toString(), word(), null),
                 gitDir,
-                new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),
+                new TechnicalUser(committer, null, new UsernamePasswordCredentialsProvider(word(), word())),
                 configuration(allowedSigners), List.of(), new StoreProviders(keys.writer(), persons, null),
                 new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(now, ZoneOffset.UTC));
     }
@@ -192,6 +207,39 @@ class BranchHoldTest {
         return commitTree(repository, ref, when, key, tree(repository, files, new byte[0], null), parents);
     }
 
+    /** A message that alone puts a commit above {@link ExplicitSave#BLOB_LIMIT}. */
+    private static String oversizedMessage() {
+        return "x".repeat(ExplicitSave.BLOB_LIMIT + 1);
+    }
+
+    /** The same commit with a message above {@link ExplicitSave#BLOB_LIMIT}. */
+    private static ObjectId oversized(Repository repository, String ref, TestKeys.@Nullable Ed25519 key,
+            Map<String, String> files, ObjectId... parents) throws IOException {
+        return commitTree(repository, ref,
+                Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next()), key,
+                tree(repository, files, new byte[0], null), oversizedMessage(), parents);
+    }
+
+    /**
+     * Writes a loose commit that declares a size above {@link ExplicitSave#BLOB_LIMIT} and stores a short one, so a
+     * reader that loads it whole fails and one that streams it reads its header.
+     */
+    private static ObjectId unloadable(Repository repository, ObjectId tree, ObjectId parent)
+            throws IOException, NoSuchAlgorithmException {
+        String ident = word() + " <> " + Generators.integers(1_500_000_000, 1_900_000_000).next() + " +0000";
+        byte[] object = ("commit " + (ExplicitSave.BLOB_LIMIT + 1) + "\0tree " + tree.name() + "\nparent "
+                + parent.name() + "\nauthor " + ident + "\ncommitter " + ident + "\n\n" + word().repeat(64))
+                .getBytes(StandardCharsets.US_ASCII);
+        ObjectId id = ObjectId.fromRaw(MessageDigest.getInstance("SHA-1").digest(object));
+        Path file = repository.getDirectory().toPath().resolve("objects").resolve(id.name().substring(0, 2))
+                .resolve(id.name().substring(2));
+        Files.createDirectories(file.getParent());
+        try (var deflater = new DeflaterOutputStream(Files.newOutputStream(file))) {
+            deflater.write(object);
+        }
+        return id;
+    }
+
     /** Writes a commit of a tree at a random time onto a reference, signed by the key or unsigned without one. */
     static ObjectId commitTree(Repository repository, String ref, TestKeys.@Nullable Ed25519 key, ObjectId tree,
             ObjectId... parents) throws IOException {
@@ -201,13 +249,18 @@ class BranchHoldTest {
 
     private static ObjectId commitTree(Repository repository, String ref, Instant when,
             TestKeys.@Nullable Ed25519 key, ObjectId tree, ObjectId... parents) throws IOException {
+        return commitTree(repository, ref, when, key, tree, word(), parents);
+    }
+
+    private static ObjectId commitTree(Repository repository, String ref, Instant when,
+            TestKeys.@Nullable Ed25519 key, ObjectId tree, String message, ObjectId... parents) throws IOException {
         var commit = new CommitBuilder();
         var ident = new PersonIdent(word(), "", when, ZoneOffset.UTC);
         commit.setTreeId(tree);
         commit.setParentIds(parents);
         commit.setAuthor(ident);
         commit.setCommitter(ident);
-        commit.setMessage(word());
+        commit.setMessage(message);
         return write(repository, ref, key, commit.build());
     }
 
@@ -223,6 +276,18 @@ class BranchHoldTest {
             var result = update.update();
             assertTrue(result == RefUpdate.Result.NEW || result == RefUpdate.Result.FORCED
                     || result == RefUpdate.Result.FAST_FORWARD, () -> "the fixture reference is written: " + result);
+            return id;
+        }
+    }
+
+    /** Writes a tree with one file of a name JGit refuses in an index, as a push can carry it. */
+    private static ObjectId refusedTree(Repository repository) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = new TreeFormatter();
+            tree.append("git~1", FileMode.REGULAR_FILE,
+                    inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8)));
+            var id = inserter.insert(tree);
+            inserter.flush();
             return id;
         }
     }
@@ -561,6 +626,261 @@ class BranchHoldTest {
         }
     }
 
+    /** The lines of an allowed-signers file in which no entry is restricted to paths. */
+    private static List<String> unrestrictedOnly(Keys keys) {
+        return List.of(keys.unrestrictedPrincipal() + " " + keys.unrestricted().publicKeyLine(),
+                word() + "@example.org " + keys.writer().key().publicKeyLine());
+    }
+
+    /** Who signed the commit above the read bound. */
+    enum Signer {
+        NOBODY, UNRESTRICTED, UNKNOWN;
+
+        TestKeys.@Nullable Ed25519 key(Keys keys) {
+            return switch (this) {
+                case NOBODY -> null;
+                case UNRESTRICTED -> keys.unrestricted();
+                case UNKNOWN -> TestKeys.ed25519();
+            };
+        }
+    }
+
+    @ParameterizedTest(name = "signed by {0}")
+    @EnumSource(Signer.class)
+    @DisplayName("GDR-STORE-26: with a restricted key listed, a commit above the read bound holds its branch whoever signed it")
+    void oversizedCommitHeld(Signer signer, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var large = oversized(remote.repository(), StoreReferences.MAIN, signer.key(keys),
+                files(history.inside(), paths.inside(), word()), history.second());
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            assertAll(
+                    () -> assertEquals(heldMain(history.second(), large), writer.heldBranches(), "held"),
+                    () -> assertEquals(history.second(), tip(writer.repository(), StoreReferences.MAIN),
+                            "the clone reads the commit before it"));
+        }
+        try (var writer = value(open(remote, keys, signersFile(unrestrictedOnly(keys))))) {
+            assertAll(
+                    () -> assertEquals(List.of(), writer.heldBranches(), "not held without a restricted key"),
+                    () -> assertEquals(large, tip(writer.repository(), StoreReferences.MAIN), "read up to it"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a commit above the read bound that changes no file holds nothing")
+    void oversizedCommitWithoutChangeNotHeld(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var large = oversized(remote.repository(), StoreReferences.MAIN, null, history.inside(), history.second());
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            assertAll(
+                    () -> assertEquals(List.of(), writer.heldBranches(), "not held"),
+                    () -> assertEquals(large, tip(writer.repository(), StoreReferences.MAIN), "read up to it"));
+        }
+    }
+
+    @ParameterizedTest(name = "root commit: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-STORE-26: an unrestricted repair releases the hold of a commit above the read bound, also with a later offense on the file")
+    void oversizedCommitReleasedByRepair(boolean rootCommit, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        Map<String, String> base = new LinkedHashMap<>();
+        base.put(paths.inside(), word());
+        base.put(paths.outside(), word());
+        var changed = files(base, paths.outside(), word());
+        ObjectId held = rootCommit ? null : commit(repository, StoreReferences.MAIN, keys.unrestricted(), base);
+        var large = rootCommit ? oversized(repository, StoreReferences.MAIN, keys.unrestricted(), changed)
+                : oversized(repository, StoreReferences.MAIN, keys.unrestricted(), changed, held);
+        var later = commit(repository, StoreReferences.MAIN, keys.restricted(),
+                files(changed, paths.outside(), word()), large);
+        var expected = List.of(new StoreWriter.HeldBranch(StoreReferences.MAIN, held == null ? null : held.name(),
+                large.name()));
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            var before = writer.heldBranches();
+            // a root commit counts every file, so its repair removes them all
+            var repaired = commit(repository, StoreReferences.MAIN, keys.unrestricted(),
+                    rootCommit ? Map.of() : base, later);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(expected, before, "held before the repair"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "one repair commit releases"),
+                    () -> assertEquals(repaired, tip(writer.repository(), StoreReferences.MAIN), "read up to it"));
+        }
+    }
+
+    @ParameterizedTest(name = "conflicting parents: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-STORE-26: an offending merge above the read bound is restored by the content of the three-way merge of its parents")
+    void oversizedMergeRestoredByThreeWayContent(boolean conflicting, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        Map<String, String> base = new LinkedHashMap<>();
+        base.put(paths.inside(), word());
+        base.put(paths.outside(), word());
+        base.put(paths.other(), word());
+        var root = commit(repository, "refs/heads/" + word(), keys.unrestricted(), base);
+        var otherChanged = files(base, paths.other(), word());
+        var outsideBranch = commit(repository, "refs/heads/" + word(), keys.unrestricted(), otherChanged, root);
+        var insideChanged = files(base, paths.inside(), word());
+        var leftFiles = conflicting ? files(insideChanged, paths.other(), word()) : insideChanged;
+        var insideBranch = commit(repository, "refs/heads/" + word(), keys.unrestricted(), leftFiles, root);
+        var mergedFiles = files(otherChanged, paths.inside(), insideChanged.get(paths.inside()));
+        var merge = oversized(repository, StoreReferences.MAIN, keys.unrestricted(), mergedFiles, insideBranch,
+                outsideBranch);
+        var restoring = commit(repository, StoreReferences.MAIN, keys.unrestricted(), mergedFiles, merge);
+        var diverging = "refs/heads/" + word();
+        commit(repository, diverging, keys.unrestricted(), files(mergedFiles, paths.other(), word()), merge);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            assertAll(
+                    () -> assertEquals(restoring, tip(writer.repository(), StoreReferences.MAIN),
+                            "the merged content restores the merge"),
+                    () -> assertEquals(List.of(new StoreWriter.HeldBranch(diverging, insideBranch.name(),
+                            merge.name())), writer.heldBranches(), "other content restores nothing"));
+        }
+    }
+
+    @ParameterizedTest(name = "with the fetched reference: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-STORE-26: the hold reads the header of a commit above the read bound and never loads it")
+    void oversizedCommitNeverLoaded(boolean fetchedReference, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var file = signersFile(keys.lines(paths));
+        var gitDir = temp.resolve(word() + ".git");
+        ObjectId large;
+
+        try (var writer = value(open(remote, keys, file, gitDir))) {
+            var clone = writer.repository();
+            large = unloadable(clone, tree(clone, files(history.inside(), paths.outside(), word()), new byte[0], null),
+                    history.second());
+        }
+        // the branch and its fetched tip name the commit itself, so the move back starts at it; written as files,
+        // because a reference update of JGit would load it
+        for (String ref : List.of(StoreReferences.MAIN, StoreReferences.FETCHED_HEADS + "main")) {
+            Files.createDirectories(gitDir.resolve(ref).getParent());
+            Files.writeString(gitDir.resolve(ref), large.name() + "\n");
+        }
+        if (!fetchedReference) {
+            // as in a clone written before the fetched references: the open creates it at the branch tip
+            Files.delete(gitDir.resolve(StoreReferences.FETCHED_HEADS + "main"));
+        }
+
+        try (var writer = value(open(remote, keys, file, gitDir))) {
+            assertAll(
+                    () -> assertThrows(EOFException.class,
+                            () -> writer.repository().open(large, Constants.OBJ_COMMIT),
+                            "the fixture cannot be loaded whole"),
+                    () -> assertEquals(heldMain(history.second(), large), writer.heldBranches(), "held"),
+                    () -> assertEquals(history.second(), tip(writer.repository(), StoreReferences.MAIN),
+                            "moved back"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: an offending merge with a parent above the read bound is judged without loading it")
+    void mergeOfAnOversizedParentNeverLoadsIt(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var file = signersFile(keys.lines(paths));
+        var gitDir = temp.resolve(word() + ".git");
+        var outsideChanged = files(history.inside(), paths.outside(), word());
+        ObjectId repair;
+
+        try (var writer = value(open(remote, keys, file, gitDir))) {
+            var clone = writer.repository();
+            var fetched = StoreReferences.FETCHED_HEADS + "main";
+            var large = unloadable(clone,
+                    tree(clone, files(history.inside(), paths.inside(), word()), new byte[0], null), history.second());
+            var other = commit(clone, side(), keys.unrestricted(), outsideChanged, history.second());
+            var merge = commit(clone, fetched, keys.restricted(), files(history.inside(), paths.outside(), word()),
+                    large, other);
+            // the file the large commit changed as before it, the file the merge changed as the three-way merge gives
+            // it: the first parent's content, the rule for a merger that cannot load a parent, would not release
+            repair = commit(clone, fetched, keys.unrestricted(), outsideChanged, merge);
+        }
+
+        try (var writer = value(open(remote, keys, file, gitDir))) {
+            assertAll(
+                    () -> assertEquals(List.of(), writer.heldBranches(), "released"),
+                    () -> assertEquals(repair, tip(writer.repository(), StoreReferences.MAIN), "read up to it"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: an own save or finalize above the read bound is REFUSED and not pushed")
+    void ownOversizedCommitRefused(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var mainKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
+        var documentKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
+                Ulid.next()));
+        var working = commit(remote.repository(), StoreReferences.target(documentKey), keys.unrestricted(),
+                files(history.inside(), paths.other(), word()), history.second());
+        var author = persons.caller(word() + "P0");
+        var refused = "refs/heads/main: outside the paths of its key, not pushed";
+        var file = signersFile(keys.lines(paths));
+
+        try (var writer = value(open(remote, keys, file))) {
+            value(writer.draft(author, mainKey,
+                    List.of(new GitTreeEdit.Put(paths.inside(), word().getBytes(StandardCharsets.UTF_8))), word()));
+            var saved = writer.save(author, ATTESTATION, mainKey, Map.of(), oversizedMessage());
+
+            var notSaved = assertInstanceOf(SaveResult.NotSaved.class, saved, "the save is refused");
+            assertAll(
+                    () -> assertEquals(StoreOutcome.REFUSED, notSaved.outcome(), "refused"),
+                    () -> assertEquals(refused, notSaved.reason(), "the detail names the target branch only"),
+                    () -> assertEquals(history.second(), tip(remote.repository(), StoreReferences.MAIN),
+                            "the remote tip is unchanged"));
+        }
+        // the message of a version commit is bounded by the attestation, so only its committer makes it that large
+        try (var writer = value(open(remote, keys, file, temp.resolve(word() + ".git"), oversizedMessage()))) {
+            var finalized = writer.finalizeVersion(author, ATTESTATION, documentKey);
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED, refused), finalized, "refused"),
+                    () -> assertEquals(history.second(), tip(remote.repository(), StoreReferences.MAIN),
+                            "the remote tip is unchanged"),
+                    () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(documentKey)),
+                            "the remote working branch is unchanged"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(documentKey, 1)),
+                            "no version reference is pushed"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: without a restricted key an own commit above the read bound is pushed")
+    void ownOversizedCommitPushedWithoutRestriction(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        history(remote.repository(), keys, paths);
+        var mainKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
+        var author = persons.caller(word() + "P0");
+
+        try (var writer = value(open(remote, keys, signersFile(unrestrictedOnly(keys))))) {
+            value(writer.draft(author, mainKey,
+                    List.of(new GitTreeEdit.Put(paths.outside(), word().getBytes(StandardCharsets.UTF_8))), word()));
+            var saved = writer.save(author, ATTESTATION, mainKey, Map.of(), oversizedMessage());
+
+            var commit = assertInstanceOf(SaveResult.Saved.class, saved, () -> "the save is pushed");
+            assertEquals(ObjectId.fromString(commit.commitId()), tip(remote.repository(), StoreReferences.MAIN),
+                    "the remote main holds it");
+        }
+    }
+
     /** The lines of an allowed-signers file in which the writer's own key is restricted to the directory. */
     private static List<String> writerRestricted(Keys keys, Paths paths) {
         return List.of(keys.restrictedPrincipal() + " " + paths.restricted() + " " + keys.restricted().publicKeyLine(),
@@ -649,6 +969,47 @@ class BranchHoldTest {
         }
     }
 
+    @ParameterizedTest(name = "a commit above the read bound in the history: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-STORE-26: a file both parents of an offending merge changed is restored by either parent's content, not by a merge of their lines")
+    void changesOfBothParentsToOneFileConflict(boolean large, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        String top = word();
+        String between = "\n" + word() + "\n" + word() + "\n" + word() + "\n";
+        String bottom = word();
+        String topChanged = word();
+        String bottomChanged = word();
+        Map<String, String> base = new LinkedHashMap<>();
+        base.put(paths.inside(), word());
+        base.put(paths.outside(), top + between + bottom + "\n");
+        var root = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base);
+        var ours = files(base, paths.outside(), topChanged + between + bottom + "\n");
+        var theirs = files(base, paths.outside(), top + between + bottomChanged + "\n");
+        var lines = files(base, paths.outside(), topChanged + between + bottomChanged + "\n");
+        // a commit above the bound that changes no file holds nothing
+        var start = large ? oversized(repository, StoreReferences.MAIN, keys.unrestricted(), base, root) : root;
+        var first = commit(repository, StoreReferences.MAIN, keys.unrestricted(), ours, start);
+        var second = commit(repository, side(), keys.unrestricted(), theirs, root);
+        var merge = commit(repository, StoreReferences.MAIN, keys.restricted(),
+                files(base, paths.outside(), word()), first, second);
+        var oursRestored = commit(repository, StoreReferences.MAIN, keys.unrestricted(), ours, merge);
+        var theirsBranch = "refs/heads/" + word();
+        var theirsRestored = commit(repository, theirsBranch, keys.unrestricted(), theirs, merge);
+        var linesBranch = "refs/heads/" + word();
+        commit(repository, linesBranch, keys.unrestricted(), lines, merge);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            assertAll(
+                    () -> assertEquals(List.of(new StoreWriter.HeldBranch(linesBranch, first.name(), merge.name())),
+                            writer.heldBranches(), "the merged lines restore nothing"),
+                    () -> assertEquals(oursRestored, tip(writer.repository(), StoreReferences.MAIN), "ours"),
+                    () -> assertEquals(theirsRestored, tip(writer.repository(),
+                            StoreReferences.FETCHED_HEADS + theirsBranch.substring("refs/heads/".length())), "theirs"));
+        }
+    }
+
     @Test
     @DisplayName("GDR-STORE-26: without signing.allowed-signers nothing is checked and nothing held")
     void nothingCheckedWithoutFile(@Remote LocalRemote remote) throws Exception {
@@ -696,10 +1057,11 @@ class BranchHoldTest {
         }
     }
 
-    @ParameterizedTest(name = "two merge bases: {0}")
-    @ValueSource(booleans = {false, true})
+    @ParameterizedTest(name = "two merge bases: {0}, above the read bound: {1}")
+    @CsvSource({"false,false", "true,false", "false,true", "true,true"})
     @DisplayName("GDR-STORE-26: an offending merge of more than two parents, or with two merge bases, is restored only as its first parent holds the file")
-    void unmergeableMergeRestoredByFirstParent(boolean crissCross, @Remote LocalRemote remote) throws Exception {
+    void unmergeableMergeRestoredByFirstParent(boolean crissCross, boolean large, @Remote LocalRemote remote)
+            throws Exception {
         var keys = Keys.generate();
         var paths = Paths.generate();
         var repository = remote.repository();
@@ -719,12 +1081,16 @@ class BranchHoldTest {
             var right = commit(repository, side(), keys.unrestricted(), sideFiles, second, first);
             first = left;
             offendingFiles = sideFiles;
-            offending = commit(repository, StoreReferences.MAIN, keys.restricted(), offendingFiles, left, right);
+            offending = large
+                    ? oversized(repository, StoreReferences.MAIN, keys.unrestricted(), offendingFiles, left, right)
+                    : commit(repository, StoreReferences.MAIN, keys.restricted(), offendingFiles, left, right);
         } else {
             var third = commit(repository, side(), keys.unrestricted(), sideFiles, root);
             offendingFiles = base;
-            offending = commit(repository, StoreReferences.MAIN, keys.restricted(), offendingFiles, first, root,
-                    third);
+            offending = large
+                    ? oversized(repository, StoreReferences.MAIN, keys.unrestricted(), offendingFiles, first, root,
+                            third)
+                    : commit(repository, StoreReferences.MAIN, keys.restricted(), offendingFiles, first, root, third);
         }
         var alone = commit(repository, StoreReferences.MAIN, keys.unrestricted(),
                 files(offendingFiles, paths.inside(), word()), offending);
@@ -739,6 +1105,37 @@ class BranchHoldTest {
 
             assertAll(
                     () -> assertEquals(expected, rolledBack, "a commit that leaves the file alone restores nothing"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "the first parent's content restores"));
+        }
+    }
+
+    @ParameterizedTest(name = "above the read bound: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-STORE-26: an offending merge the merger refuses for a path is restored only as its first parent holds the files")
+    void refusedPathMergeRestoredByFirstParent(boolean large, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        Map<String, String> base = new LinkedHashMap<>();
+        base.put(paths.inside(), word());
+        base.put(paths.outside(), word());
+        var root = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base);
+        var changed = files(base, paths.outside(), word());
+        var first = commit(repository, StoreReferences.MAIN, keys.unrestricted(), changed, root);
+        var refused = commitTree(repository, side(), keys.unrestricted(), refusedTree(repository), root);
+        var offending = large
+                ? oversized(repository, StoreReferences.MAIN, keys.unrestricted(), base, first, refused)
+                : commit(repository, StoreReferences.MAIN, keys.restricted(), base, first, refused);
+        var expected = heldMain(first, offending);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            var rolledBack = writer.heldBranches();
+            commit(repository, StoreReferences.MAIN, keys.unrestricted(), changed, offending);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(expected, rolledBack),
                     () -> assertEquals(List.of(), writer.heldBranches(), "the first parent's content restores"));
         }
     }

@@ -32,25 +32,27 @@ import java.util.stream.IntStream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.core.InCoreMerger;
-import de.cuioss.git.document.core.MergeResult;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.dircache.InvalidPathException;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.merge.MergeStrategy;
+import org.eclipse.jgit.merge.ThreeWayMerger;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevSort;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.treewalk.TreeWalk;
-import org.eclipse.jgit.util.RawParseUtils;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -75,18 +77,22 @@ import org.jspecify.annotations.Nullable;
  * tip, the file lists the same keys as at the previous check ({@link AllowedSigners#sameLines}), that check completed,
  * and none of the added commits is offending, and every commit otherwise.
  * <p>
- * A commit whose check is {@link SignatureVerification.Reason#OUTSIDE_PATHS} is offending. Seen from a later commit, it
+ * A commit whose check is {@link SignatureVerification.Reason#OUTSIDE_PATHS} is offending, and so is a commit above
+ * {@link ExplicitSave#BLOB_LIMIT}, whoever signed it, unless it changes no file: its signature is not verified and every
+ * path it changes counts as outside ({@link SignatureVerification#holdCheck}). The walks and reference updates of the
+ * hold read such a commit's header only ({@link HeaderOnlyReader}). Seen from a later commit, an offending commit
  * is resolved when a commit between the two, itself included, is signed with a key valid and unrestricted at its
  * committer time ({@link SignatureVerification.CommitCheck#unrestricted()}) and holds every file the offending commit
  * changed outside its paths as restored: for a commit of one parent as that parent holds it, absent where the parent
- * lacks it; for a root commit absent; for a merge of two parents as the in-core merge of the parents
- * ({@link InCoreMerger}) gives it, either parent's content for a file on which the parents conflict; and for a merge of
- * more than two parents, or one the merger refuses (more than one merge base, or a failure), as its first parent holds
- * it. A later offending commit also takes over, file by file, the states that restore the offenses still unresolved at
- * its parents, so that putting a file back to what it held before the first of them settles them all; a merge takes a
- * state over only when every parent holds the file in that state or reaches an unresolved offense on that file, so an
- * offense carried in from an old commit does not let the merge roll the file back. A file is compared by object id and
- * mode, its path byte for byte. Every other unverified commit is not held back; the verification lists it.
+ * lacks it; for a root commit absent; for a merge of two parents as a three-way merge of the parents at path level
+ * gives it, either parent's content for a file on which the parents conflict, which is every file both changed
+ * differently, since no file content is merged; and for a merge of more than two parents, or one with more than one
+ * merge base or whose trees JGit refuses to merge, as its first parent holds it. A later offending commit also takes
+ * over, file by file, the states that restore the offenses still unresolved at its parents, so that putting a file back
+ * to what it held before the first of them settles them all; a merge takes a state over only when every parent holds the
+ * file in that state or reaches an unresolved offense on that file, so an offense carried in from an old commit does not
+ * let the merge roll the file back. A file is compared by object id and mode, its path byte for byte. Every other
+ * unverified commit is not held back; the verification lists it.
  * <p>
  * The held tip of a branch is the newest commit of the first-parent chain of its fetched tip from which no unresolved
  * offending commit is reachable; without one the branch is absent from the clone. The branch moves there by a
@@ -100,7 +106,8 @@ import org.jspecify.annotations.Nullable;
  * before the writer is returned. A save or finalize onto a held branch is refused by its caller with the detail
  * {@code <branch>}{@value #HELD_BEFORE}{@code <offending commit id>}. A save or finalize also checks the commit it wrote
  * before pushing it ({@link #outsidePaths}): a commit whose check is {@link SignatureVerification.Reason#OUTSIDE_PATHS},
- * because the store's own key is listed with {@code paths} that do not cover it, is refused with the detail
+ * because the store's own key is listed with {@code paths} that do not cover it, or because it is above
+ * {@link ExplicitSave#BLOB_LIMIT} while a key is restricted, is refused with the detail
  * {@code <target branch>}{@value #OUTSIDE_OWN_PATHS} and never pushed, so the store does not publish a commit the hold
  * of every other instance would hold the branch before.
  * <p>
@@ -139,7 +146,6 @@ final class BranchHold {
     private final RepositoryOperations operations;
     private final TechnicalUser user;
     private final StoreConfiguration configuration;
-    private final InCoreMerger merger = new InCoreMerger();
     private final Map<String, StoreWriter.HeldBranch> holds = new ConcurrentHashMap<>();
 
     /**
@@ -189,7 +195,7 @@ final class BranchHold {
                     update.setNewObjectId(tip);
                     update.disableRefLog();
                     // a branch without its fetched reference would be taken as deleted on the remote
-                    if (update.update() != RefUpdate.Result.NEW) {
+                    if (update(update, false) != RefUpdate.Result.NEW) {
                         return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
                                 branch.getName() + NOT_MOVED);
                     }
@@ -247,9 +253,9 @@ final class BranchHold {
 
     /**
      * Checks a commit a save or finalize wrote before it is pushed, so the store never publishes a commit its own hold
-     * would hold a branch before: the per-commit check of {@link SignatureVerification} with the allowed signers read
-     * from {@code signing.allowed-signers}. Called under the transport lock. Without that key, or with a file in which
-     * no entry carries {@code paths}, no commit is outside.
+     * would hold a branch before: the per-commit check of the hold ({@link SignatureVerification#holdCheck}) with the
+     * allowed signers read from {@code signing.allowed-signers}. Called under the transport lock. Without that key, or
+     * with a file in which no entry carries {@code paths}, no commit is outside.
      *
      * @param commit the written commit
      * @return {@link StoreOutcome#OK} with whether the check of the commit is
@@ -274,7 +280,7 @@ final class BranchHold {
             return StoreResult.ok(Boolean.FALSE);
         }
         try (RevWalk walk = SignatureVerification.walk(clone.repository())) {
-            var check = SignatureVerification.check(walk, commit, allowed);
+            var check = SignatureVerification.holdCheck(walk, commit, allowed);
             return StoreResult.ok(check.reason() == SignatureVerification.Reason.OUTSIDE_PATHS);
         }
         // as for a hold: an unreadable clone, a malformed commit or tree, and JGit 7.8.1's unchecked
@@ -431,18 +437,24 @@ final class BranchHold {
         update.setExpectedOldObjectId(expected == null ? ObjectId.zeroId() : expected);
         update.setForceUpdate(true);
         update.disableRefLog();
-        RefUpdate.Result result;
-        if (target == null) {
-            result = update.delete();
-        } else {
+        if (target != null) {
             update.setNewObjectId(target);
-            result = update.update();
         }
-        return switch (result) {
+        return switch (update(update, target == null)) {
             case NEW, FORCED, FAST_FORWARD, NO_CHANGE -> true;
             case IO_FAILURE -> throw new IOException("the update of a branch failed");
             default -> false;
         };
+    }
+
+    /**
+     * Updates or deletes a reference of the hold. JGit 7.8.1 {@code RefUpdate} parses the old and the new commit, so
+     * they are read as the walks of the hold read them.
+     */
+    private RefUpdate.Result update(RefUpdate update, boolean delete) throws IOException {
+        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
+            return delete ? update.delete(walk) : update.update(walk);
+        }
     }
 
     /**
@@ -457,7 +469,8 @@ final class BranchHold {
      */
     private Decision decide(ObjectId fetched, @Nullable ObjectId base, AllowedSigners signers) throws IOException {
         Repository repository = clone.repository();
-        try (RevWalk walk = new RevWalk(repository); RevWalk checks = SignatureVerification.walk(repository)) {
+        try (var headers = new HeaderOnlyReader(repository); RevWalk walk = new RevWalk(headers);
+             RevWalk checks = SignatureVerification.walk(repository)) {
             walk.setRetainBody(false);
             List<RevCommit> chain = new ArrayList<>();
             @Nullable ObjectId kept = null;
@@ -479,12 +492,13 @@ final class BranchHold {
             var states = new States(repository, walk.getObjectReader());
             for (RevCommit commit = CommitParsing.next(walk, fetched); commit != null;
                  commit = CommitParsing.next(walk, fetched)) {
-                states.add(commit, SignatureVerification.check(checks, commit, signers));
-            }
-            // an offense may take over the states of one the kept history resolved: judge on the whole history, as
-            // open does
-            if (kept != null && !states.offenses.isEmpty()) {
-                return decide(fetched, null, signers);
+                var check = SignatureVerification.holdCheck(checks, commit, signers);
+                // an offense may take over the states of one the kept history resolved: judge on the whole history, as
+                // open does, before any merge is computed from the part of it walked here
+                if (kept != null && check.reason() == SignatureVerification.Reason.OUTSIDE_PATHS) {
+                    return decide(fetched, null, signers);
+                }
+                states.add(commit, check);
             }
             for (int index = 0; index < chain.size(); index++) {
                 RevCommit candidate = chain.get(index);
@@ -665,64 +679,68 @@ final class BranchHold {
         }
 
         /**
-         * The states that restore the files of an offending merge of two parents: as the in-core merge of the parents
-         * gives them, either parent's state for a conflicting file, and the first parent's state for every file of a
-         * merge the merger refuses.
+         * The states that restore the files of an offending merge of two parents, file by file from the states in the
+         * merge base and the two parents, all read through the walk of the hold, so that no commit is loaded beyond what
+         * that walk reads. The rules are those of {@code git-core}'s {@code InCoreMerger} (JGit
+         * {@code SIMPLE_TWO_WAY_IN_CORE}), which merges no file content: a file that both parents changed differently
+         * conflicts and takes either parent's state, also where their lines would merge cleanly. Every file of a merge
+         * with more than one merge base, or whose trees the merger refuses, takes the first parent's state.
          */
         private Map<ByteBuffer, Set<Entry>> merged(RevCommit ours, RevCommit theirs, Set<ByteBuffer> paths)
                 throws IOException {
-            var merge = merge(ours, theirs);
+            List<ObjectId> bases = mergeBases(ours, theirs);
+            boolean firstParentOnly = bases.size() > 1 || refused(bases, ours, theirs);
+            Map<ByteBuffer, Entry> original = baseEntries(bases, paths);
             Map<ByteBuffer, Entry> left = entries(ours.getTree(), paths);
             Map<ByteBuffer, Entry> right = entries(theirs.getTree(), paths);
-            Map<ByteBuffer, Entry> clean = merge instanceof MergeResult.Merged(String tree)
-                    ? entries(ObjectId.fromString(tree), paths)
-                    : Map.of();
-            Map<ByteBuffer, Entry> original = merge instanceof MergeResult.Conflicting
-                    ? baseEntries(ours, theirs, paths)
-                    : Map.of();
             Map<ByteBuffer, Set<Entry>> restored = new HashMap<>();
             for (ByteBuffer path : paths) {
+                Entry before = original.getOrDefault(path, ABSENT);
                 Entry first = left.get(path);
                 Entry second = right.get(path);
-                Set<Entry> states = switch (merge) {
-                    case MergeResult.Merged merged -> Set.of(clean.get(path));
-                    case MergeResult.Conflicting(List<String> conflicting)
-                    when conflicting.contains(RawParseUtils.decode(path.array())) ->
-                        new HashSet<>(List.of(first, second));
-                    case MergeResult.Conflicting conflicting ->
-                        Set.of(threeWay(original.getOrDefault(path, ABSENT), first, second));
-                    case MergeResult.NotMerged notMerged -> Set.of(first);
-                };
-                restored.put(path, states);
+                if (firstParentOnly) {
+                    restored.put(path, Set.of(first));
+                } else if (!first.equals(second) && !first.equals(before) && !second.equals(before)) {
+                    restored.put(path, Set.of(first, second));
+                } else {
+                    restored.put(path, Set.of(threeWay(before, first, second)));
+                }
             }
             return restored;
         }
 
         /**
-         * The in-core merge of two commits.
+         * Whether JGit's merger refuses the trees of a merge with at most one merge base, for a path it rejects or a
+         * tree too large to load. It is given the trees alone, so it reads no commit.
          *
-         * @throws CorruptObjectException if a tree of the merge base ends inside an entry, which no check of a commit
-         *                                reads: {@code InCoreMerger} passes on the
-         *                                {@code ArrayIndexOutOfBoundsException} of JGit 7.8.1
-         *                                {@code CanonicalTreeParser}
+         * @throws CorruptObjectException if a tree ends inside an entry, which no check of a commit reads for a tree of
+         *                                the merge base: JGit 7.8.1 {@code CanonicalTreeParser} throws an unchecked
+         *                                {@code ArrayIndexOutOfBoundsException}
          */
-        private MergeResult merge(RevCommit ours, RevCommit theirs) throws IOException {
-            try {
-                return merger.merge(repository, ours.name(), theirs.name());
+        private boolean refused(List<ObjectId> bases, RevCommit ours, RevCommit theirs) throws IOException {
+            ThreeWayMerger trees = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
+            try (RevWalk walk = new RevWalk(reader); ObjectInserter inserter = repository.newObjectInserter()) {
+                ObjectId base = bases.isEmpty()
+                        ? inserter.insert(Constants.OBJ_TREE, new byte[0])
+                        : CommitParsing.parseCommit(walk, bases.getFirst()).getTree();
+                inserter.flush();
+                trees.setBase(base);
+                trees.merge(ours.getTree(), theirs.getTree());
+                return false;
+            } catch (InvalidPathException | LargeObjectException e) {
+                return true;
             } catch (ArrayIndexOutOfBoundsException e) {
                 throw new CorruptObjectException(ours, "tree");
             }
         }
 
-        /** The states of the files in the merge base of two commits; none without a merge base. */
-        private Map<ByteBuffer, Entry> baseEntries(RevCommit ours, RevCommit theirs, Set<ByteBuffer> paths)
-                throws IOException {
-            @Nullable ObjectId base = mergeBase(ours, theirs);
-            if (base == null) {
+        /** The states of the files in the first of the merge bases; none without a merge base. */
+        private Map<ByteBuffer, Entry> baseEntries(List<ObjectId> bases, Set<ByteBuffer> paths) throws IOException {
+            if (bases.isEmpty()) {
                 return Map.of();
             }
             try (RevWalk walk = new RevWalk(reader)) {
-                return entries(CommitParsing.parseCommit(walk, base).getTree(), paths);
+                return entries(CommitParsing.parseCommit(walk, bases.getFirst()).getTree(), paths);
             }
         }
 
@@ -734,14 +752,18 @@ final class BranchHold {
             return left.equals(right) || right.equals(original) ? left : right;
         }
 
-        /** The one merge base of two commits; {@code null} for none. */
-        private @Nullable ObjectId mergeBase(RevCommit ours, RevCommit theirs) throws IOException {
+        /** The merge bases of two commits, possibly none or several. */
+        private List<ObjectId> mergeBases(RevCommit ours, RevCommit theirs) throws IOException {
             try (RevWalk walk = new RevWalk(reader)) {
                 walk.setRevFilter(RevFilter.MERGE_BASE);
                 walk.markStart(CommitParsing.parseCommit(walk, ours));
                 walk.markStart(CommitParsing.parseCommit(walk, theirs));
-                @Nullable RevCommit found = CommitParsing.next(walk, ours);
-                return found == null ? null : found.copy();
+                List<ObjectId> bases = new ArrayList<>();
+                for (@Nullable RevCommit found = CommitParsing.next(walk, ours); found != null;
+                     found = CommitParsing.next(walk, ours)) {
+                    bases.add(found.copy());
+                }
+                return bases;
             }
         }
 
