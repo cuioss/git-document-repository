@@ -84,10 +84,9 @@ import org.jspecify.annotations.Nullable;
  * that is or descends from the saved commit clears the mark, the read after the next commit of {@code main} the store
  * delivers; the save itself stays successful. A read fails as a result when the tip or a blob of it cannot be read; any
  * other exception of a read propagates unchanged, out of {@code attach} after its rollback and out of the
- * {@link CommitListener} to the caller of the fetch, save or finalize that delivered the commit, and marks nothing
- * stale. Closing the
- * subscription {@code attach}
- * returns detaches the provider, so it can be attached again. The instance {@link java.util.ServiceLoader} creates
+ * {@link CommitListener} to the caller of the fetch, save or finalize that delivered the commit; the read after a commit
+ * marks the directory stale before the exception leaves, so the previous entries are never served as current. Closing
+ * the subscription {@code attach} returns detaches the provider, so it can be attached again. The instance {@link java.util.ServiceLoader} creates
  * through the public no-argument constructor is unconfigured and cannot be attached.
  * <p>
  * Resolving a pseudonym assigns none: only {@link #login(String, String)} holds a new pseudonym in memory for a pair
@@ -528,19 +527,30 @@ public final class GitPersonDirectory implements PersonDirectory {
     /**
      * Reads the entries again after a commit of {@code main}; a failed read, a result of {@link #load()}, marks the
      * directory stale and is logged. The read and the stale mark are one operation under the monitor of the instance, so
-     * no other read publishes between them and a failed read never marks a newer index stale. Every unchecked exception
-     * of the read propagates unchanged out of the {@link CommitListener} and, since {@code git-store} isolates no
-     * listener, to the caller of the fetch, save or finalize that delivered the commit; the published state is left as it
-     * was. Package-private as the seam of a test that reads a tip of the clone no fetch delivers.
+     * no other read publishes between them and a failed read never marks a newer index stale. An unchecked exception of
+     * the read is not caught: a {@code finally} that sees the read not completed marks the directory stale before the
+     * exception propagates unchanged out of the {@link CommitListener} and, since {@code git-store} isolates no listener,
+     * to the caller of the fetch, save or finalize that delivered the commit. Every later read then answers
+     * {@link StoreOutcome#UNAVAILABLE} until the next commit of {@code main} reads the entries again. Package-private as
+     * the seam of a test that reads a tip of the clone no fetch delivers.
      */
     synchronized void refresh() {
-        StoreResult<PersonIndex> read = load();
-        if (read.isOk()) {
-            return;
-        }
-        afterFailedRead.run();
-        if (markStale()) {
-            LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, personsRepository(), WHAT, read.detail());
+        boolean completed = false;
+        try {
+            StoreResult<PersonIndex> read = load();
+            completed = true;
+            if (read.isOk()) {
+                return;
+            }
+            afterFailedRead.run();
+            if (markStale()) {
+                LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, personsRepository(), WHAT, read.detail());
+            }
+        } finally {
+            if (!completed) {
+                // an unchecked exception of the read: the published entries are no longer current
+                markStale();
+            }
         }
     }
 

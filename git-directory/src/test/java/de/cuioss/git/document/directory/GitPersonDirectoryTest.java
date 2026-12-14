@@ -677,14 +677,15 @@ class GitPersonDirectoryTest {
 
     @Test
     // no data the reader accepts makes a read throw an unchecked exception, so it is planted inside the read itself,
-    // into the reference read of the clone the provider is attached to; a broad catch around the read would turn it
-    // into a failed result and a stale mark, which this test refutes (shouldBeStaleAfterFailedRefresh is the control
-    // of a failed result); the refresh is called through the package-private seam refresh()
-    @DisplayName("GDR-DIR-2: an unchecked exception of a refresh propagates unchanged and marks nothing stale")
+    // into the reference read of the clone the provider is attached to; the exception is not caught, so it is no
+    // failed result and is not logged (shouldBeStaleAfterFailedRefresh is the control of a failed result), but the
+    // directory fails closed; the refresh is called through the package-private seam refresh()
+    @DisplayName("GDR-DIR-2: an unchecked exception of a refresh propagates unchanged and leaves the reads UNAVAILABLE")
     void shouldPropagateUncheckedExceptionOfRefresh(@Remote LocalRemote remote) throws Exception {
         String bound = new Pseudonyms().next();
         String subject = word();
-        commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
+        Map<String, String> files = Map.of(path(bound), bound(hash(subject), word()));
+        commitOnMain(remote.repository(), files);
         var alias = word();
         var planted = new IllegalStateException(word());
         var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID)));
@@ -699,11 +700,19 @@ class GitPersonDirectoryTest {
                     "the unchecked exception propagates");
             clone.heal();
             var pseudonym = persons.pseudonym(AUTHORITY, subject);
+            var entry = persons.entry(bound);
+            commitOnMain(opened.repository(), files);
+            persons.refresh();
 
             assertAll(
                     () -> assertSame(planted, thrown, "the exception is passed on unchanged"),
-                    () -> assertEquals(bound, value(pseudonym), "the published index is served, not marked stale"),
-                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-102"));
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, pseudonym.outcome(),
+                            "the previous index is not served as current"),
+                    () -> assertEquals(GitPersonDirectory.STALE, pseudonym.detail(), "the fixed detail"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, entry.outcome(), "no entry is served"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-102"),
+                    () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
+                            "the next successful read of a new commit clears the mark"));
         }
     }
 
