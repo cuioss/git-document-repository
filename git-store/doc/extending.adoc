@@ -337,8 +337,10 @@ or fetch that triggered the call, or out of `subscribe` when the subscription de
   within a listener call, whichever branch it moves. Each other listener and each newly failing document can delay it
   by at most one such operation (`CommitListenerTest`).
 * A save, finalize or fetch a listener makes from within its call delivers only the branches it moves and catches no
-  other subscription up, so the exception of another listener never ends that call
-  (`CommitListenerTest.nestedDispatchCatchesNoOtherSubscriptionUp`).
+  other subscription up, so a commit that waits for a listener of another branch is not handed over there
+  (`CommitListenerTest.nestedDispatchCatchesNoOtherSubscriptionUp`). A listener of a branch it moves can be called
+  within it, and an exception it throws propagates out of that operation: unless the calling listener handles it, it
+  ends that call too, and the commit the calling listener was handed counts as delivered.
 * The indexes are called before any listener, but when a contributor threw, an index may not hold the commit when the
   listener gets it: an index whose refresh threw keeps its previous state until a later operation refreshes it, and
   the document the contributor threw on keeps its previous entry while its content is unchanged.

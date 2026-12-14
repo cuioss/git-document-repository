@@ -79,8 +79,9 @@ import org.jspecify.annotations.Nullable;
  * whichever branch that dispatch moved: each other listener, which goes behind it once it threw, and each document
  * whose contributor newly fails, which ends its emission before the dispatch, can delay that by at most one operation
  * outside a listener call that moves a reference. A dispatch within a listener call, of a save the listener makes,
- * delivers only the branches its operation moved and catches no other subscription up, so the exception of another
- * subscription's listener never leaves the call of a listener that did not throw.
+ * delivers only the branches its operation moved and catches no other subscription up. A listener of a moved branch can
+ * be called within it, and an exception it throws propagates out of that save and, unless the calling listener handles
+ * it, out of the calling listener's call.
  * The indexes were called before the dispatch, but that does not mean they hold the commit: an index whose refresh a
  * contributor ended keeps its previous state until a later operation refreshes it, and the document the contributor
  * threw on keeps its previous entry while its content is unchanged. Every commit of the move the listener was

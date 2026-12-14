@@ -1116,7 +1116,10 @@ commit stays pushed, and the listeners of the subscriptions after it are not cal
   catches no other subscription up: a queued subscription whose listener threw there would end the save and the call
   of the listener that made it, although that listener did not throw, and the commit it was handed would count as
   delivered. The dispatch outside the call catches the queued subscription up once the call returned
-  (`CommitListenerTest.nestedDispatchCatchesNoOtherSubscriptionUp`).
+  (`CommitListenerTest.nestedDispatchCatchesNoOtherSubscriptionUp`). The limit: a subscription of a branch the nested
+  operation moved is delivered within it, when its lock is free, and an exception its listener throws there does end the
+  nested operation and, unless the calling listener handles it, the calling listener's call, whose commit then counts as
+  delivered. No test covers this case.
 * *Order.* The first listener that throws still ends the dispatch (the owner's decision). So that it is not always the
   same one that ends it, each subscription keeps the number of the last exception its listener threw, drawn from a
   counter of the dispatch in the `finally` of the walk, `0` for none. A dispatch calls the subscriptions in ascending

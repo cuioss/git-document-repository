@@ -806,9 +806,12 @@ public final class StoreWriter implements AutoCloseable {
      * receives the commit with a later save, finalize or fetch of this writer that moves a reference and is not made
      * from within a listener call, whichever branch it moves; each other listener and each document whose contributor
      * newly fails can delay it by at most one such operation. An operation a listener makes from within its call
-     * delivers only the branches it moves, so the exception of another listener never leaves that call. The listeners are called in ascending order of when they last threw, one that never threw first and
-     * equal ones in the order they subscribed, so a listener that threw goes behind every listener that has not thrown
-     * since, and a listener that keeps failing never keeps another from its commits. Every commit of the move the
+     * delivers only the branches it moves and catches no other subscription up; a listener of a moved branch called
+     * within it that throws ends that operation and, unless the calling listener handles the exception, the calling
+     * listener's call. The listeners are called in ascending order of when they last threw, one that never threw first
+     * and equal ones in the order they subscribed, so a listener that threw goes behind every listener that has not
+     * thrown since, and a listener that keeps failing never keeps another from being handed its commits. Every commit
+     * of the move the
      * listener was handed, the one it threw on included, counts as delivered and is not delivered again; the later
      * commits of that move stay queued and are delivered, oldest first, by the next delivery of the subscription, also
      * when its move no longer reaches them. When the exception leaves

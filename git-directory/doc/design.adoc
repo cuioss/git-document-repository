@@ -834,9 +834,10 @@ subscribed or published.
 `finally` of the refresh marks the catalogs stale, unlogged, and the exception propagates out of the `CommitListener`.
 `git-store` catches nothing around a listener, so it reaches the caller of the save, finalize or fetch that delivered
 the commit; a listener of another subscription that it left uncalled receives the commit with a later operation of the
-writer that moves a reference, each other listener and each newly failing document of an index delaying it by at most
-one such operation (xref:../../git-store/doc/design.adoc#GDR-STORE-10[`git-store`, GDR-STORE-10]). Every
-read answers `UNAVAILABLE` until the next commit of `main` is read.
+writer that moves a reference and is not made from within a listener call, each other listener and each newly failing
+document of an index delaying it by at most one such operation
+(xref:../../git-store/doc/design.adoc#GDR-STORE-10[`git-store`, GDR-STORE-10]). Every read answers `UNAVAILABLE` until
+the next commit of `main` is read.
 `CatalogsTest.shouldPropagateUncheckedExceptionOfRefresh` plants the exception in the reference read of the attached
 repository (`ThrowingClone`, a test `FileRepository` over the same clone) and asserts the exception, the `UNAVAILABLE`
 reads and the clearing by the next commit.
