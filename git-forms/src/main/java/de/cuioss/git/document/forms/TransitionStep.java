@@ -24,8 +24,10 @@ import java.util.Optional;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
@@ -131,6 +133,8 @@ final class TransitionStep implements SaveStep {
     private @Nullable Captured captured;
     private @Nullable String allocated;
     private boolean ran;
+    private @Nullable SaveReceipt receipt;
+    private @Nullable DocumentKey receiptKey;
 
     /**
      * Creates the step of one save.
@@ -187,6 +191,7 @@ final class TransitionStep implements SaveStep {
     Outcome check(Attempt attempt) {
         captured = null;
         allocated = null;
+        recordKey(receiptKey);
         Optional<byte[]> tipContent = attempt.tipContent(documentPath);
         FormsResult<String> current = readState(codec, tipContent, documentPath, initialState);
         if (!current.isOk()) {
@@ -298,8 +303,37 @@ final class TransitionStep implements SaveStep {
                 null);
         if (outcome instanceof Edits) {
             allocated = assigned;
+            @Nullable DocumentKey key = receiptKey;
+            if (key != null) {
+                recordKey(new DocumentKey(key.collection(), assigned));
+            }
         }
         return outcome;
+    }
+
+    /**
+     * Records the keys of the running numbers this step allocates in the receipt of the save (GDR-FORMS-9,
+     * GDR-STORE-10): every attempt first records the key of the call, and an attempt that allocates a number replaces
+     * it with the key of that number before the store commits, so the receipt holds the key of the attempt the store
+     * pushed, also when an exception after the push replaces the result of the save. A step that allocates nothing
+     * records nothing.
+     *
+     * @param saveReceipt the receipt of the save, confined to the saving thread
+     * @param key         the key of the call: the ULID of the draft of a new entry
+     */
+    void recordAllocationsIn(SaveReceipt saveReceipt, DocumentKey key) {
+        if (allocation != null) {
+            this.receipt = Objects.requireNonNull(saveReceipt, "saveReceipt");
+            this.receiptKey = Objects.requireNonNull(key, "key");
+        }
+    }
+
+    /** Records a key in the receipt of the save, when the step has one and the key is known. */
+    private void recordKey(@Nullable DocumentKey key) {
+        @Nullable SaveReceipt target = receipt;
+        if (target != null && key != null) {
+            target.recordKey(key);
+        }
     }
 
     /**

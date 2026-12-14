@@ -23,6 +23,7 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiConsumer;
 
 
 import de.cuioss.tools.logging.CuiLogger;
@@ -65,11 +66,17 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A listener is not isolated (GDR-STORE-10): an exception it throws propagates unchanged out of the dispatch to the
  * caller of the save, finalize or fetch that triggered it, or of {@code subscribe} when the subscription drains a move
- * queued while it started. The commit stays pushed, the listeners of the other subscriptions to that commit are not
- * called, and the moves still queued wait for the next trigger. Every commit of the move the listener was handed, the
- * one it threw on included, counts as delivered, so none is delivered again; the later commits of that move stay
- * queued, its new id put back, and are delivered, oldest first, by the next delivery of the subscription, whatever the
- * next move of the branch is, also one that no longer reaches them. A subscription whose listener throws inside
+ * queued while it started. The commit stays pushed, and the listeners of the subscriptions after it are not called. A
+ * move is queued for every subscription of its branch before any index or listener is called ({@link #queue}), and
+ * every dispatch drains every subscription with a queued move, not only those of the branches it moved ({@link #moved}),
+ * so a subscription skipped because another listener or an {@link IndexContributor} threw receives its commits with
+ * the next dispatch of the writer, whichever branch that dispatch moved. Every commit of the move the listener was
+ * handed, the one it threw on included, counts as delivered, so none is delivered again; the later commits of that
+ * move stay queued, its new id put back, and are delivered, oldest first, by the next delivery of the subscription,
+ * also when the next move of the branch no longer reaches them. Queuing never waits, and a queued move is walked only
+ * under the lock of its subscription, so it is neither lost nor delivered twice; a subscription the dispatch did not
+ * move is drained only while its lock is free ({@code tryLock}), and the thread that holds it drains the queue before
+ * it lets go, so the catch-up never waits for another subscription and cannot deadlock. A subscription whose listener throws inside
  * {@code subscribe} is closed before the exception propagates, since no handle reaches its caller: it stays registered
  * for no later move, and the commits still queued are never delivered. A walk
  * that fails to read the clone delivers nothing and keeps the delivered tips; every commit of the walk is parsed through
@@ -164,16 +171,60 @@ final class ListenerDispatch implements StoreEvents.Observer {
         return subscription;
     }
 
+    /**
+     * Queues the new id of every moved branch for each subscription of that branch, before any index or listener is
+     * called, so an exception of either cannot keep the move from the subscription's next delivery. Queuing never
+     * waits.
+     *
+     * @param updates the moved references of one operation
+     */
+    @Override
+    public void queue(List<StoreEvents.Update> updates) {
+        forEachMove(updates, (subscription, newId) -> subscription.pending.add(newId));
+    }
+
+    /**
+     * Delivers the moves of one operation and catches up every other subscription. A move not queued yet by
+     * {@link #queue} is queued first. Then every subscription with a queued id is drained, in the order of
+     * subscription: one of a branch this operation moved as a delivery does it, waiting for its lock outside a listener
+     * call; any other while its lock is free, so a subscription whose delivery an exception skipped before receives its
+     * commits now, whichever branch moved, and no thread waits for the lock of a subscription it did not move. The first
+     * listener that throws ends the loop, and the subscriptions after it keep their queue for the next operation.
+     *
+     * @param updates the moved references of one operation
+     */
     @Override
     public void moved(List<StoreEvents.Update> updates) {
+        List<Subscription> movedHere = new ArrayList<>();
+        forEachMove(updates, (subscription, newId) -> {
+            // an emission queued it already; a move handed over without queue is queued here
+            if (!subscription.pending.contains(newId)) {
+                subscription.pending.add(newId);
+            }
+            if (!movedHere.contains(subscription)) {
+                movedHere.add(subscription);
+            }
+        });
+        for (Subscription subscription : subscriptions) {
+            if (movedHere.contains(subscription)) {
+                subscription.deliver();
+            } else {
+                subscription.catchUp();
+            }
+        }
+    }
+
+    /** Calls the action with every subscription of a moved branch and the new id of the branch. */
+    private void forEachMove(List<StoreEvents.Update> updates, BiConsumer<Subscription, ObjectId> action) {
         for (StoreEvents.Update update : updates) {
             @Nullable String newId = update.newId();
             if (newId == null || !update.ref().startsWith(StoreReferences.HEADS)) {
                 continue;
             }
+            ObjectId moved = ObjectId.fromString(newId);
             for (Subscription subscription : subscriptions) {
                 if (subscription.branch.equals(update.ref())) {
-                    subscription.deliver(ObjectId.fromString(newId));
+                    action.accept(subscription, moved);
                 }
             }
         }
@@ -257,11 +308,10 @@ final class ListenerDispatch implements StoreEvents.Observer {
         }
 
         /**
-         * Delivers the new commits up to a new id. Inside a listener call the thread never waits for the lock: the move
-         * is queued, and walked at once only when the lock is free.
+         * Delivers the queued moves of a branch the operation moved. Inside a listener call the thread never waits for
+         * the lock: the moves are walked at once only when the lock is free, else by the thread that holds it.
          */
-        void deliver(ObjectId newId) {
-            pending.add(newId);
+        void deliver() {
             if (lock.isHeldByCurrentThread()) {
                 return;
             }
@@ -274,6 +324,17 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 }
             }
             drainWhileFree();
+        }
+
+        /**
+         * Delivers the moves still queued from an earlier operation, whose delivery an exception skipped, while the lock
+         * is free; never waits. Within a call of its own listener the thread holds the lock already, and nothing is
+         * walked, so the calls of one subscription never overlap.
+         */
+        void catchUp() {
+            if (!lock.isHeldByCurrentThread()) {
+                drainWhileFree();
+            }
         }
 
         /**

@@ -44,6 +44,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.LogRecord;
 
 
@@ -982,6 +983,88 @@ class CommitListenerTest {
                     () -> assertEquals(List.of(), nothingMoved, "the clone is current"),
                     () -> assertEquals(List.of(commit), listener.commits(),
                             "only the commit after the subscription is delivered"));
+        }
+    }
+
+    /** Moves {@code main} on the remote by one commit and fetches it, a dispatch that moves no working branch. */
+    private static List<String> moveMainAndFetch(LocalRemote remote, StoreWriter writer, Layout layout) {
+        Map<String, String> tree = new TreeMap<>(Map.of(word() + ".txt", content()));
+        commit(remote.repository(), StoreReferences.MAIN, tree, layout.mainTip());
+        return value(writer.fetch());
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a listener skipped by a throwing one receives the commit on the next dispatch, also of another branch")
+    void skippedListenerCatchesUpOnTheNextDispatch(@Remote LocalRemote remote) throws IOException {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var thrown = new IllegalStateException(content());
+        var skipped = new Recording();
+        CommitListener throwing = (branch, commitId) -> {
+            throw thrown;
+        };
+
+        try (var writer = open(remote); var first = writer.subscribe(layout.working(), throwing);
+             var second = writer.subscribe(layout.working(), skipped)) {
+            var key = layout.key();
+            var file = layout.file();
+            var text = content();
+            var failure = assertThrows(IllegalStateException.class, () -> save(writer, author, key, file, text),
+                    "the exception of the first listener reaches the caller of the save");
+            var pushed = Objects.requireNonNull(remote.repository().exactRef(layout.working()), "the working branch")
+                    .getObjectId().name();
+            List<String> beforeNext = skipped.commits();
+
+            var moved = moveMainAndFetch(remote, writer, layout);
+
+            assertAll(
+                    () -> assertSame(thrown, failure, "the exception passes unchanged"),
+                    () -> assertEquals(List.of(), beforeNext, "the second listener was skipped"),
+                    () -> assertEquals(List.of(StoreReferences.MAIN), moved, "the next dispatch moved main only"),
+                    () -> assertEquals(List.of(pushed), skipped.commits(),
+                            "the skipped listener received the commit with that dispatch"),
+                    () -> assertEquals(List.of(layout.working()), skipped.branches, "of its own branch"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a throwing index contributor keeps no subscription from its commits beyond the next dispatch")
+    void throwingContributorKeepsNoSubscriptionBehind(@Remote LocalRemote remote) throws IOException {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var thrown = new IllegalStateException(content());
+        var failing = new AtomicBoolean();
+        var failingKey = layout.key();
+        IndexContributor<String> contributor = document -> {
+            if (failing.get() && document.key().equals(failingKey)) {
+                throw thrown;
+            }
+            return document.key().id();
+        };
+        var listener = new Recording();
+
+        try (var writer = open(remote);
+             var index = value(StoreIndex.open(writer, Map.of(layout.key().collection(), contributor)));
+             var subscription = writer.subscribe(layout.working(), listener)) {
+            failing.set(true);
+            var key = layout.key();
+            var file = layout.file();
+            var text = content();
+            var failure = assertThrows(IllegalStateException.class, () -> save(writer, author, key, file, text),
+                    "the exception of the contributor reaches the caller of the save");
+            var pushed = Objects.requireNonNull(remote.repository().exactRef(layout.working()), "the working branch")
+                    .getObjectId().name();
+            List<String> beforeNext = listener.commits();
+
+            var moved = moveMainAndFetch(remote, writer, layout);
+
+            assertAll(
+                    () -> assertSame(thrown, failure, "the exception passes unchanged"),
+                    () -> assertEquals(List.of(), beforeNext, "the listener was not reached by the failing save"),
+                    () -> assertEquals(List.of(StoreReferences.MAIN), moved,
+                            "the next dispatch, which passes the recorded document no more, moved main only"),
+                    () -> assertEquals(List.of(pushed), listener.commits(),
+                            "the listener received the commit with that dispatch"));
         }
     }
 }

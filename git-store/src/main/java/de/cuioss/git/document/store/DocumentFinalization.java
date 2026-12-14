@@ -157,7 +157,10 @@ import org.jspecify.annotations.Nullable;
  * placed on {@code main} and its pushed version reference are emitted to the {@link StoreEvents} of the writer, so the
  * index refreshes (GDR-STORE-9). An exception of an {@link IndexContributor} or a {@link CommitListener} called by that
  * emission propagates unchanged to the caller of the finalize, whose result is then not returned; what the finalize
- * pushed stays pushed, and the remaining indexes and listeners are not called (GDR-STORE-10).
+ * pushed stays pushed, and the remaining indexes and listeners are not called (GDR-STORE-10). The caller's
+ * {@link SaveReceipt} holds what was pushed all the same: the key is recorded before anything is fetched, the version
+ * commit as soon as {@code main} holds it, before the version reference is pushed, so also for an
+ * {@link StoreOutcome#INCOMPLETE} finalize, and the {@link Version} of a complete finalize before the emission.
  * <p>
  * Every blob the finalize copies from the fetched working or collection branch is read bounded by
  * {@link ExplicitSave#BLOB_LIMIT}; a larger one ends the attempt like an unreadable object, as the passed-on
@@ -245,6 +248,9 @@ final class DocumentFinalization {
      *                         of the branch as each attempt finds it. It is not compared when the attempt only
      *                         completes the missing reference of a merged version of the same number; there it is what
      *                         {@link Version#newerSaveExists()} compares with the version
+     * @param receipt          the receipt of the call: the key is recorded before anything is fetched, the version
+     *                         commit once {@code main} holds it, and the {@link Version} of a complete finalize, each
+     *                         before the events of the finalize are emitted
      * @return {@link StoreOutcome#OK} with the {@link Version}, also when the remote refused the version reference
      *         because it already holds it at the version commit, and also when the attempt only completed the missing
      *         reference of a merged version, whose commit the {@link Version} then names, pinned or not, with
@@ -267,10 +273,12 @@ final class DocumentFinalization {
      * @throws NullPointerException if {@code author}, {@code identity} or {@code key} is {@code null}
      */
     StoreResult<Version> finalizeVersion(Author author, IdentityTrailers.Checked identity, DocumentKey key,
-            @Nullable String expectedCommitId) {
+            @Nullable String expectedCommitId, SaveReceipt receipt) {
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(identity, "identity");
         Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(receipt, "receipt");
+        receipt.recordKey(key);
         String source = StoreReferences.target(key);
         if (key.collection().kind() == DocumentCollection.Kind.MAIN) {
             return report(source, StoreResult.of(StoreOutcome.MALFORMED, NO_VERSIONS));
@@ -282,11 +290,16 @@ final class DocumentFinalization {
             return report(source, StoreResult.of(StoreOutcome.MALFORMED, "expectedCommitId: not a full commit id"));
         }
         @Nullable ObjectId pinned = expectedCommitId == null ? null : ObjectId.fromString(expectedCommitId);
-        var request = new Request(author, identity, key, source, pinned, new ArrayList<>());
+        var request = new Request(author, identity, key, source, pinned, new ArrayList<>(), receipt);
         RepositoryGuard guard = clone.guard();
         // the moves the fetch of an attempt made reach the observers also when the signing key source throws
         try (var emission = events.emission(request.updates())) {
-            return report(source, guard.shared(() -> attempts(request)));
+            StoreResult<Version> result = report(source, guard.shared(() -> attempts(request)));
+            // recorded before the emission closes, so the caller holds the version when an observer throws there
+            if (result.isOk()) {
+                receipt.recordVersion(Objects.requireNonNull(result.value()));
+            }
+            return result;
         }
     }
 
@@ -453,6 +466,8 @@ final class DocumentFinalization {
      */
     private StoreResult<Version> pushReference(Request request, String reference, ObjectId commit, int number,
             boolean newerSaveExists) {
+        // main holds the version commit: an INCOMPLETE finalize leaves the caller that commit
+        request.receipt().recordCommit(commit.name());
         var pushed = operations.push(PushInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN).localRef(commit.name())
                 .remoteRef(reference).expectedRemoteHead(ObjectId.zeroId().name()).credentials(user.credentials())
                 .build());
@@ -983,9 +998,10 @@ final class DocumentFinalization {
      *                 input of the finalize; {@code null} for a finalize of the tip as each attempt finds it
      * @param updates  the references the finalize moved, in the clone by its fetches and on the remote by its pushes,
      *                 collected on the finalizing thread and emitted after the locks were released
+     * @param receipt  the receipt of the caller, filled on the finalizing thread before the emission
      */
     private record Request(Author author, IdentityTrailers.Checked identity, DocumentKey key, String source,
-    @Nullable ObjectId pinned, List<StoreEvents.Update> updates) {
+    @Nullable ObjectId pinned, List<StoreEvents.Update> updates, SaveReceipt receipt) {
     }
 
     /**

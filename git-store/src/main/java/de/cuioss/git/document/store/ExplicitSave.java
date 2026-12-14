@@ -165,7 +165,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * After the save released every lock, the references its fetches moved in the clone and the commit its push placed
  * on the target branch are emitted to the {@link StoreEvents} of the writer, so the index refreshes (GDR-STORE-9); a
- * save that moved nothing emits nothing.
+ * save that moved nothing emits nothing. The caller's {@link SaveReceipt} records the key of the save before anything
+ * is read and the commit of a {@link SaveResult.Saved} before that emission, so an exception of an observer, which
+ * replaces the result, leaves the caller the commit (GDR-STORE-10).
  * <p>
  * Every blob the save reads, of the draft and of the fetched base, is read bounded by {@link #BLOB_LIMIT}; a larger one
  * ends the attempt like an unreadable object, as the passed-on {@link GitOutcome#FAILED} naming the class of the
@@ -382,6 +384,9 @@ final class ExplicitSave {
      * @param message         the commit message, before the trailers; a blank one is replaced by
      *                        {@link #defaultSubject}
      * @param step            the per-attempt step; {@code null} for none
+     * @param receipt         the receipt of the call: the key is recorded before anything is read, the commit of a
+     *                        {@link SaveResult.Saved} before the events of the save are emitted, so it holds the commit
+     *                        also when an observer of that emission throws
      * @return {@link SaveResult.Saved} with the commit the target branch points at; {@link SaveResult.Conflicting}
      *         with every path whose blob on the fetched tip differs from its expected id; {@link SaveResult.NotSaved}
      *         with {@link StoreOutcome#MALFORMED} for an invalid pseudonym, an expected blob id that is no full object
@@ -402,12 +407,15 @@ final class ExplicitSave {
      * @throws NullPointerException if an argument but {@code step}, a path or an expected blob id is {@code null}
      */
     SaveResult save(Author author, IdentityTrailers.Checked identity, DocumentKey key,
-            Map<String, String> expectedBlobIds, String message, @Nullable SaveStep step) {
+            Map<String, String> expectedBlobIds, String message, @Nullable SaveStep step, SaveReceipt receipt) {
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(identity, "identity");
         Objects.requireNonNull(key, "key");
         Map<String, String> expectations = Map.copyOf(Objects.requireNonNull(expectedBlobIds, "expectedBlobIds"));
         Objects.requireNonNull(message, "message");
+        Objects.requireNonNull(receipt, "receipt");
+        // recorded first, so a step that allocates another key for the write replaces it
+        receipt.recordKey(key);
         String target = StoreReferences.target(key);
         Map<String, ObjectId> expected = new HashMap<>();
         for (Map.Entry<String, String> expectation : expectations.entrySet()) {
@@ -438,7 +446,13 @@ final class ExplicitSave {
         // the moves the fetch of an attempt made reach the observers also when the step or the signing key source
         // throws
         try (var emission = events.emission(request.updates())) {
-            return report(target, guard.shared(() -> guard.draft(request.draft(), () -> saveDraft(request))));
+            SaveResult result = report(target, guard.shared(() -> guard.draft(request.draft(),
+                    () -> saveDraft(request))));
+            // recorded before the emission closes, so the caller holds the commit when an observer throws there
+            if (result instanceof SaveResult.Saved(String commit)) {
+                receipt.recordCommit(commit);
+            }
+            return result;
         }
     }
 

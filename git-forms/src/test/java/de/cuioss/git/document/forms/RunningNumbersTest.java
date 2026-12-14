@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -37,11 +38,13 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
@@ -172,6 +175,40 @@ class RunningNumbersTest {
                     () -> assertEquals("2\n", afterSecond.get(COLLECTION + "/.counter"), "the counter again"),
                     () -> assertEquals(List.of(firstCommit), parents(remote,
                             Objects.requireNonNull(tip(remote.repository(), target))), "one commit on the first"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-9: the first save of an entry whose listener throws leaves the allocated key and the commit in the receipt")
+    void firstSaveWithThrowingListenerFillsTheReceipt(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var definition = DocumentTransitionsTest.defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        var entry = RunningNumbers.newKey(numbered());
+        var author = TestPersons.caller("p-author");
+        var thrown = new IllegalStateException("listener");
+        var target = StoreReferences.target(entry);
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                     new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
+             var subscription = fixture.writer().subscribe(target, (branch, commitId) -> {
+                 throw thrown;
+             })) {
+            var receipt = new SaveReceipt();
+            var change = DocumentTransitions.Change.of(List.of(new GitTreeEdit.Put(COLLECTION + "/" + entry.id()
+                    + ".yaml", data("First", "owner", null))), "Transition submit");
+            var transitions = fixture.transitions();
+
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> transitions.perform(author, ATTESTATION, entry, "submit", change, receipt),
+                    "the exception of the listener replaces the result");
+
+            assertAll("the receipt",
+                    () -> assertSame(thrown, failure, "the exception passes unchanged"),
+                    () -> assertEquals(Optional.of(new DocumentKey(entry.collection(), "R-001")), receipt.key(),
+                            "the key of the allocated number, under which the entry is found"),
+                    () -> assertEquals(Optional.of(Objects.requireNonNull(tip(remote.repository(), target)).name()),
+                            receipt.commitId(), "the pushed save commit"),
+                    () -> assertTrue(files(remote.repository(), target).containsKey(COLLECTION + "/R-001.yaml"),
+                            "the entry is saved under that number"));
         }
     }
 

@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -61,6 +62,7 @@ import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.RepositoryRegistry;
+import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SigningKeySource;
 import de.cuioss.git.document.store.StoreConfiguration;
 import de.cuioss.git.document.store.StoreIndex;
@@ -487,6 +489,54 @@ class DocumentTransitionsTest {
                     () -> assertEquals(approved.commitId(),
                             Objects.requireNonNull(tip(remote.repository(), StoreReferences.version(key, 1))).name(),
                             "the version reference on the version commit"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a transition whose listener throws after the push leaves the commit and the version in the receipt")
+    void throwingListenerLeavesTheReceipt(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var author = TestPersons.caller("p-author");
+        var thrown = new IllegalStateException("listener");
+        try (var fixture = open(remote)) {
+            perform(fixture, key, "edit");
+            var transitions = fixture.transitions();
+            var submitReceipt = new SaveReceipt();
+            var submit = DocumentTransitions.Change.of(List.of(), "Transition submit");
+            IllegalStateException submitFailure;
+            try (var onTarget = fixture.writer().subscribe(target, (branch, commitId) -> {
+                throw thrown;
+            })) {
+                submitFailure = assertThrows(IllegalStateException.class,
+                        () -> transitions.perform(author, ATTESTATION, key, "submit", submit, submitReceipt),
+                        "the exception of the listener replaces the result of the save");
+            }
+            var submitted = Objects.requireNonNull(tip(remote.repository(), target)).name();
+            var submittedState = state(remote.repository(), target, directory(key) + DocumentLayout.DOCUMENT_FILE);
+            perform(fixture, key, "rework", "submit");
+            var approveReceipt = new SaveReceipt();
+            var approve = DocumentTransitions.Change.of(List.of(), "Transition approve");
+            IllegalStateException approveFailure;
+            try (var onMain = fixture.writer().subscribe(StoreReferences.MAIN, (branch, commitId) -> {
+                throw thrown;
+            })) {
+                approveFailure = assertThrows(IllegalStateException.class,
+                        () -> transitions.perform(author, ATTESTATION, key, "approve", approve, approveReceipt),
+                        "the exception of the listener replaces the result of the finalize");
+            }
+            var version = approveReceipt.version().orElseThrow();
+
+            assertAll("the receipts",
+                    () -> assertEquals(thrown, submitFailure, "the save passes the exception unchanged"),
+                    () -> assertEquals(thrown, approveFailure, "the finalize passes the exception unchanged"),
+                    () -> assertEquals(Optional.of(submitted), submitReceipt.commitId(), "the pushed save commit"),
+                    () -> assertEquals("review", submittedState, "the submit was saved"),
+                    () -> assertEquals(Optional.of(key), submitReceipt.key(), "the key of the transition"),
+                    () -> assertEquals(1, version.number(), "the first version"),
+                    () -> assertEquals(Objects.requireNonNull(tip(remote.repository(), StoreReferences.version(key, 1)))
+                            .name(), version.commitId(), "the version reference on the version commit"));
         }
     }
 

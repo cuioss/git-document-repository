@@ -89,7 +89,10 @@ import org.eclipse.jgit.lib.Repository;
  * {@link IndexContributor}, a {@link CommitListener} or an {@link AnchorProvider} propagates unchanged to the caller of
  * the operation that called it, and is documented on that operation. A save step's {@link java.io.UncheckedIOException}
  * is the one exception the writer turns into a result. An operation whose events were emitted keeps what it pushed when
- * a contributor or listener throws; the remaining observers and listeners of that operation are not called. On the
+ * a contributor or listener throws; the remaining observers and listeners of that operation are not called, and a
+ * listener so skipped receives the commit with the next operation of the writer that moves a reference, whichever
+ * branch that is. A save or finalize given a {@link SaveReceipt} records what it wrote there before the events are
+ * emitted, so its caller reads the commit and the version from the receipt when the exception replaced the result. On the
  * caller's executor, an exception ends the periodic fetch or the periodic anchoring that ran into it; the writer logs
  * that end once ({@code GIT_STORE-115}), and {@link FetchSchedule#failure()} or {@link AnchorSchedule#failure()}
  * returns the exception.
@@ -106,6 +109,15 @@ public final class StoreWriter implements AutoCloseable {
 
     /** The detail of declared collections that hold one name twice; it names the argument, never the name. */
     static final String COLLECTIONS_DECLARED_TWICE = "collections: a name is declared twice";
+
+    /** The name of the step argument in its null check. */
+    private static final String STEP = "step";
+
+    /** The name of the receipt argument in its null check. */
+    private static final String RECEIPT = "receipt";
+
+    /** The name of the expected commit id argument in its null check. */
+    private static final String EXPECTED_COMMIT_ID = "expectedCommitId";
 
     /** The opened clone and the parts that work on it; every operation delegates to it. */
     private final StoreClone clone;
@@ -301,8 +313,9 @@ public final class StoreWriter implements AutoCloseable {
      * pushed and the attestation not read. An exception of the attestation's {@link Attestation#trailers()} propagates
      * unchanged before anything is read or
      * written. An exception of an {@link IndexContributor} or a {@link CommitListener} called after the save pushed its
-     * commit propagates unchanged as well: the commit stays pushed and the draft deleted, and the remaining indexes and
-     * listeners of the save are not called.
+     * commit propagates unchanged as well, in place of the result: the commit stays pushed and the draft deleted, and
+     * the remaining indexes and listeners of the save are not called. A caller that must learn the commit then passes
+     * a {@link SaveReceipt} ({@link #save(Caller, Attestation, DocumentKey, Map, String, SaveReceipt)}).
      *
      * @param caller          the caller, whose pseudonym names the draft reference, the commit's author and the
      *                        trailer {@code Actor}
@@ -337,7 +350,34 @@ public final class StoreWriter implements AutoCloseable {
      */
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message) {
-        return authored.save(caller, attestation, key, expectedBlobIds, message, null);
+        return authored.save(caller, attestation, key, expectedBlobIds, message, null, new SaveReceipt());
+    }
+
+    /**
+     * Saves the draft of the caller for the document onto its target branch like
+     * {@link #save(Caller, Attestation, DocumentKey, Map, String)} and records what it wrote in the caller's receipt
+     * (GDR-STORE-10). The key is recorded before anything is read or written; the commit the target branch points at
+     * after a {@link SaveResult.Saved}, the save commit or the tip of a save that wrote none, is recorded before the
+     * moved references reach the indexes and the listeners. When an {@link IndexContributor} or a
+     * {@link CommitListener} throws there, its exception replaces the result as in the receipt-less form, and the
+     * receipt still holds the commit. A save that is not saved or conflicts records no commit.
+     *
+     * @param caller          the caller, whose pseudonym names the draft reference, the commit's author and the
+     *                        trailer {@code Actor}
+     * @param attestation     what the application attests about the caller, written after {@code Actor}
+     * @param key             the document or entry
+     * @param expectedBlobIds the full blob id the caller loaded per repository-relative path; the zero id expects the
+     *                        path to be absent; empty for no check
+     * @param message         the commit message, before the trailers
+     * @param receipt         the receipt of this call, confined to its thread
+     * @return the results of {@link #save(Caller, Attestation, DocumentKey, Map, String)}
+     * @throws NullPointerException if an argument, a path or an expected blob id is {@code null}; an exception of the
+     *                              directory propagates unchanged
+     */
+    public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
+            Map<String, String> expectedBlobIds, String message, SaveReceipt receipt) {
+        return authored.save(caller, attestation, key, expectedBlobIds, message, null,
+                Objects.requireNonNull(receipt, RECEIPT));
     }
 
     /**
@@ -382,7 +422,34 @@ public final class StoreWriter implements AutoCloseable {
      */
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveStep step) {
-        return authored.save(caller, attestation, key, expectedBlobIds, message, Objects.requireNonNull(step, "step"));
+        return authored.save(caller, attestation, key, expectedBlobIds, message, Objects.requireNonNull(step, STEP),
+                new SaveReceipt());
+    }
+
+    /**
+     * Saves the draft of the caller for the document onto its target branch with a per-attempt step like
+     * {@link #save(Caller, Attestation, DocumentKey, Map, String, SaveStep)}, and records what it wrote in the caller's
+     * receipt as {@link #save(Caller, Attestation, DocumentKey, Map, String, SaveReceipt)} does. The key is recorded
+     * before the first attempt, so a step may replace it with the key under which the write is found from then on, and
+     * the commit before the moved references reach the indexes and the listeners.
+     *
+     * @param caller          the user who saves; the pseudonym the directory holds for them names the draft
+     *                        reference, the commit's author and the trailer {@code Actor}
+     * @param attestation     what the application attests about the caller, written after {@code Actor}
+     * @param key             the document or entry
+     * @param expectedBlobIds the full blob id the caller loaded per repository-relative path; the zero id expects the
+     *                        path to be absent; empty for no check
+     * @param message         the commit message, before the trailers
+     * @param step            the per-attempt step
+     * @param receipt         the receipt of this call, confined to its thread
+     * @return the results of {@link #save(Caller, Attestation, DocumentKey, Map, String, SaveStep)}
+     * @throws NullPointerException if an argument, a path or an expected blob id is {@code null}; an exception of the
+     *                              directory propagates unchanged
+     */
+    public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
+            Map<String, String> expectedBlobIds, String message, SaveStep step, SaveReceipt receipt) {
+        return authored.save(caller, attestation, key, expectedBlobIds, message, Objects.requireNonNull(step, STEP),
+                Objects.requireNonNull(receipt, RECEIPT));
     }
 
     /**
@@ -424,7 +491,9 @@ public final class StoreWriter implements AutoCloseable {
      * the push of the version reference failed, the result the exception replaced was {@link StoreOutcome#INCOMPLETE},
      * so only {@code main} is pushed. While the remote lacks the version reference, a later finalize of the same key
      * pushes it on that version commit; when the remote holds the reference at another commit, the later finalize counts
-     * that version and finalizes into the next one. An exception of the {@link SigningKeySource} propagates
+     * that version and finalizes into the next one. A caller that must learn the version then passes a
+     * {@link SaveReceipt} ({@link #finalizeVersion(Caller, Attestation, DocumentKey, SaveReceipt)}). An exception of the
+     * {@link SigningKeySource} propagates
      * with nothing pushed, after the references the fetch of that attempt moved in the clone reached the indexes and
      * the listeners; an exception an {@link IndexContributor} or a {@link CommitListener} throws there is added to it
      * as suppressed.
@@ -466,7 +535,29 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key) {
-        return authored.finalizeVersion(caller, attestation, key, null);
+        return authored.finalizeVersion(caller, attestation, key, null, new SaveReceipt());
+    }
+
+    /**
+     * Finalizes a document or numbered entry into its next version like
+     * {@link #finalizeVersion(Caller, Attestation, DocumentKey)} and records what it wrote in the caller's receipt
+     * (GDR-STORE-10). The key is recorded before anything is fetched; the version commit once {@code main} holds it,
+     * also for an {@link StoreOutcome#INCOMPLETE} finalize, and the {@link Version} of a complete finalize, both before
+     * the moved references reach the indexes and the listeners. When an {@link IndexContributor} or a
+     * {@link CommitListener} throws there, its exception replaces the result as in the receipt-less form, and the
+     * receipt still holds the version, or the commit of {@code main} without its version reference.
+     *
+     * @param caller      the user who finalizes, whose pseudonym is the author of the version commit and its trailer
+     *                    {@code Actor}
+     * @param attestation what the application attests about that user, written after {@code Actor}
+     * @param key         the document or numbered entry
+     * @param receipt     the receipt of this call, confined to its thread
+     * @return the results of {@link #finalizeVersion(Caller, Attestation, DocumentKey)}
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
+     */
+    public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
+            SaveReceipt receipt) {
+        return authored.finalizeVersion(caller, attestation, key, null, Objects.requireNonNull(receipt, RECEIPT));
     }
 
     /**
@@ -509,7 +600,29 @@ public final class StoreWriter implements AutoCloseable {
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             String expectedCommitId) {
         return authored.finalizeVersion(caller, attestation, key,
-                Objects.requireNonNull(expectedCommitId, "expectedCommitId"));
+                Objects.requireNonNull(expectedCommitId, EXPECTED_COMMIT_ID), new SaveReceipt());
+    }
+
+    /**
+     * Finalizes a document or numbered entry pinned to the commit a save wrote, like
+     * {@link #finalizeVersion(Caller, Attestation, DocumentKey, String)}, and records what it wrote in the caller's
+     * receipt as {@link #finalizeVersion(Caller, Attestation, DocumentKey, SaveReceipt)} does. A caller that saves with
+     * a receipt and then finalizes what it saved passes the same receipt to both, which then holds the version.
+     *
+     * @param caller           the user who finalizes, whose pseudonym is the author of the version commit and its
+     *                         trailer {@code Actor}
+     * @param attestation      what the application attests about that user, written after {@code Actor}
+     * @param key              the document or numbered entry
+     * @param expectedCommitId the full id of the commit to finalize, 40 lower-case hexadecimal digits, as
+     *                         {@link SaveResult.Saved} returns it
+     * @param receipt          the receipt of this call, confined to its thread
+     * @return the results of {@link #finalizeVersion(Caller, Attestation, DocumentKey, String)}
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
+     */
+    public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
+            String expectedCommitId, SaveReceipt receipt) {
+        return authored.finalizeVersion(caller, attestation, key,
+                Objects.requireNonNull(expectedCommitId, EXPECTED_COMMIT_ID), Objects.requireNonNull(receipt, RECEIPT));
     }
 
     /**
@@ -677,10 +790,13 @@ public final class StoreWriter implements AutoCloseable {
      * than the subscription is delivered, also not by a new writer over the same clone. A listener is not isolated
      * (GDR-STORE-10): an exception it throws propagates unchanged to the caller of the save, finalize or fetch that
      * triggered it, or of this method when the subscription delivers a move queued while it started; the commit stays
-     * pushed and the remaining listeners of that commit are not called. Every commit of the move the listener was
+     * pushed and the remaining listeners of that commit are not called. The move is queued for every subscription of
+     * the branch before any index or listener is called, so a subscription whose listener was not called, because
+     * another listener or an {@link IndexContributor} threw, receives the commit with the next save, finalize or fetch
+     * of this writer that moves a reference, whichever branch it moves. Every commit of the move the listener was
      * handed, the one it threw on included, counts as delivered and is not delivered again; the later commits of that
-     * move stay queued and are delivered, oldest first, by the next delivery of the subscription, after the next save,
-     * finalize or fetch that moves the branch, also when that move no longer reaches them. When the exception leaves
+     * move stay queued and are delivered, oldest first, by the next delivery of the subscription, with that next
+     * operation, also when its move no longer reaches them. When the exception leaves
      * this method, the subscription is closed first, so no listener stays registered without a subscription the caller
      * could close, and the commits still queued are never delivered. A listener on a periodic fetch ends that schedule
      * ({@link #fetchPeriodically}).

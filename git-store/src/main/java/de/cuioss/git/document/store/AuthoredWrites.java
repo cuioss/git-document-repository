@@ -41,6 +41,9 @@ final class AuthoredWrites {
     /** The name of the attestation argument in the null check of every operation that takes one. */
     private static final String ATTESTATION = "attestation";
 
+    /** The name of the receipt argument in the null check of the save and the finalize. */
+    private static final String RECEIPT = "receipt";
+
     private final CloneWrites writes;
 
     private final PersonDirectory persons;
@@ -163,22 +166,25 @@ final class AuthoredWrites {
      * @param expectedBlobIds the blob ids the caller loaded per path
      * @param message         the commit message
      * @param step            the per-attempt step, or {@code null} for none
+     * @param receipt         the receipt of the call, filled by the save before its events are emitted
      * @return the result of the save
      * @throws NullPointerException if an argument other than {@code step} is {@code null}; an exception of the
      *                              directory propagates unchanged
      */
     SaveResult save(Caller caller, Attestation attestation, DocumentKey key, Map<String, String> expectedBlobIds,
-            String message, @Nullable SaveStep step) {
+            String message, @Nullable SaveStep step, SaveReceipt receipt) {
         Objects.requireNonNull(caller, CALLER);
         Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(expectedBlobIds, "expectedBlobIds");
         Objects.requireNonNull(message, "message");
+        Objects.requireNonNull(receipt, RECEIPT);
         StoreResult<Author> author = author(caller);
         if (!author.isOk()) {
             return SaveResult.NotSaved.of(author);
         }
-        return writes.save(Objects.requireNonNull(author.value()), attestation, key, expectedBlobIds, message, step);
+        return writes.save(Objects.requireNonNull(author.value()), attestation, key, expectedBlobIds, message, step,
+                receipt);
     }
 
     /**
@@ -189,19 +195,22 @@ final class AuthoredWrites {
      * @param attestation      what the application attests about the caller
      * @param key              the document or numbered entry
      * @param expectedCommitId the commit to finalize, or {@code null} for the tip of the branch
+     * @param receipt          the receipt of the call, filled by the finalize before its events are emitted
      * @return the result of the finalize
      * @throws NullPointerException if an argument other than {@code expectedCommitId} is {@code null}; an exception of
      *                              the directory propagates unchanged
      */
     StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
-            @Nullable String expectedCommitId) {
+            @Nullable String expectedCommitId, SaveReceipt receipt) {
         Objects.requireNonNull(caller, CALLER);
         Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(receipt, RECEIPT);
         StoreResult<Author> author = author(caller);
         if (!author.isOk()) {
             return new StoreResult<>(author.outcome(), null, author.detail());
         }
-        return writes.finalizeVersion(Objects.requireNonNull(author.value()), attestation, key, expectedCommitId);
+        return writes.finalizeVersion(Objects.requireNonNull(author.value()), attestation, key, expectedCommitId,
+                receipt);
     }
 }

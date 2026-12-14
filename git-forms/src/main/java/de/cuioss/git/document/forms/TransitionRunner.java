@@ -30,6 +30,7 @@ import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.PersonDirectory;
+import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.tools.logging.CuiLogger;
@@ -100,10 +101,12 @@ final class TransitionRunner {
      * @param key         the document or entry
      * @param transition  the name of the transition
      * @param change      the edits, the expected blob ids and the message of the call
+     * @param receipt     the receipt of the call, passed to the save and the finalize of the mechanism
      * @return the result of the transition, logged
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
-    Result perform(Caller caller, Attestation attestation, DocumentKey key, String transition, Change change) {
+    Result perform(Caller caller, Attestation attestation, DocumentKey key, String transition, Change change,
+            SaveReceipt receipt) {
         context.requireCollection(key);
         StoreResult<String> resolved = writer.pseudonym(caller);
         if (!resolved.isOk()) {
@@ -133,7 +136,7 @@ final class TransitionRunner {
                 : resume(invocation, documentPath, transition, state, found);
         return switch (resolution) {
             case Ended(String mechanism, Result ended) -> report(mechanism, ended);
-            case Allowed allowed -> run(invocation, change, documentPath, allowed);
+            case Allowed allowed -> run(invocation, change, documentPath, allowed, receipt);
         };
     }
 
@@ -152,11 +155,12 @@ final class TransitionRunner {
      * @param stageName   the name of the stage
      * @param change      the edits of other files, the expected blob ids and the message of the call
      * @param operation   {@code complete} or {@code reopen}
+     * @param receipt     the receipt of the call, passed to the save of the operation
      * @return the result of the operation, logged
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
     Result operate(Caller caller, Attestation attestation, DocumentKey key, String stageName, Change change,
-            TransitionCall.Operation operation) {
+            TransitionCall.Operation operation, SaveReceipt receipt) {
         context.requireCollection(key);
         StoreResult<String> resolved = writer.pseudonym(caller);
         if (!resolved.isOk()) {
@@ -195,7 +199,7 @@ final class TransitionRunner {
         }
         var call = new TransitionCall(caller.expecting(pseudonym), pseudonym, Objects.requireNonNull(frozen.value()),
                 verify, key, selfLoop, change, documentPath, new TransitionCall.StageOperation(operation, stage), Instant.now());
-        return report(mechanism, save.perform(call));
+        return report(mechanism, save.perform(call, receipt));
     }
 
     /**
@@ -310,9 +314,11 @@ final class TransitionRunner {
      * @param change       the edits, the expected blob ids and the message of the call
      * @param documentPath the path of its document file
      * @param resolution   the allowed transition and, for a resumed finalize, the tip without a version
+     * @param receipt      the receipt of the call, passed to the save and the finalize
      * @return the result, logged with the mechanism of the transition
      */
-    private Result run(Invocation invocation, Change change, String documentPath, Allowed resolution) {
+    private Result run(Invocation invocation, Change change, String documentPath, Allowed resolution,
+            SaveReceipt receipt) {
         Transition allowed = resolution.transition();
         @Nullable String unfinalized = resolution.unfinalized();
         String mechanism = allowed.mechanism().fileName();
@@ -328,7 +334,8 @@ final class TransitionRunner {
         }
         var call = new TransitionCall(invocation.caller(), invocation.pseudonym(), invocation.frozen(), verified,
                 key, allowed, change, documentPath);
-        return report(mechanism, unfinalized == null ? save.perform(call) : save.resumeFinalize(call, unfinalized));
+        return report(mechanism, unfinalized == null ? save.perform(call, receipt)
+                : save.resumeFinalize(call, unfinalized, receipt));
     }
 
     /**
