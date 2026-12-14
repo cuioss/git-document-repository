@@ -227,9 +227,6 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 movedHere.add(subscription);
             }
         });
-        // within a listener call only the moves of this operation are delivered: the catch-up of another subscription
-        // would let that subscription's exception cut short the call of a listener that did not throw; the dispatch
-        // outside the call catches it up
         boolean nested = inCallback();
         for (Turn turn : turns()) {
             Subscription subscription = turn.subscription();
