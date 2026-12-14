@@ -38,6 +38,9 @@ final class AuthoredWrites {
     /** The name of the caller argument in the null check of every operation that takes one. */
     private static final String CALLER = "caller";
 
+    /** The name of the attestation argument in the null check of every operation that takes one. */
+    private static final String ATTESTATION = "attestation";
+
     private final CloneWrites writes;
 
     private final PersonDirectory persons;
@@ -133,7 +136,7 @@ final class AuthoredWrites {
      * @return the result of the check
      */
     StoreResult<Void> checkAttestation(Attestation attestation) {
-        return writes.checkAttestation(Objects.requireNonNull(attestation, "attestation"));
+        return writes.checkAttestation(Objects.requireNonNull(attestation, ATTESTATION));
     }
 
     private StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message,
@@ -167,7 +170,7 @@ final class AuthoredWrites {
     SaveResult save(Caller caller, Attestation attestation, DocumentKey key, Map<String, String> expectedBlobIds,
             String message, @Nullable SaveStep step) {
         Objects.requireNonNull(caller, CALLER);
-        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(expectedBlobIds, "expectedBlobIds");
         Objects.requireNonNull(message, "message");
@@ -193,7 +196,7 @@ final class AuthoredWrites {
     StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             @Nullable String expectedCommitId) {
         Objects.requireNonNull(caller, CALLER);
-        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(key, "key");
         StoreResult<Author> author = author(caller);
         if (!author.isOk()) {

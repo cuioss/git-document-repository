@@ -150,7 +150,7 @@ class CatalogCheckTest {
 
     /** Opens the writer of the directory's repository with the collection {@value #COLLECTION} declared. */
     private DirectoryFixtures.Opened open(LocalRemote remote, String alias, Map<String, Object> tree,
-            PersonDirectory persons) throws IOException {
+            PersonDirectory persons) {
         StoreConfiguration configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
         StoreProviders providers = value(StoreProviders.select(configuration, List.of(signing()), List.of(),
                 List.of(persons)));

@@ -347,7 +347,7 @@ final class DirectoryFixtures {
      * @return the writer and the repository of its clone
      */
     static Opened open(LocalRemote remote, String alias, Map<String, Object> tree, Path temp,
-            List<? extends PersonDirectory> directories) throws IOException {
+            List<? extends PersonDirectory> directories) {
         StoreConfiguration configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
         StoreProviders providers = value(StoreProviders.select(configuration, List.of(signing()), List.of(),
                 directories));
@@ -372,7 +372,7 @@ final class DirectoryFixtures {
      * @return the writer and the repository of its clone
      */
     static Opened openPersons(LocalRemote remote, String alias, Map<String, Object> tree, Path temp,
-            PersonDirectory persons) throws IOException {
+            PersonDirectory persons) {
         return openPersons(remote, alias, tree, temp, persons, signing());
     }
 
@@ -389,7 +389,7 @@ final class DirectoryFixtures {
      * @return the writer and the repository of its clone
      */
     static Opened openPersons(LocalRemote remote, String alias, Map<String, Object> tree, Path temp,
-            PersonDirectory persons, SigningKeySource signing) throws IOException {
+            PersonDirectory persons, SigningKeySource signing) {
         StoreConfiguration configuration = value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
         StoreProviders providers = value(StoreProviders.select(configuration, List.of(signing), List.of(),
                 List.of(persons)));
@@ -466,7 +466,7 @@ final class DirectoryFixtures {
      * @param temp   a temporary directory for the bare clone
      * @return the writer and the repository of its clone
      */
-    static Opened open(LocalRemote remote, String alias, Map<String, Object> tree, Path temp) throws IOException {
+    static Opened open(LocalRemote remote, String alias, Map<String, Object> tree, Path temp) {
         return open(remote, alias, tree, temp, List.of(emptyDirectory()));
     }
 
