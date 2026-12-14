@@ -310,6 +310,12 @@ Done when every staged plan has landed and nothing the first epic left open is u
   lessons: six consolidated into `2026-12-14-13-001` and `-002`, one is an owner decision (`SimplifyTestThrows`, Open
   Defects), ten concern `plan-marshall` (97 owed in total). The gate ran with `-Ppre-commit` (its rewrites are in
   candidate 007). The plan's `review-gate` is clean; the operator waived the re-fire of three review steps.
+- 2026-12-14 — **Descriptors as contracts** (the operator's ingestion finding, `data-contracts-ingestion-2026-12-14-001`,
+  read at `ea18209`; spot-checked: the unknown-key divergences hold, its line numbers have moved). Routed as inbound notes
+  to the plans that build the area, no deliverable added (PLAN-15 and PLAN-16 are full): D2, D3, D4 to PLAN-14, D1, D5 and
+  the `kinds.yaml` `x-` question (D10, for Audit Notary's PLAN-03) to PLAN-15, D8 to PLAN-16, D9 to PLAN-07. D6 (advisory
+  schema compatibility report) and D7 (personal-data keyword, a data-protection decision of the owner) fit no staged plan:
+  Watch. D10 owes an answer to `ui-extensibility`'s inbox in `cuioss/Audit-Notary` (operator).
 
 ## Open Defects
 
@@ -423,5 +429,11 @@ Done when every staged plan has landed and nothing the first epic left open is u
   thread is authored under a pseudonym with no entry, orphaned if the person later binds to another one. Keep, or
   refuse writes until an entry exists? No staged plan decides it.
   [keep: open_item — owner question unanswered]
+- **Descriptor contracts D6 and D7 have no plan** (finding `data-contracts-ingestion-2026-12-14-001`): an advisory
+  schema compatibility report (breaking `required`, property, enum and state changes between two revisions of a kind;
+  a person decides, nothing is migrated per Q36) and a personal-data keyword (`"gdr-personal": true`, kept out of
+  listings and logs, listed for an erasure request; the owner's data-protection decision). Stage them after PLAN-14 and
+  PLAN-16, or record them in `owner-register.md`. D10 is owed an answer to Audit Notary (PLAN-15 carries the question).
+  [keep: open_item — no plan, owner decision]
 
 <!-- condensed: history.md -->

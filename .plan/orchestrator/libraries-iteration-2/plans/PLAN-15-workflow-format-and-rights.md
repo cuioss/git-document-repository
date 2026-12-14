@@ -84,6 +84,14 @@ value in a list as held as often as the tip holds it; both go beyond the owner's
 cites an "owner's decision of 2026-12-13" the ledger does not hold. If the owner changes either, this plan's
 workflow format (deliverable 1) is where the format name is named once.
 
+## Inbound from the descriptor-contracts finding (2026-12-14)
+
+`inbox/data-contracts-ingestion-2026-12-14-001.md` (operator, read at `ea18209`; line numbers there have moved) proposes one contract rule for the descriptors. A lead from a read-only analysis, spot-checked by the orchestrator (the unknown-key divergences in `git-forms`, `git-directory` and `git-store` hold). Not a deliverable of this plan unless the plan has room; the owner decides.
+
+- **D1** (one table, one row per descriptor and configuration section: unknown-key policy, how much fails, result shape, who writes it, consequence class; each divergence kept with a reason or aligned, GDR-DIR-2 against the person-entry rule included) fits deliverable 5's ADR, or a documents-only plan.
+- **D5** (a save records the configuration commit or the schema digest it was validated against) fits deliverable 4's trailer.
+- Question for the owner (D10 of the finding, for Audit Notary's PLAN-03): `kinds.yaml` refuses unknown keys; are `x-` keys kept in `kinds.yaml` as this plan keeps them in workflows, or does the display descriptor live in the application's own `category.yaml`?
+
 ## Standing Constraints
 
 - **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where

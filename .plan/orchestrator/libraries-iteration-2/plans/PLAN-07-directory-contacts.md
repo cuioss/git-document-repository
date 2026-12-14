@@ -89,6 +89,12 @@ the files are touched anyway): `PersonYaml.holdsNoContent` skips a leading byte 
 `CatalogCheckTest` has no save-level test for a self-parent, a cycle through a deleted parent, or a save that repairs an
 already-unreadable catalog.
 
+## Inbound from the descriptor-contracts finding (2026-12-14)
+
+`inbox/data-contracts-ingestion-2026-12-14-001.md` (operator, read at `ea18209`; line numbers there have moved) proposes one contract rule for the descriptors. A lead from a read-only analysis, spot-checked by the orchestrator (the unknown-key divergences in `git-forms`, `git-directory` and `git-store` hold). Not a deliverable of this plan unless the plan has room; the owner decides.
+
+- **D9**: PLAN-06 shipped `Catalogs.saveStep()`; expose the same check as a CI main so catalog commits made outside the library are checked too (this plan relies on it).
+
 ## Standing Constraints
 
 - **Names since PLAN-22 (2026-12-11, `main` at `f1f090e`):** the `git-core` types naming a commit or a tree carry the
