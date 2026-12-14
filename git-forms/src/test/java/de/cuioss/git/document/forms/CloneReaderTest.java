@@ -336,6 +336,27 @@ class CloneReaderTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5: a parent line naming an object the walk holds as a tree fails every commit read, cause"
+            + " kept")
+    void parentNamingATreeIsAReadFailure(@InMemory Repository repository) throws Exception {
+        // the parse of the commit reads its tree line first, so JGit 7.8.1 RevWalk.lookupCommit finds a RevTree for the
+        // parent and casts it
+        var broken = MalformedCommits.parentIsItsTreeCommit(repository);
+        var child = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))),
+                broken);
+        var other = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
+        var reader = new CloneReader(repository);
+
+        assertAll(
+                () -> assertMalformed(ClassCastException.class, () -> reader.contains(child.name(), other.name()),
+                        "contains walks the parent"),
+                () -> assertMalformed(ClassCastException.class, () -> reader.trailerValues(broken.name(), word()),
+                        "trailerValues"),
+                () -> assertMalformed(ClassCastException.class, () -> reader.firstParent(broken.name()),
+                        "firstParent"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: a tree that ends inside an entry fails every tree read, cause kept")
     void truncatedTreeIsAReadFailure(@InMemory Repository repository) throws Exception {
         var directory = word();

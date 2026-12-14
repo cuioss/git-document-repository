@@ -34,12 +34,32 @@ import org.eclipse.jgit.lib.TreeFormatter;
  * {@code org.eclipse.jgit} 7.8.1.202611041320-r): a commit whose tree line is no object id, which
  * {@code RevCommit.parseCanonical} reads with {@link org.eclipse.jgit.errors.InvalidObjectIdException}, and a commit
  * whose tree holds a directory that ends inside the name of its one entry, which {@code CanonicalTreeParser} reads past
- * its end with {@link ArrayIndexOutOfBoundsException}. A copy of the shapes of {@code MalformedObjects} of
- * {@code git-store} the reader of this module needs; no object is moved onto a reference.
+ * its end with {@link ArrayIndexOutOfBoundsException}, and a commit whose parent line names its own tree, which
+ * {@code RevWalk.lookupCommit} casts unchecked ({@link ClassCastException}). A copy of the shapes of
+ * {@code MalformedObjects} of {@code git-store} and {@code MalformedCommits} of {@code git-directory} the reader of this
+ * module needs; no object is moved onto a reference.
  */
 final class MalformedCommits {
 
     private MalformedCommits() {
+    }
+
+    /**
+     * Writes a commit whose one parent line names its own tree, the empty tree, so a walk that parsed the commit holds
+     * that id as a tree when it looks the parent up as a commit.
+     *
+     * @param repository the repository
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    static ObjectId parentIsItsTreeCommit(Repository repository) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = inserter.insert(new TreeFormatter());
+            var id = inserter.insert(Constants.OBJ_COMMIT, ("tree " + tree.name() + "\nparent " + tree.name()
+                    + "\nauthor a <> 1234567890 +0000\ncommitter a <> 1234567890 +0000\n\nm\n").getBytes(US_ASCII));
+            inserter.flush();
+            return id;
+        }
     }
 
     /**

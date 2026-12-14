@@ -784,14 +784,19 @@ such objects unchecked (`RevCommit.parseCanonical` and `CanonicalTreeParser`, re
 `v7.8.1.202611041320-r`): a tree or parent line that is no object id raises `InvalidObjectIdException`, a commit that
 ends within its header lines or a tree that ends inside an entry `ArrayIndexOutOfBoundsException`, and a tree or parent
 line naming an object the walk holds as another type `ClassCastException` (`RevWalk.lookupTree`,
-`RevWalk.lookupCommit`). Once the revision is resolved, `history` catches these three by type around the walk, the
+`RevWalk.lookupCommit`). The identities of a returned commit are read from its author and committer lines:
+`RevCommit.getAuthorIdent` and `getCommitterIdent` return `null` for a missing or malformed line, and seconds beyond
+`Instant.MAX` raise `DateTimeException` from `Instant.ofEpochSecond` in `RawParseUtils.parsePersonIdent`. Once the
+revision is resolved, `history` catches the three parse failures and `DateTimeException` by type around the walk, the
 parse of the resolved commit included, and returns that result directly: it carries only the class name, so no
-exception object is built. Every other unchecked exception propagates. `git-store` reports the same failures as
+exception object is built. A commit that changed the path and has no readable author or committer is checked before it
+is described and throws a `CorruptObjectException`, which as an `IOException` is `FAILED` with the same detail. Every
+other unchecked exception propagates. `git-store` reports the same failures as
 `CorruptObjectException` from its package-private `CommitParsing`
 (xref:../../git-store/doc/design.adoc[`git-store` Design], _Failure analysis_). The catch covers `history` only: the
 resolution of the revision, shared with `snapshot` and `log`, and the reads of `snapshot` and `changes` catch none of
-them (`malformedObjectsInTheWalk` of `RepositoryReaderTest`, with the malformed shapes of `MalformedCommits`, a copy of
-those of `git-store`).
+them (`malformedObjectsInTheWalk`, `parentNamingATree` and `unreadableIdentities` of `RepositoryReaderTest`, with the
+malformed shapes of `MalformedCommits`, a copy of those of `git-store` and `git-directory`).
 
 [#GDR-CORE-10]
 == GDR-CORE-10: Git Notes

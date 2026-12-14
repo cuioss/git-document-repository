@@ -16,6 +16,7 @@
 package de.cuioss.git.document.core;
 
 import java.io.IOException;
+import java.time.DateTimeException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -246,19 +247,24 @@ public final class RepositoryReader {
      * {@link #snapshot(Repository, String)}, naming the field {@code revision};</li>
      * <li>{@link GitOutcome#NOT_FOUND} with detail {@code path: not a valid path}: the path is blank, starts or ends
      * with {@code /} or holds an empty segment;</li>
-     * <li>{@link GitOutcome#FAILED}: an I/O failure, or a commit or tree the walk reads that JGit cannot parse; the
-     * detail names the exception class.</li>
+     * <li>{@link GitOutcome#FAILED}: an I/O failure, a commit or tree the walk reads that JGit cannot parse, or a commit
+     * that changed the path whose author or committer line cannot be read; the detail names the exception class.</li>
      * </ul>
      * <p>
      * JGit 7.8.1 (checked against the sources of {@code org.eclipse.jgit} 7.8.1.202611041320-r) parses a malformed
      * commit or tree unchecked: a tree or parent line that is no object id raises {@link InvalidObjectIdException}, a
      * commit that ends within its header lines or a tree that ends inside an entry
      * {@link ArrayIndexOutOfBoundsException}, and a tree or parent line naming an object the walk already holds as
-     * another type {@link ClassCastException}. Once the revision is resolved, every commit and tree the walk reads, the
-     * resolved commit itself included, is read under a catch of these three; each is returned as
-     * {@link GitOutcome#FAILED} with the detail {@code CorruptObjectException}, the simple name of
-     * {@link CorruptObjectException}. The resolution of the revision, which {@link #snapshot(Repository, String)} and
-     * {@code log} share, catches none of them, and every other unchecked exception propagates.
+     * another type {@link ClassCastException}. The identities of a commit the history returns are read from its author
+     * and committer lines: {@code RevCommit.getAuthorIdent} and {@code getCommitterIdent} return {@code null} for a
+     * missing or malformed line, and seconds beyond {@code Instant.MAX} raise {@link DateTimeException} from
+     * {@code Instant.ofEpochSecond} in {@code RawParseUtils.parsePersonIdent}. Once the revision is resolved, every
+     * commit and tree the walk reads, the resolved commit itself included, is read under a catch of the three parse
+     * failures and {@link DateTimeException}, and a commit the history returns is checked for both identities before
+     * it is described; each case is returned as {@link GitOutcome#FAILED} with the detail
+     * {@code CorruptObjectException}, the simple name of {@link CorruptObjectException}. The resolution of the
+     * revision, which {@link #snapshot(Repository, String)} and {@code log} share, catches none of them, and every
+     * other unchecked exception propagates.
      *
      * @param repository the repository
      * @param revision   a reference, by its short or full name, or a full commit id
@@ -282,7 +288,8 @@ public final class RepositoryReader {
             try {
                 return GitResult.ok(walkHistory(walk, Objects.requireNonNull(start.value()), PathFilter.create(path),
                         Math.max(1, maxCount)));
-            } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
+            } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException
+                    | DateTimeException e) {
                 return GitResult.of(GitOutcome.FAILED, CorruptObjectException.class.getSimpleName());
             }
         } catch (IOException e) {
@@ -294,7 +301,8 @@ public final class RepositoryReader {
      * Walks the ancestry of the start commit and collects, newest first, at most {@code limit} commits that changed the
      * path.
      *
-     * @throws IOException for a missing object or an I/O failure
+     * @throws CorruptObjectException for a commit that changed the path without a readable author or committer line
+     * @throws IOException            for a missing object or an I/O failure
      */
     private static List<GitCommitInfo> walkHistory(RevWalk walk, ObjectId startId, PathFilter filter, int limit)
             throws IOException {
@@ -310,6 +318,11 @@ public final class RepositoryReader {
                 break;
             }
             if (changesPath(walk, commit, filter)) {
+                // JGit 7.8.1 RevCommit.getAuthorIdent and getCommitterIdent return null for a missing or malformed
+                // line, which toInfo would dereference
+                if (commit.getAuthorIdent() == null || commit.getCommitterIdent() == null) {
+                    throw new CorruptObjectException(commit, "author or committer");
+                }
                 commits.add(JGitRepositoryOperations.toInfo(commit));
             }
         }

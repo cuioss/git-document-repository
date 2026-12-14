@@ -390,6 +390,41 @@ class RepositoryReaderTest {
                             "a truncated tree is a failure, not an exception"));
         }
 
+        @Test
+        @DisplayName("GDR-CORE-9: a parent line naming an object the walk holds as a tree is FAILED as CorruptObjectException")
+        void parentNamingATree(@InMemory Repository fixture) throws Exception {
+            var path = TestCommits.name();
+            // the parent's parent line names its own tree: JGit 7.8.1 RevWalk.next() parses the parent, whose tree line
+            // the walk reads first, so RevWalk.lookupCommit finds a RevTree and casts it, raising ClassCastException
+            var parent = MalformedCommits.parentIsItsTreeCommit(fixture, treeWith(fixture, path, "parent-"));
+            var tip = commitAt(fixture, start(), treeWith(fixture, path, "tip-"), parent);
+
+            assertEquals(GitResult.of(GitOutcome.FAILED, "CorruptObjectException"),
+                    reader.history(fixture, tip.name(), path, 10), "a parent of another type is a failure");
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-9: a changing commit without author or committer, or with a committer time out of range, is FAILED")
+        void unreadableIdentities(@InMemory Repository fixture) throws Exception {
+            var path = TestCommits.name();
+            var tree = treeWith(fixture, path, "root-");
+            // JGit 7.8.1 RevCommit.getAuthorIdent and getCommitterIdent return null for a missing line, and
+            // RawParseUtils.parsePersonIdent hands seconds beyond Instant.MAX to Instant.ofEpochSecond, which throws
+            // DateTimeException; each commit is a root commit holding the path, so the history describes it
+            var withoutAuthor = MalformedCommits.withoutAuthorCommit(fixture, tree);
+            var withoutCommitter = MalformedCommits.withoutCommitterCommit(fixture, tree);
+            var outOfRange = MalformedCommits.committerOutOfRangeCommit(fixture, tree);
+            var failed = GitResult.of(GitOutcome.FAILED, "CorruptObjectException");
+
+            assertAll(
+                    () -> assertEquals(failed, reader.history(fixture, withoutAuthor.name(), path, 10),
+                            "a commit without an author line"),
+                    () -> assertEquals(failed, reader.history(fixture, withoutCommitter.name(), path, 10),
+                            "a commit without a committer line"),
+                    () -> assertEquals(failed, reader.history(fixture, outOfRange.name(), path, 10),
+                            "a committer time beyond Instant.MAX"));
+        }
+
         /** A generated start time that leaves room for later commits. */
         private static Instant start() {
             return Instant.ofEpochSecond(Generators.integers(0, Integer.MAX_VALUE / 2).next());
