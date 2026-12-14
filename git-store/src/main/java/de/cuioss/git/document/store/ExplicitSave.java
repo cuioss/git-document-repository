@@ -1067,7 +1067,9 @@ final class ExplicitSave {
      * read on demand, writing no object. The blob ids of a directory come from one walk of the base tree, overlaid
      * with the ids of the draft's puts, computed by {@link ObjectInserter.Formatter} without writing an object, and its
      * modes from one walk overlaid with the modes of those puts; no blob is read for them. A read failure surfaces as
-     * an {@link UncheckedIOException}, which ends the save with the passed-on {@link GitOutcome#FAILED}.
+     * an {@link UncheckedIOException}, which ends the save with the passed-on {@link GitOutcome#FAILED}. That includes
+     * a tree of the base that ends inside an entry, for which the {@code CanonicalTreeParser} of JGit 7.8.1 raises
+     * {@link ArrayIndexOutOfBoundsException}.
      */
     private static final class AttemptView implements SaveStep.Attempt {
 
@@ -1134,6 +1136,8 @@ final class ExplicitSave {
                 return Optional.of(DocumentFinalization.mode(rawMode));
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
+            } catch (ArrayIndexOutOfBoundsException e) {
+                throw new UncheckedIOException(brokenTree(base));
             }
         }
 
@@ -1158,6 +1162,8 @@ final class ExplicitSave {
                     }
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
+                } catch (ArrayIndexOutOfBoundsException e) {
+                    throw new UncheckedIOException(brokenTree(base));
                 }
             }
             edits.values().stream().filter(GitTreeEdit.Put.class::isInstance).map(GitTreeEdit::path)
@@ -1245,8 +1251,18 @@ final class ExplicitSave {
                 }
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
+            } catch (ArrayIndexOutOfBoundsException e) {
+                throw new UncheckedIOException(brokenTree(base));
             }
             return files;
+        }
+
+        /**
+         * What the {@code CanonicalTreeParser} of JGit 7.8.1 means with {@link ArrayIndexOutOfBoundsException}: a tree
+         * of the commit ends inside an entry.
+         */
+        private static CorruptObjectException brokenTree(RevCommit commit) {
+            return new CorruptObjectException(commit.getTree(), "tree");
         }
 
         /** Whether a put of the draft at one of the path's parents replaced the directory holding the path. */
@@ -1275,6 +1291,8 @@ final class ExplicitSave {
                     return Optional.empty();
                 }
                 return Optional.of(readBlob(repository, found.getObjectId(0)));
+            } catch (ArrayIndexOutOfBoundsException e) {
+                throw brokenTree(base);
             }
         }
     }

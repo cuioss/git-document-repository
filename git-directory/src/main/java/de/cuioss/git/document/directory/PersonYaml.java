@@ -664,10 +664,15 @@ final class PersonYaml {
      * aside, is the empty flow sequence {@code []} on a line of its own, with that line removed and its trailing
      * comment kept on a line of its own; every other line stays as written.
      *
-     * @return the content without the empty flow sequence, or {@code null} for any other file
+     * @return the content without the empty flow sequence, or {@code null} for any other file, one that is no valid
+     *         UTF-8 included: rewriting it would replace its bytes
      */
     private static byte @Nullable [] withoutEmptyFlowSequence(byte[] content) {
-        String[] lines = new String(content, UTF_8).split("\n", -1);
+        @Nullable String text = decoded(content);
+        if (text == null) {
+            return null;
+        }
+        String[] lines = text.split("\n", -1);
         int found = -1;
         for (int index = 0; index < lines.length; index++) {
             if (EMPTY_FLOW_SEQUENCE.matcher(lines[index]).matches()) {
@@ -709,16 +714,23 @@ final class PersonYaml {
      * decoded with replacement characters, which would take a comment with a broken byte for empty.
      */
     static boolean holdsNoContent(byte[] content) {
-        String text;
-        try {
-            text = UTF_8.newDecoder().decode(ByteBuffer.wrap(content)).toString();
-        } catch (CharacterCodingException e) {
+        @Nullable String text = decoded(content);
+        if (text == null) {
             return false;
         }
         if (!text.isEmpty() && text.charAt(0) == BYTE_ORDER_MARK) {
             text = text.substring(1);
         }
         return text.lines().allMatch(PersonYaml::isOutsideContent);
+    }
+
+    /** The content as text, or {@code null} when it is no valid UTF-8. */
+    private static @Nullable String decoded(byte[] content) {
+        try {
+            return UTF_8.newDecoder().decode(ByteBuffer.wrap(content)).toString();
+        } catch (CharacterCodingException e) {
+            return null;
+        }
     }
 
     /** Tells whether a line holds no content of the document: blank, a comment, a directive or the start marker. */

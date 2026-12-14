@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
+import java.util.Objects;
 import java.util.Set;
 
 
@@ -58,6 +59,19 @@ class PersonYamlTest {
                 () -> assertFalse(PersonYaml.holdsNoContent(broken), "the same with a broken byte"),
                 () -> assertEquals(PersonIndex.Erasure.UNREADABLE, PersonIndex.erasure(broken, PSEUDONYM),
                         "the erasure check"));
+    }
+
+    @Test
+    @DisplayName("Erasures with a byte that is no UTF-8 beside the empty flow sequence are not rewritten")
+    void shouldNotRewriteInvalidUtf8BesideAnEmptyFlowSequence() {
+        byte[] broken = {'#', ' ', (byte) 0xFF, '\n', '[', ']', '\n'};
+        byte[] valid = "# gelöscht\n[]\n".getBytes(UTF_8);
+        byte[] item = PersonYaml.erasureItem(PSEUDONYM, NEW_DATE, Set.of());
+
+        assertAll(
+                () -> assertTrue(new String(Objects.requireNonNull(PersonYaml.appendErasure(valid, item)), UTF_8)
+                        .startsWith("# gelöscht\n- "), "a comment in UTF-8 is kept"),
+                () -> assertNull(PersonYaml.appendErasure(broken, item), "a broken byte is refused"));
     }
 
     @ParameterizedTest(name = "no comment in: {0}")

@@ -43,6 +43,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.logging.LogRecord;
 
 
@@ -82,6 +83,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The per-attempt step of an explicit save against a {@code git-testing} local remote (GDR-STORE-3): the step runs on
@@ -1298,6 +1300,52 @@ class SaveStepTest {
                     () -> assertInstanceOf(SaveResult.Saved.class,
                             fixture.save(author, key, attempt -> new SaveStep.Edits(List.of())),
                             "the locks of the save were released: a second save succeeds"));
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+    @DisplayName("GDR-STORE-3: a tree of the tip that ends inside an entry ends a save whose step reads it as FAILED")
+    void brokenTreeOfTheTipFailsTheReadOfTheStep(String shape, @Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var directory = word();
+        var name = word();
+        var path = directory + "/" + name;
+        var start = commit(remote.repository(), target, Map.of(word(), content()));
+        var author = Author.of(pseudonym());
+        List<Consumer<SaveStep.Attempt>> reads = new ArrayList<>(List.of(
+                attempt -> attempt.paths(directory),
+                attempt -> attempt.tipBlobIds(directory),
+                attempt -> attempt.blobIds(directory),
+                attempt -> attempt.tipModes(directory),
+                attempt -> attempt.modes(directory),
+                attempt -> attempt.tipContent(path)));
+        // the mode of an entry cut inside its object id still reads; cut inside its name, the entry does not
+        if (MalformedObjects.ENDS_IN_NAME.equals(shape)) {
+            reads.add(attempt -> attempt.mode(path));
+        }
+
+        try (var fixture = open(remote)) {
+            fixture.draft(author, key, puts(Map.of(word() + "x", content())));
+            // the fetch of JGit 7.8.1 refuses such a tree itself, so it is written into the clone and not fetched
+            try (Repository clone = new FileRepositoryBuilder().setGitDir(fixture.gitDir().toFile()).setMustExist(true)
+                         .build()) {
+                MalformedObjects.truncatedDirectoryCommit(clone, target, directory, name, shape, start);
+            }
+            fixture.operations().unchangedFetches(reads.size());
+
+            for (Consumer<SaveStep.Attempt> read : reads) {
+                var result = fixture.save(author, key, attempt -> {
+                    read.accept(attempt);
+                    return new SaveStep.Edits(List.of());
+                });
+
+                var notSaved = assertInstanceOf(SaveResult.NotSaved.class, result);
+                assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), notSaved.outcome(), "the read failed");
+                assertNothingLeaks(notSaved.reason(), List.of(directory, name));
+            }
+            assertEquals(List.of(), fixture.operations().pushes(), "nothing was pushed");
         }
     }
 
