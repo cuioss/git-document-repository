@@ -94,17 +94,19 @@ public final class StoreReferences {
     /**
      * The prefix of the clone-only references of the fetched branches, {@code refs/fetched/heads/} (GDR-STORE-26): every
      * fetch of the store writes the remote branch {@code refs/heads/<branch>} to {@code refs/fetched/heads/<branch>},
-     * and the store moves its own {@code refs/heads/<branch>} itself, through the hold ({@link BranchHold}), so while
-     * a key is restricted no reader of the clone sees a tip past an offending commit. Outside {@code refs/heads/},
-     * {@code refs/tags/} and {@code refs/notes/}, so it is never pushed and never listed by a checkpoint.
+     * and only the store moves its own {@code refs/heads/<branch>}: while a key is restricted, the hold
+     * ({@link BranchHold}) moves it to no commit from which an unresolved offending commit is reachable. Outside
+     * {@code refs/heads/}, {@code refs/tags/} and {@code refs/notes/}, so it is never pushed and never listed by a
+     * checkpoint.
      */
     static final String FETCHED_HEADS = "refs/fetched/heads/";
 
     /**
      * The fetch reference specifications of every fetch of the store's branches, Git tags and notes: the branches into
      * {@link #FETCHED_HEADS}, the Git tags and the notes mirrored to the same name, each forced. A pruning fetch with
-     * them deletes only references below these destinations, never a draft, an applied-draft reference or a branch of
-     * the clone, which {@link BranchHold} deletes when its fetched reference is gone.
+     * them deletes references below these destinations and, through the configured {@code remote.origin.fetch}
+     * specification of the clone, a branch the remote deleted ({@link BranchHold}), never a draft or an applied-draft
+     * reference.
      */
     static final List<String> FETCH_REF_SPECS = List.of("+" + HEADS + "*:" + FETCHED_HEADS + "*",
             "+refs/tags/*:refs/tags/*", "+refs/notes/*:refs/notes/*");
