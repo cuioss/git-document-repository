@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -520,6 +521,43 @@ class BranchHoldTest {
                     () -> assertEquals(ObjectId.fromString(version.commitId()),
                             tip(remote.repository(), StoreReferences.MAIN), "the remote main holds the version"),
                     () -> assertEquals(List.of(), writer.heldBranches(), "nothing is held"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a commit checked before the push against another signers list is checked again by the next hold")
+    void recheckedAfterAPushCheckedWithAnotherList(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var mainKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
+        var author = persons.caller(word() + "P0");
+        var strict = writerRestricted(keys, paths);
+        var file = signersFile(strict);
+        var looser = keys.unrestrictedPrincipal() + " " + keys.writer().key().publicKeyLine() + "\n";
+
+        try (var writer = value(open(remote, keys, file))) {
+            value(writer.draft(author, mainKey,
+                    List.of(new GitTreeEdit.Put(paths.outside(), word().getBytes(StandardCharsets.UTF_8))), word()));
+            // the step runs after the hold of the attempt and before the check of the written commit
+            var saved = writer.save(author, ATTESTATION, mainKey, Map.of(), word(), attempt -> {
+                try {
+                    Files.writeString(file, looser);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                return new SaveStep.Edits(List.of());
+            });
+            var commit = assertInstanceOf(SaveResult.Saved.class, saved, () -> "the save is pushed: " + saved);
+            Files.writeString(file, String.join("\n", strict) + "\n");
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(heldMain(history.second(), ObjectId.fromString(commit.commitId())),
+                            writer.heldBranches(), "the pushed commit is held under the first list"),
+                    () -> assertEquals(history.second(), tip(writer.repository(), StoreReferences.MAIN),
+                            "the clone reads the commit before it"));
         }
     }
 

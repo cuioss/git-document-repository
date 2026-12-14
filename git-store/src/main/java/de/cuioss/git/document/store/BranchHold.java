@@ -144,7 +144,9 @@ final class BranchHold {
 
     /**
      * The allowed signers the last hold checked with, when it completed; {@code null} before the first one, after one
-     * that failed and without a configured file. Read and written under the transport lock of the clone only.
+     * that failed, without a configured file, and after a check before a push ({@link #outsidePaths}) that read another
+     * list, since the pushed commit was not judged with this one. Read and written under the transport lock of the clone
+     * only.
      */
     private @Nullable AllowedSigners checkedWith;
 
@@ -264,6 +266,10 @@ final class BranchHold {
             return new StoreResult<>(read.outcome(), null, read.detail());
         }
         AllowedSigners allowed = Objects.requireNonNull(read.value());
+        // the commit is judged with another list than the last hold: the next hold checks every commit again
+        if (!allowed.sameLines(checkedWith)) {
+            checkedWith = null;
+        }
         if (!allowed.restricted()) {
             return StoreResult.ok(Boolean.FALSE);
         }
