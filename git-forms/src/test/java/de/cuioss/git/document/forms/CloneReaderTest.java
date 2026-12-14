@@ -18,6 +18,7 @@ package de.cuioss.git.document.forms;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,6 +42,8 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.errors.CorruptObjectException;
+import org.eclipse.jgit.errors.InvalidObjectIdException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -51,6 +54,7 @@ import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /**
  * The read side of the bare clone of a writer for the transitions: a saved commit read as an attempt reports the mode
@@ -278,5 +282,81 @@ class CloneReaderTest {
                         "an unknown tip"),
                 () -> assertThrows(CloneReader.ReadFailure.class, () -> reader.contains(saved.name(), unknown),
                         "an unknown commit"));
+    }
+
+    /**
+     * Asserts that a read fails as {@link CloneReader.ReadFailure} whose cause is the {@link CorruptObjectException} the
+     * conversion creates, which in turn keeps the exception of JGit as its cause.
+     */
+    private static void assertMalformed(Class<? extends RuntimeException> jgitCause, Executable read, String message) {
+        var failure = assertThrows(CloneReader.ReadFailure.class, read, message);
+        var corrupt = assertInstanceOf(CorruptObjectException.class, failure.getCause(), message);
+        assertInstanceOf(jgitCause, corrupt.getCause(), message);
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a commit with a tree line that is no object id fails every commit read, cause kept")
+    void malformedCommitIsAReadFailure(@InMemory Repository repository) throws Exception {
+        var broken = MalformedCommits.invalidTreeIdCommit(repository);
+        // a reference update parses its target, not the parents of it, so the child may stand on a branch
+        var child = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))),
+                broken);
+        var other = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
+        var draft = Constants.R_HEADS + word();
+        var branch = Constants.R_HEADS + word();
+        point(repository, draft, child);
+        point(repository, branch, other);
+        var path = word();
+        var reader = new CloneReader(repository);
+        var attempt = reader.savedCommit(broken.name());
+
+        assertAll(
+                () -> assertMalformed(InvalidObjectIdException.class,
+                        () -> reader.contains(child.name(), other.name()), "contains walks the parent"),
+                () -> assertMalformed(InvalidObjectIdException.class, () -> reader.trailerValues(broken.name(), word()),
+                        "trailerValues"),
+                () -> assertMalformed(InvalidObjectIdException.class, () -> reader.firstParent(broken.name()),
+                        "firstParent"),
+                () -> assertMalformed(InvalidObjectIdException.class, () -> reader.readAt(broken.name(), path),
+                        "readAt"),
+                () -> assertMalformed(InvalidObjectIdException.class, () -> reader.fileAt(broken.name(), path),
+                        "fileAt"),
+                () -> assertMalformed(InvalidObjectIdException.class, () -> reader.startedFrom(draft, branch, path),
+                        "startedFrom walks to the merge base"),
+                () -> assertMalformed(InvalidObjectIdException.class, () -> attempt.tipContent(path),
+                        "the content of a saved commit"),
+                () -> assertMalformed(InvalidObjectIdException.class, () -> attempt.mode(path),
+                        "the mode of a saved commit"),
+                () -> assertMalformed(InvalidObjectIdException.class, () -> attempt.paths(""),
+                        "the paths of a saved commit"),
+                () -> assertMalformed(InvalidObjectIdException.class, () -> attempt.tipBlobIds(""),
+                        "the blob ids of a saved commit"),
+                () -> assertMalformed(InvalidObjectIdException.class, () -> attempt.tipModes(""),
+                        "the modes of a saved commit"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a tree that ends inside an entry fails every tree read, cause kept")
+    void truncatedTreeIsAReadFailure(@InMemory Repository repository) throws Exception {
+        var directory = word();
+        var name = word();
+        var path = directory + "/" + name;
+        var truncated = MalformedCommits.truncatedDirectoryCommit(repository, directory, name);
+        var ref = Constants.R_HEADS + word();
+        point(repository, ref, truncated);
+        var reader = new CloneReader(repository);
+        var attempt = reader.savedCommit(truncated.name());
+
+        assertAll(
+                () -> assertMalformed(ArrayIndexOutOfBoundsException.class, () -> reader.read(ref, path), "read"),
+                () -> assertMalformed(ArrayIndexOutOfBoundsException.class, () -> reader.file(ref, path), "file"),
+                () -> assertMalformed(ArrayIndexOutOfBoundsException.class, () -> attempt.mode(path),
+                        "the mode of a saved commit"),
+                () -> assertMalformed(ArrayIndexOutOfBoundsException.class, () -> attempt.paths(directory),
+                        "the paths of a saved commit"),
+                () -> assertMalformed(ArrayIndexOutOfBoundsException.class, () -> attempt.blobIds(directory),
+                        "the blob ids of a saved commit"),
+                () -> assertMalformed(ArrayIndexOutOfBoundsException.class, () -> attempt.modes(directory),
+                        "the modes of a saved commit"));
     }
 }

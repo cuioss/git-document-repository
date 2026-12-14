@@ -628,9 +628,12 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Tells whether a tip is a commit or descends from it; a tip or a commit the clone cannot read counts as lacking
-     * it, so the directory stays stale rather than serve an index that may lack the commit.
+     * it, so the directory stays stale rather than serve an index that may lack the commit. That includes a commit on
+     * the way JGit cannot parse, which {@link CommitReads} converts into a
+     * {@link org.eclipse.jgit.errors.CorruptObjectException}, and an id that is no object id. Package-private as the
+     * seam of a test that walks a history of the clone no fetch delivers.
      */
-    private static boolean contains(Repository repository, @Nullable String tipId, String commitId) {
+    static boolean contains(Repository repository, @Nullable String tipId, String commitId) {
         if (tipId == null) {
             return false;
         }
@@ -638,10 +641,12 @@ public final class GitPersonDirectory implements PersonDirectory {
             return true;
         }
         // JGit 7.8.1 RevWalk.isMergedInto(base, tip): true when a path of commits leads from tip to base, the merge
-        // base walk; it throws MissingObjectException, IncorrectObjectTypeException or IOException, caught here
+        // base walk; it throws MissingObjectException, IncorrectObjectTypeException or IOException, caught here, and
+        // CommitReads turns an unchecked parse failure of a commit on the way into CorruptObjectException, an
+        // IOException; ObjectId.fromString throws an IllegalArgumentException for an id that is no object id
         try (var walk = new RevWalk(repository)) {
-            return walk.isMergedInto(walk.parseCommit(ObjectId.fromString(commitId)),
-                    walk.parseCommit(ObjectId.fromString(tipId)));
+            return CommitReads.isMergedInto(walk, CommitReads.parseCommit(walk, ObjectId.fromString(commitId)),
+                    CommitReads.parseCommit(walk, ObjectId.fromString(tipId)));
         } catch (IOException | IllegalArgumentException e) {
             return false;
         }

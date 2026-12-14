@@ -65,6 +65,7 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Constants;
@@ -88,6 +89,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The explicit save against a {@code git-testing} local remote: one squash commit on the fetched tip pushed with lease
@@ -2021,6 +2023,47 @@ class ExplicitSaveTest {
                                 ScriptedRepositoryOperations.SCRIPTED), result, "passed on"),
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "no push"),
                         () -> assertEquals(tipId, tip(remote.repository(), target), "the remote is unchanged"));
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Malformed fetched objects (GDR-STORE-3)")
+    class MalformedFetched {
+
+        /**
+         * A fetched tip whose tree holds a directory that ends inside its one entry, under a draft that writes into that
+         * directory: the check for a file of the tip below the written path reads the truncated tree, which the
+         * {@code CanonicalTreeParser} of JGit 7.8.1 reads with {@link ArrayIndexOutOfBoundsException}. The save ends as
+         * the passed-on {@code FAILED} naming the class of the converted exception, and nothing escapes raw. The fetch of
+         * JGit 7.8.1 refuses such a tree itself, so the tip is written into the clone and the fetch of the attempt
+         * changes nothing.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @DisplayName("GDR-STORE-3: a fetched tip with a truncated tree ends the save as FAILED, nothing pushed")
+        void truncatedTreeOfTheTipIsPassedOn(String shape, @Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var start = commit(remote.repository(), target, files(word()));
+            var directory = word();
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.draft(author, key, puts(files(directory + "/" + word())));
+                try (Repository clone = fixture.openClone()) {
+                    MalformedObjects.truncatedDirectoryCommit(clone, target, directory, word(), shape, start);
+                }
+                fixture.operations().unchangedFetches(1);
+
+                var result = fixture.save(author, key, Map.of());
+
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.FAILED),
+                                target + ": " + CorruptObjectException.class.getSimpleName()), result,
+                                "failed, naming the converted class"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "no push"),
+                        () -> assertEquals(start, tip(remote.repository(), target), "the remote is unchanged"));
             }
         }
     }

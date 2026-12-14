@@ -573,7 +573,9 @@ final class PersonSave {
          * @param path     the repository-relative path
          * @return the full blob id, or {@code null} when the commit holds no regular file, executable file or symbolic
          *         link there
-         * @throws UncheckedIOException if the commit or a tree cannot be read
+         * @throws UncheckedIOException if the commit or a tree cannot be read, also when JGit cannot parse it: that
+         *                              is a {@link org.eclipse.jgit.errors.CorruptObjectException} of
+         *                              {@link CommitReads} with the JGit exception as its cause
          */
         @Nullable
         String blobId(String commitId, String path);
@@ -587,8 +589,10 @@ final class PersonSave {
          * since its {@code getCachedBytes(int)} returns a cached object whole whatever the limit unless the object
          * {@code isLarge()}; the blob id of a file is found with JGit 7.8.1
          * {@code TreeWalk.forPath(ObjectReader, String, AnyObjectId...)} on the tree of the commit, parsed by a
-         * {@code RevWalk} over the same reader. The statements on {@code ObjectReader}, {@code WindowCursor} and
-         * {@code ObjectLoader} are checked against the sources of {@code org.eclipse.jgit} 7.8.1.202611041320-r.
+         * {@code RevWalk} over the same reader, both through {@link CommitReads}, so a commit or a tree JGit cannot
+         * parse fails the read as a {@link org.eclipse.jgit.errors.CorruptObjectException}. The statements on
+         * {@code ObjectReader}, {@code WindowCursor} and {@code ObjectLoader} are checked against the sources of
+         * {@code org.eclipse.jgit} 7.8.1.202611041320-r.
          *
          * @param reader the reader of the clone, open for as long as the objects are asked
          * @return the objects
@@ -621,8 +625,9 @@ final class PersonSave {
                 @Override
                 public @Nullable String blobId(String commitId, String path) {
                     try (var walk = new RevWalk(reader)) {
-                        RevTree tree = walk.parseCommit(ObjectId.fromString(commitId)).getTree();
-                        try (TreeWalk found = TreeWalk.forPath(reader, path, tree)) {
+                        RevTree tree = CommitReads.parseCommit(walk, ObjectId.fromString(commitId)).getTree();
+                        try (TreeWalk found = CommitReads.read(tree, "tree",
+                                () -> TreeWalk.forPath(reader, path, tree))) {
                             if (found == null) {
                                 return null;
                             }

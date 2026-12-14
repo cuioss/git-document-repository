@@ -31,6 +31,9 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreReferences;
+import org.eclipse.jgit.errors.CorruptObjectException;
+import org.eclipse.jgit.errors.InvalidObjectIdException;
+import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
@@ -51,7 +54,9 @@ import org.jspecify.annotations.Nullable;
  * file the draft started from, and a saved commit read as the attempt of a save, whose
  * {@link SaveStep.Attempt#mode(String)} reports the mode of a regular, executable or symbolic-link file and no mode for
  * a directory or a gitlink, as the view of the store does. It only reads the clone; an I/O failure, and a file larger than {@link OutputCheck#MAX_FILE_BYTES},
- * is a {@link ReadFailure}. A reader serves the thread of one transition.
+ * is a {@link ReadFailure}. So is a fetched commit or tree that JGit cannot parse: every read of a commit, a commit
+ * walk or a tree converts JGit's unchecked parse failure into a {@link CorruptObjectException} with that failure as its
+ * cause ({@link #malformed}). A reader serves the thread of one transition.
  */
 final class CloneReader {
 
@@ -162,12 +167,16 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
      */
     boolean contains(String tipCommitId, String commitId) {
+        ObjectId tipId = ObjectId.fromString(tipCommitId);
+        ObjectId id = ObjectId.fromString(commitId);
         try (RevWalk walk = new RevWalk(repository)) {
-            RevCommit tip = walk.parseCommit(ObjectId.fromString(tipCommitId));
-            RevCommit commit = walk.parseCommit(ObjectId.fromString(commitId));
+            RevCommit tip = walk.parseCommit(tipId);
+            RevCommit commit = walk.parseCommit(id);
             return walk.isMergedInto(commit, tip);
         } catch (IOException e) {
             throw new ReadFailure(e);
+        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
+            throw malformed(tipId, e);
         }
     }
 
@@ -240,10 +249,13 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
      */
     List<String> trailerValues(String commitId, String key) {
+        ObjectId id = ObjectId.fromString(commitId);
         try (RevWalk walk = new RevWalk(repository)) {
-            return List.copyOf(walk.parseCommit(ObjectId.fromString(commitId)).getFooterLines(key));
+            return List.copyOf(walk.parseCommit(id).getFooterLines(key));
         } catch (IOException e) {
             throw new ReadFailure(e);
+        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
+            throw malformed(id, e);
         }
     }
 
@@ -255,11 +267,14 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
      */
     Optional<String> firstParent(String commitId) {
+        ObjectId id = ObjectId.fromString(commitId);
         try (RevWalk walk = new RevWalk(repository)) {
-            RevCommit commit = walk.parseCommit(ObjectId.fromString(commitId));
+            RevCommit commit = walk.parseCommit(id);
             return commit.getParentCount() == 0 ? Optional.empty() : Optional.of(commit.getParent(0).name());
         } catch (IOException e) {
             throw new ReadFailure(e);
+        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
+            throw malformed(id, e);
         }
     }
 
@@ -282,6 +297,8 @@ final class CloneReader {
             return Optional.of(new GitTreeEdit.Put(path, load(file.getObjectId(0)), mode.get()));
         } catch (IOException e) {
             throw new ReadFailure(e);
+        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
+            throw malformed(commit, e);
         }
     }
 
@@ -341,12 +358,27 @@ final class CloneReader {
                 return null;
             }
             walk.setRevFilter(RevFilter.MERGE_BASE);
-            walk.markStart(walk.parseCommit(one.getObjectId()));
-            walk.markStart(walk.parseCommit(other.getObjectId()));
-            RevCommit found = walk.next();
-            return found == null ? null : found.copy();
+            return mergeBase(walk, one.getObjectId(), other.getObjectId());
         } catch (IOException e) {
             throw new ReadFailure(e);
+        }
+    }
+
+    /**
+     * The merge base of two commits by a walk set to {@code RevFilter.MERGE_BASE}, or {@code null} when they have no
+     * common commit.
+     *
+     * @throws IOException for an I/O failure while reading the clone
+     * @throws ReadFailure for a commit on the way JGit cannot parse
+     */
+    private static @Nullable ObjectId mergeBase(RevWalk walk, ObjectId one, ObjectId other) throws IOException {
+        try {
+            walk.markStart(walk.parseCommit(one));
+            walk.markStart(walk.parseCommit(other));
+            RevCommit found = walk.next();
+            return found == null ? null : found.copy();
+        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
+            throw malformed(one, e);
         }
     }
 
@@ -365,6 +397,8 @@ final class CloneReader {
             return Optional.of(load(file.getObjectId(0)));
         } catch (IOException e) {
             throw new ReadFailure(e);
+        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
+            throw malformed(commit, e);
         }
     }
 
@@ -426,12 +460,14 @@ final class CloneReader {
         @Override
         public Optional<GitTreeEdit.Mode> mode(String path) {
             Objects.requireNonNull(path, "path");
+            ObjectId id = ObjectId.fromString(commitId);
             try (RevWalk walk = new RevWalk(repository);
-                 TreeWalk file = TreeWalk.forPath(repository, path,
-                         walk.parseCommit(ObjectId.fromString(commitId)).getTree())) {
+                 TreeWalk file = TreeWalk.forPath(repository, path, walk.parseCommit(id).getTree())) {
                 return file == null ? Optional.empty() : modeOf(file.getRawMode(0));
             } catch (IOException e) {
                 throw new ReadFailure(e);
+            } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
+                throw malformed(id, e);
             }
         }
 
@@ -439,8 +475,9 @@ final class CloneReader {
         public List<String> paths(String directory) {
             String prefix = directory.isEmpty() ? "" : directory + "/";
             List<String> paths = new ArrayList<>();
+            ObjectId id = ObjectId.fromString(commitId);
             try (RevWalk walk = new RevWalk(repository); TreeWalk tree = new TreeWalk(repository)) {
-                tree.addTree(walk.parseCommit(ObjectId.fromString(commitId)).getTree());
+                tree.addTree(walk.parseCommit(id).getTree());
                 tree.setRecursive(true);
                 while (tree.next()) {
                     if (tree.getPathString().startsWith(prefix)) {
@@ -449,6 +486,8 @@ final class CloneReader {
                 }
             } catch (IOException e) {
                 throw new ReadFailure(e);
+            } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
+                throw malformed(id, e);
             }
             return paths.stream().sorted().toList();
         }
@@ -482,8 +521,9 @@ final class CloneReader {
             Objects.requireNonNull(directory, "directory");
             String prefix = directory.isEmpty() ? "" : directory + "/";
             Map<String, V> files = new TreeMap<>();
+            ObjectId id = ObjectId.fromString(commitId);
             try (RevWalk walk = new RevWalk(repository); TreeWalk tree = new TreeWalk(repository)) {
-                tree.addTree(walk.parseCommit(ObjectId.fromString(commitId)).getTree());
+                tree.addTree(walk.parseCommit(id).getTree());
                 tree.setRecursive(true);
                 if (!directory.isEmpty()) {
                     // JGit 7.8.1 PathFilter.create matches the directory and every path below it
@@ -498,9 +538,31 @@ final class CloneReader {
                 }
             } catch (IOException e) {
                 throw new ReadFailure(e);
+            } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
+                throw malformed(id, e);
             }
             return Collections.unmodifiableMap(files);
         }
+    }
+
+    /**
+     * The failure of a read that met an object the clone holds but JGit 7.8.1 cannot parse (checked against its source):
+     * a tree or parent line of a commit that is no object id ({@link InvalidObjectIdException}), a commit that ends
+     * within its header lines or a tree that ends inside an entry ({@link ArrayIndexOutOfBoundsException}), or a tree or
+     * parent line naming an object the walk holds as another type ({@link ClassCastException}). It is the
+     * {@link CorruptObjectException} that means, naming the commit the read started at, with the exception of JGit as
+     * its cause, so no raw JGit exception leaves the reader. The store's own conversion is package-private to
+     * {@code git-store}; this one is the reader's.
+     *
+     * @param commit the commit the read started at
+     * @param cause  the exception of JGit
+     * @return the failure
+     */
+    private static ReadFailure malformed(AnyObjectId commit, RuntimeException cause) {
+        var corrupt = new CorruptObjectException(commit, "commit");
+        // JGit 7.8.1 CorruptObjectException(AnyObjectId, String) sets no cause
+        corrupt.initCause(cause);
+        return new ReadFailure(corrupt);
     }
 
     /** An I/O failure while reading the clone; its message is unused, its cause names the kind of failure. */

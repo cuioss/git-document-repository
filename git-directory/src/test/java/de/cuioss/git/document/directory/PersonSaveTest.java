@@ -29,8 +29,10 @@ import static de.cuioss.git.document.directory.PersonSave.path;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -47,12 +49,18 @@ import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Draft;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.errors.CorruptObjectException;
+import org.eclipse.jgit.errors.InvalidObjectIdException;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectReader;
+import org.eclipse.jgit.lib.Repository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -181,6 +189,35 @@ class PersonSaveTest {
             assertAll(
                     () -> assertEquals(StoreOutcome.MALFORMED, failed.result().outcome()),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit"));
+        }
+    }
+
+    /**
+     * Asserts that the blob id read fails as {@link UncheckedIOException} whose cause is the
+     * {@link CorruptObjectException} of {@link CommitReads}, which keeps the exception of JGit as its cause.
+     */
+    private static void assertMalformed(Class<? extends RuntimeException> jgitCause, Executable read, String message) {
+        var failure = assertThrows(UncheckedIOException.class, read, message);
+        var corrupt = assertInstanceOf(CorruptObjectException.class, failure.getCause(), message);
+        assertInstanceOf(jgitCause, corrupt.getCause(), message);
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: the blob id of the person save fails as an I/O failure on a commit or tree JGit cannot parse")
+    void shouldFailTheBlobIdOfAMalformedCommit(@InMemory Repository repository) throws Exception {
+        var broken = MalformedCommits.invalidTreeIdCommit(repository);
+        String persons = PersonIndex.PERSONS.substring(0, PersonIndex.PERSONS.length() - 1);
+        String entry = new Pseudonyms().next();
+        var truncated = MalformedCommits.truncatedDirectoryCommit(repository, persons, entry + ".yaml");
+
+        try (ObjectReader reader = repository.newObjectReader()) {
+            var objects = PersonSave.TipObjects.of(reader);
+
+            assertAll(
+                    () -> assertMalformed(InvalidObjectIdException.class,
+                            () -> objects.blobId(broken.name(), path(entry)), "a commit JGit cannot parse"),
+                    () -> assertMalformed(ArrayIndexOutOfBoundsException.class,
+                            () -> objects.blobId(truncated.name(), path(entry)), "a tree that ends inside an entry"));
         }
     }
 

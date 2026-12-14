@@ -65,6 +65,7 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -83,6 +84,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The finalizing of a document or numbered entry into a version against a {@code git-testing} local remote
@@ -1898,6 +1901,47 @@ class FinalizeVersionTest {
                             "number 0"),
                     () -> assertNotEquals(StoreReferences.version(key, 1), StoreReferences.version(key, 2),
                             "one reference per version"));
+        }
+    }
+
+    @Nested
+    @DisplayName("Malformed fetched objects (GDR-STORE-6)")
+    class MalformedFetched {
+
+        /**
+         * A fetched working branch whose tree holds a directory that ends inside its one entry, with no {@code main}: the
+         * version commit keeps the tree of the working branch, so the finalize walks it for a gitlink, and the
+         * {@code CanonicalTreeParser} of JGit 7.8.1 reads the truncated tree with {@link ArrayIndexOutOfBoundsException}.
+         * The finalize ends as the passed-on {@code FAILED} naming the class of the converted exception, and nothing
+         * escapes raw. The fetch of JGit 7.8.1 refuses such a tree itself, so the tip is written into the clone and the
+         * fetch of the attempt changes nothing.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @DisplayName("GDR-STORE-6: a fetched working branch with a truncated tree ends the finalize as FAILED")
+        void truncatedTreeOfTheSourceIsPassedOn(String shape, @Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var target = StoreReferences.target(key);
+            var start = commit(remote.repository(), target, files(key.collection().name() + "/" + key.id() + ".json"));
+            var directory = word();
+            var name = word();
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                MalformedObjects.truncatedDirectoryCommit(fixture.writer().repository(), target, directory, name,
+                        shape, start);
+                fixture.operations().unchangedFetches(1);
+
+                var result = fixture.finalizeVersion(author, key);
+
+                assertAll(
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(), "failed"),
+                        () -> assertEquals(target + ": " + CorruptObjectException.class.getName(), result.detail(),
+                                "naming the converted class"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing was pushed"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.MAIN), "no main"),
+                        () -> assertNothingLeaks(result.detail(), List.of(directory, name)));
+            }
         }
     }
 }

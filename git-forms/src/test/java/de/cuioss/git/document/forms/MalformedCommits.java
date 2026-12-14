@@ -1,0 +1,91 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.forms;
+
+import static java.nio.charset.StandardCharsets.US_ASCII;
+
+import java.io.IOException;
+
+
+import org.eclipse.jgit.lib.CommitBuilder;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
+
+/**
+ * Commits a remote may send that JGit 7.8.1 reads with an unchecked exception (checked against the sources of
+ * {@code org.eclipse.jgit} 7.8.1.202611041320-r): a commit whose tree line is no object id, which
+ * {@code RevCommit.parseCanonical} reads with {@link org.eclipse.jgit.errors.InvalidObjectIdException}, and a commit
+ * whose tree holds a directory that ends inside the name of its one entry, which {@code CanonicalTreeParser} reads past
+ * its end with {@link ArrayIndexOutOfBoundsException}. A copy of the shapes of {@code MalformedObjects} of
+ * {@code git-store} the reader of this module needs; no object is moved onto a reference.
+ */
+final class MalformedCommits {
+
+    private MalformedCommits() {
+    }
+
+    /**
+     * Writes a commit whose tree line is no object id; no reference can point at it, since a reference update parses
+     * its new target.
+     *
+     * @param repository the repository
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    static ObjectId invalidTreeIdCommit(Repository repository) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var id = inserter.insert(Constants.OBJ_COMMIT,
+                    ("tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n").getBytes(US_ASCII));
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /**
+     * Writes a commit whose root tree is whole and holds one directory whose tree ends inside the name of its one
+     * entry; a reference may point at it, since a reference update parses the commit and not its tree.
+     *
+     * @param repository the repository
+     * @param directory  the name of the directory
+     * @param name       the name of the entry of the truncated tree
+     * @param parents    the parents of the commit
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    static ObjectId truncatedDirectoryCommit(Repository repository, String directory, String name,
+            ObjectId... parents) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var root = new TreeFormatter();
+            root.append(directory, FileMode.TREE,
+                    inserter.insert(Constants.OBJ_TREE, ("100644 " + name).getBytes(US_ASCII)));
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent("a", "");
+            commit.setTreeId(inserter.insert(root));
+            commit.setParentIds(parents);
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage("m");
+            var id = inserter.insert(commit);
+            inserter.flush();
+            return id;
+        }
+    }
+}

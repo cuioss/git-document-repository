@@ -171,7 +171,10 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Every blob the save reads, of the draft and of the fetched base, is read bounded by {@link #BLOB_LIMIT}; a larger one
  * ends the attempt like an unreadable object, as the passed-on {@link GitOutcome#FAILED} naming the class of the
- * exception only.
+ * exception only. So does a commit of the draft or of the fetched history that JGit 7.8.1 cannot parse, and a tree of
+ * the draft or of the fetched base that ends inside an entry: every commit parse and commit walk of an attempt, and
+ * every read of those trees, goes through {@link CommitParsing}, which turns JGit's unchecked parse failure into a
+ * {@link CorruptObjectException} keeping it as the cause, so no raw JGit exception leaves the save.
  * <p>
  * A detail names a reference or a field, never a path, a content, a pseudonym or an address (GDR-NFR-3).
  */
@@ -518,9 +521,9 @@ final class ExplicitSave {
             StoreEvents.fetched(fetched.value(), request.updates());
             Base base = base(repository, request.target());
             try (RevWalk walk = new RevWalk(repository)) {
-                RevCommit draftCommit = walk.parseCommit(drafted.draft());
+                RevCommit draftCommit = CommitParsing.parseCommit(walk, drafted.draft());
                 @Nullable ObjectId baseId = base.commit();
-                @Nullable RevCommit baseCommit = baseId == null ? null : walk.parseCommit(baseId);
+                @Nullable RevCommit baseCommit = baseId == null ? null : CommitParsing.parseCommit(walk, baseId);
                 var changes = changes(repository, draftCommit, baseCommit, drafted.applied());
                 if (!changes.isOk()) {
                     return Optional.of(passedOn(changes));
@@ -692,13 +695,13 @@ final class ExplicitSave {
             return false;
         }
         try (RevWalk walk = new RevWalk(repository); var formatter = new ObjectInserter.Formatter()) {
-            RevTree tree = walk.parseCommit(tip).getTree();
+            RevTree tree = CommitParsing.parseCommit(walk, tip).getTree();
             for (GitTreeEdit edit : edits) {
                 if (!isWritablePath(edit)) {
                     return false;
                 }
                 // JGit 7.8.1 TreeWalk.forPath returns null for a path the tree does not hold
-                try (TreeWalk held = TreeWalk.forPath(repository, edit.path(), tree)) {
+                try (TreeWalk held = forPath(repository, edit.path(), tree)) {
                     boolean same = switch (edit) {
                         case GitTreeEdit.Delete delete -> held == null || held.isSubtree();
                         // a directory or a gitlink never holds the id of a blob, so only a file reaches the mode
@@ -713,6 +716,18 @@ final class ExplicitSave {
             }
         }
         return true;
+    }
+
+    /**
+     * {@code TreeWalk.forPath} of JGit 7.8.1 on a tree of the draft or of the fetched base: a tree that ends inside an
+     * entry, which its {@code CanonicalTreeParser} reads with {@link ArrayIndexOutOfBoundsException}, is converted into
+     * the {@link CorruptObjectException} that ends the save as the passed-on {@link GitOutcome#FAILED}
+     * ({@link CommitParsing#read}).
+     *
+     * @return the walk standing on the path, or {@code null} when the tree does not hold it
+     */
+    private static @Nullable TreeWalk forPath(Repository repository, String path, RevTree tree) throws IOException {
+        return CommitParsing.read(tree, "tree", () -> TreeWalk.forPath(repository, path, tree));
     }
 
     /**
@@ -770,13 +785,16 @@ final class ExplicitSave {
     private GitResult<List<PathChange>> changes(Repository repository, RevCommit draft, @Nullable RevCommit base,
             @Nullable ObjectId applied) throws IOException {
         if (applied != null && descends(repository, draft, applied)) {
-            return reader.changes(repository, applied.name(), draft.name());
+            return CommitParsing.read(draft, "commit",
+                    () -> reader.changes(repository, applied.name(), draft.name()));
         }
         @Nullable ObjectId mergeBase = base == null ? null : mergeBase(repository, draft, base);
         if (mergeBase != null) {
-            return reader.changes(repository, mergeBase.name(), draft.name());
+            return CommitParsing.read(draft, "commit",
+                    () -> reader.changes(repository, mergeBase.name(), draft.name()));
         }
-        return GitResult.ok(entries(repository, draft.getTree()));
+        RevTree tree = draft.getTree();
+        return GitResult.ok(CommitParsing.read(tree, "tree", () -> entries(repository, tree)));
     }
 
     /**
@@ -801,9 +819,9 @@ final class ExplicitSave {
             throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
             walk.setRevFilter(RevFilter.MERGE_BASE);
-            walk.markStart(walk.parseCommit(draft));
-            walk.markStart(walk.parseCommit(base));
-            RevCommit found = walk.next();
+            walk.markStart(CommitParsing.parseCommit(walk, draft));
+            walk.markStart(CommitParsing.parseCommit(walk, base));
+            RevCommit found = CommitParsing.next(walk, base);
             return found == null ? null : found.copy();
         }
     }
@@ -811,7 +829,8 @@ final class ExplicitSave {
     /** Whether the draft commit descends from, or is, the commit a former save applied. */
     private static boolean descends(Repository repository, RevCommit draft, ObjectId applied) throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
-            return walk.isMergedInto(walk.parseCommit(applied), walk.parseCommit(draft));
+            return CommitParsing.isMergedInto(walk, CommitParsing.parseCommit(walk, applied),
+                    CommitParsing.parseCommit(walk, draft));
         }
     }
 
@@ -850,8 +869,15 @@ final class ExplicitSave {
                 return true;
             }
         }
+        RevTree tree = base.getTree();
+        return CommitParsing.read(tree, "tree", () -> holdsUnchangedBelow(repository, path, changed, tree));
+    }
+
+    /** Whether the tree holds a path below the path that the draft did not change. */
+    private static boolean holdsUnchangedBelow(Repository repository, String path, Set<String> changed, RevTree tree)
+            throws IOException {
         try (TreeWalk below = new TreeWalk(repository)) {
-            below.addTree(base.getTree());
+            below.addTree(tree);
             below.setRecursive(true);
             below.setFilter(PathFilter.create(path));
             while (below.next()) {
@@ -900,7 +926,7 @@ final class ExplicitSave {
 
     /** Whether the commit holds a file, anything but a directory, at the path. */
     private static boolean isFile(Repository repository, String path, RevCommit commit) throws IOException {
-        try (TreeWalk found = TreeWalk.forPath(repository, path, commit.getTree())) {
+        try (TreeWalk found = forPath(repository, path, commit.getTree())) {
             return found != null && !FileMode.TREE.equals(found.getRawMode(0));
         }
     }
@@ -910,7 +936,7 @@ final class ExplicitSave {
         if (commit == null) {
             return ObjectId.zeroId();
         }
-        try (TreeWalk found = TreeWalk.forPath(repository, path, commit.getTree())) {
+        try (TreeWalk found = forPath(repository, path, commit.getTree())) {
             return found == null ? ObjectId.zeroId() : found.getObjectId(0);
         }
     }
@@ -938,7 +964,7 @@ final class ExplicitSave {
             if (change.type() == ChangeType.DELETED) {
                 edits.add(new GitTreeEdit.Delete(change.path()));
             } else {
-                try (TreeWalk found = TreeWalk.forPath(repository, change.path(), draftTree)) {
+                try (TreeWalk found = forPath(repository, change.path(), draftTree)) {
                     TreeWalk entry = Objects.requireNonNull(found, "a changed path exists on the draft");
                     byte[] content = readBlob(repository, entry.getObjectId(0));
                     edits.add(new GitTreeEdit.Put(change.path(), content,
@@ -951,7 +977,7 @@ final class ExplicitSave {
 
     /** The raw mode of an added or modified path in the draft tree, read from the tree entry without its object. */
     private static int draftMode(Repository repository, PathChange change, RevTree draftTree) throws IOException {
-        try (TreeWalk found = TreeWalk.forPath(repository, change.path(), draftTree)) {
+        try (TreeWalk found = forPath(repository, change.path(), draftTree)) {
             return Objects.requireNonNull(found, "a changed path exists on the draft").getRawMode(0);
         }
     }
@@ -1151,7 +1177,7 @@ final class ExplicitSave {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             } catch (ArrayIndexOutOfBoundsException e) {
-                throw new UncheckedIOException(brokenTree(base));
+                throw new UncheckedIOException(brokenTree(base, e));
             }
         }
 
@@ -1177,7 +1203,7 @@ final class ExplicitSave {
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 } catch (ArrayIndexOutOfBoundsException e) {
-                    throw new UncheckedIOException(brokenTree(base));
+                    throw new UncheckedIOException(brokenTree(base, e));
                 }
             }
             edits.values().stream().filter(GitTreeEdit.Put.class::isInstance).map(GitTreeEdit::path)
@@ -1266,17 +1292,17 @@ final class ExplicitSave {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             } catch (ArrayIndexOutOfBoundsException e) {
-                throw new UncheckedIOException(brokenTree(base));
+                throw new UncheckedIOException(brokenTree(base, e));
             }
             return files;
         }
 
         /**
          * What the {@code CanonicalTreeParser} of JGit 7.8.1 means with {@link ArrayIndexOutOfBoundsException}: a tree
-         * of the commit ends inside an entry.
+         * of the commit ends inside an entry. The exception is kept as the cause ({@link CommitParsing#corrupt}).
          */
-        private static CorruptObjectException brokenTree(RevCommit commit) {
-            return new CorruptObjectException(commit.getTree(), "tree");
+        private static CorruptObjectException brokenTree(RevCommit commit, ArrayIndexOutOfBoundsException cause) {
+            return CommitParsing.corrupt(commit.getTree(), "tree", cause);
         }
 
         /** Whether a put of the draft at one of the path's parents replaced the directory holding the path. */
@@ -1306,7 +1332,7 @@ final class ExplicitSave {
                 }
                 return Optional.of(readBlob(repository, found.getObjectId(0)));
             } catch (ArrayIndexOutOfBoundsException e) {
-                throw brokenTree(base);
+                throw brokenTree(base, e);
             }
         }
     }

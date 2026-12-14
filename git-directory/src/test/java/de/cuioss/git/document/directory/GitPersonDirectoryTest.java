@@ -61,12 +61,14 @@ import de.cuioss.git.document.store.StoreConfiguration;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreProviders;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -1031,5 +1033,26 @@ class GitPersonDirectoryTest {
                     () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(added)), "the new entry"),
                     () -> assertSame(before, value(persons.entry(kept)), "the unchanged entry is reused"));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a tip whose history JGit cannot parse lacks the saved commit, so the directory stays stale")
+    void shouldTreatAnUnparsableHistoryAsLackingTheCommit(@InMemory Repository repository) throws Exception {
+        var saved = MalformedCommits.childOf(repository);
+        var afterHeader = MalformedCommits.childOf(repository, MalformedCommits.endsAfterTreeLineCommit(repository));
+        var afterInvalidId = MalformedCommits.childOf(repository, MalformedCommits.invalidTreeIdCommit(repository));
+        var parentIsItsTree = MalformedCommits.parentIsItsTreeCommit(repository);
+
+        assertAll(
+                () -> assertFalse(GitPersonDirectory.contains(repository, afterHeader.name(), saved.name()),
+                        "a parent that ends after its tree line"),
+                () -> assertFalse(GitPersonDirectory.contains(repository, afterInvalidId.name(), saved.name()),
+                        "a parent whose tree line is no object id"),
+                () -> assertFalse(GitPersonDirectory.contains(repository, parentIsItsTree.name(), saved.name()),
+                        "a tip whose parent line names its own tree"),
+                () -> assertFalse(GitPersonDirectory.contains(repository, saved.name(), afterHeader.name()),
+                        "the saved commit descends from none of them"),
+                () -> assertTrue(GitPersonDirectory.contains(repository, saved.name(), saved.name()),
+                        "the commit itself"));
     }
 }

@@ -128,7 +128,9 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
      * @param scope      what the reader of the tip reads
      * @return {@link de.cuioss.git.document.store.StoreOutcome#OK} with the tip, empty when the clone has no
      *         {@code main}; or the passed-on {@link GitOutcome#FAILED} naming the exception class when the reference,
-     *         the commit or a tree cannot be read
+     *         the commit or a tree cannot be read, a tip commit or a tree JGit cannot parse included, which
+     *         {@link CommitReads} converts into an {@link org.eclipse.jgit.errors.CorruptObjectException} keeping the
+     *         JGit exception as its cause
      * @throws NullPointerException if an argument is {@code null}
      */
     static StoreResult<MainTip> read(Repository repository, Scope scope) {
@@ -141,8 +143,9 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
                 return StoreResult.ok(new MainTip(repository, null, Map.of()));
             }
             try (ObjectReader reader = repository.newObjectReader(); RevWalk commits = new RevWalk(reader)) {
-                RevTree tree = commits.parseCommit(commitId).getTree();
-                return StoreResult.ok(new MainTip(repository, commitId.name(), walk(reader, tree, scope)));
+                RevTree tree = CommitReads.parseCommit(commits, commitId).getTree();
+                Map<String, String> files = CommitReads.read(tree, "tree", () -> walk(reader, tree, scope));
+                return StoreResult.ok(new MainTip(repository, commitId.name(), files));
             }
         } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, MAIN + ": " + e.getClass().getSimpleName()));

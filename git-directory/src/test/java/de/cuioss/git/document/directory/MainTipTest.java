@@ -32,12 +32,15 @@ import java.util.Set;
 import java.util.TreeMap;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -133,6 +136,35 @@ class MainTipTest {
                         "the walk collected the bound plus one"),
                 () -> assertEquals(StoreOutcome.MALFORMED, index.outcome(), "the read still fails"),
                 () -> assertEquals(PersonIndex.TOO_MANY_ENTRIES, index.detail(), "as too many entries"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a tip commit JGit cannot parse is FAILED, naming the converted class only")
+    void shouldFailOnMalformedTipCommit(@Remote LocalRemote remote) throws Exception {
+        MalformedCommits.pointMainAt(remote.repository(), MalformedCommits.invalidTreeIdCommit(remote.repository()));
+
+        var result = MainTip.read(remote.repository(), PersonIndex.SCOPE);
+
+        assertAll(
+                () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(), "failed"),
+                () -> assertEquals(MainTip.MAIN + ": " + CorruptObjectException.class.getSimpleName(),
+                        result.detail(), "naming the converted class"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a tree of the scope that ends inside an entry is FAILED, naming the converted class only")
+    void shouldFailOnTruncatedTreeOfTheScope(@Remote LocalRemote remote) throws Exception {
+        String persons = PersonIndex.PERSONS.substring(0, PersonIndex.PERSONS.length() - 1);
+        String name = word();
+        var tip = MalformedCommits.truncatedDirectoryCommit(remote.repository(), persons, name);
+        MalformedCommits.pointMainAt(remote.repository(), tip);
+
+        var result = MainTip.read(remote.repository(), PersonIndex.SCOPE);
+
+        assertAll(
+                () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(), "failed"),
+                () -> assertEquals(MainTip.MAIN + ": " + CorruptObjectException.class.getSimpleName(),
+                        result.detail(), "naming the converted class, not the name of the entry"));
     }
 
     @Test
