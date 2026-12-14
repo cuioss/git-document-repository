@@ -154,9 +154,14 @@ class PersonFieldCheckTest {
         if (reviewer != null) {
             data.put("reviewer", reviewer);
         }
+        return edits(key, schema(), data);
+    }
+
+    /** The edits that write {@code data}, encoded after {@code schema}, and the narrative. */
+    private static List<GitTreeEdit> edits(DocumentKey key, FormSchema schema, Map<String, @Nullable Object> data) {
         return List.of(
                 new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                        new YamlDocumentCodec(schema()).encode(data)),
+                        new YamlDocumentCodec(schema).encode(data)),
                 new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
     }
 
@@ -487,10 +492,7 @@ class PersonFieldCheckTest {
         data.put("title", "Reviewed");
         data.put("owner", "owner");
         data.put("reviewers", reviewers);
-        return List.of(
-                new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                        new YamlDocumentCodec(schema).encode(data)),
-                new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
+        return edits(key, schema, data);
     }
 
     @Test
