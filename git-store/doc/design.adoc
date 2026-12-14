@@ -1050,14 +1050,18 @@ the calls not yet started.
 
 *Triggers.* The dispatch is the last observer of the writer's `StoreEvents` (<<GDR-STORE-9>>), after a save that pushed
 onto the branch, a finalize that pushed `main`, or a fetch that moved the branch. It runs on that operation's thread
-once every store lock is released and every index of the writer refreshed, or on the thread of a concurrent trigger
+once every store lock is released and every index of the writer was called, or on the thread of a concurrent trigger
 already delivering to the subscription. So a listener may call the store, a save included, without deadlock.
 
 Once every index was called, also when one threw (a `finally` around the index calls), the emission hands the moves to
 the dispatch, which queues the new id of each moved branch for every subscription of that branch
 (`StoreEvents.Observer.queue`); queuing never waits. Queuing only then keeps every thread, also one already draining a
-subscription for an earlier operation, from handing a commit to a listener before the indexes were refreshed with it
-(`CommitListenerTest.listenerFindsTheIndexRefreshedAcrossThreads`). The delivery then drains every subscription with a
+subscription for an earlier operation, from handing a commit to a listener before the indexes were called with it
+(`CommitListenerTest.listenerFindsTheIndexRefreshedAcrossThreads`). Called is not the same as holding the commit: when
+a contributor threw, an index may not hold the commit when the listener gets it. An index whose refresh a contributor
+ended keeps its previous published state until a later operation of the writer refreshes it, and another thread's
+dispatch may deliver the queued move before that; a document whose contributor threw keeps its previous entry while its
+content is unchanged (<<GDR-STORE-9>>). The delivery then drains every subscription with a
 queued id, not only those of the branches the operation moved, in ascending order of when its listener last threw (see
 _Listener failure_): one of a moved branch waiting for its lock outside a listener call, any other only while its lock
 is free (`tryLock`), whose holder drains the queue before it lets go. A queued id is walked only under the lock of its
@@ -1098,17 +1102,21 @@ caller of the triggering save, finalize or fetch, or of `subscribe` when it deli
 commit stays pushed, and the listeners of the subscriptions after it are not called then.
 
 * *Catch-up.* A subscription left uncalled that way, because another listener or an `IndexContributor` threw, keeps
-  its queued id. The next operation of the writer that moves a reference delivers it, whichever branch that operation
-  moves, unless a failure not seen before ends that operation too (`CommitListenerTest`: the second of two
-  subscriptions receives the commit with the next dispatch, also when that dispatch moved another branch, and a
-  throwing contributor keeps no subscription from its commits beyond the next dispatch).
+  its queued id and receives the commit with a later operation of the writer that moves a reference, whichever branch
+  that operation moves. Each other listener and each newly failing document (a contributor that throws on a content
+  the index has not recorded as failing) can delay it by at most one such operation: a refresh that throws ends the
+  emission before the dispatch, and a listener that throws goes behind every listener that has not thrown since
+  (_Order_). A listener that keeps failing therefore never keeps it from its commits (`CommitListenerTest`: with one
+  throwing listener, the second of two subscriptions receives the commit with the next dispatch, also when that
+  dispatch moved another branch, and with one document whose contributor throws, no subscription waits beyond the
+  next dispatch).
 * *Order.* The first listener that throws still ends the dispatch (the owner's decision). So that it is not always the
   same one that ends it, each subscription keeps the number of the last exception its listener threw, drawn from a
   counter of the dispatch in the `finally` of the walk, `0` for none. A dispatch calls the subscriptions in ascending
   order of that number, read once into a snapshot before the stable sort, so a listener throwing on another thread
   cannot break the comparison; equal numbers keep the order of subscription. The list of subscriptions itself is never
   reordered, so a move queued on another thread meanwhile reaches every subscription. A listener that threw therefore
-  comes after every other one with the next dispatch, and a listener that keeps failing does not keep another from its
+  goes behind every listener that has not thrown since, and a listener that keeps failing never keeps another from its
   commits (`CommitListenerTest.alwaysThrowingListenerStarvesNoOther`).
 * *What was written.* The exception replaces the result of the save or finalize. A caller that passes a `SaveReceipt`
   still reads what was written; see _Receipt_ below.
@@ -1870,10 +1878,10 @@ An exception of a callback still propagates, but its effects are contained by st
   unchanged and reads the rest of its source; each further failing document costs one more operation
   (<<GDR-STORE-9>>).
 * *Listeners.* Every move is queued for its subscriptions in a `finally` once every index was called, before any
-  listener is called, and every dispatch drains every subscription with a queued move, the listeners that threw last,
-  so a listener left uncalled catches up with the next operation that moves a reference unless a failure not seen
-  before ends that one too, and a listener that keeps failing does not keep another from its commits
-  (<<GDR-STORE-10>>).
+  listener is called, and every dispatch drains every subscription with a queued move, the listeners that threw last.
+  So a listener left uncalled receives the commit with a later operation of the writer that moves a reference; each
+  other listener and each newly failing document can delay it by at most one such operation, and a listener that keeps
+  failing never keeps it from its commits (<<GDR-STORE-10>>).
 * *Caller.* A save or finalize records what it wrote into the caller's `SaveReceipt` before the emission, so an
   exception that replaces the result costs the caller nothing it wrote (<<GDR-STORE-10>>).
 * *Schedules.* A scheduled run that throws ends its schedule, logged once as `GIT_STORE-115`, and `failure()` of the
@@ -1887,8 +1895,11 @@ be read or whose seconds lie beyond `Instant.MAX` (`DateTimeException`). `Commit
 way, for a tree that ends inside an entry (`ArrayIndexOutOfBoundsException`). Every `CorruptObjectException` it creates
 keeps the JGit exception as its cause (`initCause`; the constructor `CorruptObjectException(AnyObjectId, String)` sets
 none), and its message names the object id (`CommitParsingTest`, which covers all four conversions). `git-forms` and
-`git-directory` cannot reach the package-private class and convert the same failures themselves, with the cause kept
-(xref:../../git-directory/doc/design.adoc#failure-analysis[`git-directory`, Failure analysis]).
+`git-directory` cannot reach the package-private class. Their own reads of fetched commits convert the same failures
+themselves, with the cause kept: `CloneReader` of `git-forms` and `CommitReads` of `git-directory`
+(xref:../../git-directory/doc/design.adoc#failure-analysis[`git-directory`, Failure analysis]). The history that
+`git-forms` reads through `RepositoryReader.history` of `git-core` is converted in `git-core`: a commit or tree its walk
+cannot parse is the result `FAILED` with the detail `CorruptObjectException`, which `git-forms` passes on.
 
 [cols="2,3,4",options="header"]
 |===
@@ -1897,9 +1908,10 @@ none), and its message names the object id (`CommitParsingTest`, which covers al
 | `StoreEvents.emit`, the observers of an operation
 | An index refresh or the listener dispatch throws (a contributor or a listener).
 | Not caught: the first observer that throws ends the emission and the exception reaches the caller of the save,
-finalize, fetch or due check; the references stay moved. Before any observer is called, the listener dispatch queues
-the moves for its subscriptions, and every observer is marked outdated, so the next operation, even one that moves
-nothing, refreshes an index the emission missed, and the next one that moves a reference delivers the queued moves.
+finalize, fetch or due check; the references stay moved. The emission marks every observer outdated, then calls them,
+and in a `finally` around those calls the listener dispatch queues the moves for its subscriptions; only then does it
+deliver. So the next operation, even one that moves nothing, refreshes an index the emission missed, and a later
+operation that moves a reference delivers the queued moves (see _Catch-up_ under <<GDR-STORE-10>> for the bound).
 Save, finalize and due check emit through a `StoreEvents.Emission` in try-with-resources, also when a step, key source
 or anchor provider throws; an observer's exception is then added as suppressed. A save or finalize has filled the
 caller's `SaveReceipt` before the emission (`SaveReceiptTest`).
@@ -1907,8 +1919,9 @@ caller's `SaveReceipt` before the emission (`SaveReceiptTest`).
 | `ListenerDispatch`, the call of a `CommitListener`
 | The listener throws.
 | Not caught (<<GDR-STORE-10>>): propagates to the caller of the operation or of `subscribe`, and the subscriptions
-after it are not called then. They keep their queued moves, and the next dispatch drains every subscription with one,
-whichever branch it moved (`CommitListenerTest`). A `finally` of the walk counts every commit handed to the listener as
+after it are not called then. They keep their queued moves, and every later dispatch drains the subscriptions with one,
+whichever branch it moved, until a listener throws, the throwing listener behind them (see _Catch-up_ under
+<<GDR-STORE-10>> for the bound; `CommitListenerTest`). A `finally` of the walk counts every commit handed to the listener as
 delivered, the throwing one included, so none is delivered twice; one of `subscribe` closes a subscription whose
 listener threw there. An `IOException` of the walk (a missing commit, a released repository) delivers nothing, and so
 does a malformed commit (`CommitParsing.next`; `CommitListenerTest.malformedCommitDeliversNothing`). No committer time

@@ -23,6 +23,8 @@ import java.util.Optional;
 
 
 import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
+import org.eclipse.jgit.errors.CorruptObjectException;
+import org.eclipse.jgit.errors.InvalidObjectIdException;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
@@ -244,8 +246,20 @@ public final class RepositoryReader {
      * {@link #snapshot(Repository, String)}, naming the field {@code revision};</li>
      * <li>{@link GitOutcome#NOT_FOUND} with detail {@code path: not a valid path}: the path is blank, starts or ends
      * with {@code /} or holds an empty segment;</li>
-     * <li>{@link GitOutcome#FAILED}: an I/O failure; the detail names the exception class.</li>
+     * <li>{@link GitOutcome#FAILED}: an I/O failure, or a commit or tree the walk reads that JGit cannot parse; the
+     * detail names the exception class.</li>
      * </ul>
+     * <p>
+     * JGit 7.8.1 (checked against the sources of {@code org.eclipse.jgit} 7.8.1.202611041320-r) parses a malformed
+     * commit or tree unchecked: a tree or parent line that is no object id raises {@link InvalidObjectIdException}, a
+     * commit that ends within its header lines or a tree that ends inside an entry
+     * {@link ArrayIndexOutOfBoundsException}, and a tree or parent line naming an object the walk already holds as
+     * another type {@link ClassCastException}. Once the revision is resolved, every commit and tree the walk reads, the
+     * resolved commit itself included, is read under a conversion of these three into a {@link CorruptObjectException}
+     * that names the resolved commit and keeps the JGit or JDK exception as its cause; it is returned as
+     * {@link GitOutcome#FAILED} with the detail {@code CorruptObjectException}. The resolution of the revision, which
+     * {@link #snapshot(Repository, String)} and {@code log} share, converts nothing, and every other unchecked
+     * exception propagates.
      *
      * @param repository the repository
      * @param revision   a reference, by its short or full name, or a full commit id
@@ -266,27 +280,53 @@ public final class RepositoryReader {
             if (!start.isOk()) {
                 return JGitRepositoryOperations.withoutValue(start);
             }
-            // no tree filter on the walk: JGit 7.8.1 TreeRevFilter drops a merge that equals one parent at the path,
-            // so the walk visits the whole ancestry and changesPath decides per commit
-            walk.markStart(walk.parseCommit(Objects.requireNonNull(start.value())));
-            PathFilter filter = PathFilter.create(path);
-            int limit = Math.max(1, maxCount);
-            List<GitCommitInfo> commits = new ArrayList<>();
-            // RevWalk.next() rather than the iterator, which fetches one commit ahead and wraps an IOException in the
-            // unchecked RevWalkException
-            while (commits.size() < limit) {
-                RevCommit commit = walk.next();
-                if (commit == null) {
-                    break;
-                }
-                if (changesPath(walk, commit, filter)) {
-                    commits.add(JGitRepositoryOperations.toInfo(commit));
-                }
+            ObjectId startId = Objects.requireNonNull(start.value());
+            try {
+                return GitResult.ok(walkHistory(walk, startId, PathFilter.create(path), Math.max(1, maxCount)));
+            } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException e) {
+                return JGitRepositoryOperations.failure(corrupt(startId, e));
             }
-            return GitResult.ok(List.copyOf(commits));
         } catch (IOException e) {
             return JGitRepositoryOperations.failure(e);
         }
+    }
+
+    /**
+     * Walks the ancestry of the start commit and collects, newest first, at most {@code limit} commits that changed the
+     * path.
+     *
+     * @throws IOException for a missing object or an I/O failure
+     */
+    private static List<GitCommitInfo> walkHistory(RevWalk walk, ObjectId startId, PathFilter filter, int limit)
+            throws IOException {
+        // no tree filter on the walk: JGit 7.8.1 TreeRevFilter drops a merge that equals one parent at the path,
+        // so the walk visits the whole ancestry and changesPath decides per commit
+        walk.markStart(walk.parseCommit(startId));
+        List<GitCommitInfo> commits = new ArrayList<>();
+        // RevWalk.next() rather than the iterator, which fetches one commit ahead and wraps an IOException in the
+        // unchecked RevWalkException
+        while (commits.size() < limit) {
+            RevCommit commit = walk.next();
+            if (commit == null) {
+                break;
+            }
+            if (changesPath(walk, commit, filter)) {
+                commits.add(JGitRepositoryOperations.toInfo(commit));
+            }
+        }
+        return List.copyOf(commits);
+    }
+
+    /**
+     * The {@link CorruptObjectException} of a walk that met a commit or tree JGit 7.8.1 cannot parse, naming the commit
+     * the walk started at, with the exception JGit or the JDK raised as its cause: the constructor
+     * {@code CorruptObjectException(AnyObjectId, String)} of JGit 7.8.1 sets none, so the cause is set by
+     * {@link Throwable#initCause}.
+     */
+    private static CorruptObjectException corrupt(ObjectId startId, RuntimeException cause) {
+        var corrupt = new CorruptObjectException(startId, "commit");
+        corrupt.initCause(cause);
+        return corrupt;
     }
 
     /**

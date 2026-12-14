@@ -108,7 +108,8 @@ without a log record, and the exception propagates out of the listener. So the i
 returns `UNAVAILABLE` as above until the next commit of `main` is read successfully, and no value of the former tip is
 served as current. `git-store` catches nothing around a listener, so the exception reaches the caller of the save,
 finalize or fetch that delivered the commit; a listener of another subscription it left uncalled receives the commit
-with the writer's next operation that moves a reference, unless a failure not seen before ends that one too
+with a later operation of the writer that moves a reference, each other listener and each newly failing document of an
+index delaying it by at most one such operation
 (xref:../../git-store/doc/design.adoc#GDR-STORE-10[`git-store`, GDR-STORE-10]).
 
 *A save the clone does not show.* The store reports a save once the remote accepted it, even when the clone's `main`
@@ -832,8 +833,9 @@ subscribed or published.
 |A failed result marks the catalogs stale and logs `GIT_DIRECTORY-102`. Every other exception is not caught: the
 `finally` of the refresh marks the catalogs stale, unlogged, and the exception propagates out of the `CommitListener`.
 `git-store` catches nothing around a listener, so it reaches the caller of the save, finalize or fetch that delivered
-the commit; a listener of another subscription that it left uncalled receives the commit with the writer's next
-operation that moves a reference (xref:../../git-store/doc/design.adoc#GDR-STORE-10[`git-store`, GDR-STORE-10]). Every
+the commit; a listener of another subscription that it left uncalled receives the commit with a later operation of the
+writer that moves a reference, each other listener and each newly failing document of an index delaying it by at most
+one such operation (xref:../../git-store/doc/design.adoc#GDR-STORE-10[`git-store`, GDR-STORE-10]). Every
 read answers `UNAVAILABLE` until the next commit of `main` is read.
 `CatalogsTest.shouldPropagateUncheckedExceptionOfRefresh` plants the exception in the reference read of the attached
 repository (`ThrowingClone`, a test `FileRepository` over the same clone) and asserts the exception, the `UNAVAILABLE`

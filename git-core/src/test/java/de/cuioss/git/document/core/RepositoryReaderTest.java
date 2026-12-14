@@ -69,7 +69,7 @@ import org.junit.jupiter.api.function.Executable;
  * branch, a lightweight and an annotated tag and a full commit id, the refusal of an ambiguous, abbreviated or unknown
  * revision; the history of a path newest first, empty for a path never changed, bounded by {@code maxCount} without
  * reading ahead, with a merge that differs from one parent kept and one that equals every parent left out, and an I/O
- * failure of the walk as {@link GitOutcome#FAILED}; the
+ * failure of the walk and a malformed commit or tree in it as {@link GitOutcome#FAILED}; the
  * paths added, modified in content or mode and deleted between two commits, nested paths, identical trees and ids that
  * are no commit.
  */
@@ -366,6 +366,28 @@ class RepositoryReaderTest {
 
             assertEquals(GitResult.of(GitOutcome.FAILED, MissingObjectException.class.getSimpleName()), result,
                     "the missing tree of the parent is a failure, not an exception");
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-9: a malformed commit or tree in the walk is FAILED as CorruptObjectException")
+        void malformedObjectsInTheWalk(@InMemory Repository fixture) throws Exception {
+            var path = TestCommits.name();
+            // a parent whose tree line is no object id: JGit 7.8.1 RevWalk.next() parses the parents of the commit it
+            // returns, which raises InvalidObjectIdException
+            var broken = MalformedCommits.invalidTreeIdCommit(fixture);
+            var tip = commitAt(fixture, start(), treeWith(fixture, path, "tip-"), broken);
+            // a root commit whose directory tree ends inside its one entry: the tree walk of the path reads past its
+            // end with ArrayIndexOutOfBoundsException
+            var directory = TestCommits.name();
+            var name = TestCommits.name();
+            var truncated = MalformedCommits.truncatedDirectoryCommit(fixture, directory, name);
+            var failed = GitResult.of(GitOutcome.FAILED, "CorruptObjectException");
+
+            assertAll(
+                    () -> assertEquals(failed, reader.history(fixture, tip.name(), path, 10),
+                            "a malformed parent commit is a failure, not an exception"),
+                    () -> assertEquals(failed, reader.history(fixture, truncated.name(), directory + "/" + name, 10),
+                            "a truncated tree is a failure, not an exception"));
         }
 
         /** A generated start time that leaves room for later commits. */

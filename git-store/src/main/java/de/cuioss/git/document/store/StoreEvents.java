@@ -39,14 +39,18 @@ import org.jspecify.annotations.Nullable;
  * ({@link ListenerDispatch}, GDR-STORE-10) comes last: the registered observers, the indexes ({@link StoreIndex}), are
  * called first, in the order of their registration; only once they were called, also when one of them threw, are the
  * moves queued for the subscriptions ({@link Observer#queue}), so no thread, not even one already draining a
- * subscription, can hand a moved commit to a listener before the indexes were called, and a listener finds the index
- * refreshed. Then the listener dispatch delivers.
+ * subscription, can hand a moved commit to a listener before the indexes were called. That does not mean a listener
+ * finds every index holding the commit: when a contributor threw, an index whose refresh it ended keeps its previous
+ * state until a later operation refreshes it, and the document the contributor threw on keeps its previous entry while
+ * its content is unchanged. Then the listener dispatch delivers.
  * <p>
  * The events isolate no observer: an exception an observer throws, for example one of an {@link IndexContributor} or
  * of a {@link CommitListener}, ends the emission and propagates unchanged to the caller of the operation that emitted
  * the events (GDR-STORE-10); the observers after it are not called. Since the moves are queued for the subscriptions
- * in a finally block around the observer calls, a subscription the failed emission did not reach receives them with
- * the next emission of the writer that moves a reference, whichever branch it moves. The one exception is an emission run by an
+ * in a finally block around the observer calls, a subscription the failed emission did not reach receives them with a
+ * later emission of the writer that moves a reference, whichever branch it moves; each other listener and each
+ * document whose contributor newly fails can delay that by at most one such emission ({@link ListenerDispatch}). The
+ * one exception is an emission run by an
  * {@link Emission} closed while the operation itself is already propagating an exception: the observer's exception is
  * then added to that exception as suppressed, by the semantics of try-with-resources, and the operation's exception
  * propagates. Since every registered observer is told that a move
@@ -236,7 +240,7 @@ final class StoreEvents {
      * moves for its subscriptions ({@link Observer#queue}), so no thread delivers them before the indexes were called,
      * and then delivers. An exception an observer or the listener dispatch throws propagates unchanged and the
      * observers after it are not called; they keep the mark, so the next operation brings them up to date, and the
-     * queued moves reach the subscriptions with the next emission that moves a reference.
+     * queued moves reach the subscriptions with a later emission that moves a reference.
      *
      * @param updates the updates of the operation; when there are none, every registered observer is told that the
      *                operation moved nothing ({@link Observer#unchanged}) and the listener dispatch is not called
@@ -254,7 +258,7 @@ final class StoreEvents {
             observers.forEach(observer -> observer.moved(moved));
         } finally {
             // the moves are queued for the subscriptions only once every observer was called, so no other thread can
-            // drain them into a listener before the indexes were refreshed; in a finally block, so an exception of an
+            // drain them into a listener before the indexes were called; in a finally block, so an exception of an
             // index cannot keep them from the next delivery of the listener dispatch
             listeners.queue(moved);
         }

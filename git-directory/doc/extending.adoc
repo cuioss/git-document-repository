@@ -107,7 +107,8 @@ the interface:
 *As a listener of the writer.* `git` reads `main` again in a `CommitListener` of the persons' writer. Its exception
 reaches the caller of the save, finalize or fetch that delivered the commit, which keeps what it pushed; a caller that
 passed a `SaveReceipt` reads what was written, and the listeners of other subscriptions left uncalled receive the
-commit with the writer's next operation that moves a reference, unless a failure not seen before ends that one too
+commit with a later operation of the writer that moves a reference, each other listener and each newly failing
+document of an index delaying it by at most one such operation
 (xref:../../git-store/doc/extending.adoc[Extending `git-store`], `CommitListener`). While `git` is stale, the store ends
 every draft, save and finalize of the persons' writer with the passed-on `UNAVAILABLE` of `pseudonym`, nothing written.
 

@@ -90,8 +90,9 @@ import org.eclipse.jgit.lib.Repository;
  * the operation that called it, and is documented on that operation. A save step's {@link java.io.UncheckedIOException}
  * is the one exception the writer turns into a result. An operation whose events were emitted keeps what it pushed when
  * a contributor or listener throws; the remaining observers and listeners of that operation are not called, and a
- * listener so skipped receives the commit with the next operation of the writer that moves a reference, whichever
- * branch that is. A save or finalize given a {@link SaveReceipt} records what it wrote there before the events are
+ * listener so skipped receives the commit with a later operation of the writer that moves a reference, whichever
+ * branch that is; each other listener and each document whose contributor newly fails can delay it by at most one
+ * such operation, and a listener that keeps failing never keeps it from its commits. A save or finalize given a {@link SaveReceipt} records what it wrote there before the events are
  * emitted, so its caller reads the commit and the version from the receipt when the exception replaced the result. On the
  * caller's executor, an exception ends the periodic fetch or the periodic anchoring that ran into it; the writer logs
  * that end once ({@code GIT_STORE-115}), and {@link FetchSchedule#failure()} or {@link AnchorSchedule#failure()}
@@ -778,7 +779,10 @@ public final class StoreWriter implements AutoCloseable {
      * Subscribes an in-process listener to the new commits of a branch (GDR-STORE-10). The listener is called with each
      * new commit of the branch, oldest first, after every save or finalize this writer pushed onto it and after every
      * fetch of this writer that moved it, on the thread of that operation, once it released every lock of the store
-     * and the indexes over this writer were refreshed. The subscription starts at the tip the branch has in the clone
+     * and every index over this writer was called. When an {@link IndexContributor} threw, an index may not hold the
+     * commit when the listener is called: an index whose refresh threw keeps its previous state until a later operation
+     * refreshes it, and the document the contributor threw on keeps its previous entry while its content is unchanged.
+     * The subscription starts at the tip the branch has in the clone
      * now, or at the tip of every branch of the clone when the branch does not exist yet; every commit reachable from
      * the branch and not from that start is delivered once, whatever order the events of concurrent operations arrive
      * in. The subscription is registered before its start is read, so a commit an operation moved the branch to while
@@ -789,13 +793,14 @@ public final class StoreWriter implements AutoCloseable {
      * pushed and the remaining listeners of that commit are not called. The move is queued for every subscription of
      * the branch once every index was called, also when one threw, and before any listener is called, so a
      * subscription whose listener was not called, because another listener or an {@link IndexContributor} threw,
-     * receives the commit with the next save, finalize or fetch of this writer that moves a reference, whichever branch
-     * it moves, unless a failure not seen before ends that operation too. The listeners are called in ascending order of
-     * when they last threw, one that never threw first and equal ones in the order they subscribed, so a listener that
-     * keeps failing does not keep another from its commits. Every commit of the move the listener was
-     * handed, the one it threw on included, counts as delivered and is not delivered again; the later commits of that
-     * move stay queued and are delivered, oldest first, by the next delivery of the subscription, with that next
-     * operation, also when its move no longer reaches them. When the exception leaves
+     * receives the commit with a later save, finalize or fetch of this writer that moves a reference, whichever branch
+     * it moves; each other listener and each document whose contributor newly fails can delay it by at most one such
+     * operation. The listeners are called in ascending order of when they last threw, one that never threw first and
+     * equal ones in the order they subscribed, so a listener that threw goes behind every listener that has not thrown
+     * since, and a listener that keeps failing never keeps another from its commits. Every commit of the move the
+     * listener was handed, the one it threw on included, counts as delivered and is not delivered again; the later
+     * commits of that move stay queued and are delivered, oldest first, by the next delivery of the subscription, also
+     * when its move no longer reaches them. When the exception leaves
      * this method, the subscription is closed first, so no listener stays registered without a subscription the caller
      * could close, and the commits still queued are never delivered. A listener on a periodic fetch ends that schedule
      * ({@link #fetchPeriodically}).

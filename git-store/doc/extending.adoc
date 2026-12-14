@@ -20,11 +20,11 @@ Listeners, index contributors, save steps, attestations, anchor providers and si
 each reports an expected failure as a result where its contract has one, and what it throws propagates unchanged to
 the caller of the operation, as each section's _Failure behaviour_ states. The store turns only the
 `UncheckedIOException` of a save step into a result (xref:design.adoc#failure-analysis[Failure analysis]). It limits
-what an exception costs without catching it: an index holds a contributor failure to its document, a listener left
-uncalled catches up with the next operation that moves a reference (an operation that moves none dispatches nothing)
-unless a failure not seen before ends that operation too, a listener that keeps failing does not keep another from
-its commits, a save or finalize fills the caller's `SaveReceipt` before it calls either, and a schedule that ends is
-logged and readable through `failure()`.
+what an exception costs without catching it: an index holds a contributor failure to its document; a listener left
+uncalled receives the commit with a later operation of the writer that moves a reference (an operation that moves
+none dispatches nothing), each other listener and each newly failing document delaying it by at most one such
+operation; a listener that keeps failing never keeps it from its commits; a save or finalize fills the caller's
+`SaveReceipt` before it calls either; and a schedule that ends is logged and readable through `failure()`.
 
 == Extension points
 
@@ -333,14 +333,18 @@ or fetch that triggered the call, or out of `subscribe` when the subscription de
 * The commit stays pushed and counts as delivered; the listeners of the subscriptions after it are not called then.
   A caller that passed a `SaveReceipt` still reads what the save or finalize wrote.
 * A subscription left uncalled, because another listener or an `IndexContributor` threw, keeps the move queued and
-  receives the commit with the next save, finalize or fetch of the writer that moves a reference, whichever branch it
-  moves, unless a failure not seen before ends that operation too (`CommitListenerTest`).
+  receives the commit with a later save, finalize or fetch of the writer that moves a reference, whichever branch it
+  moves. Each other listener and each newly failing document can delay it by at most one such operation
+  (`CommitListenerTest`).
+* The indexes are called before any listener, but when a contributor threw, an index may not hold the commit when the
+  listener gets it: an index whose refresh threw keeps its previous state until a later operation refreshes it, and
+  the document the contributor threw on keeps its previous entry while its content is unchanged.
 * The listeners are called in ascending order of when they last threw, one that never threw first and equal ones in
-  the order they subscribed. A listener that threw comes after the others with the next operation, so a listener that
-  keeps failing does not keep another from its commits
+  the order they subscribed. A listener that threw goes behind every listener that has not thrown since, so a listener
+  that keeps failing never keeps another from its commits
   (`CommitListenerTest.alwaysThrowingListenerStarvesNoOther`).
-* The later commits of the throwing listener's own move stay queued for its next delivery, with that next operation,
-  even when the next move of the branch no longer reaches them. A subscription closed because its listener threw
+* The later commits of the throwing listener's own move stay queued for its next delivery, even when the next move of
+  the branch no longer reaches them. A subscription closed because its listener threw
   inside `subscribe` never delivers them.
 * On a periodic fetch the exception ends the schedule, logged once as `GIT_STORE-115`; `FetchSchedule.failure()`
   returns it.

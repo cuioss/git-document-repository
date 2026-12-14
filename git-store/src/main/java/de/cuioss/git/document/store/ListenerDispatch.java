@@ -70,13 +70,17 @@ import org.jspecify.annotations.Nullable;
  * caller of the save, finalize or fetch that triggered it, or of {@code subscribe} when the subscription drains a move
  * queued while it started. The commit stays pushed, and the listeners of the subscriptions after it are not called.
  * A dispatch calls the subscriptions in ascending order of when their listener last threw, a listener that never threw
- * first and equal ones in the order of subscription, so a subscription whose listener threw goes behind every other
- * one for the next dispatch, and a listener that throws on every commit keeps no other from its commits. A move is
+ * first and equal ones in the order of subscription, so a subscription whose listener threw goes behind every one
+ * whose listener has not thrown since, and a listener that throws on every commit keeps no other from its commits. A move is
  * queued for every subscription of its branch once every index was called, also when one threw, and before any
  * listener is called ({@link #queue}), and every dispatch drains every subscription with a queued move, not only those
  * of the branches it moved ({@link #moved}), so a subscription skipped because another listener or an
- * {@link IndexContributor} threw receives its commits with the next dispatch of the writer, whichever branch that
- * dispatch moved. Every commit of the move the listener was
+ * {@link IndexContributor} threw receives its commits with a later dispatch of the writer, whichever branch that
+ * dispatch moved: each other listener, which goes behind it once it threw, and each document whose contributor newly
+ * fails, which ends its emission before the dispatch, can delay that by at most one operation that moves a reference.
+ * The indexes were called before the dispatch, but that does not mean they hold the commit: an index whose refresh a
+ * contributor ended keeps its previous state until a later operation refreshes it, and the document the contributor
+ * threw on keeps its previous entry while its content is unchanged. Every commit of the move the listener was
  * handed, the one it threw on included, counts as delivered, so none is delivered again; the later commits of that
  * move stay queued, its new id put back, and are delivered, oldest first, by the next delivery of the subscription,
  * also when the next move of the branch no longer reaches them. Queuing never waits, and a queued move is walked only
@@ -183,8 +187,9 @@ final class ListenerDispatch implements StoreEvents.Observer {
     /**
      * Queues the new id of every moved branch for each subscription of that branch, once every index was called and
      * before any listener is, also when an index threw, so no thread hands the move to a listener before the indexes
-     * were called and an exception of an index cannot keep the move from the subscription's next delivery. Queuing
-     * never waits.
+     * were called and an exception of an index cannot keep the move from the subscription's next delivery. Called is
+     * not refreshed: when a contributor threw, an index may not hold the commit when a listener gets it. Queuing never
+     * waits.
      *
      * @param updates the moved references of one operation
      */

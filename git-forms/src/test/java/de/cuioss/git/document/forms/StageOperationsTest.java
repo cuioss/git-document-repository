@@ -406,8 +406,8 @@ class StageOperationsTest {
             var operation = change(List.of());
             IllegalStateException failure;
             try (var onTarget = fixture.writer().subscribe(StoreReferences.target(key), (branch, commitId) -> {
-                throw thrown;
-            })) {
+                     throw thrown;
+                 })) {
                 failure = assertThrows(IllegalStateException.class,
                         () -> transitions.complete(AUTHOR, ATTESTATION, key, "triage", operation, receipt),
                         "the exception of the listener replaces the result");
@@ -435,8 +435,8 @@ class StageOperationsTest {
             var operation = change(List.of());
             IllegalStateException failure;
             try (var onTarget = fixture.writer().subscribe(StoreReferences.target(key), (branch, commitId) -> {
-                throw thrown;
-            })) {
+                     throw thrown;
+                 })) {
                 failure = assertThrows(IllegalStateException.class,
                         () -> transitions.reopen(AUTHOR, ATTESTATION, key, "triage", operation, receipt),
                         "the exception of the listener replaces the result");
