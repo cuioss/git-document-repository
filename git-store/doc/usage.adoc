@@ -358,11 +358,62 @@ List<String> moved = value(writer.fetch());
 ----
 
 Source: `CommitListenerTest.fetchDeliversOldestFirst`. The value is the sorted list of the references the fetch
-moved.
+moved. A branch held before a commit outside the paths of its key does not move past it
+(<<_restrict_a_signing_key_to_paths>>).
 
 `writer.fetchPeriodically(executor)` fetches every `fetch.interval` on the caller's `ScheduledExecutorService` and
 returns a `FetchSchedule` to cancel. A non-success is logged and the schedule goes on. A run that throws, for example
 through a contributor or a listener, ends the schedule: `FetchSchedule.isDone()` turns `true`.
+
+[#_restrict_a_signing_key_to_paths]
+=== Restrict a signing key to paths
+
+A line of the file `signing.allowed-signers` restricts its key to paths of the repository with the option `paths`, a
+comma-separated list of repository-relative files and directories, a directory written with a trailing `/`:
+
+[source]
+----
+<principal> paths="<directory>/" ssh-ed25519 <key>
+----
+
+Source: `BranchHoldTest`, whose fixture file holds this line. The option combines with `namespaces`, `valid-after`
+and `valid-before`. Several lines of one key add up their paths, and one line of the key without `paths` lets it
+count for every path. The file `anchor.signed.allowed-signers` takes no `paths`: a line with it is `MALFORMED`
+(xref:design.adoc#GDR-STORE-18[GDR-STORE-18]).
+
+A commit of a restricted key that changes a path outside its paths is unverified as `OUTSIDE_PATHS`, in
+`SignatureVerification.verify` and `VerifySignatures` alike. The writer also holds the branch before it on every open
+and fetch:
+
+[source,java]
+----
+List<StoreWriter.HeldBranch> held = writer.heldBranches();
+----
+
+Source: `BranchHoldTest.heldOnOpenAndFetch`, which asserts the one held branch `refs/heads/main` at the commit before
+the offending one. Each entry names the branch, the commit the clone's branch is held at (`null` when the branch is
+absent from the clone) and the offending commit, never a key, principal or path. While a branch is held:
+
+* the clone's branch, the index, the listeners and every component reading `writer.repository()` stay at the held
+  commit; the commits beyond are kept below the clone-only `refs/fetched/heads/`;
+* a save onto the branch ends as `NotSaved` and a finalize as `REFUSED`, both with the detail
+  `<branch>: held before <commit id>`, nothing written or pushed; a draft is still written
+  (`BranchHoldTest.writesRefused`);
+* no new checkpoint is created; versions are still anchored (`AnchorEngineTest`, nested class `Held`).
+
+The hold is logged as `GIT_STORE-115` (WARN), its release as `GIT_STORE-11` (INFO) (xref:LogMessages.adoc[Log
+Messages]). No configuration overrides it.
+
+*Release.* The administrator pushes a commit, signed with a key valid and unrestricted at its committer time, that
+restores every file the offending commit changed outside its paths; the next fetch releases the hold. An unsigned
+revert keeps it (`BranchHoldTest.restoreReleases`), as does one signed with a restricted, unknown or expired key
+(xref:design.adoc#GDR-STORE-26[GDR-STORE-26]). For an offending merge the
+restored state is the merge of its parents (`BranchHoldTest.mergeRestoredByThreeWayContent`). Without the file, or
+without a line that carries `paths`, nothing is checked (`BranchHoldTest.nothingCheckedWithoutFile`); a configured file
+that cannot be read ends `open` and `fetch` with its non-success (`BranchHoldTest.unreadableFileEndsOpenAndFetch`).
+
+The file is read only from the configuration, never from the repository, and again on every open and fetch: a changed
+file is applied to every commit at the next fetch.
 
 [#_listen_to_new_commits]
 === Listen to new commits
@@ -435,7 +486,9 @@ name the draft reference, which holds the pseudonym of its user.
 or a save step refused the produced content with it (detail `<target>: step: refused`). Not retryable with the same
 input.
 |`REFUSED` |A step, key source or provider refused, a finalize would exceed version 999999999, or the call came from a
-callback holding a lock of the clone; call again after the callback returned.
+callback holding a lock of the clone; call again after the callback returned. With the detail
+`<branch>: held before <commit id>`, the branch is held (<<_restrict_a_signing_key_to_paths>>): the administrator
+restores the files.
 |`UNAVAILABLE` |A key source or a provider cannot be reached, or a save step refused with it (detail
 `<target>: step: refused`); retry later.
 |`INCOMPLETE` |A finalize whose push of the version failed, or a due check that ended early: finalize again, or let
@@ -522,6 +575,10 @@ configuration report the finding again; the stored proof is the operator's to ex
   expiry or event delivery on another thread.
 * *`anchor.versions` false.* The anchor verification reads no configuration, so it reports a `NO_PROOF` per version of
   a repository anchored without its versions.
+
+* *Paths are the store's own option.* Stock `ssh-keygen -Y verify` and `git verify-commit` refuse a line with
+  `paths`, so a key listed only on such a line verifies no commit with them
+  (xref:design.adoc#GDR-STORE-26[GDR-STORE-26]). CI verifies with `VerifySignatures`.
 
 == Known gaps
 

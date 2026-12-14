@@ -22,8 +22,9 @@ Implemented are:
 * *Read side:* the index with contributors, fetch and snapshots (<<GDR-STORE-9>>); per-branch listeners
   (<<GDR-STORE-10>>).
 * *Signing:* the signature with key source `file` (<<GDR-STORE-12>>), identity trailers (<<GDR-STORE-13>>),
-  verification against allowed signers (<<GDR-STORE-14>>). Save and version commits are signed and carry the
-  trailers; draft commits have neither.
+  verification against allowed signers (<<GDR-STORE-14>>), keys scoped by path with the hold of a branch before a
+  commit outside the paths of its key (<<GDR-STORE-26>>). Save and version commits are signed and carry the trailers;
+  draft commits have neither.
 * *Anchoring* (<<anchoring-implementation>>): provider interface and due check (<<GDR-STORE-15>>), subjects and
   checkpoints (<<GDR-STORE-16>>), proofs as notes with verification (<<GDR-STORE-17>>), the provider `signed`
   (<<GDR-STORE-18>>).
@@ -239,6 +240,8 @@ image::../../doc/resources/diagrams/store-reference-layout.svg["Reference layout
 (<<GDR-STORE-3>>) |*never*
 |`refs/anchoring/...` |a proof or checkpoint commit whose push failed, kept until the next due check
 (<<anchoring-implementation>>) |*never*
+|`refs/fetched/heads/<branch>` |the remote branch as the last fetch wrote it, before the hold of <<GDR-STORE-26>>
+checked it |*never*
 |===
 
 * A collection is per-document or numbered, never both: JGit refuses a reference nested below an existing one or
@@ -373,11 +376,13 @@ the store composes for a version commit is not checked (<<GDR-STORE-13>>).
 *Draft tip.* The save reads the draft tip once; every attempt re-applies that commit. A draft written during the save
 is kept for the next save, not applied with this save's expected blob ids and message.
 
-*Fetch.* An attempt fetches with `git-core`'s `JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS`
+*Fetch.* An attempt fetches through the hold of the clone (<<GDR-STORE-26>>) with `StoreReferences.FETCH_REF_SPECS`
 (xref:../../doc/requirements/git-core.adoc#GDR-CORE-3[GDR-CORE-3]), passed explicitly, and the technical user's
-credentials. It fetches only `refs/heads/`, `refs/tags/` and `refs/notes/`, pruning there what the remote no longer has
-(xref:../../doc/requirements/git-core.adoc#GDR-CORE-7[GDR-CORE-7]). The base is the target's local tip, so a target the
-remote deleted starts at `main` again.
+credentials: the remote branches into the clone-only `refs/fetched/heads/`, the Git tags and notes to the same names,
+pruning there what the remote no longer has (xref:../../doc/requirements/git-core.adoc#GDR-CORE-7[GDR-CORE-7]). The
+hold then moves every branch of the clone to its checked tip. A target held before a commit outside the paths of its
+key ends the save as `NotSaved`, `REFUSED`, detail `<target>: held before <commit id>`, nothing written or pushed; the
+draft is kept. The base is the target's local tip, so a target the remote deleted starts at `main` again.
 
 JGit 7.8.1 `Transport.fetch` uses the clone's configured specifications only for an empty list, and
 `FetchProcess.deleteStaleTrackingRefs` deletes only references matching a fetched destination
@@ -441,6 +446,8 @@ detail `identity: the pseudonym of the caller changed during the operation` |non
 |malformed attestation or one without a required trailer (<<GDR-STORE-13>>), invalid pseudonym, expected blob id
 that is no full object id, finalize subject as message, a message line that starts with `---` |`MALFORMED` |none
 |a gitlink among the draft's changed paths |`MALFORMED` |one
+|the target is held before a commit outside the paths of its key (<<GDR-STORE-26>>) |`NotSaved`, `REFUSED`, detail
+`<target>: held before <commit id>` |one
 |step refuses |the outcome its `Refusal` carries, `REFUSED` by default, such as `MALFORMED` |one
 |signing key source refuses |`REFUSED` |one
 |signing key source unreachable |`UNAVAILABLE` |one
@@ -637,9 +644,12 @@ non-success of the directory is the result, nothing fetched, written or pushed. 
 `MALFORMED`, detail `key: content without versions`.
 
 A finalize holds the shared maintenance side and no draft lock. Each attempt holds the transport lock
-(<<GDR-STORE-3>>) from its fetch to the push of its version. It fetches with `MIRROR_FETCH_REF_SPECS` and the
-technical user's credentials, pruning, then reads `main`, the working or collection branch and the document's versions
-once. A missing branch is the passed-on `NOT_FOUND`, detail `<branch>: not found`.
+(<<GDR-STORE-3>>) from its fetch to the push of its version. It fetches through the hold of the clone with
+`FETCH_REF_SPECS` and the technical user's credentials, pruning, as a save does. When the working or collection branch
+or `main` is then held before a commit outside the paths of its key, the finalize is `REFUSED`, detail
+`<branch>: held before <commit id>`, nothing written or pushed (<<GDR-STORE-26>>). Otherwise it reads `main`, the
+working or collection branch and the document's versions once. A missing branch is the passed-on `NOT_FOUND`, detail
+`<branch>: not found`.
 
 *Building the version commit:*
 
@@ -782,6 +792,7 @@ reference or field, never a path, content or pseudonym, and an exception by clas
 |`main` accepted, version not pushed or held by the remote at another commit |`INCOMPLETE`
 |the person directory does not resolve the caller (<<GDR-STORE-19>>) |the directory's non-success, such as `REFUSED`
 |the next version would exceed 999999999 |`REFUSED`
+|the working or collection branch or `main` is held (<<GDR-STORE-26>>) |`REFUSED`
 |malformed attestation or one without a required trailer (<<GDR-STORE-13>>), content without versions, invalid
 pseudonym, a gitlink among the paths |`MALFORMED`
 |signing key source refuses or is unreachable |`REFUSED`, `UNAVAILABLE`
@@ -940,9 +951,12 @@ source class (`main`, `working branch` or `collection branch`) and the exception
 which may carry a document id, is never logged. Every other source is published fresh. Only a failure to read the
 clone's references keeps the whole previous index.
 
-*Fetch.* `StoreWriter.fetch()` mirrors the remote with `MIRROR_FETCH_REF_SPECS`, pruning, and the technical user's
-credentials, under the shared maintenance side and the transport lock (<<GDR-STORE-3>>). It returns `OK` with the
-sorted full names of the moved references, or the passed-on Git outcome.
+*Fetch.* `StoreWriter.fetch()` fetches the remote through the hold of the clone with `FETCH_REF_SPECS`, pruning, and
+the technical user's credentials, under the shared maintenance side and the transport lock (<<GDR-STORE-3>>). The
+remote branches land in `refs/fetched/heads/`; the hold moves each branch of the clone to its checked tip, so the index
+reads no commit past one outside the paths of its key (<<GDR-STORE-26>>). It returns `OK` with the sorted full names of
+the moved references of the clone, never a `refs/fetched/` reference; the non-success of reading a configured
+`signing.allowed-signers`, with no branch moved; or the passed-on Git outcome.
 
 `StoreWriter.fetchPeriodically(executor)` runs that fetch on the caller's `ScheduledExecutorService` with a fixed delay
 of `fetch.interval`; the writer starts no thread. The caller ends it by cancelling the returned `FetchSchedule` or
@@ -1252,7 +1266,8 @@ rewrites the repository therefore cannot make a key of their own trusted.
 
 Stock Git checks a single signature with `git -c gpg.ssh.allowedSignersFile=<file> verify-commit <id>`
 (link:https://git-scm.com/docs/git-verify-commit[git-verify-commit(1)]); `GitVerifyCommitCompatibilityTest` checks it
-accepts a commit the store signed and rejects it outside the validity.
+accepts a commit the store signed, rejects it outside the validity, and rejects it when the key is listed only on a
+line with `paths` (<<GDR-STORE-26>>).
 
 *Allowed signers.* The public `AllowedSigners` parses the format with `read(path)` or `from(configuration)`, which
 reads `signing.allowed-signers` (absent: `MALFORMED`, `signing.allowed-signers is missing`).
@@ -1267,7 +1282,10 @@ reads `signing.allowed-signers` (absent: `MALFORMED`, `signing.allowed-signers i
   OpenSSH reads the list as patterns, where `!git` overrides a positive entry. The store evaluates no patterns and
   refuses an entry with `!`, `*` or `?` (`namespace pattern not supported`), so it never accepts a key OpenSSH would
   reject.
-* *One clause per option.* A repeated `valid-after`, `valid-before` or `namespaces` is `option repeated`; a
+* *Paths.* `paths="<path>,..."` restricts a key to repository-relative files and directories (trailing `/`) in
+  `signing.allowed-signers`; it is the store's own option (<<GDR-STORE-26>>). `anchor.signed.allowed-signers` takes
+  none (<<GDR-STORE-18>>).
+* *One clause per option.* A repeated `valid-after`, `valid-before`, `namespaces` or `paths` is `option repeated`; a
   `valid-before` not after its line's `valid-after` is `validity interval empty`. No clause widens an earlier one.
 * *Refused lines.* A key type other than `ssh-ed25519`, `cert-authority`, any other option and an unreadable line are
   `MALFORMED` (`line <n>: <reason>`). Refusing other key types is a decision: OpenSSH would accept `ssh-rsa`, but the
@@ -1292,8 +1310,10 @@ reachable from the reference. It returns a `StoreResult` listing `UnverifiedComm
 empty when every commit is valid. A finished verification logs `GIT_STORE-6` with the counts only, never the
 reference, whose name may carry a document id.
 
-* *Valid commit.* Its `gpgsig` decodes and verifies over the commit without that header in the namespace `git`, and
-  its key, checked last, is listed for commits with a validity including the committer time. The closed enum
+* *Valid commit.* Its `gpgsig` decodes and verifies over the commit without that header in the namespace `git`, its
+  key is listed for commits with a validity including the committer time, and, checked last, a key restricted to paths
+  changed no path outside them. The reasons in the order of the checks: `UNSIGNED`, `NOT_SSH`, `MALFORMED`, `INVALID`,
+  then `UNKNOWN_KEY` or `OUTSIDE_VALIDITY`, and last `OUTSIDE_PATHS` (<<GDR-STORE-26>>). The closed enum
   `SignatureVerification.Reason` is the authoritative, documented list of reasons.
 * *No start boundary.* A commit without `gpgsig` (from before signing, or another tool) is `UNSIGNED`;
   `VerifySignatures` exits `1`, and no option skips it.
@@ -1401,6 +1421,13 @@ requested. A due check runs on `anchor()`, every `anchor.retry-interval`, and, w
 `anchorPeriodically` and an active provider, after a save that saved, a finalize that is `OK` or `INCOMPLETE` and a
 successful fetch (<<anchoring-implementation>>).
 
+*No checkpoint while a branch is held.* While any branch of the clone is held before a commit outside the paths of
+its key (<<GDR-STORE-26>>), a due check creates no new checkpoint, even when `anchor.checkpoint-interval` has passed
+and a listed reference changed. A checkpoint lists the branches of the clone, and a held branch stands neither for
+the remote nor for a checked tip past the held one (the owner's decision q6 of 2026-12-14). The checkpoint stays due
+and is created by the first due check after every hold is released. Versions are anchored as before, pending proofs
+included; a finalize onto a held branch is refused anyway (<<GDR-STORE-6>>). `AnchorEngineTest` shows both.
+
 [[store-close]]*Closing the writer.* `StoreWriter.close()` sets the closed flag and releases the clone under the anchoring lock,
 which every due check holds while it runs. A running due check ends before the release; a later one does nothing.
 
@@ -1489,6 +1516,10 @@ a new signature unless the notes tip moved (<<anchoring-implementation>>). One s
 
 `anchor.signed.max-clock-skew`, like every configured duration, is at most 100 years (<<GDR-STORE-20>>).
 
+*No path restriction for anchor keys.* `AllowedSigners.fromAnchor` refuses a line of `anchor.signed.allowed-signers`
+with `paths` as `MALFORMED`, detail `line <n>: paths not supported for anchor keys`, and with it the whole file
+(<<GDR-STORE-26>>). An anchor key signs statements, not commits, so a path scope would have nothing to apply to.
+
 *Limit.* `obtain` reads the previous proof's statement for its sequence number, time and SHA-256 without verifying
 its signature: the anchor key may have been rotated, and the signing instance need not hold the anchor allowed
 signers. A previous proof forged in the notes reference is chained to; the verification's chain check, which CI runs
@@ -1531,8 +1562,10 @@ request a proof for one subject. Saves, finalizes and fetches take no anchoring 
   and emitting nothing. Under the anchoring lock, a closed writer is `REFUSED` (`anchor: the writer is closed`). Both
   apply without an active provider too; an open writer without one gets an empty `OK`.
 . *Preparation*, under the shared side of the maintenance lock and the transport lock (`RepositoryGuard`): fetch with
-  prune; repair and push the checkpoints an earlier due check kept; make a due checkpoint; derive the subjects; push
-  the proofs an earlier due check kept. The pending subjects are the rest, oldest commit time first.
+  prune through the hold of the clone, which moves every branch to its checked tip (<<GDR-STORE-26>>); repair and
+  push the checkpoints an earlier due check kept; make a due checkpoint unless a branch is held (<<GDR-STORE-16>>);
+  derive the subjects; push the proofs an earlier due check kept. The pending subjects are the rest, oldest commit
+  time first.
 . *Proof.* For each pending subject, `obtain` is called without the maintenance and transport locks. The anchoring
   lock stays held, so a second due check waits, while saves, finalizes and fetches go on.
 . *Publication*, under those locks again: keep the proof, write its note, push the notes reference with a lease.
@@ -1552,7 +1585,8 @@ takes to set it (<<GDR-STORE-16>>): a due check run after the close does nothing
 *Structure.* `StoreWriter` delegates to the package-private `StoreClone` (the opened clone, its events, the listener
 subscription, the closed flag and `close()`). It holds `CloneWrites` (drafts, listing, save, finalize, expiry) and
 `CloneSchedules` (fetch, periodic fetch, anchoring, the coalescing due-check trigger). `CloneOpening` checks the
-arguments of `open` and builds the providers and the three parts. The split keeps behaviour, locks and lock order, and
+arguments of `open` and builds the providers and the three parts, and the `BranchHold` every fetching part shares
+(<<GDR-STORE-26>>). The split keeps behaviour, locks and lock order, and
 every class below the dependency threshold of Sonar's `java:S6539` without a suppression.
 
 * *Checkpoints.* The package-private `Checkpoints` writes the checkpoint commit of <<GDR-STORE-16>> in core, signed
@@ -1679,7 +1713,9 @@ at most 32 distinct ones, none of the reserved `Actor`, `Identity-Verification` 
 (<<GDR-STORE-13>>)
 |`fetch.interval` |required; ISO 8601 duration of the periodic fetch
 |`signing.key-source`, `signing.key` |the commit-signing key; source default `file`
-|`signing.allowed-signers` |required for verification; public commit-signing keys with validity periods
+|`signing.allowed-signers` |required for verification; public commit-signing keys with validity periods and optional
+path restrictions; when set, read again on every open and fetch, and a branch is held before a commit outside the paths
+of its key (<<GDR-STORE-26>>)
 |`anchor.provider` |the active anchor provider, `signed` or `rfc3161`, of the form `[a-z0-9-]+`; default none, so
 nothing is anchored
 |`anchor.versions` |anchor the commit of every version; default `true`
@@ -1755,6 +1791,162 @@ answers the size of the result, while opening loads the whole delta chain whatev
 the bound stored as a delta against a larger object still loads that object. Here too the requirement is met in part;
 the owner chose on 2026-12-03 to record the limit. `ExplicitSaveBlobBoundTest` pins it: a blob within the bound, packed
 as a delta against a base above it, is read and its base loaded, so a change of that JGit behaviour shows.
+
+[#GDR-STORE-26]
+== GDR-STORE-26: Allowed Signers Scoped by Path
+
+Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26].
+
+A key of `signing.allowed-signers` may be restricted to paths of the repository. A commit of such a key that changes a
+path outside them is unverified with its own reason, and the store holds the branch before it. Rationale and the
+owner's decisions q1 to q6 of 2026-12-14:
+xref:../../doc/concepts/identity-and-signing.adoc#_paths_of_a_signing_key[Identity and Signing, Paths of a Signing Key].
+
+*The option.* `AllowedSigners` reads `paths="<path>,..."` among the options of a line (<<GDR-STORE-14>>); the
+splitter of the options keeps a quoted comma inside its value. The value is a non-empty, comma-separated list of
+repository-relative paths, each a file or a directory with a trailing `/`; a path listed twice counts once. A line is
+refused, and with it the whole file as `MALFORMED`, detail `line <n>: <reason>`, naming neither the line's text nor a
+key, principal or path:
+
+[cols="2,2"]
+|===
+|Value |Reason
+
+|`paths` given twice on one line |`option repeated`
+|an empty list (`paths=""`) |`paths empty`
+|an empty entry, also a trailing comma |`path empty`
+|an entry that starts with `/` |`path absolute`
+|an entry with a `.`, `..` or empty segment |`path segment not allowed`
+|an entry with a backslash or a NUL character |`path character not allowed`
+|a line with `paths` in `anchor.signed.allowed-signers` (`AllowedSigners.fromAnchor`) |`paths not supported for anchor
+keys` (<<GDR-STORE-18>>)
+|===
+
+The `toString()` of an entry and of a path scope names the number of paths only.
+
+*Scope of a key.* The package-private `AllowedSigners.checkCommit(key, time)` returns the match of
+<<GDR-STORE-14>> and, for a valid key, its scope at the committer time: the union of the paths of every entry of the
+key that is valid then and used for the namespace `git`. One such entry without `paths` lets the key count for every
+path. A path is inside the scope when it equals a listed file or lies below a listed directory.
+
+*Changed paths.* `SignatureVerification.changedPaths` compares the commit's tree with the tree of each parent, tree to
+tree with JGit 7.8.1 `TreeWalk` and `TreeFilter.ANY_DIFF`, recursively and without rename detection, as
+`RepositoryReader.changes` of `git-core` does. The union over all parents is the set of changed paths, so a merge
+changes what differs from either parent and a rename changes both names. A root commit changes every file. A parent's
+tree id is streamed from the first line of its header, so a parent of any size is read bounded. Only the commits of a
+valid, restricted key are compared; a larger commit stays `MALFORMED` (<<GDR-STORE-21>>).
+
+*Reason.* `OUTSIDE_PATHS` is checked last, after the key was found valid (<<GDR-STORE-14>>). The package-private
+`SignatureVerification.check` returns, per commit, the reason, the changed paths outside the scope (for the store's
+own comparison, never logged or returned in a detail) and whether the key counts for every path. The verification and
+`VerifySignatures` list an `OUTSIDE_PATHS` commit like any other unverified commit; `GIT_STORE-6` keeps its counts.
+
+*Stock tools.* The option is the store's own. Stock `ssh-keygen -Y verify`, and with it `git verify-commit`, refuses a
+line with it (`bad options: unknown key option`, checked with OpenSSH 8.9p1:
+xref:../../doc/concepts/identity-and-signing.adoc#_stock_tools[Identity and Signing, Stock Tools]), so it verifies no key listed only on such a
+line and never ignores the restriction (`GitVerifyCommitCompatibilityTest`).
+
+*Clone-only fetch namespace.* Every fetch of the store, of a save attempt, of a finalize attempt, of a due check and of
+`StoreWriter.fetch`, uses `StoreReferences.FETCH_REF_SPECS`: the remote's `refs/heads/*` into
+`refs/fetched/heads/*`, `refs/tags/*` and `refs/notes/*` to the same names, each forced, with prune. Only the package-
+private `BranchHold` moves the clone's own `refs/heads/<branch>`, the reference every reader of the clone reads:
+`StoreIndex`, the `CommitListener` dispatch, and the components that read `StoreWriter.repository()`, such as
+`CloneReader` of `git-forms` and `MainTip` of `git-directory`, which are unchanged. `refs/fetched/` lies outside
+`refs/heads/`, `refs/tags/` and `refs/notes/`, so `PUSH_REF_SPECS` never push it and no checkpoint lists it
+(`StoreReferencesTest`). The reference updates handed to the index and the listeners leave it out. After a push the
+remote accepted, a save or finalize writes the pushed commit to the fetched reference of its branch, as the next fetch
+would, so a later hold does not take the branch back.
+
+*When the hold checks.* The allowed signers are read from `signing.allowed-signers` on every open and every fetch,
+never from the repository.
+
+* Without the key, or when no entry carries `paths`, nothing is checked and every branch moves to its fetched tip.
+* A configured file that cannot be read ends the opening, the clone released, or the fetch, after the fetch ran and
+  with no branch moved, with the result of `AllowedSigners.from`.
+* `BranchHold.open` runs in `StoreWriter.open` under the shared maintenance side and the transport lock, before the
+  writer is returned. A branch without a fetched reference, in a new clone or a clone written before the namespace,
+  first gets one at its tip. Then every commit of every fetched tip is checked.
+* A fetch checks the commits reachable from the fetched tip and not from the branch's current tip, when that tip lies
+  on the first-parent chain of the fetched tip and the file lists the same lines as at the previous check
+  (`AllowedSigners.sameLines`). Otherwise, also after any change of the file, it checks every commit again, since a
+  changed file may make an earlier commit offending or restoring.
+
+*Offending and restored.* A commit whose check is `OUTSIDE_PATHS` is offending. Seen from a later commit, it is
+resolved when a commit between the two, itself included, is signed with a key valid and unrestricted at its committer
+time and holds every file the offending commit changed outside its paths as restored. A file is compared by object id
+and mode; an absent file is a state of its own.
+
+[cols="2,3"]
+|===
+|Offending commit |A file is restored when it is
+
+|one parent |as the parent holds it, absent where the parent lacks it
+|root commit |absent
+|merge of two parents |as the in-core merge of the parents (`InCoreMerger` of `git-core`) gives it; for a file on which
+the parents conflict, as either parent holds it; for a merge the merger refuses (more than one merge base, or a
+failure), as either parent holds it
+|merge of more than two parents |as any parent holds it
+|===
+
+The check walks the commits in topological order, parents first, and carries per commit the offending commits it
+reaches unresolved and those resolved. An unsigned commit, a commit of an unknown or expired key, and one of a
+restricted key are never restoring, so an unsigned revert does not resume reading. Every other unverified commit is not
+held back; the verification lists it.
+
+*Held tip.* The held tip of a branch is the newest commit of the first-parent chain of its fetched tip from which no
+unresolved offending commit is reachable; without one the branch is absent from the clone. A branch held before its
+fetched tip is recorded as `StoreWriter.HeldBranch(branch, heldCommitId, offendingCommitId)`: the full branch name, the
+held commit (`null` when the branch is absent) and the oldest unresolved offending commit the next commit of the chain
+reaches. The record carries commit ids only, never a key, principal or path. `StoreWriter.heldBranches()` returns the
+holds as the last open or fetch left them, sorted by branch. A hold is released by the hold after which the fetched tip
+reaches no unresolved offending commit.
+
+*Compare-and-swap.* The hold moves `refs/heads/<branch>` by a compare-and-swap expecting the tip it read before the
+check, forced since a hold may move the branch back, and without a reflog. A lost swap reads both tips again and checks
+again, up to `BranchHold.MOVE_ATTEMPTS` (3) times; then the operation is the passed-on `FAILED`, detail
+`<branch>: the held tip was not moved`. A branch whose fetched reference is gone is deleted the same way. Every hold
+runs under the clone's transport lock, which every fetch, save and finalize takes, so the check and the move see one
+state of the fetched references within the process; the expected id closes the window against a writer outside it
+(xref:../../doc/requirements/git-core.adoc#GDR-CORE-5[GDR-CORE-5]).
+
+*Refused writes.* After the fetch of an attempt, a save whose target is held ends as `NotSaved`, `REFUSED`, and a
+finalize whose working or collection branch or `main` is held ends as `REFUSED`, both with the detail
+`<branch>: held before <offending commit id>`, nothing written or pushed (<<GDR-STORE-3>>, <<GDR-STORE-6>>). The local
+tip of a held branch is no lease the remote would accept, and a version would merge unchecked commits. Drafts stay
+writable: they are never pushed (<<GDR-STORE-2>>). No configuration overrides the hold.
+
+*Checkpoints.* While any branch is held, a due check creates no new checkpoint; versions are still anchored, and the
+due checkpoint is created by the first due check after every hold is released (<<GDR-STORE-16>>, owner's decision q6).
+
+*Log records.* A new or changed hold is logged once as `GIT_STORE-115` (WARN) with the alias, the held commit
+(`none` for an absent branch) and the offending commit; a release as `GIT_STORE-11` (INFO) with the alias, the
+offending commit and the commit the branch points at now. Neither names the branch, whose name may carry a document id,
+nor a key, principal or path (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3];
+`git-store/doc/LogMessages.adoc`).
+
+*Recomputed on every open.* The hold is kept in memory only. Since the clone is a disposable cache
+(xref:../../doc/adr/0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002]),
+a fresh clone opened with the same file holds the same commits.
+
+*Tests.*
+
+* `AllowedSignersTest`: `paths` read for a file, a directory and a quoted list; every refused form `MALFORMED` with
+  `line <n>: <reason>` and no key text, principal or path in the detail; a repeated option; the union of two valid
+  entries and the unrestricted entry; an anchor file with `paths` refused.
+* `SignatureVerificationTest`: a commit of a restricted key inside its paths verifies, one outside them is
+  `OUTSIDE_PATHS`, both verify with an unrestricted key; a root commit, a rename and a merge; an expired restricted key
+  stays `OUTSIDE_VALIDITY`. `VerifySignaturesTest` prints the reason and no key, principal or path.
+* `BranchHoldTest`: on a local remote whose third commit of `main` is signed by a restricted key and changes a file
+  outside its paths, `open` and `fetch` hold `main` at the second commit, `repository()` reads it and the fetched tip
+  stays in `refs/fetched/heads/main`; a save and a finalize are `REFUSED` with the offending commit in the detail, the
+  remote tip unchanged, a draft still written; an unsigned commit and one of an unknown key are not held; an unsigned
+  revert keeps the hold and a restoring commit of an unrestricted key releases it; an offending merge is restored by
+  the merged content; without the file nothing is checked; an unreadable file ends `open` and `fetch`; no log record
+  names a key, principal or path.
+* `AnchorEngineTest` (nested class `Held`): no checkpoint while a branch is held, the version anchored, the checkpoint
+  created after the release.
+* `StoreReferencesTest`: the namespace and its specifications; `PUSH_REF_SPECS` never carry `refs/fetched/`.
+* `GitStoreLogMessagesTest`: the two log records.
 
 [#failure-analysis]
 == Failure analysis
@@ -1922,6 +2114,31 @@ seconds lie beyond `Instant.MAX` (`DateTimeException`).
 (`SignatureVerificationTest.committerTimeOutOfRange`) turn these into `CorruptObjectException`. That, an
 `IOException` or a `LargeObjectException` ends the verification as the passed-on `FAILED`
 (`<reference>: <simple class name>`). Every other exception propagates (<<GDR-STORE-14>>).
+
+For a commit of a key restricted to paths (<<GDR-STORE-26>>), `SignatureVerification.changedPaths` also reads the
+trees of the commit and its parents: a tree that cannot be read is an `IOException`, a parent whose header names no
+tree a `CorruptObjectException`; both are handled as above.
+
+| `BranchHold.open`, `BranchHold.fetch`, the hold of the branches of a clone in `StoreWriter.open`, a save or finalize
+attempt, a due check and `StoreWriter.fetch` (<<GDR-STORE-26>>)
+a| The configured `signing.allowed-signers` cannot be read or is malformed. The clone cannot be read: an
+`IOException`, a malformed commit (`CommitParsing`), a commit or tree too large to load (the unchecked
+`LargeObjectException` of `ObjectLoader.getCachedBytes`). The compare-and-swap of a branch is lost on every attempt.
+The in-core merge of an offending merge's parents conflicts or is refused.
+| A non-success of `AllowedSigners.from` ends the operation with that result: `open` after releasing the clone, a fetch
+after the fetch ran and with no branch moved. The `IOException`, `CorruptObjectException` included, and the
+`LargeObjectException` are caught by type and end it as the passed-on `FAILED`, detail `<alias>: hold: <simple class
+name>`, logged at DEBUG with the class only. A lost swap is read and checked again, up to three times, then the
+passed-on `FAILED`, detail `<branch>: the held tip was not moved`. A save, finalize or due check ends with that
+result, as with any failed fetch. `InCoreMerger` returns a
+conflict or a refusal as a `MergeResult`, which the hold reads as the restoring states of <<GDR-STORE-26>>. Every other
+exception propagates; an `IllegalStateException` (`a held commit reaches no offending commit`) would mark a broken
+invariant of the hold, not an expected failure.
+
+| `BranchHold.pushed`, the fetched reference of a branch after an accepted push of a save or finalize
+| The fetched reference cannot be written (`IOException`).
+| The save stays `Saved`, its local target is then not moved either, and it logs `GIT_STORE-103` with the class only,
+as for a failed local move (<<GDR-STORE-3>>); the finalize logs it at DEBUG and goes on. The next fetch writes the fetched reference from the remote.
 
 | `CloneSchedules`, the periodic fetch
 | The fetch returns a non-success; a run throws (a contributor or a listener).

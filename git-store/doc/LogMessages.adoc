@@ -48,7 +48,8 @@ version's reference and the full id of the version commit.
 |GIT_STORE-6 |GIT_STORE |Verified the signatures of a reference: %s commits, %s unverified
 |Logged when a signature verification of a reference against the allowed signers finished
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14]): the number of commits reachable from the
-reference and the number of those without a signature valid at their committer time, never the reference name, which
+reference and the number of those without a signature valid at their committer time, those outside the paths of their
+key (xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]) included, never the reference name, which
 may carry a document id, a principal, a key or a commit message.
 |GIT_STORE-7 |GIT_STORE |Signed an anchor proof of repository %s for object %s at %s, sequence %s, SHA-256 %s
 |Logged once per proof the anchor provider `signed` signed
@@ -76,6 +77,12 @@ anchored commit, a version commit or a checkpoint; never a reference name, which
 xref:../../doc/requirements/git-store.adoc#GDR-STORE-18[GDR-STORE-18]): the provider id, the number of checkpoint
 tags, of subjects (checkpoint and version commits), of proofs verified in chain order and of findings; counts only,
 never a commit id, a reference name or a proof.
+|GIT_STORE-11 |GIT_STORE |Released the hold of a branch of repository %s before commit %s, now at commit %s
+|Logged when an open or fetch found that a branch held before a commit outside the paths of its key reaches no such
+commit unrestored any more, so the clone reads on
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]): the repository alias, the full id of the
+offending commit that held the branch and the full id of the commit the branch of the clone points at now (`none` when
+the branch is absent). Never the branch name, which may carry a document id, nor a key, a principal or a path.
 |===
 
 == WARN Level (100-199)
@@ -161,6 +168,14 @@ operation of the writer retries the refresh.
 an anchor provider call (xref:design.adoc#GDR-STORE-16[the design of GDR-STORE-16]): the repository alias
 and the detail `close: refused inside a callback that holds a lock of the clone`. The close returns at once without
 waiting; the writer stays open and usable, and a close after the callback returned closes it.
+|GIT_STORE-115 |GIT_STORE |Held a branch of repository %s at commit %s before the commit %s outside the paths of its key
+|Logged once when an open or fetch held a branch of the clone before a commit signed with a key restricted to paths
+that changes a path outside them, or held it at another commit
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]): the repository alias, the full id of the
+commit the branch of the clone is held at (`none` when no commit of it can be read and the branch is absent) and the
+full id of the offending commit. The store reads the branch no further and refuses a save or finalize onto it until a
+commit signed with a key valid and unrestricted at its time restores the files; `StoreWriter.heldBranches()` lists the
+hold. Never the branch name, which may carry a document id, nor a key, a principal or a path.
 |===
 
 == ERROR Level (200-299)

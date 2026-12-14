@@ -369,6 +369,10 @@ the remote policy and the refusing file system, hold for the JGit implementation
   change of the store.
 * The pause between lost leases, the blob read bound `ExplicitSave.BLOB_LIMIT` and the bounds of an allowed-signers
   file are compiled in and not configurable.
+* The hold of a branch before a commit outside the paths of its key (xref:design.adoc#GDR-STORE-26[GDR-STORE-26])
+  has no hook and no override. A listener, a contributor and a component reading `StoreWriter.repository()` see a held
+  branch at its held tip only. The file of anchor keys, `anchor.signed.allowed-signers`, takes no `paths`, so the
+  provider `signed` refuses such a line as `MALFORMED`.
 * `StoreWriter`, `StoreIndex` and the verification classes are final; only their arguments and the configuration
   change their behaviour.
 

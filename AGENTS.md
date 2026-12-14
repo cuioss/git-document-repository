@@ -73,7 +73,10 @@ listeners, `repository()` for its bare clone) and `StoreIndex` with `IndexContri
 takes a `Caller` (authority, subject); the writer resolves the author pseudonym through the active `PersonDirectory`,
 which creates none, and `Author` is package-private. With `Caller.expecting` a pseudonym, an operation of several
 writes refuses a write the directory answers differently for (`CONFLICT`, `Caller.IDENTITY_CHANGED`). Save and
-version commits are SSH-signed and carry an `Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI. Anchoring:
+version commits are SSH-signed and carry an `Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI. A key of
+`signing.allowed-signers` may be restricted with `paths`; a commit outside them is `OUTSIDE_PATHS`, and the
+package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
+finalizes onto it. Anchoring:
 `anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. From the exception handling: `CommitParsing` turns JGit's
 unchecked parse failures into `CorruptObjectException`; `StoreEvents.Emission` emits an operation's updates however it
 ends. Log messages: `GitStoreLogMessages`. Details: [`git-store/README.adoc`](git-store/README.adoc).
