@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.store;
 
+import java.util.List;
 import java.util.Objects;
 
 
@@ -75,12 +76,12 @@ final class StoreClone {
     }
 
     /**
-     * Returns the hold of the branches of the clone.
+     * Returns the branches of the clone its hold holds (GDR-STORE-26), sorted by branch.
      *
-     * @return the hold (GDR-STORE-26)
+     * @return the held branches, possibly none
      */
-    BranchHold hold() {
-        return hold;
+    List<StoreWriter.HeldBranch> heldBranches() {
+        return hold.heldBranches();
     }
 
     /**

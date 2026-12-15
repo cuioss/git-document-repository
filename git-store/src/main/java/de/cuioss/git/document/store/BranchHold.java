@@ -383,21 +383,8 @@ final class BranchHold {
         for (int attempt = 1; attempt <= MOVE_ATTEMPTS; attempt++) {
             @Nullable ObjectId current = tip(repository, branch);
             @Nullable ObjectId fetched = tip(repository, fetchedRef);
-            Decision decision;
-            if (fetched == null) {
-                decision = new Decision(null, null);
-            } else if (signers == null || !full && fetched.equals(current) && !holds.containsKey(branch)) {
-                decision = new Decision(fetched, null);
-            } else {
-                decision = decide(fetched, full ? null : current, signers);
-            }
-            @Nullable ObjectId target = decision.tip();
-            if (Objects.equals(current, target) || move(branch, current, target)) {
-                if (!Objects.equals(current, target)) {
-                    updates.add(new StoreEvents.Update(branch, current == null ? null : current.name(),
-                            target == null ? null : target.name()));
-                }
-                record(branch, decision);
+            Decision decision = decision(branch, current, fetched, signers, full);
+            if (settle(branch, current, decision, updates)) {
                 return Optional.empty();
             }
             LOGGER.debug("A branch of %s moved during its hold, attempt %s of %s", clone.alias(), attempt,
@@ -406,8 +393,48 @@ final class BranchHold {
         return Optional.of(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null, branch + NOT_MOVED));
     }
 
+    /**
+     * Decides the held tip of one branch from its current and its fetched tip.
+     *
+     * @param branch  the full name of the branch
+     * @param current the current tip of the branch; {@code null} for an absent branch
+     * @param fetched the fetched tip; {@code null} when the remote deleted the branch
+     * @param signers the allowed signers, at least one entry restricted; {@code null} to check nothing
+     * @param full    whether every commit of the fetched tip is checked
+     * @return the decision
+     */
+    private Decision decision(String branch, @Nullable ObjectId current, @Nullable ObjectId fetched,
+            @Nullable AllowedSigners signers, boolean full) throws IOException {
+        if (fetched == null) {
+            return new Decision(null, null);
+        }
+        if (signers == null || !full && fetched.equals(current) && !holds.containsKey(branch)) {
+            return new Decision(fetched, null);
+        }
+        return decide(fetched, full ? null : current, signers);
+    }
+
+    /**
+     * Moves a branch to its decided tip by compare-and-swap, adds the move to the updates and records the decision.
+     *
+     * @return whether the branch is at the decided tip; {@code false} when it was not at {@code current}
+     */
+    private boolean settle(String branch, @Nullable ObjectId current, Decision decision,
+            List<StoreEvents.Update> updates) throws IOException {
+        @Nullable ObjectId target = decision.tip();
+        if (!Objects.equals(current, target)) {
+            if (!move(branch, current, target)) {
+                return false;
+            }
+            updates.add(new StoreEvents.Update(branch, current == null ? null : current.name(),
+                    target == null ? null : target.name()));
+        }
+        recordHold(branch, decision);
+        return true;
+    }
+
     /** Records the hold of a branch, or its release, and logs a change. */
-    private void record(String branch, Decision decision) {
+    private void recordHold(String branch, Decision decision) {
         @Nullable ObjectId offending = decision.offending();
         StoreWriter.@Nullable HeldBranch before = holds.get(branch);
         if (offending == null) {
@@ -728,22 +755,32 @@ final class BranchHold {
                         : CommitParsing.parseCommit(walk, bases.getFirst()).getTree();
                 inserter.flush();
                 trees.setBase(base);
-                try {
-                    trees.merge(ours.getTree(), theirs.getTree());
-                }
-                // trees that read and that JGit 7.8.1's merger refuses: DirCacheBuilder throws an
-                // IllegalStateException for two entries of one name, two files ("Duplicate stages not allowed") or a
-                // file and a directory (its subclass DirCacheNameConflictException); an IllegalArgumentException comes
-                // from DirCacheEntry.setFileMode for a mode without a file type, such as 644, and as its subclass
-                // InvalidPathException for a path it rejects
-                catch (IllegalStateException | IllegalArgumentException e) {
-                    return true;
-                }
-                return false;
+                return rejects(trees, ours, theirs);
             } catch (LargeObjectException e) {
                 return true;
             } catch (ArrayIndexOutOfBoundsException e) {
                 throw new CorruptObjectException(ours, "tree");
+            }
+        }
+
+        /**
+         * Whether the merger, its base set, refuses the trees of two commits.
+         *
+         * @throws IOException          if a tree cannot be read
+         * @throws LargeObjectException if a tree is too large to be read in one piece
+         */
+        private static boolean rejects(ThreeWayMerger trees, RevCommit ours, RevCommit theirs) throws IOException {
+            try {
+                trees.merge(ours.getTree(), theirs.getTree());
+                return false;
+            }
+            // trees that read and that JGit 7.8.1's merger refuses: DirCacheBuilder throws an IllegalStateException for
+            // two entries of one name, two files ("Duplicate stages not allowed") or a file and a directory (its
+            // subclass DirCacheNameConflictException); an IllegalArgumentException comes from
+            // DirCacheEntry.setFileMode for a mode without a file type, such as 644, and as its subclass
+            // InvalidPathException for a path it rejects
+            catch (IllegalStateException | IllegalArgumentException e) {
+                return true;
             }
         }
 

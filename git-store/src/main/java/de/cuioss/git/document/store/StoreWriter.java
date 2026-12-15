@@ -757,7 +757,7 @@ public final class StoreWriter implements AutoCloseable {
      * @return the held branches, possibly none
      */
     public List<HeldBranch> heldBranches() {
-        return clone.hold().heldBranches();
+        return clone.heldBranches();
     }
 
     /**
