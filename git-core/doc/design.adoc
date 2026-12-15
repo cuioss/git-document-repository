@@ -880,8 +880,10 @@ The other classes of `git-core` read through it:
   result mapping, not a conversion: the remaining `LargeObjectException` is the size refusal of `NoteMap.read`,
   `NoteMap.readTree` and the note blob's `getBytes()`.
 * `InCoreMerger.merge` parses both tips and the merge base through it, so a malformed tip or merge base ends
-  `NotMerged` `FAILED` with the detail `CorruptObjectException`. Its catch of `LargeObjectException` stays for the tree
-  reads inside `StrategySimpleTwoWayInCore`.
+  `NotMerged` `FAILED` with the detail `CorruptObjectException`. Its catches of `LargeObjectException` stay for the tree
+  reads inside `StrategySimpleTwoWayInCore` (`CanonicalTreeParser.reset`, JGit 7.8.1), which `attempt` maps as a
+  refusal, so a caller asking the same of trees (the hold of `git-store`) needs no catch of its own, and for the walk of
+  the conflicting paths in `merge`.
 * `worktreeAdd` of `JGitWorktreeOperations` resolves the start point to its commit (peeling a tag, as
   `Repository.resolve("<id>^{commit}")` did) and parses the start commit through it, so a malformed start commit, or one
   above the 5 MiB cache limit of `RevWalk`, ends `FAILED` with the detail `CorruptObjectException` after the rollback.

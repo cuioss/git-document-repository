@@ -55,7 +55,9 @@ A leased push is `LEASE_REFUSED` when the advertised reference differs from the 
 `InCoreMerger`, `RepositoryReader`, `GitNotes`. `RepositoryReader` is the one reader of commits, objects, blobs and
 paths of every module (static members on the caller's `RevWalk` or `ObjectReader`) and holds the one conversion of
 JGit's unchecked parse failures, `LargeObjectException` included, into `CorruptObjectException` with the JGit exception
-as its cause. Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
+as its cause. The other catches of `LargeObjectException` in main sources are result mappings in `git-core`, for JGit
+reads the reader cannot wrap: `GitNotes`, `InCoreMerger` (`merge`, and `attempt`, which reads a tree too large for the
+merger as a refusal), `InCoreWriter` (a `GitTreeSource`) and `JGitWorktreeOperations`. Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
 with `JGitWorktreeOperations` and `WorktreeStatus`. The only `LogRecord` holder is `GitCoreLogMessages`. Details:
 [`git-core/README.adoc`](git-core/README.adoc).
 
@@ -83,8 +85,11 @@ version commits are SSH-signed and carry an `Attestation`'s trailers, a version 
 package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
 finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. Anchoring:
 `anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. From the exception handling: every read of a commit, object, blob
-or path goes through `RepositoryReader` of `git-core`, which turns JGit's unchecked parse failures into
-`CorruptObjectException`; `git-store` keeps no conversion of its own, and `StoreIndex.snapshot` of a malformed commit or
+or path goes through `RepositoryReader` of `git-core`, which turns JGit's unchecked parse failures and its
+`LargeObjectException` into `CorruptObjectException`; the tree walks of `BranchHold` and the commit reads of
+`SignatureVerification` run through its `read`, so `git-store` keeps no conversion of its own and no catch of
+`ArrayIndexOutOfBoundsException` or `LargeObjectException` (a tree too large for the merger of an offending merge is the
+refusal `InCoreMerger.attempt` maps), and `StoreIndex.snapshot` of a malformed commit or
 truncated tree is the passed-on `FAILED`; `StoreEvents.Emission`
 emits an operation's updates however it ends. A callback exception still propagates, but its effects are contained:
 `SaveReceipt`, passed to an overload of `save` and `finalizeVersion`, holds the commit and the version a call wrote

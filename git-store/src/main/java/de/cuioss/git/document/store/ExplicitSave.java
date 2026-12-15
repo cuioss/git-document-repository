@@ -251,24 +251,23 @@ final class ExplicitSave {
      * Reads a blob of at most {@link #BLOB_LIMIT} bytes. The size is asked first with
      * {@link ObjectReader#getObjectSize}, which reads the object header only (JGit 7.8.1), and a larger blob is refused
      * before {@link ObjectReader#open} could load its content: opening a loose object below the stream threshold of
-     * JGit inflates it whole. The bounded {@link ObjectLoader#getBytes(int)} stays as the second check.
+     * JGit inflates it whole. The content is then read by {@link RepositoryReader#readBlob} of {@code git-core}, the one
+     * reader of a blob, bounded by the same limit as the second check; a {@link LargeObjectException} JGit 7.8.1 still
+     * raises there, for a blob it cannot hold in memory, is the {@link CorruptObjectException} that reader converts it
+     * into, with the JGit exception as its cause.
      *
      * @param reader the reader of the repository
      * @param blob   the id of the blob
      * @return the content of the blob
-     * @throws BlobTooLargeException if the blob is larger than {@link #BLOB_LIMIT}
-     * @throws IOException           if the blob cannot be read
+     * @throws BlobTooLargeException  if the blob is larger than {@link #BLOB_LIMIT}
+     * @throws CorruptObjectException if JGit cannot hold the blob in memory
+     * @throws IOException            if the blob cannot be read
      */
     static byte[] readBlob(ObjectReader reader, AnyObjectId blob) throws IOException {
         if (reader.getObjectSize(blob, Constants.OBJ_BLOB) > BLOB_LIMIT) {
             throw new BlobTooLargeException();
         }
-        ObjectLoader loader = reader.open(blob, Constants.OBJ_BLOB);
-        try {
-            return loader.getBytes(BLOB_LIMIT);
-        } catch (LargeObjectException e) {
-            throw new BlobTooLargeException();
-        }
+        return RepositoryReader.readBlob(reader, blob, BLOB_LIMIT).orElseThrow(BlobTooLargeException::new);
     }
 
     /**

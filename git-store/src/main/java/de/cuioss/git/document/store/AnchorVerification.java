@@ -92,11 +92,13 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The provider is not isolated: an exception of its {@code id} or {@code verify} ends the verification and propagates
  * unchanged to its caller. A repository that cannot be read, an {@link IOException}, also one wrapped as an
- * {@link UncheckedIOException} by the reachability check, a commit JGit cannot parse (in the notes chain, the
- * checkpoint chain, behind a version reference or in the history a reachability check walks), which is read as a
- * {@code CorruptObjectException} as {@link SignatureVerification} reads it, or a {@code LargeObjectException} of JGit
- * for an object too large to load, ends it with the passed-on {@link GitOutcome#FAILED} naming the class of the
- * exception only; every other exception propagates.
+ * {@link UncheckedIOException} by the reachability check, ends it with the passed-on {@link GitOutcome#FAILED} naming the
+ * class of the exception only; every other exception propagates. A commit JGit cannot parse (in the notes chain, the
+ * checkpoint chain, behind a version reference or in the history a reachability check walks), a notes tree that ends
+ * inside an entry and an object too large to load are such an exception: every read goes through
+ * {@link RepositoryReader} of {@code git-core}, which converts JGit 7.8.1's unchecked failure into a
+ * {@code CorruptObjectException} with the JGit exception as its cause, so the verification keeps no conversion of its
+ * own.
  *
  * @since 0.1
  */
@@ -225,7 +227,7 @@ public final class AnchorVerification {
      * @throws NullPointerException if an argument is {@code null}
      * @throws RuntimeException     any exception of {@link AnchorProvider#id} or {@link AnchorProvider#verify}, an
      *                              {@link UncheckedIOException} or a {@link LargeObjectException} included, propagates
-     *                              unchanged
+     *                              unchanged, since the provider is called outside every handler
      */
     public static StoreResult<Report> verifyAnchors(Repository repository, AnchorProvider provider) {
         Objects.requireNonNull(repository, "repository");
@@ -240,15 +242,13 @@ public final class AnchorVerification {
             reading = read(repository, providerId);
         }
         // a repository that cannot be read ends the verification as a result, naming the class of the failure only
-        // (GDR-STORE-17, GDR-NFR-3): an IOException, a malformed or too large commit or notes tree included
-        // (RepositoryReader, also for AnchorNotes.notes, converts JGit's unchecked parse failures and the
-        // LargeObjectException of a parse into a CorruptObjectException), the UncheckedIOException of the cached
-        // reachability check (reachesQuietly), or the LargeObjectException of JGit 7.8.1 ObjectLoader.getCachedBytes
-        // for a tree too large to load by a tree walk outside the one reader; the
-        // provider is called only outside this handler, its id before the reads and verify after them, each stored
-        // proof read in its own handler just before its verify, so an exception of the provider, one of these types
-        // included, propagates unchanged
-        catch (IOException | UncheckedIOException | LargeObjectException e) {
+        // (GDR-STORE-17, GDR-NFR-3): an IOException, a malformed or too large commit, notes tree or checkpoint tree
+        // included (every read goes through RepositoryReader, which converts JGit's unchecked parse failures and its
+        // LargeObjectException into a CorruptObjectException), or the UncheckedIOException of the cached reachability
+        // check (reachesQuietly); the provider is called only outside this handler, its id before the reads and verify
+        // after them, each stored proof read in its own handler just before its verify, so an exception of the
+        // provider, one of these types included, propagates unchanged
+        catch (IOException | UncheckedIOException e) {
             return failed(e.getClass());
         }
         List<Finding> findings = new ArrayList<>(reading.checkpointFindings());
@@ -259,7 +259,7 @@ public final class AnchorVerification {
                 byte[] raw;
                 try {
                     raw = ExplicitSave.readBlob(reader, stored.note());
-                } catch (IOException | LargeObjectException e) {
+                } catch (IOException e) {
                     return failed(e.getClass());
                 }
                 byte @Nullable [] proof = AnchorNotes.decode(raw);

@@ -620,6 +620,27 @@ class InCoreMergerTest {
                     "the large tree is a failure, the detail naming the exception class only");
         }
 
+        /**
+         * JGit 7.8.1 {@code StrategySimpleTwoWayInCore} reads every tree through {@code CanonicalTreeParser.reset},
+         * whose {@code getCachedBytes()} throws a {@code LargeObjectException} above the streaming threshold:
+         * {@link InCoreMerger#attempt} reads it as a refusal, so a caller asking the same of trees needs no catch.
+         */
+        @Test
+        @DisplayName("GDR-CORE-6: attempt reads a tree too large to read in one piece as a refusal naming the class")
+        void attemptReadsALargeTreeAsARefusal(@LocalRepository Repository repository) throws Exception {
+            var base = commit(repository, Map.of(TestCommits.name(), file()));
+            var theirs = commit(repository, Map.of(TestCommits.name(), file()), base);
+            var ours = commitOfTree(repository, largeLooseTree(repository), base);
+
+            var attempt = InCoreMerger.attempt(MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository), ours,
+                    theirs);
+
+            assertAll(
+                    () -> assertEquals(new InCoreMerger.Attempt(false, "LargeObjectException"), attempt,
+                            "the large tree is a refusal naming the exception class only"),
+                    () -> assertTrue(attempt.refused()));
+        }
+
         @Test
         @DisplayName("a null argument is rejected")
         void nullArguments(@InMemory Repository repository) throws Exception {
