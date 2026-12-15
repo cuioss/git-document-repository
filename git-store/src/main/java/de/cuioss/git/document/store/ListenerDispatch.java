@@ -83,7 +83,7 @@ import org.jspecify.annotations.Nullable;
  * subscription skipped because another listener or an {@link IndexContributor} threw receives its commits with a later
  * dispatch of the writer, whichever branch that dispatch moved: each other subscription, which goes behind it once an
  * exception left a call of its listener, and each document whose contributor newly fails, which keeps its emission from
- * reaching the dispatch, can delay that by at most one operation that moves a reference: every index is called also
+ * reaching the dispatch, can delay that by at most one save, finalize or fetch that moves a reference: every index is called also
  * when another one throws, so the first newly failing document of each index is recorded by the same operation.
  * The indexes were called before the dispatch, but that does not mean they hold the commit: an index whose refresh a
  * contributor ended keeps its previous state until a later operation refreshes it, and the document the contributor

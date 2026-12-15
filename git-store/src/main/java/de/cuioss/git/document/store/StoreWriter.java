@@ -94,8 +94,8 @@ import org.eclipse.jgit.lib.Repository;
  * operation whose events were emitted keeps what it pushed when a contributor or listener throws; every index of the
  * writer is called by that operation also when the contributor of another one throws, but then no listener is called,
  * and when a listener throws, the listeners after it are not called. A
- * listener so skipped receives the commit with a later operation of the writer that moves a reference, whichever branch
- * that is, also one another listener makes from within its call; each other listener whose call an exception leaves
+ * listener so skipped receives the commit with a later save, finalize or fetch of the writer that moves a reference,
+ * whichever branch that is, also one another listener makes from within its call; each other listener whose call an exception leaves
  * and each document whose contributor newly fails can delay it by at most one such operation, and a listener that keeps
  * failing never keeps it from its commits. An operation made from within a listener call can call other listeners,
  * and an exception one of them throws leaves that operation and, unless the calling listener handles it, the call of
