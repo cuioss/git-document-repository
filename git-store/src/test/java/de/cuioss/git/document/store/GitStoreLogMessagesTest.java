@@ -88,15 +88,15 @@ class GitStoreLogMessagesTest {
     @Test
     @DisplayName("GDR-GEN-4: the end of a schedule is GIT_STORE-115 and names the schedule and the alias only")
     void scheduleEndedNamesScheduleAndAlias() {
-        var record = GitStoreLogMessages.WARN.SCHEDULE_ENDED;
+        var message = GitStoreLogMessages.WARN.SCHEDULE_ENDED;
 
         assertAll(
-                () -> assertEquals("GIT_STORE-115", record.resolveIdentifierString(), "the identifier"),
+                () -> assertEquals("GIT_STORE-115", message.resolveIdentifierString(), "the identifier"),
                 () -> assertEquals("GIT_STORE-115: The fetch schedule of repository main-docs ended without completing",
-                        record.format(CloneSchedules.FETCH, "main-docs"), "the fetch schedule"),
+                        message.format(CloneSchedules.FETCH_SCHEDULE, "main-docs"), "the fetch schedule"),
                 () -> assertEquals(
                         "GIT_STORE-115: The anchoring schedule of repository main-docs ended without completing",
-                        record.format(CloneSchedules.ANCHORING, "main-docs"), "the anchoring schedule"));
+                        message.format(CloneSchedules.ANCHORING, "main-docs"), "the anchoring schedule"));
     }
 
     /**

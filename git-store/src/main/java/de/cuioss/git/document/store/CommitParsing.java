@@ -58,6 +58,9 @@ import org.jspecify.annotations.Nullable;
  */
 final class CommitParsing {
 
+    /** The type a read of a commit names in the exception it converts. */
+    private static final String COMMIT = "commit";
+
     private CommitParsing() {
     }
 
@@ -123,7 +126,7 @@ final class CommitParsing {
      * @throws IOException            as {@code RevWalk.parseCommit}, for a missing object or one that is no commit
      */
     static RevCommit parseCommit(RevWalk walk, AnyObjectId id) throws IOException {
-        return read(id, "commit", () -> walk.parseCommit(id));
+        return read(id, COMMIT, () -> walk.parseCommit(id));
     }
 
     /**
@@ -150,7 +153,7 @@ final class CommitParsing {
      * @throws IOException            as {@code RevCommit.parse}, which declares it
      */
     static RevCommit parse(RevWalk walk, AnyObjectId id, byte[] raw) throws IOException {
-        return read(id, "commit", () -> RevCommit.parse(walk, raw));
+        return read(id, COMMIT, () -> RevCommit.parse(walk, raw));
     }
 
     /**
@@ -166,7 +169,7 @@ final class CommitParsing {
      * @throws IOException            as {@code RevWalk.isMergedInto}, for a missing object
      */
     static boolean isMergedInto(RevWalk walk, RevCommit base, RevCommit tip) throws IOException {
-        return read(tip, "commit", () -> walk.isMergedInto(base, tip));
+        return read(tip, COMMIT, () -> walk.isMergedInto(base, tip));
     }
 
     /**
@@ -180,7 +183,7 @@ final class CommitParsing {
      * @throws IOException            as {@code RevWalk.next}, for a missing object
      */
     static @Nullable RevCommit next(RevWalk walk, AnyObjectId start) throws IOException {
-        return read(start, "commit", walk::next);
+        return read(start, COMMIT, walk::next);
     }
 
     /**

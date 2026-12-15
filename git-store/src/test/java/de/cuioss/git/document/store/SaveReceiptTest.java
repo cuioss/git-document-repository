@@ -215,6 +215,7 @@ class SaveReceiptTest {
         var commitId = ObjectId.fromRaw(new byte[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
                 20}).name();
         var version = new Version(StoreReferences.version(key, 1), commitId, 1, false);
+        var abbreviated = commitId.substring(1);
 
         var before = List.of(receipt.key(), receipt.commitId(), receipt.version());
         receipt.recordKey(key);
@@ -227,7 +228,7 @@ class SaveReceiptTest {
                 () -> assertEquals(Optional.of(key), receipt.key(), "the key"),
                 () -> assertEquals(Optional.of(version), receipt.version(), "the version"),
                 () -> assertEquals(Optional.of(commitId), receipt.commitId(), "the commit of the version"),
-                () -> assertThrows(IllegalArgumentException.class, () -> receipt.recordCommit(commitId.substring(1)),
+                () -> assertThrows(IllegalArgumentException.class, () -> receipt.recordCommit(abbreviated),
                         "an abbreviated id is refused"),
                 () -> assertThrows(NullPointerException.class, () -> receipt.recordKey(null), "no key"));
     }

@@ -1314,13 +1314,15 @@ class CommitListenerTest {
              var second = writer.subscribe(layout.working(), later)) {
             var key = layout.key();
             var file = layout.file();
+            var firstContent = content();
             var firstFailure = assertThrows(IllegalStateException.class,
-                    () -> save(writer, author, key, file, content()), "the first save reaches the throwing listener");
+                    () -> save(writer, author, key, file, firstContent), "the first save reaches the throwing listener");
             var firstCommit = Objects.requireNonNull(remote.repository().exactRef(layout.working()),
                     "the working branch").getObjectId().name();
             List<String> afterFirst = later.commits();
+            var secondContent = content();
             var secondFailure = assertThrows(IllegalStateException.class,
-                    () -> save(writer, author, key, file, content()),
+                    () -> save(writer, author, key, file, secondContent),
                     "the second save reaches the throwing listener again");
             var secondCommit = Objects.requireNonNull(remote.repository().exactRef(layout.working()),
                     "the working branch").getObjectId().name();

@@ -935,7 +935,7 @@ class StoreIndexTest {
                 var savedTip = Objects.requireNonNull(remote.repository().exactRef(layout.workingBranch()),
                         "the save was pushed").getObjectId().name();
                 fixture.recorder().reset();
-                var nothingMoved = assertDoesNotThrow(() -> writer.fetch(), "the next operation does not throw again");
+                var nothingMoved = assertDoesNotThrow(writer::fetch, "the next operation does not throw again");
                 var callsAfterRetry = fixture.recorder().calls();
                 var entriesAfterRetry = fixture.entries(layout.workingBranch(), layout.documents());
                 var commitAfterRetry = fixture.index().commitId(layout.workingBranch());
@@ -980,7 +980,7 @@ class StoreIndexTest {
                 var failure = assertThrows(IllegalStateException.class, writer::fetch,
                         "the exception of the contributor reaches the caller of the fetch");
                 var mainAfterFailure = fixture.index().commitId(StoreReferences.MAIN);
-                var nothingMoved = assertDoesNotThrow(() -> writer.fetch(), "the next operation does not throw again");
+                var nothingMoved = assertDoesNotThrow(writer::fetch, "the next operation does not throw again");
                 var callsAfterRetry = fixture.recorder().calls();
                 var mainAfterRetry = fixture.index().commitId(StoreReferences.MAIN);
                 var entriesAfterRetry = fixture.entries(StoreReferences.MAIN, layout.documents());
@@ -1186,7 +1186,7 @@ class StoreIndexTest {
 
                 var failure = assertThrows(IllegalStateException.class, writer::fetch,
                         "the exception of the contributor reaches the caller of the fetch");
-                assertDoesNotThrow(() -> writer.fetch(), "the next operation does not throw again");
+                assertDoesNotThrow(writer::fetch, "the next operation does not throw again");
                 var entries = fixture.entries(StoreReferences.MAIN, layout.documents());
                 var snapshotFailure = assertThrows(IllegalStateException.class, () -> index.snapshot(revision),
                         "a snapshot still calls the contributor for the failing content");

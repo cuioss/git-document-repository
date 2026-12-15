@@ -653,9 +653,9 @@ public final class StoreIndex<E> implements AutoCloseable {
         if (recorded == null) {
             return;
         }
-        for (Map.Entry<DocumentKey, Map<String, ObjectId>> record : List.copyOf(recorded.entrySet())) {
-            if (!record.getValue().equals(documentFiles(enumerated, tree, record.getKey()))) {
-                forget(source, record.getKey());
+        for (Map.Entry<DocumentKey, Map<String, ObjectId>> failed : List.copyOf(recorded.entrySet())) {
+            if (!failed.getValue().equals(documentFiles(enumerated, tree, failed.getKey()))) {
+                forget(source, failed.getKey());
             }
         }
     }

@@ -285,15 +285,26 @@ public final class RepositoryReader {
             if (!start.isOk()) {
                 return JGitRepositoryOperations.withoutValue(start);
             }
-            try {
-                return GitResult.ok(walkHistory(walk, Objects.requireNonNull(start.value()), PathFilter.create(path),
-                        Math.max(1, maxCount)));
-            } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException
-                    | DateTimeException e) {
-                return GitResult.of(GitOutcome.FAILED, CorruptObjectException.class.getSimpleName());
-            }
+            return walkedHistory(walk, Objects.requireNonNull(start.value()), PathFilter.create(path),
+                    Math.max(1, maxCount));
         } catch (IOException e) {
             return JGitRepositoryOperations.failure(e);
+        }
+    }
+
+    /**
+     * The history of {@link #history}, with the four unchecked failures of JGit on a malformed commit converted to the
+     * outcome {@code FAILED} that names {@link CorruptObjectException}.
+     *
+     * @throws IOException for a missing object or an I/O failure
+     */
+    private static GitResult<List<GitCommitInfo>> walkedHistory(RevWalk walk, ObjectId startId, PathFilter filter,
+            int limit) throws IOException {
+        try {
+            return GitResult.ok(walkHistory(walk, startId, filter, limit));
+        } catch (InvalidObjectIdException | ArrayIndexOutOfBoundsException | ClassCastException
+                | DateTimeException e) {
+            return GitResult.of(GitOutcome.FAILED, CorruptObjectException.class.getSimpleName());
         }
     }
 

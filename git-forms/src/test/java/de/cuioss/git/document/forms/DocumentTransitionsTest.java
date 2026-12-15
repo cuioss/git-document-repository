@@ -1138,13 +1138,13 @@ class DocumentTransitionsTest {
             var transitions = fixture.transitions();
             var receipt = new SaveReceipt();
             var resave = DocumentTransitions.Change.of(List.of(), "Transition resave");
+            var author = TestPersons.caller("p-author");
             IllegalStateException failure;
             try (var onTarget = fixture.writer().subscribe(target, (branch, commitId) -> {
                      throw thrown;
                  })) {
                 failure = assertThrows(IllegalStateException.class,
-                        () -> transitions.perform(TestPersons.caller("p-author"), ATTESTATION, key, "resave", resave,
-                                receipt),
+                        () -> transitions.perform(author, ATTESTATION, key, "resave", resave, receipt),
                         "the exception of the listener replaces the result of the rewrite");
             }
 

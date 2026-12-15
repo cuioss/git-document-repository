@@ -58,7 +58,7 @@ final class CloneSchedules {
     private static final CuiLogger LOGGER = new CuiLogger(CloneSchedules.class);
 
     /** The schedule of the periodic fetch, as {@code GIT_STORE-115} names it. */
-    static final String FETCH = "fetch";
+    static final String FETCH_SCHEDULE = "fetch";
 
     /** The schedule of the periodic anchoring, as {@code GIT_STORE-115} names it. */
     static final String ANCHORING = "anchoring";
@@ -172,7 +172,7 @@ final class CloneSchedules {
             completed = true;
         } finally {
             if (!completed) {
-                LOGGER.warn(GitStoreLogMessages.WARN.SCHEDULE_ENDED, FETCH, clone.alias());
+                LOGGER.warn(GitStoreLogMessages.WARN.SCHEDULE_ENDED, FETCH_SCHEDULE, clone.alias());
             }
         }
     }

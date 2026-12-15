@@ -354,11 +354,13 @@ final class CloneReader {
         try (RevWalk walk = new RevWalk(repository)) {
             Ref one = repository.exactRef(first);
             Ref other = repository.exactRef(second);
-            if (one == null || other == null || one.getObjectId() == null || other.getObjectId() == null) {
+            @Nullable ObjectId oneId = one == null ? null : one.getObjectId();
+            @Nullable ObjectId otherId = other == null ? null : other.getObjectId();
+            if (oneId == null || otherId == null) {
                 return null;
             }
             walk.setRevFilter(RevFilter.MERGE_BASE);
-            return mergeBase(walk, one.getObjectId(), other.getObjectId());
+            return mergeBase(walk, oneId, otherId);
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
