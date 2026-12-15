@@ -214,7 +214,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
      * move. Within a listener call the same holds, also for the catch-up, except that no subscription whose lock the
      * thread holds is walked, so the calls of one subscription never overlap; an exception of a listener caught up there
      * leaves this operation and, unless the calling listener handles it, the call of that listener. The first exception
-     * that leaves a call ends the loop, and the subscriptions after it keep their queue for the next save, finalize or fetch; since
+     * that leaves a call ends the loop, and the subscriptions after it keep their queue for the next save, finalize or fetch that moves a reference; since
      * the subscription of that call then comes after them, a subscription whose calls an exception keeps leaving keeps
      * no other from its commits for more than one operation.
      *

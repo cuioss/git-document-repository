@@ -155,7 +155,7 @@ missing from the clone (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[G
 the class of the source (`main`, `working branch` or `collection branch`), never its reference name, which may carry a
 document id, and the class name (`Class.getName()`) of the exception, never its message. The source keeps the entries
 it was indexed with (a new source stays out of the index), the other sources are published fresh, and the next
-operation of the writer retries the refresh.
+save, finalize or fetch of the writer retries the refresh.
 |GIT_STORE-114 |GIT_STORE |Did not close the writer of repository %s, close it after the callback returned: %s
 |Logged when `StoreWriter.close()` was issued inside a callback whose thread holds a lock of the clone, a save step or
 an anchor provider call (xref:design.adoc#GDR-STORE-16[the design of GDR-STORE-16]): the repository alias
