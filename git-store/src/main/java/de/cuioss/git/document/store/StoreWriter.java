@@ -802,7 +802,7 @@ public final class StoreWriter implements AutoCloseable {
      * new commit of the branch, oldest first, after every save or finalize this writer pushed onto it and after every
      * fetch of this writer that moved it, on the thread of that operation, once it released every lock of the store
      * and every index over this writer was called. When an {@link IndexContributor} threw, an index may not hold the
-     * commit when the listener is called: an index whose refresh threw keeps its previous state until a later operation
+     * commit when the listener is called: an index whose refresh threw keeps its previous state until a later save, finalize or fetch
      * refreshes it, and the document the contributor threw on keeps its previous entry while its content is unchanged.
      * The subscription starts at the tip the branch has in the clone
      * now, or at the tip of every branch of the clone when the branch does not exist yet; every commit reachable from

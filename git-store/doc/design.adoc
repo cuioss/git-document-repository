@@ -984,8 +984,8 @@ operation keeps what it pushed or mirrored, still calls every other index of the
 * *Record.* The contributor of each document is called in a `try`/`finally` with a completion flag. When the call does
   not complete, the `finally` records the document on its source with the content it failed with, the blob id of each
   of its files. A completed call drops the document's record.
-* *Once.* The refresh that ended so publishes nothing and marks the previous index stale, so the next operation,
-  even one that moves nothing, refreshes again. That refresh does not call the contributor for a recorded document
+* *Once.* The refresh that ended so publishes nothing and marks the previous index stale, so the next save,
+  finalize or fetch, even one that moves nothing, refreshes again. That refresh does not call the contributor for a recorded document
   while its content on that source is unchanged: the document keeps the entry it had there before, or stays out when it
   had none. The other documents of the source are read, but a refresh still ends at the first one whose contributor
   throws: a second failing document ends the next refresh in turn and is recorded then. So each failing document costs
@@ -1015,11 +1015,11 @@ operation keeps what it pushed or mirrored, still calls every other index of the
   never leaves a document out of a reporting index silently.
 
 The tests are in `StoreIndexTest`: a contributor throwing for one document on `main`, the other documents published by
-the next operation, a later finalize of another document not throwing, the retry on a changed content and the snapshot
+the next save, finalize or fetch, a later finalize of another document not throwing, the retry on a changed content and the snapshot
 that still throws.
 
 Every index of the writer is marked stale before an emission calls its first index (`StoreEvents.Observer.invalidate`).
-So an index whose refresh did not complete is refreshed by the next operation too, even a fetch that moves nothing
+So an index whose refresh did not complete is refreshed by the next save, finalize or fetch too, even a fetch that moves nothing
 (`StoreIndexTest.failedEmissionRefreshesEveryOtherIndex`, which also shows the emission refreshing the other index).
 A successful refresh clears the mark.
 
@@ -1046,9 +1046,9 @@ and marks it stale. An operation that moved nothing, such as a fetch that found 
 references only.
 
 Only the outermost lock holder retries. A retry requested from a contributor of a running refresh or snapshot, which
-holds the lock, is deferred to the next operation and the index stays stale, so a contributor calling the writer cannot
+holds the lock, is deferred to the next save, finalize or fetch and the index stays stale, so a contributor calling the writer cannot
 recurse. A move a contributor's fetch reports is deferred the same way: the running refresh publishes its result but
-stays stale, and the next operation, even one moving nothing, refreshes from the latest references. A thread calling
+stays stale, and the next save, finalize or fetch, even one moving nothing, refreshes from the latest references. A thread calling
 from outside waits for a running refresh, then reads the stale mark.
 
 No message names a path, content, id or pseudonym (`git-store/doc/LogMessages.adoc`,
@@ -1081,7 +1081,7 @@ the dispatch, which queues the new id of each moved branch for every subscriptio
 subscription for an earlier operation, from handing a commit to a listener before the indexes were called with it
 (`CommitListenerTest.listenerFindsTheIndexRefreshedAcrossThreads`). Called is not the same as holding the commit: when
 a contributor threw, an index may not hold the commit when the listener gets it. An index whose refresh a contributor
-ended keeps its previous published state until a later operation of the writer refreshes it, and another thread's
+ended keeps its previous published state until a later save, finalize or fetch of the writer refreshes it, and another thread's
 dispatch may deliver the queued move before that; a document whose contributor threw keeps its previous entry while its
 content is unchanged (<<GDR-STORE-9>>). The delivery then drains every subscription with a
 queued id, not only those of the branches the operation moved, in ascending order of when a call of its listener was
@@ -1137,7 +1137,7 @@ commit stays pushed, and the listeners of the subscriptions after it are not cal
   (`CommitListenerTest`: with one throwing listener, the second of two subscriptions receives the commit with the next
   dispatch, also when that dispatch moved another branch, with one document whose contributor throws, no subscription
   waits beyond the next dispatch, and with the contributors of two indexes throwing in one save, both are called by it
-  and the listener receives the commit with the next operation, `twoThrowingIndexesAreBothCalled`).
+  and the listener receives the commit with the next save, finalize or fetch, `twoThrowingIndexesAreBothCalled`).
 * *Nested dispatch.* An operation a listener makes from within its call, a save say, dispatches on the listener's
   thread while that call is open. That dispatch works like any other, the catch-up included (the owner's decision of
   2026-12-14: the requirement names no exception for an operation made from within a listener call), except that it
@@ -1149,7 +1149,7 @@ commit stays pushed, and the listeners of the subscriptions after it are not cal
   save moved or caught up, can throw: its exception ends the save and, unless the calling listener handles it, the
   calling listener's call. That call then counts as left by an exception, as if its listener had thrown (_Order_), and
   the commit it was handed as delivered; a commit the save wrote onto the calling listener's own branch reaches it with
-  a later operation (`CommitListenerTest.listenerCaughtUpWithinAnotherCallThrowsOutOfThatCall`).
+  a later save, finalize or fetch (`CommitListenerTest.listenerCaughtUpWithinAnotherCallThrowsOutOfThatCall`).
 * *Order.* The first exception that leaves a listener call still ends the dispatch (the owner's decision). So that it
   is not always the same subscription that ends it, each subscription keeps the number of the last exception that left
   a call of its listener, drawn from a counter of the dispatch in the `finally` of the walk, `0` for none. A dispatch
@@ -1965,8 +1965,8 @@ them threw
 (<<GDR-STORE-9>>), and the listener dispatch does not deliver. A listener that throws ends the dispatch. The
 references stay moved. The emission marks every observer outdated, then calls them,
 and in a `finally` around those calls the listener dispatch queues the moves for its subscriptions; only then does it
-deliver. So the next operation, even one that moves nothing, refreshes an index whose refresh did not complete, and a later
-operation that moves a reference delivers the queued moves (see _Catch-up_ under <<GDR-STORE-10>> for the bound).
+deliver. So the next save, finalize or fetch, even one that moves nothing, refreshes an index whose refresh did not
+complete, and a later save, finalize or fetch that moves a reference delivers the queued moves (see _Catch-up_ under <<GDR-STORE-10>> for the bound).
 Save, finalize and due check emit through a `StoreEvents.Emission` in try-with-resources, also when a step, key source
 or anchor provider throws; an observer's exception is then added as suppressed. A save or finalize has filled the
 caller's `SaveReceipt` before the emission (`SaveReceiptTest`).

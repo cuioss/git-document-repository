@@ -255,7 +255,7 @@ for.
   Java's try-with-resources cannot suppress an exception into itself: an `IllegalArgumentException` with that instance
   as its cause takes the place of both (`StoreEvents`, `CommitListenerTest.twoThrowingIndexesAreBothCalled`,
   `CommitListenerTest.twoIndexesThrowingOneInstance`).
-* *The next refresh*, run by the next operation even if it moves nothing, does not call the contributor for that
+* *The next refresh*, run by the next save, finalize or fetch even if it moves nothing, does not call the contributor for that
   document while its content on that source is unchanged: the document keeps its previous entry, or stays out when it
   is new. A refresh ends at the first document whose contributor throws, so each failing document costs one
   operation: with several, every other document is indexed once each of them was recorded, one per operation. A
@@ -352,7 +352,7 @@ or fetch that triggered the call, or out of `subscribe` when the subscription de
   (`CommitListenerTest.listenerCaughtUpWithinAnotherCallThrowsOutOfThatCall`). So a listener that saves from within its
   call handles, or lets through, the exceptions of every other listener, not only of those of the branch it saves.
 * The indexes are called before any listener, but when a contributor threw, an index may not hold the commit when the
-  listener gets it: an index whose refresh threw keeps its previous state until a later operation refreshes it, and
+  listener gets it: an index whose refresh threw keeps its previous state until a later save, finalize or fetch refreshes it, and
   the document the contributor threw on keeps its previous entry while its content is unchanged.
 * The listeners are called in ascending order of when a call of theirs was last left by an exception, one whose calls
   never were first and equal ones in the order they subscribed. Such a listener goes behind every listener whose call

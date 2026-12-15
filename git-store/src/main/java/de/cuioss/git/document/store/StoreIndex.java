@@ -77,7 +77,7 @@ import org.jspecify.annotations.Nullable;
  * and one instance thrown by both propagates as the cause of an {@link IllegalArgumentException}
  * ({@link StoreEvents}). Before it leaves, a
  * {@code finally} records the document on its source together with the content it failed with, the blob id of each of
- * its files. The next refresh, which the next operation of the writer runs because the index is stale, also one that
+ * its files. The next refresh, which the next save, finalize or fetch of the writer runs because the index is stale, also one that
  * moves nothing, does not call the contributor for that document while its content on that source is unchanged: the
  * document keeps the entry it had on that source before, or stays out of the index when it had none, and the other
  * documents of the source are read. A refresh ends at the first document whose contributor throws, so a second
@@ -120,12 +120,12 @@ import org.jspecify.annotations.Nullable;
  * waits for the lock of the index while it holds a lock of the clone, and the lock order of {@link RepositoryGuard}
  * gains no cycle, also not across two indexes of the writer. A refresh that fails to read the references of the clone
  * keeps the previous index, and one that could not read a source keeps that source's previous entries; either marks
- * the index stale, and the next operation of the writer retries the refresh, also a fetch or save that moved no
+ * the index stale, and the next save, finalize or fetch of the writer retries the refresh, also a fetch or save that moved no
  * reference, until one reads every source; the stale mark is read and set under the lock of the index, so an operation
  * that follows a failing refresh never misses its retry. A retry requested from a contributor of a running refresh or
- * snapshot of any index of the writer is deferred to the next operation, like one from the same index, and no two
+ * snapshot of any index of the writer is deferred to the next save, finalize or fetch, like one from the same index, and no two
  * indexes of a writer wait for each other's lock. A move reported from there, a contributor that fetches, is deferred
- * the same way: the running refresh publishes its own result but stays stale, and the next operation of the writer, also
+ * the same way: the running refresh publishes its own result but stays stale, and the next save, finalize or fetch of the writer, also
  * one that moves nothing, refreshes from the latest references. A snapshot calls the contributors under the same lock, so no
  * contributor of any index of the writer is called by two threads at once; the refreshes, retries and snapshots of the
  * indexes of one writer are serialised by that one lock.
@@ -166,7 +166,7 @@ public final class StoreIndex<E> implements AutoCloseable {
          * Refreshes after an operation that moved a reference. A move reported from a contributor of a running refresh
          * or snapshot of this or any other index of the writer, which holds the shared lock already (a hold count above
          * one), is deferred like a nested retry: it does not refresh but marks the index stale and the running refresh
-         * as overtaken, so that refresh publishes its own result and stays stale, and the next operation of the writer
+         * as overtaken, so that refresh publishes its own result and stays stale, and the next save, finalize or fetch of the writer
          * refreshes from the latest references, also one that moves nothing.
          */
         @Override
@@ -186,7 +186,7 @@ public final class StoreIndex<E> implements AutoCloseable {
 
         /**
          * Marks the index stale before an emission calls its first observer, under the lock of the index, so an index
-         * whose {@link #moved} does not complete its refresh is refreshed by the next operation of the writer, also one
+         * whose {@link #moved} does not complete its refresh is refreshed by the next save, finalize or fetch of the writer, also one
          * that moves nothing; a refresh that succeeds clears the mark.
          */
         @Override
@@ -204,7 +204,7 @@ public final class StoreIndex<E> implements AutoCloseable {
          * indexes, which a running refresh holds, so a refresh that is about to mark the index stale is waited for
          * rather than read as current; the lock is reentrant, so the refresh taken under it cannot deadlock. A retry
          * requested from a contributor of a running refresh or snapshot of this or any other index of the writer,
-         * which holds the shared lock already (a hold count above one), is deferred to the next operation: it neither
+         * which holds the shared lock already (a hold count above one), is deferred to the next save, finalize or fetch: it neither
          * refreshes nor clears the flag, so a contributor that fetches cannot recurse, and two indexes of a writer
          * never wait for each other's lock.
          */
@@ -223,7 +223,7 @@ public final class StoreIndex<E> implements AutoCloseable {
 
         /**
          * Refreshes after an operation of the writer; a failure keeps the previous index and marks it stale, so the
-         * next operation retries the refresh even when it moves no reference. The failure is marked under the lock of
+         * next save, finalize or fetch retries the refresh even when it moves no reference. The failure is marked under the lock of
          * the index, so {@code unchanged()} never reads the flag between the failed refresh and its mark. An
          * {@link IOException} of the references is logged at debug level; an exception of a contributor propagates
          * after the mark, its document recorded, so the retry skips that document while its content is unchanged and
@@ -533,7 +533,7 @@ public final class StoreIndex<E> implements AutoCloseable {
         } finally {
             if (!published) {
                 // an IOException of the references or an exception of a contributor: the previous index stays
-                // published, and the next operation of the writer retries
+                // published, and the next save, finalize or fetch of the writer retries
                 stale = true;
             }
             lock.unlock();

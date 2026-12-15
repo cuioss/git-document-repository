@@ -39,7 +39,7 @@ import org.jspecify.annotations.Nullable;
  * reaches the caller kept as suppressed, reachable from that earlier exception; one instance thrown by both can instead
  * reach it as the cause of an {@link IllegalArgumentException} ({@link StoreIndex}). The index keeps its previous
  * entries for that refresh and is marked stale, and it records the document the exception was thrown for, on its
- * source, with its content. The next operation of the writer refreshes the index again, also one that moves nothing,
+ * source, with its content. The next save, finalize or fetch of the writer refreshes the index again, also one that moves nothing,
  * and does not pass that document to the contributor again while its content on that source is unchanged: the
  * document keeps its previous entry, or stays out of the index when it is new.
  * A refresh ends at the first document whose contributor throws, so each failing document costs one operation: with

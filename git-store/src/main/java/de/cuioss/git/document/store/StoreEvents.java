@@ -65,7 +65,7 @@ import org.jspecify.annotations.Nullable;
  * then added to that exception as suppressed, by the semantics of try-with-resources, and the operation's exception
  * propagates. Since every registered observer is told that a move
  * may outdate it before the first one is called ({@link Observer#invalidate}), an index whose refresh did not complete
- * stays marked stale and is refreshed by the next operation of the writer, also one that moves nothing. The references
+ * stays marked stale and is refreshed by the next save, finalize or fetch of the writer, also one that moves nothing. The references
  * the operation moved stay moved, since the emission runs after the operation completed.
  * <p>
  * The events of two operations may reach an observer in either order, since each is emitted by its own thread once its
@@ -157,7 +157,7 @@ final class StoreEvents {
          * Called on every registered observer once per operation that moved a reference, before the first observer is
          * told of the move ({@link #moved}): an observer whose state the move may outdate marks it so, and clears the
          * mark when {@link #moved} brought it up to date. An observer whose {@link #moved} threw keeps the mark, so the
-         * next operation, also one that moves nothing ({@link #unchanged}), brings it up to date. Does nothing by
+         * next save, finalize or fetch, also one that moves nothing ({@link #unchanged}), brings it up to date. Does nothing by
          * default.
          */
         default void invalidate() {
@@ -252,7 +252,7 @@ final class StoreEvents {
      * exception of a registered observer leaves once every registered observer was called, as {@link #callEach}
      * describes; one thrown while the observers are told that the move may outdate them leaves before any of them is
      * called with the move. An exception of the listener dispatch ends the emission and propagates unchanged. An
-     * observer whose call with the move threw keeps the mark, so the next operation brings it up to date, and the
+     * observer whose call with the move threw keeps the mark, so the next save, finalize or fetch brings it up to date, and the
      * queued moves reach the subscriptions with a later emission that moves a reference.
      *
      * @param updates the updates of the operation; when there are none, every registered observer is told that the
@@ -267,7 +267,7 @@ final class StoreEvents {
         List<Update> moved = List.copyOf(updates);
         try {
             // every observer is marked outdated first, so one whose refresh does not complete is brought up to date by
-            // the next operation of the writer
+            // the next save, finalize or fetch of the writer
             callEach(observers.iterator(), Observer::invalidate);
             callEach(observers.iterator(), observer -> observer.moved(moved));
         } finally {

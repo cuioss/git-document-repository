@@ -26,7 +26,7 @@ package de.cuioss.git.document.store;
  * the store, and after every index of the writer was called, or on the thread of a concurrent trigger of the same
  * subscription that was delivering already; the calls of one subscription never overlap. When an
  * {@link IndexContributor} threw, an index may not hold the commit when the listener is called: an index whose refresh
- * threw keeps its previous state until a later operation of the writer refreshes it, and the document the contributor
+ * threw keeps its previous state until a later save, finalize or fetch of the writer refreshes it, and the document the contributor
  * threw on keeps its previous entry while its content is unchanged. A listener may call the store, a save included:
  * the commits that call adds to the listener's own branch are delivered to it after it returned, and listeners that
  * save onto each other's branches never deadlock.

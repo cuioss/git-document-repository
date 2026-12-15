@@ -86,7 +86,7 @@ import org.jspecify.annotations.Nullable;
  * reaching the dispatch, can delay that by at most one save, finalize or fetch that moves a reference: every index is called also
  * when another one throws, so the first newly failing document of each index is recorded by the same operation.
  * The indexes were called before the dispatch, but that does not mean they hold the commit: an index whose refresh a
- * contributor ended keeps its previous state until a later operation refreshes it, and the document the contributor
+ * contributor ended keeps its previous state until a later save, finalize or fetch refreshes it, and the document the contributor
  * threw on keeps its previous entry while its content is unchanged. Every commit of the move a listener was handed
  * when an exception left its call, the one of that call included, counts as delivered, so none is delivered again;
  * the later commits of that move stay queued, its new id put back, and are delivered, oldest first, by the next
@@ -214,7 +214,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
      * move. Within a listener call the same holds, also for the catch-up, except that no subscription whose lock the
      * thread holds is walked, so the calls of one subscription never overlap; an exception of a listener caught up there
      * leaves this operation and, unless the calling listener handles it, the call of that listener. The first exception
-     * that leaves a call ends the loop, and the subscriptions after it keep their queue for the next operation; since
+     * that leaves a call ends the loop, and the subscriptions after it keep their queue for the next save, finalize or fetch; since
      * the subscription of that call then comes after them, a subscription whose calls an exception keeps leaving keeps
      * no other from its commits for more than one operation.
      *

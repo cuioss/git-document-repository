@@ -263,7 +263,7 @@ public final class GitStoreLogMessages {
 
         /**
          * A refresh of the index could not read one source; it keeps the previous entries of that source, the other
-         * sources are published fresh, and the next operation of the writer retries it (GDR-STORE-9): the repository
+         * sources are published fresh, and the next save, finalize or fetch of the writer retries it (GDR-STORE-9): the repository
          * alias, the class of the source ({@code main}, {@code working branch} or {@code collection branch}), never
          * its reference name, and the class name of the exception, never its message.
          */

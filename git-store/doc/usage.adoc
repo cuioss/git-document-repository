@@ -436,7 +436,7 @@ catches the other listeners up, except those whose call is in progress on that t
 throws ends that save and, unless the calling listener handles the exception, the calling listener's call, and the
 commit the calling listener was handed counts as delivered. The indexes are called before any listener, but when a
 contributor threw, an index may not hold the commit when the listener gets it: an index whose refresh threw keeps its
-previous state until a later operation refreshes it, and the document the contributor threw on keeps its previous
+previous state until a later save, finalize or fetch refreshes it, and the document the contributor threw on keeps its previous
 entry while its content is unchanged. A caller that
 needs the written commit despite such an exception passes a receipt
 (<<_read_what_a_save_or_finalize_wrote>>).
