@@ -108,8 +108,9 @@ Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `T
 template as `MALFORMED`. Every save checks a newly entered field of the format `gdr-person` for a current member of the
 `PersonDirectory` the transitions take (GDR-FORMS-13). `perform`, `complete` and `reopen` each have an overload taking
 a `SaveReceipt`, which holds the commit, the version and the key of an allocated running number also when a callback
-throws after the push. `CloneReader` converts malformed commits with their cause. Package-private helpers include `SchemaResources`, `EvaluatedLocations`, `LinkFields`, `StateMerge`,
-`TransitionCall` and `TransitionOutcomes`. Details: [`git-forms/README.adoc`](git-forms/README.adoc).
+throws after the push. The package-private `CloneReader` reads the clone through `RepositoryReader` of `git-core` and
+keeps no conversion of its own. Package-private helpers include `SchemaResources`, `EvaluatedLocations`, `LinkFields`,
+`StateMerge`, `TransitionCall` and `TransitionOutcomes`. Details: [`git-forms/README.adoc`](git-forms/README.adoc).
 
 ### `git-timestamp`
 

@@ -1906,6 +1906,17 @@ is written (<<GDR-FORMS-5>>).
 | As for `TransitionSave.checkResumed`; every other exception propagates to the caller of the operation, nothing
 finalized and no stale output rewritten (<<GDR-FORMS-5>>).
 
+| `CloneReader`, every read of the clone for a transition
+| A fetched commit or tree JGit 7.8.1 cannot parse: a tree or parent line that is no object id, a commit that ends
+within its header lines, a tree that ends inside an entry, a line naming an object of another type; a blob too large to
+load in one piece.
+| Every commit parse, merge-base walk, path lookup, tree walk and blob read goes through `RepositoryReader` of
+`git-core`, which converts each of these into a `CorruptObjectException` with the JGit exception as its cause
+(xref:../../git-core/doc/design.adoc#GDR-CORE-9[design of GDR-CORE-9]). `git-forms` keeps no conversion of its own:
+the `CorruptObjectException` is an `IOException`, which the reader wraps in `ReadFailure` like any other, so it ends
+the operation as the read failure of the site that called the reader (`read: CorruptObjectException` in the rows
+above), never as a raw JGit exception.
+
 | `SchemaValidator.prepare`, the registration of a schema with the validator
 | The library refuses the schema: with a `JsonSchemaException` (its subclasses `InvalidSchemaException`,
 `MetaSchemaResolvingException`, `SchemaNotFoundException` and `VocabularyException`), or with an
