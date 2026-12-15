@@ -1055,7 +1055,12 @@ but not from the start reaches the listener exactly once, oldest first, whatever
 * a fetch that moved the branch by several commits delivers each in order;
 * a later move dispatched first delivers the earlier commits with it, and the earlier move finds them delivered;
 * a branch created after subscription delivers its commits with the forked-from history not in the clone at start,
-  nothing older.
+  nothing older;
+* an event whose new id the branch of the clone no longer reaches when the event arrives is not delivered. An
+  operation emits after it released its locks, so a later fetch may meanwhile have held the branch before that id
+  (<<GDR-STORE-26>>); the commits reach the listener with the move that makes the branch reach them again, a restoring
+  commit's for a held one. The decision falls when the event arrives, and a move queued by a listener that threw is
+  delivered regardless, as below. A branch that cannot be read is delivered to as before.
 
 *In-memory state.* Start and delivered tips are never written; they only keep one subscription from delivering a commit
 twice. A new writer over the same clone starts at the current tips and delivers nothing older. This is no kept
@@ -2105,7 +2110,9 @@ pair.
   whose allowed signers change during its attempt is `REFUSED` with `held before` when the new list holds the history
   it builds on, nothing pushed and the draft kept. The open of a second writer of the clone that holds `main` back
   moves the index of the first writer to the held tip. A save and a finalize whose fetched reference of `main` cannot
-  be written keep the accepted push: `main` moves to it and a reopen of the clone keeps it.
+  be written keep the accepted push: `main` moves to it and a reopen of the clone keeps it. A fetch whose emission is
+  held up in a listener until a later fetch held `main` before its commit delivers that commit to no listener of
+  `main`.
 * `AnchorEngineTest` (nested class `Held`): no checkpoint while a branch is held, the version anchored, the checkpoint
   created after the release.
 * `StoreReferencesTest`: the namespace and its specifications; `PUSH_REF_SPECS` never carry `refs/fetched/`.

@@ -44,6 +44,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.DeflaterOutputStream;
 
 
@@ -703,6 +707,58 @@ class BranchHoldTest {
                             "the first writer checks the moved tip and holds main"),
                     () -> assertEquals(history.second(), tip(writer.repository(), StoreReferences.MAIN),
                             "the clone reads the second commit again"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a move a fetch emits late reaches no listener once a later hold held the branch before it")
+    void lateEmissionDeliversNoHeldCommit(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        // a branch whose update the fetch emits before the one of main, its name sorting first
+        var side = "refs/heads/a" + word();
+        commit(remote.repository(), side, keys.unrestricted(), history.root(), history.first());
+        var lenient = List.of(keys.restrictedPrincipal() + " " + keys.restricted().publicKeyLine(),
+                keys.unrestrictedPrincipal() + " " + keys.unrestricted().publicKeyLine(),
+                word() + "@example.org " + keys.writer().key().publicKeyLine());
+        var file = signersFile(lenient);
+        List<String> delivered = new CopyOnWriteArrayList<>();
+        var entered = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        CommitListener blocking = (branch, commitId) -> {
+            entered.countDown();
+            try {
+                assertTrue(resume.await(30, TimeUnit.SECONDS), "resumed");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        };
+
+        try (var writer = value(open(remote, keys, file));
+             var onMain = writer.subscribe(StoreReferences.MAIN, (branch, commitId) -> delivered.add(commitId));
+             var onSide = writer.subscribe(side, blocking)) {
+            var third = commit(remote.repository(), StoreReferences.MAIN, keys.restricted(),
+                    files(history.inside(), paths.outside(), word()), history.second());
+            commit(remote.repository(), side, keys.unrestricted(), files(history.root(), paths.other(), word()),
+                    history.first());
+            // the first fetch moves main to the third commit and stops in the listener of the other branch, after it
+            // released its locks and before the update of main reached the listener of main
+            var late = CompletableFuture.supplyAsync(writer::fetch);
+            assertTrue(entered.await(30, TimeUnit.SECONDS), "the first fetch emits");
+            Files.writeString(file, String.join("\n", keys.lines(paths)) + "\n");
+            value(writer.fetch());
+            var heldBeforeTheLateEmission = writer.heldBranches();
+            resume.countDown();
+            value(late.get(30, TimeUnit.SECONDS));
+
+            assertAll(
+                    () -> assertEquals(heldMain(history.second(), third), heldBeforeTheLateEmission,
+                            "the second fetch holds main"),
+                    () -> assertEquals(history.second(), tip(writer.repository(), StoreReferences.MAIN),
+                            "the clone reads the second commit"),
+                    () -> assertEquals(List.of(), delivered, "the listener of main gets no held commit"));
         }
     }
 

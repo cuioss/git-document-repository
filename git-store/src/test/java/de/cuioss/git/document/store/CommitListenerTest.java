@@ -97,7 +97,9 @@ class CommitListenerTest {
 
     /**
      * The reference the dispatch tests write their later commits onto, outside {@code refs/heads/}, so a subscription
-     * still starts at the branch tip the test set before; the dispatch reads the commits by the ids of its events.
+     * still starts at the branch tip the test set before; the dispatch reads the commits by the ids of its events, and
+     * delivers a move only to an id the branch reaches, so a test points the branch at them before it emits
+     * ({@link #point}).
      */
     private static final String SCRATCH = "refs/scratch/commits";
 
@@ -166,6 +168,23 @@ class CommitListenerTest {
             assertTrue(result == RefUpdate.Result.NEW || result == RefUpdate.Result.FORCED
                     || result == RefUpdate.Result.FAST_FORWARD, () -> "the fixture reference is written: " + result);
             return id;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Points a branch at a commit written onto {@link #SCRATCH}, after the subscription started, as the operation whose
+     * event the test emits would have: the dispatch delivers a move only to an id the branch reaches.
+     */
+    private static void point(Repository repository, String branch, ObjectId commit) {
+        try {
+            RefUpdate update = repository.updateRef(branch);
+            update.setNewObjectId(commit);
+            update.setForceUpdate(true);
+            var result = update.update();
+            assertTrue(result == RefUpdate.Result.FORCED || result == RefUpdate.Result.FAST_FORWARD,
+                    () -> "the fixture branch is moved: " + result);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -825,6 +844,7 @@ class CommitListenerTest {
         };
 
         try (var subscription = dispatch.subscribe(branch, failingOnSecond)) {
+            point(repository, branch, merge);
             var mergeMove = List.of(new StoreEvents.Update(branch, tip.name(), merge.name()));
             var failure = assertThrows(IllegalStateException.class, () -> dispatch.moved(mergeMove),
                     "the exception of the listener leaves the dispatch");
@@ -883,6 +903,8 @@ class CommitListenerTest {
                      crossing(onX, bothInside, dispatch, new StoreEvents.Update(yBranch, y1.name(), y2.name())));
              var ySubscription = dispatch.subscribe(yBranch,
                      crossing(onY, bothInside, dispatch, new StoreEvents.Update(xBranch, x1.name(), x2.name())))) {
+            point(repository, xBranch, x2);
+            point(repository, yBranch, y2);
             var first = new Thread(() -> dispatch.moved(List.of(new StoreEvents.Update(xBranch, x0.name(),
                     x1.name()))));
             var second = new Thread(() -> dispatch.moved(List.of(new StoreEvents.Update(yBranch, y0.name(),
@@ -943,6 +965,7 @@ class CommitListenerTest {
                 Thread.currentThread().interrupt();
             }
         });
+        point(repository, branch, second);
         var delivery = new Thread(() -> dispatch.moved(List.of(new StoreEvents.Update(branch, start.name(),
                 second.name()))));
         delivery.start();

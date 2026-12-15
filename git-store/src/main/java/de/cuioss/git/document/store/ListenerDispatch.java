@@ -52,7 +52,10 @@ import org.jspecify.annotations.Nullable;
  * later move dispatched first delivers the earlier commits with it, and the earlier move then finds them delivered. A
  * branch created after the subscription delivers its own commits, and the history it forked from that was not in the
  * clone when the subscription started. Neither start nor delivered tips are persisted: a new writer starts its
- * subscriptions at the tips of the clone and delivers nothing older.
+ * subscriptions at the tips of the clone and delivers nothing older. An event whose new id the branch of the clone no
+ * longer reaches when it arrives is not delivered ({@link #moved}): a hold may have taken the branch back before it
+ * after the operation released its locks (GDR-STORE-26), and its commits reach the listener with the move that makes the
+ * branch reach them again. A move queued by a listener that threw is delivered as below, whatever the branch reaches.
  * <p>
  * The delivery of one subscription is serialised by its lock, so concurrent triggers deliver every commit once, in
  * order. A thread never waits for the lock of a subscription while it is inside a listener call: a listener that calls
@@ -164,6 +167,14 @@ final class ListenerDispatch implements StoreEvents.Observer {
         return subscription;
     }
 
+    /**
+     * Delivers the moves of an operation. A move to an id the branch of the clone no longer reaches when the event
+     * arrives is not delivered: the event is emitted after its operation released its locks, so a later hold may already
+     * have taken the branch back before the id (GDR-STORE-26); its commits reach the listener with the move that makes
+     * the branch reach them again. A branch that cannot be read is delivered to as before.
+     *
+     * @param updates the moved references of the operation
+     */
     @Override
     public void moved(List<StoreEvents.Update> updates) {
         for (StoreEvents.Update update : updates) {
@@ -171,11 +182,32 @@ final class ListenerDispatch implements StoreEvents.Observer {
             if (newId == null || !update.ref().startsWith(StoreReferences.HEADS)) {
                 continue;
             }
+            ObjectId moved = ObjectId.fromString(newId);
+            boolean reached = false;
             for (Subscription subscription : subscriptions) {
-                if (subscription.branch.equals(update.ref())) {
-                    subscription.deliver(ObjectId.fromString(newId));
+                if (subscription.branch.equals(update.ref()) && (reached || reaches(update.ref(), moved))) {
+                    reached = true;
+                    subscription.deliver(moved);
                 }
             }
+        }
+    }
+
+    /** Whether the branch of the clone reaches a commit, its tip included; {@code true} when it cannot be read. */
+    private boolean reaches(String branch, ObjectId commit) {
+        try (RevWalk walk = new RevWalk(repository)) {
+            Ref ref = repository.exactRef(branch);
+            @Nullable ObjectId tip = ref == null ? null : ref.getObjectId();
+            boolean reached = tip != null && CommitParsing.isMergedInto(walk, CommitParsing.parseCommit(walk, commit),
+                    CommitParsing.parseCommit(walk, tip));
+            if (!reached) {
+                LOGGER.debug("A move of a subscribed branch in %s the branch no longer reaches is not delivered",
+                        alias);
+            }
+            return reached;
+        } catch (IOException e) {
+            LOGGER.debug("The tip of a subscribed branch in %s was not compared: %s", alias, e.getClass().getName());
+            return true;
         }
     }
 
