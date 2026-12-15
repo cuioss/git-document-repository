@@ -173,6 +173,8 @@ final class StoreClone {
             LOGGER.warn(GitStoreLogMessages.WARN.CLOSE_REFUSED, alias(), RepositoryGuard.CLOSE_IN_CALLBACK);
             return;
         }
+        // the opens of other writers of the clone no longer reach the observers of this one
+        guard.detach(events);
         guard.anchoring(() -> {
             if (!clone.closed().getAndSet(true)) {
                 clone.repository().close();

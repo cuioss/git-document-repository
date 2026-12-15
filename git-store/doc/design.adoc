@@ -2008,6 +2008,13 @@ runs under the clone's transport lock, which every fetch, save and finalize take
 state of the fetched references within the process; the expected id closes the window against a writer outside it
 (xref:../../doc/requirements/git-core.adoc#GDR-CORE-5[GDR-CORE-5]).
 
+*Moves of an open.* Writers of one clone share its branches, not their observers. The branch moves the hold of an open
+makes are therefore handed, after the open released its locks, to the events of every other writer open on the clone
+(`RepositoryGuard.attached()`), so their indexes and listeners read the branches as the hold left them, as they would
+after a fetch of their own. A writer's events are attached when its open completes and detached by its close. An
+exception an observer of another writer throws propagates to the caller of the open, as it would to the caller of an
+operation of that writer, and the opened clone is closed.
+
 *Refused writes.* After the fetch of an attempt, a save whose target is held ends as `NotSaved`, `REFUSED`, and a
 finalize whose working or collection branch or `main` is held ends as `REFUSED`, both with the detail
 `<branch>: held before <offending commit id>`, nothing written or pushed (<<GDR-STORE-3>>, <<GDR-STORE-6>>). The local
@@ -2092,7 +2099,8 @@ pair.
   pushed without a restricted key. A commit holding a restored file twice restores nothing and one holding it once
   restores; a tip another writer of the same clone moved a branch to is checked with its history and held; a save
   whose allowed signers change during its attempt is `REFUSED` with `held before` when the new list holds the history
-  it builds on, nothing pushed and the draft kept.
+  it builds on, nothing pushed and the draft kept. The open of a second writer of the clone that holds `main` back
+  moves the index of the first writer to the held tip.
 * `AnchorEngineTest` (nested class `Held`): no checkpoint while a branch is held, the version anchored, the checkpoint
   created after the release.
 * `StoreReferencesTest`: the namespace and its specifications; `PUSH_REF_SPECS` never carry `refs/fetched/`.

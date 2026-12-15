@@ -707,6 +707,43 @@ class BranchHoldTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-26: the branch moves of another writer's open reach the index of a writer of the same clone")
+    void openOfAnotherWriterReachesTheIndex(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var third = commit(remote.repository(), StoreReferences.MAIN, keys.restricted(),
+                files(history.inside(), paths.outside(), word()), history.second());
+        var lenient = List.of(keys.restrictedPrincipal() + " " + keys.restricted().publicKeyLine(),
+                keys.unrestrictedPrincipal() + " " + keys.unrestricted().publicKeyLine(),
+                word() + "@example.org " + keys.writer().key().publicKeyLine());
+        var file = signersFile(lenient);
+        var gitDir = temp.resolve(word() + ".git");
+        IndexContributor<String> contributor = document -> document.key().id();
+        var collection = value(DocumentCollection.of("c" + word(), Kind.MAIN));
+
+        try (var writer = value(open(remote, keys, file, gitDir));
+             var index = value(StoreIndex.open(writer, Map.of(collection, contributor)))) {
+            var before = index.commitId(StoreReferences.MAIN);
+            // the operator restricts the key; the next writer of the clone holds main back on its open
+            Files.writeString(file, String.join("\n", keys.lines(paths)) + "\n");
+            List<StoreWriter.HeldBranch> held;
+            try (var other = value(open(remote, keys, file, gitDir))) {
+                held = other.heldBranches();
+            }
+            var afterOpen = index.commitId(StoreReferences.MAIN);
+
+            assertAll(
+                    () -> assertEquals(Optional.of(third.name()), before, "the index read the third commit"),
+                    () -> assertEquals(heldMain(history.second(), third), held, "the other writer holds main"),
+                    () -> assertEquals(history.second(), tip(writer.repository(), StoreReferences.MAIN),
+                            "the clone's main is held back"),
+                    () -> assertEquals(Optional.of(history.second().name()), afterOpen,
+                            "the index of the first writer reads the held tip"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-26: a commit whose tree holds a restored file twice restores nothing, one entry of it does")
     void fileHeldTwiceRestoresNothing(@Remote LocalRemote remote) throws Exception {
         var keys = Keys.generate();

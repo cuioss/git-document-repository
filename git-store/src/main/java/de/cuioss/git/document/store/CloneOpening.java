@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -50,7 +51,9 @@ import org.jspecify.annotations.Nullable;
  * of the arguments. Before the parts are built, the {@link BranchHold} of the clone checks every branch
  * ({@link BranchHold#open}, GDR-STORE-26) under the shared maintenance lock and the transport lock; a hold that fails
  * releases the clone and ends the open with its result. The hold is shared by every fetch, save, finalize and due
- * check of the clone.
+ * check of the clone. The branches the hold of the open moved are handed, once the locks are released, to the events
+ * of every other writer open on the clone ({@link RepositoryGuard#attached()}), whose indexes and listeners read the
+ * same branches; the opened writer's own events are attached then, and detached by its close.
  */
 final class CloneOpening {
 
@@ -167,7 +170,8 @@ final class CloneOpening {
         var committing = new ExplicitSave.Committing(identities, signatures, clock);
         var hold = new BranchHold(bareClone, operations, user, configuration);
         // the branches are held before the writer is returned, under the locks every fetch takes
-        StoreResult<Boolean> held = guard.shared(() -> guard.transport(hold::open));
+        List<StoreEvents.Update> moved = new ArrayList<>();
+        StoreResult<Boolean> held = guard.shared(() -> guard.transport(() -> hold.open(moved)));
         if (!held.isOk()) {
             repository.close();
             return new StoreResult<>(held.outcome(), null, held.detail());
@@ -186,8 +190,33 @@ final class CloneOpening {
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),
                                 attempts)),
                 schedules::triggerDueCheck, configuration.commit().requiredTrailers());
-        return StoreResult.ok(new StoreClone(bareClone, events, listeners,
-                new StoreClone.Parts(writes, schedules, hold)));
+        var opened = new StoreClone(bareClone, events, listeners, new StoreClone.Parts(writes, schedules, hold));
+        publish(guard, events, moved, opened);
+        return StoreResult.ok(opened);
+    }
+
+    /**
+     * Hands the branch moves of the hold of an open to the events of every other open writer of the clone, after every
+     * lock was released, so their indexes and listeners read the branches as the hold left them; then attaches the
+     * events of the opened writer, so the opens after it reach its observers. An exception an observer of another
+     * writer throws propagates to the caller of the open, as it would to the caller of an operation of that writer
+     * ({@link StoreEvents}), and the opened clone is closed first.
+     */
+    private static void publish(RepositoryGuard guard, StoreEvents events, List<StoreEvents.Update> moved,
+            StoreClone opened) {
+        List<StoreEvents> others = guard.attached();
+        guard.attach(events);
+        boolean published = false;
+        try {
+            if (!moved.isEmpty()) {
+                others.forEach(other -> other.emit(moved));
+            }
+            published = true;
+        } finally {
+            if (!published) {
+                opened.close();
+            }
+        }
     }
 
     /**

@@ -190,13 +190,16 @@ final class BranchHold {
     /**
      * Holds every branch of a clone just opened, before its writer is returned: a branch without a fetched reference,
      * the branches of a clone the remote was just cloned into or of a clone written before the fetched references,
-     * first gets one at its tip; then every commit of every fetched tip is checked.
+     * first gets one at its tip; then every commit of every fetched tip is checked. Every move of a branch of the clone
+     * is added to {@code updates}, which the opening hands to the other writers of the clone, whose observers read the
+     * branches this hold moved.
      *
+     * @param updates the updates of the open
      * @return {@link StoreOutcome#OK}; the result of {@link AllowedSigners#from} for a configured file that cannot be
      *         read; or the passed-on {@link GitOutcome#FAILED} with {@code <alias>: hold: <class name>} for a clone
      *         that cannot be read, or with {@code <branch>}{@value #NOT_MOVED}
      */
-    StoreResult<Boolean> open() {
+    StoreResult<Boolean> open(List<StoreEvents.Update> updates) {
         Repository repository = clone.repository();
         try {
             for (Ref branch : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
@@ -218,7 +221,7 @@ final class BranchHold {
         } catch (IOException e) {
             return failed(e.getClass());
         }
-        return holdAll(new ArrayList<>(), true);
+        return holdAll(updates, true);
     }
 
     /**
