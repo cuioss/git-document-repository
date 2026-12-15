@@ -1508,9 +1508,10 @@ class AnchorEngineTest {
             refusing.shutdown();
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
-                var first = writer.schedules().anchorPeriodically(executor);
+                var schedules = writer.schedules();
+                var first = schedules.anchorPeriodically(executor);
 
-                assertThrows(RejectedExecutionException.class, () -> writer.schedules().anchorPeriodically(refusing),
+                assertThrows(RejectedExecutionException.class, () -> schedules.anchorPeriodically(refusing),
                         "the refusal of the executor propagates");
                 save(writer, key);
                 boolean ran = fixture.anchors().awaitCalls(1, WAIT);
