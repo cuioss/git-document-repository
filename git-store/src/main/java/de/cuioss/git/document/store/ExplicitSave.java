@@ -81,9 +81,10 @@ import org.jspecify.annotations.Nullable;
  * applied with the expectations and the message of this save. An attempt fetches through the {@link BranchHold} of the
  * clone, with the reference specifications {@link StoreReferences#FETCH_REF_SPECS}, passed explicitly, and the
  * credentials of the technical user, pruning every reference below {@code refs/fetched/heads/}, {@code refs/tags/} and
- * {@code refs/notes/} the remote deleted, and below {@code refs/heads/}: JGit 7.8.1 {@code Transport.fetch} adds each
- * configured specification whose source equals a given one, here the clone's {@code remote.origin.fetch}
- * specifications, which write nothing a given one matched first, and prunes the destinations of all of them. None of
+ * {@code refs/notes/} the remote deleted, and below {@code refs/heads/}: JGit 7.8.1 {@code Transport.fetch} adds, for
+ * each given specification, the first configured one with a destination whose source equals the given one's, here
+ * one of the clone's {@code remote.origin.fetch} specifications, which write nothing a given one matched first, and
+ * prunes the destinations of all of them. None of
  * them reaches a draft or an applied-draft reference, so neither is ever pruned. The hold then moves every branch of the clone to its checked tip (GDR-STORE-26); a
  * target branch held before a commit outside the paths of its key ends the save as {@link StoreOutcome#REFUSED} with
  * the detail {@code <target>}{@value BranchHold#HELD_BEFORE}{@code <commit id>}, nothing written or pushed, since its

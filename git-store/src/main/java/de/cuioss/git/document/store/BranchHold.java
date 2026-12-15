@@ -64,8 +64,9 @@ import org.jspecify.annotations.Nullable;
  * {@link StoreWriter#repository()}), is moved by the store only: by this class to the held tip of a fetched
  * branch, and by a save or finalize to the commit it pushed, which it checked before the push ({@link #outsidePaths})
  * on top of a tip this class passed. A branch the remote
- * deleted is removed by the pruning fetch itself as well: JGit 7.8.1 {@code Transport.fetch} adds the configured
- * {@code remote.origin.fetch} specification of the clone, whose source is the requested one, through which
+ * deleted is removed by the pruning fetch itself as well: JGit 7.8.1 {@code Transport.fetch} adds, for each requested
+ * specification, the first configured one with a destination whose source equals the requested one's, here the
+ * {@code remote.origin.fetch} specification {@code +refs/heads/*:refs/heads/*} of the clone, through which
  * {@code FetchProcess} writes no branch, since the requested specification matched every remote branch first, and
  * {@code FetchProcess.deleteStaleTrackingRefs} prunes by it. The hold covers branches: the Git tags, the version tags
  * among them, are fetched into the clone as the remote holds them, unchecked. The allowed signers are read from

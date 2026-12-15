@@ -823,6 +823,59 @@ class BranchHoldTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-26: an offending merge whose merge base has a tree too large to load is restored by its first parent's content without reading the merge base")
+    void mergeOfAnUnloadableMergeBaseRestoredByFirstParent(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var file = signersFile(keys.lines(paths));
+        var gitDir = temp.resolve(word() + ".git");
+        var firstFiles = files(history.inside(), paths.other(), word());
+        ObjectId repair;
+
+        // the merge base and both parents are unsigned, so no check reads a tree beside them; the merger cannot load
+        // the merge base's tree and is refused, so the merge is restored only as its first parent holds the files
+        try (var writer = value(open(remote, keys, file, gitDir))) {
+            var clone = writer.repository();
+            var fetched = StoreReferences.FETCHED_HEADS + "main";
+            var base = commitTree(clone, side(), null, unloadableTree(clone), history.second());
+            var first = commit(clone, side(), (TestKeys.Ed25519) null, firstFiles, base);
+            var other = commit(clone, side(), (TestKeys.Ed25519) null,
+                    files(history.inside(), paths.outside(), word()), base);
+            var merge = commit(clone, fetched, keys.restricted(), files(firstFiles, paths.outside(), word()), first,
+                    other);
+            repair = commit(clone, fetched, keys.unrestricted(), firstFiles, merge);
+        }
+
+        try (var writer = value(open(remote, keys, file, gitDir))) {
+            assertAll(
+                    () -> assertEquals(List.of(), writer.heldBranches(), "released"),
+                    () -> assertEquals(repair, tip(writer.repository(), StoreReferences.MAIN), "read up to it"));
+        }
+    }
+
+    /**
+     * Writes a loose tree whose header declares {@link Integer#MAX_VALUE} bytes and stores a few: JGit 7.8.1
+     * {@code UnpackedObject.open} returns a loose object at or above the streaming threshold as a {@code LargeObject},
+     * whose {@code getCachedBytes()}, which {@code CanonicalTreeParser.reset} calls, throws a {@code LargeObjectException}.
+     */
+    private static ObjectId unloadableTree(Repository repository) throws IOException {
+        byte[] stub = word().getBytes(StandardCharsets.US_ASCII);
+        ObjectId id;
+        try (var formatter = new ObjectInserter.Formatter()) {
+            id = formatter.idFor(Constants.OBJ_TREE, stub);
+        }
+        Path file = repository.getDirectory().toPath().resolve("objects").resolve(id.name().substring(0, 2))
+                .resolve(id.name().substring(2));
+        Files.createDirectories(file.getParent());
+        try (var deflater = new DeflaterOutputStream(Files.newOutputStream(file))) {
+            deflater.write((Constants.TYPE_TREE + " " + Integer.MAX_VALUE + "\0").getBytes(StandardCharsets.US_ASCII));
+            deflater.write(stub);
+        }
+        return id;
+    }
+
+    @Test
     @DisplayName("GDR-STORE-26: an own save or finalize above the read bound is REFUSED and not pushed")
     void ownOversizedCommitRefused(@Remote LocalRemote remote) throws Exception {
         var keys = Keys.generate();
@@ -1563,33 +1616,56 @@ class BranchHoldTest {
         }
     }
 
-    @Test
+    /**
+     * The side parent adds an entry of the mode {@code 644}, the first parent adds a file. The three-way merge would
+     * hold both; the merger refuses the mode, so only the first parent's state restores the merge, and a commit that
+     * keeps the side's entry beside the first parent's file does not.
+     */
+    @ParameterizedTest(name = "the first parent's state: {0}")
+    @ValueSource(booleans = {true, false})
     @DisplayName("GDR-STORE-26: an offending merge of a parent tree with an entry of a mode without a file type, which the merger refuses, is restored only as its first parent holds the files")
-    void mergeOfATreeWithAModeWithoutAType(@Remote LocalRemote remote) throws Exception {
+    void mergeOfATreeWithAModeWithoutAType(boolean firstParentState, @Remote LocalRemote remote) throws Exception {
         var keys = Keys.generate();
         var paths = Paths.generate();
         var history = history(remote.repository(), keys, paths);
         var file = signersFile(keys.lines(paths));
         var gitDir = temp.resolve(word() + ".git");
+        var fetched = StoreReferences.FETCHED_HEADS + "main";
         ObjectId first;
         ObjectId offending;
+        ObjectId firstTree;
+        ObjectId bothSides;
 
         // JGit's object walk refuses to serve such a tree, so it is written into the clone, which the second open reads
         try (var writer = value(open(remote, keys, file, gitDir))) {
             var clone = writer.repository();
+            var typeless = new RawEntry(word().getBytes(StandardCharsets.UTF_8), FileMode.fromBits(0644), blob(clone));
             List<RawEntry> entries = new ArrayList<>(entriesOf(clone, treeOf(clone, history.second())));
-            entries.add(new RawEntry(word().getBytes(StandardCharsets.UTF_8), FileMode.fromBits(0644), blob(clone)));
+            entries.add(typeless);
             var sideTree = rawTree(clone, entries);
             var sideCommit = commitTree(clone, side(), keys.unrestricted(), sideTree, history.second());
             first = commit(clone, side(), keys.unrestricted(), files(history.inside(), paths.other(), word()),
                     history.second());
-            offending = commitTree(clone, StoreReferences.FETCHED_HEADS + "main", keys.restricted(), sideTree, first,
-                    sideCommit);
+            firstTree = treeOf(clone, first);
+            List<RawEntry> merged = new ArrayList<>(entriesOf(clone, firstTree));
+            merged.add(typeless);
+            bothSides = rawTree(clone, merged);
+            offending = commitTree(clone, fetched, keys.restricted(), sideTree, first, sideCommit);
         }
         var expected = heldMain(first, offending);
 
+        List<StoreWriter.HeldBranch> before;
         try (var writer = value(open(remote, keys, file, gitDir))) {
-            assertEquals(expected, writer.heldBranches(), "held before the merge");
+            before = writer.heldBranches();
+            commitTree(writer.repository(), fetched, keys.unrestricted(), firstParentState ? firstTree : bothSides,
+                    offending);
+        }
+
+        try (var writer = value(open(remote, keys, file, gitDir))) {
+            assertAll(
+                    () -> assertEquals(expected, before, "held before the merge"),
+                    () -> assertEquals(firstParentState ? List.of() : expected, writer.heldBranches(),
+                            "only the first parent's state restores"));
         }
     }
 

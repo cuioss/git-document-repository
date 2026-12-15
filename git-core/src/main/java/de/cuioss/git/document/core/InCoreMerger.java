@@ -22,7 +22,6 @@ import java.util.Objects;
 import java.util.Optional;
 
 
-import org.eclipse.jgit.dircache.InvalidPathException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.errors.NoMergeBaseException;
 import org.eclipse.jgit.lib.AnyObjectId;
@@ -52,6 +51,9 @@ import org.jspecify.annotations.Nullable;
  * merge base is refused by JGit with a {@link NoMergeBaseException} of reason
  * {@code MULTIPLE_MERGE_BASES_NOT_SUPPORTED}. A clean merge inserts the merged tree through the merger's own inserter
  * and flushes it; no commit is written and no reference is moved.
+ * <p>
+ * Trees that read normally can still be refused by the merger: a path JGit refuses, an entry of a mode without a file
+ * type, and two entries of one name in a tree are each a failure ({@link #merge(Repository, String, String)}).
  * <p>
  * The merger reports no conflicting paths, so on failure the library computes them itself, with the walk the merger
  * runs (the package-private {@code conflictingPathsOf}): a path is conflicting
@@ -93,12 +95,17 @@ public final class InCoreMerger {
      * ({@code ours} or {@code theirs});</li>
      * <li>{@link MergeResult.NotMerged} with {@link GitOutcome#CONFLICT}: the commits have more than one merge base;
      * detail {@code merge base: more than one}, no paths, because none were computed;</li>
-     * <li>{@link MergeResult.NotMerged} with {@link GitOutcome#FAILED}: an I/O failure, or a tree of the merge base or
-     * a tip holding a path JGit refuses, such as {@code .GIT} or {@code git~1} (JGit 7.8.1
-     * {@code StrategySimpleTwoWayInCore} builds a {@code DirCacheEntry} per entry it takes, whose path check throws an
-     * {@code InvalidPathException}), or a tree too large to be read in one piece ({@code LargeObjectException}: JGit
-     * 7.8.1 {@code CanonicalTreeParser.reset} reads a tree through {@code ObjectLoader.getCachedBytes()}, which throws
-     * it above the streaming threshold); the detail names the exception class.</li>
+     * <li>{@link MergeResult.NotMerged} with {@link GitOutcome#FAILED}: an I/O failure; a tree of the merge base or a
+     * tip that the merger refuses, which JGit 7.8.1 {@code StrategySimpleTwoWayInCore} reports with an unchecked
+     * exception while it builds a {@code DirCacheEntry} per entry it takes: a path JGit refuses, such as {@code .GIT}
+     * or {@code git~1} (the entry's path check throws an {@code InvalidPathException}), an entry of a mode without a
+     * file type, such as {@code 644} ({@code DirCacheEntry.setFileMode} throws an {@code IllegalArgumentException}),
+     * or two entries of one name, two files or a file and a directory ({@code DirCacheBuilder} throws an
+     * {@code IllegalStateException}, for a file and a directory its subclass
+     * {@code DirCacheNameConflictException}); or a tree too large to be read in one piece
+     * ({@code LargeObjectException}: JGit 7.8.1 {@code CanonicalTreeParser.reset} reads a tree through
+     * {@code ObjectLoader.getCachedBytes()}, which throws it above the streaming threshold). The detail names the
+     * exception class only, never its message, which names the path.</li>
      * </ul>
      *
      * @param repository the repository holding both commits
@@ -127,7 +134,19 @@ public final class InCoreMerger {
                 return new MergeResult.NotMerged(GitOutcome.NOT_FOUND, THEIRS + ": not found");
             }
             ThreeWayMerger merger = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
-            if (merger.merge(oursCommit.get(), theirsCommit.get())) {
+            boolean clean;
+            try {
+                clean = merger.merge(oursCommit.get(), theirsCommit.get());
+            }
+            // trees that read and that JGit 7.8.1's merger refuses: DirCacheBuilder throws an IllegalStateException for
+            // two entries of one name, two files ("Duplicate stages not allowed") or a file and a directory (its
+            // subclass DirCacheNameConflictException); an IllegalArgumentException comes from
+            // DirCacheEntry.setFileMode for a mode without a file type, such as 644, and as its subclass
+            // InvalidPathException from the DirCacheEntry constructor for a path it rejects
+            catch (IllegalStateException | IllegalArgumentException e) {
+                return notMerged(e);
+            }
+            if (clean) {
                 return new MergeResult.Merged(merger.getResultTreeId().name());
             }
             @Nullable ObjectId base = merger.getBaseCommitId();
@@ -143,7 +162,7 @@ public final class InCoreMerger {
                 return new MergeResult.NotMerged(GitOutcome.CONFLICT, "merge base: more than one");
             }
             return notMerged(e);
-        } catch (IOException | InvalidPathException | LargeObjectException e) {
+        } catch (IOException | LargeObjectException e) {
             return notMerged(e);
         }
     }

@@ -446,9 +446,10 @@ and a file with both changes combined does not restore it, even where `git merge
 (`BranchHoldTest.changesOfBothParentsToOneFileConflict`). For a merge of
 more parents, or with two merge bases, only what its first parent holds
 (`BranchHoldTest.unmergeableMergeRestoredByFirstParent`); so too for a merge of two parents whose trees JGit's merger
-refuses, for a path or a file mode it rejects or a tree with two entries of one name
-(`BranchHoldTest.refusedPathMergeRestoredByFirstParent`, `BranchHoldTest.mergeOfATreeWithTwoEntriesOfOneName`,
-`BranchHoldTest.mergeOfATreeWithAModeWithoutAType`). Several offending commits on one file are released by one
+refuses, for a path or a file mode it rejects, a tree with two entries of one name or a merge base whose tree is too
+large to load (`BranchHoldTest.refusedPathMergeRestoredByFirstParent`,
+`BranchHoldTest.mergeOfATreeWithTwoEntriesOfOneName`, `BranchHoldTest.mergeOfATreeWithAModeWithoutAType`,
+`BranchHoldTest.mergeOfAnUnloadableMergeBaseRestoredByFirstParent`). Several offending commits on one file are released by one
 commit that puts the file back to what it held before the first of them
 (`BranchHoldTest.stackedOffensesSettledByOneRepair`). The exception is a merge whose other parent changed the same
 file without offense: the repair then takes two commits, first the content the earlier offense asks for, then one the

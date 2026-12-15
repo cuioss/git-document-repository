@@ -123,9 +123,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * prunes a clone passes them to {@link #fetch(FetchInput)} explicitly, so that the prune deletes only references
      * below the mirrored namespaces and below the destination of a configured specification whose source is a mirrored
      * one: JGit 7.8.1 {@code Transport.fetch} falls back to the configured ones for an empty list and adds to a
-     * non-empty list each configured one that has a destination and whose source equals a requested one, and
-     * {@code FetchProcess.deleteStaleTrackingRefs} deletes the references matching the destination of any
-     * specification of the list.
+     * non-empty list, for each requested specification, the first configured one, in configuration order, that has a
+     * destination and whose source equals the requested one's, and {@code FetchProcess.deleteStaleTrackingRefs} deletes
+     * the references matching the destination of any specification of the list.
      *
      * @since 0.1
      */

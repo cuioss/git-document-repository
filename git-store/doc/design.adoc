@@ -384,16 +384,17 @@ hold then moves every branch of the clone to its checked tip. A target held befo
 key ends the save as `NotSaved`, `REFUSED`, detail `<target>: held before <commit id>`, nothing written or pushed; the
 draft is kept. The base is the target's local tip, so a target the remote deleted starts at `main` again.
 
-JGit 7.8.1 `Transport.fetch` adds to the given list each configured specification of the clone that has a destination
-and whose source equals a given one: in the store's clone the `remote.origin.fetch` specifications
+JGit 7.8.1 `Transport.fetch` adds to the given list, for each given specification, the first configured specification
+of the clone, in configuration order, that has a destination and whose source equals the given one's, and no further
+one for it: in the store's clone the `remote.origin.fetch` specifications
 `+refs/heads/*:refs/heads/*`, `+refs/tags/*:refs/tags/*` and `+refs/notes/*:refs/notes/*`. `FetchProcess` writes a
 remote reference only to the destination of the first specification that matches it, a given one before an added one,
 so the added `refs/heads/*` writes nothing; `FetchProcess.deleteStaleTrackingRefs` deletes the references matching the
 destination of any specification of the list, the added ones included, which prunes a branch the remote deleted (_Clone-only fetch namespace_ in <<GDR-STORE-26>>)
 (link:{jgit-src}/transport/FetchProcess.java[JGit 7.8.1 `FetchProcess`], checked in the sources jar of
 `org.eclipse.jgit` 7.8.1.202611041320-r). No specification of the list has a destination below `refs/drafts/` or
-`refs/applied/`, so drafts and applied-draft references are never pruned; a configured specification whose source is
-one of the given ones and whose destination lies there would be added too.
+`refs/applied/`, so drafts and applied-draft references are never pruned; a configured specification whose destination
+lies there would be added too if it were the first configured one with a destination for the source of a given one.
 
 *Changes.* The draft's changes are the paths changed from the merge base of draft tip and base (JGit's
 `RevFilter.MERGE_BASE`) to the draft tip, read with `RepositoryReader.changes`. Without a merge base, also on a first
@@ -1907,8 +1908,9 @@ reference is the one every reader of the clone reads: `StoreIndex`, the
 remote accepted, a save or finalize writes the pushed commit to the fetched reference of its branch, as the next fetch
 would, so a later hold does not take the branch back.
 
-A branch the remote deleted is removed by the pruning fetch itself as well: `Transport.fetch` adds the configured
-`remote.origin.fetch` specification of the clone, `+refs/heads/*:refs/heads/*`, whose source is the requested one;
+A branch the remote deleted is removed by the pruning fetch itself as well: `Transport.fetch` adds, for each requested
+specification, the first configured one with a destination whose source equals the requested one's, here the
+`remote.origin.fetch` specification of the clone `+refs/heads/*:refs/heads/*` for the requested `refs/heads/*`;
 `FetchProcess` writes no branch through it, since the requested specification matched every remote branch first, and
 `FetchProcess.deleteStaleTrackingRefs` prunes by it (sources of JGit 7.8.1.202611041320-r). The hold visits every
 branch it holds as well as every reference, so the hold of such a branch is released.
@@ -2066,8 +2068,9 @@ pair.
   content, also with a conflicting file and with a parent that cannot be loaded whole, and by the first parent's with two
   merge bases or more than two parents; a merge the merger refuses for a path is restored by the first parent's, also
   above the bound, and so is a merge of a parent tree with two entries of one name, two files or a file and a
-  directory, on the changed path or elsewhere, in one parent or both, and a merge of a parent tree with an entry of a
-  mode without a file type; an empty directory of a file's name neither restores the file nor stands in the way of its
+  directory, on the changed path or elsewhere, in one parent or both, a merge of a parent tree with an entry of a
+  mode without a file type, where the side parent's state does not restore it, and a merge whose merge base has a tree
+  too large to load, which the hold then does not read; an empty directory of a file's name neither restores the file nor stands in the way of its
   repair; a file both parents changed in different lines is restored by either parent's content and not by the
   combined one, with and without a commit above the bound in the history; on a
   loose object that cannot be loaded whole, `open` holds it and moves the branch back, with and without the fetched
