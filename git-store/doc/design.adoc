@@ -2030,8 +2030,9 @@ exception of an earlier writer's observer keeps from its call is still brought u
 writer. An exception an observer of another writer throws propagates to the caller of the open, as it would to the
 caller of an operation of that writer, and the opened clone is closed. The moves are handed on when the open fails
 too: a hold that moved some branches and then failed (a lost compare-and-swap, an unreadable commit) leaves those
-branches moved, so the other writers get those moves as well, the failed writer is attached to none, and an exception
-of an observer is added to the failure of the open as suppressed.
+branches moved, so the other writers get those moves as well, and the failed writer is attached to none. An exception
+of an observer is added as suppressed to the exception the hold threw; when the hold only returned a failure, the
+observer's exception propagates in its place, as it does from a successful open.
 
 *Refused writes.* After the fetch of an attempt, a save whose target is held ends as `NotSaved`, `REFUSED`, and a
 finalize whose working or collection branch or `main` is held ends as `REFUSED`, both with the detail

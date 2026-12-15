@@ -22,6 +22,7 @@ import static de.cuioss.git.document.core.InCoreWriterTest.refs;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -57,6 +58,7 @@ import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TagBuilder;
 import org.eclipse.jgit.lib.TreeFormatter;
+import org.eclipse.jgit.merge.MergeStrategy;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -557,6 +559,36 @@ class InCoreMergerTest {
 
             assertEquals(new MergeResult.NotMerged(GitOutcome.FAILED, "IllegalArgumentException"), result,
                     "the refused mode is a failure, the detail naming the exception class, never the path");
+        }
+
+        /**
+         * {@link InCoreMerger#attempt} is the rule {@code merge} and a caller asking the same of trees share: a clean
+         * merge and a refusal each read as a result, and a missing merger is refused up front.
+         */
+        @Test
+        @DisplayName("GDR-CORE-6: attempt reads a clean merge and a refusal as results and refuses a missing merger")
+        void attemptReadsRefusalsAsResults(@InMemory Repository repository) throws Exception {
+            var changed = TestCommits.name();
+            var files = Map.of(TestCommits.name(), file(), changed, file());
+            var base = commit(repository, files);
+            var ours = commit(repository, with(files, Map.of(changed, file())), base);
+            var clean = commit(repository, files, base);
+            var refused = commitOfTree(repository, treeWith(repository, base, List.of(
+                    new RawEntry(TestCommits.name().getBytes(UTF_8), FileMode.fromBits(0644), blob(repository)))),
+                    base);
+
+            var merged = InCoreMerger.attempt(MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository), ours, clean);
+            var rejected = InCoreMerger.attempt(MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository), ours,
+                    refused);
+
+            assertAll(
+                    () -> assertEquals(new InCoreMerger.Attempt(true, null), merged),
+                    () -> assertFalse(merged.refused()),
+                    () -> assertEquals(new InCoreMerger.Attempt(false, "IllegalArgumentException"), rejected,
+                            "a refusal names the exception class only"),
+                    () -> assertTrue(rejected.refused()),
+                    () -> assertThrows(NullPointerException.class, () -> InCoreMerger.attempt(
+                            MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository), null, ours)));
         }
 
         @Test

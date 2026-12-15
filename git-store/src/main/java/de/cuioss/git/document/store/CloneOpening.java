@@ -202,8 +202,9 @@ final class CloneOpening {
      * {@code IllegalStateException} for a held commit that reaches no offending commit, an unchecked JGit failure), and
      * the guard does not catch. The branches the hold moved before it failed stay moved, so they are handed to the
      * other writers of the clone once the locks were released, on either path; the opened writer is attached to
-     * none. An exception an observer throws then is added to the failure of the open as suppressed, by the semantics of
-     * try-with-resources.
+     * none. An exception an observer throws then is added as suppressed to the exception the hold threw; when the hold
+     * only returned a failure, it propagates and replaces that returned failure, as an observer's exception
+     * propagates from a successful open.
      */
     private static StoreResult<Boolean> openHold(RepositoryGuard guard, BranchHold hold,
             List<StoreEvents.Update> moved, Repository repository) {

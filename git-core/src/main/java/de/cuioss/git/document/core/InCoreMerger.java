@@ -208,14 +208,18 @@ public final class InCoreMerger {
      * {@code InvalidPathException} from the {@code DirCacheEntry} constructor for a path it rejects. Every other
      * exception propagates.
      *
-     * @param merger the merger, with its base set when it is a merger of trees
+     * @param merger the merger; for tips that are trees, one whose base the caller set
      * @param ours   our tip
      * @param theirs their tip
      * @return the result of the merge, or the refusal
+     * @throws NullPointerException if an argument is {@code null}
      * @throws IOException          if an object cannot be read
      * @throws LargeObjectException if a tree is too large to be read in one piece
      */
     public static Attempt attempt(ThreeWayMerger merger, AnyObjectId ours, AnyObjectId theirs) throws IOException {
+        Objects.requireNonNull(merger, "merger");
+        Objects.requireNonNull(ours, "ours");
+        Objects.requireNonNull(theirs, "theirs");
         try {
             return new Attempt(merger.merge(ours, theirs), null);
         } catch (IllegalStateException | IllegalArgumentException e) {
