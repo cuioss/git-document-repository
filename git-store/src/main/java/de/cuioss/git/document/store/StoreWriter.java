@@ -87,7 +87,9 @@ import org.jspecify.annotations.Nullable;
  * {@link IndexContributor}, a {@link CommitListener} or an {@link AnchorProvider} propagates unchanged to the caller of
  * the operation that called it, and is documented on that operation. A save step's {@link java.io.UncheckedIOException}
  * is the one exception the writer turns into a result; when the contributors of several indexes throw in one
- * operation, the first exception propagates and the later ones are kept as suppressed; one instance thrown by two of them
+ * operation, the first exception propagates and the later ones are kept as suppressed, unless the first was created with
+ * suppression disabled, which drops them ({@link Throwable#Throwable(String, Throwable, boolean, boolean)}); one instance
+ * thrown by two of them
  * can instead propagate as the cause of an {@link IllegalArgumentException} ({@link StoreIndex}). An
  * operation whose events were emitted keeps what it pushed when a contributor or listener throws; every index of the
  * writer is called by that operation also when the contributor of another one throws, but then no listener is called,

@@ -55,9 +55,11 @@ import org.jspecify.annotations.Nullable;
  * exception of the first observer that threw propagates unchanged to the caller of the operation that emitted the
  * events (GDR-STORE-10); the exception of each later observer that threw is added as suppressed to the exception of the
  * observer that threw before it, by the semantics of try-with-resources, so every one is reachable from the one that
- * propagates. Where an observer throws the very same instance as the next observer that threw, the JDK refuses that,
- * since no exception may suppress itself ({@link Throwable#addSuppressed}): an {@link IllegalArgumentException} with
- * that instance as its cause stands for both. An exception the listener dispatch throws, one of a
+ * propagates, unless that earlier exception was created with suppression disabled
+ * ({@link Throwable#Throwable(String, Throwable, boolean, boolean)}), which drops what {@link Throwable#addSuppressed}
+ * adds (Java SE 21 API). Where an observer throws the very same instance as the next observer that threw, the JDK
+ * refuses that, since no exception may suppress itself ({@link Throwable#addSuppressed}): an
+ * {@link IllegalArgumentException} with that instance as its cause stands for both. An exception the listener dispatch throws, one of a
  * {@link CommitListener}, ends the emission and propagates unchanged. Since the moves are queued for the subscriptions
  * in a finally block around the observer calls, a subscription the failed emission did not reach receives them with a
  * later emission of the writer that moves a reference, whichever branch it moves, also one of an operation a listener
@@ -66,10 +68,11 @@ import org.jspecify.annotations.Nullable;
  * one exception is an emission run by an
  * {@link Emission} closed while the operation itself is already propagating an exception: the emission's exception is
  * then added to that exception as suppressed, by the semantics of try-with-resources, and the operation's exception
- * propagates. Since every registered observer is told that a move
- * may outdate it before the first one is called ({@link Observer#invalidate}), an index whose refresh did not complete
- * stays marked stale and is refreshed by the next save, finalize or fetch of the writer, also one that moves nothing. The references
- * the operation moved stay moved, since the emission runs after the operation completed.
+ * propagates; an operation's exception created with suppression disabled drops it. Since every registered observer is
+ * told that a move may outdate it before the first one is called ({@link Observer#invalidate}), an index whose refresh
+ * did not complete stays marked stale and is refreshed by the next save, finalize or fetch of the writer, also one
+ * that moves nothing. The references the operation moved stay moved, since the emission runs after the operation
+ * completed.
  * <p>
  * The events of two operations may reach an observer in either order, since each is emitted by its own thread once its
  * locks are free: an observer derives its state from the Git state the event points at, never from the old id of an
@@ -301,10 +304,12 @@ final class StoreEvents {
      * body of a try-with-resources whose resource calls the observers after it when it is closed, so an exception
      * leaves only once every observer was called: the exception of the first observer that threw propagates, and the
      * exception of each later one is added as suppressed to the exception of the previous observer that threw, by the
-     * semantics of try-with-resources, so each is reachable from the one that propagates and none is lost.
-     * Nothing is caught. When an observer throws the very same instance that propagates from the observers after it,
-     * the JDK does not let an exception suppress itself ({@link Throwable#addSuppressed}): an
-     * {@link IllegalArgumentException} then propagates, with that instance as its cause.
+     * semantics of try-with-resources, so each is reachable from the one that propagates; an exception created with
+     * suppression disabled ({@link Throwable#Throwable(String, Throwable, boolean, boolean)}) drops what is added to
+     * it, so the exceptions added to such a one are lost. Nothing is caught. When an observer throws the very same
+     * instance that propagates from the observers after it, the JDK does not let an exception suppress itself
+     * ({@link Throwable#addSuppressed}): an {@link IllegalArgumentException} then propagates, with that instance as
+     * its cause.
      *
      * @param remaining the observers not yet called, from a snapshot iterator of the registered ones, so an observer
      *                  registered or removed meanwhile changes no call
@@ -343,8 +348,9 @@ final class StoreEvents {
      * The emission of one operation's updates, run when it is closed, so a try-with-resources around the operation
      * hands the updates a fetch already moved to the observers however the operation ended: by a result or by an
      * exception. When the operation throws and the emission throws as well, the emission's exception is added to the
-     * operation's as suppressed, by the semantics of try-with-resources, so neither is lost; when only the emission
-     * throws, its exception propagates.
+     * operation's as suppressed, by the semantics of try-with-resources, so neither is lost unless the operation's
+     * exception was created with suppression disabled, which drops it; when only the emission throws, its exception
+     * propagates.
      */
     final class Emission implements AutoCloseable {
 

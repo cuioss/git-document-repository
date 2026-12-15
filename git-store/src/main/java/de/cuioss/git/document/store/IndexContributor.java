@@ -36,7 +36,9 @@ import org.jspecify.annotations.Nullable;
  * An exception it throws during the refresh of an index reaches the caller of the refreshing operation once: the save,
  * finalize or fetch whose refresh called it, which keeps what it pushed or mirrored, still calls every other index and
  * then calls no listener. When the contributor of an index called before threw in the same operation, the exception
- * reaches the caller kept as suppressed, reachable from that earlier exception; one instance thrown by both can instead
+ * reaches the caller kept as suppressed, reachable from that earlier exception unless that one was created with
+ * suppression disabled ({@link Throwable#Throwable(String, Throwable, boolean, boolean)}), which drops what
+ * {@link Throwable#addSuppressed} adds; one instance thrown by both can instead
  * reach it as the cause of an {@link IllegalArgumentException} ({@link StoreIndex}). The index keeps its previous
  * entries for that refresh and is marked stale, and it records the document the exception was thrown for, on its
  * source, with its content. The next save, finalize or fetch of the writer refreshes the index again, also one that moves nothing,

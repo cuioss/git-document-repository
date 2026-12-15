@@ -251,7 +251,9 @@ for.
   marked stale, and records the document on its source with its content.
 * *Several indexes throwing in one operation* are all called; the exception of the first one that throws propagates,
   and that of each later one is added as suppressed to the exception of the previous one that threw, so each is
-  reachable from the one that propagates. When an index throws the very same instance as the previous one that threw,
+  reachable from the one that propagates, unless that previous exception was created with suppression disabled
+  (`Throwable(String, Throwable, boolean, boolean)` with `enableSuppression` false), which drops what is added to it.
+  When an index throws the very same instance as the previous one that threw,
   Java's try-with-resources cannot suppress an exception into itself: an `IllegalArgumentException` with that instance
   as its cause takes the place of both (`StoreEvents`, `CommitListenerTest.twoThrowingIndexesAreBothCalled`,
   `CommitListenerTest.twoIndexesThrowingOneInstance`).

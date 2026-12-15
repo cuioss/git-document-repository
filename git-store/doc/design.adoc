@@ -994,7 +994,9 @@ operation keeps what it pushed or mirrored, still calls every other index of the
   `StoreEvents` calls the indexes through a recursive chain of try-with-resources, whose resource calls the indexes
   after the current one: no exception is caught, the exception of the first index that throws propagates, and that of
   each later one is added as suppressed to the exception of the previous one that threw, so each is reachable from the
-  one that propagates. When an index throws the very same instance as the previous one that threw, `addSuppressed`
+  one that propagates, unless that previous exception was created with suppression disabled (the constructor
+  `Throwable(String, Throwable, boolean, boolean)` with `enableSuppression` false), which drops what `addSuppressed`
+  adds (Java SE 21 API, `Throwable`). When an index throws the very same instance as the previous one that threw, `addSuppressed`
   refuses to suppress an exception into itself (Java SE 21 API, `Throwable.addSuppressed`): an
   `IllegalArgumentException` with that instance as its cause takes the place of both. Avoiding it would need a catch
   and rethrow of the raw exception, which the rule of 2026-12-07 forbids
@@ -1246,7 +1248,8 @@ listener that throws ends the dispatch.
 
 * A save, a finalize and a due check emit their fetch updates through `StoreEvents.Emission`, closed by
   try-with-resources, so the moves reach the observers even when the operation throws. An observer's exception is then
-  added to the operation's as suppressed.
+  added to the operation's as suppressed, and lost when the operation's exception was created with suppression
+  disabled.
 * Only a save step's `UncheckedIOException` becomes a result (<<GDR-STORE-3>>).
 * The two scheduled runners, the periodic fetch and the anchoring due check on the caller's executor, catch nothing
   either; an exception ends the schedule, and a `finally` with a completion flag logs that once (`GIT_STORE-116`).
@@ -2339,8 +2342,8 @@ results of `RepositoryReader`, `snapshot`, `history` and `changes`, return `FAIL
 | An index refresh or the listener dispatch throws (a contributor or a listener).
 | Not caught: every index is called also when one before it threw, through a recursive chain of try-with-resources;
 then the exception of the first index that threw reaches the caller of the save, finalize, fetch or due check, with
-those of the later ones reachable from it as suppressed, or an `IllegalArgumentException` caused by an instance two of
-them threw
+those of the later ones reachable from it as suppressed unless it was created with suppression disabled, which drops
+them, or an `IllegalArgumentException` caused by an instance two of them threw
 (<<GDR-STORE-9>>), and the listener dispatch does not deliver. A listener that throws ends the dispatch. The
 references stay moved. The emission marks every observer outdated, then calls them,
 and in a `finally` around those calls the listener dispatch queues the moves for its subscriptions; only then does it
