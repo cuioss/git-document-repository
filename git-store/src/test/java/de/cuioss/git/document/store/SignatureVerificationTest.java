@@ -54,6 +54,7 @@ import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.store.SignatureVerification.Reason;
 import de.cuioss.git.document.store.SignatureVerification.UnverifiedCommit;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -397,7 +398,7 @@ class SignatureVerificationTest {
      * A commit whose tree header and parent header name one object: JGit 7.8.1 {@code RevCommit.parseCanonical} looks
      * the tree up first ({@code RevWalk.lookupTree}), which puts a {@code RevTree} of that id into the pool of the walk,
      * and then casts the pooled object of the parent id to {@code RevCommit} ({@code RevWalk.lookupCommit}), a
-     * {@link ClassCastException}. {@code CommitParsing} turns it into a {@code CorruptObjectException}, so the
+     * {@link ClassCastException}. {@code RepositoryReader} of {@code git-core} turns it into a {@code CorruptObjectException}, so the
      * verification reports the passed-on {@code FAILED} instead of letting the exception escape. The object named is a
      * commit in one case, so the tree header names a commit, and a tree in the other, so the parent header names a tree.
      */
@@ -441,7 +442,8 @@ class SignatureVerificationTest {
     @Test
     // JGit 7.8.1 RawParseUtils.parsePersonIdent hands the seconds of the committer line to Instant.ofEpochSecond, which
     // throws DateTimeException beyond Instant.MAX; the committer is read only for a signature that verifies, at whose
-    // time the validity of the key is checked, and CommitParsing.committer converts it into a CorruptObjectException
+    // time the validity of the key is checked, and RepositoryReader.committer of git-core converts it into a
+    // CorruptObjectException
     @DisplayName("GDR-STORE-14: a verifying signature on a commit whose committer time lies beyond Instant.MAX is FAILED")
     void committerTimeOutOfRange(@Remote LocalRemote remote) throws Exception {
         var key = TestKeys.ed25519();
@@ -452,8 +454,8 @@ class SignatureVerificationTest {
                     inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8)));
             var commit = new CommitBuilder();
             commit.setTreeId(inserter.insert(tree));
-            commit.setAuthor(MalformedObjects.committedAt(word()));
-            commit.setCommitter(MalformedObjects.committedAt(word()));
+            commit.setAuthor(MalformedObjects.builtAt(word()));
+            commit.setCommitter(MalformedObjects.builtAt(word()));
             commit.setMessage(word());
             byte[] payload = MalformedObjects.withCommitterOutOfRange(commit);
             var id = inserter.insert(Constants.OBJ_COMMIT, withHeaders(payload, gpgsigHeader(sign(key, payload))));

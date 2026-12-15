@@ -183,7 +183,7 @@ import org.jspecify.annotations.Nullable;
  * ends the attempt like an unreadable object, as the passed-on {@link GitOutcome#FAILED} naming the class of the
  * exception only. So does a commit of the draft or of the fetched history that JGit 7.8.1 cannot parse, and a tree of
  * the draft or of the fetched base that ends inside an entry where the save reads it: every commit parse and commit
- * walk of an attempt, and every read of those trees by the save itself, goes through {@link CommitParsing}, which turns
+ * walk of an attempt, and every read of those trees by the save itself, goes through {@link RepositoryReader}, which turns
  * JGit's unchecked parse failure into a {@link CorruptObjectException} keeping it as the cause. One read does not: the
  * save commit is written by {@link InCoreWriter#write}, whose {@code DirCache.read} of JGit 7.8.1 reads every subtree
  * of the fetched base and does not convert {@link ArrayIndexOutOfBoundsException}, so a truncated subtree of the base
@@ -544,9 +544,9 @@ final class ExplicitSave {
             }
             Base base = base(repository, request.target());
             try (RevWalk walk = new RevWalk(repository)) {
-                RevCommit draftCommit = CommitParsing.parseCommit(walk, drafted.draft());
+                RevCommit draftCommit = RepositoryReader.parseCommit(walk, drafted.draft());
                 @Nullable ObjectId baseId = base.commit();
-                @Nullable RevCommit baseCommit = baseId == null ? null : CommitParsing.parseCommit(walk, baseId);
+                @Nullable RevCommit baseCommit = baseId == null ? null : RepositoryReader.parseCommit(walk, baseId);
                 var changes = changes(repository, draftCommit, baseCommit, drafted.applied());
                 if (!changes.isOk()) {
                     return Optional.of(passedOn(changes));
@@ -729,7 +729,6 @@ final class ExplicitSave {
      * it, so it is written whatever its tree. No blob is read: the id of the content of a put is computed by
      * {@link ObjectInserter.Formatter}, which writes no object (JGit 7.8.1).
      */
-    @SuppressWarnings("java:S2589") // TreeWalk.forPath returns null for a missing path; Sonar takes a resource as non-null
     private static boolean leavesTargetAsItIs(Repository repository, Base base, List<GitTreeEdit> edits)
             throws IOException {
         @Nullable ObjectId tip = base.commit();
@@ -737,39 +736,29 @@ final class ExplicitSave {
             return false;
         }
         try (RevWalk walk = new RevWalk(repository); var formatter = new ObjectInserter.Formatter()) {
-            RevTree tree = CommitParsing.parseCommit(walk, tip).getTree();
+            ObjectReader objects = walk.getObjectReader();
+            RevTree tree = RepositoryReader.parseCommit(walk, tip).getTree();
             for (GitTreeEdit edit : edits) {
                 if (!isWritablePath(edit)) {
                     return false;
                 }
-                // JGit 7.8.1 TreeWalk.forPath returns null for a path the tree does not hold
-                try (TreeWalk held = forPath(repository, edit.path(), tree)) {
-                    boolean same = switch (edit) {
-                        case GitTreeEdit.Delete delete -> held == null || held.isSubtree();
-                        // a directory or a gitlink never holds the id of a blob, so only a file reaches the mode
-                        case GitTreeEdit.Put put -> held != null
-                                && held.getObjectId(0).equals(formatter.idFor(Constants.OBJ_BLOB, put.content()))
-                                && DocumentFinalization.mode(held.getRawMode(0)) == put.mode();
-                    };
-                    if (!same) {
-                        return false;
-                    }
+                // the path lookups of the one reader: empty for a path the tree does not hold, and a tree that ends
+                // inside an entry is the CorruptObjectException that ends the save as the passed-on FAILED
+                Optional<FileMode> held = RepositoryReader.findMode(objects, edit.path(), tree);
+                boolean same = switch (edit) {
+                    case GitTreeEdit.Delete delete -> held.isEmpty() || isTree(held.get());
+                    // a directory or a gitlink never holds the id of a blob, so only a file reaches the mode
+                    case GitTreeEdit.Put put -> held.isPresent()
+                            && RepositoryReader.findObjectId(objects, edit.path(), tree)
+                                    .filter(formatter.idFor(Constants.OBJ_BLOB, put.content())::equals).isPresent()
+                            && DocumentFinalization.mode(held.get().getBits()) == put.mode();
+                };
+                if (!same) {
+                    return false;
                 }
             }
         }
         return true;
-    }
-
-    /**
-     * {@code TreeWalk.forPath} of JGit 7.8.1 on a tree of the draft or of the fetched base: a tree that ends inside an
-     * entry, which its {@code CanonicalTreeParser} reads with {@link ArrayIndexOutOfBoundsException}, is converted into
-     * the {@link CorruptObjectException} that ends the save as the passed-on {@link GitOutcome#FAILED}
-     * ({@link CommitParsing#read}).
-     *
-     * @return the walk standing on the path, or {@code null} when the tree does not hold it
-     */
-    private static @Nullable TreeWalk forPath(Repository repository, String path, RevTree tree) throws IOException {
-        return CommitParsing.read(tree, "tree", () -> TreeWalk.forPath(repository, path, tree));
     }
 
     /**
@@ -826,17 +815,16 @@ final class ExplicitSave {
      */
     private GitResult<List<PathChange>> changes(Repository repository, RevCommit draft, @Nullable RevCommit base,
             @Nullable ObjectId applied) throws IOException {
+        // RepositoryReader.changes returns a commit or tree JGit cannot parse as FAILED itself
         if (applied != null && descends(repository, draft, applied)) {
-            return CommitParsing.read(draft, "commit",
-                    () -> reader.changes(repository, applied.name(), draft.name()));
+            return reader.changes(repository, applied.name(), draft.name());
         }
         @Nullable ObjectId mergeBase = base == null ? null : mergeBase(repository, draft, base);
         if (mergeBase != null) {
-            return CommitParsing.read(draft, "commit",
-                    () -> reader.changes(repository, mergeBase.name(), draft.name()));
+            return reader.changes(repository, mergeBase.name(), draft.name());
         }
         RevTree tree = draft.getTree();
-        return GitResult.ok(CommitParsing.read(tree, "tree", () -> entries(repository, tree)));
+        return GitResult.ok(RepositoryReader.read(tree, "tree", () -> entries(repository, tree)));
     }
 
     /**
@@ -861,18 +849,17 @@ final class ExplicitSave {
             throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
             walk.setRevFilter(RevFilter.MERGE_BASE);
-            walk.markStart(CommitParsing.parseCommit(walk, draft));
-            walk.markStart(CommitParsing.parseCommit(walk, base));
-            RevCommit found = CommitParsing.next(walk, base);
-            return found == null ? null : found.copy();
+            walk.markStart(RepositoryReader.parseCommit(walk, draft));
+            walk.markStart(RepositoryReader.parseCommit(walk, base));
+            return RepositoryReader.next(walk, base).map(RevCommit::copy).orElse(null);
         }
     }
 
     /** Whether the draft commit descends from, or is, the commit a former save applied. */
     private static boolean descends(Repository repository, RevCommit draft, ObjectId applied) throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
-            return CommitParsing.isMergedInto(walk, CommitParsing.parseCommit(walk, applied),
-                    CommitParsing.parseCommit(walk, draft));
+            return RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, applied),
+                    RepositoryReader.parseCommit(walk, draft));
         }
     }
 
@@ -912,7 +899,7 @@ final class ExplicitSave {
             }
         }
         RevTree tree = base.getTree();
-        return CommitParsing.read(tree, "tree", () -> holdsUnchangedBelow(repository, path, changed, tree));
+        return RepositoryReader.read(tree, "tree", () -> holdsUnchangedBelow(repository, path, changed, tree));
     }
 
     /** Whether the tree holds a path below the path that the draft did not change. */
@@ -967,21 +954,25 @@ final class ExplicitSave {
     }
 
     /** Whether the commit holds a file, anything but a directory, at the path. */
-    @SuppressWarnings("java:S2589") // TreeWalk.forPath returns null for a missing path; Sonar takes a resource as non-null
     private static boolean isFile(Repository repository, String path, RevCommit commit) throws IOException {
-        try (TreeWalk found = forPath(repository, path, commit.getTree())) {
-            return found != null && !FileMode.TREE.equals(found.getRawMode(0));
+        try (ObjectReader objects = repository.newObjectReader()) {
+            return RepositoryReader.findMode(objects, path, commit.getTree()).filter(mode -> !isTree(mode))
+                    .isPresent();
         }
     }
 
+    /** Whether a mode is that of a directory. */
+    private static boolean isTree(FileMode mode) {
+        return (mode.getBits() & FileMode.TYPE_MASK) == FileMode.TYPE_TREE;
+    }
+
     /** The blob id of a path on a commit; the zero id when the commit or the path is absent. */
-    @SuppressWarnings("java:S2583") // TreeWalk.forPath returns null for a missing path; Sonar takes a resource as non-null
     private static ObjectId blob(Repository repository, String path, @Nullable RevCommit commit) throws IOException {
         if (commit == null) {
             return ObjectId.zeroId();
         }
-        try (TreeWalk found = forPath(repository, path, commit.getTree())) {
-            return found == null ? ObjectId.zeroId() : found.getObjectId(0);
+        try (ObjectReader objects = repository.newObjectReader()) {
+            return RepositoryReader.findObjectId(objects, path, commit.getTree()).orElse(ObjectId.zeroId());
         }
     }
 
@@ -1008,21 +999,27 @@ final class ExplicitSave {
             if (change.type() == ChangeType.DELETED) {
                 edits.add(new GitTreeEdit.Delete(change.path()));
             } else {
-                try (TreeWalk found = forPath(repository, change.path(), draftTree)) {
-                    TreeWalk entry = Objects.requireNonNull(found, "a changed path exists on the draft");
-                    byte[] content = readBlob(repository, entry.getObjectId(0));
-                    edits.add(new GitTreeEdit.Put(change.path(), content,
-                            DocumentFinalization.mode(entry.getRawMode(0))));
+                ObjectId blob;
+                try (ObjectReader objects = repository.newObjectReader()) {
+                    blob = RepositoryReader.findObjectId(objects, change.path(), draftTree)
+                            .orElseThrow(() -> new IllegalStateException(CHANGED_PATH_ON_DRAFT));
                 }
+                byte[] content = readBlob(repository, blob);
+                edits.add(new GitTreeEdit.Put(change.path(), content,
+                        DocumentFinalization.mode(draftMode(repository, change, draftTree))));
             }
         }
         return StoreResult.ok(edits);
     }
 
+    /** The detail of a changed path the draft tree does not hold, which the diff of the draft never reports. */
+    private static final String CHANGED_PATH_ON_DRAFT = "a changed path exists on the draft";
+
     /** The raw mode of an added or modified path in the draft tree, read from the tree entry without its object. */
     private static int draftMode(Repository repository, PathChange change, RevTree draftTree) throws IOException {
-        try (TreeWalk found = forPath(repository, change.path(), draftTree)) {
-            return Objects.requireNonNull(found, "a changed path exists on the draft").getRawMode(0);
+        try (ObjectReader objects = repository.newObjectReader()) {
+            return RepositoryReader.findMode(objects, change.path(), draftTree).map(FileMode::getBits)
+                    .orElseThrow(() -> new IllegalStateException(CHANGED_PATH_ON_DRAFT));
         }
     }
 
@@ -1208,20 +1205,13 @@ final class ExplicitSave {
             if (edit != null || replaced(path) || becameDirectory(path) || base == null || path.isEmpty()) {
                 return Optional.empty();
             }
-            try (TreeWalk found = TreeWalk.forPath(repository, path, base.getTree())) {
-                if (found == null) {
-                    return Optional.empty();
-                }
-                int rawMode = found.getRawMode(0);
-                if (FileMode.TREE.equals(rawMode) || FileMode.GITLINK.equals(rawMode)) {
-                    // a gitlink names a commit of another repository, no file of this tree: it has no file mode
-                    return Optional.empty();
-                }
-                return Optional.of(DocumentFinalization.mode(rawMode));
+            try (ObjectReader objects = repository.newObjectReader()) {
+                // a gitlink names a commit of another repository, no file of this tree: it has no file mode
+                return RepositoryReader.findMode(objects, path, base.getTree())
+                        .filter(found -> !FileMode.TREE.equals(found) && !FileMode.GITLINK.equals(found))
+                        .map(found -> DocumentFinalization.mode(found.getBits()));
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
-            } catch (ArrayIndexOutOfBoundsException e) {
-                throw new UncheckedIOException(brokenTree(base, e));
             }
         }
 
@@ -1230,24 +1220,28 @@ final class ExplicitSave {
             Objects.requireNonNull(directory, DIRECTORY);
             String prefix = directory.isEmpty() ? "" : directory + "/";
             Set<String> paths = new TreeSet<>();
-            if (base != null) {
-                try (TreeWalk walk = new TreeWalk(repository)) {
-                    walk.addTree(base.getTree());
-                    walk.setRecursive(true);
-                    if (!directory.isEmpty()) {
-                        walk.setFilter(PathFilter.create(directory));
-                    }
-                    while (walk.next()) {
-                        String path = walk.getPathString();
-                        if (path.startsWith(prefix) && !edits.containsKey(path) && !replaced(path)
-                                && !becameDirectory(path)) {
-                            paths.add(path);
+            @Nullable RevCommit commit = base;
+            if (commit != null) {
+                try {
+                    RepositoryReader.read(commit.getTree(), "tree", () -> {
+                        try (TreeWalk walk = new TreeWalk(repository)) {
+                            walk.addTree(commit.getTree());
+                            walk.setRecursive(true);
+                            if (!directory.isEmpty()) {
+                                walk.setFilter(PathFilter.create(directory));
+                            }
+                            while (walk.next()) {
+                                String path = walk.getPathString();
+                                if (path.startsWith(prefix) && !edits.containsKey(path) && !replaced(path)
+                                        && !becameDirectory(path)) {
+                                    paths.add(path);
+                                }
+                            }
                         }
-                    }
+                        return paths;
+                    });
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
-                } catch (ArrayIndexOutOfBoundsException e) {
-                    throw new UncheckedIOException(brokenTree(base, e));
                 }
             }
             edits.values().stream().filter(GitTreeEdit.Put.class::isInstance).map(GitTreeEdit::path)
@@ -1314,39 +1308,38 @@ final class ExplicitSave {
         private <V> Map<String, V> baseFiles(String directory, boolean overlaid, Function<TreeWalk, V> read) {
             String prefix = directory.isEmpty() ? "" : directory + "/";
             Map<String, V> files = new TreeMap<>();
-            if (base == null) {
+            @Nullable RevCommit commit = base;
+            if (commit == null) {
                 return files;
             }
-            try (TreeWalk walk = new TreeWalk(repository)) {
-                walk.addTree(base.getTree());
-                walk.setRecursive(true);
-                if (!directory.isEmpty()) {
-                    // JGit 7.8.1 PathFilter.create matches the directory and every path below it
-                    walk.setFilter(PathFilter.create(directory));
-                }
-                while (walk.next()) {
-                    String path = walk.getPathString();
-                    // JGit 7.8.1 FileMode.GITLINK: a submodule entry, a commit of another repository and no file
-                    boolean file = !FileMode.GITLINK.equals(walk.getRawMode(0));
-                    boolean kept = !overlaid || !edits.containsKey(path) && !replaced(path) && !becameDirectory(path);
-                    if (file && kept && path.startsWith(prefix)) {
-                        files.put(path, read.apply(walk));
+            // a tree of the base that ends inside an entry is the CorruptObjectException of the one reader, with the
+            // ArrayIndexOutOfBoundsException of JGit 7.8.1 CanonicalTreeParser as its cause
+            try {
+                RepositoryReader.read(commit.getTree(), "tree", () -> {
+                    try (TreeWalk walk = new TreeWalk(repository)) {
+                        walk.addTree(commit.getTree());
+                        walk.setRecursive(true);
+                        if (!directory.isEmpty()) {
+                            // JGit 7.8.1 PathFilter.create matches the directory and every path below it
+                            walk.setFilter(PathFilter.create(directory));
+                        }
+                        while (walk.next()) {
+                            String path = walk.getPathString();
+                            // JGit 7.8.1 FileMode.GITLINK: a submodule entry, a commit of another repository, no file
+                            boolean file = !FileMode.GITLINK.equals(walk.getRawMode(0));
+                            boolean kept = !overlaid
+                                    || !edits.containsKey(path) && !replaced(path) && !becameDirectory(path);
+                            if (file && kept && path.startsWith(prefix)) {
+                                files.put(path, read.apply(walk));
+                            }
+                        }
                     }
-                }
+                    return files;
+                });
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
-            } catch (ArrayIndexOutOfBoundsException e) {
-                throw new UncheckedIOException(brokenTree(base, e));
             }
             return files;
-        }
-
-        /**
-         * What the {@code CanonicalTreeParser} of JGit 7.8.1 means with {@link ArrayIndexOutOfBoundsException}: a tree
-         * of the commit ends inside an entry. The exception is kept as the cause ({@link CommitParsing#corrupt}).
-         */
-        private static CorruptObjectException brokenTree(RevCommit commit, ArrayIndexOutOfBoundsException cause) {
-            return CommitParsing.corrupt(commit.getTree(), "tree", cause);
         }
 
         /** Whether a put of the draft at one of the path's parents replaced the directory holding the path. */
@@ -1370,14 +1363,16 @@ final class ExplicitSave {
             if (base == null || path.isEmpty()) {
                 return Optional.empty();
             }
-            try (TreeWalk found = TreeWalk.forPath(repository, path, base.getTree())) {
-                if (found == null || FileMode.TREE.equals(found.getRawMode(0))) {
-                    return Optional.empty();
-                }
-                return Optional.of(readBlob(repository, found.getObjectId(0)));
-            } catch (ArrayIndexOutOfBoundsException e) {
-                throw brokenTree(base, e);
+            Optional<ObjectId> blob;
+            try (ObjectReader objects = repository.newObjectReader()) {
+                boolean file = RepositoryReader.findMode(objects, path, base.getTree())
+                        .filter(found -> !FileMode.TREE.equals(found)).isPresent();
+                blob = file ? RepositoryReader.findObjectId(objects, path, base.getTree()) : Optional.empty();
             }
+            if (blob.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(readBlob(repository, blob.get()));
         }
     }
 

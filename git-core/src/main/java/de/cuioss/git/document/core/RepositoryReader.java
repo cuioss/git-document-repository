@@ -563,8 +563,9 @@ public final class RepositoryReader {
      * identities before it is described: {@code RevCommit.getAuthorIdent} and {@code getCommitterIdent} of JGit 7.8.1
      * return {@code null} for a missing or malformed line. Each case is returned as {@link GitOutcome#FAILED} with the
      * detail {@code CorruptObjectException}, the simple name of {@link CorruptObjectException}. The resolution of the
-     * revision, which {@link #snapshot(Repository, String)} and {@code log} share, converts none of them, and every
-     * other unchecked exception propagates.
+     * revision, which {@link #snapshot(Repository, String)} and {@code log} share, parses the selected object through
+     * the same conversion, so an unparseable commit or tag the revision names is {@link GitOutcome#FAILED} as well.
+     * Every other unchecked exception propagates.
      *
      * @param repository the repository
      * @param revision   a reference, by its short or full name, or a full commit id

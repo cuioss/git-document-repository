@@ -33,6 +33,7 @@ import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.LargeObjectException;
@@ -258,7 +259,7 @@ public final class SignatureVerification {
             return StoreResult.ok(List.copyOf(unverified));
         }
         // a repository that cannot be read ends the verification as a result, naming the class of the failure only
-        // (GDR-STORE-14, GDR-NFR-3): an IOException of a read, a malformed commit included (CommitParsing converts
+        // (GDR-STORE-14, GDR-NFR-3): an IOException of a read, a malformed commit included (RepositoryReader converts
         // JGit's unchecked parse failures into a CorruptObjectException), and the unchecked
         // LargeObjectException of JGit 7.8.1 ObjectLoader.getBytes(int) and RevWalk.parseAny
         // (ObjectLoader.getCachedBytes) for an object too large to load; every other exception propagates
@@ -363,9 +364,9 @@ public final class SignatureVerification {
      */
     private static ObjectId start(ObjectReader reader, RevWalk walk, ObjectId target) throws IOException {
         ObjectId current = target;
-        // a malformed commit is parsed as read() parses it, through CommitParsing, and converted the same way
+        // a malformed commit is parsed as read() parses it, through RepositoryReader, and converted the same way
         while (reader.getObjectSize(current, ObjectReader.OBJ_ANY) <= ExplicitSave.BLOB_LIMIT
-                && CommitParsing.parseAny(walk, current) instanceof RevTag tag) {
+                && RepositoryReader.parseAny(walk, current) instanceof RevTag tag) {
             current = tag.getObject().copy();
         }
         return current;
@@ -408,8 +409,8 @@ public final class SignatureVerification {
         byte[] raw = reader.open(id, Constants.OBJ_COMMIT).getBytes(ExplicitSave.BLOB_LIMIT);
         // JGit 7.8.1 RevCommit.parse looks the commit up in the pool of the walk and keeps the raw buffer on it,
         // whatever setRetainBody says; the body is released once the commit is checked. A malformed commit is a
-        // CorruptObjectException (CommitParsing)
-        RevCommit commit = CommitParsing.parse(walk, id, raw);
+        // CorruptObjectException (RepositoryReader)
+        RevCommit commit = RepositoryReader.parseRaw(walk, id, raw);
         try {
             List<ObjectId> parents = Arrays.stream(commit.getParents()).map(AnyObjectId::copy).toList();
             Verdict verdict = check(reader, raw, commit, allowedSigners);
@@ -519,7 +520,7 @@ public final class SignatureVerification {
         if (!SshSignatures.verify(decoded, SshSignatures.NAMESPACE_GIT, unsignedPayload(raw))) {
             return Verdict.of(Reason.INVALID);
         }
-        PersonIdent committer = CommitParsing.committer(commit);
+        PersonIdent committer = RepositoryReader.committer(commit);
         AllowedSigners.CommitKey key = allowedSigners.checkCommit(decoded.publicKeyBlob(),
                 committer.getWhenAsInstant());
         AllowedSigners.@Nullable PathScope scope = key.scope();
@@ -554,8 +555,10 @@ public final class SignatureVerification {
     /** The changed paths of a commit given by its id, its tree and its parents, as for a parsed commit. */
     private static Set<ByteBuffer> changedRawPaths(ObjectReader reader, AnyObjectId commit, AnyObjectId commitTree,
             List<? extends AnyObjectId> parents) throws IOException {
-        Set<ByteBuffer> changed = new HashSet<>();
-        try {
+        // JGit 7.8.1 CanonicalTreeParser.parseEntry reads a tree that ends inside an entry past its end; the one reader
+        // converts that into the CorruptObjectException it is
+        return RepositoryReader.read(commit, "tree", () -> {
+            Set<ByteBuffer> changed = new HashSet<>();
             if (parents.isEmpty()) {
                 try (TreeWalk tree = new TreeWalk(reader)) {
                     tree.addTree(commitTree);
@@ -578,11 +581,7 @@ public final class SignatureVerification {
                 }
             }
             return changed;
-        }
-        // JGit 7.8.1 CanonicalTreeParser.parseEntry reads a tree that ends inside an entry past its end
-        catch (ArrayIndexOutOfBoundsException e) {
-            throw new CorruptObjectException(commit, "tree");
-        }
+        });
     }
 
     /**

@@ -1133,8 +1133,11 @@ but not from the start reaches the listener exactly once, oldest first, whatever
 * an event whose new id the branch of the clone no longer reaches when the event arrives is not delivered while the
   hold of the writer holds the branch. An operation emits after it released its locks, so a later fetch may meanwhile
   have held the branch before that id (<<GDR-STORE-26>>); the commits reach the listener with the move that makes the
-  branch reach them again, a restoring commit's for a held one. The decision falls when the event arrives, and a move
-  queued by a listener that threw is delivered regardless, as below. A branch the hold does not hold is delivered to
+  branch reach them again, a restoring commit's for a held one. `ListenerDispatch` decides it when the event arrives
+  and again when a move leaves the catch-up queue of a subscription, so a move queued behind a listener that threw is
+  not delivered past a hold a later fetch set meanwhile. A move put back into the queue after a listener exception,
+  the later commits of a move whose call threw (_Listener failure_), is delivered regardless: its earlier commits were
+  delivered already. A branch the hold does not hold is delivered to
   whatever it reaches: the commit of an accepted save or finalize whose local branch could not follow it reaches the
   listener at the push, and a later fetch that moves the branch there delivers it no second time
   (`acceptedSaveTheLocalBranchLagsBehindIsDeliveredAtThePush` of `CommitListenerTest`). A branch that cannot be read is
@@ -1501,8 +1504,8 @@ The verification walks the history itself, so that no commit above the blob boun
   ends the walk of that reference (`SignatureVerificationOversizedTest`). Of a commit above the bound the header is
   streamed for its parents and commit time, as the item on a larger commit below states.
 * A commit whose tree or parent header names an object of another type, the `ClassCastException` of JGit that
-  `CommitParsing` turns into a `CorruptObjectException`, is the passed-on `FAILED`, never an escaping exception
-  (`SignatureVerificationTest`).
+  `RepositoryReader` of `git-core` turns into a `CorruptObjectException`, is the passed-on `FAILED`, never an escaping
+  exception (`SignatureVerificationTest`).
 * It visits the newest commit time first, as `RevWalk` does, reading each commit once after asking its size
   (`ObjectReader.getObjectSize`, the object header only in JGit 7.8.1). A commit within the bound is read bounded,
   parsed (`RevCommit.parse`), checked, and its pooled body released (`RevCommit.disposeBody`).
@@ -2314,18 +2317,19 @@ An exception of a callback still propagates, but its effects are contained by st
   schedule returns the exception (<<GDR-STORE-9>>, <<GDR-STORE-15>>).
 
 Several sites parse fetched commits. A malformed commit raises three unchecked parse failures of
-`RevCommit.parseCanonical` (listed under `SignatureVerification.verify`). The package-private `CommitParsing` wraps
-`RevWalk.parseCommit`, `parseAny`, `next`, `isMergedInto` and `RevCommit.parse`, catches the three by type and throws
-`CorruptObjectException`, an `IOException`. `CommitParsing.committer` does the same for a committer line that cannot
-be read or whose seconds lie beyond `Instant.MAX` (`DateTimeException`). `CommitParsing.read` wraps a tree walk the same
-way, for a tree that ends inside an entry (`ArrayIndexOutOfBoundsException`). Every `CorruptObjectException` it creates
-keeps the JGit exception as its cause (`initCause`; the constructor `CorruptObjectException(AnyObjectId, String)` sets
-none), and its message names the object id (`CommitParsingTest`, which covers all four conversions). `git-forms` and
-`git-directory` cannot reach the package-private class. Their own reads of fetched commits convert the same failures
-themselves, with the cause kept: `CloneReader` of `git-forms` and `CommitReads` of `git-directory`
-(xref:../../git-directory/doc/design.adoc#failure-analysis[`git-directory`, Failure analysis]). The history that
-`git-forms` reads through `RepositoryReader.history` of `git-core` is converted in `git-core`: a commit or tree its walk
-cannot parse is the result `FAILED` with the detail `CorruptObjectException`, which `git-forms` passes on.
+`RevCommit.parseCanonical` (listed under `SignatureVerification.verify`). Every read of a commit, an object, a blob or
+the entry at a path of a tree goes through `RepositoryReader` of `git-core`
+(xref:../../git-core/doc/design.adoc#one-reader[`git-core`, The One Reader of Objects]), whose static members take the
+store's own `RevWalk` or `ObjectReader`: `parseCommit`, `parseAny`, `parseRaw`, `next`, `isMergedInto`, `committer`,
+`readBlob`, `findMode`, `findObjectId`, and `read` for any other tree or commit walk. It converts the unchecked parse
+failures, `LargeObjectException` and the `DateTimeException` of a committer line beyond `Instant.MAX` included, into
+`CorruptObjectException`, an `IOException`, with the JGit exception as its cause and the object named
+(`RepositoryReaderTest` of `git-core`). `git-store` keeps no conversion of its own, and no read site catches
+`ArrayIndexOutOfBoundsException` or `LargeObjectException` itself; the malformed shapes its tests write are those of
+`MalformedObjects` of `git-testing`. A `LargeObjectException` of a parse or a tree walk is therefore a
+`CorruptObjectException` in the handling below. `git-forms` and `git-directory` read through the same reader. The
+results of `RepositoryReader`, `snapshot`, `history` and `changes`, return `FAILED` with the detail
+`CorruptObjectException` for every such failure, also for an unparseable commit or tag a revision names.
 
 [cols="2,3,4",options="header"]
 |===
@@ -2356,7 +2360,7 @@ the bound; `CommitListenerTest`). An exception of a listener reached by a dispat
 leaves that call, unless its listener handles it. A `finally` of the walk counts every commit handed to the listener
 as delivered, the one of the call the exception left included, so none is delivered twice; one of `subscribe` closes a
 subscription whose listener threw there. An `IOException` of the walk (a missing commit, a released repository) delivers nothing, and so
-does a malformed commit (`CommitParsing.next`; `CommitListenerTest.malformedCommitDeliversNothing`). No committer time
+does a malformed commit (`RepositoryReader.next`; `CommitListenerTest.malformedCommitDeliversNothing`). No committer time
 or tree is read.
 
 | `StoreIndex`, the call of an `IndexContributor`
@@ -2370,11 +2374,15 @@ commit at which the document has other content than recorded, or none, drops the
 contributor of that source; from then on a refresh that finds the document changed against the indexed commit calls
 the contributor again. `open` and `snapshot` record nothing and propagate each time. A refresh that did not publish
 marks the index stale, and `open` closes the index it began (both `finally`). An `IOException`
-of a clone read is caught per source (`GIT_STORE-113`); commits are parsed through `CommitParsing`. A truncated tree's
-`ArrayIndexOutOfBoundsException` (see `AnchorNotes`) in `StoreIndex.files` or `RepositoryReader.changes` of `git-core`
-is caught there and thrown as `CorruptObjectException`; that source is unread, a new one stays out, a known one keeps
-its entries (`StoreIndexTest.truncatedTreeNewSourceStaysOut`, `truncatedTreeMovedSourceKeepsItsEntries`). No committer
-time is read. `snapshot` reads through `RepositoryReader.snapshot` of `git-core`, not converted here.
+of a clone read is caught per source (`GIT_STORE-113`). The tip of a source is parsed through
+`RepositoryReader.parseCommit`, its files are walked through `RepositoryReader.read`, and its changed paths are read
+with `RepositoryReader.changes` of `git-core`, so a malformed commit or a tree that ends inside an entry is a
+`CorruptObjectException` there, never converted by the index itself: that source is unread, a new one stays out, a
+known one keeps its entries (`StoreIndexTest.truncatedTreeNewSourceStaysOut`, `truncatedTreeMovedSourceKeepsItsEntries`,
+`malformedCommitMovedSourceKeepsItsEntries`). No committer time is read. `snapshot` passes on the result of
+`RepositoryReader.snapshot` of `git-core`: a malformed commit, also one the revision names by its id, and a tree that
+ends inside an entry are the passed-on `FAILED`, never an exception (`StoreIndexTest.snapshotOfMalformedCommitFails`,
+`snapshotOfTruncatedTreeFails`).
 
 | `ExplicitSave.step`, the call of a `SaveStep`
 | The store's `Attempt` view cannot read a blob (`UncheckedIOException` wrapping an `IOException`); the step fails on
@@ -2420,10 +2428,12 @@ inside the phase). A commit of the clone is malformed, or its committer line can
 `Instant.MAX`. A notes tree or the newest checkpoint's tree ends inside an entry. A commit or tree is too large to
 load: the unchecked `LargeObjectException` of `ObjectLoader.getCachedBytes`, through `RevWalk.parseCommit` and the
 tree parsers of `TreeWalk`.
-| Every commit parse of the phase (`AnchorEngine`, `Checkpoints`, `AnchorNotes`) goes through `CommitParsing`.
-`AnchorNotes.notes` and `Checkpoints.refsFileBlob` catch a truncated tree's `ArrayIndexOutOfBoundsException` by type
-and throw `CorruptObjectException` (`truncatedCheckpointTreeEndsIncomplete`). These and the `LargeObjectException`
-end the due check as `INCOMPLETE` (`anchor: <class name>`), so the periodic anchoring goes on. A commit the hold of
+| Every commit parse of the phase (`AnchorEngine`, `Checkpoints`, `AnchorNotes`) goes through `RepositoryReader`.
+`AnchorNotes.notes` walks the notes tree through `RepositoryReader.read`, and `Checkpoints.refsFileBlob` looks the file
+`refs` up with `RepositoryReader.findObjectId`, so a truncated tree is a `CorruptObjectException`
+(`truncatedCheckpointTreeEndsIncomplete`), and so is a commit or tree too large to load. These and a
+`LargeObjectException` outside the reader end the due check as `INCOMPLETE` (`anchor: <class name>`), so the
+periodic anchoring goes on. A commit the hold of
 the phase's fetch reads first ends the due check with the hold's result instead (<<GDR-STORE-26>>). Every other
 exception propagates.
 
@@ -2443,14 +2453,16 @@ catch could take. A fetched notes tree may be malformed.
 | `AnchorNotes.notes` reads the notes with a `TreeWalk`, whose `IOException` is checked; no `NoteMap` is iterated.
 JGit 7.8.1 `CanonicalTreeParser.parseEntry` reads an entry's mode and name unbounded and sets its end 20 bytes after
 the name without checking the object id is there (`org/eclipse/jgit/treewalk/CanonicalTreeParser.java`). A tree ending
-inside an entry thus raises `ArrayIndexOutOfBoundsException` at the next entry or at `getObjectId`, caught by type and
-thrown as `CorruptObjectException` naming the notes commit (`AnchorNotesTest.truncatedNotesTreeIsCorrupt`).
+inside an entry thus raises `ArrayIndexOutOfBoundsException` at the next entry or at `getObjectId`; the walk runs
+through `RepositoryReader.read`, which throws it as `CorruptObjectException` naming the notes commit, the JGit exception
+as its cause (`AnchorNotesTest.truncatedNotesTreeIsCorrupt`).
 
 | `AnchorVerification.verifyAnchors`
 | The repository cannot be read: an `IOException`, one wrapped as `UncheckedIOException` by the cached reachability
 check, or a `LargeObjectException`. A commit in the notes chain, the checkpoint chain, behind a version or in a
 reachability walk is malformed, or a notes tree is truncated. The provider's `id()` or `verify` throws.
-| Commits are parsed through `CommitParsing`. A read failure ends the verification as the passed-on `FAILED`
+| Commits are parsed and trees walked through `RepositoryReader`. A read failure ends the verification as the
+passed-on `FAILED`
 (`anchors: <simple class name>`; `anchors: CorruptObjectException` for a corrupt commit or notes tree). The provider's
 `id()` is read before that handler and `verify` called after it, so a provider exception, an `UncheckedIOException`
 or `LargeObjectException` included, propagates unchanged (`providerUncheckedIOExceptionPropagates`,
@@ -2463,7 +2475,7 @@ An unreadable checkpoint blob still ends it as `FAILED`.
 | A draft commit is malformed, or its committer line cannot be read or lies beyond `Instant.MAX`. Drafts are never
 pushed or fetched (ADR 0003, the fetch reference specifications of `git-core`), so only a local process or a damaged
 repository writes one; it is converted either way.
-| `CommitParsing` turns it into `CorruptObjectException`, the result of any read failure (<<GDR-STORE-2>>,
+| `RepositoryReader` turns it into `CorruptObjectException`, the result of any read failure (<<GDR-STORE-2>>,
 <<GDR-STORE-7>>). The expiry ends as the passed-on `FAILED` (`refs/drafts/: CorruptObjectException`); drafts deleted
 before it in name order stay deleted, and no garbage is collected (`DraftExpiryTest.committerOutOfRangeIsFailed`). The
 listing ends as the passed-on `FAILED` (`refs/drafts/<pseudonym>/: CorruptObjectException`,
@@ -2494,8 +2506,9 @@ failures:
 
 A verifying signature on a commit whose committer line `RevCommit.getCommitterIdent` cannot parse (`null`) or whose
 seconds lie beyond `Instant.MAX` (`DateTimeException`).
-| `CommitParsing` (around `RevCommit.parse` and the starting `RevWalk.parseAny`) and `CommitParsing.committer`
-(`SignatureVerificationTest.committerTimeOutOfRange`) turn these into `CorruptObjectException`. That, an
+| `RepositoryReader.parseRaw` (around `RevCommit.parse`), `RepositoryReader.parseAny` (the starting object) and
+`RepositoryReader.committer` (`SignatureVerificationTest.committerTimeOutOfRange`) turn these into
+`CorruptObjectException`, the `LargeObjectException` of a parse included. That, an
 `IOException` or a `LargeObjectException` ends the verification as the passed-on `FAILED`
 (`<reference>: <simple class name>`). Every other exception propagates (<<GDR-STORE-14>>).
 
@@ -2509,25 +2522,29 @@ object id is a `CorruptObjectException`.
 | A fetched tip, draft or base commit is malformed, or a tree of it ends inside an entry. JGit's fetch refuses a
 truncated tree it receives, so a damaged clone or a local process writes one.
 | Every commit parse (`parseCommit`, `parseAny`, `next`, `isMergedInto`) and every tree walk the store makes of the tip,
-the base and the source goes through `CommitParsing`, so the failure is a `CorruptObjectException` with the JGit
-exception as its cause. It ends the save as the passed-on `FAILED` (`<target>: CorruptObjectException`) and the
-finalize as the passed-on `FAILED` naming the class (`<source>: org.eclipse.jgit.errors.CorruptObjectException`);
-nothing is pushed (`ExplicitSaveTest` and `FinalizeVersionTest` on a truncated tree of the fetched tip, and
-`ExplicitSaveTest.unparseableDraftCommitIsPassedOn` and `FinalizeVersionTest.unparseableSourceCommitIsPassedOn` on a
-commit whose tree line is no object id). One read is not the store's: the commit is written by `InCoreWriter.write` of
-`git-core`, whose JGit 7.8.1 `DirCache.read` reads every subtree of the first parent (the fetched base of a save; for a
-finalize `main`, or the source when there is no `main`) and does not convert `ArrayIndexOutOfBoundsException`. A
-truncated subtree of that parent outside the paths the store reads therefore leaves the save or the finalize as that raw
+the base and the source goes through `RepositoryReader`, and every lookup of a path through its `findMode` and
+`findObjectId`, so the failure is a `CorruptObjectException` with the JGit exception as its cause. It ends the save
+as the passed-on `FAILED` (`<target>: CorruptObjectException`) and the finalize as the passed-on `FAILED` naming the
+class (`<source>: org.eclipse.jgit.errors.CorruptObjectException`); nothing is pushed (`ExplicitSaveTest` and
+`FinalizeVersionTest` on a truncated tree of the fetched tip, and `ExplicitSaveTest.unparseableDraftCommitIsPassedOn`
+and `FinalizeVersionTest.unparseableSourceCommitIsPassedOn` on a commit whose tree line is no object id). The commit
+is written by `InCoreWriter.write` of `git-core`, whose JGit
+7.8.1 `DirCache.read` reads every subtree of the first parent (the fetched base of a save; for a finalize `main`, or
+the source when there is no `main`); `InCoreWriter` runs that read through `RepositoryReader.read`, so a truncated
+subtree outside the paths the store reads ends the save or the finalize as the passed-on `FAILED` too, never as a raw
 exception.
 
 | `BranchHold.open`, `BranchHold.fetch`, the hold of the branches of a clone in `StoreWriter.open`, a save or finalize
 attempt, a due check and `StoreWriter.fetch` (<<GDR-STORE-26>>)
 a| The configured `signing.allowed-signers` cannot be read or is malformed. The clone cannot be read: an
-`IOException`, a malformed commit (`CommitParsing`), a tree that ends inside an entry (the unchecked
+`IOException`, a malformed commit (parsed through `RepositoryReader`), a tree that ends inside an entry (the unchecked
 `ArrayIndexOutOfBoundsException` of `CanonicalTreeParser`, also out of JGit's tree merger, converted into
 `CorruptObjectException`), a commit or tree too large to load (the unchecked
-`LargeObjectException` of `ObjectLoader.getCachedBytes`). The compare-and-swap of a branch is lost on every attempt.
-JGit's merger refuses the trees of an offending merge.
+`LargeObjectException` of `ObjectLoader.getCachedBytes`). A reference update of the hold parses the current, the
+expected and the new commit through `RepositoryReader.parseAny` on its own walk before `RefUpdate` runs, so a commit
+JGit 7.8.1 `RefUpdate.safeParseOld` or `safeParseNew` would parse raw is a `CorruptObjectException` instead; a commit
+another writer moves the reference to between that parse and the update fails the expected-id check of the swap first.
+The compare-and-swap of a branch is lost on every attempt. JGit's merger refuses the trees of an offending merge.
 | A non-success of `AllowedSigners.from` ends the operation with that result: `open` after releasing the clone, a fetch
 after the fetch ran and with no branch moved by the hold. The `IOException`, `CorruptObjectException` included, and the
 `LargeObjectException` are caught by type and end it as the passed-on `FAILED`, detail `<alias>: hold: <simple class

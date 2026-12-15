@@ -617,20 +617,15 @@ public final class StoreIndex<E> implements AutoCloseable {
             throws IOException {
         RevCommit commit;
         try (RevWalk walk = new RevWalk(repository)) {
-            // a malformed fetched commit is a CorruptObjectException (CommitParsing), so its source is unread
-            commit = CommitParsing.parseCommit(walk, tip);
+            // a malformed fetched commit is a CorruptObjectException (RepositoryReader), so its source is unread
+            commit = RepositoryReader.parseCommit(walk, tip);
         }
         Map<DocumentCollection, CollectionFiles> enumerated = new HashMap<>();
         dropChanged(source, commit.getTree(), enumerated);
         if (indexed != null) {
-            GitResult<List<PathChange>> changes;
-            try {
-                changes = reader.changes(repository, indexed.commit().name(), commit.name());
-            } catch (ArrayIndexOutOfBoundsException e) {
-                // RepositoryReader of git-core walks both trees with the CanonicalTreeParser of JGit 7.8.1, which raises
-                // this for a tree that ends inside an entry, as in files below
-                throw new CorruptObjectException(commit, "tree");
-            }
+            // RepositoryReader.changes returns a tree that ends inside an entry as FAILED, so the source is read in full
+            // below, whose tree walk converts the same tree into a CorruptObjectException
+            GitResult<List<PathChange>> changes = reader.changes(repository, indexed.commit().name(), commit.name());
             if (changes.isOk()) {
                 List<String> paths = Objects.requireNonNull(changes.value()).stream().map(PathChange::path).toList();
                 return new Source<>(commit.copy(),
@@ -822,8 +817,8 @@ public final class StoreIndex<E> implements AutoCloseable {
      * <p>
      * A tree of a source branch is fetched, so it may be malformed: JGit 7.8.1 {@code CanonicalTreeParser.parseEntry}
      * raises {@link ArrayIndexOutOfBoundsException} for a tree that ends inside an entry, which means the tree is
-     * corrupt and is converted into the {@link CorruptObjectException} it is, as {@code AnchorNotes.notes} does for a
-     * notes tree; the source is then unread ({@code GIT_STORE-113}).
+     * corrupt; {@link RepositoryReader#read} converts it into the {@link CorruptObjectException} it is, keeping it as
+     * the cause, and the source is then unread ({@code GIT_STORE-113}).
      *
      * @throws CorruptObjectException if a tree is malformed, named by the walked tree
      * @throws IOException            if a tree cannot be read
@@ -835,21 +830,21 @@ public final class StoreIndex<E> implements AutoCloseable {
         }
         List<String> directories = new ArrayList<>(scope.size());
         scope.forEach(collection -> directories.add(collection.name()));
-        try (TreeWalk walk = new TreeWalk(repository)) {
-            walk.addTree(tree);
-            walk.setRecursive(true);
-            walk.setFilter(directories.size() == 1 ? PathFilter.create(directories.getFirst())
-                    : PathFilterGroup.createFromStrings(directories));
-            while (walk.next()) {
-                FileMode mode = walk.getFileMode(0);
-                if (FileMode.REGULAR_FILE.equals(mode) || FileMode.EXECUTABLE_FILE.equals(mode)) {
-                    files.put(walk.getPathString(), walk.getObjectId(0));
+        return RepositoryReader.read(tree, "tree", () -> {
+            try (TreeWalk walk = new TreeWalk(repository)) {
+                walk.addTree(tree);
+                walk.setRecursive(true);
+                walk.setFilter(directories.size() == 1 ? PathFilter.create(directories.getFirst())
+                        : PathFilterGroup.createFromStrings(directories));
+                while (walk.next()) {
+                    FileMode mode = walk.getFileMode(0);
+                    if (FileMode.REGULAR_FILE.equals(mode) || FileMode.EXECUTABLE_FILE.equals(mode)) {
+                        files.put(walk.getPathString(), walk.getObjectId(0));
+                    }
                 }
             }
-        } catch (ArrayIndexOutOfBoundsException e) {
-            throw new CorruptObjectException(tree, "tree");
-        }
-        return files;
+            return files;
+        });
     }
 
     private static <E> Map<DocumentCollection, Map<DocumentKey, E>> immutable(

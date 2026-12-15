@@ -35,9 +35,11 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.InCoreMerger;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.LargeObjectException;
+import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
@@ -118,7 +120,7 @@ import org.jspecify.annotations.Nullable;
  * hold, the commit's whole history is checked again with the new list, and a commit on a history it would hold is
  * refused with {@code <target branch>}{@value #HELD_BEFORE}{@code <offending commit id>}.
  * <p>
- * Expected failures are results: an {@link IOException} of the clone, a malformed commit ({@link CommitParsing}) and a
+ * Expected failures are results: an {@link IOException} of the clone, a malformed commit ({@link RepositoryReader}) and a
  * tree that ends inside an entry included, and JGit's {@link LargeObjectException} for an object too large to load are the passed-on
  * {@link GitOutcome#FAILED} naming the class of the exception, and a configured allowed-signers file that cannot be read
  * is the result of {@link AllowedSigners#from}. Every other exception propagates. Nothing this class logs or returns
@@ -255,9 +257,10 @@ final class BranchHold {
     private boolean reaches(ObjectId tip, ObjectId commit) throws IOException {
         try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
             walk.setRetainBody(false);
-            walk.markStart(CommitParsing.parseCommit(walk, tip));
-            for (RevCommit next = CommitParsing.next(walk, tip); next != null; next = CommitParsing.next(walk, tip)) {
-                if (next.equals(commit)) {
+            walk.markStart(RepositoryReader.parseCommit(walk, tip));
+            for (Optional<RevCommit> next = RepositoryReader.next(walk, tip); next.isPresent();
+                 next = RepositoryReader.next(walk, tip)) {
+                if (next.get().equals(commit)) {
                     return true;
                 }
             }
@@ -312,7 +315,7 @@ final class BranchHold {
         // checked before the push; its history counts as checked only when every parent is a tip this hold checked
         boolean onChecked = true;
         try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
-            for (RevCommit parent : CommitParsing.parseCommit(walk, commit).getParents()) {
+            for (RevCommit parent : RepositoryReader.parseCommit(walk, commit).getParents()) {
                 onChecked &= checkedTips.containsValue(parent);
             }
         }
@@ -571,10 +574,38 @@ final class BranchHold {
     /**
      * Updates or deletes a reference of the hold. JGit 7.8.1 {@code RefUpdate} parses the old and the new commit, so
      * they are read as the walks of the hold read them.
+     * <p>
+     * {@code RefUpdate.updateImpl} of JGit 7.8.1 parses the commit the reference stands on ({@code safeParseOld}) and
+     * the new one ({@code safeParseNew}) with {@code RevWalk.parseAny}, so a malformed commit would escape it as JGit's
+     * unchecked parse failure, such as {@code InvalidObjectIdException}. Both are parsed first through the one reader
+     * ({@link RepositoryReader#parseAny}) on the same walk: a malformed commit ends the hold as the
+     * {@code CorruptObjectException} of every other read, and the update finds both parsed in the walk's pool, which
+     * {@code RevWalk.parseAny} does not parse again. A missing object is left to the update, which treats it as JGit
+     * does. The commit the reference stands on is read just before the update; one that another writer of the clone
+     * puts there in between is not parsed first, and the expected old id of the update then fails the swap.
      */
     private RefUpdate.Result update(RefUpdate update, boolean delete) throws IOException {
         try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
+            Ref current = clone.repository().exactRef(update.getName());
+            parsedFirst(walk, current == null ? null : current.getObjectId());
+            parsedFirst(walk, update.getExpectedOldObjectId());
+            if (!delete) {
+                parsedFirst(walk, update.getNewObjectId());
+            }
             return delete ? update.delete(walk) : update.update(walk);
+        }
+    }
+
+    /** Parses an object of a reference update through the one reader; nothing for none or a missing object. */
+    private static void parsedFirst(RevWalk walk, @Nullable ObjectId id) throws IOException {
+        if (id == null || ObjectId.zeroId().equals(id)) {
+            return;
+        }
+        try {
+            RepositoryReader.parseAny(walk, id);
+        } catch (MissingObjectException e) {
+            // RefUpdate.safeParseOld and safeParseNew of JGit 7.8.1 read a missing object themselves
+            LOGGER.debug("An object of a reference update of the hold is missing: %s", e.getClass().getSimpleName());
         }
     }
 
@@ -595,7 +626,7 @@ final class BranchHold {
             walk.setRetainBody(false);
             List<RevCommit> chain = new ArrayList<>();
             @Nullable ObjectId kept = null;
-            for (@Nullable RevCommit commit = CommitParsing.parseCommit(walk, fetched); commit != null;
+            for (@Nullable RevCommit commit = RepositoryReader.parseCommit(walk, fetched); commit != null;
                  commit = firstParent(walk, commit)) {
                 if (commit.equals(base)) {
                     kept = base;
@@ -606,13 +637,14 @@ final class BranchHold {
             walk.reset();
             walk.sort(RevSort.TOPO, true);
             walk.sort(RevSort.REVERSE, true);
-            walk.markStart(CommitParsing.parseCommit(walk, fetched));
+            walk.markStart(RepositoryReader.parseCommit(walk, fetched));
             if (kept != null) {
-                walk.markUninteresting(CommitParsing.parseCommit(walk, kept));
+                walk.markUninteresting(RepositoryReader.parseCommit(walk, kept));
             }
             var states = new States(repository, walk.getObjectReader());
-            for (RevCommit commit = CommitParsing.next(walk, fetched); commit != null;
-                 commit = CommitParsing.next(walk, fetched)) {
+            for (Optional<RevCommit> next = RepositoryReader.next(walk, fetched); next.isPresent();
+                 next = RepositoryReader.next(walk, fetched)) {
+                RevCommit commit = next.get();
                 var check = SignatureVerification.holdCheck(checks, commit, signers);
                 // an offense may take over the states of one the kept history resolved: judge on the whole history, as
                 // open does, before any merge is computed from the part of it walked here
@@ -637,7 +669,7 @@ final class BranchHold {
 
     /** The first parent of a commit, parsed; {@code null} for a root commit. */
     private static @Nullable RevCommit firstParent(RevWalk walk, RevCommit commit) throws IOException {
-        return commit.getParentCount() == 0 ? null : CommitParsing.parseCommit(walk, commit.getParent(0));
+        return commit.getParentCount() == 0 ? null : RepositoryReader.parseCommit(walk, commit.getParent(0));
     }
 
     private static @Nullable ObjectId tip(Repository repository, String ref) throws IOException {
@@ -850,7 +882,7 @@ final class BranchHold {
             try (RevWalk walk = new RevWalk(reader); ObjectInserter inserter = repository.newObjectInserter()) {
                 ObjectId base = bases.isEmpty()
                         ? inserter.insert(Constants.OBJ_TREE, new byte[0])
-                        : CommitParsing.parseCommit(walk, bases.getFirst()).getTree();
+                        : RepositoryReader.parseCommit(walk, bases.getFirst()).getTree();
                 inserter.flush();
                 trees.setBase(base);
                 return rejects(trees, ours, theirs);
@@ -878,7 +910,7 @@ final class BranchHold {
                 return Map.of();
             }
             try (RevWalk walk = new RevWalk(reader)) {
-                return entries(CommitParsing.parseCommit(walk, bases.getFirst()).getTree(), paths);
+                return entries(RepositoryReader.parseCommit(walk, bases.getFirst()).getTree(), paths);
             }
         }
 
@@ -894,12 +926,12 @@ final class BranchHold {
         private List<ObjectId> mergeBases(RevCommit ours, RevCommit theirs) throws IOException {
             try (RevWalk walk = new RevWalk(reader)) {
                 walk.setRevFilter(RevFilter.MERGE_BASE);
-                walk.markStart(CommitParsing.parseCommit(walk, ours));
-                walk.markStart(CommitParsing.parseCommit(walk, theirs));
+                walk.markStart(RepositoryReader.parseCommit(walk, ours));
+                walk.markStart(RepositoryReader.parseCommit(walk, theirs));
                 List<ObjectId> bases = new ArrayList<>();
-                for (@Nullable RevCommit found = CommitParsing.next(walk, ours); found != null;
-                     found = CommitParsing.next(walk, ours)) {
-                    bases.add(found.copy());
+                for (Optional<RevCommit> found = RepositoryReader.next(walk, ours); found.isPresent();
+                     found = RepositoryReader.next(walk, ours)) {
+                    bases.add(found.get().copy());
                 }
                 return bases;
             }

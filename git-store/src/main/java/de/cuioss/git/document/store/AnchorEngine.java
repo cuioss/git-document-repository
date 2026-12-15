@@ -29,6 +29,7 @@ import java.util.function.BooleanSupplier;
 
 
 import de.cuioss.git.document.core.RepositoryOperations;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.LargeObjectException;
@@ -81,7 +82,7 @@ import org.jspecify.annotations.Nullable;
  * {@code signing.allowed-signers}, or the passed-on {@code FAILED} for a clone the hold cannot read, a malformed
  * fetched commit included, which the hold reads while a key is restricted. After that fetch an {@link IOException} of
  * the clone, a malformed fetched commit included (a commit JGit cannot parse, or whose committer line it cannot read,
- * read as a {@code CorruptObjectException} through {@link CommitParsing}), and a {@code LargeObjectException} of JGit
+ * read as a {@code CorruptObjectException} through {@link RepositoryReader}), and a {@code LargeObjectException} of JGit
  * for an object too large to load, end the due check as {@link StoreOutcome#INCOMPLETE} naming the class of the
  * exception. Either way the due check ends with a result, so a periodic anchoring goes on; every other exception
  * propagates. The reference updates of the fetch of a due check are handed to the
@@ -325,7 +326,7 @@ final class AnchorEngine {
      * subclasses) of {@code ObjectLoader.getCachedBytes}, which {@code RevWalk.parseCommit} and the tree walk of the
      * notes ({@link AnchorNotes#notes}) call for a commit or tree larger than they load into memory. The other
      * unchecked failures of those reads, the parse failures of a malformed fetched commit, never reach this method:
-     * every parse of phase one goes through {@link CommitParsing}, which turns them into the
+     * every parse of phase one goes through {@link RepositoryReader}, which turns them into the
      * {@code CorruptObjectException} that {@link #prepare} ends as {@link StoreOutcome#INCOMPLETE} after its fetch; a
      * commit the hold of that fetch reads first ends the due check with the non-success of the hold. The due check then
      * ends with a result and the updates its fetch collected are still emitted. Every other exception propagates.
@@ -486,7 +487,7 @@ final class AnchorEngine {
                     Optional<RevCommit> commit = commit(walk, target);
                     if (commit.isPresent()) {
                         subjects.put(commit.get().copy(),
-                                CommitParsing.committer(commit.get()).getWhenAsInstant());
+                                RepositoryReader.committer(commit.get()).getWhenAsInstant());
                     }
                 }
             }
@@ -497,11 +498,11 @@ final class AnchorEngine {
     /**
      * The commit a Git tag points at, an annotated tag peeled; empty for a tag on a blob or a tree.
      *
-     * @throws org.eclipse.jgit.errors.CorruptObjectException for a commit JGit cannot parse ({@link CommitParsing})
+     * @throws org.eclipse.jgit.errors.CorruptObjectException for a commit JGit cannot parse ({@link RepositoryReader})
      */
     private static Optional<RevCommit> commit(RevWalk walk, ObjectId target) throws IOException {
         try {
-            return Optional.of(CommitParsing.parseCommit(walk, target));
+            return Optional.of(RepositoryReader.parseCommit(walk, target));
         } catch (IncorrectObjectTypeException e) {
             return Optional.empty();
         }

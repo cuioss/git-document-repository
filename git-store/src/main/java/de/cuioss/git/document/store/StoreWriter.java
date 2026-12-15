@@ -105,7 +105,6 @@ import org.jspecify.annotations.Nullable;
  *
  * @since 0.1
  */
-@SuppressWarnings("java:S6539") // the writer is the one facade over drafts, saves, finalize, fetch, listeners and schedules
 public final class StoreWriter implements AutoCloseable {
 
     /** The detail of a clone whose remote is not the registered one; it names no URL, credential or path. */

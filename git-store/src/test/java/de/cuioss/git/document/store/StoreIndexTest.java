@@ -59,6 +59,8 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -85,6 +87,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -478,14 +481,14 @@ class StoreIndexTest {
          * the index converts into a {@code CorruptObjectException}, so the new source is unread instead of throwing.
          */
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @EnumSource(TreeCut.class)
         @DisplayName("GDR-STORE-9: a new source whose tree ends inside an entry stays out of the index, no exception")
-        void truncatedTreeNewSourceStaysOut(String shape, @Remote LocalRemote remote) throws Exception {
+        void truncatedTreeNewSourceStaysOut(TreeCut shape, @Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             var layout = layout(repository);
             var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
             var otherBranch = StoreReferences.target(other);
-            MalformedObjects.truncatedTreeCommit(repository, otherBranch, layout.documents().name(), word(), shape,
+            FixtureRefs.truncatedTreeCommit(repository, otherBranch, layout.documents().name(), word(), shape,
                     layout.mainTip());
             var recorder = new Recorder();
             var events = new StoreEvents(updates -> {
@@ -514,9 +517,9 @@ class StoreIndexTest {
          * so the source keeps its previous entries instead of the refresh throwing.
          */
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @EnumSource(TreeCut.class)
         @DisplayName("GDR-STORE-9: a source moved onto a tree that ends inside an entry keeps its entries, no exception")
-        void truncatedTreeMovedSourceKeepsItsEntries(String shape, @Remote LocalRemote remote) throws Exception {
+        void truncatedTreeMovedSourceKeepsItsEntries(TreeCut shape, @Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             var layout = layout(repository);
             var recorder = new Recorder();
@@ -530,7 +533,7 @@ class StoreIndexTest {
             try (var index = value(StoreIndex.open(word(), repository, events, contributors))) {
                 var workingBefore = index.entries(layout.workingBranch(), layout.documents());
                 var workingCommit = index.commitId(layout.workingBranch()).orElseThrow();
-                var truncated = MalformedObjects.truncatedTreeCommit(repository, layout.workingBranch(),
+                var truncated = FixtureRefs.truncatedTreeCommit(repository, layout.workingBranch(),
                         layout.documents().name(), word(), shape, ObjectId.fromString(workingCommit));
 
                 assertDoesNotThrow(() -> events.emit(List.of(new StoreEvents.Update(layout.workingBranch(),
@@ -543,6 +546,92 @@ class StoreIndexTest {
                                 "at its previous commit"),
                         () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                                 CorruptObjectException.class.getName()));
+            }
+        }
+
+        /**
+         * A working branch moved onto a commit JGit 7.8.1 cannot parse, each shape of {@link MalformedObjects} with
+         * the exception its parse raises: the read of the source parses the tip through {@code RepositoryReader}, which
+         * converts every one of them into a {@code CorruptObjectException}, so the source keeps its previous entries
+         * instead of the refresh throwing JGit's unchecked exception.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {INVALID_TREE_ID, INVALID_PARENT_ID, ENDS_AFTER_TREE_LINE, PARENT_IS_ITS_TREE})
+        @DisplayName("GDR-STORE-9: a source moved onto a malformed commit keeps its entries, no exception")
+        void malformedCommitMovedSourceKeepsItsEntries(String shape, @Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors(layout)))) {
+                var workingBefore = index.entries(layout.workingBranch(), layout.documents());
+                var workingCommit = index.commitId(layout.workingBranch()).orElseThrow();
+                var malformed = malformedCommit(repository, shape, layout.mainTip());
+                MalformedObjects.writeLooseRef(repository, layout.workingBranch(), malformed);
+
+                assertDoesNotThrow(() -> events.emit(List.of(new StoreEvents.Update(layout.workingBranch(),
+                        workingCommit, malformed.name()))), "the refresh throws nothing");
+
+                assertAll(
+                        () -> assertEquals(workingBefore, index.entries(layout.workingBranch(), layout.documents()),
+                                "the unreadable source keeps its previous entries"),
+                        () -> assertEquals(Optional.of(workingCommit), index.commitId(layout.workingBranch()),
+                                "at its previous commit"),
+                        () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                                CorruptObjectException.class.getName()));
+            }
+        }
+
+        /**
+         * A snapshot of a commit JGit 7.8.1 cannot parse: {@code RepositoryReader.snapshot} returns the passed-on
+         * {@code FAILED} for every shape, so the snapshot is a result naming the class of the failure, never JGit's
+         * unchecked exception.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {INVALID_TREE_ID, INVALID_PARENT_ID, ENDS_AFTER_TREE_LINE, PARENT_IS_ITS_TREE})
+        @DisplayName("GDR-STORE-9: a snapshot of a malformed commit is the passed-on FAILED, no exception")
+        void snapshotOfMalformedCommitFails(String shape, @Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors(layout)))) {
+                var malformed = malformedCommit(repository, shape, layout.mainTip());
+
+                var result = assertDoesNotThrow(() -> index.snapshot(malformed.name()), "the snapshot throws nothing");
+
+                assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(),
+                        "the malformed commit is the passed-on FAILED");
+            }
+        }
+
+        /**
+         * A snapshot of a commit whose tree ends inside an entry, named as the directory of a collection: the tree walk
+         * of {@code RepositoryReader.snapshot} reads past its end, and the reader returns the passed-on {@code FAILED}.
+         */
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(TreeCut.class)
+        @DisplayName("GDR-STORE-9: a snapshot of a commit whose tree ends inside an entry is the passed-on FAILED")
+        void snapshotOfTruncatedTreeFails(TreeCut shape, @Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors(layout)))) {
+                var truncated = MalformedObjects.commit(repository,
+                        MalformedObjects.truncatedTree(repository, layout.documents().name(), shape), "m",
+                        layout.mainTip());
+
+                var result = assertDoesNotThrow(() -> index.snapshot(truncated.name()), "the snapshot throws nothing");
+
+                assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(),
+                        "the truncated tree is the passed-on FAILED");
             }
         }
 
@@ -2158,5 +2247,38 @@ class StoreIndexTest {
                         () -> assertNothingLeaks(null, List.of(layout.working().id())));
             }
         }
+    }
+
+    /** A commit whose tree line is no object id: {@code InvalidObjectIdException}. */
+    private static final String INVALID_TREE_ID = "tree line that is no object id";
+
+    /** A commit whose parent line is no object id: {@code InvalidObjectIdException}. */
+    private static final String INVALID_PARENT_ID = "parent line that is no object id";
+
+    /** A commit that ends after its tree line: {@code ArrayIndexOutOfBoundsException}. */
+    private static final String ENDS_AFTER_TREE_LINE = "commit that ends after its tree line";
+
+    /** A commit whose parent line names its own tree: {@code ClassCastException}. */
+    private static final String PARENT_IS_ITS_TREE = "parent line that names its own tree";
+
+    /** Writes the malformed commit of a shape of {@link MalformedObjects} over the tree of a commit. */
+    private static ObjectId malformedCommit(Repository repository, String shape, ObjectId base) throws IOException {
+        ObjectId tree = repository.parseCommit(base).getTree().copy();
+        return switch (shape) {
+            case INVALID_TREE_ID -> MalformedObjects.invalidTreeIdCommit(repository);
+            case INVALID_PARENT_ID -> MalformedObjects.invalidParentIdCommit(repository, tree);
+            case ENDS_AFTER_TREE_LINE -> MalformedObjects.endsAfterTreeLineCommit(repository, tree);
+            case PARENT_IS_ITS_TREE -> MalformedObjects.parentIsItsTreeCommit(repository, tree);
+            default -> throw new IllegalArgumentException(shape);
+        };
+    }
+
+    /** A recording contributor for both collections of a layout. */
+    private Map<DocumentCollection, IndexContributor<String>> contributors(Layout layout) {
+        var recorder = new Recorder();
+        Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
+        contributors.put(layout.documents(), recorder);
+        contributors.put(layout.numbered(), recorder);
+        return contributors;
     }
 }

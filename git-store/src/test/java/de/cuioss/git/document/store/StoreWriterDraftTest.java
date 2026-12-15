@@ -565,7 +565,7 @@ class StoreWriterDraftTest {
         /**
          * A draft commit whose committer time lies beyond {@link Instant#MAX}: JGit 7.8.1
          * {@code RawParseUtils.parsePersonIdent} hands the seconds to {@code Instant.ofEpochSecond}
-         * ({@code DateTimeException}), which {@code CommitParsing.committer} converts into a
+         * ({@code DateTimeException}), which {@code RepositoryReader.committer} converts into a
          * {@code CorruptObjectException}, so the listing is the passed-on {@code FAILED}, no exception.
          */
         @Test
@@ -582,7 +582,7 @@ class StoreWriterDraftTest {
                     tree = inserter.insert(new TreeFormatter());
                     inserter.flush();
                 }
-                MalformedObjects.committerOutOfRangeCommit(repository, draftRef, tree);
+                FixtureRefs.committerOutOfRangeCommit(repository, draftRef, tree);
                 var drafts = drafts(repository, Clock.fixed(time(), ZoneOffset.UTC));
 
                 var result = assertDoesNotThrow(() -> drafts.list(author.pseudonym()), "the listing throws nothing");

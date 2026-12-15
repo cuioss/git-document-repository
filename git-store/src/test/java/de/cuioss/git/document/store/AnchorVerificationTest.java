@@ -53,6 +53,8 @@ import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.AnchorVerification.Finding;
 import de.cuioss.git.document.store.AnchorVerification.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -81,6 +83,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -646,12 +649,12 @@ class AnchorVerificationTest {
          * tag and by its file, instead of throwing.
          */
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @EnumSource(TreeCut.class)
         @DisplayName("GDR-STORE-16: a checkpoint tree that ends inside its entry is unreadable, no exception")
-        void truncatedCheckpointTree(String shape, @Remote LocalRemote remote) throws Exception {
+        void truncatedCheckpointTree(TreeCut shape, @Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             var engine = threeCheckpoints(remote);
-            var truncated = MalformedObjects.truncatedTreeCommit(repository, StoreReferences.checkpoint(4),
+            var truncated = FixtureRefs.truncatedTreeCommit(repository, StoreReferences.checkpoint(4),
                     Checkpoints.REFS_FILE, Checkpoints.MESSAGE + 4, shape, engine.get(2));
 
             var findings = verify(remote).findings();
@@ -962,14 +965,14 @@ class AnchorVerificationTest {
         }
 
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @EnumSource(TreeCut.class)
         @DisplayName("GDR-STORE-17: a truncated notes tree in the chain is the passed-on FAILED, no exception")
-        void truncatedNotesTreeInChain(String shape, @Remote LocalRemote remote) throws Exception {
+        void truncatedNotesTreeInChain(TreeCut shape, @Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             var started = start(repository);
             // JGit 7.8.1 CanonicalTreeParser reads past the end of a tree that ends inside an entry
-            // (ArrayIndexOutOfBoundsException); AnchorNotes.notes converts it into a CorruptObjectException
-            var truncated = MalformedObjects.truncatedTreeCommit(repository, "refs/heads/" + word(), started.second(),
+            // (ArrayIndexOutOfBoundsException); RepositoryReader.read converts it into a CorruptObjectException
+            var truncated = FixtureRefs.truncatedTreeCommit(repository, "refs/heads/" + word(), started.second(),
                     shape);
             commit(repository, notesRef, Instant.ofEpochSecond(120_000), truncated);
 

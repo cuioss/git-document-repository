@@ -53,6 +53,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -737,8 +738,8 @@ class CommitListenerTest {
 
     /**
      * A move onto a commit whose tree line is no object id: JGit 7.8.1 parses it with an unchecked exception, which
-     * {@code CommitParsing} converts into a {@code CorruptObjectException}, so the walk delivers nothing instead of the
-     * exception reaching the caller of the operation.
+     * {@code RepositoryReader} converts into a {@code CorruptObjectException}, so the walk delivers nothing instead of
+     * the exception reaching the caller of the operation.
      */
     @Test
     @DisplayName("GDR-STORE-10: a move onto a malformed commit delivers nothing and throws nothing")

@@ -34,12 +34,14 @@ import de.cuioss.git.document.core.MergeResult;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
@@ -176,7 +178,7 @@ import org.jspecify.annotations.Nullable;
  * {@link ExplicitSave#BLOB_LIMIT}; a larger one ends the attempt like an unreadable object, as the passed-on
  * {@link GitOutcome#FAILED} naming the class of the exception. So does a fetched commit that JGit 7.8.1 cannot parse,
  * and a tree of one that ends inside an entry: every commit parse, commit walk and tree walk of an attempt, the in-core
- * merge of {@code git-core} included, goes through {@link CommitParsing}, which turns JGit's unchecked parse failure
+ * merge of {@code git-core} included, goes through {@link RepositoryReader}, which turns JGit's unchecked parse failure
  * into a {@link org.eclipse.jgit.errors.CorruptObjectException} keeping it as the cause. One read is not the store's:
  * the version commit is written by {@link InCoreWriter#write}, whose {@code DirCache.read} of JGit 7.8.1 reads every
  * subtree of the first parent ({@code main}, or the source when there is no {@code main}) and does not convert
@@ -203,7 +205,7 @@ final class DocumentFinalization {
     static final String VERSIONS_EXHAUSTED = "version: the highest version number "
             + StoreReferences.MAX_VERSION_NUMBER + " is reached";
 
-    /** The type of a tree a conversion of {@link CommitParsing#read} names. */
+    /** The type of a tree a conversion of {@link RepositoryReader#read} names. */
     private static final String TREE = "tree";
 
     /** The detail suffix of a numbered finalize whose paths {@code main} changed since the previous version. */
@@ -596,7 +598,7 @@ final class DocumentFinalization {
             return StoreResult.ok(List.of());
         }
         // the merger of git-core parses both tips and walks their history to the merge base
-        MergeResult merge = CommitParsing.read(state.source(), "commit",
+        MergeResult merge = RepositoryReader.read(state.source(), "commit",
                 () -> merger.merge(repository, main.name(), state.source().name()));
         return switch (merge) {
             case MergeResult.Merged(String treeId) -> puts(repository,
@@ -660,14 +662,20 @@ final class DocumentFinalization {
     }
 
     /** The mode and object id of a path in a tree; {@code null} when the tree or the path is absent. */
-    @SuppressWarnings("java:S2583") // TreeWalk.forPath returns null for a missing path; Sonar takes a resource as non-null
     private static @Nullable Entry entry(Repository repository, String path, @Nullable ObjectId tree)
             throws IOException {
         if (tree == null) {
             return null;
         }
-        try (TreeWalk found = CommitParsing.read(tree, TREE, () -> TreeWalk.forPath(repository, path, tree))) {
-            return found == null ? null : new Entry(found.getRawMode(0), found.getObjectId(0));
+        // the path lookups of the one reader: empty for a path the tree does not hold, a tree that ends inside an entry
+        // as its CorruptObjectException
+        try (ObjectReader objects = repository.newObjectReader()) {
+            Optional<FileMode> mode = RepositoryReader.findMode(objects, path, tree);
+            if (mode.isEmpty()) {
+                return null;
+            }
+            Optional<ObjectId> id = RepositoryReader.findObjectId(objects, path, tree);
+            return id.isEmpty() ? null : new Entry(mode.get().getBits(), id.get());
         }
     }
 
@@ -678,7 +686,7 @@ final class DocumentFinalization {
      */
     private static StoreResult<List<Change>> changes(Repository repository, @Nullable ObjectId from, ObjectId to,
             @Nullable DocumentKey key) throws IOException {
-        return CommitParsing.read(to, TREE, () -> walkChanges(repository, from, to, key));
+        return RepositoryReader.read(to, TREE, () -> walkChanges(repository, from, to, key));
     }
 
     /** The walk of {@link #changes}, whose tree reads {@link #changes} converts. */
@@ -715,7 +723,7 @@ final class DocumentFinalization {
      * enters only subtrees and returns a gitlink as an entry; no blob is read and no change list is built.
      */
     private static boolean holdsGitlink(Repository repository, ObjectId tree) throws IOException {
-        return CommitParsing.read(tree, TREE, () -> {
+        return RepositoryReader.read(tree, TREE, () -> {
             try (TreeWalk walk = new TreeWalk(repository)) {
                 walk.addTree(tree);
                 walk.setRecursive(true);
@@ -777,14 +785,14 @@ final class DocumentFinalization {
     private static @Nullable ObjectId mergedVersion(Repository repository, ObjectId main, @Nullable ObjectId previous,
             String subject, DocumentKey key, ObjectId source) throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
-            RevCommit commit = CommitParsing.parseCommit(walk, main);
+            RevCommit commit = RepositoryReader.parseCommit(walk, main);
             while (commit != null && !commit.equals(previous)) {
                 walk.parseBody(commit);
                 if (subject.equals(firstParagraph(commit.getFullMessage()))
                         && versionShaped(repository, commit, key, source)) {
                     return commit.copy();
                 }
-                commit = commit.getParentCount() == 0 ? null : CommitParsing.parseCommit(walk, commit.getParent(0));
+                commit = commit.getParentCount() == 0 ? null : RepositoryReader.parseCommit(walk, commit.getParent(0));
             }
             return null;
         }
@@ -865,7 +873,7 @@ final class DocumentFinalization {
     private static boolean movedOn(Repository repository, ObjectId version, DocumentKey key, ObjectId source)
             throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
-            RevCommit commit = CommitParsing.parseCommit(walk, version);
+            RevCommit commit = RepositoryReader.parseCommit(walk, version);
             if (key.collection().kind() == DocumentCollection.Kind.NUMBERED) {
                 @Nullable ObjectId sourceTree = heldCommitTree(repository, source);
                 return sourceTree == null || !onlyEntryUnchanged(repository, commit.getTree(), sourceTree, key);
@@ -892,7 +900,7 @@ final class DocumentFinalization {
     /** Whether no path of the entry differs between two trees. */
     private static boolean onlyEntryUnchanged(Repository repository, ObjectId one, ObjectId other, DocumentKey key)
             throws IOException {
-        return CommitParsing.read(other, TREE, () -> {
+        return RepositoryReader.read(other, TREE, () -> {
             try (TreeWalk walk = new TreeWalk(repository)) {
                 walk.addTree(one);
                 walk.addTree(other);
@@ -911,8 +919,8 @@ final class DocumentFinalization {
     /** Whether the commit is the tip or an ancestor of it. */
     private static boolean reachable(Repository repository, AnyObjectId commit, ObjectId tip) throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
-            return CommitParsing.isMergedInto(walk, CommitParsing.parseCommit(walk, commit),
-                    CommitParsing.parseCommit(walk, tip));
+            return RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, commit),
+                    RepositoryReader.parseCommit(walk, tip));
         }
     }
 
@@ -922,7 +930,7 @@ final class DocumentFinalization {
      */
     private static boolean onlyEntryChanged(Repository repository, @Nullable ObjectId from, ObjectId to,
             DocumentKey key) throws IOException {
-        return CommitParsing.read(to, TREE, () -> {
+        return RepositoryReader.read(to, TREE, () -> {
             try (TreeWalk walk = new TreeWalk(repository)) {
                 if (from == null) {
                     walk.addTree(new EmptyTreeIterator());
@@ -1034,7 +1042,7 @@ final class DocumentFinalization {
 
     private static ObjectId commitTree(Repository repository, AnyObjectId commit) throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
-            return CommitParsing.parseCommit(walk, commit).getTree().copy();
+            return RepositoryReader.parseCommit(walk, commit).getTree().copy();
         }
     }
 

@@ -32,10 +32,12 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
@@ -63,7 +65,7 @@ import org.jspecify.annotations.Nullable;
  * that is the incomplete state reported ({@code GIT_STORE-112}) and repaired here. A local tag that cannot be deleted
  * after a failed push is reported as {@link Standing#STRANDED}, so the due check discovers no subject from it. Every
  * reference write is checked: a tag is pushed only once its kept reference points at the commit. Every checkpoint
- * commit is parsed through {@link CommitParsing}, and every checkpoint tree is read through {@link #refsFileBlob}, so a
+ * commit is parsed through {@link RepositoryReader}, and every checkpoint tree is read through {@link #refsFileBlob}, so a
  * malformed one fetched from the remote is a {@code CorruptObjectException}, an {@link IOException} of the due check.
  */
 final class Checkpoints {
@@ -197,8 +199,8 @@ final class Checkpoints {
     private @Nullable ObjectId peeled(ObjectId target) throws IOException {
         try (RevWalk walk = new RevWalk(clone.repository())) {
             // JGit 7.8.1 RevWalk.parseCommit peels annotated tags until it reaches a commit; a malformed commit is a
-            // CorruptObjectException (CommitParsing)
-            return CommitParsing.parseCommit(walk, target).copy();
+            // CorruptObjectException (RepositoryReader)
+            return RepositoryReader.parseCommit(walk, target).copy();
         } catch (IncorrectObjectTypeException e) {
             LOGGER.debug("The newest checkpoint tag points at no commit");
             return null;
@@ -247,8 +249,8 @@ final class Checkpoints {
             return !latest.untargeted() && listed.length > 0;
         }
         try (RevWalk walk = new RevWalk(clone.repository())) {
-            RevCommit commit = CommitParsing.parseCommit(walk, previous);
-            Instant time = CommitParsing.committer(commit).getWhenAsInstant();
+            RevCommit commit = RepositoryReader.parseCommit(walk, previous);
+            Instant time = RepositoryReader.committer(commit).getWhenAsInstant();
             if (now.isBefore(time.plus(interval))) {
                 return false;
             }
@@ -363,7 +365,7 @@ final class Checkpoints {
     /** Whether a commit's only parent is the given checkpoint, or it has none when there is no checkpoint. */
     private boolean follows(ObjectId commit, @Nullable ObjectId parent) throws IOException {
         try (RevWalk walk = new RevWalk(clone.repository())) {
-            RevCommit parsed = CommitParsing.parseCommit(walk, commit);
+            RevCommit parsed = RepositoryReader.parseCommit(walk, commit);
             if (parent == null) {
                 return parsed.getParentCount() == 0;
             }
@@ -393,20 +395,18 @@ final class Checkpoints {
      * mode and the name of an entry without a bound and sets the end of the entry 20 bytes after the name without
      * checking that the object id is there, so a tree that ends inside an entry raises
      * {@link ArrayIndexOutOfBoundsException} at the next entry or at {@code getObjectId}; it means the tree is corrupt
-     * and is converted into the {@link CorruptObjectException} it is, as {@link AnchorNotes#notes} does for a notes
-     * tree.
+     * and the path lookup of the one reader ({@link RepositoryReader#findObjectId}) converts it into the
+     * {@link CorruptObjectException} it is, keeping it as the cause.
      *
      * @param repository the repository
      * @param commit     the checkpoint commit
      * @return the blob of the file; {@code null} when the tree holds no such file
-     * @throws CorruptObjectException if the tree is malformed, named by the checkpoint commit
+     * @throws CorruptObjectException if the tree is malformed, named by the checkpoint tree
      * @throws IOException            if the tree cannot be read
      */
     static @Nullable ObjectId refsFileBlob(Repository repository, RevCommit commit) throws IOException {
-        try (TreeWalk walk = TreeWalk.forPath(repository, REFS_FILE, commit.getTree())) {
-            return walk == null ? null : walk.getObjectId(0);
-        } catch (ArrayIndexOutOfBoundsException e) {
-            throw new CorruptObjectException(commit, "checkpoint tree");
+        try (ObjectReader objects = repository.newObjectReader()) {
+            return RepositoryReader.findObjectId(objects, REFS_FILE, commit.getTree()).orElse(null);
         }
     }
 

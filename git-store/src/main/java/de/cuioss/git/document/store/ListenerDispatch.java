@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -29,6 +30,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 
 
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.ObjectId;
@@ -103,7 +105,7 @@ import org.jspecify.annotations.Nullable;
  * deadlock. A subscription whose listener throws inside {@code subscribe} is closed before the exception propagates,
  * since no handle reaches its caller: it stays registered for no later move, and the commits still queued are never
  * delivered. A walk that fails to read the clone delivers nothing and keeps the delivered tips; every commit of the
- * walk is parsed through {@link CommitParsing}, so a malformed fetched commit, which JGit 7.8.1 reads with an
+ * walk is parsed through {@link RepositoryReader}, so a malformed fetched commit, which JGit 7.8.1 reads with an
  * unchecked exception, is such a failure ({@code CorruptObjectException}) and never reaches the caller of the
  * operation. The dispatch reads neither a committer time nor a tree.
  */
@@ -333,8 +335,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
         try (RevWalk walk = new RevWalk(repository)) {
             Ref ref = repository.exactRef(branch);
             @Nullable ObjectId tip = ref == null ? null : ref.getObjectId();
-            boolean reached = tip != null && CommitParsing.isMergedInto(walk, CommitParsing.parseCommit(walk, commit),
-                    CommitParsing.parseCommit(walk, tip));
+            boolean reached = tip != null && RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, commit),
+                    RepositoryReader.parseCommit(walk, tip));
             if (!reached) {
                 LOGGER.debug("A move of a subscribed branch in %s the branch no longer reaches is not delivered",
                         alias);
@@ -394,7 +396,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
     /** Marks a commit uninteresting; one the clone no longer holds marks nothing. */
     private static void uninteresting(RevWalk walk, ObjectId commit) throws IOException {
         try {
-            walk.markUninteresting(CommitParsing.parseCommit(walk, commit));
+            walk.markUninteresting(RepositoryReader.parseCommit(walk, commit));
         } catch (MissingObjectException e) {
             LOGGER.debug("A boundary commit is no longer in the clone");
         }
@@ -556,16 +558,16 @@ final class ListenerDispatch implements StoreEvents.Observer {
             try (RevWalk walk = new RevWalk(repository)) {
                 walk.sort(RevSort.TOPO, true);
                 walk.sort(RevSort.REVERSE, true);
-                walk.markStart(CommitParsing.parseCommit(walk, newId));
+                walk.markStart(RepositoryReader.parseCommit(walk, newId));
                 for (ObjectId known : start) {
                     uninteresting(walk, known);
                 }
                 for (ObjectId known : delivered) {
                     uninteresting(walk, known);
                 }
-                for (RevCommit commit = CommitParsing.next(walk, newId); commit != null;
-                     commit = CommitParsing.next(walk, newId)) {
-                    commits.add(commit.copy());
+                for (Optional<RevCommit> commit = RepositoryReader.next(walk, newId); commit.isPresent();
+                     commit = RepositoryReader.next(walk, newId)) {
+                    commits.add(commit.get().copy());
                 }
             }
             return commits;
@@ -577,8 +579,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
             next.add(newId);
             try (RevWalk walk = new RevWalk(repository)) {
                 for (ObjectId known : delivered) {
-                    if (!CommitParsing.isMergedInto(walk, CommitParsing.parseCommit(walk, known),
-                            CommitParsing.parseCommit(walk, newId))) {
+                    if (!RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, known),
+                            RepositoryReader.parseCommit(walk, newId))) {
                         next.add(known);
                     }
                 }

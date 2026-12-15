@@ -55,6 +55,8 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -85,6 +87,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -1917,9 +1920,9 @@ class FinalizeVersionTest {
          * branch and as its fetched tip, and the fetch of the attempt changes nothing.
          */
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @EnumSource(TreeCut.class)
         @DisplayName("GDR-STORE-6: a fetched working branch with a truncated tree ends the finalize as FAILED")
-        void truncatedTreeOfTheSourceIsPassedOn(String shape, @Remote LocalRemote remote) throws Exception {
+        void truncatedTreeOfTheSourceIsPassedOn(TreeCut shape, @Remote LocalRemote remote) throws Exception {
             var key = document();
             var target = StoreReferences.target(key);
             var start = commit(remote.repository(), target, files(key.collection().name() + "/" + key.id() + ".json"));
@@ -1929,8 +1932,8 @@ class FinalizeVersionTest {
 
             try (var fixture = open(remote)) {
                 Repository clone = fixture.writer().repository();
-                MalformedObjects.writeFetchedTip(clone, target,
-                        MalformedObjects.truncatedDirectoryCommit(clone, target, directory, name, shape, start));
+                FixtureRefs.writeFetchedTip(clone, target,
+                        FixtureRefs.truncatedDirectoryCommit(clone, target, directory, name, shape, start));
                 fixture.operations().unchangedFetches(1);
 
                 var result = fixture.finalizeVersion(author, key);
@@ -1948,10 +1951,10 @@ class FinalizeVersionTest {
         /**
          * A working branch in the writer's clone that names a commit whose tree line is no object id: the finalize
          * parses the source commit, which JGit 7.8.1 {@code RevCommit.parseCanonical} reads with an unchecked
-         * {@code InvalidObjectIdException}, and {@code CommitParsing} converts it. The finalize ends as the passed-on
-         * {@code FAILED} naming the class of the converted exception, and nothing escapes raw. A fetch never brings such
-         * a commit in, so the reference is written into the clone directly, as the branch and as its fetched tip, and the
-         * fetch of the attempt changes nothing.
+         * {@code InvalidObjectIdException}, and {@code RepositoryReader} converts it. The finalize ends as the
+         * passed-on {@code FAILED} naming the class of the converted exception, and nothing escapes raw. A fetch never
+         * brings such a commit in, so the reference is written into the clone directly, as the branch and as its
+         * fetched tip, and the fetch of the attempt changes nothing.
          */
         @Test
         @DisplayName("GDR-STORE-6: a working branch on an unparseable commit ends the finalize as FAILED")
@@ -1965,7 +1968,7 @@ class FinalizeVersionTest {
                 Repository clone = fixture.writer().repository();
                 var unparseable = MalformedObjects.invalidTreeIdCommit(clone);
                 MalformedObjects.writeLooseRef(clone, target, unparseable);
-                MalformedObjects.writeFetchedTip(clone, target, unparseable);
+                FixtureRefs.writeFetchedTip(clone, target, unparseable);
                 fixture.operations().unchangedFetches(1);
 
                 var result = fixture.finalizeVersion(author, key);

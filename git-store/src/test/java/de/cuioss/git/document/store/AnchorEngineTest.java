@@ -60,6 +60,8 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -90,6 +92,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -793,25 +796,25 @@ class AnchorEngineTest {
         }
 
         /**
-         * Writes a commit JGit 7.8.1 cannot parse into a repository and points a reference at it through an annotated
-         * tag: a tree line that is no object id ({@code InvalidObjectIdException} of {@code RevCommit.parseCanonical}),
-         * a commit that ends after its tree line ({@code ArrayIndexOutOfBoundsException}), or a parent line naming the
-         * id of the tree line, which the walk pooled as a tree ({@code ClassCastException}). A reference update parses
-         * its new target, so the malformed commit is reached through a tag object, which the update parses alone.
+         * Writes a commit JGit 7.8.1 cannot parse into a repository, a shape of {@link MalformedObjects}, and points a
+         * reference at it through an annotated tag: a tree line that is no object id ({@code InvalidObjectIdException}
+         * of {@code RevCommit.parseCanonical}), a commit that ends after its tree line
+         * ({@code ArrayIndexOutOfBoundsException}), or a parent line naming the id of the tree line, which the walk
+         * pooled as a tree ({@code ClassCastException}). A reference update parses its new target, so the malformed
+         * commit is reached through a tag object, which the update parses alone.
          */
         private static void malformedBehind(Repository repository, String reference, String shape)
                 throws IOException {
-            String tree = ObjectId.zeroId().name();
-            String raw;
+            ObjectId tree = ObjectId.zeroId();
+            ObjectId malformed;
             if (shape.startsWith("tree id")) {
-                raw = "tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n";
+                malformed = MalformedObjects.invalidTreeIdCommit(repository);
             } else if (shape.startsWith("parent line")) {
-                raw = "tree " + tree + "\nparent " + tree + "\nauthor a <a> 0 +0000\ncommitter a <a> 0 +0000\n\nm\n";
+                malformed = MalformedObjects.parentIsItsTreeCommit(repository, tree);
             } else {
-                raw = "tree " + tree + "\n";
+                malformed = MalformedObjects.endsAfterTreeLineCommit(repository, tree);
             }
             try (ObjectInserter inserter = repository.newObjectInserter()) {
-                var malformed = inserter.insert(Constants.OBJ_COMMIT, raw.getBytes(StandardCharsets.US_ASCII));
                 var annotated = new TagBuilder();
                 annotated.setObjectId(malformed, Constants.OBJ_COMMIT);
                 annotated.setTag(word());
@@ -877,14 +880,14 @@ class AnchorEngineTest {
          * leave the clone unchanged, as a fetch that found the remote unchanged does.
          */
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @EnumSource(TreeCut.class)
         @DisplayName("GDR-STORE-15: a truncated notes tree ends the due check INCOMPLETE, no exception")
-        void truncatedNotesTreeEndsIncomplete(String shape, @Remote LocalRemote remote) throws Exception {
+        void truncatedNotesTreeEndsIncomplete(TreeCut shape, @Remote LocalRemote remote) throws Exception {
             var main = commit(remote.repository(), StoreReferences.MAIN);
 
             try (var fixture = open(remote)) {
                 Repository clone = fixture.writer().storeClone().repository();
-                MalformedObjects.truncatedTreeCommit(clone, StoreReferences.anchorNotes(fixture.anchors().id()), main,
+                FixtureRefs.truncatedTreeCommit(clone, StoreReferences.anchorNotes(fixture.anchors().id()), main,
                         shape);
                 fixture.operations().unchangedFetches(1);
 
@@ -903,14 +906,14 @@ class AnchorEngineTest {
          * the clone itself, and the fetch of the due check is scripted to leave the clone unchanged.
          */
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+        @EnumSource(TreeCut.class)
         @DisplayName("GDR-STORE-16: a truncated checkpoint tree ends the due check INCOMPLETE, no exception")
-        void truncatedCheckpointTreeEndsIncomplete(String shape, @Remote LocalRemote remote) throws Exception {
+        void truncatedCheckpointTreeEndsIncomplete(TreeCut shape, @Remote LocalRemote remote) throws Exception {
             commit(remote.repository(), StoreReferences.MAIN);
 
             try (var fixture = open(remote)) {
                 Repository clone = fixture.writer().storeClone().repository();
-                MalformedObjects.truncatedTreeCommit(clone, StoreReferences.checkpoint(1), Checkpoints.REFS_FILE,
+                FixtureRefs.truncatedTreeCommit(clone, StoreReferences.checkpoint(1), Checkpoints.REFS_FILE,
                         Checkpoints.MESSAGE + 1, shape);
                 fixture.operations().unchangedFetches(1);
                 // past the interval after the commit time of the checkpoint, so the due check reads its tree
@@ -926,7 +929,7 @@ class AnchorEngineTest {
         /**
          * A version commit whose committer time lies beyond {@link Instant#MAX} ends phase one of a due check as
          * {@code INCOMPLETE}: JGit 7.8.1 {@code RawParseUtils.parsePersonIdent} hands the seconds to
-         * {@code Instant.ofEpochSecond} ({@code DateTimeException}), which {@code CommitParsing.committer} converts
+         * {@code Instant.ofEpochSecond} ({@code DateTimeException}), which {@code RepositoryReader.committer} converts
          * into a {@code CorruptObjectException}. JGit's transport does not read the committer line, so the commit
          * reaches the clone through the fetch.
          */
@@ -935,7 +938,7 @@ class AnchorEngineTest {
         void committerOutOfRangeEndsIncomplete(@Remote LocalRemote remote) throws Exception {
             var main = commit(remote.repository(), StoreReferences.MAIN);
             var tree = remote.repository().parseCommit(main).getTree().copy();
-            MalformedObjects.committerOutOfRangeCommit(remote.repository(), StoreReferences.version(document(), 1),
+            FixtureRefs.committerOutOfRangeCommit(remote.repository(), StoreReferences.version(document(), 1),
                     tree);
 
             try (var fixture = open(remote)) {

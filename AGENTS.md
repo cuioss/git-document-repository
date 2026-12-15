@@ -82,8 +82,10 @@ version commits are SSH-signed and carry an `Attestation`'s trailers, a version 
 `signing.allowed-signers` may be restricted with `paths`; a commit outside them is `OUTSIDE_PATHS`, and the
 package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
 finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. Anchoring:
-`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. From the exception handling: `CommitParsing` turns JGit's
-unchecked parse failures into `CorruptObjectException`, keeping the JGit exception as its cause; `StoreEvents.Emission`
+`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. From the exception handling: every read of a commit, object, blob
+or path goes through `RepositoryReader` of `git-core`, which turns JGit's unchecked parse failures into
+`CorruptObjectException`; `git-store` keeps no conversion of its own, and `StoreIndex.snapshot` of a malformed commit or
+truncated tree is the passed-on `FAILED`; `StoreEvents.Emission`
 emits an operation's updates however it ends. A callback exception still propagates, but its effects are contained:
 `SaveReceipt`, passed to an overload of `save` and `finalizeVersion`, holds the commit and the version a call wrote
 even when a contributor or listener throws; an index holds a contributor failure to its document; a listener left

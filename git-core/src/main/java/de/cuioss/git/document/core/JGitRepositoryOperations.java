@@ -989,9 +989,15 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
     /**
      * Resolves a supported identity to its commit. A full commit id whose object is absent from the repository is not
-     * found: JGit 7.8.1 {@code Repository.resolve("<id>^{commit}")} throws {@link MissingObjectException} for it.
+     * found: JGit 7.8.1 {@code Repository.resolve("<id>^{commit}")} throws {@link MissingObjectException} for it. The
+     * resolution parses the selected object, and a tag on the way to its commit, through
+     * {@link RepositoryReader#read(org.eclipse.jgit.lib.AnyObjectId, String, RepositoryReader.ObjectRead)}, so an object
+     * JGit cannot parse is a {@link org.eclipse.jgit.errors.CorruptObjectException} named by the selected object.
      *
      * @return the commit, or empty when the identity names no commit of the repository
+     * @throws org.eclipse.jgit.errors.CorruptObjectException if JGit cannot parse an object of the resolution, with the
+     *                                                        JGit exception as its cause
+     * @throws IOException                                    for another failure to read the repository
      */
     static Optional<ObjectId> resolveCommit(Repository repository, GitIdentity.Lookup lookup)
             throws IOException {
@@ -999,8 +1005,10 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         if (selected.isEmpty()) {
             return Optional.empty();
         }
+        ObjectId object = selected.get();
         try {
-            return Optional.ofNullable(repository.resolve(selected.get().name() + "^{commit}"));
+            return Optional.ofNullable(RepositoryReader.read(object, "commit",
+                    () -> repository.resolve(object.name() + "^{commit}")));
         } catch (MissingObjectException e) {
             return Optional.empty();
         }

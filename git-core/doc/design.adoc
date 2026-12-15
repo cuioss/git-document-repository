@@ -808,8 +808,10 @@ A malformed commit or tree is `FAILED` too, with the detail `CorruptObjectExcept
 resolved commit included. The identities of a commit `history` returns are checked before it is described:
 `RevCommit.getAuthorIdent` and `getCommitterIdent` of JGit 7.8.1 return `null` for a missing or malformed line, and the
 check throws a `CorruptObjectException`, which as an `IOException` is `FAILED` with the same detail. The resolution of
-the revision, shared with `snapshot` and `log`, converts none of them. Every other unchecked exception propagates
-(`RepositoryReaderTest`, on the malformed shapes of `MalformedObjects` of `git-testing`).
+the revision, shared with `snapshot` and `log`, parses the object the revision selects through the same conversion
+(`JGitRepositoryOperations.resolveCommit`), so a revision naming an unparseable commit or tag is `FAILED` as well.
+Every other unchecked exception propagates (`RepositoryReaderTest`, on the malformed shapes of `MalformedObjects` of
+`git-testing`; `StoreIndexTest` of `git-store` for a snapshot of a malformed commit by its id).
 
 [#one-reader]
 === The One Reader of Objects
