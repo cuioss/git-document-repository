@@ -74,7 +74,7 @@ import org.jspecify.annotations.Nullable;
  * and listeners are then not called ({@link StoreEvents}), or to the caller of {@link #snapshot(String)}. Every index of
  * the writer is marked stale before an emission calls its first index, so another index the failed emission did not
  * reach is refreshed by the next operation of the writer as well, also one that moves nothing. On a
- * periodic fetch it ends the schedule ({@link StoreWriter#fetchPeriodically}). An index whose opening ended by such an
+ * periodic fetch it ends the schedule ({@link StoreSchedules#fetchPeriodically}). An index whose opening ended by such an
  * exception is closed before the exception leaves {@code open}.
  * <p>
  * Each source is read in isolation: a source that cannot be read, for example because a blob of its tip is missing
@@ -163,13 +163,18 @@ public final class StoreIndex<E> implements AutoCloseable {
         /**
          * Marks the index stale before an emission calls its first observer, under the lock of the index, so an index
          * whose {@link #moved} the emission does not reach, because the contributor of an index registered before it
-         * threw, is refreshed by the next operation of the writer, also one that moves nothing; a refresh that
-         * succeeds clears the mark.
+         * threw, is refreshed by the next operation of the writer that emits, also one that moves nothing; a refresh
+         * that succeeds clears the mark. Called from a contributor of a running refresh or snapshot, which holds the
+         * lock already (a hold count above one), it also marks that refresh as overtaken, like {@link #moved}, so the
+         * running refresh publishes its own result but stays stale instead of clearing the mark.
          */
         @Override
         public void invalidate() {
             lock.lock();
             try {
+                if (lock.getHoldCount() > 1) {
+                    movedDuringRefresh = true;
+                }
                 stale = true;
             } finally {
                 lock.unlock();

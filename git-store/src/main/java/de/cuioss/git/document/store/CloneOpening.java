@@ -247,9 +247,10 @@ final class CloneOpening {
     }
 
     /**
-     * Hands moves to the events of other writers of the clone. Every writer is marked outdated first, so one an
-     * exception of an earlier writer's observer keeps from its call is still brought up to date by the next operation
-     * of its writer; then each is emitted to, and an exception an observer throws propagates unchanged.
+     * Hands moves to the events of other writers of the clone. Every writer is marked outdated first, so the index of
+     * one an exception of an earlier writer's observer keeps from its call is refreshed by the next operation of its
+     * writer that emits (its listeners get the missed commits with the next move of their branch); then each is
+     * emitted to, and an exception an observer throws propagates unchanged.
      */
     private static void deliver(List<StoreEvents> others, List<StoreEvents.Update> moved) {
         if (!moved.isEmpty()) {

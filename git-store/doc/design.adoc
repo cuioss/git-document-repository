@@ -965,7 +965,7 @@ the moved references of the clone, never a `refs/fetched/` reference; the non-su
 `signing.allowed-signers`, with no branch moved by the hold, though a branch the remote deleted is pruned by then; or
 the passed-on Git outcome.
 
-`StoreWriter.fetchPeriodically(executor)` runs that fetch on the caller's `ScheduledExecutorService` with a fixed delay
+`StoreWriter.schedules().fetchPeriodically(executor)` runs that fetch on the caller's `ScheduledExecutorService` with a fixed delay
 of `fetch.interval`; the writer starts no thread. The caller ends it by cancelling the returned `FetchSchedule` or
 shutting the executor down. `FetchSchedule` wraps the `ScheduledFuture<?>` of `scheduleWithFixedDelay`, so no public
 signature carries a wildcard. Its `cancel()` starts no further fetch and lets a running one complete; `isDone()` tells
@@ -1572,7 +1572,7 @@ anchors. Without one, a due check fetches, writes and pushes nothing.
 
 * `StoreWriter.anchor()` runs one due check on the calling thread and returns a `StoreResult` of
   `StoreWriter.Anchoring`: the commits whose note it pushed and those left pending, oldest first.
-* `StoreWriter.anchorPeriodically(executor)` runs one every `anchor.retry-interval` on the caller's
+* `StoreWriter.schedules().anchorPeriodically(executor)` runs one every `anchor.retry-interval` on the caller's
   `ScheduledExecutorService`, returning an `AnchorSchedule` to cancel it. It also registers the executor for a due
   check after a save that saved, a finalize that is `OK` or `INCOMPLETE` and a successful fetch, while a provider is
   active, handed over once the operation released every lock and coalesced while
@@ -2025,9 +2025,12 @@ state of the fetched references within the process; the expected id closes the w
 makes are therefore handed, after the open released its locks, to the events of every other writer open on the clone
 (`RepositoryGuard.attached()`), so their indexes and listeners read the branches as the hold left them, as they would
 after a fetch of their own. A writer's events are attached when its open completes and detached by its close. Every
-other writer is marked outdated (`StoreEvents.invalidate`) before the first of them is emitted to, so a writer that an
-exception of an earlier writer's observer keeps from its call is still brought up to date by the next operation of its
-writer. An exception an observer of another writer throws propagates to the caller of the open, as it would to the
+other writer is marked outdated (`StoreEvents.invalidate`) before the first of them is emitted to, so the index of a
+writer that an exception of an earlier writer's observer keeps from its call is refreshed by the next operation of that
+writer that emits, a fetch or save also when it moves no reference (as in _Contributor failure_); a read through the
+index does not refresh it.
+Its listeners are not told the moves they missed then: they receive the commits of a branch with the next move of it
+that reaches them. An exception an observer of another writer throws propagates to the caller of the open, as it would to the
 caller of an operation of that writer, and the opened clone is closed. The moves are handed on when the open fails
 too: a hold that moved some branches and then failed (a lost compare-and-swap, an unreadable commit) leaves those
 branches moved, so the other writers get those moves as well, and the failed writer is attached to none. An exception

@@ -127,7 +127,7 @@ of a version the remote already holds at the version commit completes the finali
 merge, a refused push of `main` or a lease refused on every attempt: the repository alias, the working or collection
 branch of the document or entry and the name of the outcome, never a path or a credential.
 |GIT_STORE-107 |GIT_STORE |The periodic fetch of repository %s failed: %s
-|Logged when a fetch started by `StoreWriter.fetchPeriodically` failed
+|Logged when a fetch started by `StoreSchedules.fetchPeriodically` failed
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]) with a non-success: the repository alias and the
 name of the outcome, never a credential. The schedule goes on, and the next run fetches again. A run that throws is not
 logged here: the exception reaches the caller's executor and ends the schedule.

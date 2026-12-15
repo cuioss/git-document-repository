@@ -21,7 +21,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ScheduledExecutorService;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -77,7 +76,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Opened with the {@link StoreProviders} of the start, the writer anchors through the active
  * {@link AnchorProvider} (GDR-STORE-15 to GDR-STORE-17): {@link #anchor()} runs a due check on demand, and
- * {@link #anchorPeriodically} runs one every {@code anchor.retry-interval} and after every save, finalize and fetch on
+ * {@link StoreSchedules#anchorPeriodically} runs one every {@code anchor.retry-interval} and after every save, finalize and fetch on
  * the caller's executor. A due check pushes checkpoint tags {@code refs/tags/checkpoints/<n>} and notes under
  * {@code refs/notes/anchors/<provider>} in their own pushes, separately from save commits, under the transport lock;
  * the checkpoint and notes commits are signed like save commits and carry no identity trailers. A refusing or
@@ -587,23 +586,15 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
-     * Schedules {@link #fetch()} on the caller's executor at {@code fetch.interval} of the configuration, the first
-     * run one interval from now and every next one an interval after the previous one ended (GDR-STORE-9). The writer
-     * starts no thread of its own. A fetch that returns a non-success is logged ({@code GIT_STORE-107}) with the alias
-     * and the outcome, and the schedule goes on. An exception of a run, one of an {@link IndexContributor} or a
-     * {@link CommitListener} included, is not caught: it reaches the executor, and a {@link ScheduledExecutorService}
-     * runs no further run of a schedule whose run threw, so the schedule ends. Otherwise the schedule ends when the
-     * caller cancels the returned {@link FetchSchedule} or shuts the executor down, which the caller does before it
-     * closes the writer.
+     * Returns the periodic work of this writer on the caller's executor: {@link StoreSchedules#fetchPeriodically} runs
+     * {@link #fetch()} at {@code fetch.interval} (GDR-STORE-9) and {@link StoreSchedules#anchorPeriodically} runs the
+     * due check of {@link #anchor()} at {@code anchor.retry-interval} (GDR-STORE-17). The writer starts no thread of its
+     * own.
      *
-     * @param executor the executor of the caller
-     * @return the schedule, to cancel it
-     * @throws NullPointerException                                if {@code executor} is {@code null}
-     * @throws java.util.concurrent.RejectedExecutionException if the executor refuses the schedule
+     * @return the periodic work
      */
-    public FetchSchedule fetchPeriodically(ScheduledExecutorService executor) {
-        Objects.requireNonNull(executor, "executor");
-        return clone.schedules().fetchPeriodically(executor);
+    public StoreSchedules schedules() {
+        return new StoreSchedules(clone.schedules());
     }
 
     /**
@@ -639,27 +630,6 @@ public final class StoreWriter implements AutoCloseable {
      */
     public StoreResult<Anchoring> anchor() {
         return clone.schedules().anchor();
-    }
-
-    /**
-     * Schedules the due check of {@link #anchor()} on the caller's executor at {@code anchor.retry-interval}, the
-     * first run one interval from now, and registers the executor for the due checks that follow every save, finalize
-     * and fetch of this writer: those are handed to the executor once the operation released every lock, coalesced
-     * while one is waiting, so a slow, refusing or throwing provider never delays or fails the operation. The writer
-     * starts no thread of its own; a due check that returns a non-success is logged and the schedule goes on. An
-     * exception of a due check, one of the {@link AnchorProvider} included, is not caught: it reaches the executor, and
-     * a {@link ScheduledExecutorService} runs no further run of a schedule whose run threw, so the schedule ends; a due
-     * check handed over after an operation hands its exception to the executor that ran it. The caller cancels the
-     * returned {@link AnchorSchedule} or shuts the executor down before it closes the writer.
-     *
-     * @param executor the executor of the caller
-     * @return the schedule, to cancel it
-     * @throws NullPointerException                                if {@code executor} is {@code null}
-     * @throws java.util.concurrent.RejectedExecutionException if the executor refuses the schedule
-     */
-    public AnchorSchedule anchorPeriodically(ScheduledExecutorService executor) {
-        Objects.requireNonNull(executor, "executor");
-        return clone.schedules().anchorPeriodically(executor);
     }
 
     /**
@@ -703,7 +673,7 @@ public final class StoreWriter implements AutoCloseable {
      * finalize or fetch that moves the branch, also when that move no longer reaches them. When the exception leaves
      * this method, the subscription is closed first, so no listener stays registered without a subscription the caller
      * could close, and the commits still queued are never delivered. A listener on a periodic fetch ends that schedule
-     * ({@link #fetchPeriodically}).
+     * ({@link StoreSchedules#fetchPeriodically}).
      *
      * @param branch   the branch, by its full name ({@code refs/heads/main}) or its name below {@code refs/heads/}
      * @param listener the listener

@@ -240,8 +240,9 @@ final class StoreEvents {
     /**
      * Marks every registered observer as possibly outdated ({@link Observer#invalidate}), without handing it a move.
      * The open of another writer of the clone calls it on every writer before the first of them is emitted to, so an
-     * observer that an exception of an earlier one keeps from its call is still brought up to date by the next
-     * operation of its writer.
+     * index that an exception of an earlier observer keeps from its call is refreshed by the next operation of its
+     * writer that emits; the listeners are not told the moves they missed, they receive those commits with the next
+     * move of their branch that reaches them.
      */
     void invalidate() {
         observers.forEach(Observer::invalidate);

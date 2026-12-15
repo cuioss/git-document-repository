@@ -577,6 +577,7 @@ class InCoreMergerTest {
                     new RawEntry(TestCommits.name().getBytes(UTF_8), FileMode.fromBits(0644), blob(repository)))),
                     base);
 
+            var spareMerger = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
             var merged = InCoreMerger.attempt(MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository), ours, clean);
             var rejected = InCoreMerger.attempt(MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository), ours,
                     refused);
@@ -587,8 +588,8 @@ class InCoreMergerTest {
                     () -> assertEquals(new InCoreMerger.Attempt(false, "IllegalArgumentException"), rejected,
                             "a refusal names the exception class only"),
                     () -> assertTrue(rejected.refused()),
-                    () -> assertThrows(NullPointerException.class, () -> InCoreMerger.attempt(
-                            MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository), null, ours)));
+                    () -> assertThrows(NullPointerException.class,
+                            () -> InCoreMerger.attempt(spareMerger, null, ours)));
         }
 
         @Test

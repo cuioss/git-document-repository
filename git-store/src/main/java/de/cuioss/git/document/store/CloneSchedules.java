@@ -138,7 +138,7 @@ final class CloneSchedules {
         return StoreResult.ok(updates.stream().map(StoreEvents.Update::ref).sorted().toList());
     }
 
-    /** Schedules the fetch on the caller's executor; see {@link StoreWriter#fetchPeriodically}. */
+    /** Schedules the fetch on the caller's executor; see {@link StoreSchedules#fetchPeriodically}. */
     FetchSchedule fetchPeriodically(ScheduledExecutorService executor) {
         long interval = nanos(transport.fetchInterval());
         return new FetchSchedule(
@@ -165,7 +165,7 @@ final class CloneSchedules {
 
     /**
      * Schedules the due check of the anchoring on the caller's executor at {@code anchor.retry-interval} and registers
-     * the executor for the due checks after a save, a finalize or a fetch; see {@link StoreWriter#anchorPeriodically}.
+     * the executor for the due checks after a save, a finalize or a fetch; see {@link StoreSchedules#anchorPeriodically}.
      * The executor is registered only once the schedule exists: when it refuses the schedule, the refusal propagates
      * and the schedule registered before stays in effect.
      */

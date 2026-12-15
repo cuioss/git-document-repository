@@ -218,8 +218,8 @@ public final class InCoreMerger {
      */
     public static Attempt attempt(ThreeWayMerger merger, AnyObjectId ours, AnyObjectId theirs) throws IOException {
         Objects.requireNonNull(merger, "merger");
-        Objects.requireNonNull(ours, "ours");
-        Objects.requireNonNull(theirs, "theirs");
+        Objects.requireNonNull(ours, OURS);
+        Objects.requireNonNull(theirs, THEIRS);
         try {
             return new Attempt(merger.merge(ours, theirs), null);
         } catch (IllegalStateException | IllegalArgumentException e) {

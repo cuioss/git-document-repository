@@ -99,7 +99,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * and a listed reference changed, and checkpoint tags and anchor notes never make one due; a failing, refusing or
  * blocking provider leaves every save, finalize and fetch successful; the exception of a throwing provider propagates to
  * the caller of {@link StoreWriter#anchor()}, leaves the subject pending and ends a periodic schedule; and a due check
- * runs after a save, a finalize and a fetch and on the retry schedule of {@link StoreWriter#anchorPeriodically}.
+ * runs after a save, a finalize and a fetch and on the retry schedule of {@link StoreSchedules#anchorPeriodically}.
  * <p>
  * {@link ScriptedAnchorProvider} records every request; {@link ScriptedRepositoryOperations} records every fetch and
  * push. Names, ids, pseudonyms, paths and contents are generated; the reference layout, the configuration keys and the
@@ -368,7 +368,7 @@ class AnchorEngineTest {
 
     /**
      * A single-thread executor that counts the one-shot tasks handed to {@link #execute(Runnable)}; the periodic task
-     * of {@link StoreWriter#anchorPeriodically} goes through {@code scheduleWithFixedDelay} and is not counted.
+     * of {@link StoreSchedules#anchorPeriodically} goes through {@code scheduleWithFixedDelay} and is not counted.
      */
     private static final class CountingExecutor extends ScheduledThreadPoolExecutor {
 
@@ -666,7 +666,7 @@ class AnchorEngineTest {
             var executor = executor();
             try (var fixture = open(remote)) {
                 fixture.anchors().always(StoreOutcome.UNAVAILABLE);
-                var schedule = fixture.writer().anchorPeriodically(executor);
+                var schedule = fixture.writer().schedules().anchorPeriodically(executor);
 
                 var saved = save(fixture.writer(), key);
                 var finalized = fixture.writer().finalizeVersion(persons.caller(pseudonym()), ATTESTATION, key);
@@ -776,7 +776,7 @@ class AnchorEngineTest {
             try (var fixture = open(remote)) {
                 fixture.anchors().throwNext();
 
-                var schedule = fixture.writer().anchorPeriodically(executor);
+                var schedule = fixture.writer().schedules().anchorPeriodically(executor);
                 var future = Objects.requireNonNull(executor.scheduled.get(), "scheduled");
                 var failure = assertThrows(ExecutionException.class,
                         () -> future.get(WAIT.toSeconds(), TimeUnit.SECONDS), "the run threw");
@@ -847,7 +847,7 @@ class AnchorEngineTest {
 
                 var incomplete = fixture.writer().anchor();
                 int fetches = fixture.operations().fetches().size();
-                var schedule = fixture.writer().anchorPeriodically(executor);
+                var schedule = fixture.writer().schedules().anchorPeriodically(executor);
                 var future = Objects.requireNonNull(executor.scheduled.get(), "scheduled");
                 boolean ranAgain = fixture.operations().awaitFetches(fetches + 2, WAIT);
                 boolean runningAfterIncomplete = !future.isDone();
@@ -1007,7 +1007,7 @@ class AnchorEngineTest {
                         Thread.currentThread().interrupt();
                     }
                 });
-                var schedule = fixture.writer().anchorPeriodically(executor);
+                var schedule = fixture.writer().schedules().anchorPeriodically(executor);
 
                 var saved = save(fixture.writer(), key);
                 assertTrue(fixture.anchors().awaitCalls(1, WAIT), "the due check after the save asks the provider");
@@ -1341,7 +1341,7 @@ class AnchorEngineTest {
             var occupied = new CountDownLatch(1);
             try {
                 var fixture = open(remote);
-                fixture.writer().anchorPeriodically(executor);
+                fixture.writer().schedules().anchorPeriodically(executor);
                 executor.execute(() -> {
                     occupied.countDown();
                     try {
@@ -1389,7 +1389,7 @@ class AnchorEngineTest {
                 var provider = fixture.anchors();
                 save(fixture.writer(), key);
                 assertEquals(0, provider.calls().size(), "without a registered executor no due check is handed over");
-                var schedule = fixture.writer().anchorPeriodically(executor);
+                var schedule = fixture.writer().schedules().anchorPeriodically(executor);
 
                 save(fixture.writer(), key);
                 assertTrue(provider.awaitCalls(1, WAIT), "a due check after the save");
@@ -1425,7 +1425,7 @@ class AnchorEngineTest {
             var provider = new ScriptedAnchorProvider("a" + word());
             var executor = executor();
             try (var fixture = open(remote, provider, null, Duration.ofSeconds(1))) {
-                var schedule = fixture.writer().anchorPeriodically(executor);
+                var schedule = fixture.writer().schedules().anchorPeriodically(executor);
 
                 assertTrue(provider.awaitCalls(1, WAIT), "the schedule ran a due check");
                 fixture.anchor();
@@ -1452,9 +1452,9 @@ class AnchorEngineTest {
             var key = forked(remote.repository());
             var executor = executor();
             try (var fixture = open(remote)) {
-                var first = fixture.writer().anchorPeriodically(executor);
+                var first = fixture.writer().schedules().anchorPeriodically(executor);
                 first.cancel();
-                var second = fixture.writer().anchorPeriodically(executor);
+                var second = fixture.writer().schedules().anchorPeriodically(executor);
                 first.cancel();
 
                 save(fixture.writer(), key);
@@ -1475,7 +1475,7 @@ class AnchorEngineTest {
             var busy = new CountDownLatch(1);
             var occupied = new CountDownLatch(1);
             try (var fixture = open(remote)) {
-                var schedule = fixture.writer().anchorPeriodically(executor);
+                var schedule = fixture.writer().schedules().anchorPeriodically(executor);
                 executor.execute(() -> {
                     occupied.countDown();
                     try {
@@ -1508,9 +1508,9 @@ class AnchorEngineTest {
             refusing.shutdown();
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
-                var first = writer.anchorPeriodically(executor);
+                var first = writer.schedules().anchorPeriodically(executor);
 
-                assertThrows(RejectedExecutionException.class, () -> writer.anchorPeriodically(refusing),
+                assertThrows(RejectedExecutionException.class, () -> writer.schedules().anchorPeriodically(refusing),
                         "the refusal of the executor propagates");
                 save(writer, key);
                 boolean ran = fixture.anchors().awaitCalls(1, WAIT);
@@ -1531,7 +1531,7 @@ class AnchorEngineTest {
             var executor = executor();
             var occupied = new CountDownLatch(1);
             try (var fixture = open(remote)) {
-                var first = fixture.writer().anchorPeriodically(discarding);
+                var first = fixture.writer().schedules().anchorPeriodically(discarding);
                 discarding.execute(() -> {
                     occupied.countDown();
                     try {
@@ -1548,7 +1548,7 @@ class AnchorEngineTest {
                 assertTrue(discarding.awaitTermination(WAIT.toSeconds(), TimeUnit.SECONDS), "the executor ends");
                 int callsBefore = fixture.anchors().calls().size();
 
-                var second = fixture.writer().anchorPeriodically(executor);
+                var second = fixture.writer().schedules().anchorPeriodically(executor);
                 save(fixture.writer(), key);
                 boolean ran = fixture.anchors().awaitCalls(1, WAIT);
                 second.cancel();

@@ -20,7 +20,7 @@ import java.util.concurrent.ScheduledFuture;
 
 /**
  * The schedule of the periodic anchoring due check of a {@link StoreWriter} on the caller's executor (GDR-STORE-16,
- * GDR-STORE-17), returned by {@link StoreWriter#anchorPeriodically}: every {@code anchor.retry-interval} it runs one due
+ * GDR-STORE-17), returned by {@link StoreSchedules#anchorPeriodically}: every {@code anchor.retry-interval} it runs one due
  * check, which creates a due checkpoint and retries every pending subject.
  * <p>
  * It wraps the {@link ScheduledFuture} that {@code ScheduledExecutorService.scheduleWithFixedDelay} returns (Java SE 21

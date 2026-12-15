@@ -146,8 +146,8 @@ Source: `StoreWriterDraftTest`, which asserts that the accessor returns the clon
 the writer only; `close()` releases the repository.
 . Open the indexes over the writer (<<_build_and_read_the_index>>) and subscribe the listeners
   (<<_listen_to_new_commits>>).
-. Schedule the periodic work on an executor of the application: `writer.fetchPeriodically(executor)` and, with an
-  anchor provider, `writer.anchorPeriodically(executor)`. The writer starts no thread of its own.
+. Schedule the periodic work on an executor of the application: `writer.schedules().fetchPeriodically(executor)` and, with an
+  anchor provider, `writer.schedules().anchorPeriodically(executor)`. The writer starts no thread of its own.
 . At shutdown, cancel the returned `FetchSchedule` and `AnchorSchedule`, end the application's own operations, close
   the indexes and close the writer. `close()` does not wait for a save, finalize, draft write or draft expiry running on
   another thread; a save or finalize sleeping in its retry pause ends `REJECTED` without touching the released clone.
@@ -361,7 +361,7 @@ Source: `CommitListenerTest.fetchDeliversOldestFirst`. The value is the sorted l
 moved. A branch held before a commit outside the paths of its key does not move past it
 (<<_restrict_a_signing_key_to_paths>>).
 
-`writer.fetchPeriodically(executor)` fetches every `fetch.interval` on the caller's `ScheduledExecutorService` and
+`writer.schedules().fetchPeriodically(executor)` fetches every `fetch.interval` on the caller's `ScheduledExecutorService` and
 returns a `FetchSchedule` to cancel. A non-success is logged and the schedule goes on. A run that throws, for example
 through a contributor or a listener, ends the schedule: `FetchSchedule.isDone()` turns `true`.
 
@@ -494,13 +494,13 @@ Open the writer with `StoreProviders` that carry an anchor provider (wiring orde
 [source,java]
 ----
 StoreWriter.Anchoring anchoring = value(writer.anchor());
-AnchorSchedule schedule = writer.anchorPeriodically(executor);
+AnchorSchedule schedule = writer.schedules().anchorPeriodically(executor);
 ----
 
 Source: `AnchorEngineTest.open` and its helper that calls `writer.anchor()`.
 
 * `writer.anchor()` runs one due check and returns the commits anchored and those left pending.
-* `writer.anchorPeriodically(executor)` runs the due check every `anchor.retry-interval`. While a provider is active it
+* `writer.schedules().anchorPeriodically(executor)` runs the due check every `anchor.retry-interval`. While a provider is active it
   also runs one after a save that saved, a finalize that is `OK` or `INCOMPLETE` and a successful fetch.
 
 A refusing or throwing provider never fails a save, finalize or fetch: their due checks run on the executor. A
