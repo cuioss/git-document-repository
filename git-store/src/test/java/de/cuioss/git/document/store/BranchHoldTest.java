@@ -706,6 +706,55 @@ class BranchHoldTest {
         }
     }
 
+    @ParameterizedTest(name = "finalize: {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("GDR-STORE-26: an accepted push whose fetched reference cannot be written stays the branch tip, also after a reopen")
+    void acceptedPushKeptWhenTheFetchedReferenceIsNotWritten(boolean finalize, @Remote LocalRemote remote)
+            throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var mainKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
+        var documentKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
+                Ulid.next()));
+        commit(remote.repository(), StoreReferences.target(documentKey), keys.unrestricted(),
+                files(history.inside(), paths.other(), word()), history.second());
+        var author = persons.caller(word() + "P0");
+        var gitDir = temp.resolve(word() + ".git");
+        ObjectId pushed;
+        Path lock;
+
+        try (var writer = value(open(remote, keys, null, gitDir))) {
+            // a lock file of the fetched reference of main makes its write fail with LOCK_FAILURE
+            lock = writer.repository().getDirectory().toPath()
+                    .resolve(StoreReferences.FETCHED_HEADS + "main.lock");
+            Files.createDirectories(lock.getParent());
+            Files.createFile(lock);
+            if (finalize) {
+                pushed = ObjectId.fromString(value(writer.finalizeVersion(author, ATTESTATION, documentKey))
+                        .commitId());
+            } else {
+                value(writer.draft(author, mainKey,
+                        List.of(new GitTreeEdit.Put(paths.other(), word().getBytes(StandardCharsets.UTF_8))), word()));
+                var saved = writer.save(author, ATTESTATION, mainKey, Map.of(), word());
+                pushed = ObjectId.fromString(assertInstanceOf(SaveResult.Saved.class, saved,
+                        () -> "the save is pushed: " + saved).commitId());
+            }
+            assertEquals(pushed, tip(writer.repository(), StoreReferences.MAIN), "the clone's main moved");
+        }
+        Files.delete(lock);
+
+        try (var reopened = value(open(remote, keys, null, gitDir))) {
+            assertAll(
+                    () -> assertEquals(pushed, tip(remote.repository(), StoreReferences.MAIN),
+                            "the remote accepted the push"),
+                    () -> assertEquals(pushed, tip(reopened.repository(), StoreReferences.MAIN),
+                            "the reopen keeps the accepted commit"),
+                    () -> assertEquals(pushed, tip(reopened.repository(), StoreReferences.FETCHED_HEADS + "main"),
+                            "the fetched reference follows it"));
+        }
+    }
+
     @Test
     @DisplayName("GDR-STORE-26: the branch moves of another writer's open reach the index of a writer of the same clone")
     void openOfAnotherWriterReachesTheIndex(@Remote LocalRemote remote) throws Exception {

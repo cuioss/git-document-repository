@@ -1927,7 +1927,11 @@ never from the repository.
   with no branch moved by the hold, with the result of `AllowedSigners.from`.
 * `BranchHold.open` runs in `StoreWriter.open` under the shared maintenance side and the transport lock, before the
   writer is returned. A branch without a fetched reference, in a new clone or a clone written before the namespace,
-  first gets one at its tip. Then every commit of every fetched tip is checked.
+  first gets one at its tip. A fetched reference that is an ancestor of its branch's tip is moved to the tip: the store
+  moves a branch ahead of its fetched tip only after the remote accepted a save or finalize, so the branch carries an
+  accepted push whose fetched reference could not be written (a save or finalize keeps such a push and moves the branch
+  regardless), which the hold would otherwise take back on the open. Then every commit of every fetched tip is
+  checked, that tip included, and the next fetch writes the fetched reference from the remote.
 * A fetch checks the commits reachable from the fetched tip and not from the branch's current tip, when that tip is
   the one this writer's hold left the branch at, or a commit this writer pushed onto tips its hold checked, lies on the
   first-parent chain of the fetched tip, and the file lists the same lines as at the previous check
@@ -2100,7 +2104,8 @@ pair.
   restores; a tip another writer of the same clone moved a branch to is checked with its history and held; a save
   whose allowed signers change during its attempt is `REFUSED` with `held before` when the new list holds the history
   it builds on, nothing pushed and the draft kept. The open of a second writer of the clone that holds `main` back
-  moves the index of the first writer to the held tip.
+  moves the index of the first writer to the held tip. A save and a finalize whose fetched reference of `main` cannot
+  be written keep the accepted push: `main` moves to it and a reopen of the clone keeps it.
 * `AnchorEngineTest` (nested class `Held`): no checkpoint while a branch is held, the version anchored, the checkpoint
   created after the release.
 * `StoreReferencesTest`: the namespace and its specifications; `PUSH_REF_SPECS` never carry `refs/fetched/`.

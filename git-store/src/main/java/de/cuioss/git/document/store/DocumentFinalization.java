@@ -470,7 +470,8 @@ final class DocumentFinalization {
         try {
             hold.pushed(StoreReferences.MAIN, commit);
         } catch (IOException e) {
-            // the next fetch writes the fetched reference of main from the remote
+            // the accepted push stays: main moves on below, the next fetch writes the fetched reference of main from
+            // the remote, and an open before it records main's tip as fetched (BranchHold.open)
             LOGGER.debug("The fetched reference of main in %s was not moved: %s", clone.alias(),
                     e.getClass().getName());
         }

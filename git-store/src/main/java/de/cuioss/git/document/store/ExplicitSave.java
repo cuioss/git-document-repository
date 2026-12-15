@@ -682,6 +682,13 @@ final class ExplicitSave {
         request.updates().add(StoreEvents.Update.pushed(request.target(), base.lease().name(), commit));
         try {
             hold.pushed(request.target(), ObjectId.fromString(commit));
+        } catch (IOException e) {
+            // the accepted push stays: the branch moves on below, the next fetch writes the fetched reference from
+            // the remote, and an open before it records the branch's tip as fetched (BranchHold.open)
+            LOGGER.debug("The fetched reference of a branch in %s was not moved: %s", clone.alias(),
+                    e.getClass().getSimpleName());
+        }
+        try {
             moveLocal(request.target(), base.localExpected(), ObjectId.fromString(commit));
         } catch (IOException e) {
             String type = e.getClass().getSimpleName();

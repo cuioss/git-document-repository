@@ -190,7 +190,9 @@ final class BranchHold {
     /**
      * Holds every branch of a clone just opened, before its writer is returned: a branch without a fetched reference,
      * the branches of a clone the remote was just cloned into or of a clone written before the fetched references,
-     * first gets one at its tip; then every commit of every fetched tip is checked. Every move of a branch of the clone
+     * first gets one at its tip, and a fetched reference behind its branch, which an accepted push left unwritten, is
+     * moved to the tip ({@link #fetchedRecorded}); then every commit of every fetched tip is checked. Every move of a
+     * branch of the clone
      * is added to {@code updates}, which the opening hands to the other writers of the clone, whose observers read the
      * branches this hold moved.
      *
@@ -206,22 +208,60 @@ final class BranchHold {
                 String fetched = StoreReferences.FETCHED_HEADS
                         + branch.getName().substring(StoreReferences.HEADS.length());
                 @Nullable ObjectId tip = branch.getObjectId();
-                if (tip != null && repository.exactRef(fetched) == null) {
-                    RefUpdate update = repository.updateRef(fetched);
-                    update.setExpectedOldObjectId(ObjectId.zeroId());
-                    update.setNewObjectId(tip);
-                    update.disableRefLog();
-                    // a branch without its fetched reference would be taken as deleted on the remote
-                    if (update(update, false) != RefUpdate.Result.NEW) {
-                        return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                                branch.getName() + NOT_MOVED);
-                    }
+                if (tip != null && !fetchedRecorded(fetched, tip)) {
+                    return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
+                            branch.getName() + NOT_MOVED);
                 }
             }
-        } catch (IOException e) {
+        }
+        // as for a hold: an unreadable clone, a malformed commit, and JGit 7.8.1's unchecked LargeObjectException end
+        // the open as a result
+        catch (IOException | LargeObjectException e) {
             return failed(e.getClass());
         }
         return holdAll(updates, true);
+    }
+
+    /**
+     * Records the tip of a branch of a clone being opened as its fetched tip where the fetched reference lacks it: a
+     * branch without a fetched reference gets one at its tip, since it would otherwise be taken as deleted on the
+     * remote; a fetched reference behind the tip, an ancestor of it, is moved to the tip. The store moves a branch
+     * ahead of its fetched tip only after the remote accepted the push ({@link #pushed}), so such a branch carries an
+     * accepted push whose fetched reference could not be written, which the hold would otherwise take back; the hold
+     * of the open then checks every commit of the tip, and the next fetch writes the reference from the remote.
+     *
+     * @param fetched the full name of the fetched reference
+     * @param tip     the tip of the branch
+     * @return whether the fetched reference holds or now records the tip, or lies elsewhere and stays; {@code false}
+     *         when its update was refused
+     */
+    private boolean fetchedRecorded(String fetched, ObjectId tip) throws IOException {
+        Repository repository = clone.repository();
+        @Nullable Ref recorded = repository.exactRef(fetched);
+        @Nullable ObjectId recordedTip = recorded == null ? null : recorded.getObjectId();
+        if (recordedTip != null && (recordedTip.equals(tip) || !reaches(tip, recordedTip))) {
+            return true;
+        }
+        RefUpdate update = repository.updateRef(fetched);
+        update.setExpectedOldObjectId(recordedTip == null ? ObjectId.zeroId() : recordedTip);
+        update.setNewObjectId(tip);
+        update.disableRefLog();
+        RefUpdate.Result result = update(update, false);
+        return result == RefUpdate.Result.NEW || result == RefUpdate.Result.FAST_FORWARD;
+    }
+
+    /** Whether a commit is reachable from a tip, the tip itself excluded; read by headers only. */
+    private boolean reaches(ObjectId tip, ObjectId commit) throws IOException {
+        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
+            walk.setRetainBody(false);
+            walk.markStart(CommitParsing.parseCommit(walk, tip));
+            for (RevCommit next = CommitParsing.next(walk, tip); next != null; next = CommitParsing.next(walk, tip)) {
+                if (next.equals(commit)) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     /**
