@@ -250,7 +250,7 @@ final class BranchHold {
         return result == RefUpdate.Result.NEW || result == RefUpdate.Result.FAST_FORWARD;
     }
 
-    /** Whether a commit is reachable from a tip, the tip itself excluded; read by headers only. */
+    /** Whether a commit is reachable from a tip, the tip itself included; read by headers only. */
     private boolean reaches(ObjectId tip, ObjectId commit) throws IOException {
         try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
             walk.setRetainBody(false);

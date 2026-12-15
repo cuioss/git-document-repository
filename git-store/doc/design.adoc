@@ -2318,8 +2318,9 @@ invariant of the hold, not an expected failure.
 
 | `BranchHold.pushed`, the fetched reference of a branch after an accepted push of a save or finalize
 | The fetched reference cannot be written (`IOException`).
-| The save stays `Saved`, its local target is then not moved either, and it logs `GIT_STORE-103` with the class only,
-as for a failed local move (<<GDR-STORE-3>>); the finalize logs it at DEBUG and goes on. The next fetch writes the fetched reference from the remote.
+| The save stays `Saved` and its local target is moved all the same; the failure is logged at DEBUG with the class
+only, and the finalize does the same (the accepted push stays, <<GDR-STORE-3>>). The next fetch writes the fetched
+reference from the remote, and an open before it records the tip of the branch as fetched (`BranchHold.open`).
 
 | `CloneSchedules`, the periodic fetch
 | The fetch returns a non-success; a run throws (a contributor or a listener).

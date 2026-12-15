@@ -99,9 +99,9 @@ class CommitListenerTest {
 
     /**
      * The reference the dispatch tests write their later commits onto, outside {@code refs/heads/}, so a subscription
-     * still starts at the branch tip the test set before; the dispatch reads the commits by the ids of its events, and
-     * delivers a move only to an id the branch reaches, so a test points the branch at them before it emits
-     * ({@link #point}).
+     * still starts at the branch tip the test set before; the dispatch reads the commits by the ids of its events. Its
+     * held predicate is always false here, so it delivers whatever the branch reaches or not; a test that wants the
+     * branch at those commits points it there ({@link #point}).
      */
     private static final String SCRATCH = "refs/scratch/commits";
 
@@ -177,7 +177,7 @@ class CommitListenerTest {
 
     /**
      * Points a branch at a commit written onto {@link #SCRATCH}, after the subscription started, as the operation whose
-     * event the test emits would have: the dispatch delivers a move only to an id the branch reaches.
+     * event the test emits would have, so the branch reaches the commit the dispatch delivers.
      */
     private static void point(Repository repository, String branch, ObjectId commit) {
         try {

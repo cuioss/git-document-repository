@@ -635,6 +635,7 @@ class AllowedSignersTest {
             "paths=\"{p}//{p}\"|path segment not allowed",
             "paths=\"{p}//\"|path segment not allowed",
             "paths=\"{p}\\\\{p}\"|path character not allowed",
+            "paths=\"{p}\0{p}\"|path character not allowed",
             "paths=\"{p}\",paths=\"{p}/\"|option repeated",
             "Paths=\"{p}\",PATHS=\"{p}\"|option repeated",
             "paths=\"{p}|quote not closed"})

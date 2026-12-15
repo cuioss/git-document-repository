@@ -172,9 +172,8 @@ final class CloneOpening {
         var committing = new ExplicitSave.Committing(identities, signatures, clock);
         // the branches are held before the writer is returned, under the locks every fetch takes
         List<StoreEvents.Update> moved = new ArrayList<>();
-        StoreResult<Boolean> held = guard.shared(() -> guard.transport(() -> hold.open(moved)));
+        StoreResult<Boolean> held = openHold(guard, hold, moved, repository);
         if (!held.isOk()) {
-            repository.close();
             return new StoreResult<>(held.outcome(), null, held.detail());
         }
         var schedules = new CloneSchedules(bareClone,
@@ -194,6 +193,26 @@ final class CloneOpening {
         var opened = new StoreClone(bareClone, events, listeners, new StoreClone.Parts(writes, schedules, hold));
         publish(guard, events, moved, opened);
         return StoreResult.ok(opened);
+    }
+
+    /**
+     * Opens the hold under the locks every fetch takes. The repository is closed when the hold refuses the open and
+     * when it throws: {@link BranchHold#open} lets every exception it does not read as a result propagate (an
+     * {@code IllegalStateException} for a held commit that reaches no offending commit, an unchecked JGit failure), and
+     * the guard does not catch.
+     */
+    private static StoreResult<Boolean> openHold(RepositoryGuard guard, BranchHold hold,
+            List<StoreEvents.Update> moved, Repository repository) {
+        boolean opened = false;
+        try {
+            StoreResult<Boolean> held = guard.shared(() -> guard.transport(() -> hold.open(moved)));
+            opened = held.isOk();
+            return held;
+        } finally {
+            if (!opened) {
+                repository.close();
+            }
+        }
     }
 
     /**
