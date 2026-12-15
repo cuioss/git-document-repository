@@ -494,6 +494,10 @@ public final class StoreIndex<E> implements AutoCloseable {
         return "StoreIndex[alias=" + alias + ", sources=" + current.get().size() + "]";
     }
 
+    /** A source branch present on the clone, with the scope it is indexed by and its tip. */
+    private record PresentSource(String name, Scope scope, ObjectId tip) {
+    }
+
     /**
      * Reads the tips of the source branches under the lock of the index and publishes the index of those tips: a
      * source whose tip did not move and that holds no record is kept, any other source indexed before re-reads its
@@ -502,7 +506,7 @@ public final class StoreIndex<E> implements AutoCloseable {
      * it is new, is logged by its class and marks the index stale; the others are published fresh. A document recorded
      * as failed is skipped while its content is unchanged, keeping its previous entry; a record is dropped when a
      * source is read at a commit that holds other files for its document, or none ({@link #read}), and the records of
-     * a source whose branch is gone are dropped.
+     * a source whose branch is gone are dropped before any contributor is called.
      * <p>
      * An exception a contributor throws is not caught: its document is recorded ({@link #contributeRecorded}), the
      * previous index stays published and is marked stale, and the exception propagates.
@@ -517,21 +521,25 @@ public final class StoreIndex<E> implements AutoCloseable {
             movedDuringRefresh = false;
             Map<String, Source<E>> before = current.get();
             Map<String, Source<E>> next = new HashMap<>();
-            Set<String> present = new HashSet<>();
-            boolean unread = false;
+            List<PresentSource> present = new ArrayList<>();
             for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.HEADS)) {
                 @Nullable Scope scope = scope(ref.getName());
                 @Nullable ObjectId tip = ref.getObjectId();
-                if (scope == null || tip == null) {
-                    continue;
+                if (scope != null && tip != null) {
+                    present.add(new PresentSource(ref.getName(), scope, tip));
                 }
-                present.add(ref.getName());
-                if (!refreshSource(ref.getName(), scope, tip, before, next)) {
+            }
+            // a source whose branch is gone takes the records of its documents with it, before any contributor runs,
+            // so an exception of a contributor leaves no record of a gone source behind
+            Set<String> names = new HashSet<>();
+            present.forEach(source -> names.add(source.name()));
+            failures.keySet().retainAll(names);
+            boolean unread = false;
+            for (PresentSource source : present) {
+                if (!refreshSource(source.name(), source.scope(), source.tip(), before, next)) {
                     unread = true;
                 }
             }
-            // a source whose branch is gone takes the records of its documents with it
-            failures.keySet().retainAll(present);
             current.set(Map.copyOf(next));
             stale = unread || movedDuringRefresh;
             published = true;

@@ -1255,6 +1255,53 @@ class StoreIndexTest {
             }
         }
 
+        /**
+         * The working branch holds a document recorded as failed; the branch is deleted, and the refresh that sees it
+         * gone ends at a document of {@code main} whose contributor throws. The records of the gone source are dropped
+         * before that contributor is called, so the branch, created again at the failing content, is read in full and
+         * its document contributed, not skipped by a record left behind.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: a deleted source drops its records also when a contributor of another source throws")
+        void deletedSourceDropsItsRecordsWhenAnotherSourceThrows(@Remote LocalRemote remote) throws Exception {
+            var layout = layout(remote.repository());
+            var poison = content();
+            var otherPoison = content();
+            var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            Map<String, String> failingTree = merged(layout.workingTree(),
+                    Map.of(path(layout.working(), ".json"), poison));
+
+            try (var fixture = open(remote, layout)) {
+                var writer = fixture.writer();
+                fixture.recorder().poison = poison;
+                commit(remote.repository(), layout.workingBranch(), failingTree, layout.mainTip());
+                var failure = assertThrows(IllegalStateException.class, writer::fetch,
+                        "the exception of the working branch's contributor reaches the caller of the fetch");
+                fixture.recorder().poison = otherPoison;
+                delete(remote.repository(), layout.workingBranch());
+                commit(remote.repository(), StoreReferences.MAIN,
+                        merged(layout.main(), Map.of(path(other, ".json"), otherPoison)), layout.mainTip());
+                var otherFailure = assertThrows(IllegalStateException.class, writer::fetch,
+                        "the exception of main's contributor reaches the caller of the fetch that sees the branch gone");
+                fixture.recorder().poison = null;
+                fixture.recorder().reset();
+                var again = commit(remote.repository(), layout.workingBranch(), failingTree, layout.mainTip());
+                value(writer.fetch());
+
+                assertAll(
+                        () -> assertEquals(poison, failure.getMessage(), "the working branch's own exception"),
+                        () -> assertEquals(otherPoison, otherFailure.getMessage(), "main's exception"),
+                        () -> assertEquals(Optional.of(again.name()),
+                                fixture.index().commitId(layout.workingBranch()),
+                                "the branch created again is indexed at the failing content"),
+                        () -> assertTrue(fixture.recorder().calls().contains(layout.working()),
+                                "the contributor is called for the document of the branch created again"),
+                        () -> assertEquals(entry(filesOf(layout.working(), failingTree)),
+                                fixture.entries(layout.workingBranch(), layout.documents()).get(layout.working()),
+                                "the document is indexed, not skipped by a record of the gone branch"));
+            }
+        }
+
         @Test
         @DisplayName("GDR-STORE-9: a contributor throwing for a changed document on main keeps its previous entry")
         void throwingContributorKeepsThePreviousEntryOnMain(@Remote LocalRemote remote) {
