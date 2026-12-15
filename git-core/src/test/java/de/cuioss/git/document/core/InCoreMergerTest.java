@@ -484,8 +484,8 @@ class InCoreMergerTest {
             assertAll(Stream.of(MalformedObjects.invalidTreeIdCommit(repository),
                     MalformedObjects.endsAfterTreeLineCommit(repository, tree),
                     MalformedObjects.parentIsItsTreeCommit(repository, tree)).<Executable>map(id -> () -> assertAll(
-                            () -> assertEquals(failed, merge(repository, id, commit), "ours malformed"),
-                            () -> assertEquals(failed, merge(repository, commit, id), "theirs malformed"))));
+                    () -> assertEquals(failed, merge(repository, id, commit), "ours malformed"),
+                    () -> assertEquals(failed, merge(repository, commit, id), "theirs malformed"))));
         }
 
         @Test

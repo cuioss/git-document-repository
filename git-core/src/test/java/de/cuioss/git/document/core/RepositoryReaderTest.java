@@ -874,7 +874,7 @@ class RepositoryReaderTest {
                 var soundCommit = RepositoryReader.parseCommit(walk, sound);
                 assertAll(
                         () -> assertNull(assertThrows(CorruptObjectException.class,
-                                () -> RepositoryReader.committer(withoutCommitter), "no committer line").getCause(),
+                                        () -> RepositoryReader.committer(withoutCommitter), "no committer line").getCause(),
                                 "nothing was thrown to keep"),
                         () -> assertThrows(CorruptObjectException.class,
                                 () -> RepositoryReader.committer(malformed), "a committer line that is no identity"),

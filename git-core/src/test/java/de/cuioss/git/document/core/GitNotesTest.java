@@ -330,10 +330,10 @@ class GitNotesTest {
             assertAll(Stream.of(MalformedObjects.invalidTreeIdCommit(repository),
                     MalformedObjects.endsAfterTreeLineCommit(repository, tree),
                     MalformedObjects.parentIsItsTreeCommit(repository, tree)).<Executable>map(id -> () -> assertAll(
-                            () -> assertEquals(failed,
-                                    notes.write(repository, notesRef, id.name(), noteContent(), metadata(), 1),
-                                    "the write"),
-                            () -> assertEquals(failed, notes.read(repository, notesRef, id.name()), "the read"))));
+                    () -> assertEquals(failed,
+                            notes.write(repository, notesRef, id.name(), noteContent(), metadata(), 1),
+                            "the write"),
+                    () -> assertEquals(failed, notes.read(repository, notesRef, id.name()), "the read"))));
             assertEquals(before, refId(repository, notesRef), "the notes reference is unchanged");
         }
 

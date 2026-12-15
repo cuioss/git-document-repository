@@ -750,7 +750,7 @@ final class ExplicitSave {
                     // a directory or a gitlink never holds the id of a blob, so only a file reaches the mode
                     case GitTreeEdit.Put put -> held.isPresent()
                             && RepositoryReader.findObjectId(objects, edit.path(), tree)
-                                    .filter(formatter.idFor(Constants.OBJ_BLOB, put.content())::equals).isPresent()
+                            .filter(formatter.idFor(Constants.OBJ_BLOB, put.content())::equals).isPresent()
                             && DocumentFinalization.mode(held.get().getBits()) == put.mode();
                 };
                 if (!same) {
