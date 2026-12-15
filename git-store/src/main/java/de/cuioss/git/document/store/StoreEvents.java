@@ -238,6 +238,16 @@ final class StoreEvents {
     }
 
     /**
+     * Marks every registered observer as possibly outdated ({@link Observer#invalidate}), without handing it a move.
+     * The open of another writer of the clone calls it on every writer before the first of them is emitted to, so an
+     * observer that an exception of an earlier one keeps from its call is still brought up to date by the next
+     * operation of its writer.
+     */
+    void invalidate() {
+        observers.forEach(Observer::invalidate);
+    }
+
+    /**
      * Opens the emission of one operation, to be closed by a try-with-resources around the operation once every lock
      * of the store was released.
      *

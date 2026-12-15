@@ -545,7 +545,10 @@ on both sides and between the sides.
 
 `merge` catches `IllegalStateException` and `IllegalArgumentException` around the merger call alone; the detail is the
 exception's simple class name, never its message, which names the path (`refusedPathInATip`,
-`modeWithoutATypeInATip`, `twoEntriesOfOneNameInATip`).
+`modeWithoutATypeInATip`, `twoEntriesOfOneNameInATip`). That catch is in one public method, `InCoreMerger.attempt`,
+which runs any `ThreeWayMerger` over two tips and returns whether the merge is clean, or the class name it was refused
+with. `git-store` asks the same question of trees alone, with a merger whose base is set (GDR-STORE-26), through the same
+method, so the two cannot differ on which failures are a refusal.
 
 `MergeResult` composes the shape of xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] instead of extending
 `GitResult`: an outcome of the closed `GitOutcome` list, and for every non-success a detail free of what

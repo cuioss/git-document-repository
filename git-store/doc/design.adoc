@@ -2024,9 +2024,14 @@ state of the fetched references within the process; the expected id closes the w
 *Moves of an open.* Writers of one clone share its branches, not their observers. The branch moves the hold of an open
 makes are therefore handed, after the open released its locks, to the events of every other writer open on the clone
 (`RepositoryGuard.attached()`), so their indexes and listeners read the branches as the hold left them, as they would
-after a fetch of their own. A writer's events are attached when its open completes and detached by its close. An
-exception an observer of another writer throws propagates to the caller of the open, as it would to the caller of an
-operation of that writer, and the opened clone is closed.
+after a fetch of their own. A writer's events are attached when its open completes and detached by its close. Every
+other writer is marked outdated (`StoreEvents.invalidate`) before the first of them is emitted to, so a writer that an
+exception of an earlier writer's observer keeps from its call is still brought up to date by the next operation of its
+writer. An exception an observer of another writer throws propagates to the caller of the open, as it would to the
+caller of an operation of that writer, and the opened clone is closed. The moves are handed on when the open fails
+too: a hold that moved some branches and then failed (a lost compare-and-swap, an unreadable commit) leaves those
+branches moved, so the other writers get those moves as well, the failed writer is attached to none, and an exception
+of an observer is added to the failure of the open as suppressed.
 
 *Refused writes.* After the fetch of an attempt, a save whose target is held ends as `NotSaved`, `REFUSED`, and a
 finalize whose working or collection branch or `main` is held ends as `REFUSED`, both with the detail

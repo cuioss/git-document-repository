@@ -159,19 +159,12 @@ public final class InCoreMerger {
     private static MergeResult mergeParsed(Repository repository, RevWalk walk, RevCommit oursCommit,
             RevCommit theirsCommit) throws IOException {
         ThreeWayMerger merger = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
-        boolean clean;
-        try {
-            clean = merger.merge(oursCommit, theirsCommit);
+        Attempt attempt = attempt(merger, oursCommit, theirsCommit);
+        @Nullable String refusedAs = attempt.refusedAs();
+        if (refusedAs != null) {
+            return new MergeResult.NotMerged(GitOutcome.FAILED, refusedAs);
         }
-        // trees that read and that JGit 7.8.1's merger refuses: DirCacheBuilder throws an IllegalStateException for
-        // two entries of one name, two files ("Duplicate stages not allowed") or a file and a directory (its
-        // subclass DirCacheNameConflictException); an IllegalArgumentException comes from
-        // DirCacheEntry.setFileMode for a mode without a file type, such as 644, and as its subclass
-        // InvalidPathException from the DirCacheEntry constructor for a path it rejects
-        catch (IllegalStateException | IllegalArgumentException e) {
-            return notMerged(e);
-        }
-        if (clean) {
+        if (attempt.clean()) {
             return new MergeResult.Merged(merger.getResultTreeId().name());
         }
         @Nullable ObjectId base = merger.getBaseCommitId();
@@ -180,6 +173,53 @@ public final class InCoreMerger {
             List<String> paths = conflictingPathsOf(reader, baseTree, oursCommit.getTree(), theirsCommit.getTree());
             return paths.isEmpty() ? new MergeResult.NotMerged(GitOutcome.CONFLICT, "merge: no conflicting path")
                     : new MergeResult.Conflicting(paths);
+        }
+    }
+
+    /**
+     * The outcome of {@link #attempt}.
+     *
+     * @param clean     whether the merge is clean; {@code false} for a conflict and for a refusal
+     * @param refusedAs the class name of the failure the merger refused the trees with, as a failure detail names it;
+     *                  {@code null} when the merger ran to a clean or a conflicting result
+     * @since 0.1
+     */
+    public record Attempt(boolean clean, @Nullable String refusedAs) {
+
+        /**
+         * Whether the merger refused the trees.
+         *
+         * @return whether {@link #refusedAs()} is set
+         */
+        public boolean refused() {
+            return refusedAs != null;
+        }
+    }
+
+    /**
+     * Runs a merger over two tips and reads a refusal as a result: the one place that names which failures of JGit
+     * 7.8.1's merger on trees that read normally are a refusal, shared by this merger and by a caller that asks the
+     * same question of trees alone (checked against JGit 7.8.1).
+     * <p>
+     * The refusals are the unchecked failures of {@code DirCacheBuilder} and {@code DirCacheEntry}: an
+     * {@code IllegalStateException} for two entries of one name, two files ("Duplicate stages not allowed") or a file
+     * and a directory (its subclass {@code DirCacheNameConflictException}), and an {@code IllegalArgumentException}
+     * from {@code DirCacheEntry.setFileMode} for a mode without a file type, such as 644, and as its subclass
+     * {@code InvalidPathException} from the {@code DirCacheEntry} constructor for a path it rejects. Every other
+     * exception propagates.
+     *
+     * @param merger the merger, with its base set when it is a merger of trees
+     * @param ours   our tip
+     * @param theirs their tip
+     * @return the result of the merge, or the refusal
+     * @throws IOException          if an object cannot be read
+     * @throws LargeObjectException if a tree is too large to be read in one piece
+     */
+    public static Attempt attempt(ThreeWayMerger merger, AnyObjectId ours, AnyObjectId theirs) throws IOException {
+        try {
+            return new Attempt(merger.merge(ours, theirs), null);
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            return new Attempt(false, JGitRepositoryOperations.failureName(e));
         }
     }
 

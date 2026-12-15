@@ -848,6 +848,100 @@ class BranchHoldTest {
         }
     }
 
+    /** An observer of a writer's events that records the references it was told of and how often it was marked. */
+    private static final class Recording implements StoreEvents.Observer {
+
+        private final List<String> moved = new CopyOnWriteArrayList<>();
+        private final List<String> invalidated = new CopyOnWriteArrayList<>();
+        private final boolean throwing;
+
+        private Recording(boolean throwing) {
+            this.throwing = throwing;
+        }
+
+        @Override
+        public void invalidate() {
+            invalidated.add("invalidate");
+        }
+
+        @Override
+        public void moved(List<StoreEvents.Update> updates) {
+            updates.forEach(update -> moved.add(update.ref()));
+            if (throwing) {
+                throw new IllegalStateException("observer");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: the branches an open moved before its hold failed reach the other writers of the clone")
+    void movesOfAFailedOpenReachTheOtherWriters(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        commit(remote.repository(), StoreReferences.MAIN, keys.restricted(),
+                files(history.inside(), paths.outside(), word()), history.second());
+        // a branch sorting before main, which the hold moves first
+        var side = "refs/heads/a" + word();
+        var sideBase = commit(remote.repository(), side, keys.unrestricted(), history.root(), history.first());
+        commit(remote.repository(), side, keys.restricted(), files(history.root(), paths.outside(), word()),
+                sideBase);
+        var lenient = List.of(keys.restrictedPrincipal() + " " + keys.restricted().publicKeyLine(),
+                keys.unrestrictedPrincipal() + " " + keys.unrestricted().publicKeyLine(),
+                word() + "@example.org " + keys.writer().key().publicKeyLine());
+        var file = signersFile(lenient);
+        var gitDir = temp.resolve(word() + ".git");
+        var observer = new Recording(false);
+
+        try (var writer = value(open(remote, keys, file, gitDir))) {
+            writer.storeClone().events().register(observer);
+            Files.writeString(file, String.join("\n", keys.lines(paths)) + "\n");
+            // a lock file of main makes its move fail after the move of the side branch
+            var lock = writer.repository().getDirectory().toPath().resolve(StoreReferences.MAIN + ".lock");
+            Files.createFile(lock);
+            var failed = open(remote, keys, file, gitDir);
+            Files.delete(lock);
+
+            assertAll(
+                    () -> assertFalse(failed.isOk(), "the open fails: " + failed),
+                    () -> assertTrue(String.valueOf(failed.detail()).endsWith(": the held tip was not moved"),
+                            "the hold failed moving main: " + failed.detail()),
+                    () -> assertTrue(observer.moved.contains(side),
+                            "the other writer is told of the branch the failed open moved: " + observer.moved));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: an observer that throws on the open of another writer keeps no writer of the clone unmarked")
+    void everyWriterIsMarkedBeforeTheFirstIsEmittedTo(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        commit(remote.repository(), StoreReferences.MAIN, keys.restricted(),
+                files(history.inside(), paths.outside(), word()), history.second());
+        var lenient = List.of(keys.restrictedPrincipal() + " " + keys.restricted().publicKeyLine(),
+                keys.unrestrictedPrincipal() + " " + keys.unrestricted().publicKeyLine(),
+                word() + "@example.org " + keys.writer().key().publicKeyLine());
+        var file = signersFile(lenient);
+        var gitDir = temp.resolve(word() + ".git");
+        var first = new Recording(true);
+        var second = new Recording(true);
+
+        try (var one = value(open(remote, keys, file, gitDir));
+             var two = value(open(remote, keys, file, gitDir))) {
+            one.storeClone().events().register(first);
+            two.storeClone().events().register(second);
+            Files.writeString(file, String.join("\n", keys.lines(paths)) + "\n");
+            assertThrows(IllegalStateException.class, () -> open(remote, keys, file, gitDir),
+                    "an observer's exception reaches the caller of the open");
+
+            assertAll(
+                    () -> assertFalse(first.invalidated.isEmpty(), "the first writer is marked"),
+                    () -> assertFalse(second.invalidated.isEmpty(),
+                            "the second writer is marked, whichever the exception of the other left uncalled"));
+        }
+    }
+
     @Test
     @DisplayName("GDR-STORE-26: a commit whose tree holds a restored file twice restores nothing, one entry of it does")
     void fileHeldTwiceRestoresNothing(@Remote LocalRemote remote) throws Exception {

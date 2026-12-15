@@ -644,6 +644,21 @@ configuration report the finding again; the stored proof is the operator's to ex
   The operator accepted this on 2026-12-15 as a known limit, with no change to the hold: the resolved history is
   needed to restore merges, and the counts are entries of the sets, not measured memory
   (xref:design.adoc#GDR-STORE-26[GDR-STORE-26]).
+* *A reopen after a failed fetched-reference write.* A save or finalize keeps an accepted push whose fetched reference
+  could not be written, and the open of the clone repairs that reference to the branch tip when it lies behind it or is
+  missing. The same state follows when a fetch force-updated or pruned the fetched reference after the remote rewound
+  or deleted the branch and the hold then failed to move the branch, because the configured `signing.allowed-signers`
+  could not be read. A reopen then takes the branch for an accepted push, and readers, indexes and listeners see its
+  commits, or the deleted branch, until the next successful fetch moves the branch to the remote's state. Only a
+  rewound or deleted remote branch seen while the file was unreadable is affected, and a save onto it loses its lease and
+  is retried. The operator accepted this on 2026-12-15 as a known limit; recording each accepted push in a reference of
+  its own would tell the two cases apart (xref:design.adoc#GDR-STORE-26[GDR-STORE-26]).
+* *A delayed event across writers.* The hold state a writer's listeners are checked against is that writer's own. An
+  event a fetch of one writer emits late, after a later open of another writer of the same clone held the branch before
+  the event's commit, is delivered to the first writer's listeners, since its own hold does not hold the branch; the
+  clone's branch, the indexes and the other listeners read the held tip. The window is the time between a fetch
+  releasing its locks and emitting. The operator accepted this on 2026-12-15 as a known limit, with no clone-wide hold
+  state (xref:design.adoc#GDR-STORE-26[GDR-STORE-26]).
 
 == Known gaps
 

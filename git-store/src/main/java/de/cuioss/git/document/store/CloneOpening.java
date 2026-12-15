@@ -174,6 +174,7 @@ final class CloneOpening {
         List<StoreEvents.Update> moved = new ArrayList<>();
         StoreResult<Boolean> held = openHold(guard, hold, moved, repository);
         if (!held.isOk()) {
+            // the moves the hold completed before it failed were handed to the other writers by openHold
             return new StoreResult<>(held.outcome(), null, held.detail());
         }
         var schedules = new CloneSchedules(bareClone,
@@ -199,14 +200,21 @@ final class CloneOpening {
      * Opens the hold under the locks every fetch takes. The repository is closed when the hold refuses the open and
      * when it throws: {@link BranchHold#open} lets every exception it does not read as a result propagate (an
      * {@code IllegalStateException} for a held commit that reaches no offending commit, an unchecked JGit failure), and
-     * the guard does not catch.
+     * the guard does not catch. The branches the hold moved before it failed stay moved, so they are handed to the
+     * other writers of the clone once the locks were released, on either path; the opened writer is attached to
+     * none. An exception an observer throws then is added to the failure of the open as suppressed, by the semantics of
+     * try-with-resources.
      */
     private static StoreResult<Boolean> openHold(RepositoryGuard guard, BranchHold hold,
             List<StoreEvents.Update> moved, Repository repository) {
         boolean opened = false;
-        try {
+        var handover = new Handover(guard, moved);
+        try (handover) {
             StoreResult<Boolean> held = guard.shared(() -> guard.transport(() -> hold.open(moved)));
             opened = held.isOk();
+            if (opened) {
+                handover.skip();
+            }
             return held;
         } finally {
             if (!opened) {
@@ -228,13 +236,53 @@ final class CloneOpening {
         guard.attach(events);
         boolean published = false;
         try {
-            if (!moved.isEmpty()) {
-                others.forEach(other -> other.emit(moved));
-            }
+            deliver(others, moved);
             published = true;
         } finally {
             if (!published) {
                 opened.close();
+            }
+        }
+    }
+
+    /**
+     * Hands moves to the events of other writers of the clone. Every writer is marked outdated first, so one an
+     * exception of an earlier writer's observer keeps from its call is still brought up to date by the next operation
+     * of its writer; then each is emitted to, and an exception an observer throws propagates unchanged.
+     */
+    private static void deliver(List<StoreEvents> others, List<StoreEvents.Update> moved) {
+        if (!moved.isEmpty()) {
+            others.forEach(StoreEvents::invalidate);
+            others.forEach(other -> other.emit(moved));
+        }
+    }
+
+    /**
+     * The moves of the hold of an open that failed, handed to the other writers of the clone when it is closed by a
+     * try-with-resources around the open; skipped for an open that succeeded, whose {@link #publish} hands them on.
+     */
+    private static final class Handover implements AutoCloseable {
+
+        private final RepositoryGuard guard;
+        private final List<StoreEvents.Update> moved;
+        private boolean skipped;
+
+        private Handover(RepositoryGuard guard, List<StoreEvents.Update> moved) {
+            this.guard = guard;
+            this.moved = moved;
+        }
+
+        /** Skips the handover, for an open that succeeded. */
+        private void skip() {
+            skipped = true;
+        }
+
+        /** Hands the moves on, unless {@link #skip} was called. */
+        @Override
+        public void close() {
+            if (!skipped) {
+                // read when the locks were released, as publish does, so a writer attached meanwhile is reached
+                deliver(guard.attached(), moved);
             }
         }
     }

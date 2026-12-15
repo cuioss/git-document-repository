@@ -124,8 +124,6 @@ final class AnchorEngine {
     private final ExplicitSave.Clone clone;
     private final @Nullable AnchorProvider provider;
     private final StoreConfiguration.Anchor configuration;
-    private final RepositoryOperations operations;
-    private final TechnicalUser user;
     private final ExplicitSave.Committing committing;
     private final StoreEvents events;
     private final BranchHold hold;
@@ -174,8 +172,6 @@ final class AnchorEngine {
         this.clone = Objects.requireNonNull(clone, "clone");
         this.provider = Objects.requireNonNull(selection, "selection").provider();
         this.configuration = selection.configuration();
-        this.operations = Objects.requireNonNull(operations, "operations");
-        this.user = Objects.requireNonNull(user, "user");
         this.committing = Objects.requireNonNull(committing, "committing");
         this.events = Objects.requireNonNull(events, "events");
         this.checkpoints = new Checkpoints(clone, operations, user, committing);

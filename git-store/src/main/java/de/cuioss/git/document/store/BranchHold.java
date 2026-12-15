@@ -32,6 +32,7 @@ import java.util.stream.IntStream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.InCoreMerger;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.tools.logging.CuiLogger;
@@ -861,24 +862,14 @@ final class BranchHold {
         }
 
         /**
-         * Whether the merger, its base set, refuses the trees of two commits.
+         * Whether the merger, its base set, refuses the trees of two commits, by the rule of {@link InCoreMerger}
+         * itself ({@link InCoreMerger#attempt}).
          *
          * @throws IOException          if a tree cannot be read
          * @throws LargeObjectException if a tree is too large to be read in one piece
          */
         private static boolean rejects(ThreeWayMerger trees, RevCommit ours, RevCommit theirs) throws IOException {
-            try {
-                trees.merge(ours.getTree(), theirs.getTree());
-                return false;
-            }
-            // trees that read and that JGit 7.8.1's merger refuses: DirCacheBuilder throws an IllegalStateException for
-            // two entries of one name, two files ("Duplicate stages not allowed") or a file and a directory (its
-            // subclass DirCacheNameConflictException); an IllegalArgumentException comes from
-            // DirCacheEntry.setFileMode for a mode without a file type, such as 644, and as its subclass
-            // InvalidPathException for a path it rejects
-            catch (IllegalStateException | IllegalArgumentException e) {
-                return true;
-            }
+            return InCoreMerger.attempt(trees, ours.getTree(), theirs.getTree()).refused();
         }
 
         /** The states of the files in the first of the merge bases; none without a merge base. */

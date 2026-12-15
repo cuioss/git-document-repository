@@ -24,9 +24,7 @@ import java.util.Objects;
 import java.util.concurrent.ScheduledExecutorService;
 
 
-import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
-import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryOperations;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
@@ -41,11 +39,11 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * {@link #open} clones the remote of the repository into a bare clone if none exists yet, with the push reference
  * specifications {@link StoreReferences#PUSH_REF_SPECS} (never {@code refs/drafts/*}, ADR-0003) and the credentials of
- * the technical user, and opens the clone on a {@link RefusingFS}, so no operation on the clone starts a process
+ * the technical user, and opens the clone on a {@link de.cuioss.git.document.core.RefusingFS}, so no operation on the clone starts a process
  * (GDR-CORE-1). That covers the clone only: JGit 7.8.1 reads the user and system configuration through the process-wide
  * {@code SystemReader}, whose default runs {@code git} once per JVM to locate the system configuration, so an embedding
  * application that needs the guarantee for its whole JVM installs
- * {@link RefusingFS#systemReader(org.eclipse.jgit.util.SystemReader)} before any JGit use. An
+ * {@link de.cuioss.git.document.core.RefusingFS#systemReader(org.eclipse.jgit.util.SystemReader)} before any JGit use. An
  * existing clone is reused only when every fetch and push destination of its {@code origin} is the registered remote;
  * a clone of another repository at the path is refused. Every commit identity comes from the section {@code commit}
  * of the configuration and the technical user.
@@ -142,11 +140,11 @@ public final class StoreWriter implements AutoCloseable {
      *         {@link StoreReferences#collections(List)}, or with the detail {@code signing.key is missing} for a
      *         configuration without the key reference, both checked before anything is cloned; or the passed-on Git
      *         outcome of the clone or of opening it, for example
-     *         {@link GitOutcome#UNREACHABLE}, {@link GitOutcome#CREDENTIALS_INVALID},
-     *         {@link GitOutcome#REFUSED_BY_POLICY}, {@link GitOutcome#FAILED}, or {@link GitOutcome#NOT_A_REPOSITORY}
+     *         {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE}, {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID},
+     *         {@link de.cuioss.git.document.core.GitOutcome#REFUSED_BY_POLICY}, {@link de.cuioss.git.document.core.GitOutcome#FAILED}, or {@link de.cuioss.git.document.core.GitOutcome#NOT_A_REPOSITORY}
      *         with the detail {@code <alias>: clone: remote does not match the registry} for an existing clone whose
      *         remote is not the registered one; the non-success of reading a configured
-     *         {@code signing.allowed-signers}, or the passed-on {@link GitOutcome#FAILED} of a clone whose branches
+     *         {@code signing.allowed-signers}, or the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} of a clone whose branches
      *         cannot be checked, the clone released; no detail names a URL, a credential, a key reference, a collection or
      *         a path
      * @throws NullPointerException if an argument or a collection is {@code null}
