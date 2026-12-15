@@ -456,9 +456,9 @@ try {
 } catch (IllegalStateException e) {
     // the listener's exception replaced the result; the entry is saved
 }
-Optional<String> commitId = receipt.commitId();        // the pushed save commit, empty when nothing was pushed
+Optional<String> commitId = receipt.commitId();        // the commit the save left its branch at, empty when none was reached
 Optional<DocumentKey> saved = commitId.isPresent()
-        ? receipt.key()                                // the key of the allocated number, R-001
+        ? receipt.key()                                // the key of the allocated number, R-001 (first save of a new entry)
         : Optional.empty();                            // nothing pushed: no number was allocated
 ----
 
@@ -466,11 +466,13 @@ Source: `RunningNumbersTest.firstSaveWithThrowingListenerFillsTheReceipt`, where
 throws an `IllegalStateException`; the `try` stands for the application's handling of what its own callback throws.
 Once the first save of a new entry pushed, the receipt holds its commit and the key of the allocated number, and the
 caller performs the next transition under `saved`, as after `Performed.key()`. For a `finalize` transition the receipt
-holds the `Version` too (`DocumentTransitionsTest.throwingListenerLeavesTheReceipt`). A save that pushed nothing, for
-example after a refused signature, leaves the key of the call, the draft's ULID, and no commit
+holds the `Version` too (`DocumentTransitionsTest.throwingListenerLeavesTheReceipt`). A first save of a new entry that
+pushed nothing, for example after a refused signature, leaves the key of the call, the draft's ULID, and no commit
 (`RunningNumbersTest.firstSaveThatPushesNothingKeepsTheKeyOfTheCall`): the entry keeps its draft under that key and
-has no number. A call that ends before the store recorded a key, such as one refused by the person directory, leaves
-the receipt empty.
+has no number. `commitId` proves a push only for the first save of a new entry: a save of an existing entry that
+changes nothing records the tip of its target branch without pushing (`SaveReceipt#commitId`), and an unchanged save
+of an entry with no target branch yet is refused. A call that ends before the store recorded a key, such as one
+refused by the person directory, leaves the receipt empty.
 
 An `intermediate-save` writes a draft only and records nothing. When a save changed nothing and the output on the
 saved commit is stale, the second save that rewrites the output records its commit in the same receipt

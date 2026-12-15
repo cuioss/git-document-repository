@@ -191,8 +191,9 @@ the same writer, as the test does.
 `MALFORMED` naming the key of the document, never a value. Should a contributor throw all the same, the store catches
 nothing but holds the failure to its document
 (xref:../../git-store/doc/extending.adoc[Extending `git-store`, `IndexContributor`]): the exception reaches the caller
-of the refreshing operation once, the document keeps its previous entry, or stays out when new, until its content
-changes, and every other document is indexed. `StoreIndex.open` and `snapshot` still throw each time. A transition
+of the refreshing operation once and ends that refresh, so the previous index stays published whole; the document keeps
+its previous entry, or stays out when new, until its content changes, and every other document is indexed by a later
+refresh, one operation later for each further failing document. `StoreIndex.open` and `snapshot` still throw each time. A transition
 whose save or finalize the exception ended leaves what it wrote in a passed `SaveReceipt`
 (xref:usage.adoc#_read_the_allocated_key_after_a_throwing_call[Using `git-forms`]).
 
