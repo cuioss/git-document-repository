@@ -1056,11 +1056,15 @@ but not from the start reaches the listener exactly once, oldest first, whatever
 * a later move dispatched first delivers the earlier commits with it, and the earlier move finds them delivered;
 * a branch created after subscription delivers its commits with the forked-from history not in the clone at start,
   nothing older;
-* an event whose new id the branch of the clone no longer reaches when the event arrives is not delivered. An
-  operation emits after it released its locks, so a later fetch may meanwhile have held the branch before that id
-  (<<GDR-STORE-26>>); the commits reach the listener with the move that makes the branch reach them again, a restoring
-  commit's for a held one. The decision falls when the event arrives, and a move queued by a listener that threw is
-  delivered regardless, as below. A branch that cannot be read is delivered to as before.
+* an event whose new id the branch of the clone no longer reaches when the event arrives is not delivered while the
+  hold of the writer holds the branch. An operation emits after it released its locks, so a later fetch may meanwhile
+  have held the branch before that id (<<GDR-STORE-26>>); the commits reach the listener with the move that makes the
+  branch reach them again, a restoring commit's for a held one. The decision falls when the event arrives, and a move
+  queued by a listener that threw is delivered regardless, as below. A branch the hold does not hold is delivered to
+  whatever it reaches: the commit of an accepted save or finalize whose local branch could not follow it reaches the
+  listener at the push, and a later fetch that moves the branch there delivers it no second time
+  (`acceptedSaveTheLocalBranchLagsBehindIsDeliveredAtThePush` of `CommitListenerTest`). A branch that cannot be read is
+  delivered to as before.
 
 *In-memory state.* Start and delivered tips are never written; they only keep one subscription from delivering a commit
 twice. A new writer over the same clone starts at the current tips and delivers nothing older. This is no kept

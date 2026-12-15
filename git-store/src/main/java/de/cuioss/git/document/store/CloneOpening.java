@@ -164,11 +164,12 @@ final class CloneOpening {
         // one closed flag per clone: the close sets it, the schedules, a save and a finalize read it
         var closed = new AtomicBoolean();
         var bareClone = new ExplicitSave.Clone(storeRepository.alias(), repository, gitDirectory, guard, closed);
-        var listeners = new ListenerDispatch(storeRepository.alias(), repository);
+        var hold = new BranchHold(bareClone, operations, user, configuration);
+        var listeners = new ListenerDispatch(storeRepository.alias(), repository,
+                branch -> hold.held(branch).isPresent());
         var events = new StoreEvents(listeners, guard::insideCallback);
         var signatures = new CommitSignatures(storeRepository.alias(), signing, keyReference);
         var committing = new ExplicitSave.Committing(identities, signatures, clock);
-        var hold = new BranchHold(bareClone, operations, user, configuration);
         // the branches are held before the writer is returned, under the locks every fetch takes
         List<StoreEvents.Update> moved = new ArrayList<>();
         StoreResult<Boolean> held = guard.shared(() -> guard.transport(() -> hold.open(moved)));
