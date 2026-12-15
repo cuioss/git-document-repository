@@ -623,6 +623,7 @@ final class PersonSave {
                 }
 
                 @Override
+                @SuppressWarnings("java:S2583") // TreeWalk.forPath returns null for a missing path; Sonar takes a resource as non-null
                 public @Nullable String blobId(String commitId, String path) {
                     try (var walk = new RevWalk(reader)) {
                         RevTree tree = CommitReads.parseCommit(walk, ObjectId.fromString(commitId)).getTree();

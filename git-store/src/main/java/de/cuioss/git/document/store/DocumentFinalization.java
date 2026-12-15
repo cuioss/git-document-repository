@@ -618,6 +618,7 @@ final class DocumentFinalization {
     }
 
     /** The mode and object id of a path in a tree; {@code null} when the tree or the path is absent. */
+    @SuppressWarnings("java:S2583") // TreeWalk.forPath returns null for a missing path; Sonar takes a resource as non-null
     private static @Nullable Entry entry(Repository repository, String path, @Nullable ObjectId tree)
             throws IOException {
         if (tree == null) {

@@ -692,6 +692,7 @@ final class ExplicitSave {
      * it, so it is written whatever its tree. No blob is read: the id of the content of a put is computed by
      * {@link ObjectInserter.Formatter}, which writes no object (JGit 7.8.1).
      */
+    @SuppressWarnings("java:S2589") // TreeWalk.forPath returns null for a missing path; Sonar takes a resource as non-null
     private static boolean leavesTargetAsItIs(Repository repository, Base base, List<GitTreeEdit> edits)
             throws IOException {
         @Nullable ObjectId tip = base.commit();
@@ -929,6 +930,7 @@ final class ExplicitSave {
     }
 
     /** Whether the commit holds a file, anything but a directory, at the path. */
+    @SuppressWarnings("java:S2589") // TreeWalk.forPath returns null for a missing path; Sonar takes a resource as non-null
     private static boolean isFile(Repository repository, String path, RevCommit commit) throws IOException {
         try (TreeWalk found = forPath(repository, path, commit.getTree())) {
             return found != null && !FileMode.TREE.equals(found.getRawMode(0));
@@ -936,6 +938,7 @@ final class ExplicitSave {
     }
 
     /** The blob id of a path on a commit; the zero id when the commit or the path is absent. */
+    @SuppressWarnings("java:S2583") // TreeWalk.forPath returns null for a missing path; Sonar takes a resource as non-null
     private static ObjectId blob(Repository repository, String path, @Nullable RevCommit commit) throws IOException {
         if (commit == null) {
             return ObjectId.zeroId();
