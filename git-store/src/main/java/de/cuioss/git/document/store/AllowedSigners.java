@@ -527,26 +527,6 @@ public final class AllowedSigners {
         return new Line.Parsed(new Entry(key, read.validAfter, read.validBefore, read.namespaces, read.paths));
     }
 
-    /** The reason an entry of {@code paths} is refused; {@code null} for a repository-relative file or directory. */
-    private static @Nullable String pathRefusal(String path) {
-        if (path.isEmpty()) {
-            return PATH_EMPTY;
-        }
-        if (path.indexOf('\\') >= 0 || path.indexOf('\0') >= 0) {
-            return PATH_CHARACTER;
-        }
-        if (path.startsWith("/")) {
-            return PATH_ABSOLUTE;
-        }
-        String segments = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
-        for (String segment : segments.split("/", -1)) {
-            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
-                return PATH_SEGMENT;
-            }
-        }
-        return null;
-    }
-
     /**
      * The value of {@code namespaces}: its entries, each once.
      *
@@ -591,6 +571,26 @@ public final class AllowedSigners {
                 }
             } catch (DateTimeException e) {
                 return null;
+            }
+            return null;
+        }
+
+        /** The reason an entry of {@code paths} is refused; {@code null} for a repository-relative file or directory. */
+        private static @Nullable String pathRefusal(String path) {
+            if (path.isEmpty()) {
+                return PATH_EMPTY;
+            }
+            if (path.indexOf('\\') >= 0 || path.indexOf('\0') >= 0) {
+                return PATH_CHARACTER;
+            }
+            if (path.startsWith("/")) {
+                return PATH_ABSOLUTE;
+            }
+            String segments = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+            for (String segment : segments.split("/", -1)) {
+                if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+                    return PATH_SEGMENT;
+                }
             }
             return null;
         }

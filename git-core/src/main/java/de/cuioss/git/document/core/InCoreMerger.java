@@ -133,30 +133,7 @@ public final class InCoreMerger {
             if (theirsCommit.isEmpty()) {
                 return new MergeResult.NotMerged(GitOutcome.NOT_FOUND, THEIRS + ": not found");
             }
-            ThreeWayMerger merger = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
-            boolean clean;
-            try {
-                clean = merger.merge(oursCommit.get(), theirsCommit.get());
-            }
-            // trees that read and that JGit 7.8.1's merger refuses: DirCacheBuilder throws an IllegalStateException for
-            // two entries of one name, two files ("Duplicate stages not allowed") or a file and a directory (its
-            // subclass DirCacheNameConflictException); an IllegalArgumentException comes from
-            // DirCacheEntry.setFileMode for a mode without a file type, such as 644, and as its subclass
-            // InvalidPathException from the DirCacheEntry constructor for a path it rejects
-            catch (IllegalStateException | IllegalArgumentException e) {
-                return notMerged(e);
-            }
-            if (clean) {
-                return new MergeResult.Merged(merger.getResultTreeId().name());
-            }
-            @Nullable ObjectId base = merger.getBaseCommitId();
-            @Nullable ObjectId baseTree = base == null ? null : walk.parseCommit(base).getTree();
-            try (ObjectReader reader = repository.newObjectReader()) {
-                List<String> paths = conflictingPathsOf(reader, baseTree, oursCommit.get().getTree(),
-                        theirsCommit.get().getTree());
-                return paths.isEmpty() ? new MergeResult.NotMerged(GitOutcome.CONFLICT, "merge: no conflicting path")
-                        : new MergeResult.Conflicting(paths);
-            }
+            return mergeParsed(repository, walk, oursCommit.get(), theirsCommit.get());
         } catch (NoMergeBaseException e) {
             if (e.getReason() == NoMergeBaseException.MergeBaseFailureReason.MULTIPLE_MERGE_BASES_NOT_SUPPORTED) {
                 return new MergeResult.NotMerged(GitOutcome.CONFLICT, "merge base: more than one");
@@ -164,6 +141,45 @@ public final class InCoreMerger {
             return notMerged(e);
         } catch (IOException | LargeObjectException e) {
             return notMerged(e);
+        }
+    }
+
+    /**
+     * Merges two parsed commits of the repository, see {@link #merge(Repository, String, String)} for the results.
+     *
+     * @param repository   the repository holding both commits
+     * @param walk         the walk that parsed both commits
+     * @param oursCommit   our commit
+     * @param theirsCommit their commit
+     * @return the merged tree, the conflicting paths, or the outcome that prevented the merge
+     * @throws IOException           if an object cannot be read
+     * @throws NoMergeBaseException  if the merge base cannot be determined, more than one included
+     * @throws LargeObjectException  if a tree is too large to be read in one piece
+     */
+    private static MergeResult mergeParsed(Repository repository, RevWalk walk, RevCommit oursCommit,
+            RevCommit theirsCommit) throws IOException {
+        ThreeWayMerger merger = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
+        boolean clean;
+        try {
+            clean = merger.merge(oursCommit, theirsCommit);
+        }
+        // trees that read and that JGit 7.8.1's merger refuses: DirCacheBuilder throws an IllegalStateException for
+        // two entries of one name, two files ("Duplicate stages not allowed") or a file and a directory (its
+        // subclass DirCacheNameConflictException); an IllegalArgumentException comes from
+        // DirCacheEntry.setFileMode for a mode without a file type, such as 644, and as its subclass
+        // InvalidPathException from the DirCacheEntry constructor for a path it rejects
+        catch (IllegalStateException | IllegalArgumentException e) {
+            return notMerged(e);
+        }
+        if (clean) {
+            return new MergeResult.Merged(merger.getResultTreeId().name());
+        }
+        @Nullable ObjectId base = merger.getBaseCommitId();
+        @Nullable ObjectId baseTree = base == null ? null : walk.parseCommit(base).getTree();
+        try (ObjectReader reader = repository.newObjectReader()) {
+            List<String> paths = conflictingPathsOf(reader, baseTree, oursCommit.getTree(), theirsCommit.getTree());
+            return paths.isEmpty() ? new MergeResult.NotMerged(GitOutcome.CONFLICT, "merge: no conflicting path")
+                    : new MergeResult.Conflicting(paths);
         }
     }
 

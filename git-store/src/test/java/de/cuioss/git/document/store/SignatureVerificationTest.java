@@ -832,7 +832,7 @@ class SignatureVerificationTest {
                 BranchHoldTest.files(baseFiles, paths.inside(), insideContent), base);
         var offending = BranchHoldTest.commit(remote.repository(), "refs/heads/offending", now.plusSeconds(180), key,
                 BranchHoldTest.files(outsideFiles, paths.inside(), insideContent), insideBranch, outsideBranch);
-        var clean = BranchHoldTest.commit(remote.repository(), "refs/heads/clean", now.plusSeconds(180), key,
+        BranchHoldTest.commit(remote.repository(), "refs/heads/clean", now.plusSeconds(180), key,
                 BranchHoldTest.files(baseFiles, paths.inside(), insideContent), insideBranch, base);
         var signers = allowed(line(paths.restricted(), key), line("", unrestricted));
 

@@ -123,6 +123,9 @@ public final class SignatureVerification {
     /** The first header line of a commit, before the id of its tree. */
     private static final String TREE = "tree ";
 
+    /** The header line of a commit before the id of one of its parents. */
+    private static final String PARENT = "parent ";
+
     /** The detail, after the reference, of a history that reaches a shallow boundary. */
     static final String SHALLOW = "history is shallow";
 
@@ -458,7 +461,7 @@ public final class SignatureVerification {
         try (InputStream in = new BufferedInputStream(reader.open(id, Constants.OBJ_COMMIT).openStream())) {
             CommitHeader header = CommitHeader.read(id.toObjectId(), in);
             var commit = new StringBuilder(TREE).append(tree.name()).append('\n');
-            header.parents().forEach(parent -> commit.append("parent ").append(parent.name()).append('\n'));
+            header.parents().forEach(parent -> commit.append(PARENT).append(parent.name()).append('\n'));
             String identity = " x <> " + header.time() + " +0000\n";
             commit.append("author").append(identity).append("committer").append(identity).append('\n');
             return commit.toString().getBytes(US_ASCII);
@@ -519,8 +522,9 @@ public final class SignatureVerification {
         PersonIdent committer = CommitParsing.committer(commit);
         AllowedSigners.CommitKey key = allowedSigners.checkCommit(decoded.publicKeyBlob(),
                 committer.getWhenAsInstant());
+        AllowedSigners.@Nullable PathScope scope = key.scope();
         return switch (key.match()) {
-            case VALID -> key.scope() == null ? Verdict.VALID : scoped(reader, commit, key.scope());
+            case VALID -> scope == null ? Verdict.VALID : scoped(reader, commit, scope);
             case UNKNOWN_KEY -> Verdict.of(Reason.UNKNOWN_KEY);
             case OUTSIDE_VALIDITY -> Verdict.of(Reason.OUTSIDE_VALIDITY);
         };
@@ -667,7 +671,6 @@ public final class SignatureVerification {
     private static final class CommitHeader {
 
         private static final int KEPT = 64;
-        private static final String PARENT = "parent ";
         private static final String COMMITTER = "committer ";
 
         private final ObjectId id;
