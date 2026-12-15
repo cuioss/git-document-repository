@@ -1,0 +1,392 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.testing;
+
+import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Arrays;
+import org.eclipse.jgit.lib.CommitBuilder;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
+
+/**
+ * Writes the malformed commits and trees a remote may send into a repository, for the tests of every module: the one
+ * set of such shapes. Each factory inserts its objects through an {@link ObjectInserter} of the given repository, moves
+ * no reference and returns the id of the object it wrote.
+ * <p>
+ * The exception each shape raises is named on its factory and was checked against JGit 7.8.1.202611041320-r;
+ * {@code MalformedObjectsTest} asserts each of them on a raw JGit read, so a shape that a later JGit reads without the
+ * named failure turns that test red.
+ * <ul>
+ * <li>A commit whose tree or parent line is no object id: {@code RevWalk.parseCommit} fails with
+ * {@link org.eclipse.jgit.errors.InvalidObjectIdException} ({@link #invalidTreeIdCommit},
+ * {@link #invalidParentIdCommit}).</li>
+ * <li>A commit that ends within its header lines: {@code RevWalk.parseCommit} reads past its end with
+ * {@link ArrayIndexOutOfBoundsException} ({@link #endsAfterTreeLineCommit}).</li>
+ * <li>A commit whose parent line names its own tree, or whose tree line names a blob: {@code RevWalk.parseCommit} casts
+ * the tree to a commit with {@link ClassCastException} ({@link #parentIsItsTreeCommit}), a read of the blob as a tree
+ * fails with {@link org.eclipse.jgit.errors.IncorrectObjectTypeException} ({@link #treeIsBlobCommit}).</li>
+ * <li>A tree that ends inside an entry: a {@code TreeWalk} over it reads past its end with
+ * {@link ArrayIndexOutOfBoundsException} ({@link #truncatedTree}, {@link #truncatedDirectoryTree}).</li>
+ * <li>A commit without an author or committer line, or with a committer line that is no identity: the commit parses,
+ * and {@code RevCommit.getAuthorIdent} or {@code getCommitterIdent} returns {@code null} ({@link #withoutAuthorCommit},
+ * {@link #withoutCommitterCommit}, {@link #malformedCommitterCommit}).</li>
+ * <li>A commit whose committer seconds lie beyond {@link Instant#MAX}: the commit parses, and
+ * {@code RevCommit.getCommitterIdent} fails with {@link java.time.DateTimeException}
+ * ({@link #committerOutOfRangeCommit}, {@link #withCommitterOutOfRange}).</li>
+ * <li>A commit above {@link #WALK_LOAD_LIMIT} and the stream threshold of the reader that reads it:
+ * {@code RevWalk.parseCommit} fails with {@link org.eclipse.jgit.errors.LargeObjectException}
+ * ({@link #largeCommit}).</li>
+ * </ul>
+ * A commit whose tree line is no object id cannot be named by a reference written through a {@code RefUpdate}, which
+ * parses its new target; {@link #writeLooseRef} names it in a repository on disk.
+ *
+ * @since 0.1
+ */
+public final class MalformedObjects {
+
+    /**
+     * Seconds since the epoch beyond {@code Instant.MAX} (31556889864403199), within the range of a {@code long}.
+     */
+    public static final String OUT_OF_RANGE_SECONDS = "99999999999999999";
+
+    /**
+     * The size up to which JGit 7.8.1 {@code RevWalk} loads a streamed object whole, 5 MiB; {@link #largeCommit} fails
+     * a walk only above it.
+     */
+    public static final int WALK_LOAD_LIMIT = 5 * 1024 * 1024;
+
+    /** The time of every identity the factories write, and the one {@link #withCommitterOutOfRange} replaces. */
+    private static final Instant BUILT_AT = Instant.ofEpochSecond(1_234_567_890);
+
+    /** A well-formed author line at {@link #BUILT_AT}. */
+    private static final String AUTHOR = "author a <> " + BUILT_AT.getEpochSecond() + " +0000\n";
+
+    /** A well-formed committer line at {@link #BUILT_AT}. */
+    private static final String COMMITTER = "committer a <> " + BUILT_AT.getEpochSecond() + " +0000\n";
+
+    /** Where a truncated tree ends inside its one entry. */
+    public enum TreeCut {
+
+        /** The tree ends inside the name of its entry, before the terminating NUL. */
+        IN_NAME,
+
+        /** The tree ends inside the object id of its entry, after half of its bytes. */
+        IN_ID
+    }
+
+    private MalformedObjects() {
+        // static factories only
+    }
+
+    /**
+     * Writes a commit whose tree line is no object id.
+     *
+     * @param repository the repository
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId invalidTreeIdCommit(Repository repository) throws IOException {
+        return rawCommit(repository, "tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n");
+    }
+
+    /**
+     * Writes a commit whose one parent line is no object id.
+     *
+     * @param repository the repository
+     * @param tree       the tree of the commit
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId invalidParentIdCommit(Repository repository, ObjectId tree) throws IOException {
+        return rawCommit(repository, "tree " + tree.name() + "\nparent " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH)
+                + "\n" + AUTHOR + COMMITTER + "\nm\n");
+    }
+
+    /**
+     * Writes a commit that ends right after its tree line, which JGit reads on while it looks for a parent line.
+     *
+     * @param repository the repository
+     * @param tree       the tree of the commit
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId endsAfterTreeLineCommit(Repository repository, ObjectId tree) throws IOException {
+        return rawCommit(repository, "tree " + tree.name() + "\n");
+    }
+
+    /**
+     * Writes a commit whose one parent line names its own tree, so a walk that parsed the commit holds that id as a
+     * tree when it looks the parent up as a commit ({@code RevWalk.lookupCommit}).
+     *
+     * @param repository the repository
+     * @param tree       the tree of the commit, also named as its parent
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId parentIsItsTreeCommit(Repository repository, ObjectId tree) throws IOException {
+        return rawCommit(repository, "tree " + tree.name() + "\nparent " + tree.name() + "\n" + AUTHOR + COMMITTER
+                + "\nm\n");
+    }
+
+    /**
+     * Writes a blob and a commit whose tree line names it. The commit parses; a read of its tree as a tree, by a
+     * {@code TreeWalk} or {@code ObjectReader.open(id, Constants.OBJ_TREE)}, fails.
+     *
+     * @param repository the repository
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId treeIsBlobCommit(Repository repository) throws IOException {
+        ObjectId blob;
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            blob = inserter.insert(Constants.OBJ_BLOB, "m\n".getBytes(US_ASCII));
+            inserter.flush();
+        }
+        return rawCommit(repository, "tree " + blob.name() + "\n" + AUTHOR + COMMITTER + "\nm\n");
+    }
+
+    /**
+     * Writes a tree with one regular file of the given name, cut off inside that entry. No inserter checks a tree, and
+     * a reference update parses a commit, not its tree, so a commit on it can be named by a reference.
+     *
+     * @param repository the repository
+     * @param name       the name of the entry, for example the object id a notes tree names a note by
+     * @param cut        where the tree ends
+     * @return the id of the tree
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId truncatedTree(Repository repository, String name, TreeCut cut) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var id = inserter.insert(Constants.OBJ_TREE, truncatedTreeBytes(name, cut));
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /**
+     * Writes a whole root tree holding one directory whose tree is cut off inside its one entry.
+     *
+     * @param repository the repository
+     * @param directory  the name of the directory
+     * @param name       the name of the entry of the truncated tree
+     * @param cut        where the tree of the directory ends
+     * @return the id of the root tree
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId truncatedDirectoryTree(Repository repository, String directory, String name, TreeCut cut)
+            throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var root = new TreeFormatter();
+            root.append(directory, FileMode.TREE, inserter.insert(Constants.OBJ_TREE, truncatedTreeBytes(name, cut)));
+            var id = inserter.insert(root);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /**
+     * Writes a commit without an author line, which the commit parse reads without an exception.
+     *
+     * @param repository the repository
+     * @param tree       the tree of the commit
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId withoutAuthorCommit(Repository repository, ObjectId tree) throws IOException {
+        return rawCommit(repository, "tree " + tree.name() + "\n" + COMMITTER + "\nm\n");
+    }
+
+    /**
+     * Writes a commit without a committer line, which the commit parse reads without an exception, its commit time 0.
+     *
+     * @param repository the repository
+     * @param tree       the tree of the commit
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId withoutCommitterCommit(Repository repository, ObjectId tree) throws IOException {
+        return rawCommit(repository, "tree " + tree.name() + "\n" + AUTHOR + "\nm\n");
+    }
+
+    /**
+     * Writes a commit whose committer line, the last line of its header, carries no e-mail address in angle brackets,
+     * so it is no identity; the commit parse reads it without an exception, its commit time 0.
+     * <p>
+     * A malformed identity line is {@code null} only as the last line of the header: JGit 7.8.1
+     * {@code RawParseUtils.parsePersonIdent} that finds no {@code <} up to the end of the line reads the e-mail address
+     * from the start of the next line, and returns {@code null} only when that line is empty.
+     *
+     * @param repository the repository
+     * @param tree       the tree of the commit
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId malformedCommitterCommit(Repository repository, ObjectId tree) throws IOException {
+        return rawCommit(repository, "tree " + tree.name() + "\n" + AUTHOR + "committer a " + BUILT_AT.getEpochSecond()
+                + " +0000\n\nm\n");
+    }
+
+    /**
+     * Writes a commit whose committer seconds are {@link #OUT_OF_RANGE_SECONDS}; the commit parse reads its commit
+     * time as an {@code int} without an exception.
+     *
+     * @param repository the repository
+     * @param tree       the tree of the commit
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId committerOutOfRangeCommit(Repository repository, ObjectId tree) throws IOException {
+        return rawCommit(repository, "tree " + tree.name() + "\n" + AUTHOR + "committer a <> " + OUT_OF_RANGE_SECONDS
+                + " +0000\n\nm\n");
+    }
+
+    /**
+     * The raw bytes of a commit whose committer seconds are replaced by {@link #OUT_OF_RANGE_SECONDS}, for a commit a
+     * test builds itself, for example one it signs.
+     *
+     * @param commit the commit, its committer set to {@link #builtAt} and no line of its message ending in
+     *               {@code " 1234567890 +0000"}
+     * @return the raw commit with the committer time out of range
+     * @throws IOException as {@code CommitBuilder.build}, for an encoding it does not know
+     * @throws IllegalArgumentException if the committer line of the commit does not end its header at {@link #builtAt}
+     */
+    public static byte[] withCommitterOutOfRange(CommitBuilder commit) throws IOException {
+        String raw = new String(commit.build(), UTF_8);
+        String committed = " " + BUILT_AT.getEpochSecond() + " +0000\n\n";
+        if (!raw.contains(committed)) {
+            throw new IllegalArgumentException("The committer line does not end the header at the fixture time");
+        }
+        return raw.replace(committed, " " + OUT_OF_RANGE_SECONDS + " +0000\n\n").getBytes(UTF_8);
+    }
+
+    /**
+     * An identity at the time every factory writes, the one {@link #withCommitterOutOfRange} replaces.
+     *
+     * @param name the name
+     * @return the identity, without an e-mail address
+     */
+    public static PersonIdent builtAt(String name) {
+        return new PersonIdent(name, "", BUILT_AT, ZoneOffset.UTC);
+    }
+
+    /**
+     * Writes a commit whose message makes its raw form longer than the given number of bytes. A {@code RevWalk} fails
+     * on it when its {@code ObjectReader} streams the commit ({@code ObjectReader.setStreamFileThreshold} at or below
+     * its size, or the reader options of an in-memory object database) and the commit is above
+     * {@link #WALK_LOAD_LIMIT}, up to which JGit 7.8.1 {@code RevWalk.getCachedBytes} loads a streamed object whole.
+     *
+     * @param repository the repository
+     * @param tree       the tree of the commit
+     * @param size       the number of bytes the commit exceeds, above {@link #WALK_LOAD_LIMIT} for the walk to fail
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId largeCommit(Repository repository, ObjectId tree, int size) throws IOException {
+        return commit(repository, tree, "x".repeat(size));
+    }
+
+    /**
+     * Writes a well-formed commit with the given tree, message and parents, at {@link #builtAt}; the tree and the
+     * parents may be malformed objects of this class.
+     *
+     * @param repository the repository
+     * @param tree       the tree of the commit
+     * @param message    the message of the commit
+     * @param parents    the parents of the commit
+     * @return the id of the commit
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId commit(Repository repository, ObjectId tree, String message, ObjectId... parents)
+            throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var commit = new CommitBuilder();
+            var ident = builtAt("a");
+            commit.setTreeId(tree);
+            commit.setParentIds(parents);
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage(message);
+            var id = inserter.insert(commit);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /**
+     * Writes the empty tree.
+     *
+     * @param repository the repository
+     * @return the id of the empty tree
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId emptyTree(Repository repository) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var id = inserter.insert(new TreeFormatter());
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /**
+     * Points a reference of a repository on disk at an object by writing its loose reference file, without the parse
+     * of the new target a {@code RefUpdate} of JGit 7.8.1 makes ({@code RefUpdate.safeParseNew}), so a reference can
+     * name a commit JGit cannot parse. A loose reference takes precedence over a packed one of the same name.
+     *
+     * @param repository the repository, stored in its git directory
+     * @param ref        the full name of the reference
+     * @param id         the object the reference names
+     * @throws IOException if the reference file cannot be written
+     * @throws IllegalArgumentException if the repository has no git directory, as an in-memory one
+     */
+    public static void writeLooseRef(Repository repository, String ref, ObjectId id) throws IOException {
+        var directory = repository.getDirectory();
+        if (directory == null) {
+            throw new IllegalArgumentException("The repository has no git directory");
+        }
+        Path file = directory.toPath().resolve(ref);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, id.name() + "\n", US_ASCII);
+    }
+
+    private static byte[] truncatedTreeBytes(String name, TreeCut cut) {
+        String entry = "100644 " + name;
+        if (cut == TreeCut.IN_NAME) {
+            return entry.getBytes(US_ASCII);
+        }
+        byte[] named = (entry + "\0").getBytes(US_ASCII);
+        return Arrays.copyOf(named, named.length + Constants.OBJECT_ID_LENGTH / 2);
+    }
+
+    private static ObjectId rawCommit(Repository repository, String commit) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var id = inserter.insert(Constants.OBJ_COMMIT, commit.getBytes(US_ASCII));
+            inserter.flush();
+            return id;
+        }
+    }
+}

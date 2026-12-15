@@ -60,7 +60,9 @@ with `JGitWorktreeOperations` and `WorktreeStatus`. The only `LogRecord` holder 
 
 Package `de.cuioss.git.document.testing`. Generators: `GitCredentialGenerator` and `DistinctTextGenerator`, both
 reached through `GitGenerators`. `GitGenerators.distinctTexts()` gives a value asserted absent from a text, or two
-values that must differ. Fixtures: `@LocalRepository`, `@InMemory` and `@Remote`. `@HermeticGitConfiguration` with
+values that must differ. Fixtures: `@LocalRepository`, `@InMemory` and `@Remote`, and `MalformedObjects`, the one set
+of malformed commit and tree shapes every module's tests use, each named with the JGit 7.8.1 exception it raises.
+`@HermeticGitConfiguration` with
 `HermeticGitConfigurationExtension` isolates a test from the host's Git configuration; it does not support tests that
 run concurrently in one JVM. Details: [`git-testing/README.adoc`](git-testing/README.adoc).
 
