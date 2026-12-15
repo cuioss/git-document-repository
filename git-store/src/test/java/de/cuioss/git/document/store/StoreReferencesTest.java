@@ -149,7 +149,7 @@ class StoreReferencesTest {
 
             assertAll(
                     () -> assertEquals("refs/fetched/heads/", StoreReferences.FETCHED_HEADS, "the clone-only prefix"),
-                    () -> assertEquals(expected, StoreReferences.FETCH_REF_SPECS,
+                    () -> assertEquals(StoreReferences.FETCH_REF_SPECS, expected,
                             "every pushed namespace is fetched forced, the branches below the prefix, the rest to the "
                                     + "same name"),
                     () -> assertTrue(expected.contains("+refs/heads/*:refs/fetched/heads/*"),
