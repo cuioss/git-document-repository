@@ -781,7 +781,8 @@ final class BranchHold {
                 return false;
             }
             Set<ByteBuffer> twice = new HashSet<>();
-            Map<ByteBuffer, Entry> held = entries(commit.getTree(), offense.restored().keySet(), twice);
+            Map<ByteBuffer, Entry> held = BranchHold.entries(reader, commit.getTree(), offense.restored().keySet(),
+                    twice);
             return twice.isEmpty() && offense.restored().entrySet().stream()
                     .allMatch(file -> file.getValue().contains(held.get(file.getKey())));
         }
@@ -850,7 +851,7 @@ final class BranchHold {
         private Map<ByteBuffer, Set<Entry>> merged(RevCommit ours, RevCommit theirs, Set<ByteBuffer> paths)
                 throws IOException {
             List<ObjectId> bases = mergeBases(ours, theirs);
-            boolean firstParentOnly = bases.size() > 1 || refused(bases, ours, theirs);
+            boolean firstParentOnly = bases.size() > 1 || BranchHold.refused(repository, reader, bases, ours, theirs);
             // the merge base is not read for a merge that takes the first parent: its tree may be too large to load
             Map<ByteBuffer, Entry> original = firstParentOnly ? Map.of() : baseEntries(bases, paths);
             Map<ByteBuffer, Entry> left = entries(ours.getTree(), paths);
@@ -869,11 +870,6 @@ final class BranchHold {
                 }
             }
             return restored;
-        }
-
-        /** Whether JGit's merger refuses the trees of a merge with at most one merge base ({@link BranchHold#refused}). */
-        private boolean refused(List<ObjectId> bases, RevCommit ours, RevCommit theirs) throws IOException {
-            return BranchHold.refused(repository, reader, bases, ours, theirs);
         }
 
         /** The states of the files in the first of the merge bases; none without a merge base. */
@@ -912,12 +908,6 @@ final class BranchHold {
         /** The state of each of the paths in a tree ({@link BranchHold#entries}). */
         private Map<ByteBuffer, Entry> entries(AnyObjectId tree, Set<ByteBuffer> paths) throws IOException {
             return BranchHold.entries(reader, tree, paths, new HashSet<>());
-        }
-
-        /** The state of each of the paths in a tree, the paths it holds twice added to {@code twice}. */
-        private Map<ByteBuffer, Entry> entries(AnyObjectId tree, Set<ByteBuffer> paths, Set<ByteBuffer> twice)
-                throws IOException {
-            return BranchHold.entries(reader, tree, paths, twice);
         }
     }
 
