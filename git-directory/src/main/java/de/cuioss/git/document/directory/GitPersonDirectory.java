@@ -36,6 +36,7 @@ import java.util.function.Supplier;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.CommitListener;
@@ -46,7 +47,6 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.tools.logging.CuiLogger;
-import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevWalk;
@@ -579,10 +579,11 @@ public final class GitPersonDirectory implements PersonDirectory {
      * catalogs share the repository.
      * <p>
      * The failures of reading the tip are results: {@link MainTip#read(Repository, MainTip.Scope)} returns those of the
-     * reference, the commit and the trees, and the blob read of {@link MainTip#content(String)} fails with an {@link IOException} or with the
-     * unchecked {@link LargeObjectException} that JGit 7.8.1 {@code ObjectLoader.getBytes(int)} declares for an object
-     * above its limit and, as {@code LargeObjectException.OutOfMemory}, for an array it cannot allocate; both become the
-     * passed-on {@link GitOutcome#FAILED} naming the exception class. A malformed YAML file is a result as well:
+     * reference, the commit and the trees, a tip commit or tree JGit cannot parse included, and the blob read of
+     * {@link MainTip#content(String)} fails with an {@link IOException}: {@link RepositoryReader#readBlob} of
+     * {@code git-core} turns the unchecked {@code LargeObjectException} JGit 7.8.1 raises for a blob it cannot hold in
+     * memory into a {@link org.eclipse.jgit.errors.CorruptObjectException}. Each becomes the passed-on
+     * {@link GitOutcome#FAILED} naming the exception class. A malformed YAML file is a result as well:
      * {@code DirectoryYaml} turns every {@code YamlEngineException} of snakeyaml-engine into
      * {@link StoreOutcome#MALFORMED}.
      *
@@ -606,7 +607,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         StoreResult<PersonIndex> indexed;
         try {
             indexed = PersonIndex.read(read, personsRepository(), previous);
-        } catch (IOException | LargeObjectException e) {
+        } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + e.getClass().getSimpleName()));
         }
         if (!indexed.isOk()) {
@@ -629,7 +630,7 @@ public final class GitPersonDirectory implements PersonDirectory {
     /**
      * Tells whether a tip is a commit or descends from it; a tip or a commit the clone cannot read counts as lacking
      * it, so the directory stays stale rather than serve an index that may lack the commit. That includes a commit on
-     * the way JGit cannot parse, which {@link CommitReads} converts into a
+     * the way JGit cannot parse, which {@link RepositoryReader} of {@code git-core} converts into a
      * {@link org.eclipse.jgit.errors.CorruptObjectException}, and an id that is no object id. Package-private as the
      * seam of a test that walks a history of the clone no fetch delivers.
      */
@@ -642,11 +643,12 @@ public final class GitPersonDirectory implements PersonDirectory {
         }
         // JGit 7.8.1 RevWalk.isMergedInto(base, tip): true when a path of commits leads from tip to base, the merge
         // base walk; it throws MissingObjectException, IncorrectObjectTypeException or IOException, caught here, and
-        // CommitReads turns an unchecked parse failure of a commit on the way into CorruptObjectException, an
+        // RepositoryReader turns an unchecked parse failure of a commit on the way into CorruptObjectException, an
         // IOException; ObjectId.fromString throws an IllegalArgumentException for an id that is no object id
         try (var walk = new RevWalk(repository)) {
-            return CommitReads.isMergedInto(walk, CommitReads.parseCommit(walk, ObjectId.fromString(commitId)),
-                    CommitReads.parseCommit(walk, ObjectId.fromString(tipId)));
+            return RepositoryReader.isMergedInto(walk,
+                    RepositoryReader.parseCommit(walk, ObjectId.fromString(commitId)),
+                    RepositoryReader.parseCommit(walk, ObjectId.fromString(tipId)));
         } catch (IOException | IllegalArgumentException e) {
             return false;
         }

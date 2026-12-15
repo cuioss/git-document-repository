@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -51,10 +52,15 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.InvalidObjectIdException;
+import org.eclipse.jgit.errors.LargeObjectException;
+import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
@@ -62,6 +68,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * GDR-DIR-3, GDR-DIR-5: one save of a person entry through {@link PersonSave} against a {@code git-testing} local
@@ -194,7 +202,8 @@ class PersonSaveTest {
 
     /**
      * Asserts that the blob id read fails as {@link UncheckedIOException} whose cause is the
-     * {@link CorruptObjectException} of {@link CommitReads}, which keeps the exception of JGit as its cause.
+     * {@link CorruptObjectException} of {@code RepositoryReader} of {@code git-core}, which keeps the exception of JGit
+     * as its cause.
      */
     private static void assertMalformed(Class<? extends RuntimeException> jgitCause, Executable read, String message) {
         var failure = assertThrows(UncheckedIOException.class, read, message);
@@ -202,22 +211,81 @@ class PersonSaveTest {
         assertInstanceOf(jgitCause, corrupt.getCause(), message);
     }
 
-    @Test
-    @DisplayName("GDR-DIR-3: the blob id of the person save fails as an I/O failure on a commit or tree JGit cannot parse")
-    void shouldFailTheBlobIdOfAMalformedCommit(@InMemory Repository repository) throws Exception {
-        var broken = MalformedCommits.invalidTreeIdCommit(repository);
-        String persons = PersonIndex.PERSONS.substring(0, PersonIndex.PERSONS.length() - 1);
+    /** The malformed commit shapes of {@link MalformedObjects}, each with the exception JGit 7.8.1 raises on it. */
+    enum CommitShape {
+
+        /** A tree line that is no object id. */
+        INVALID_TREE_ID(InvalidObjectIdException.class),
+
+        /** A parent line that is no object id. */
+        INVALID_PARENT_ID(InvalidObjectIdException.class),
+
+        /** A commit that ends right after its tree line. */
+        ENDS_AFTER_TREE_LINE(ArrayIndexOutOfBoundsException.class),
+
+        /** A parent line naming its own tree, which JGit 7.8.1 {@code RevWalk.lookupCommit} casts. */
+        PARENT_IS_ITS_TREE(ClassCastException.class),
+
+        /** A commit above the stream threshold of the in-memory object database and the walk load limit. */
+        LARGE(LargeObjectException.class);
+
+        private final Class<? extends RuntimeException> raised;
+
+        CommitShape(Class<? extends RuntimeException> raised) {
+            this.raised = raised;
+        }
+
+        /** Writes the shape into the repository and returns its id. */
+        ObjectId write(Repository repository) throws IOException {
+            return switch (this) {
+                case INVALID_TREE_ID -> MalformedObjects.invalidTreeIdCommit(repository);
+                case INVALID_PARENT_ID -> MalformedObjects.invalidParentIdCommit(repository,
+                        MalformedObjects.emptyTree(repository));
+                case ENDS_AFTER_TREE_LINE -> MalformedObjects.endsAfterTreeLineCommit(repository,
+                        MalformedObjects.emptyTree(repository));
+                case PARENT_IS_ITS_TREE -> MalformedObjects.parentIsItsTreeCommit(repository,
+                        MalformedObjects.emptyTree(repository));
+                case LARGE -> large(repository);
+            };
+        }
+
+        /** Writes a large commit and lets the in-memory object database stream it from its size on. */
+        private static ObjectId large(Repository repository) throws IOException {
+            int size = MalformedObjects.WALK_LOAD_LIMIT + Generators.integers(1, 4096).next();
+            var id = MalformedObjects.largeCommit(repository, MalformedObjects.emptyTree(repository), size);
+            ((InMemoryRepository) repository).getObjectDatabase().getReaderOptions().setStreamFileThreshold(size);
+            return id;
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(CommitShape.class)
+    @DisplayName("GDR-DIR-3: the blob id of the person save fails as an I/O failure on a commit JGit cannot parse")
+    void shouldFailTheBlobIdOfAMalformedCommit(CommitShape shape, @InMemory Repository repository) throws Exception {
+        var broken = shape.write(repository);
         String entry = new Pseudonyms().next();
-        var truncated = MalformedCommits.truncatedDirectoryCommit(repository, persons, entry + ".yaml");
 
         try (ObjectReader reader = repository.newObjectReader()) {
             var objects = PersonSave.TipObjects.of(reader);
 
-            assertAll(
-                    () -> assertMalformed(InvalidObjectIdException.class,
-                            () -> objects.blobId(broken.name(), path(entry)), "a commit JGit cannot parse"),
-                    () -> assertMalformed(ArrayIndexOutOfBoundsException.class,
-                            () -> objects.blobId(truncated.name(), path(entry)), "a tree that ends inside an entry"));
+            assertMalformed(shape.raised, () -> objects.blobId(broken.name(), path(entry)), shape.name());
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(TreeCut.class)
+    @DisplayName("GDR-DIR-3: the blob id of the person save fails as an I/O failure on a tree cut inside its entry")
+    void shouldFailTheBlobIdOfATruncatedTree(TreeCut cut, @InMemory Repository repository) throws Exception {
+        String persons = PersonIndex.PERSONS.substring(0, PersonIndex.PERSONS.length() - 1);
+        String entry = new Pseudonyms().next();
+        var truncated = MalformedObjects.commit(repository,
+                MalformedObjects.truncatedDirectoryTree(repository, persons, entry + ".yaml", cut), word());
+
+        try (ObjectReader reader = repository.newObjectReader()) {
+            var objects = PersonSave.TipObjects.of(reader);
+
+            assertMalformed(ArrayIndexOutOfBoundsException.class,
+                    () -> objects.blobId(truncated.name(), path(entry)), cut.name());
         }
     }
 

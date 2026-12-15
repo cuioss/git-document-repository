@@ -318,7 +318,9 @@ entry file (xref:design.adoc#pseudonyms[Design, Pseudonyms]).
 
 A failed read of `main`, the tip or a blob of it unreadable, is a passed-on `FAILED` naming the exception class; a tip
 commit or tree JGit cannot parse is one too, `refs/heads/main: CorruptObjectException`, never a raw JGit exception
-(`MainTipTest`). Any other exception of a read propagates unchanged:
+(`MainTipTest`), and so is a blob JGit cannot hold in memory. Every read of a commit, tree or blob goes through
+`RepositoryReader` of `git-core`, which converts JGit's unchecked failures into `CorruptObjectException`. Any other
+exception of a read propagates unchanged:
 
 * out of `attach`, also from a read the subscription runs before it returns; nothing stays subscribed or published,
   so the instance may be attached again;

@@ -791,13 +791,13 @@ Two rules keep a failed read from being served as current, without a catch:
   completed, before the unchecked exception propagates. Every later read answers `UNAVAILABLE` with the fixed detail
   `Catalogs.STALE` or `GitPersonDirectory.STALE`, until the next commit of `main` is read successfully. The read and the
   mark are one operation under the monitor of the instance, so no other read publishes between them.
-* *Malformed commits.* A commit or tree a remote may send that JGit 7.8.1 reads with an unchecked exception
-  (`InvalidObjectIdException`, `ArrayIndexOutOfBoundsException`, `ClassCastException`, checked against the sources of
-  `org.eclipse.jgit` 7.8.1.202611041320-r) is converted by the package-private `CommitReads` into a
-  `CorruptObjectException`, an `IOException`, that keeps the JGit exception as its cause. It mirrors `CommitParsing` of
-  `git-store` (xref:../../git-store/doc/design.adoc#failure-analysis[`git-store`, Failure analysis]), which is
-  package-private there, so the module edge stays as it is. `MainTip.read`, `PersonSave.TipObjects.blobId` and
-  `GitPersonDirectory.contains` parse and walk through it.
+* *Malformed commits.* A commit, tree or blob a remote may send that JGit 7.8.1 reads with an unchecked exception
+  (`InvalidObjectIdException`, `ArrayIndexOutOfBoundsException`, `ClassCastException`, `LargeObjectException`, checked
+  against the sources of `org.eclipse.jgit` 7.8.1.202611041320-r) is converted by `RepositoryReader` of `git-core`
+  (xref:../../git-core/doc/design.adoc[`git-core`, design]) into a `CorruptObjectException`, an `IOException`, that
+  keeps the JGit exception as its cause. The module keeps no conversion of its own: `MainTip.read` and
+  `MainTip.content`, `PersonSave.TipObjects.content` and `blobId`, and `GitPersonDirectory.contains` parse, walk and
+  read through it.
 
 [cols="2,3,3"]
 |===
@@ -809,16 +809,17 @@ a|Reading the tip of `main` and its blobs, and parsing the YAML files:
 * `MainTip.read` returns the failures of reading the reference, the commit and the trees of its scope as results, the
   passed-on `FAILED` naming the exception class, `refs/heads/main: CorruptObjectException` for a tip commit or a tree
   of the scope JGit cannot parse (`MainTipTest`); an unchecked exception of the reference read propagates.
-* `MainTip.content` reads a blob through JGit 7.8.1 `ObjectLoader.getBytes(int)`, which declares `IOException`,
-  `MissingObjectException` (an `IOException`) and the unchecked `LargeObjectException`: for an object above the limit
-  and, as `LargeObjectException.OutOfMemory`, for an array it cannot allocate (checked against
-  `org/eclipse/jgit/lib/ObjectLoader.java` of `org.eclipse.jgit` 7.8.1.202611041320-r).
+* `MainTip.content` reads a blob through `RepositoryReader.readBlob`, which asks the size before it reads and throws
+  `IOException`, `MissingObjectException` (an `IOException`) or, for the unchecked `LargeObjectException` that JGit
+  7.8.1 `ObjectLoader.getBytes(int)` declares for an object it cannot hold in memory, a `CorruptObjectException` with
+  that exception as its cause (checked against `org/eclipse/jgit/lib/ObjectLoader.java` of `org.eclipse.jgit`
+  7.8.1.202611041320-r).
 * `DirectoryYaml` turns every `YamlEngineException` of snakeyaml-engine 3.2 into `MALFORMED`; it is the superclass of
   `ReaderException`, and through `MarkedYamlEngineException` of `ScannerException` and `ParserException` (checked
   against the 3.2 classes), so none escapes.
 * `FormSchema.parse` of `git-forms` returns a refusal of an application catalog's schema as its result.
-a|`load` catches `IOException \| LargeObjectException` around the file reads and returns the passed-on `FAILED`
-naming the exception class, which the attach returns. Every other exception propagates out of `attach`.
+a|`load` catches `IOException`, a `CorruptObjectException` included, around the file reads and returns the passed-on
+`FAILED` naming the exception class, which the attach returns. Every other exception propagates out of `attach`.
 
 The attach reserves the clone, then opens the try-with-resources resource `AttachRollback` before it subscribes. Unless
 the attach succeeded, its close rolls back:
@@ -860,13 +861,13 @@ author of every draft, save and finalize, then passes that `UNAVAILABLE` on with
 
 |`GitPersonDirectory.contains`, whether a published tip holds a commit a save reported saved
 |A commit on the way JGit cannot parse, or an id that is no object id.
-|`CommitReads` converts the parse failure into `CorruptObjectException`, caught as an `IOException` together with the
+|`RepositoryReader` converts the parse failure into `CorruptObjectException`, caught as an `IOException` together with the
 `IllegalArgumentException` of `ObjectId.fromString`: the tip counts as lacking the commit, so the directory stays stale
 rather than serve an index that may lack it (`GitPersonDirectoryTest.shouldTreatAnUnparsableHistoryAsLackingTheCommit`).
 
 |`PersonSave.TipObjects.blobId`, the blob of a person entry on a commit
 |The commit or a tree on the path JGit cannot parse.
-|`CommitReads` converts it into `CorruptObjectException` with the JGit exception as its cause, thrown wrapped in
+|`RepositoryReader` converts it into `CorruptObjectException` with the JGit exception as its cause, thrown wrapped in
 `UncheckedIOException`, which ends the save as the passed-on `FAILED`, as for any other I/O failure of the read
 (`PersonSaveTest.shouldFailTheBlobIdOfAMalformedCommit`).
 

@@ -71,8 +71,8 @@ extension point: its rules cannot be replaced or extended.
   makes the catalog unreadable the same way. Any other exception of the validation propagates: out of `attach`, or
   from a read after a commit of `main` to the caller of the `save`, `finalizeVersion` or `fetch` that delivered it,
   after the read marked the catalogs stale.
-* An unreadable tip or blob of `main`, a malformed commit or tree included, marks the catalogs stale
-  (`GIT_DIRECTORY-102`). While stale, every resolution of every catalog answers `UNAVAILABLE` until the next commit of
+* An unreadable tip or blob of `main`, a malformed commit or tree included, which `RepositoryReader` of `git-core`
+  reports as `CorruptObjectException`, marks the catalogs stale (`GIT_DIRECTORY-102`). While stale, every resolution of every catalog answers `UNAVAILABLE` until the next commit of
   `main` is read (xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis]).
 * The id of an entry file reaches the log in its path, so an id must name no person.
 

@@ -31,7 +31,6 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.tools.logging.CuiLogger;
-import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
@@ -343,10 +342,11 @@ public final class Catalogs implements CatalogResolver {
      * only, also where the persons share the repository.
      * <p>
      * The failures of reading the tip are results: {@link MainTip#read(Repository, MainTip.Scope)} returns those of the
-     * reference, the commit and the trees, and the blob read of {@link MainTip#content(String)} fails with an {@link IOException} or with the
-     * unchecked {@link LargeObjectException} that JGit 7.8.1 {@code ObjectLoader.getBytes(int)} declares for an object
-     * above its limit and, as {@code LargeObjectException.OutOfMemory}, for an array it cannot allocate; both become the
-     * passed-on {@link GitOutcome#FAILED} naming the exception class. A malformed YAML file is a result as well:
+     * reference, the commit and the trees, a tip commit or tree JGit cannot parse included, and the blob read of
+     * {@link MainTip#content(String)} fails with an {@link IOException}: {@code RepositoryReader.readBlob} of
+     * {@code git-core} turns the unchecked {@code LargeObjectException} JGit 7.8.1 raises for a blob it cannot hold in
+     * memory into a {@link org.eclipse.jgit.errors.CorruptObjectException}. Each becomes the passed-on
+     * {@link GitOutcome#FAILED} naming the exception class. A malformed YAML file is a result as well:
      * {@code DirectoryYaml} turns every {@code YamlEngineException} of snakeyaml-engine into a refusal of its catalog.
      *
      * @throws RuntimeException any other unchecked exception, which propagates unchanged
@@ -369,7 +369,7 @@ public final class Catalogs implements CatalogResolver {
         CatalogSnapshot loaded;
         try {
             loaded = CatalogSnapshot.read(read, configuration, configuration.repository(), previous);
-        } catch (IOException | LargeObjectException e) {
+        } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + e.getClass().getSimpleName()));
         }
         state.set(new Published(loaded, false));

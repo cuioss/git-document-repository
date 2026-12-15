@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,13 +37,19 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.Repository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * GDR-DIR-2: {@link MainTip#read(org.eclipse.jgit.lib.Repository, MainTip.Scope)} walks only the scope of its reader,
@@ -138,10 +145,44 @@ class MainTipTest {
                 () -> assertEquals(PersonIndex.TOO_MANY_ENTRIES, index.detail(), "as too many entries"));
     }
 
-    @Test
+    /**
+     * The malformed commit shapes of {@link MalformedObjects} a repository on disk can hold: a tip commit of each makes
+     * JGit 7.8.1 raise an unchecked exception in the commit parse, which {@code RepositoryReader} of {@code git-core}
+     * converts.
+     */
+    enum CommitShape {
+
+        /** A tree line that is no object id. */
+        INVALID_TREE_ID,
+
+        /** A parent line that is no object id. */
+        INVALID_PARENT_ID,
+
+        /** A commit that ends right after its tree line. */
+        ENDS_AFTER_TREE_LINE,
+
+        /** A parent line naming its own tree, which JGit 7.8.1 {@code RevWalk.lookupCommit} casts. */
+        PARENT_IS_ITS_TREE;
+
+        /** Writes the shape into the repository and returns its id. */
+        ObjectId write(Repository repository) throws IOException {
+            return switch (this) {
+                case INVALID_TREE_ID -> MalformedObjects.invalidTreeIdCommit(repository);
+                case INVALID_PARENT_ID -> MalformedObjects.invalidParentIdCommit(repository,
+                        MalformedObjects.emptyTree(repository));
+                case ENDS_AFTER_TREE_LINE -> MalformedObjects.endsAfterTreeLineCommit(repository,
+                        MalformedObjects.emptyTree(repository));
+                case PARENT_IS_ITS_TREE -> MalformedObjects.parentIsItsTreeCommit(repository,
+                        MalformedObjects.emptyTree(repository));
+            };
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(CommitShape.class)
     @DisplayName("GDR-DIR-2: a tip commit JGit cannot parse is FAILED, naming the converted class only")
-    void shouldFailOnMalformedTipCommit(@Remote LocalRemote remote) throws Exception {
-        MalformedCommits.pointMainAt(remote.repository(), MalformedCommits.invalidTreeIdCommit(remote.repository()));
+    void shouldFailOnMalformedTipCommit(CommitShape shape, @Remote LocalRemote remote) throws Exception {
+        MalformedObjects.writeLooseRef(remote.repository(), MainTip.MAIN, shape.write(remote.repository()));
 
         var result = MainTip.read(remote.repository(), PersonIndex.SCOPE);
 
@@ -151,13 +192,14 @@ class MainTipTest {
                         result.detail(), "naming the converted class"));
     }
 
-    @Test
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(TreeCut.class)
     @DisplayName("GDR-DIR-2: a tree of the scope that ends inside an entry is FAILED, naming the converted class only")
-    void shouldFailOnTruncatedTreeOfTheScope(@Remote LocalRemote remote) throws Exception {
+    void shouldFailOnTruncatedTreeOfTheScope(TreeCut cut, @Remote LocalRemote remote) throws Exception {
         String persons = PersonIndex.PERSONS.substring(0, PersonIndex.PERSONS.length() - 1);
-        String name = word();
-        var tip = MalformedCommits.truncatedDirectoryCommit(remote.repository(), persons, name);
-        MalformedCommits.pointMainAt(remote.repository(), tip);
+        var tree = MalformedObjects.truncatedDirectoryTree(remote.repository(), persons, word() + ".yaml", cut);
+        MalformedObjects.writeLooseRef(remote.repository(), MainTip.MAIN,
+                MalformedObjects.commit(remote.repository(), tree, word()));
 
         var result = MainTip.read(remote.repository(), PersonIndex.SCOPE);
 

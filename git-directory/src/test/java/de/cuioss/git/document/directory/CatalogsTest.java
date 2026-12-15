@@ -62,11 +62,13 @@ import de.cuioss.git.document.store.CommitListener;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -1089,6 +1091,55 @@ class CatalogsTest {
                             "GIT_DIRECTORY-102: Could not read in repository " + alias
                                     + " the catalogs, marking the directory stale"),
                     () -> assertTrue(resolves(catalogs, "role", "auditor"), "the next read clears the mark"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-1: an attach on a clone whose main is a commit JGit cannot parse is FAILED, naming the converted class")
+    void shouldFailAttachOnMalformedTipCommit(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            MalformedObjects.writeLooseRef(opened.repository(), MainTip.MAIN,
+                    MalformedObjects.invalidTreeIdCommit(opened.repository()));
+
+            var failed = catalogs.attach(opened.writer(), opened.repository());
+            var resolved = catalogs.resolve("role", "auditor");
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                            failed.outcome(), "the attach passes the failed read on"),
+                    () -> assertEquals(MainTip.MAIN + ": " + CorruptObjectException.class.getSimpleName(),
+                            failed.detail(), "naming the converted class"),
+                    () -> assertEquals(Catalogs.NOT_ATTACHED, resolved.detail(), "nothing stays attached"));
+        }
+    }
+
+    @Test
+    // a tip of the clone that no fetch delivers is read through the package-private seam refresh()
+    @DisplayName("GDR-DIR-1: a refresh onto a commit JGit cannot parse marks the catalogs stale")
+    void shouldBeStaleAfterRefreshOntoMalformedCommit(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+            MalformedObjects.writeLooseRef(opened.repository(), MainTip.MAIN,
+                    MalformedObjects.endsAfterTreeLineCommit(opened.repository(),
+                            MalformedObjects.emptyTree(opened.repository())));
+
+            catalogs.refresh();
+            var resolved = catalogs.resolve("role", "auditor");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, resolved.outcome(), "resolve while stale"),
+                    () -> assertEquals(Catalogs.STALE, resolved.detail(), "the fixed detail"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-102: Could not read in repository " + alias
+                                    + " the catalogs, marking the directory stale"));
         }
     }
 

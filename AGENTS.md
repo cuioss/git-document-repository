@@ -131,9 +131,9 @@ entry is deleted.
 confirmation and erasure, each write taking an `Attestation`. Both are built by `from` from the shared configuration
 (read by the package-private `DirectoryConfiguration`) and attached to a writer. They answer from memory and reread
 on every new commit of `main`. A reread that fails, as a result or by an unchecked exception, marks them stale (fail
-closed): every read answers `UNAVAILABLE` until the next commit of `main` is read. The package-private `CommitReads`
-converts malformed commits with their cause. An entry holds the `SubjectHash` (SHA-256), never authority or subject.
-`GitPersonDirectory` is provided to `ServiceLoader`. Details: [`git-directory/README.adoc`](git-directory/README.adoc).
+closed): every read answers `UNAVAILABLE` until the next commit of `main` is read. Every read of a commit, tree or
+blob goes through `RepositoryReader` of `git-core`; the module keeps no conversion of its own. An entry holds the
+`SubjectHash` (SHA-256), never authority or subject. `GitPersonDirectory` is provided to `ServiceLoader`. Details: [`git-directory/README.adoc`](git-directory/README.adoc).
 
 ## Build checks
 

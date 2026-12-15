@@ -28,11 +28,11 @@ import java.util.TreeSet;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.StoreResult;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
@@ -54,10 +54,11 @@ import org.jspecify.annotations.Nullable;
  * {@code PathFilterGroup} includes a path that is a scope path, lies below one, or is a directory on the way to one;
  * {@code TreeWalk.isSubtree} and {@code TreeWalk.enterSubtree} descend into a directory only when called).
  * <p>
- * A clone without {@code main} has an empty tip: no commit and no file. Every blob is read only after
- * {@link ObjectLoader#getSize()} showed at most {@value DirectoryYaml#MAX_FILE_BYTES} bytes, since JGit 7.8.1
- * {@code ObjectLoader.getBytes(int)} returns a cached object whole whatever its limit (as {@code KindConfiguration} of
- * {@code git-forms} notes).
+ * A clone without {@code main} has an empty tip: no commit and no file. Every commit, tree and blob is read through
+ * {@link RepositoryReader} of {@code git-core}, which converts JGit's unchecked parse failures into a
+ * {@link org.eclipse.jgit.errors.CorruptObjectException}; a blob is read by {@link RepositoryReader#readBlob} only after
+ * its size showed at most {@value DirectoryYaml#MAX_FILE_BYTES} bytes, since JGit 7.8.1
+ * {@code ObjectLoader.getBytes(int)} returns a cached object whole whatever its limit.
  * <p>
  * The tip read with the scope of {@link CatalogSnapshot#scope(DirectoryConfiguration)} is the
  * {@link CatalogSnapshot.Source} {@link Catalogs} reads its catalogs from; the tip read with {@link PersonIndex#SCOPE}
@@ -129,8 +130,8 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
      * @return {@link de.cuioss.git.document.store.StoreOutcome#OK} with the tip, empty when the clone has no
      *         {@code main}; or the passed-on {@link GitOutcome#FAILED} naming the exception class when the reference,
      *         the commit or a tree cannot be read, a tip commit or a tree JGit cannot parse included, which
-     *         {@link CommitReads} converts into an {@link org.eclipse.jgit.errors.CorruptObjectException} keeping the
-     *         JGit exception as its cause
+     *         {@link RepositoryReader} of {@code git-core} converts into an
+     *         {@link org.eclipse.jgit.errors.CorruptObjectException} keeping the JGit exception as its cause
      * @throws NullPointerException if an argument is {@code null}
      */
     static StoreResult<MainTip> read(Repository repository, Scope scope) {
@@ -143,8 +144,8 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
                 return StoreResult.ok(new MainTip(repository, null, Map.of()));
             }
             try (ObjectReader reader = repository.newObjectReader(); RevWalk commits = new RevWalk(reader)) {
-                RevTree tree = CommitReads.parseCommit(commits, commitId).getTree();
-                Map<String, String> files = CommitReads.read(tree, "tree", () -> walk(reader, tree, scope));
+                RevTree tree = RepositoryReader.parseCommit(commits, commitId).getTree();
+                Map<String, String> files = RepositoryReader.read(tree, "tree", () -> walk(reader, tree, scope));
                 return StoreResult.ok(new MainTip(repository, commitId.name(), files));
             }
         } catch (IOException e) {
@@ -206,8 +207,11 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
      * @param path the repository-relative path
      * @return the content, or empty when the file is larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes; the
      *         content is not read then
-     * @throws IOException          if the blob cannot be read
-     * @throws NullPointerException if {@code path} is {@code null}
+     * @throws org.eclipse.jgit.errors.CorruptObjectException if JGit cannot read the blob in one piece, with its
+     *                                                        {@link org.eclipse.jgit.errors.LargeObjectException} as
+     *                                                        the cause ({@link RepositoryReader#readBlob})
+     * @throws IOException              if the blob cannot be read
+     * @throws NullPointerException     if {@code path} is {@code null}
      * @throws IllegalArgumentException if the tip holds no file at {@code path}
      */
     @Override
@@ -217,11 +221,7 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
             throw new IllegalArgumentException("no file at the path");
         }
         try (ObjectReader reader = repository.newObjectReader()) {
-            ObjectLoader loader = reader.open(ObjectId.fromString(blobId), Constants.OBJ_BLOB);
-            if (loader.getSize() > DirectoryYaml.MAX_FILE_BYTES) {
-                return Optional.empty();
-            }
-            return Optional.of(loader.getBytes(DirectoryYaml.MAX_FILE_BYTES));
+            return RepositoryReader.readBlob(reader, ObjectId.fromString(blobId), DirectoryYaml.MAX_FILE_BYTES);
         }
     }
 

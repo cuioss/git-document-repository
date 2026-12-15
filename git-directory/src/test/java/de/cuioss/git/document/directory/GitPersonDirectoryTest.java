@@ -63,6 +63,7 @@ import de.cuioss.git.document.store.StoreProviders;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
@@ -1038,10 +1039,13 @@ class GitPersonDirectoryTest {
     @Test
     @DisplayName("GDR-DIR-2: a tip whose history JGit cannot parse lacks the saved commit, so the directory stays stale")
     void shouldTreatAnUnparsableHistoryAsLackingTheCommit(@InMemory Repository repository) throws Exception {
-        var saved = MalformedCommits.childOf(repository);
-        var afterHeader = MalformedCommits.childOf(repository, MalformedCommits.endsAfterTreeLineCommit(repository));
-        var afterInvalidId = MalformedCommits.childOf(repository, MalformedCommits.invalidTreeIdCommit(repository));
-        var parentIsItsTree = MalformedCommits.parentIsItsTreeCommit(repository);
+        var empty = MalformedObjects.emptyTree(repository);
+        var saved = MalformedObjects.commit(repository, empty, word());
+        var afterHeader = MalformedObjects.commit(repository, empty, word(),
+                MalformedObjects.endsAfterTreeLineCommit(repository, empty));
+        var afterInvalidId = MalformedObjects.commit(repository, empty, word(),
+                MalformedObjects.invalidTreeIdCommit(repository));
+        var parentIsItsTree = MalformedObjects.parentIsItsTreeCommit(repository, empty);
 
         assertAll(
                 () -> assertFalse(GitPersonDirectory.contains(repository, afterHeader.name(), saved.name()),
