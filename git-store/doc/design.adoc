@@ -1928,10 +1928,13 @@ never from the repository.
 * `BranchHold.open` runs in `StoreWriter.open` under the shared maintenance side and the transport lock, before the
   writer is returned. A branch without a fetched reference, in a new clone or a clone written before the namespace,
   first gets one at its tip. Then every commit of every fetched tip is checked.
-* A fetch checks the commits reachable from the fetched tip and not from the branch's current tip, when that tip lies
-  on the first-parent chain of the fetched tip and the file lists the same lines as at the previous check
+* A fetch checks the commits reachable from the fetched tip and not from the branch's current tip, when that tip is
+  the one this writer's hold left the branch at, or a commit this writer pushed onto tips its hold checked, lies on the
+  first-parent chain of the fetched tip, and the file lists the same lines as at the previous check
   (`AllowedSigners.sameLines`). Otherwise, also after any change of the file, it checks every commit again, since a
-  changed file may make an earlier commit offending or restoring.
+  changed file may make an earlier commit offending or restoring. The checked tips are kept per writer: writers that
+  share a clone share its branches, and a tip another writer moved a branch to was not checked by this one, so it is
+  checked again with its history.
 * It also checks every commit again when one of those added commits is offending, since that commit may take over the
   states of an offense before the current tip, and after a hold that failed part way, which may have moved some
   branches under a file that the next hold no longer reads.
@@ -1943,7 +1946,10 @@ and mode; an absent file is a state of its own. A directory of the file's name i
 and an empty directory added beside a file changes no file, so it neither restores the file nor stands in the way of a
 repair. Its path is compared byte for byte, so a name that is not UTF-8 and an
 empty name are found: JGit's `PathFilter.create` encodes a path as UTF-8 and refuses an empty one (checked in the
-sources of JGit 7.8.1.202611041320-r).
+sources of JGit 7.8.1.202611041320-r). A commit whose tree holds a restored file twice, which a pushed tree can, restores
+nothing: a reader takes the first entry (`TreeWalk.forPath` returns at the first match, same sources), so a second
+entry of the restored state would release the hold while readers still get the offending content. A commit holding the
+file once restores as before.
 
 [cols="2,3"]
 |===
@@ -1990,8 +1996,9 @@ unresolved offending commit is reachable; without one the branch is absent from 
 fetched tip is recorded as `StoreWriter.HeldBranch(branch, heldCommitId, offendingCommitId)`: the full branch name, the
 held commit (`null` when the branch is absent) and the oldest unresolved offending commit the next commit of the chain
 reaches. The record carries the branch name and commit ids only, never a key, principal or path. `StoreWriter.heldBranches()` returns the
-holds as the last open or fetch left them, sorted by branch. A hold is released by the hold after which the fetched tip
-reaches no unresolved offending commit, or finds the branch deleted on the remote.
+holds as the last open or fetch left them, sorted by branch. A hold is released in one of two ways: by the hold after
+which the fetched tip reaches no unresolved offending commit, the branch reading on to that tip; or when the remote
+deleted the branch, the clone's branch then deleted with it and nothing restored.
 
 *Compare-and-swap.* The hold moves `refs/heads/<branch>` by a compare-and-swap expecting the tip it read before the
 check, forced since a hold may move the branch back, and without a reflog. A lost swap reads both tips again and checks
@@ -2009,7 +2016,7 @@ writable: they are never pushed (<<GDR-STORE-2>>). No configuration overrides th
 
 *Own commits.* The store does not push a commit its own hold would hold. Before the push, a save checks the commit it
 wrote, and a finalize the version commit before it writes the version reference, with `SignatureVerification.holdCheck`
-against the allowed signers of `signing.allowed-signers` (`BranchHold.outsidePaths`). The commit is compared with each
+against the allowed signers of `signing.allowed-signers` (`BranchHold.beforePush`). The commit is compared with each
 of its parents (_Changed paths_ above), so a version that merges the working branch into `main` changes what differs
 from either. When the check is
 `OUTSIDE_PATHS`, which happens only when the store's own signing key is listed with `paths` that do not cover what the
@@ -2021,12 +2028,19 @@ kept. Pushed, the commit would be held by the next open or fetch of every clone,
 `AllowedSigners.from`, and a commit that cannot be read as the passed-on `FAILED` naming the exception class. The
 refusal is logged at debug level with the alias only.
 
+The history below the commit was checked by the hold of the attempt, with the file as it read it then. When the file
+lists other lines at the check before the push, that history was not judged with them, so the check walks the commit's
+whole history again with the new file, as a hold on open does. A commit on a history the new file would hold is
+refused the same way, with the detail `<target branch>: held before <offending commit id>`, and nothing pushed; the
+next fetch then holds the branch.
+
 *Checkpoints.* While any branch is held, a due check creates no new checkpoint; versions are still anchored, and the
 due checkpoint is created by the first due check after every hold is released (<<GDR-STORE-16>>, owner's decision q6).
 
 *Log records.* A new or changed hold is logged once as `GIT_STORE-115` (WARN) with the alias, the held commit
 (`none` for an absent branch) and the offending commit; a release as `GIT_STORE-11` (INFO) with the alias, the
-offending commit and the commit the branch points at now. Neither names the branch, whose name may carry a document id,
+offending commit and the commit the branch points at now, `none` when the release is the deletion of the branch on the
+remote. Neither names the branch, whose name may carry a document id,
 nor a key, principal or path (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3];
 `git-store/doc/LogMessages.adoc`).
 
@@ -2075,7 +2089,10 @@ pair.
   combined one, with and without a commit above the bound in the history; on a
   loose object that cannot be loaded whole, `open` holds it and moves the branch back, with and without the fetched
   reference; an own save or finalize above the bound is `REFUSED` and not pushed, and an own save above the bound is
-  pushed without a restricted key.
+  pushed without a restricted key. A commit holding a restored file twice restores nothing and one holding it once
+  restores; a tip another writer of the same clone moved a branch to is checked with its history and held; a save
+  whose allowed signers change during its attempt is `REFUSED` with `held before` when the new list holds the history
+  it builds on, nothing pushed and the draft kept.
 * `AnchorEngineTest` (nested class `Held`): no checkpoint while a branch is held, the version anchored, the checkpoint
   created after the release.
 * `StoreReferencesTest`: the namespace and its specifications; `PUSH_REF_SPECS` never carry `refs/fetched/`.

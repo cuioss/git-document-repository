@@ -629,6 +629,122 @@ class BranchHoldTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-STORE-26: a save whose signers list changes during the attempt is refused when the new list holds the history it builds on")
+    void historyCheckedAgainWhenTheListChangesDuringASave(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var third = commit(remote.repository(), StoreReferences.MAIN, keys.restricted(),
+                files(history.inside(), paths.outside(), word()), history.second());
+        var mainKey = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.MAIN)), "R-" + word()));
+        var author = persons.caller(word() + "P0");
+        // every key listed without paths: nothing is held, and main of the clone reads the third commit
+        var lenient = List.of(keys.restrictedPrincipal() + " " + keys.restricted().publicKeyLine(),
+                keys.unrestrictedPrincipal() + " " + keys.unrestricted().publicKeyLine(),
+                word() + "@example.org " + keys.writer().key().publicKeyLine());
+        var file = signersFile(lenient);
+        var strict = keys.lines(paths);
+
+        try (var writer = value(open(remote, keys, file))) {
+            var opened = tip(writer.repository(), StoreReferences.MAIN);
+            value(writer.draft(author, mainKey,
+                    List.of(new GitTreeEdit.Put(paths.other(), word().getBytes(StandardCharsets.UTF_8))), word()));
+            // the step runs after the hold of the attempt and before the check of the written commit
+            var saved = writer.save(author, ATTESTATION, mainKey, Map.of(), word(), attempt -> {
+                try {
+                    Files.writeString(file, String.join("\n", strict) + "\n");
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                return new SaveStep.Edits(List.of());
+            });
+
+            var notSaved = assertInstanceOf(SaveResult.NotSaved.class, saved, () -> "the save is refused: " + saved);
+            assertAll(
+                    () -> assertEquals(third, opened, "nothing was held under the first list"),
+                    () -> assertEquals(StoreOutcome.REFUSED, notSaved.outcome(), "refused"),
+                    () -> assertEquals(StoreReferences.MAIN + BranchHold.HELD_BEFORE + third.name(),
+                            notSaved.reason(), "the detail names the branch and the commit the new list holds"),
+                    () -> assertEquals(third, tip(remote.repository(), StoreReferences.MAIN),
+                            "nothing is pushed"),
+                    () -> assertFalse(writer.repository().getRefDatabase().getRefsByPrefix(StoreReferences.DRAFTS)
+                            .isEmpty(), "the draft is kept"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a tip another writer of the clone moved the branch to is checked with its history")
+    void tipMovedByAnotherWriterCheckedAgain(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var gitDir = temp.resolve(word() + ".git");
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths)), gitDir))) {
+            var before = writer.heldBranches();
+            var third = commit(remote.repository(), StoreReferences.MAIN, keys.restricted(),
+                    files(history.inside(), paths.outside(), word()), history.second());
+            List<StoreWriter.HeldBranch> held;
+            // a writer of the same clone that checks nothing reads main on to the third commit
+            try (var other = value(open(remote, keys, null, gitDir))) {
+                value(other.fetch());
+                held = other.heldBranches();
+            }
+            var movedByTheOther = tip(writer.repository(), StoreReferences.MAIN);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(List.of(), before, "nothing held before"),
+                    () -> assertEquals(List.of(), held, "the other writer holds nothing"),
+                    () -> assertEquals(third, movedByTheOther, "the other writer moved main"),
+                    () -> assertEquals(heldMain(history.second(), third), writer.heldBranches(),
+                            "the first writer checks the moved tip and holds main"),
+                    () -> assertEquals(history.second(), tip(writer.repository(), StoreReferences.MAIN),
+                            "the clone reads the second commit again"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a commit whose tree holds a restored file twice restores nothing, one entry of it does")
+    void fileHeldTwiceRestoresNothing(@Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var repository = remote.repository();
+        Map<String, String> base = new LinkedHashMap<>();
+        base.put(paths.inside(), word());
+        base.put(paths.other(), word());
+        var root = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base);
+        var offending = commit(repository, StoreReferences.MAIN, keys.restricted(),
+                files(base, paths.other(), word()), root);
+        byte[] other = paths.other().getBytes(StandardCharsets.UTF_8);
+        var restored = entriesOf(repository, treeOf(repository, root)).stream()
+                .filter(entry -> Arrays.equals(entry.name(), other)).findFirst().orElseThrow();
+        // the offending entry first, the one readers get, the restored one second
+        List<RawEntry> twice = new ArrayList<>(entriesOf(repository, treeOf(repository, offending)));
+        twice.add(restored);
+
+        try (var writer = value(open(remote, keys, signersFile(keys.lines(paths))))) {
+            var rolledBack = writer.heldBranches();
+            var duplicate = commitTree(repository, StoreReferences.MAIN, keys.unrestricted(),
+                    rawTree(repository, twice), offending);
+            value(writer.fetch());
+            var afterDuplicate = writer.heldBranches();
+            var single = commit(repository, StoreReferences.MAIN, keys.unrestricted(), base, duplicate);
+
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(heldMain(root, offending), rolledBack, "held before the offending commit"),
+                    () -> assertEquals(heldMain(root, offending), afterDuplicate,
+                            "the file held twice restores nothing"),
+                    () -> assertEquals(List.of(), writer.heldBranches(), "the file held once restores"),
+                    () -> assertEquals(single, tip(writer.repository(), StoreReferences.MAIN),
+                            "the clone reads on to the restoring commit"));
+        }
+    }
+
     /** The lines of an allowed-signers file in which no entry is restricted to paths. */
     private static List<String> unrestrictedOnly(Keys keys) {
         return List.of(keys.unrestrictedPrincipal() + " " + keys.unrestricted().publicKeyLine(),
@@ -1061,8 +1177,8 @@ class BranchHoldTest {
                     () -> assertEquals(List.of(new StoreWriter.HeldBranch(linesBranch, first.name(), merge.name())),
                             writer.heldBranches(), "the merged lines restore nothing"),
                     () -> assertEquals(oursRestored, tip(writer.repository(), StoreReferences.MAIN), "ours"),
-                    () -> assertEquals(theirsRestored, tip(writer.repository(),
-                            StoreReferences.FETCHED_HEADS + theirsBranch.substring("refs/heads/".length())), "theirs"));
+                    () -> assertEquals(theirsRestored, tip(writer.repository(), theirsBranch),
+                            "theirs: the checked branch moves to the repair"));
         }
     }
 

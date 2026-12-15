@@ -62,7 +62,7 @@ import org.jspecify.annotations.Nullable;
  * ({@link StoreReferences#FETCH_REF_SPECS}); the clone's {@code refs/heads/<branch>}, the reference every reader of
  * the clone reads ({@link StoreIndex}, the {@link CommitListener}s and the components that read
  * {@link StoreWriter#repository()}), is moved by the store only: by this class to the held tip of a fetched
- * branch, and by a save or finalize to the commit it pushed, which it checked before the push ({@link #outsidePaths})
+ * branch, and by a save or finalize to the commit it pushed, which it checked before the push ({@link #beforePush})
  * on top of a tip this class passed. A branch the remote
  * deleted is removed by the pruning fetch itself as well: JGit 7.8.1 {@code Transport.fetch} adds, for each requested
  * specification, the first configured one with a destination whose source equals the requested one's, here the
@@ -74,8 +74,9 @@ import org.jspecify.annotations.Nullable;
  * file in which no entry carries {@code paths}, nothing is checked and every branch moves to its fetched tip.
  * Otherwise, for every branch, the commits the move adds are checked with the per-commit check of
  * {@link SignatureVerification}: on {@link #open} every commit of the fetched tip, on {@link #fetch} those reachable from
- * the fetched tip and not from the branch's current tip, when that tip lies on the first-parent chain of the fetched
- * tip, the file lists the same keys as at the previous check ({@link AllowedSigners#sameLines}), that check completed,
+ * the fetched tip and not from the branch's current tip, when that tip is the one this hold, or a push of this writer
+ * on top of tips it checked, left the branch at (another writer of the clone may have moved it), lies on the
+ * first-parent chain of the fetched tip, the file lists the same keys as at the previous check ({@link AllowedSigners#sameLines}), that check completed,
  * and none of the added commits is offending, and every commit otherwise.
  * <p>
  * A commit whose check is {@link SignatureVerification.Reason#OUTSIDE_PATHS} is offending, and so is a commit above
@@ -92,7 +93,9 @@ import org.jspecify.annotations.Nullable;
  * over, file by file, the states that restore the offenses still unresolved at its parents, so that putting a file back
  * to what it held before the first of them settles them all; a merge takes a state over only when every parent holds the
  * file in that state or reaches an unresolved offense on that file, so an offense carried in from an old commit does not
- * let the merge roll the file back. A file is compared by object id and mode, its path byte for byte. Every other
+ * let the merge roll the file back. A file is compared by object id and mode, its path byte for byte; a commit whose
+ * tree holds a restored file twice restores nothing, since a reader takes the first entry and the hold could otherwise
+ * be released by the second. Every other
  * unverified commit is not held back; the verification lists it.
  * <p>
  * The held tip of a branch is the newest commit of the first-parent chain of its fetched tip from which no unresolved
@@ -106,11 +109,13 @@ import org.jspecify.annotations.Nullable;
  * The hold runs under the transport lock of the clone, which every fetch, save and finalize takes; {@link #open} runs
  * before the writer is returned. A save or finalize onto a held branch is refused by its caller with the detail
  * {@code <branch>}{@value #HELD_BEFORE}{@code <offending commit id>}. A save or finalize also checks the commit it wrote
- * before pushing it ({@link #outsidePaths}): a commit whose check is {@link SignatureVerification.Reason#OUTSIDE_PATHS},
+ * before pushing it ({@link #beforePush}): a commit whose check is {@link SignatureVerification.Reason#OUTSIDE_PATHS},
  * because the store's own key is listed with {@code paths} that do not cover it, or because it is above
  * {@link ExplicitSave#BLOB_LIMIT} while a key is restricted, is refused with the detail
  * {@code <target branch>}{@value #OUTSIDE_OWN_PATHS} and never pushed, so the store does not publish a commit the hold
- * of every other instance would hold the branch before.
+ * of every other instance would hold the branch before. When the allowed signers changed since the last completed
+ * hold, the commit's whole history is checked again with the new list, and a commit on a history it would hold is
+ * refused with {@code <target branch>}{@value #HELD_BEFORE}{@code <offending commit id>}.
  * <p>
  * Expected failures are results: an {@link IOException} of the clone, a malformed commit ({@link CommitParsing}) and a
  * tree that ends inside an entry included, and JGit's {@link LargeObjectException} for an object too large to load are the passed-on
@@ -151,11 +156,19 @@ final class BranchHold {
 
     /**
      * The allowed signers the last hold checked with, when it completed; {@code null} before the first one, after one
-     * that failed, without a configured file, and after a check before a push ({@link #outsidePaths}) that read another
+     * that failed, without a configured file, and after a check before a push ({@link #beforePush}) that read another
      * list, since the pushed commit was not judged with this one. Read and written under the transport lock of the clone
      * only.
      */
     private @Nullable AllowedSigners checkedWith;
+
+    /**
+     * The tip each branch of the clone was left at by this hold, or by a save or finalize of this writer after its
+     * accepted push ({@link #pushed}): the commits whose history this hold checked. A fetch takes the current tip of a
+     * branch as checked only when it is this one; a tip another writer of the clone moved the branch to is checked
+     * again, with its history. Read and written under the transport lock of the clone only.
+     */
+    private final Map<String, ObjectId> checkedTips = new HashMap<>();
 
     /**
      * Creates the hold of a clone.
@@ -233,7 +246,9 @@ final class BranchHold {
     /**
      * Records a commit the remote accepted onto a branch as its fetched tip, as the next fetch would write it, so a
      * later hold does not take the branch back to an older fetched tip; called under the transport lock after an
-     * accepted push of a save or finalize, whose commit was built on the checked tip.
+     * accepted push of a save or finalize, whose commit was checked before the push ({@link #beforePush}). The commit
+     * counts as the checked tip of the branch when every parent of it is a tip this hold checked; otherwise the next
+     * fetch checks the branch's whole history.
      *
      * @param branch the full name of the branch
      * @param commit the pushed commit
@@ -250,23 +265,41 @@ final class BranchHold {
                 || result == RefUpdate.Result.REJECTED) {
             throw new IOException("the fetched reference of a branch was not written: " + result);
         }
+        // checked before the push; its history counts as checked only when every parent is a tip this hold checked
+        boolean onChecked = true;
+        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
+            for (RevCommit parent : CommitParsing.parseCommit(walk, commit).getParents()) {
+                onChecked &= checkedTips.containsValue(parent);
+            }
+        }
+        if (onChecked) {
+            checkedTips.put(branch, commit.copy());
+        } else {
+            checkedTips.remove(branch);
+        }
     }
 
     /**
      * Checks a commit a save or finalize wrote before it is pushed, so the store never publishes a commit its own hold
-     * would hold a branch before: the per-commit check of the hold ({@link SignatureVerification#holdCheck}) with the
-     * allowed signers read from {@code signing.allowed-signers}. Called under the transport lock. Without that key, or
-     * with a file in which no entry carries {@code paths}, no commit is outside.
+     * would hold a branch before, with the allowed signers read from {@code signing.allowed-signers}; called under the
+     * transport lock. The commit itself takes the per-commit check of the hold ({@link SignatureVerification#holdCheck}).
+     * When the list differs from the one the last completed hold checked with, the history the commit was built on was
+     * not judged with it, so every commit of the commit's history is checked again as a hold on open checks it, and a
+     * commit that history would be held before is refused too. Without that key, or with a file in which no entry carries
+     * {@code paths}, nothing is refused.
      *
+     * @param branch the full name of the branch the commit is pushed onto, for the detail
      * @param commit the written commit
-     * @return {@link StoreOutcome#OK} with whether the check of the commit is
-     *         {@link SignatureVerification.Reason#OUTSIDE_PATHS}; the result of {@link AllowedSigners#from} for a
-     *         configured file that cannot be read; or the passed-on {@link GitOutcome#FAILED} with
+     * @return {@link StoreOutcome#OK} with the detail of the refusal: {@code <branch>}{@value #OUTSIDE_OWN_PATHS} for a
+     *         commit whose check is {@link SignatureVerification.Reason#OUTSIDE_PATHS},
+     *         {@code <branch>}{@value #HELD_BEFORE}{@code <offending commit id>} for a history held under a changed
+     *         list, empty for a commit that may be pushed; the result of {@link AllowedSigners#from} for a configured
+     *         file that cannot be read; or the passed-on {@link GitOutcome#FAILED} with
      *         {@code <alias>: hold: <class name>} for a commit that cannot be read
      */
-    StoreResult<Boolean> outsidePaths(ObjectId commit) {
+    StoreResult<Optional<String>> beforePush(String branch, ObjectId commit) {
         if (configuration.signing().allowedSigners() == null) {
-            return StoreResult.ok(Boolean.FALSE);
+            return StoreResult.ok(Optional.empty());
         }
         var read = AllowedSigners.from(configuration);
         if (!read.isOk()) {
@@ -274,15 +307,24 @@ final class BranchHold {
         }
         AllowedSigners allowed = Objects.requireNonNull(read.value());
         // the commit is judged with another list than the last hold: the next hold checks every commit again
-        if (!allowed.sameLines(checkedWith)) {
+        boolean changed = !allowed.sameLines(checkedWith);
+        if (changed) {
             checkedWith = null;
         }
         if (!allowed.restricted()) {
-            return StoreResult.ok(Boolean.FALSE);
+            return StoreResult.ok(Optional.empty());
         }
-        try (RevWalk walk = SignatureVerification.walk(clone.repository())) {
-            var check = SignatureVerification.holdCheck(walk, commit, allowed);
-            return StoreResult.ok(check.reason() == SignatureVerification.Reason.OUTSIDE_PATHS);
+        try {
+            try (RevWalk walk = SignatureVerification.walk(clone.repository())) {
+                if (SignatureVerification.holdCheck(walk, commit, allowed).reason()
+                        == SignatureVerification.Reason.OUTSIDE_PATHS) {
+                    return StoreResult.ok(Optional.of(branch + OUTSIDE_OWN_PATHS));
+                }
+            }
+            // the history below the commit was checked with another list, or not completely: judged again with this one
+            @Nullable ObjectId offending = changed ? decide(commit, null, allowed).offending() : null;
+            return StoreResult.ok(offending == null ? Optional.empty()
+                    : Optional.of(branch + HELD_BEFORE + offending.name()));
         }
         // as for a hold: an unreadable clone, a malformed commit or tree, and JGit 7.8.1's unchecked
         // LargeObjectException for an object too large to load end the check as a result
@@ -408,10 +450,12 @@ final class BranchHold {
         if (fetched == null) {
             return new Decision(null, null);
         }
-        if (signers == null || !full && fetched.equals(current) && !holds.containsKey(branch)) {
+        // the current tip counts as checked only when this hold, or a push of this writer, left the branch there
+        boolean checked = !full && current != null && current.equals(checkedTips.get(branch));
+        if (signers == null || checked && fetched.equals(current) && !holds.containsKey(branch)) {
             return new Decision(fetched, null);
         }
-        return decide(fetched, full ? null : current, signers);
+        return decide(fetched, checked ? current : null, signers);
     }
 
     /**
@@ -428,6 +472,11 @@ final class BranchHold {
             }
             updates.add(new StoreEvents.Update(branch, current == null ? null : current.name(),
                     target == null ? null : target.name()));
+        }
+        if (target == null) {
+            checkedTips.remove(branch);
+        } else {
+            checkedTips.put(branch, target.copy());
         }
         recordHold(branch, decision);
         return true;
@@ -552,7 +601,7 @@ final class BranchHold {
         return found == null ? null : found.getObjectId();
     }
 
-    private StoreResult<Boolean> failed(Class<?> exception) {
+    private <V> StoreResult<V> failed(Class<?> exception) {
         String type = exception.getSimpleName();
         LOGGER.debug("The hold of a branch of %s could not read the clone: %s", clone.alias(), type);
         return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null, clone.alias() + HOLD + type);
@@ -643,13 +692,18 @@ final class BranchHold {
                     .orElseThrow(() -> new IllegalStateException("a held commit reaches no offending commit"));
         }
 
-        /** Whether a commit holds every file of an offense as restored. */
+        /**
+         * Whether a commit holds every file of an offense as restored. A file its tree holds twice restores nothing,
+         * whichever entry matches: a reader takes the first (JGit 7.8.1 {@code TreeWalk.forPath}), so a second entry
+         * of the restored state would release the hold while readers still get the offending content.
+         */
         private boolean restores(RevCommit commit, @Nullable Offense offense) throws IOException {
             if (offense == null) {
                 return false;
             }
-            Map<ByteBuffer, Entry> held = entries(commit.getTree(), offense.restored().keySet());
-            return offense.restored().entrySet().stream()
+            Set<ByteBuffer> twice = new HashSet<>();
+            Map<ByteBuffer, Entry> held = entries(commit.getTree(), offense.restored().keySet(), twice);
+            return twice.isEmpty() && offense.restored().entrySet().stream()
                     .allMatch(file -> file.getValue().contains(held.get(file.getKey())));
         }
 
@@ -821,19 +875,36 @@ final class BranchHold {
          * The state of each of the paths in a tree, {@link BranchHold#ABSENT} for one it lacks. The paths are compared
          * byte for byte, so a name that is not UTF-8, and an empty name, which JGit 7.8.1 {@code PathFilter.create}
          * refuses, are found. Every path is that of a file, so a directory of the name is not taken for it: a tree may
-         * hold both, and an empty one added beside a file changes no file.
+         * hold both, and an empty one added beside a file changes no file. A file the tree holds twice takes its first
+         * entry, the one a reader gets (JGit 7.8.1 {@code TreeWalk.forPath}).
          *
          * @throws CorruptObjectException if a tree on the way ends inside an entry
          */
         private Map<ByteBuffer, Entry> entries(AnyObjectId tree, Set<ByteBuffer> paths) throws IOException {
+            return entries(tree, paths, new HashSet<>());
+        }
+
+        /**
+         * The state of each of the paths in a tree, as {@link #entries(AnyObjectId, Set)} gives it, adding to
+         * {@code twice} every one of the paths the tree holds more than one file entry of.
+         *
+         * @throws CorruptObjectException if a tree on the way ends inside an entry
+         */
+        private Map<ByteBuffer, Entry> entries(AnyObjectId tree, Set<ByteBuffer> paths, Set<ByteBuffer> twice)
+                throws IOException {
             Map<ByteBuffer, Entry> found = new HashMap<>();
             paths.forEach(path -> found.put(path, ABSENT));
+            Set<ByteBuffer> seen = new HashSet<>();
             try (TreeWalk walk = new TreeWalk(reader)) {
                 walk.addTree(tree);
                 while (walk.next()) {
                     ByteBuffer path = ByteBuffer.wrap(walk.getRawPath());
                     if (!walk.isSubtree() && found.containsKey(path)) {
-                        found.put(path, new Entry(walk.getObjectId(0), walk.getRawMode(0)));
+                        if (seen.add(path)) {
+                            found.put(path, new Entry(walk.getObjectId(0), walk.getRawMode(0)));
+                        } else {
+                            twice.add(path);
+                        }
                     }
                     if (walk.isSubtree() && leadsTo(path, paths)) {
                         walk.enterSubtree();

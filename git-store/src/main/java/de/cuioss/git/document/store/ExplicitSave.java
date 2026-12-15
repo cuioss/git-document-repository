@@ -102,10 +102,12 @@ import org.jspecify.annotations.Nullable;
  * {@link IdentityTrailers} of the author's pseudonym and the checked trailers of the caller's {@link Attestation}
  * (GDR-STORE-13), and signed through
  * {@link CommitSignatures} (GDR-STORE-12), and pushed to the target with the lease of the base. Before the push the
- * written commit is checked by {@link BranchHold#outsidePaths}: a commit outside the paths the allowed signers list for
+ * written commit is checked by {@link BranchHold#beforePush}: a commit outside the paths the allowed signers list for
  * the store's own key, or one above {@link #BLOB_LIMIT} while a key is restricted, ends the save as
  * {@link StoreOutcome#REFUSED} with the detail
- * {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}, nothing pushed, no reference moved and the draft kept, and a
+ * {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}, and a commit whose history the allowed signers, changed since the
+ * last hold, would hold, with {@code <target>}{@value BranchHold#HELD_BEFORE}{@code <offending commit id>}; each with
+ * nothing pushed, no reference moved and the draft kept, and a
  * configured allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}. A blank message is
  * replaced by the subject {@code Save <collection>/<id>} ({@link #defaultSubject}), so the trailers never become the
  * subject; a message whose first paragraph is the subject of a finalize of the document
@@ -654,15 +656,14 @@ final class ExplicitSave {
         ObjectId draft = drafted.draft();
         String commit = Objects.requireNonNull(written.value());
         // a commit the hold of every other instance would hold the target before is never published
-        var outside = hold.outsidePaths(ObjectId.fromString(commit));
-        if (!outside.isOk()) {
-            return Optional.of(SaveResult.NotSaved.of(outside));
+        var checked = hold.beforePush(request.target(), ObjectId.fromString(commit));
+        if (!checked.isOk()) {
+            return Optional.of(SaveResult.NotSaved.of(checked));
         }
-        if (Boolean.TRUE.equals(outside.value())) {
-            LOGGER.debug("A save in %s is refused: its commit is outside the paths of the store's key",
-                    clone.alias());
-            return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED,
-                    request.target() + BranchHold.OUTSIDE_OWN_PATHS));
+        Optional<String> refusal = Objects.requireNonNull(checked.value());
+        if (refusal.isPresent()) {
+            LOGGER.debug("A save in %s is refused: its commit or its history would be held", clone.alias());
+            return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED, refusal.get()));
         }
         var pushed = operations.push(PushInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
                 .localRef(commit).remoteRef(request.target()).expectedRemoteHead(base.lease().name())
