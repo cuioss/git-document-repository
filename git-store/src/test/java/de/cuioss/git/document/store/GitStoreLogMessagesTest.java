@@ -68,6 +68,27 @@ class GitStoreLogMessagesTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-26: the hold of a branch is a WARN and its release an INFO, each naming the alias and commits")
+    void holdMessages() {
+        var alias = "alias";
+        var held = "1111111111111111111111111111111111111111";
+        var offending = "2222222222222222222222222222222222222222";
+
+        var warned = GitStoreLogMessages.WARN.BRANCH_HELD.format(alias, held, offending);
+        var released = GitStoreLogMessages.INFO.HOLD_RELEASED.format(alias, offending, held);
+
+        assertAll(
+                () -> assertEquals("GIT_STORE-115", GitStoreLogMessages.WARN.BRANCH_HELD.resolveIdentifierString(),
+                        "the WARN identifier"),
+                () -> assertEquals("GIT_STORE-11", GitStoreLogMessages.INFO.HOLD_RELEASED.resolveIdentifierString(),
+                        "the INFO identifier"),
+                () -> assertTrue(warned.contains(alias) && warned.contains(held) && warned.contains(offending),
+                        "the hold names the alias and both commits"),
+                () -> assertTrue(released.contains(alias) && released.contains(held) && released.contains(offending),
+                        "the release names the alias and both commits"));
+    }
+
+    @Test
     @DisplayName("GDR-GEN-4: a duplicate, an out-of-range identifier, a foreign prefix and an unknown level are reported")
     void violationsAreReported() {
         var found = records(BrokenHolder.class);

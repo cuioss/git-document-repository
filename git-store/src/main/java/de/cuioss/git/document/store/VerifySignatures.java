@@ -42,8 +42,9 @@ import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
  *
  * It opens the repository at {@code <git-dir>} on a {@link RefusingFS}, reads the allowed signers from the file
  * {@code <allowed-signers>} ({@link AllowedSigners#read}), runs {@link SignatureVerification} for each full reference
- * name, and prints one line {@code <commit id> <reason>} per commit without a valid signature to standard output. It
- * exits with
+ * name, and prints one line {@code <commit id> <reason>} per commit without a valid signature to standard output, the
+ * reason one of {@link SignatureVerification.Reason}, {@code OUTSIDE_PATHS} included for a commit whose restricted key
+ * changed a path outside its paths (GDR-STORE-26). It exits with
  * <ul>
  * <li>{@code 0} when every commit of every reference is valid,</li>
  * <li>{@code 1} when a commit is not, and</li>

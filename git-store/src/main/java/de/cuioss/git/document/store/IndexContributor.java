@@ -36,7 +36,7 @@ import org.jspecify.annotations.Nullable;
  * {@link StoreIndex#snapshot(String)}, or the save, finalize or fetch whose refresh called it, which keeps what it pushed
  * or mirrored and calls none of the remaining indexes and listeners. A refreshed index keeps its previous entries and is
  * marked stale, so the next fetch reads it again. On a periodic fetch the exception reaches the caller's executor and
- * ends that schedule ({@link StoreWriter#fetchPeriodically}).
+ * ends that schedule ({@link StoreSchedules#fetchPeriodically}).
  * <p>
  * A contributor is called on the thread that refreshes the index, one document after the other, under the lock of the
  * index, after the operation that moved the references released the locks of the clone. Every refresh, snapshot and

@@ -1332,6 +1332,12 @@ class SaveStepTest {
             try (Repository clone = new FileRepositoryBuilder().setGitDir(fixture.gitDir().toFile()).setMustExist(true)
                          .build()) {
                 MalformedObjects.truncatedDirectoryCommit(clone, target, directory, name, shape, start);
+                // as a fetch writes it: the hold moves the branch of the clone to its fetched tip (GDR-STORE-26)
+                RefUpdate fetched = clone.updateRef(StoreReferences.FETCHED_HEADS
+                        + target.substring(StoreReferences.HEADS.length()));
+                fetched.setNewObjectId(clone.exactRef(target).getObjectId());
+                fetched.setForceUpdate(true);
+                fetched.update();
             }
             fixture.operations().unchangedFetches(reads.size());
 

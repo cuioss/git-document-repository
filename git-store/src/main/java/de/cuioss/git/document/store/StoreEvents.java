@@ -196,7 +196,9 @@ final class StoreEvents {
     }
 
     /**
-     * Collects the reference updates of a fetch, leaving out every reference whose id did not change.
+     * Collects the reference updates of a fetch, leaving out every reference whose id did not change and every
+     * clone-only fetched branch below {@link StoreReferences#FETCHED_HEADS}, which no reader of the clone reads: the
+     * moves of the branches of the clone are added by {@link BranchHold} (GDR-STORE-26).
      *
      * @param updates the updated references of the fetch
      * @param into    the updates of the operation
@@ -206,7 +208,8 @@ final class StoreEvents {
             return;
         }
         for (RepositoryOperations.RefUpdate update : updates) {
-            if (!Objects.equals(update.oldId(), update.newId())) {
+            if (!Objects.equals(update.oldId(), update.newId())
+                    && !update.ref().startsWith(StoreReferences.FETCHED_HEADS)) {
                 into.add(new Update(update.ref(), update.oldId(), update.newId()));
             }
         }
@@ -232,6 +235,17 @@ final class StoreEvents {
         observers.forEach(Observer::invalidate);
         observers.forEach(observer -> observer.moved(moved));
         listeners.moved(moved);
+    }
+
+    /**
+     * Marks every registered observer as possibly outdated ({@link Observer#invalidate}), without handing it a move.
+     * The open of another writer of the clone calls it on every writer before the first of them is emitted to, so an
+     * index that an exception of an earlier observer keeps from its call is refreshed by the next operation of its
+     * writer that emits; the listeners are not told the moves they missed, they receive those commits with the next
+     * move of their branch that reaches them.
+     */
+    void invalidate() {
+        observers.forEach(Observer::invalidate);
     }
 
     /**

@@ -146,8 +146,8 @@ Source: `StoreWriterDraftTest`, which asserts that the accessor returns the clon
 the writer only; `close()` releases the repository.
 . Open the indexes over the writer (<<_build_and_read_the_index>>) and subscribe the listeners
   (<<_listen_to_new_commits>>).
-. Schedule the periodic work on an executor of the application: `writer.fetchPeriodically(executor)` and, with an
-  anchor provider, `writer.anchorPeriodically(executor)`. The writer starts no thread of its own.
+. Schedule the periodic work on an executor of the application: `writer.schedules().fetchPeriodically(executor)` and, with an
+  anchor provider, `writer.schedules().anchorPeriodically(executor)`. The writer starts no thread of its own.
 . At shutdown, cancel the returned `FetchSchedule` and `AnchorSchedule`, end the application's own operations, close
   the indexes and close the writer. `close()` does not wait for a save, finalize, draft write or draft expiry running on
   another thread; a save or finalize sleeping in its retry pause ends `REJECTED` without touching the released clone.
@@ -358,11 +358,117 @@ List<String> moved = value(writer.fetch());
 ----
 
 Source: `CommitListenerTest.fetchDeliversOldestFirst`. The value is the sorted list of the references the fetch
-moved.
+moved. A branch held before a commit outside the paths of its key does not move past it
+(<<_restrict_a_signing_key_to_paths>>).
 
-`writer.fetchPeriodically(executor)` fetches every `fetch.interval` on the caller's `ScheduledExecutorService` and
+`writer.schedules().fetchPeriodically(executor)` fetches every `fetch.interval` on the caller's `ScheduledExecutorService` and
 returns a `FetchSchedule` to cancel. A non-success is logged and the schedule goes on. A run that throws, for example
 through a contributor or a listener, ends the schedule: `FetchSchedule.isDone()` turns `true`.
+
+[#_restrict_a_signing_key_to_paths]
+=== Restrict a signing key to paths
+
+A line of the file `signing.allowed-signers` restricts its key to paths of the repository with the option `paths`, a
+comma-separated list of repository-relative files and directories, a directory written with a trailing `/`:
+
+[source]
+----
+<principal> paths="<directory>/" ssh-ed25519 <key>
+----
+
+Source: `BranchHoldTest`, whose fixture file holds this line. The option combines with `namespaces`, `valid-after`
+and `valid-before`. A path is compared byte for byte with the UTF-8 bytes of the listed entry
+(`BranchHoldTest.scopeComparedByBytes`). Several lines of one key add up their paths, and one line of the key without `paths` lets it
+count for every path. A file of anchor keys takes no `paths`, and every route refuses a line with it
+(xref:design.adoc#GDR-STORE-18[GDR-STORE-18]):
+
+* `AllowedSigners.fromAnchor` reads `anchor.signed.allowed-signers` as `MALFORMED`, detail `line <n>: paths not
+  supported for anchor keys`.
+* `VerifyAnchors` exits `2` and prints `MALFORMED line <n>: paths not supported for anchor keys` to standard error
+  (`VerifyAnchorsTest.restrictedAnchorKeyExitsTwo`).
+* An application that reads the file itself with `AllowedSigners.read` gets allowed signers on which
+  `SignedAnchorProvider.verifier` throws an `IllegalArgumentException` with the message
+  `signed: anchor keys take no paths` (`SignedAnchorProviderTest.Obtain.verifierRefusesRestrictedSigners`).
+
+A commit of a restricted key that changes a path outside its paths is unverified as `OUTSIDE_PATHS`, in
+`SignatureVerification.verify` and `VerifySignatures` alike. The writer also holds the branch before it on every open
+and fetch:
+
+[source,java]
+----
+List<StoreWriter.HeldBranch> held = writer.heldBranches();
+----
+
+Source: `BranchHoldTest.heldOnOpenAndFetch`, which asserts the one held branch `refs/heads/main` at the commit before
+the offending one. Each entry names the branch, the commit the clone's branch is held at (`null` when the branch is
+absent from the clone) and the offending commit, never a key, principal or path. While a branch is held:
+
+* the clone's branch, the index, the listeners and every component reading `writer.repository()` stay at the held
+  commit; the commits beyond are kept below the clone-only `refs/fetched/heads/`;
+* a save onto the branch ends as `NotSaved` and a finalize as `REFUSED`, both with the detail
+  `<branch>: held before <commit id>`, nothing written or pushed; a draft is still written
+  (`BranchHoldTest.writesRefused`);
+* no new checkpoint is created; versions are still anchored (`AnchorEngineTest`, nested class `Held`).
+
+The hold is logged as `GIT_STORE-115` (WARN), its release as `GIT_STORE-11` (INFO) (xref:LogMessages.adoc[Log
+Messages]). No configuration overrides it.
+
+*The store's own key.* When the store's own signing key (`signing.key`) is listed in `signing.allowed-signers` with
+`paths`, those paths must cover every path the store writes: the saved documents, and for a finalize every path in
+which the version commit differs from either of its parents, `main` and the working branch alike. The store does not
+push a commit its own hold would hold. A save or finalize whose commit changes a path outside them ends as `REFUSED`
+(a save as `NotSaved`), detail `<target branch>: outside the paths of its key or above 16 MiB, not pushed`; nothing is pushed, no
+branch or version reference moves and the draft is kept (`BranchHoldTest.ownCommitOutsidePathsRefused`;
+`BranchHoldTest.ownCommitInsidePathsPushed` for a save and a finalize inside them). The administrator widens the
+paths of the store's key, or lists it without `paths`, and the application saves or finalizes again.
+
+Checkpoint and anchor note commits are signed with the same key and are not checked before the push: a checkpoint commit
+writes the file `refs` at the root, and a note commit writes files named after the ids of the annotated commits. Their
+references are no branches, so nothing is held. `SignatureVerification.verify` and `VerifySignatures` on such a
+reference list such a commit as `OUTSIDE_PATHS` when what it writes is outside the paths of the store's key: `paths` can
+name `refs`, but the note files have no names known in advance.
+
+*Commits above 16 MiB.* The signature of a commit above 16 MiB is not verified. While any line of the file carries
+`paths`, such a commit holds its branch whoever signed it, unrestricted keys and unsigned commits included: every path
+it changes counts as outside, and one that changes no file holds nothing (`BranchHoldTest.oversizedCommitHeld`,
+`BranchHoldTest.oversizedCommitWithoutChangeNotHeld`). It is released like any offending commit
+(`BranchHoldTest.oversizedCommitReleasedByRepair`). The store refuses a save or finalize of its own that would write one,
+with the detail above (`BranchHoldTest.ownOversizedCommitRefused`). `VerifySignatures` keeps listing it as
+`MALFORMED`.
+
+*Release.* The administrator pushes a commit, signed with a key valid and unrestricted at its committer time, that
+restores every file the offending commit changed outside its paths; the next fetch releases the hold. An unsigned
+revert keeps it (`BranchHoldTest.restoreReleases`), as does one signed with a restricted, unknown or expired key
+(xref:design.adoc#GDR-STORE-26[GDR-STORE-26]). For an offending merge of two
+parents the restored state is the merge of its parents (`BranchHoldTest.mergeRestoredByThreeWayContent`). That merge
+works file by file and merges no lines: a file both parents changed differently is restored as either parent holds it,
+and a file with both changes combined does not restore it, even where `git merge` would combine them without a conflict
+(`BranchHoldTest.changesOfBothParentsToOneFileConflict`). For a merge of
+more parents, or with two merge bases, only what its first parent holds
+(`BranchHoldTest.unmergeableMergeRestoredByFirstParent`); so too for a merge of two parents whose trees JGit's merger
+refuses, for a path or a file mode it rejects, a tree with two entries of one name or a merge base whose tree is too
+large to load (`BranchHoldTest.refusedPathMergeRestoredByFirstParent`,
+`BranchHoldTest.mergeOfATreeWithTwoEntriesOfOneName`, `BranchHoldTest.mergeOfATreeWithAModeWithoutAType`,
+`BranchHoldTest.mergeOfAnUnloadableMergeBaseRestoredByFirstParent`). Several offending commits on one file are released by one
+commit that puts the file back to what it held before the first of them
+(`BranchHoldTest.stackedOffensesSettledByOneRepair`). The exception is a merge whose other parent changed the same
+file without offense: the repair then takes two commits, first the content the earlier offense asks for, then one the
+merge asks for (`BranchHoldTest.carriedOffenseDoesNotRestoreARollback`). Deleting the branch on the remote releases
+its hold as well (`BranchHoldTest.deletedBranchReleasesItsHold`). Without the file, or
+without a line that carries `paths`, nothing is checked (`BranchHoldTest.nothingCheckedWithoutFile`); a configured file
+that cannot be read ends `open` and `fetch` with its non-success (`BranchHoldTest.unreadableFileEndsOpenAndFetch`).
+
+The file is read only from the configuration, never from the repository, and again on every open and fetch: a changed
+file is applied to every commit at the next fetch.
+
+*Give a restricted role a new key.* Do not narrow a key that already signed without restriction by ending its line
+with `valid-before` and adding a line with `paths`: the committer time is set by whoever signs, so the holder can date
+a commit into the old period, which holds nothing and even repairs the holder's own offending commit. Changing the line
+in place instead holds the branches before every earlier commit of that key outside the paths.
+
+*The hold covers branches only.* A Git tag, a version tag included, is fetched into the clone as the remote holds it:
+a tag pushed at an offending commit is read as it is
+(xref:design.adoc#GDR-STORE-26[GDR-STORE-26]).
 
 [#_listen_to_new_commits]
 === Listen to new commits
@@ -388,13 +494,13 @@ Open the writer with `StoreProviders` that carry an anchor provider (wiring orde
 [source,java]
 ----
 StoreWriter.Anchoring anchoring = value(writer.anchor());
-AnchorSchedule schedule = writer.anchorPeriodically(executor);
+AnchorSchedule schedule = writer.schedules().anchorPeriodically(executor);
 ----
 
 Source: `AnchorEngineTest.open` and its helper that calls `writer.anchor()`.
 
 * `writer.anchor()` runs one due check and returns the commits anchored and those left pending.
-* `writer.anchorPeriodically(executor)` runs the due check every `anchor.retry-interval`. While a provider is active it
+* `writer.schedules().anchorPeriodically(executor)` runs the due check every `anchor.retry-interval`. While a provider is active it
   also runs one after a save that saved, a finalize that is `OK` or `INCOMPLETE` and a successful fetch.
 
 A refusing or throwing provider never fails a save, finalize or fetch: their due checks run on the executor. A
@@ -435,7 +541,11 @@ name the draft reference, which holds the pseudonym of its user.
 or a save step refused the produced content with it (detail `<target>: step: refused`). Not retryable with the same
 input.
 |`REFUSED` |A step, key source or provider refused, a finalize would exceed version 999999999, or the call came from a
-callback holding a lock of the clone; call again after the callback returned.
+callback holding a lock of the clone; call again after the callback returned. With the detail
+`<branch>: held before <commit id>`, the branch is held (<<_restrict_a_signing_key_to_paths>>): the administrator
+restores the files. With the detail `<branch>: outside the paths of its key or above 16 MiB, not pushed`, the commit would leave the
+paths of the store's own key: the administrator widens them; or the commit would be above 16 MiB while a key is
+restricted: the application writes less, for example a shorter message.
 |`UNAVAILABLE` |A key source or a provider cannot be reached, or a save step refused with it (detail
 `<target>: step: refused`); retry later.
 |`INCOMPLETE` |A finalize whose push of the version failed, or a due check that ended early: finalize again, or let
@@ -508,8 +618,8 @@ configuration report the finding again; the stored proof is the operator's to ex
   anchoring. What each leaves behind: xref:design.adoc#failure-analysis[Failure analysis].
 * *Bounded reads.* Every blob the store reads is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`): a larger document
   file can be written to a draft but not saved, finalized or indexed. A blob within the bound stored as a delta against
-  a larger object still loads that object, and the signature verification loads a larger commit stored as a delta or
-  delta base whole (JGit 7.8.1, accepted by the owner on 2026-12-03,
+  a larger object still loads that object, and the signature verification and the hold load a larger commit stored as
+  a delta or delta base whole (JGit 7.8.1, accepted by the owner on 2026-12-03,
   xref:design.adoc#GDR-STORE-21[GDR-STORE-21]).
 * *Drafts live in the clone only.* A draft is lost with the clone unless the operator backs up its storage.
 * *Validity at the committer time.* The signature verification checks a key at the committer time the commit states,
@@ -522,6 +632,33 @@ configuration report the finding again; the stored proof is the operator's to ex
   expiry or event delivery on another thread.
 * *`anchor.versions` false.* The anchor verification reads no configuration, so it reports a `NO_PROOF` per version of
   a repository anchored without its versions.
+
+* *Paths are the store's own option.* Stock `ssh-keygen -Y verify` and `git verify-commit` refuse a line with
+  `paths`, so a key listed only on such a line verifies no commit with them
+  (xref:design.adoc#GDR-STORE-26[GDR-STORE-26]). CI verifies with `VerifySignatures`.
+* *Long chains of offending commits.* To restore a merge, the hold keeps, for every commit of the history it checks,
+  the offending commits that commit reaches unresolved and those it resolved. Along an unbroken chain of `n` commits
+  of a restricted key outside its paths, each commit holds one more than its parent, so the hold retains on the order
+  of `n²/2` entries, and copies as many, on every open and on every fetch that checks the whole history. That grows
+  noticeable only for an unbroken chain of thousands of such commits; the resolved offenses accumulate the same way.
+  The operator accepted this on 2026-12-15 as a known limit, with no change to the hold: the resolved history is
+  needed to restore merges, and the counts are entries of the sets, not measured memory
+  (xref:design.adoc#GDR-STORE-26[GDR-STORE-26]).
+* *A reopen after a failed fetched-reference write.* A save or finalize keeps an accepted push whose fetched reference
+  could not be written, and the open of the clone repairs that reference to the branch tip when it lies behind it or is
+  missing. The same state follows when a fetch force-updated or pruned the fetched reference after the remote rewound
+  or deleted the branch and the hold then failed to move the branch, because the configured `signing.allowed-signers`
+  could not be read. A reopen then takes the branch for an accepted push, and readers, indexes and listeners see its
+  commits, or the deleted branch, until the next successful fetch moves the branch to the remote's state. Only a
+  rewound or deleted remote branch seen while the file was unreadable is affected, and a save onto it loses its lease and
+  is retried. The operator accepted this on 2026-12-15 as a known limit; recording each accepted push in a reference of
+  its own would tell the two cases apart (xref:design.adoc#GDR-STORE-26[GDR-STORE-26]).
+* *A delayed event across writers.* The hold state a writer's listeners are checked against is that writer's own. An
+  event a fetch of one writer emits late, after a later open of another writer of the same clone held the branch before
+  the event's commit, is delivered to the first writer's listeners, since its own hold does not hold the branch; the
+  clone's branch, the indexes and the other listeners read the held tip. The window is the time between a fetch
+  releasing its locks and emitting. The operator accepted this on 2026-12-15 as a known limit, with no clone-wide hold
+  state (xref:design.adoc#GDR-STORE-26[GDR-STORE-26]).
 
 == Known gaps
 

@@ -20,7 +20,7 @@ import java.util.concurrent.ScheduledFuture;
 
 /**
  * The schedule of the periodic fetch of a {@link StoreWriter} on the caller's executor (GDR-STORE-9), returned by
- * {@link StoreWriter#fetchPeriodically}.
+ * {@link StoreSchedules#fetchPeriodically}.
  * <p>
  * It wraps the {@link ScheduledFuture} that {@code ScheduledExecutorService.scheduleWithFixedDelay} returns (Java SE 21
  * API), so the store exposes no wildcard type, and offers the two operations a caller needs: ending the schedule and

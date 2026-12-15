@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -69,17 +70,18 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Per-branch post-commit listeners against a {@code git-testing} local remote (GDR-STORE-10): the calls after a pushed
- * save and a finalize, the oldest-first delivery of a fetch that moved a branch by several commits, an unsubscribed
- * branch, a throwing listener whose exception reaches the caller of its trigger, delivers no commit twice and, thrown
- * inside {@code subscribe}, leaves no subscription registered, a listener that saves from within its call, a closed
- * subscription, and no progress kept across writers. With every log record captured down to trace, no path, content
- * or pseudonym reaches a log record (GDR-NFR-3).
+ * save and a finalize, an accepted save whose local branch cannot follow it, the oldest-first delivery of a fetch
+ * that moved a branch by several commits, an unsubscribed branch, a throwing listener whose exception reaches the
+ * caller of its trigger, delivers no commit twice and, thrown inside {@code subscribe}, leaves no subscription
+ * registered, a listener that saves from within its call, a closed subscription, and no progress kept across writers.
+ * With every log record captured down to trace, no path, content or pseudonym reaches a log record (GDR-NFR-3).
  * <p>
  * Names, ids, pseudonyms, paths and contents are generated, long enough to appear nowhere by chance; the reference
  * layout is the specified vocabulary and kept as literals.
@@ -97,7 +99,9 @@ class CommitListenerTest {
 
     /**
      * The reference the dispatch tests write their later commits onto, outside {@code refs/heads/}, so a subscription
-     * still starts at the branch tip the test set before; the dispatch reads the commits by the ids of its events.
+     * still starts at the branch tip the test set before; the dispatch reads the commits by the ids of its events. Its
+     * held predicate is always false here, so it delivers whatever the branch reaches or not; a test that wants the
+     * branch at those commits points it there ({@link #point}).
      */
     private static final String SCRATCH = "refs/scratch/commits";
 
@@ -166,6 +170,23 @@ class CommitListenerTest {
             assertTrue(result == RefUpdate.Result.NEW || result == RefUpdate.Result.FORCED
                     || result == RefUpdate.Result.FAST_FORWARD, () -> "the fixture reference is written: " + result);
             return id;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Points a branch at a commit written onto {@link #SCRATCH}, after the subscription started, as the operation whose
+     * event the test emits would have, so the branch reaches the commit the dispatch delivers.
+     */
+    private static void point(Repository repository, String branch, ObjectId commit) {
+        try {
+            RefUpdate update = repository.updateRef(branch);
+            update.setNewObjectId(commit);
+            update.setForceUpdate(true);
+            var result = update.update();
+            assertTrue(result == RefUpdate.Result.FORCED || result == RefUpdate.Result.FAST_FORWARD,
+                    () -> "the fixture branch is moved: " + result);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -240,6 +261,45 @@ class CommitListenerTest {
         public StoreResult<byte[]> sign(String keyReference, byte[] data) {
             if (failing) {
                 throw failure;
+            }
+            return delegate.sign(keyReference, data);
+        }
+
+        @Override
+        public StoreResult<String> publicKey(String keyReference) {
+            return delegate.publicKey(keyReference);
+        }
+    }
+
+    /**
+     * A signing key source that signs with a test key and, once a lock file is set, creates it on the next signature:
+     * a save signs after its fetch and before its push, so the lock keeps the local branch from following the push.
+     */
+    private static final class LockingOnSign implements SigningKeySource {
+
+        private final SigningKeySource delegate = TestKeys.ed25519().source();
+        private volatile @Nullable Path lock;
+
+        void lockOnNextSign(Path lockFile) {
+            lock = lockFile;
+        }
+
+        @Override
+        public String id() {
+            return delegate.id();
+        }
+
+        @Override
+        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
+            @Nullable Path lockFile = lock;
+            if (lockFile != null) {
+                lock = null;
+                try {
+                    Files.createDirectories(lockFile.getParent());
+                    Files.createFile(lockFile);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
             }
             return delegate.sign(keyReference, data);
         }
@@ -351,6 +411,34 @@ class CommitListenerTest {
             assertAll(
                     () -> assertEquals(List.of(layout.working()), moved, "the fetch moved the working branch"),
                     () -> assertEquals(outside, listener.commits(), "each new commit, oldest first"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: an accepted save whose local branch cannot follow it is delivered at the push, once")
+    void acceptedSaveTheLocalBranchLagsBehindIsDeliveredAtThePush(@Remote LocalRemote remote) throws Exception {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var listener = new Recording();
+        var source = new LockingOnSign();
+
+        try (var writer = open(remote, temp.resolve(word() + ".git"), source);
+             var subscription = writer.subscribe(layout.working(), listener)) {
+            Path lock = writer.repository().getDirectory().toPath().resolve(layout.working() + ".lock");
+            source.lockOnNextSign(lock);
+            var commit = saved(save(writer, author, layout.key(), layout.file(), content()));
+            var localWhileLocked = writer.repository().exactRef(layout.working()).getObjectId();
+            var deliveredAtThePush = listener.commits();
+            Files.delete(lock);
+            value(writer.fetch());
+
+            assertAll(
+                    () -> assertEquals(layout.workingTip(), localWhileLocked, "the local branch lags behind the save"),
+                    () -> assertEquals(List.of(commit), deliveredAtThePush, "the saved commit at the push"),
+                    () -> assertEquals(ObjectId.fromString(commit),
+                            writer.repository().exactRef(layout.working()).getObjectId(),
+                            "the fetch moves the local branch to the saved commit"),
+                    () -> assertEquals(List.of(commit), listener.commits(), "the fetch delivers it no second time"));
         }
     }
 
@@ -825,6 +913,7 @@ class CommitListenerTest {
         };
 
         try (var subscription = dispatch.subscribe(branch, failingOnSecond)) {
+            point(repository, branch, merge);
             var mergeMove = List.of(new StoreEvents.Update(branch, tip.name(), merge.name()));
             var failure = assertThrows(IllegalStateException.class, () -> dispatch.moved(mergeMove),
                     "the exception of the listener leaves the dispatch");
@@ -883,6 +972,8 @@ class CommitListenerTest {
                      crossing(onX, bothInside, dispatch, new StoreEvents.Update(yBranch, y1.name(), y2.name())));
              var ySubscription = dispatch.subscribe(yBranch,
                      crossing(onY, bothInside, dispatch, new StoreEvents.Update(xBranch, x1.name(), x2.name())))) {
+            point(repository, xBranch, x2);
+            point(repository, yBranch, y2);
             var first = new Thread(() -> dispatch.moved(List.of(new StoreEvents.Update(xBranch, x0.name(),
                     x1.name()))));
             var second = new Thread(() -> dispatch.moved(List.of(new StoreEvents.Update(yBranch, y0.name(),
@@ -943,6 +1034,7 @@ class CommitListenerTest {
                 Thread.currentThread().interrupt();
             }
         });
+        point(repository, branch, second);
         var delivery = new Thread(() -> dispatch.moved(List.of(new StoreEvents.Update(branch, start.name(),
                 second.name()))));
         delivery.start();

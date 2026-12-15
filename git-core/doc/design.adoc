@@ -162,9 +162,14 @@ fetched.
 The fetch refspecs are `+refs/heads/*:refs/heads/*`, `+refs/tags/*:refs/tags/*` and `+refs/notes/*:refs/notes/*`; their
 only source is the public unmodifiable list `JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS`. A caller that prunes a
 clone passes that list to `fetch`, so the prune of <<GDR-CORE-7>> deletes only references below the mirrored namespaces,
-whatever the clone's configuration holds. JGit 7.8.1 `Transport.fetch` falls back to the configured refspecs only for an
-empty list, and `FetchProcess.deleteStaleTrackingRefs` deletes only references matching the destination of a fetched
-refspec.
+and below the destination of a configured refspec whose source is a mirrored one: in a clone this method created, the
+mirrored namespaces again. JGit 7.8.1 `Transport.fetch` falls back to the configured refspecs for an empty list; to a
+non-empty list it adds, for each requested refspec, the first configured refspec, in configuration order, that has a
+destination and whose source equals the requested one's, and no further one for that requested refspec.
+`FetchProcess` writes a remote reference only to the destination of the first refspec of the list that matches it, a
+requested one before an added one, and `FetchProcess.deleteStaleTrackingRefs` deletes the references matching the
+destination of any refspec of the list, the added ones included (checked in the sources of JGit
+7.8.1.202611041320-r).
 
 The stored origin is built from an allowlist of the URL's components, scheme, host, port and path, as a URL is rendered
 for a detail (<<GDR-CORE-7>>). No user information, query data or fragment reaches the clone's configuration, and the
@@ -525,10 +530,25 @@ on both sides and between the sides.
 ** `CONFLICT` with the detail `merge base: more than one` and no paths, none being computed;
 ** `CONFLICT` with the detail `merge: no conflicting path` when the merger fails but the walk finds no conflicting path,
    since a `Conflicting` without a path would break its contract;
-** `FAILED`, the detail naming the exception class, for an I/O failure; for a base or tip tree holding a path JGit
-   refuses, such as `.GIT` or `git~1` (`StrategySimpleTwoWayInCore` builds a `DirCacheEntry` per taken entry, whose
-   check throws an `InvalidPathException`); and for a tree too large to read in one piece (the `LargeObjectException` of
+** `FAILED`, the detail naming the exception class, for an I/O failure; for a base or tip tree that reads but that the
+   merger refuses; and for a tree too large to read in one piece (the `LargeObjectException` of
    `ObjectLoader.getCachedBytes()` above the streaming threshold, as in <<GDR-CORE-4>> and <<GDR-CORE-10>>).
+   `StrategySimpleTwoWayInCore` builds a `DirCacheEntry` per taken entry and adds it to a `DirCacheBuilder`, which
+   refuses three kinds of tree with an unchecked exception:
+*** a path JGit refuses, such as `.GIT` or `git~1`: the entry's path check throws an `InvalidPathException`;
+*** an entry of a mode without a file type, such as `644`: `DirCacheEntry.setFileMode` throws an
+    `IllegalArgumentException` (link:{jgit-src}/dircache/DirCacheEntry.java[`DirCacheEntry`]);
+*** two entries of one name: `DirCacheBuilder` throws an `IllegalStateException` for two files ("Duplicate stages not
+    allowed") and its subclass `DirCacheNameConflictException` for a file and a directory
+    (link:{jgit-src}/dircache/DirCacheBuilder.java[`DirCacheBuilder`],
+    link:{jgit-src}/dircache/BaseDirCacheEditor.java[`BaseDirCacheEditor`]).
+
+`merge` catches `IllegalStateException` and `IllegalArgumentException` around the merger call alone; the detail is the
+exception's simple class name, never its message, which names the path (`refusedPathInATip`,
+`modeWithoutATypeInATip`, `twoEntriesOfOneNameInATip`). That catch is in one public method, `InCoreMerger.attempt`,
+which runs any `ThreeWayMerger` over two tips and returns whether the merge is clean, or the class name it was refused
+with. `git-store` asks the same question of trees alone, with a merger whose base is set (GDR-STORE-26), through the same
+method, so the two cannot differ on which failures are a refusal.
 
 `MergeResult` composes the shape of xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3] instead of extending
 `GitResult`: an outcome of the closed `GitOutcome` list, and for every non-success a detail free of what

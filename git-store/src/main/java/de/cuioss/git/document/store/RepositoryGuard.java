@@ -17,7 +17,9 @@ package de.cuioss.git.document.store;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.locks.Lock;
@@ -105,6 +107,13 @@ final class RepositoryGuard {
     private final ConcurrentMap<String, DraftLock> drafts = new ConcurrentHashMap<>();
 
     /**
+     * The events of every open writer of the clone, so the branch moves the hold of one writer's open makes reach the
+     * observers of the others (GDR-STORE-26). An entry is added when a writer's open completed and removed by its close,
+     * so the set is bounded by the open writers of the clone.
+     */
+    private final Set<StoreEvents> writers = ConcurrentHashMap.newKeySet();
+
+    /**
      * The lock of one draft reference with the number of saves holding or waiting for it. The count is read and changed
      * only inside a {@link ConcurrentMap#compute} of its key, which the map runs atomically per key.
      */
@@ -126,6 +135,34 @@ final class RepositoryGuard {
      */
     static RepositoryGuard of(Path clone) {
         return GUARDS.computeIfAbsent(canonical(Objects.requireNonNull(clone, "clone")), path -> new RepositoryGuard());
+    }
+
+    /**
+     * Adds the events of a writer whose open completed.
+     *
+     * @param events the events of the writer
+     * @throws NullPointerException if {@code events} is {@code null}
+     */
+    void attach(StoreEvents events) {
+        writers.add(Objects.requireNonNull(events, "events"));
+    }
+
+    /**
+     * Removes the events of a writer that is closed; events never attached are ignored.
+     *
+     * @param events the events of the writer
+     */
+    void detach(StoreEvents events) {
+        writers.remove(events);
+    }
+
+    /**
+     * Returns the events of every open writer of the clone.
+     *
+     * @return a copy of the attached events, in no particular order
+     */
+    List<StoreEvents> attached() {
+        return List.copyOf(writers);
     }
 
     private static Path canonical(Path clone) {

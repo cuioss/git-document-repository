@@ -137,6 +137,19 @@ public final class GitStoreLogMessages {
                 .prefix(PREFIX)
                 .identifier(10)
                 .build();
+
+        /**
+         * A branch of the clone is no longer held before an offending commit (GDR-STORE-26), with one of two outcomes: a
+         * restoring commit released it and the branch reads on to the commit id given, or the remote deleted the branch,
+         * the clone's branch is deleted with it and the commit id is {@code none}. The parameters are the repository
+         * alias, the offending commit id that held it and the commit id the branch points at now or {@code none}, never
+         * the branch, whose name may carry a document id, a key, a principal or a path.
+         */
+        public static final LogRecord HOLD_RELEASED = LogRecordModel.builder()
+                .template("Released the hold of a branch of repository %s before commit %s, now at commit %s")
+                .prefix(PREFIX)
+                .identifier(11)
+                .build();
     }
 
     /**
@@ -282,6 +295,23 @@ public final class GitStoreLogMessages {
                 .template("Did not close the writer of repository %s, close it after the callback returned: %s")
                 .prefix(PREFIX)
                 .identifier(114)
+                .build();
+
+        /**
+         * A branch of the clone is held before a commit signed with a key restricted to paths that changes a path
+         * outside them, or before a commit above 16 MiB, whoever signed it, whose changed paths all count as outside
+         * (GDR-STORE-26); the store reads and writes the branch no further until a commit signed with an unrestricted
+         * key restores the files, or until the remote deletes the branch, which releases the hold with no commit
+         * restoring anything ({@link INFO#HOLD_RELEASED} with {@code none} as the commit the branch is at): the
+         * repository alias, the commit id the branch is held at ({@code none}
+         * when no commit of it can be read) and the offending commit id, never the branch, a key, a principal or a
+         * path.
+         */
+        public static final LogRecord BRANCH_HELD = LogRecordModel.builder()
+                .template("Held a branch of repository %s at commit %s before the commit %s outside the paths of its key"
+                        + " or above 16 MiB")
+                .prefix(PREFIX)
+                .identifier(115)
                 .build();
     }
 }

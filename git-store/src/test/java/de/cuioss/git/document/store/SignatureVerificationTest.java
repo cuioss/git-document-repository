@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -60,6 +61,7 @@ import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.internal.storage.dfs.DfsRepositoryDescription;
 import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
 import org.eclipse.jgit.internal.storage.file.FileRepository;
@@ -78,6 +80,7 @@ import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.eclipse.jgit.util.RawParseUtils;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -95,7 +98,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  * rules: a signed merge verifies and both parents are walked, a {@code mergetag} header is part of the signed payload, a
  * second {@code gpgsig} header is {@code INVALID}, a commit above the read bound is {@code MALFORMED}, a commit JGit
  * cannot parse, or whose tree or parent header names an object of another type, is the passed-on {@code FAILED}, any other exception of the repository propagates, and no log record
- * names the reference.
+ * names the reference. A key restricted to paths (GDR-STORE-26) verifies a commit that changes only files under them
+ * and lists one that also changes a file outside as {@code OUTSIDE_PATHS}: a root commit changes every file, a rename
+ * both names, a merge what differs from either parent; the validity of the key is checked first.
  * <p>
  * The commit time of the store is fixed per test, and every validity bound lies a day away from it, so the fixture
  * times differ by construction. Principals, paths, contents and pseudonyms are generated; the reasons, the outcomes and
@@ -103,7 +108,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 @EnableGeneratorController
 @EnableTestLogger
-@DisplayName("SignatureVerification (GDR-STORE-14)")
+@DisplayName("SignatureVerification (GDR-STORE-14, GDR-STORE-26)")
 class SignatureVerificationTest {
 
     private static final Attestation ATTESTATION = Attestation.empty();
@@ -706,6 +711,151 @@ class SignatureVerificationTest {
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO,
                         GitStoreLogMessages.INFO.SIGNATURES_VERIFIED.resolveIdentifierString()),
                 () -> assertFalse(logged.toString().contains(token), "no record names the reference"));
+    }
+
+    private static Map<String, String> files(String... paths) {
+        Map<String, String> files = new LinkedHashMap<>();
+        for (String path : paths) {
+            files.put(path, word());
+        }
+        return files;
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a restricted key changing only files under its paths verifies, also as a root commit")
+    void restrictedInsidePaths(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var paths = BranchHoldTest.Paths.generate();
+        var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
+        var root = files(paths.inside());
+        var first = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now, key, root);
+        BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now.plusSeconds(60), key,
+                BranchHoldTest.files(root, paths.directory() + word(), word()), first);
+
+        assertEquals(List.of(), verify(remote, StoreReferences.MAIN, allowed(line(paths.restricted(), key))),
+                "every change lies under the paths");
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a restricted key also changing a file outside its paths is OUTSIDE_PATHS")
+    void restrictedOutsidePaths(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var paths = BranchHoldTest.Paths.generate();
+        var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
+        var root = files(paths.inside());
+        var first = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now, key, root);
+        var outside = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now.plusSeconds(60), key,
+                BranchHoldTest.files(BranchHoldTest.files(root, paths.inside(), word()), paths.outside(), word()),
+                first);
+
+        assertAll(
+                () -> assertEquals(List.of(unverified(outside, Reason.OUTSIDE_PATHS)),
+                        verify(remote, StoreReferences.MAIN, allowed(line(paths.restricted(), key))),
+                        "the commit that changed a file outside"),
+                () -> assertEquals(List.of(), verify(remote, StoreReferences.MAIN, allowed(line("", key))),
+                        "an unrestricted key verifies both"));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a root commit changes every file it holds")
+    void rootCommitCountsEveryFile(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var paths = BranchHoldTest.Paths.generate();
+        var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
+        var root = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now, key,
+                files(paths.inside(), paths.other()));
+        var signers = allowed(line(paths.restricted(), key));
+
+        try (RevWalk walk = SignatureVerification.walk(remote.repository())) {
+            var check = SignatureVerification.check(walk, root, signers);
+
+            assertAll(
+                    () -> assertEquals(Reason.OUTSIDE_PATHS, check.reason(), "the file outside the paths"),
+                    () -> assertEquals(List.of(paths.other()), check.outsidePaths(), "only the file outside"),
+                    () -> assertFalse(check.toString().contains(paths.other()), "the rendering names no path"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a tree that ends inside an entry, of a commit of a restricted key, is corrupt")
+    void truncatedTreeIsCorrupt(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var paths = BranchHoldTest.Paths.generate();
+        var commit = BranchHoldTest.commitTree(remote.repository(), StoreReferences.MAIN, key,
+                BranchHoldTest.truncatedTree(remote.repository()));
+        var signers = allowed(line(paths.restricted(), key));
+
+        try (RevWalk walk = SignatureVerification.walk(remote.repository())) {
+            assertThrows(CorruptObjectException.class, () -> SignatureVerification.check(walk, commit, signers));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a rename changes both names, so moving a file into the paths is OUTSIDE_PATHS")
+    void renameCountsBothNames(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var unrestricted = TestKeys.ed25519();
+        var paths = BranchHoldTest.Paths.generate();
+        var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
+        var content = word();
+        var base = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now, unrestricted,
+                Map.of(paths.outside(), content));
+        var renamed = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now.plusSeconds(60), key,
+                Map.of(paths.inside(), content), base);
+        var signers = allowed(line(paths.restricted(), key), line("", unrestricted));
+
+        try (RevWalk walk = SignatureVerification.walk(remote.repository())) {
+            assertAll(
+                    () -> assertEquals(Set.of(paths.outside(), paths.inside()),
+                            SignatureVerification.changedRawPaths(walk.getObjectReader(), walk.parseCommit(renamed))
+                                    .stream().map(path -> RawParseUtils.decode(path.array()))
+                                    .collect(Collectors.toSet()), "both names of the rename"),
+                    () -> assertEquals(List.of(unverified(renamed, Reason.OUTSIDE_PATHS)),
+                            verify(remote, StoreReferences.MAIN, signers), "the old name lies outside"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a merge changes what differs from either parent")
+    void mergeCountsEitherParent(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var unrestricted = TestKeys.ed25519();
+        var paths = BranchHoldTest.Paths.generate();
+        var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
+        var baseFiles = files(paths.inside(), paths.outside());
+        var base = BranchHoldTest.commit(remote.repository(), "refs/heads/" + word(), now, unrestricted, baseFiles);
+        var outsideFiles = BranchHoldTest.files(baseFiles, paths.other(), word());
+        var outsideBranch = BranchHoldTest.commit(remote.repository(), "refs/heads/" + word(), now.plusSeconds(60),
+                unrestricted, outsideFiles, base);
+        var insideContent = word();
+        var insideBranch = BranchHoldTest.commit(remote.repository(), "refs/heads/" + word(), now.plusSeconds(120), key,
+                BranchHoldTest.files(baseFiles, paths.inside(), insideContent), base);
+        var offending = BranchHoldTest.commit(remote.repository(), "refs/heads/offending", now.plusSeconds(180), key,
+                BranchHoldTest.files(outsideFiles, paths.inside(), insideContent), insideBranch, outsideBranch);
+        BranchHoldTest.commit(remote.repository(), "refs/heads/clean", now.plusSeconds(180), key,
+                BranchHoldTest.files(baseFiles, paths.inside(), insideContent), insideBranch, base);
+        var signers = allowed(line(paths.restricted(), key), line("", unrestricted));
+
+        assertAll(
+                () -> assertEquals(List.of(unverified(offending, Reason.OUTSIDE_PATHS)),
+                        verify(remote, "refs/heads/offending", signers),
+                        "against the first parent the merge brings in the file outside"),
+                () -> assertEquals(List.of(), verify(remote, "refs/heads/clean", signers),
+                        "a merge that differs from its parents only under the paths"));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: an expired restricted key stays OUTSIDE_VALIDITY, also for a change outside its paths")
+    void expiredRestrictedKey(@Remote LocalRemote remote) throws Exception {
+        var key = TestKeys.ed25519();
+        var paths = BranchHoldTest.Paths.generate();
+        var now = Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next());
+        var root = BranchHoldTest.commit(remote.repository(), StoreReferences.MAIN, now, key, files(paths.other()));
+        var dayBefore = TIMESTAMP.format(now.minus(Duration.ofDays(1)));
+
+        assertEquals(List.of(unverified(root, Reason.OUTSIDE_VALIDITY)), verify(remote, StoreReferences.MAIN,
+                allowed(line("valid-before=\"" + dayBefore + "\"," + paths.restricted(), key))),
+                "the validity is checked before the paths");
     }
 
     /**
