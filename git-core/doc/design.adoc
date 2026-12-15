@@ -42,7 +42,8 @@ xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3])
 |`MergeResult` |The result of a merge: the merged tree, the conflicting paths as data, or the outcome that prevented the
 merge
 |`RepositoryReader` |Reads the files of a commit, the history of a path and the paths changed between two commits; the
-one reader of commits, objects, blobs and paths, with the one conversion of JGit's unchecked parse failures
+one reader of the commits, objects, blobs and paths a module reads itself, with the one conversion of JGit's
+unchecked parse failures
 |`GitNotes` |Reads and writes the note of a commit under a caller-named notes reference
 |`GitCoreLogMessages` |The `LogRecord` holder of the module, catalogued in `git-core/doc/LogMessages.adoc`
 (xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4])
@@ -732,12 +733,16 @@ so a working tree's git directory is never used as a cache; JGit's `BaseReposito
 `core.bare` (link:{jgit-src}/lib/BaseRepositoryBuilder.java[`BaseRepositoryBuilder`]).
 
 `readFile` reads a blob of at most 16 MiB (`JGitRepositoryOperations.READ_FILE_LIMIT_BYTES`, 16 × 1024 × 1024 bytes),
-that size included. It asks the size through `ObjectReader.getObjectSize` before opening the blob, which reads the loose
-object's header or the pack entry without inflating content
+that size included. It reads the commit, the path and the blob through `RepositoryReader` (<<one-reader>>):
+`RepositoryReader.readBlob` asks the size through `ObjectReader.getObjectSize` before opening the blob, which reads the
+loose object's header or the pack entry without inflating content
 (link:{jgit-src}/internal/storage/file/WindowCursor.java[`WindowCursor`]). A larger blob is `REFUSED_BY_POLICY` with the
-detail `path: larger than the limit of 16 MiB` and never loaded. Opening first would not do: `Repository.open` reads a
+detail `path: larger than the limit of 16 MiB` and never opened. Opening first would not do: `Repository.open` reads a
 blob below the streaming threshold completely into memory before returning the loader
-(link:{jgit-src}/internal/storage/file/UnpackedObject.java[`UnpackedObject`]).
+(link:{jgit-src}/internal/storage/file/UnpackedObject.java[`UnpackedObject`]). A blob within the limit that JGit cannot
+read in one piece is `FAILED` with the detail `CorruptObjectException`. `RepositoryReaderTest` pins that a loose blob
+above the limit is never opened, `JGitCacheRepositoryTest` (`sizeAskedBeforeOpening`) that `readFile` refuses a loose
+blob from the size in its header alone.
 
 The bound protects the caller's memory. The whole blob is returned as one byte array, and the cache holds commits of a
 source the policy admits but whose content the library does not control, so one large file could otherwise fill the
@@ -817,9 +822,22 @@ Every other unchecked exception propagates (`RepositoryReaderTest`, on the malfo
 === The One Reader of Objects
 
 `RepositoryReader` is the one read path of every module for a commit, an object, a blob and the entry at a path of a
-tree, and it holds the one conversion of JGit's unchecked parse failures. Its static members take the caller's
-`RevWalk` or `ObjectReader`, so a walk over a reader of the caller's own, such as the header-only reader of
-`git-store`, keeps reading through it:
+tree that the caller reads itself, and it holds the one conversion of JGit's unchecked parse failures. Its static
+members take the caller's `RevWalk` or `ObjectReader`, so a walk over a reader of the caller's own, such as the
+header-only reader of `git-store`, keeps reading through it. `JGitRepositoryOperations` reads `log` (the start commit
+and every commit of the walk, `parseCommit` and `next`) and `readFile` (`parseCommit`, `findMode`, `findObjectId` and
+`readBlob`) through it, so a commit JGit parses unchecked ends `log` as `FAILED` with the detail
+`CorruptObjectException`, a parent below the first listed commit included (`JGitRepositoryOperationsTest`).
+
+Reads that JGit makes inside an API the reader does not wrap stay outside it. Each keeps its own documented mapping of
+`LargeObjectException` to a result, and none is a conversion:
+
+* `GitNotes`: the note map and the note blob (`NoteMap.read`, `NoteMap.readTree`, the loader of the note);
+* `InCoreMerger`: the merge itself and the walk of the conflicting paths (`CanonicalTreeParser.reset`);
+* `InCoreWriter`: the `GitTreeSource` that builds the tree of a commit (`DirCache.read`, `NoteMap.readTree`);
+* `JGitWorktreeOperations`: the `DirCacheCheckout` of `worktreeAdd`.
+
+The members:
 
 [cols="1,3"]
 |===
@@ -832,7 +850,10 @@ tree, and it holds the one conversion of JGit's unchecked parse failures. Its st
 |`next(RevWalk, AnyObjectId)` |The next commit of a started walk, empty at its end (`RevWalk.next`)
 |`committer(RevCommit)` |The committer of a parsed commit, never `null`
 |`readBlob(ObjectReader, AnyObjectId, int)` |A blob of at most a limit, empty above it: the size is asked first
-(`ObjectLoader.getSize()`), since `ObjectLoader.getBytes(int)` returns an object held in memory whole
+(`ObjectReader.getObjectSize`, the header of a loose object), and the blob is opened only within the limit, since
+`ObjectReader.open` inflates a loose blob below the streaming threshold whole (`UnpackedObject.open`). The size does not
+check the type (JGit 7.8.1 `WindowCursor` and `DfsReader`), so an object that is no blob is
+`IncorrectObjectTypeException` within the limit and empty above it
 |`findMode(ObjectReader, String, AnyObjectId)` |The JGit `FileMode` of the entry at a path of a tree
 (`TreeWalk.getFileMode(0)`), empty when the tree holds nothing there
 |`findObjectId(ObjectReader, String, AnyObjectId)` |The id of the object the entry at a path of a tree names (a blob, a

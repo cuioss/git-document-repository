@@ -69,7 +69,11 @@ import org.jspecify.annotations.Nullable;
  * {@link #committer}, {@link #readBlob}, {@link #findMode}, {@link #findObjectId} and, for any other walk,
  * {@link #read}. Each takes the
  * caller's {@link RevWalk} or {@link ObjectReader}, so a walk over a reader of the caller's own keeps reading through
- * it.
+ * it. {@code JGitRepositoryOperations} reads its log and {@code readFile} through them as well. Reads that JGit makes
+ * inside an API this class does not wrap stay outside it and keep their own documented mapping of
+ * {@link LargeObjectException} to a result: the note blob and note map reads of {@code GitNotes}, the merge and the
+ * walk of conflicting paths of {@code InCoreMerger}, the {@code GitTreeSource} of {@code InCoreWriter} and the
+ * {@code DirCacheCheckout} of {@code JGitWorktreeOperations}.
  * <p>
  * JGit 7.8.1 (checked against the sources of {@code org.eclipse.jgit} 7.8.1.202611041320-r) reads a malformed object
  * unchecked. {@code RevCommit.parseCanonical}, which {@code RevWalk.parseCommit}, {@code RevWalk.parseAny},
@@ -396,20 +400,30 @@ public final class RepositoryReader {
     /**
      * Reads a blob of at most a limit.
      * <p>
-     * The size is asked first, through {@code ObjectLoader.getSize()}: JGit 7.8.1 {@code ObjectLoader.getBytes(int)}
-     * returns an object it holds in memory whole, whatever its limit, so a blob above the limit is never read. A
-     * {@link LargeObjectException} JGit still raises past that check, for an object it cannot hold in memory, is
-     * converted into {@link CorruptObjectException}.
+     * The size is asked first, through {@code ObjectReader.getObjectSize(blob, Constants.OBJ_BLOB)}, and the blob is
+     * opened only when it lies within the limit, so a blob above the limit is never opened. Checked against JGit 7.8.1
+     * (the sources of {@code org.eclipse.jgit} 7.8.1.202611041320-r): {@code ObjectReader.open} of a loose object below
+     * the stream file threshold inflates it whole ({@code UnpackedObject.open}) before it returns, while
+     * {@code getObjectSize} of the reader of a repository on disk ({@code WindowCursor}) reads the header of a loose
+     * object only and that of an in-memory repository ({@code DfsReader}) the pack. A {@link LargeObjectException} JGit
+     * still raises past that check, for an object it cannot hold in memory, is converted into
+     * {@link CorruptObjectException}.
+     * <p>
+     * Neither {@code WindowCursor.getObjectSize} nor {@code DfsReader.getObjectSize} of JGit 7.8.1 checks the type of
+     * the object; only {@code open} does. An object that is no blob is therefore
+     * {@link org.eclipse.jgit.errors.IncorrectObjectTypeException} when it lies within the limit, and empty, like a
+     * blob, when it is larger than the limit.
      *
      * @param reader the caller's reader
      * @param blob   the blob
      * @param limit  the most bytes read
-     * @return the content, or empty when the blob is larger than {@code limit} bytes
+     * @return the content, or empty when the object is larger than {@code limit} bytes
      * @throws CorruptObjectException   if JGit cannot read the blob in one piece, with the
      *                                  {@link LargeObjectException} as its cause
-     * @throws IOException              as {@code ObjectReader.open}: a missing object
-     *                                  ({@link org.eclipse.jgit.errors.MissingObjectException}), one that is no blob
-     *                                  ({@link org.eclipse.jgit.errors.IncorrectObjectTypeException}) or an I/O failure
+     * @throws IOException              as {@code ObjectReader.getObjectSize} and {@code ObjectReader.open}: a missing
+     *                                  object ({@link org.eclipse.jgit.errors.MissingObjectException}), one within the
+     *                                  limit that is no blob ({@link org.eclipse.jgit.errors.IncorrectObjectTypeException})
+     *                                  or an I/O failure
      * @throws IllegalArgumentException if {@code limit} is negative
      * @throws NullPointerException     if an argument is {@code null}
      */
@@ -419,8 +433,11 @@ public final class RepositoryReader {
             throw new IllegalArgumentException("limit must not be negative");
         }
         return read(blob, "blob", () -> {
+            if (reader.getObjectSize(blob, Constants.OBJ_BLOB) > limit) {
+                return Optional.empty();
+            }
             ObjectLoader loader = reader.open(blob, Constants.OBJ_BLOB);
-            return loader.getSize() > limit ? Optional.empty() : Optional.of(loader.getBytes(limit));
+            return Optional.of(loader.getBytes(limit));
         });
     }
 

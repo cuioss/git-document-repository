@@ -83,7 +83,8 @@ import org.jspecify.annotations.Nullable;
  * the clone ends the due check as {@link StoreOutcome#INCOMPLETE} naming the class of the exception; a malformed
  * fetched commit or tree (a commit JGit cannot parse, or whose committer line it cannot read) and an object too large to
  * load are such an exception, the {@code CorruptObjectException} that {@link RepositoryReader} of {@code git-core}
- * converts JGit's unchecked failure into, so the engine keeps no conversion of its own. Either way the due check ends with a result, so a periodic anchoring goes on; every other exception
+ * converts JGit's unchecked failure into, so the engine keeps no conversion of its own; a kept checkpoint reference at
+ * such a commit is one too, since its deletion parses the commit through that reader first. Either way the due check ends with a result, so a periodic anchoring goes on; every other exception
  * propagates. The reference updates of the fetch of a due check are handed to the
  * events of the clone ({@link StoreEvents}) once every lock was released, as those of every other fetch, also when the
  * due check ended early or by an exception.
@@ -209,7 +210,8 @@ final class AnchorEngine {
      *         was asked for, for example the passed-on outcome of the fetch, the non-success of its hold ({@code FAILED}
      *         for a clone or a fetched commit the hold cannot read) or {@link StoreOutcome#INCOMPLETE} naming the class
      *         of an {@link IOException} of the clone after the fetch, {@code CorruptObjectException} for a malformed
-     *         fetched commit or tree the hold did not read or for an object too large to load; a refusal of the
+     *         fetched commit or tree the hold did not read, for an object too large to load, or for a kept checkpoint
+     *         reference that stands on such a commit; a refusal of the
      *         provider or a failed push is reported through the pending subjects, not as a non-success. An exception
      *         of the provider propagates unchanged, after the updates of the fetch were emitted; an exception an
      *         observer throws during that emission is added to it as suppressed
@@ -327,8 +329,12 @@ final class AnchorEngine {
      * {@link RepositoryReader} of {@code git-core}, which converts JGit 7.8.1's unchecked parse failures and its
      * {@code LargeObjectException} for an object too large to load into a {@code CorruptObjectException}, an
      * {@link IOException} this method ends as {@link StoreOutcome#INCOMPLETE} naming its class; the engine keeps no
-     * conversion of its own. A commit the hold of the fetch reads first ends the due check with the non-success of the
-     * hold. The due check then ends with a result and the updates its fetch collected are still emitted. Every other
+     * conversion of its own. The reference updates of the checkpoints that can stand on such a commit, the deletion and
+     * the forced update of a kept checkpoint reference, parse their targets through that reader first
+     * ({@link ReferenceUpdates}), because JGit 7.8.1 {@code RefUpdate} parses the object a reference stands on even for
+     * a forced update or a deletion; a kept reference at a commit JGit cannot load or parse thus ends the due check as
+     * {@code INCOMPLETE} naming {@code CorruptObjectException}. A commit the hold of the fetch reads first ends the due
+     * check with the non-success of the hold. The due check then ends with a result and the updates its fetch collected are still emitted. Every other
      * exception propagates.
      */
     private StoreResult<Plan> prepare(AnchorNotes proofs, List<String> anchored, List<StoreEvents.Update> updates) {

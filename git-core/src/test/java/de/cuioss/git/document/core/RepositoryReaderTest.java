@@ -56,6 +56,7 @@ import de.cuioss.git.document.core.RepositoryReader.FileKind;
 import de.cuioss.git.document.core.RepositoryReader.PathChange;
 import de.cuioss.git.document.core.RepositoryReader.SnapshotFile;
 import de.cuioss.git.document.testing.InMemory;
+import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.test.generator.Generators;
@@ -66,11 +67,13 @@ import org.eclipse.jgit.errors.InvalidObjectIdException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
+import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
@@ -704,6 +707,53 @@ class RepositoryReaderTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-9: a loose blob above the limit is never opened, one within the limit is read")
+        void looseBlobAboveTheLimitIsNeverOpened(@LocalRepository Repository repository) throws Exception {
+            byte[] content = content().getBytes(StandardCharsets.UTF_8);
+            ObjectId blob;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                // an inserter of a repository on disk writes a loose object, which JGit 7.8.1 ObjectReader.open
+                // inflates whole below the stream file threshold (UnpackedObject.open)
+                blob = inserter.insert(Constants.OBJ_BLOB, content);
+                inserter.flush();
+            }
+            List<ObjectId> opened = new ArrayList<>();
+
+            try (ObjectReader objects = recordingOpens(repository.newObjectReader(), opened)) {
+                Optional<byte[]> above = RepositoryReader.readBlob(objects, blob, content.length - 1);
+                List<ObjectId> openedAbove = List.copyOf(opened);
+                Optional<byte[]> atTheLimit = RepositoryReader.readBlob(objects, blob, content.length);
+                Optional<byte[]> within = RepositoryReader.readBlob(objects, blob, content.length + 1);
+
+                assertAll(
+                        () -> assertEquals(Optional.empty(), above, "a blob above the limit is empty"),
+                        () -> assertEquals(List.of(), openedAbove, "a blob above the limit is never opened"),
+                        () -> assertArrayEquals(content, atTheLimit.orElseThrow(),
+                                "a blob of exactly the limit is read"),
+                        () -> assertArrayEquals(content, within.orElseThrow(), "a blob within the limit is read"),
+                        () -> assertEquals(List.of(blob, blob), opened,
+                                "a blob within the limit is opened once per read"));
+            }
+        }
+
+        /** A reader that records the id of every object it opens and otherwise reads through the delegate. */
+        private static ObjectReader recordingOpens(ObjectReader delegate, List<ObjectId> opened) {
+            return new ObjectReader.Filter() {
+
+                @Override
+                protected ObjectReader delegate() {
+                    return delegate;
+                }
+
+                @Override
+                public ObjectLoader open(AnyObjectId objectId, int typeHint) throws IOException {
+                    opened.add(objectId.copy());
+                    return super.open(objectId, typeHint);
+                }
+            };
+        }
+
+        @Test
         @DisplayName("the two path lookups give the mode and the id of a file, a directory and a gitlink, and are empty for an absent path")
         void pathLookups(@InMemory Repository repository) throws Exception {
             var directory = TestCommits.name();
@@ -897,12 +947,19 @@ class RepositoryReaderTest {
         }
 
         @Test
-        @DisplayName("a read passes other exceptions on, and a blob read refuses a missing object, a tree and a negative limit")
+        @DisplayName("a read passes other exceptions on, and a blob read refuses a missing object, a tree within the limit and a negative limit")
         void reads(@InMemory Repository repository) throws Exception {
             var tree = MalformedObjects.emptyTree(repository);
             var blob = blobId(content());
             var refused = new IllegalStateException();
             var missing = new MissingObjectException(blob, Constants.OBJ_BLOB);
+            ObjectId largerTree;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                var formatter = new TreeFormatter();
+                formatter.append(TestCommits.name(), FileMode.REGULAR_FILE, blob);
+                largerTree = inserter.insert(formatter);
+                inserter.flush();
+            }
 
             try (ObjectReader objects = repository.newObjectReader()) {
                 assertAll(
@@ -918,6 +975,8 @@ class RepositoryReaderTest {
                                 () -> RepositoryReader.readBlob(objects, blob, 1), "a missing blob"),
                         () -> assertThrows(IncorrectObjectTypeException.class,
                                 () -> RepositoryReader.readBlob(objects, tree, 1), "a tree is no blob"),
+                        () -> assertEquals(Optional.empty(), RepositoryReader.readBlob(objects, largerTree, 0),
+                                "JGit 7.8.1 getObjectSize does not check the type: a tree above the limit is empty"),
                         () -> assertThrows(IllegalArgumentException.class,
                                 () -> RepositoryReader.readBlob(objects, blob, -1), "a negative limit"));
             }

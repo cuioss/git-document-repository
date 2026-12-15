@@ -52,12 +52,14 @@ Package `de.cuioss.git.document.core`, copied from `pm-provider-git`: `RefusingF
 `JGitRepositoryOperations` (open, init, clone, log, fetch, leased push, cache repository, `readFile` bounded at 16 MiB).
 A leased push is `LEASE_REFUSED` when the advertised reference differs from the lease or the refusal is worded as in
 `LOST_RACE_MESSAGES`; any other refusal is `REJECTED`. In core: `InCoreWriter`, `ReferenceUpdater` (compare-and-swap),
-`InCoreMerger`, `RepositoryReader`, `GitNotes`. `RepositoryReader` is the one reader of commits, objects, blobs and
-paths of every module (static members on the caller's `RevWalk` or `ObjectReader`) and holds the one conversion of
-JGit's unchecked parse failures, `LargeObjectException` included, into `CorruptObjectException` with the JGit exception
-as its cause. The other catches of `LargeObjectException` in main sources are result mappings in `git-core`, for JGit
-reads the reader cannot wrap: `GitNotes`, `InCoreMerger` (`merge`, and `attempt`, which reads a tree too large for the
-merger as a refusal), `InCoreWriter` (a `GitTreeSource`) and `JGitWorktreeOperations`. Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
+`InCoreMerger`, `RepositoryReader`, `GitNotes`. `RepositoryReader` is the one reader of the commits, objects, blobs and
+paths every module reads itself (static members on the caller's `RevWalk` or `ObjectReader`; `JGitRepositoryOperations`
+reads `log` and `readFile` through it) and holds the one conversion of JGit's unchecked parse failures,
+`LargeObjectException` included, into `CorruptObjectException` with the JGit exception as its cause. Its `readBlob`
+asks the size before it opens a blob. Reads JGit makes inside an API the reader cannot wrap stay outside it; their
+catches of `LargeObjectException` are the other ones in main sources, result mappings in `git-core`: `GitNotes` (note
+map and note blob), `InCoreMerger` (`merge`, and `attempt`, which reads a tree too large for the merger as a refusal,
+and the walk of conflicting paths), `InCoreWriter` (a `GitTreeSource`) and `JGitWorktreeOperations` (`DirCacheCheckout`). Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
 with `JGitWorktreeOperations` and `WorktreeStatus`. The only `LogRecord` holder is `GitCoreLogMessages`. Details:
 [`git-core/README.adoc`](git-core/README.adoc).
 
@@ -87,7 +89,8 @@ finalizes onto it; while a key is restricted it holds a commit above 16 MiB the 
 `anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. From the exception handling: every read of a commit, object, blob
 or path goes through `RepositoryReader` of `git-core`, which turns JGit's unchecked parse failures and its
 `LargeObjectException` into `CorruptObjectException`; the tree walks of `BranchHold` and the commit reads of
-`SignatureVerification` run through its `read`, so `git-store` keeps no conversion of its own and no catch of
+`SignatureVerification` run through its `read`, and the reference updates of the hold and of the checkpoints parse the
+objects JGit's `RefUpdate` parses through it first (package-private `ReferenceUpdates`), so `git-store` keeps no conversion of its own and no catch of
 `ArrayIndexOutOfBoundsException` or `LargeObjectException` (a tree too large for the merger of an offending merge is the
 refusal `InCoreMerger.attempt` maps), and `StoreIndex.snapshot` of a malformed commit or
 truncated tree is the passed-on `FAILED`; `StoreEvents.Emission`
@@ -112,8 +115,9 @@ Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `T
 `StoreWriter`, on a `Definition` built by `Definition.of`, which returns a stage that does not match the schema or the
 template as `MALFORMED`. Every save checks a newly entered field of the format `gdr-person` for a current member of the
 `PersonDirectory` the transitions take (GDR-FORMS-13). `perform`, `complete` and `reopen` each have an overload taking
-a `SaveReceipt`, which holds the commit, the version and the key of an allocated running number also when a callback
-throws after the push. The package-private `CloneReader` reads the clone through `RepositoryReader` of `git-core` and
+a `SaveReceipt`, which holds the commit, the version of a completed finalize and the key of an allocated running
+number also when a callback throws after the push; a callback that throws on the save before a finalize leaves the
+commit of that save and no version. The package-private `CloneReader` reads the clone through `RepositoryReader` of `git-core` and
 keeps no conversion of its own. Package-private helpers include `SchemaResources`, `EvaluatedLocations`, `LinkFields`,
 `StateMerge`, `TransitionCall` and `TransitionOutcomes`. Details: [`git-forms/README.adoc`](git-forms/README.adoc).
 

@@ -1670,7 +1670,10 @@ unchanged. The receipt holds the commit, the version and the key also when the c
   the second save that rewrites it (`UnchangedSave`) replaces that commit with its own, recorded before its events are
   emitted; a second save that saves nothing leaves it.
 * *Version.* The finalize of a `finalize` transition, a resumed one included, records the version commit and, when it
-  completed, the `Version`. A finalize that reached no version commit leaves the commit of the save.
+  completed, the `Version`, also when a callback throws while the events of the finalize are emitted. A finalize that
+  reached no version commit leaves the commit of the save. A callback on the target branch that throws while the events
+  of the save before the finalize are emitted propagates out of `StoreWriter.save` before `TransitionSave.afterSave`
+  runs, so the finalize never runs and the receipt holds the commit of that save and no `Version`.
 
 *What takes no receipt.* An `intermediate-save` writes a draft only and records nothing. A receipt is confined to the
 thread of its call, so two transitions running at the same time each take their own.
@@ -1678,7 +1681,7 @@ thread of its call, so two transitions running at the same time each take their 
 Tests: `RunningNumbersTest.firstSaveWithThrowingListenerFillsTheReceipt` (the allocated key `R-001` and the pushed
 commit after a throwing listener), `RunningNumbersTest.firstSaveThatPushesNothingKeepsTheKeyOfTheCall` (the key of the
 call and no commit after a refused signature), `DocumentTransitionsTest.throwingListenerLeavesTheReceipt` (the commit of a save
-and the version of a finalize), `DocumentTransitionsTest.throwingListenerAfterStaleOutputRewriteLeavesItsCommit`
+and the version of a finalize whose `main` listener throws), `DocumentTransitionsTest.throwingListenerAfterStaleOutputRewriteLeavesItsCommit`
 (the commit of the second save that rewrote a stale output) and
 `DocumentTransitionsTest.reusedReceiptHoldsNothingOfAnEarlierTransition` (a refused transition leaves a reused
 receipt empty).

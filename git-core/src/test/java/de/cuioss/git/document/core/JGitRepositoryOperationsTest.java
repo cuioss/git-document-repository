@@ -60,6 +60,7 @@ import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
@@ -288,6 +289,28 @@ class JGitRepositoryOperationsTest {
                             "a missing parent of a listed commit fails the log"),
                     () -> assertEquals("MissingObjectException", reaching.detail(),
                             "the detail names the failure class"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-9: a commit JGit parses unchecked ends log as FAILED, also as a parent below the first listed commit")
+        void malformedCommitsInTheWalk(@LocalRepository Repository repository) throws Exception {
+            var tree = MalformedObjects.emptyTree(repository);
+            // JGit 7.8.1 RevCommit.parseCanonical: ArrayIndexOutOfBoundsException for a commit that ends after its
+            // tree line, ClassCastException for a parent line naming the commit's own tree
+            var endsAfterTreeLine = MalformedObjects.endsAfterTreeLineCommit(repository, tree);
+            var parentIsItsTree = MalformedObjects.parentIsItsTreeCommit(repository, tree);
+            var aboveEnding = MalformedObjects.commit(repository, tree, "m", endsAfterTreeLine);
+            var aboveParentIsItsTree = MalformedObjects.commit(repository, tree, "m", parentIsItsTree);
+
+            assertAll(Stream.of(endsAfterTreeLine, parentIsItsTree, aboveEnding, aboveParentIsItsTree)
+                    .<Executable>map(start -> () -> {
+                        var logged = operations.log(dir(repository), start.name(), 10);
+                        assertAll(
+                                () -> assertEquals(GitOutcome.FAILED, logged.outcome(),
+                                        "a malformed commit of the walk fails the log"),
+                                () -> assertEquals("CorruptObjectException", logged.detail(),
+                                        "the detail names the converted exception class"));
+                    }));
         }
 
         @Test

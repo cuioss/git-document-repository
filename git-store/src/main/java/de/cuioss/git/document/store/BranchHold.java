@@ -38,7 +38,6 @@ import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
-import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
@@ -580,35 +579,15 @@ final class BranchHold {
      * <p>
      * {@code RefUpdate.updateImpl} of JGit 7.8.1 parses the commit the reference stands on ({@code safeParseOld}) and
      * the new one ({@code safeParseNew}) with {@code RevWalk.parseAny}, so a malformed commit would escape it as JGit's
-     * unchecked parse failure, such as {@code InvalidObjectIdException}. Both are parsed first through the one reader
-     * ({@link RepositoryReader#parseAny}) on the same walk: a malformed commit ends the hold as the
-     * {@code CorruptObjectException} of every other read, and the update finds both parsed in the walk's pool, which
-     * {@code RevWalk.parseAny} does not parse again. A missing object is left to the update, which treats it as JGit
-     * does. The commit the reference stands on is read just before the update; one that another writer of the clone
-     * puts there in between is not parsed first, and the expected old id of the update then fails the swap.
+     * unchecked parse failure, such as {@code InvalidObjectIdException}. {@link ReferenceUpdates#run} parses both first
+     * through the one reader ({@link RepositoryReader#parseAny}) on the walk of the hold, so a malformed commit ends the
+     * hold as the {@code CorruptObjectException} of every other read. One that another writer of the clone puts on the
+     * reference between that read and the update is not parsed first, and the expected old id of the update then fails
+     * the swap.
      */
     private RefUpdate.Result update(RefUpdate update, boolean delete) throws IOException {
         try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
-            Ref current = clone.repository().exactRef(update.getName());
-            parsedFirst(walk, current == null ? null : current.getObjectId());
-            parsedFirst(walk, update.getExpectedOldObjectId());
-            if (!delete) {
-                parsedFirst(walk, update.getNewObjectId());
-            }
-            return delete ? update.delete(walk) : update.update(walk);
-        }
-    }
-
-    /** Parses an object of a reference update through the one reader; nothing for none or a missing object. */
-    private static void parsedFirst(RevWalk walk, @Nullable ObjectId id) throws IOException {
-        if (id == null || ObjectId.zeroId().equals(id)) {
-            return;
-        }
-        try {
-            RepositoryReader.parseAny(walk, id);
-        } catch (MissingObjectException e) {
-            // RefUpdate.safeParseOld and safeParseNew of JGit 7.8.1 read a missing object themselves
-            LOGGER.debug("An object of a reference update of the hold is missing: %s", e.getClass().getSimpleName());
+            return ReferenceUpdates.run(clone.repository(), walk, update, delete);
         }
     }
 

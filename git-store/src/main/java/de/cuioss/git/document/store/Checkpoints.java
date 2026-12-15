@@ -431,6 +431,7 @@ final class Checkpoints {
         update.setExpectedOldObjectId(ObjectId.zeroId());
         update.setNewObjectId(commit);
         update.disableRefLog();
+        // no old object to parse; the commit was parsed through the one reader by follows() or written by create()
         RefUpdate.Result result = update.update();
         if (result != RefUpdate.Result.NEW) {
             LOGGER.debug("The local checkpoint tag was not created: %s", result);
@@ -448,7 +449,7 @@ final class Checkpoints {
         update.setForceUpdate(true);
         update.setNewObjectId(target);
         update.disableRefLog();
-        RefUpdate.Result result = update.update();
+        RefUpdate.Result result = run(update, false);
         Ref written = clone.repository().exactRef(name);
         boolean kept = switch (result) {
             case NEW, FORCED, FAST_FORWARD, NO_CHANGE -> written != null && target.equals(written.getObjectId());
@@ -468,11 +469,23 @@ final class Checkpoints {
         RefUpdate update = clone.repository().updateRef(name);
         update.setForceUpdate(true);
         update.disableRefLog();
-        RefUpdate.Result result = update.delete();
+        RefUpdate.Result result = run(update, true);
         boolean deleted = clone.repository().exactRef(name) == null;
         if (!deleted) {
             LOGGER.debug("The local anchoring reference was not deleted: %s", result);
         }
         return deleted;
+    }
+
+    /**
+     * Runs a reference update of the anchoring through {@link ReferenceUpdates#run}: JGit 7.8.1 {@code RefUpdate}
+     * parses the object a reference stands on even for a forced update or a deletion, so a kept checkpoint reference
+     * at a commit JGit cannot load or parse is the {@link CorruptObjectException} of the one reader, never JGit's
+     * unchecked failure.
+     */
+    private RefUpdate.Result run(RefUpdate update, boolean delete) throws IOException {
+        try (RevWalk walk = new RevWalk(clone.repository())) {
+            return ReferenceUpdates.run(clone.repository(), walk, update, delete);
+        }
     }
 }

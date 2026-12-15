@@ -254,11 +254,17 @@ try (RevWalk walk = new RevWalk(repository)) {
 Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 
 * The static members of `RepositoryReader` are the one read path of every module for a commit, an object, a blob and a
-  path: `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto`, `next`, `committer`, `readBlob`, `findMode`,
-  `findObjectId`, and `read` for any other walk. Each takes the caller's `RevWalk` or `ObjectReader`.
+  path it reads itself: `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto`, `next`, `committer`, `readBlob`,
+  `findMode`, `findObjectId`, and `read` for any other walk. Each takes the caller's `RevWalk` or `ObjectReader`.
+  `JGitRepositoryOperations.log` and `readFile` read through them too.
+* Reads JGit makes inside an API the reader does not wrap stay outside it, each with its own documented result for a
+  `LargeObjectException`: the note map and note blob of `GitNotes`, the merge and the walk of conflicting paths of
+  `InCoreMerger`, the `GitTreeSource` of `InCoreWriter` and the `DirCacheCheckout` of `JGitWorktreeOperations`.
 * A commit, tree or blob JGit 7.8.1 cannot parse or hold in memory throws `CorruptObjectException`, an `IOException`,
   with the JGit exception as its cause. Report its class only, never its message.
-* `readBlob` returns empty for a blob above the limit and never loads it. `findMode` gives the JGit `FileMode` of the
+* `readBlob` asks the size (`ObjectReader.getObjectSize`) before it opens the blob, returns empty for a blob above the
+  limit and never opens it. The size check does not check the type in JGit 7.8.1, so an object that is no blob is
+  `IncorrectObjectTypeException` within the limit and empty above it. `findMode` gives the JGit `FileMode` of the
   entry at a path and `findObjectId` the id of the object it names; both return empty for a path the tree does not
   hold.
 * Details: xref:design.adoc#one-reader[Design, The One Reader of Objects].

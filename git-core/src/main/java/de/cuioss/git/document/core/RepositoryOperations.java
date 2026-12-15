@@ -101,6 +101,11 @@ public interface RepositoryOperations {
      * No commit past {@code maxCount} is listed or read beyond the parents of the listed ones, which the walk reads to
      * order the history: a commit missing further back does not matter, and a missing parent of a listed commit ends
      * {@link GitOutcome#FAILED}.
+     * <p>
+     * Every commit the walk reads is read through {@link RepositoryReader}, so a commit JGit 7.8.1 parses unchecked, the
+     * start commit or a parent the walk reaches (one that ends within its header lines, or whose tree or parent line
+     * names an object the walk holds as another type), ends {@link GitOutcome#FAILED} with the detail
+     * {@code CorruptObjectException}.
      *
      * @param root     a working-tree root or the git directory of a bare repository
      * @param revision the start revision: {@code HEAD}, a reference by its short or full name, or a full commit id

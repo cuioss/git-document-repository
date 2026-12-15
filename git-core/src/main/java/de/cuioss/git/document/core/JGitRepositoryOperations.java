@@ -54,7 +54,6 @@ import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.NullProgressMonitor;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
@@ -632,18 +631,19 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             if (!start.isOk()) {
                 return withoutValue(start);
             }
-            walk.markStart(walk.parseCommit(Objects.requireNonNull(start.value())));
+            ObjectId startId = Objects.requireNonNull(start.value());
+            walk.markStart(RepositoryReader.parseCommit(walk, startId));
             int limit = Math.max(1, maxCount);
             var commits = new ArrayList<GitCommitInfo>();
-            // walk.next(), not the iterator: JGit 7.8.1 RevWalk.iterator() reads one commit ahead of the one it
-            // returns and rethrows a read failure as the unchecked RevWalkException, so it would read past the limit
-            // and let a missing commit there escape
+            // RepositoryReader.next (walk.next()), not the iterator: JGit 7.8.1 RevWalk.iterator() reads one commit
+            // ahead of the one it returns and rethrows a read failure as the unchecked RevWalkException, so it would
+            // read past the limit and let a missing commit there escape
             while (commits.size() < limit) {
-                RevCommit commit = walk.next();
-                if (commit == null) {
+                Optional<RevCommit> commit = RepositoryReader.next(walk, startId);
+                if (commit.isEmpty()) {
                     break;
                 }
-                commits.add(toInfo(commit));
+                commits.add(toInfo(commit.get()));
             }
             return GitResult.ok(List.copyOf(commits));
         } catch (RepositoryNotFoundException e) {
@@ -873,7 +873,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             if (blob.isEmpty()) {
                 return GitResult.of(GitOutcome.NOT_FOUND, "path: no file at " + commitId.name());
             }
-            return readBlob(repository, blob.get());
+            return readBlob(objects, blob.get());
         } catch (RepositoryNotFoundException e) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.cache()));
         } catch (IllegalArgumentException e) {
@@ -884,25 +884,18 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     }
 
     /**
-     * Reads a blob of at most {@link #READ_FILE_LIMIT_BYTES}. The size is asked first, through
-     * {@link ObjectReader#getObjectSize(org.eclipse.jgit.lib.AnyObjectId, int)}, which JGit 7.8.1 reads from the header
-     * of a loose object or from the pack entry without inflating the content; the loader is opened only for a blob
-     * within the limit, because JGit 7.8.1 {@code Repository.open} reads a blob below its streaming threshold
-     * completely into memory before it returns the loader.
+     * Reads a blob of at most {@link #READ_FILE_LIMIT_BYTES} through
+     * {@link RepositoryReader#readBlob(ObjectReader, org.eclipse.jgit.lib.AnyObjectId, int)}, which asks the size
+     * before it opens the blob, so a blob above the limit is never opened.
      *
      * @return the content, or {@link GitOutcome#REFUSED_BY_POLICY} for a blob above the limit
-     * @throws IOException if the blob is missing or cannot be read
+     * @throws CorruptObjectException if JGit cannot read the blob in one piece
+     * @throws IOException            if the blob is missing or cannot be read
      */
-    private static GitResult<byte[]> readBlob(Repository repository, ObjectId blobId) throws IOException {
-        try (ObjectReader reader = repository.newObjectReader()) {
-            if (reader.getObjectSize(blobId, Constants.OBJ_BLOB) > READ_FILE_LIMIT_BYTES) {
-                return GitResult.of(GitOutcome.REFUSED_BY_POLICY, LARGER_THAN_LIMIT);
-            }
-            ObjectLoader blob = reader.open(blobId, Constants.OBJ_BLOB);
-            try (var content = blob.openStream()) {
-                return GitResult.ok(content.readAllBytes());
-            }
-        }
+    private static GitResult<byte[]> readBlob(ObjectReader objects, ObjectId blobId) throws IOException {
+        return RepositoryReader.readBlob(objects, blobId, Math.toIntExact(READ_FILE_LIMIT_BYTES))
+                .map(GitResult::ok)
+                .orElseGet(() -> GitResult.of(GitOutcome.REFUSED_BY_POLICY, LARGER_THAN_LIMIT));
     }
 
     /**

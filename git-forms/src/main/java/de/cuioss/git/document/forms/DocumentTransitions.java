@@ -299,7 +299,9 @@ public final class DocumentTransitions {
      * returned or threw. When an {@link de.cuioss.git.document.store.IndexContributor} or a
      * {@link de.cuioss.git.document.store.CommitListener} throws after the push, its exception propagates in place of
      * the result, and the receipt still holds the commit, the version of a completed finalize and the allocated key,
-     * under which the caller finds the entry and performs the transition again. An {@code intermediate-save} writes
+     * under which the caller finds the entry and performs the transition again. One that throws while the events of
+     * the save before a finalize are emitted ends the call before the finalize runs, so the receipt then holds the
+     * commit of that save and no version. An {@code intermediate-save} writes
      * only a draft and records nothing.
      *
      * @param caller      the caller: by its pseudonym the owner of the draft and the author of the commits

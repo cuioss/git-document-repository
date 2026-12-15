@@ -88,7 +88,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The in-memory index against a {@code git-testing} local remote (GDR-STORE-9): the build at start from {@code main},
@@ -556,9 +555,10 @@ class StoreIndexTest {
          * instead of the refresh throwing JGit's unchecked exception.
          */
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {INVALID_TREE_ID, INVALID_PARENT_ID, ENDS_AFTER_TREE_LINE, PARENT_IS_ITS_TREE})
+        @EnumSource(MalformedCommitShape.class)
         @DisplayName("GDR-STORE-9: a source moved onto a malformed commit keeps its entries, no exception")
-        void malformedCommitMovedSourceKeepsItsEntries(String shape, @Remote LocalRemote remote) throws Exception {
+        void malformedCommitMovedSourceKeepsItsEntries(MalformedCommitShape shape, @Remote LocalRemote remote)
+                throws Exception {
             var repository = remote.repository();
             var layout = layout(repository);
             var events = new StoreEvents(updates -> {
@@ -568,7 +568,7 @@ class StoreIndexTest {
             try (var index = value(StoreIndex.open(word(), repository, events, contributors(layout)))) {
                 var workingBefore = index.entries(layout.workingBranch(), layout.documents());
                 var workingCommit = index.commitId(layout.workingBranch()).orElseThrow();
-                var malformed = malformedCommit(repository, shape, layout.mainTip());
+                var malformed = shape.write(repository, layout.mainTip());
                 MalformedObjects.writeLooseRef(repository, layout.workingBranch(), malformed);
 
                 assertDoesNotThrow(() -> events.emit(List.of(new StoreEvents.Update(layout.workingBranch(),
@@ -590,9 +590,9 @@ class StoreIndexTest {
          * unchecked exception.
          */
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {INVALID_TREE_ID, INVALID_PARENT_ID, ENDS_AFTER_TREE_LINE, PARENT_IS_ITS_TREE})
+        @EnumSource(MalformedCommitShape.class)
         @DisplayName("GDR-STORE-9: a snapshot of a malformed commit is the passed-on FAILED, no exception")
-        void snapshotOfMalformedCommitFails(String shape, @Remote LocalRemote remote) throws Exception {
+        void snapshotOfMalformedCommitFails(MalformedCommitShape shape, @Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             var layout = layout(repository);
             var events = new StoreEvents(updates -> {
@@ -600,7 +600,7 @@ class StoreIndexTest {
             });
 
             try (var index = value(StoreIndex.open(word(), repository, events, contributors(layout)))) {
-                var malformed = malformedCommit(repository, shape, layout.mainTip());
+                var malformed = shape.write(repository, layout.mainTip());
 
                 var result = assertDoesNotThrow(() -> index.snapshot(malformed.name()), "the snapshot throws nothing");
 
@@ -2296,28 +2296,46 @@ class StoreIndexTest {
         }
     }
 
-    /** A commit whose tree line is no object id: {@code InvalidObjectIdException}. */
-    private static final String INVALID_TREE_ID = "tree line that is no object id";
+    /** The malformed commit shapes of {@link MalformedObjects}, each with the JGit 7.8.1 exception it raises. */
+    private enum MalformedCommitShape {
 
-    /** A commit whose parent line is no object id: {@code InvalidObjectIdException}. */
-    private static final String INVALID_PARENT_ID = "parent line that is no object id";
+        /** A commit whose tree line is no object id: {@code InvalidObjectIdException}. */
+        INVALID_TREE_ID("tree line that is no object id", (repository, tree) -> MalformedObjects
+            .invalidTreeIdCommit(repository)),
 
-    /** A commit that ends after its tree line: {@code ArrayIndexOutOfBoundsException}. */
-    private static final String ENDS_AFTER_TREE_LINE = "commit that ends after its tree line";
+        /** A commit whose parent line is no object id: {@code InvalidObjectIdException}. */
+        INVALID_PARENT_ID("parent line that is no object id", MalformedObjects::invalidParentIdCommit),
 
-    /** A commit whose parent line names its own tree: {@code ClassCastException}. */
-    private static final String PARENT_IS_ITS_TREE = "parent line that names its own tree";
+        /** A commit that ends after its tree line: {@code ArrayIndexOutOfBoundsException}. */
+        ENDS_AFTER_TREE_LINE("commit that ends after its tree line", MalformedObjects::endsAfterTreeLineCommit),
 
-    /** Writes the malformed commit of a shape of {@link MalformedObjects} over the tree of a commit. */
-    private static ObjectId malformedCommit(Repository repository, String shape, ObjectId base) throws IOException {
-        ObjectId tree = repository.parseCommit(base).getTree().copy();
-        return switch (shape) {
-            case INVALID_TREE_ID -> MalformedObjects.invalidTreeIdCommit(repository);
-            case INVALID_PARENT_ID -> MalformedObjects.invalidParentIdCommit(repository, tree);
-            case ENDS_AFTER_TREE_LINE -> MalformedObjects.endsAfterTreeLineCommit(repository, tree);
-            case PARENT_IS_ITS_TREE -> MalformedObjects.parentIsItsTreeCommit(repository, tree);
-            default -> throw new IllegalArgumentException(shape);
-        };
+        /** A commit whose parent line names its own tree: {@code ClassCastException}. */
+        PARENT_IS_ITS_TREE("parent line that names its own tree", MalformedObjects::parentIsItsTreeCommit);
+
+        private final String description;
+        private final CommitWrite write;
+
+        MalformedCommitShape(String description, CommitWrite write) {
+            this.description = description;
+            this.write = write;
+        }
+
+        /** Writes the malformed commit of this shape over the tree of a commit. */
+        ObjectId write(Repository repository, ObjectId base) throws IOException {
+            return write.write(repository, repository.parseCommit(base).getTree().copy());
+        }
+
+        @Override
+        public String toString() {
+            return description;
+        }
+    }
+
+    /** Writes a commit over a tree. */
+    @FunctionalInterface
+    private interface CommitWrite {
+
+        ObjectId write(Repository repository, ObjectId tree) throws IOException;
     }
 
     /** A recording contributor for both collections of a layout. */
