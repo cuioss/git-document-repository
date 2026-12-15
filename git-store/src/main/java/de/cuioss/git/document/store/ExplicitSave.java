@@ -183,10 +183,11 @@ import org.jspecify.annotations.Nullable;
  * exception only. So does a commit of the draft or of the fetched history that JGit 7.8.1 cannot parse, and a tree of
  * the draft or of the fetched base that ends inside an entry where the save reads it: every commit parse and commit
  * walk of an attempt, and every read of those trees by the save itself, goes through {@link RepositoryReader}, which turns
- * JGit's unchecked parse failure into a {@link CorruptObjectException} keeping it as the cause. One read does not: the
- * save commit is written by {@link InCoreWriter#write}, whose {@code DirCache.read} of JGit 7.8.1 reads every subtree
- * of the fetched base and does not convert {@link ArrayIndexOutOfBoundsException}, so a truncated subtree of the base
- * outside the paths the save reads leaves the save as that raw exception.
+ * JGit's unchecked parse failure into a {@link CorruptObjectException} keeping it as the cause. The save commit is
+ * written by {@link InCoreWriter#write}, whose {@code DirCache.read} of JGit 7.8.1 reads every subtree of the fetched
+ * base; it runs that read through {@link RepositoryReader} as well, so a truncated subtree of the base outside the
+ * paths the save reads ends the save as the passed-on {@link GitOutcome#FAILED} with the same
+ * {@link CorruptObjectException}.
  * <p>
  * A detail names a reference or a field, never a path, a content, a pseudonym or an address (GDR-NFR-3).
  */
