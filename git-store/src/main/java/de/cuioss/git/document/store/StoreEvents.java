@@ -33,7 +33,10 @@ import org.jspecify.annotations.Nullable;
  * writer moved, handed to every registered observer.
  * <p>
  * An event carries the commit a save pushed onto its target branch, the commit a finalize pushed onto {@code main} and
- * its version reference, and the reference updates of every fetch, each as the full reference name with its old and new id. An
+ * its version reference, and the reference updates of every fetch, each as the full reference name with its old and new id.
+ * "Operation" in this class means one of those three, or an anchoring due check, which emits the updates of its own
+ * fetch: writing or expiring a draft moves references too but emits nothing, so it neither refreshes a stale index nor
+ * delivers a queued move. An
  * operation collects its updates while it runs and emits them once, on its own thread, after it released every lock of
  * the store ({@link RepositoryGuard}), so an observer that calls the store again cannot deadlock it and never runs
  * while the transport lock is held. An operation that moved nothing emits no update: it only tells the registered

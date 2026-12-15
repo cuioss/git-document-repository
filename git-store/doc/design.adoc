@@ -978,7 +978,7 @@ operation keeps what it pushed or mirrored, still calls every other index of the
   `IllegalArgumentException` with that instance as its cause takes the place of both. Avoiding it would need a catch
   and rethrow of the raw exception, which the rule of 2026-12-07 forbids
   (`CommitListenerTest.twoThrowingIndexesAreBothCalled`, `CommitListenerTest.twoIndexesThrowingOneInstance`). The
-  retry of a stale index by an operation that moves nothing (`StoreEvents.Observer.unchanged`) calls every index the
+  retry of a stale index by a save, finalize or fetch that moves nothing (`StoreEvents.Observer.unchanged`) calls every index the
   same way.
 
 * *Record.* The contributor of each document is called in a `try`/`finally` with a completion flag. When the call does
@@ -1041,7 +1041,7 @@ publish out of order. So the index lock serialises refreshes, which rebuild from
 * A snapshot calls contributors under the same lock, so no contributor runs on two threads at once.
 
 *Stale index.* A refresh that fails to read the clone, or a source, keeps the previous index, or that source's entries,
-and marks it stale. An operation that moved nothing, such as a fetch that found the clone current, tells the index so
+and marks it stale. A save, finalize or fetch that moved nothing, such as a fetch that found the clone current, tells the index so
 (`StoreEvents.Observer.unchanged`), and a stale index retries until a refresh succeeds. Listeners are called for moved
 references only.
 

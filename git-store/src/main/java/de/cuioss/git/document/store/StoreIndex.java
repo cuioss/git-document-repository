@@ -121,7 +121,7 @@ import org.jspecify.annotations.Nullable;
  * gains no cycle, also not across two indexes of the writer. A refresh that fails to read the references of the clone
  * keeps the previous index, and one that could not read a source keeps that source's previous entries; either marks
  * the index stale, and the next save, finalize or fetch of the writer retries the refresh, also a fetch or save that moved no
- * reference, until one reads every source; the stale mark is read and set under the lock of the index, so an operation
+ * reference, until one reads every source; the stale mark is read and set under the lock of the index, so a save, finalize or fetch
  * that follows a failing refresh never misses its retry. A retry requested from a contributor of a running refresh or
  * snapshot of any index of the writer is deferred to the next save, finalize or fetch, like one from the same index, and no two
  * indexes of a writer wait for each other's lock. A move reported from there, a contributor that fetches, is deferred
@@ -163,7 +163,7 @@ public final class StoreIndex<E> implements AutoCloseable {
     private final StoreEvents.Observer observer = new StoreEvents.Observer() {
 
         /**
-         * Refreshes after an operation that moved a reference. A move reported from a contributor of a running refresh
+         * Refreshes after a save, finalize or fetch that moved a reference. A move reported from a contributor of a running refresh
          * or snapshot of this or any other index of the writer, which holds the shared lock already (a hold count above
          * one), is deferred like a nested retry: it does not refresh but marks the index stale and the running refresh
          * as overtaken, so that refresh publishes its own result and stays stale, and the next save, finalize or fetch of the writer
@@ -222,7 +222,7 @@ public final class StoreIndex<E> implements AutoCloseable {
         }
 
         /**
-         * Refreshes after an operation of the writer; a failure keeps the previous index and marks it stale, so the
+         * Refreshes after a save, finalize or fetch of the writer; a failure keeps the previous index and marks it stale, so the
          * next save, finalize or fetch retries the refresh even when it moves no reference. The failure is marked under the lock of
          * the index, so {@code unchanged()} never reads the flag between the failed refresh and its mark. An
          * {@link IOException} of the references is logged at debug level; an exception of a contributor propagates
