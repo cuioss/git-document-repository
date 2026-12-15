@@ -51,6 +51,8 @@ import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -81,6 +83,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
@@ -1257,6 +1260,40 @@ class InCoreWriterTest {
                             "the detail names the exception class, never the path"),
                     () -> assertFalse(repository.getObjectDatabase().has(blobId(content)),
                             "the content of the put is not written"));
+        }
+
+        @ParameterizedTest
+        @EnumSource(TreeCut.class)
+        @DisplayName("GDR-CORE-4: a parent whose subtree is cut off is FAILED as CorruptObjectException")
+        void parentWithTruncatedSubtree(TreeCut cut, @InMemory Repository repository) throws Exception {
+            // JGit 7.8.1 DirCache.read walks every subtree with a CanonicalTreeParser, which reads past the end of the
+            // cut tree with ArrayIndexOutOfBoundsException; the writer reads the tree through RepositoryReader
+            var parent = MalformedObjects.commit(repository,
+                    MalformedObjects.truncatedDirectoryTree(repository, TestCommits.name(), TestCommits.name(), cut),
+                    "m");
+            var content = distinctContent();
+
+            var result = writer.write(repository, List.of(parent.name()), metadata(),
+                    List.of(put(TestCommits.name(), content)));
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED, "CorruptObjectException"), result,
+                            "the cut tree is a failure, not an exception"),
+                    () -> assertFalse(repository.getObjectDatabase().has(blobId(content)),
+                            "the content of the put is not written"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-4: a parent JGit cannot parse is FAILED as CorruptObjectException")
+        void malformedParent(@InMemory Repository repository) throws Exception {
+            var tree = MalformedObjects.emptyTree(repository);
+
+            assertAll(Stream.of(MalformedObjects.invalidTreeIdCommit(repository),
+                    MalformedObjects.endsAfterTreeLineCommit(repository, tree),
+                    MalformedObjects.parentIsItsTreeCommit(repository, tree)).<Executable>map(parent -> () ->
+                    assertEquals(GitResult.of(GitOutcome.FAILED, "CorruptObjectException"),
+                            writer.write(repository, List.of(parent.name()), metadata(),
+                                    List.of(put(TestCommits.name(), content()))), "a malformed parent")));
         }
 
         @Test

@@ -208,7 +208,8 @@ public interface RepositoryOperations {
      * @return {@link GitOutcome#OK} with the bytes, {@link GitOutcome#REFUSED_BY_POLICY} if the blob is larger than
      *         16 MiB, {@link GitOutcome#NOT_FOUND} if the commit is not in the cache or the path is no regular file at
      *         the commit, {@link GitOutcome#NOT_A_REPOSITORY} if the cache is no repository, or
-     *         {@link GitOutcome#FAILED}
+     *         {@link GitOutcome#FAILED}, with the detail {@code CorruptObjectException} for a commit or tree JGit cannot
+     *         parse ({@link RepositoryReader})
      */
     GitResult<byte[]> readFile(ReadFileInput input);
 

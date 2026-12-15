@@ -67,6 +67,7 @@ import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -783,6 +784,40 @@ class JGitWorktreeOperationsTest {
             assertAll(
                     () -> assertEquals(GitOutcome.FAILED, result.outcome(), "the add fails"),
                     () -> assertEquals("IOException", result.detail(), "the detail is the failure class"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-12: a start point naming a commit JGit cannot parse is FAILED as CorruptObjectException and leaves nothing behind")
+        void malformedStartCommit(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            List<ObjectId> broken;
+            try (Repository repository = open(main.root())) {
+                var tree = MalformedObjects.emptyTree(repository);
+                broken = List.of(MalformedObjects.invalidTreeIdCommit(repository),
+                        MalformedObjects.endsAfterTreeLineCommit(repository, tree),
+                        MalformedObjects.parentIsItsTreeCommit(repository, tree));
+            }
+
+            assertAll(broken.stream().<Executable>map(commit -> () -> {
+                var detachedPath = main.root().resolve(name());
+                var branchPath = main.root().resolve(name());
+                var branch = name();
+
+                var detachedResult = operations.worktreeAdd(detached(main, detachedPath, commit.name()));
+                var branchResult = operations.worktreeAdd(WorktreeAddInput.builder().root(main.root())
+                        .path(branchPath).branch(branch).createBranch(true).startPoint(commit.name()).build());
+
+                assertAll(
+                        () -> assertEquals(GitResult.of(GitOutcome.FAILED, "CorruptObjectException"), detachedResult,
+                                "a detached working tree"),
+                        () -> assertEquals(GitResult.of(GitOutcome.FAILED, "CorruptObjectException"), branchResult,
+                                "a working tree on a new branch"),
+                        () -> assertFalse(Files.exists(detachedPath), "the detached target is removed again"),
+                        () -> assertFalse(Files.exists(branchPath), "the target on the branch is removed again"),
+                        () -> assertNull(refId(main.root(), Constants.R_HEADS + branch), "no branch is created"),
+                        () -> assertEquals(List.of(), reservations(main), "no branch reservation is left"),
+                        () -> assertEquals(1, listed(main).size(), "no working tree is registered"));
+            }));
         }
 
         @Test

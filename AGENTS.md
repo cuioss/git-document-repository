@@ -52,7 +52,10 @@ Package `de.cuioss.git.document.core`, copied from `pm-provider-git`: `RefusingF
 `JGitRepositoryOperations` (open, init, clone, log, fetch, leased push, cache repository, `readFile` bounded at 16 MiB).
 A leased push is `LEASE_REFUSED` when the advertised reference differs from the lease or the refusal is worded as in
 `LOST_RACE_MESSAGES`; any other refusal is `REJECTED`. In core: `InCoreWriter`, `ReferenceUpdater` (compare-and-swap),
-`InCoreMerger`, `RepositoryReader`, `GitNotes`. Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
+`InCoreMerger`, `RepositoryReader`, `GitNotes`. `RepositoryReader` is the one reader of commits, objects, blobs and
+paths of every module (static members on the caller's `RevWalk` or `ObjectReader`) and holds the one conversion of
+JGit's unchecked parse failures, `LargeObjectException` included, into `CorruptObjectException` with the JGit exception
+as its cause. Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
 with `JGitWorktreeOperations` and `WorktreeStatus`. The only `LogRecord` holder is `GitCoreLogMessages`. Details:
 [`git-core/README.adoc`](git-core/README.adoc).
 

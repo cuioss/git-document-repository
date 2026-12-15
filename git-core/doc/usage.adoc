@@ -235,6 +235,32 @@ Source: `RepositoryReaderTest`, `branch`.
 * A revision is a branch, a tag or a full commit id.
 * An abbreviated id, an unknown reference and a revision expression such as `branch~1` are refused.
 * `history` reads the history of a path, `changes` the changed paths between two commits.
+* A malformed commit or tree ends `snapshot`, `history` and `changes` as `FAILED` with the detail
+  `CorruptObjectException`.
+
+=== Read a commit, a path and a blob through the one reader
+
+[source,java]
+----
+try (RevWalk walk = new RevWalk(repository)) {
+    RevCommit commit = RepositoryReader.parseCommit(walk, commitId);
+    Optional<RepositoryReader.TreeEntry> entry =
+            RepositoryReader.findPath(walk.getObjectReader(), path, commit.getTree());
+    Optional<byte[]> content =
+            RepositoryReader.readBlob(walk.getObjectReader(), entry.orElseThrow().objectId(), limit);
+}
+----
+
+Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
+
+* The static members of `RepositoryReader` are the one read path of every module for a commit, an object, a blob and a
+  path: `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto`, `next`, `committer`, `readBlob`, `findPath`, and `read`
+  for any other walk. Each takes the caller's `RevWalk` or `ObjectReader`.
+* A commit, tree or blob JGit 7.8.1 cannot parse or hold in memory throws `CorruptObjectException`, an `IOException`,
+  with the JGit exception as its cause. Report its class only, never its message.
+* `readBlob` returns empty for a blob above the limit and never loads it; `findPath` returns empty for a path the tree
+  does not hold.
+* Details: xref:design.adoc#one-reader[Design, The One Reader of Objects].
 
 === Linked working trees
 

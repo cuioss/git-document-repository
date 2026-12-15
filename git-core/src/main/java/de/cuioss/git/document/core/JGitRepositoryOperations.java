@@ -44,6 +44,7 @@ import org.eclipse.jgit.api.TransportConfigCallback;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.api.errors.InvalidRemoteException;
 import org.eclipse.jgit.api.errors.JGitInternalException;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.errors.NoRemoteRepositoryException;
@@ -79,7 +80,6 @@ import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.http.HttpConnection;
 import org.eclipse.jgit.transport.http.HttpConnectionFactory;
 import org.eclipse.jgit.transport.http.HttpConnectionFactory2;
-import org.eclipse.jgit.treewalk.TreeWalk;
 import org.eclipse.jgit.util.FS;
 import org.eclipse.jgit.util.FileUtils;
 import org.jspecify.annotations.Nullable;
@@ -863,13 +863,13 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             if (!isCommit(repository, commitId)) {
                 return GitResult.of(GitOutcome.NOT_FOUND, "commit " + commitId.name() + " is not in the cache");
             }
-            RevCommit commit = walk.parseCommit(commitId);
-            try (TreeWalk tree = TreeWalk.forPath(repository, input.path(), commit.getTree())) {
-                if (tree == null || (tree.getRawMode(0) & FileMode.TYPE_MASK) != FileMode.TYPE_FILE) {
-                    return GitResult.of(GitOutcome.NOT_FOUND, "path: no file at " + commitId.name());
-                }
-                return readBlob(repository, tree.getObjectId(0));
+            RevCommit commit = RepositoryReader.parseCommit(walk, commitId);
+            Optional<RepositoryReader.TreeEntry> entry = RepositoryReader.findPath(walk.getObjectReader(),
+                    input.path(), commit.getTree());
+            if (entry.isEmpty() || (entry.get().rawMode() & FileMode.TYPE_MASK) != FileMode.TYPE_FILE) {
+                return GitResult.of(GitOutcome.NOT_FOUND, "path: no file at " + commitId.name());
             }
+            return readBlob(repository, entry.get().objectId());
         } catch (RepositoryNotFoundException e) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.cache()));
         } catch (IllegalArgumentException e) {
@@ -1291,17 +1291,19 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * <p>
      * The object is parsed as it is ({@code RevWalk.parseAny}) and must be a commit itself: JGit 7.8.1
      * {@code RevWalk.parseCommit} peels an annotated tag to the commit it points at, so a caller that must act on the
-     * addressed commit alone would act on the tagged commit.
+     * addressed commit alone would act on the tagged commit. The object is read through
+     * {@link RepositoryReader#parseAny}, so a commit JGit cannot parse is a {@link CorruptObjectException}.
      *
      * @param walk the walk that parses the object
      * @param id   the full id of the object
      * @return the commit, or empty when the object is missing or no commit
-     * @throws IOException if the repository cannot be read
+     * @throws CorruptObjectException if JGit cannot parse the commit, with the JGit exception as its cause
+     * @throws IOException            if the repository cannot be read
      */
     static Optional<RevCommit> parseCommit(RevWalk walk, String id) throws IOException {
         try {
-            return walk.parseAny(ObjectId.fromString(id)) instanceof RevCommit commit ? Optional.of(commit)
-                    : Optional.empty();
+            return RepositoryReader.parseAny(walk, ObjectId.fromString(id)) instanceof RevCommit commit
+                    ? Optional.of(commit) : Optional.empty();
         } catch (MissingObjectException | IncorrectObjectTypeException e) {
             return Optional.empty();
         }

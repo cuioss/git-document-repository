@@ -104,8 +104,11 @@ public final class InCoreMerger {
      * {@code IllegalStateException}, for a file and a directory its subclass
      * {@code DirCacheNameConflictException}); or a tree too large to be read in one piece
      * ({@code LargeObjectException}: JGit 7.8.1 {@code CanonicalTreeParser.reset} reads a tree through
-     * {@code ObjectLoader.getCachedBytes()}, which throws it above the streaming threshold). The detail names the
-     * exception class only, never its message, which names the path.</li>
+     * {@code ObjectLoader.getCachedBytes()}, which throws it above the streaming threshold; the catch of
+     * {@code LargeObjectException} serves these tree reads of JGit 7.8.1 {@code StrategySimpleTwoWayInCore}, which
+     * {@link RepositoryReader} does not wrap); or a tip or merge base JGit cannot parse, read through
+     * {@link RepositoryReader} ({@code CorruptObjectException}, with the JGit exception as its cause). The detail names
+     * the exception class only, never its message, which names the path.</li>
      * </ul>
      *
      * @param repository the repository holding both commits
@@ -168,7 +171,7 @@ public final class InCoreMerger {
             return new MergeResult.Merged(merger.getResultTreeId().name());
         }
         @Nullable ObjectId base = merger.getBaseCommitId();
-        @Nullable ObjectId baseTree = base == null ? null : walk.parseCommit(base).getTree();
+        @Nullable ObjectId baseTree = base == null ? null : RepositoryReader.parseCommit(walk, base).getTree();
         try (ObjectReader reader = repository.newObjectReader()) {
             List<String> paths = conflictingPathsOf(reader, baseTree, oursCommit.getTree(), theirsCommit.getTree());
             return paths.isEmpty() ? new MergeResult.NotMerged(GitOutcome.CONFLICT, "merge: no conflicting path")

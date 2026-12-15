@@ -41,7 +41,8 @@ xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3])
 |`InCoreMerger` |Merges two commits at path level, in core, without a working tree
 |`MergeResult` |The result of a merge: the merged tree, the conflicting paths as data, or the outcome that prevented the
 merge
-|`RepositoryReader` |Reads the files of a commit, the history of a path and the paths changed between two commits
+|`RepositoryReader` |Reads the files of a commit, the history of a path and the paths changed between two commits; the
+one reader of commits, objects, blobs and paths, with the one conversion of JGit's unchecked parse failures
 |`GitNotes` |Reads and writes the note of a commit under a caller-named notes reference
 |`GitCoreLogMessages` |The `LogRecord` holder of the module, catalogued in `git-core/doc/LogMessages.adoc`
 (xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4])
@@ -344,7 +345,9 @@ reference is <<GDR-CORE-5>>, which writes no reflog. The outcomes:
   (link:{jgit-src}/dircache/DirCacheEntry.java[`DirCacheEntry`]).
 * A tree too large to read in one piece: `CanonicalTreeParser.reset` reads through `ObjectLoader.getCachedBytes()`,
   which throws a `LargeObjectException`; likewise the notes tree of <<GDR-CORE-10>>, through `NoteMap.readTree` and
-  `NoteParser`.
+  `NoteParser`. The first parent's tree of `write` is read through `RepositoryReader` (<<one-reader>>), so there the
+  detail is `CorruptObjectException`, as for a subtree that ends inside an entry; a `GitTreeSource` keeps
+  `LargeObjectException`.
 * An invalid `gpg.format` when the commit is signed: `new GpgConfig(Config)` reads it with `Config.getEnum`, which
   throws an `IllegalArgumentException` for an unknown value (link:{jgit-src}/lib/GpgConfig.java[`GpgConfig`]); the
   signer is not called.
@@ -532,7 +535,8 @@ on both sides and between the sides.
    since a `Conflicting` without a path would break its contract;
 ** `FAILED`, the detail naming the exception class, for an I/O failure; for a base or tip tree that reads but that the
    merger refuses; and for a tree too large to read in one piece (the `LargeObjectException` of
-   `ObjectLoader.getCachedBytes()` above the streaming threshold, as in <<GDR-CORE-4>> and <<GDR-CORE-10>>).
+   `ObjectLoader.getCachedBytes()` above the streaming threshold, as in <<GDR-CORE-4>> and <<GDR-CORE-10>>); and, with
+   the detail `CorruptObjectException`, for a tip or merge base JGit cannot parse (<<one-reader>>).
    `StrategySimpleTwoWayInCore` builds a `DirCacheEntry` per taken entry and adds it to a `DirCacheBuilder`, which
    refuses three kinds of tree with an unchecked exception:
 *** a path JGit refuses, such as `.GIT` or `git~1`: the entry's path check throws an `InvalidPathException`;
@@ -799,24 +803,80 @@ of one path on every request, pays that walk each time; the walk is not cached. 
 the walk, a missing tree included, is `FAILED`. A path that is blank, starts or ends with `/` or holds an empty segment
 is `NOT_FOUND` with the detail `path: not a valid path`; a path no commit changed yields an empty list.
 
-A malformed commit or tree in the walk is `FAILED` too, with the detail `CorruptObjectException`. JGit 7.8.1 parses
-such objects unchecked (`RevCommit.parseCanonical` and `CanonicalTreeParser`, read in the sources of
-`v7.8.1.202611041320-r`): a tree or parent line that is no object id raises `InvalidObjectIdException`, a commit that
-ends within its header lines or a tree that ends inside an entry `ArrayIndexOutOfBoundsException`, and a tree or parent
-line naming an object the walk holds as another type `ClassCastException` (`RevWalk.lookupTree`,
-`RevWalk.lookupCommit`). The identities of a returned commit are read from its author and committer lines:
-`RevCommit.getAuthorIdent` and `getCommitterIdent` return `null` for a missing or malformed line, and seconds beyond
-`Instant.MAX` raise `DateTimeException` from `Instant.ofEpochSecond` in `RawParseUtils.parsePersonIdent`. Once the
-revision is resolved, `history` catches the three parse failures and `DateTimeException` by type around the walk, the
-parse of the resolved commit included, and returns that result directly: it carries only the class name, so no
-exception object is built. A commit that changed the path and has no readable author or committer is checked before it
-is described and throws a `CorruptObjectException`, which as an `IOException` is `FAILED` with the same detail. Every
-other unchecked exception propagates. `git-store` reports the same failures as
-`CorruptObjectException` from its package-private `CommitParsing`
-(xref:../../git-store/doc/design.adoc[`git-store` Design], _Failure analysis_). The catch covers `history` only: the
-resolution of the revision, shared with `snapshot` and `log`, and the reads of `snapshot` and `changes` catch none of
-them (`malformedObjectsInTheWalk`, `parentNamingATree` and `unreadableIdentities` of `RepositoryReaderTest`, with the
-malformed shapes of `MalformedCommits`, a copy of those of `git-store` and `git-directory`).
+A malformed commit or tree is `FAILED` too, with the detail `CorruptObjectException`, in `snapshot`, `history` and
+`changes` alike: each reads its commits and trees through the conversion described in <<one-reader>>, the parse of the
+resolved commit included. The identities of a commit `history` returns are checked before it is described:
+`RevCommit.getAuthorIdent` and `getCommitterIdent` of JGit 7.8.1 return `null` for a missing or malformed line, and the
+check throws a `CorruptObjectException`, which as an `IOException` is `FAILED` with the same detail. The resolution of
+the revision, shared with `snapshot` and `log`, converts none of them. Every other unchecked exception propagates
+(`RepositoryReaderTest`, on the malformed shapes of `MalformedObjects` of `git-testing`).
+
+[#one-reader]
+=== The One Reader of Objects
+
+`RepositoryReader` is the one read path of every module for a commit, an object, a blob and the entry at a path of a
+tree, and it holds the one conversion of JGit's unchecked parse failures. Its static members take the caller's
+`RevWalk` or `ObjectReader`, so a walk over a reader of the caller's own, such as the header-only reader of
+`git-store`, keeps reading through it:
+
+[cols="1,3"]
+|===
+|Member |Reads
+
+|`parseCommit(RevWalk, AnyObjectId)` |A commit, an annotated tag peeled to its commit (`RevWalk.parseCommit`)
+|`parseAny(RevWalk, AnyObjectId)` |An object of any type as it is (`RevWalk.parseAny`)
+|`parseRaw(RevWalk, AnyObjectId, byte[])` |The raw bytes of a commit already read (`RevCommit.parse`)
+|`isMergedInto(RevWalk, RevCommit, RevCommit)` |Whether a commit is reachable from a tip (`RevWalk.isMergedInto`)
+|`next(RevWalk, AnyObjectId)` |The next commit of a started walk, empty at its end (`RevWalk.next`)
+|`committer(RevCommit)` |The committer of a parsed commit, never `null`
+|`readBlob(ObjectReader, AnyObjectId, int)` |A blob of at most a limit, empty above it: the size is asked first
+(`ObjectLoader.getSize()`), since `ObjectLoader.getBytes(int)` returns an object held in memory whole
+|`findPath(ObjectReader, String, AnyObjectId)` |The `TreeEntry` (raw mode, object id) at a path of a tree, empty when the
+tree holds nothing there; one `TreeWalk.forPath`, its `null` checked before the walk is opened as a resource
+|`read(AnyObjectId, String, ObjectRead)` |Any other read, a tree walk among them, under the same conversion
+|===
+
+The conversion was checked against the sources of JGit 7.8.1 (`v7.8.1.202611041320-r`):
+
+* `RevCommit.parseCanonical`, which `RevWalk.parseCommit`, `parseAny`, `RevCommit.parse`, `RevWalk.next` and the walk of
+  `RevWalk.isMergedInto` reach for every commit they parse, raises `InvalidObjectIdException` for a tree or parent line
+  that is no object id (`MutableObjectId.fromString`), `ArrayIndexOutOfBoundsException` for a commit that ends within
+  its header lines, and `ClassCastException` for a tree or parent line naming an object the walk already holds as
+  another type (`RevWalk.lookupTree`, `RevWalk.lookupCommit`).
+* `CanonicalTreeParser` reads a tree that ends inside an entry past its end, with `ArrayIndexOutOfBoundsException`.
+* `RevWalk.getCachedBytes` raises `LargeObjectException` for a commit or tag above 5 MiB that the object database
+  streams; `ObjectLoader.getBytes` raises it for an object that cannot be held in memory.
+* `RawParseUtils.parsePersonIdent` hands the seconds of an identity line to `Instant.ofEpochSecond`, which raises
+  `DateTimeException` beyond the range of `Instant`; `committer` converts it, and a `null` committer, the same way.
+
+Each becomes a `CorruptObjectException` naming the object, with the JGit or JDK exception as its cause: JGit 7.8.1
+`CorruptObjectException(AnyObjectId, String)` sets none, so the cause is set by `initCause`. As an `IOException` it
+takes the path every caller already maps to a result, and a caller names its class only, never its message or the
+message of its cause (<<GDR-NFR-3>>). Every other exception propagates; nothing catches `Exception`,
+`RuntimeException`, `Throwable` or `Error`.
+
+The other classes of `git-core` read through it:
+
+* `InCoreWriter.write` parses its parents through it and reads the first parent's tree (`DirCache.read`, which walks
+  every subtree) under `read`, so a truncated subtree ends the write `FAILED` with the detail `CorruptObjectException`.
+  A `LargeObjectException` of a `GitTreeSource` stays a result of its own class.
+* `ReferenceUpdater` parses the commit a reference points at through `parseAny`, so a compare-and-swap onto a
+  reference that names a commit JGit cannot parse ends `FAILED` with the detail `CorruptObjectException`; so does a
+  write of `GitNotes` onto such a notes reference.
+* `readFile` of `JGitRepositoryOperations` parses the commit and finds the path through it; its package-private
+  `parseCommit`, used by `changes`, `GitNotes` and `InCoreMerger`, reads through `parseAny`.
+* `GitNotes.read` parses the notes commit through it. Its catch of `IOException` and `LargeObjectException` stays a
+  result mapping, not a conversion: the remaining `LargeObjectException` is the size refusal of `NoteMap.read`,
+  `NoteMap.readTree` and the note blob's `getBytes()`.
+* `InCoreMerger.merge` parses both tips and the merge base through it, so a malformed tip or merge base ends
+  `NotMerged` `FAILED` with the detail `CorruptObjectException`. Its catch of `LargeObjectException` stays for the tree
+  reads inside `StrategySimpleTwoWayInCore`.
+* `worktreeAdd` of `JGitWorktreeOperations` resolves the start point to its commit (peeling a tag, as
+  `Repository.resolve("<id>^{commit}")` did) and parses the start commit through it, so a malformed start commit, or one
+  above the 5 MiB cache limit of `RevWalk`, ends `FAILED` with the detail `CorruptObjectException` after the rollback.
+  Its catch of `LargeObjectException` stays for the tree reads of `DirCacheCheckout`.
+
+`git-store`, `git-forms` and `git-directory` read their commits, trees, blobs and paths through the same members.
 
 [#GDR-CORE-10]
 == GDR-CORE-10: Git Notes
@@ -1344,8 +1404,12 @@ The unchecked exceptions below were read from the JGit 7.8.1 sources (tag `v7.8.
   (link:{jgit-src}/lib/Config.java[`Config`]), and its subclass `RevisionSyntaxException` of `Repository.resolve`.
 * `NoWorkTreeException`, an `IllegalStateException`, of `Repository.getWorkTree` for a repository without a working
   tree.
-* `LargeObjectException` of `RevWalk.parseCommit`, which caches a commit up to 5 MiB (`RevWalk.getCachedBytes`,
-  link:{jgit-src}/revwalk/RevWalk.java[`RevWalk`]).
+* `LargeObjectException` of the tree reads of `DirCacheCheckout`, `NoteMap` and `StrategySimpleTwoWayInCore`. The one of
+  `RevWalk.parseCommit`, which caches a commit up to 5 MiB (`RevWalk.getCachedBytes`,
+  link:{jgit-src}/revwalk/RevWalk.java[`RevWalk`]), is converted by `RepositoryReader` (<<one-reader>>).
+* `InvalidObjectIdException`, `ArrayIndexOutOfBoundsException`, `ClassCastException` and `DateTimeException` of a
+  malformed commit or tree, converted into `CorruptObjectException` by `RepositoryReader` (<<one-reader>>), the one
+  place that catches them.
 * `UncheckedIOException` of the JDK stream `Files.list` for an I/O failure while the directory is read.
 
 The checked exceptions are `IOException`, `GitAPIException` of a command, and JGit's `CheckoutConflictException`,
@@ -1362,8 +1426,9 @@ exceptions named here:
 |`worktreeAdd`, the attempt of an addition
 |The guards, the claim, the reservation, the branch creation and the checkout raise an `IOException` (a
 `CheckoutConflictException` included), an `UncheckedIOException` of a directory stream, a `JGitInternalException`, an
-`IllegalArgumentException` of an invalid configuration value or a revision string, a `NoWorkTreeException` and the
-`LargeObjectException` of the start commit
+`IllegalArgumentException` of an invalid configuration value or a revision string, a `NoWorkTreeException`, the
+`LargeObjectException` of the checkout's tree reads and the `CorruptObjectException` of a start commit JGit cannot parse
+or hold (<<one-reader>>)
 |Rolled back, then `FAILED` with the failure class (`REFUSED_BY_POLICY` for a `CapabilityRefusedException`). Any other
 exception leaves the attempt through a `finally` that rolls it back as well (`rollBackBeforeUnexpected`), an I/O
 failure of that rollback logged at DEBUG with its class only, and propagates unchanged

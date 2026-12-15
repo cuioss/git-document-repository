@@ -45,6 +45,7 @@ import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.internal.storage.dfs.DfsRepository;
@@ -315,6 +316,43 @@ class GitNotesTest {
                         () -> assertEquals("commit: not found", read.detail(), "the detail names the field"));
             }));
             assertEquals(before, refId(repository, notesRef), "the notes reference is unchanged");
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-10: a note on a commit JGit cannot parse is FAILED as CorruptObjectException")
+        void malformedCommit(@InMemory Repository repository) throws Exception {
+            var tree = MalformedObjects.emptyTree(repository);
+            var notesRef = notesRef();
+            write(repository, notesRef, TestCommits.commit(repository, null), noteContent());
+            var before = refId(repository, notesRef);
+            var failed = GitResult.of(GitOutcome.FAILED, "CorruptObjectException");
+
+            assertAll(Stream.of(MalformedObjects.invalidTreeIdCommit(repository),
+                    MalformedObjects.endsAfterTreeLineCommit(repository, tree),
+                    MalformedObjects.parentIsItsTreeCommit(repository, tree)).<Executable>map(id -> () -> assertAll(
+                            () -> assertEquals(failed,
+                                    notes.write(repository, notesRef, id.name(), noteContent(), metadata(), 1),
+                                    "the write"),
+                            () -> assertEquals(failed, notes.read(repository, notesRef, id.name()), "the read"))));
+            assertEquals(before, refId(repository, notesRef), "the notes reference is unchanged");
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-10: a notes reference naming a commit JGit cannot parse is FAILED as CorruptObjectException")
+        void malformedNotesCommit(@LocalRepository Repository repository) throws Exception {
+            var commit = TestCommits.commit(repository, null);
+            var notesRef = notesRef();
+            var broken = MalformedObjects.invalidTreeIdCommit(repository);
+            // a RefUpdate of JGit 7.8.1 parses its new target, so the reference file is written directly
+            MalformedObjects.writeLooseRef(repository, notesRef, broken);
+            var failed = GitResult.of(GitOutcome.FAILED, "CorruptObjectException");
+
+            assertAll(
+                    () -> assertEquals(failed, notes.read(repository, notesRef, commit.name()), "the read"),
+                    () -> assertEquals(failed,
+                            notes.write(repository, notesRef, commit.name(), noteContent(), metadata(), 1),
+                            "the write"),
+                    () -> assertEquals(broken, refId(repository, notesRef), "the notes reference is unchanged"));
         }
 
         @Test

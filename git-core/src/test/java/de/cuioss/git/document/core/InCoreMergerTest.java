@@ -45,6 +45,7 @@ import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.dircache.DirCache;
@@ -471,6 +472,20 @@ class InCoreMergerTest {
                             merge(repository, id, commit), "ours is no commit"),
                     () -> assertEquals(new MergeResult.NotMerged(GitOutcome.NOT_FOUND, "theirs: not found"),
                             merge(repository, commit, id), "theirs is no commit"))));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-6: a tip JGit cannot parse is FAILED as CorruptObjectException")
+        void malformedTip(@InMemory Repository repository) throws Exception {
+            var commit = commit(repository, Map.of(TestCommits.name(), file()));
+            var tree = MalformedObjects.emptyTree(repository);
+            var failed = new MergeResult.NotMerged(GitOutcome.FAILED, "CorruptObjectException");
+
+            assertAll(Stream.of(MalformedObjects.invalidTreeIdCommit(repository),
+                    MalformedObjects.endsAfterTreeLineCommit(repository, tree),
+                    MalformedObjects.parentIsItsTreeCommit(repository, tree)).<Executable>map(id -> () -> assertAll(
+                            () -> assertEquals(failed, merge(repository, id, commit), "ours malformed"),
+                            () -> assertEquals(failed, merge(repository, commit, id), "theirs malformed"))));
         }
 
         @Test

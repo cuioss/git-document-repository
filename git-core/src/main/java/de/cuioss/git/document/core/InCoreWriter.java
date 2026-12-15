@@ -37,9 +37,7 @@ import org.eclipse.jgit.dircache.DirCacheEditor.PathEdit;
 import org.eclipse.jgit.dircache.DirCacheEntry;
 import org.eclipse.jgit.dircache.InvalidPathException;
 import org.eclipse.jgit.errors.CorruptObjectException;
-import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.LargeObjectException;
-import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -133,10 +131,12 @@ public final class InCoreWriter {
      * unless the directory is a delete's path and the other a put's path ({@code edits: overlapping path}). The detail
      * names the field ({@code parents} or {@code edits}) and the reason. Nothing is written;</li>
      * <li>{@link GitOutcome#FAILED}: an I/O or a signing failure, a tree of the first parent holding a path JGit
-     * refuses ({@code InvalidPathException}, e.g. {@code .GIT} or {@code git~1}), a tree too large to be read in one
-     * piece ({@code LargeObjectException}), or an invalid {@code gpg.format} of the configuration when the commit is
-     * signed ({@code IllegalArgumentException} of JGit 7.8.1 {@code GpgConfig}); the detail names the exception class,
-     * by its binary name for an anonymous class.</li>
+     * refuses ({@code InvalidPathException}, e.g. {@code .GIT} or {@code git~1}), a parent commit or a tree of the
+     * first parent JGit cannot parse, a subtree that ends inside an entry or a tree too large to be read in one piece
+     * included ({@code CorruptObjectException}, converted by {@link RepositoryReader} with the JGit exception as its
+     * cause), or an invalid {@code gpg.format} of the configuration when the commit is signed
+     * ({@code IllegalArgumentException} of JGit 7.8.1 {@code GpgConfig}); the detail names the exception class, by its
+     * binary name for an anonymous class.</li>
      * </ul>
      * <p>
      * An unchecked exception of the caller's {@code Signer}, other than a {@link JGitInternalException}, propagates
@@ -164,7 +164,10 @@ public final class InCoreWriter {
             return GitResult.of(GitOutcome.NOT_FOUND, invalidEdits.get());
         }
         return writeCommit(repository, parentIds, metadata, (reader, inserter, firstParentTree) -> {
-            DirCache tree = firstParentTree == null ? DirCache.newInCore() : DirCache.read(reader, firstParentTree);
+            // JGit 7.8.1 DirCache.read walks every subtree with a CanonicalTreeParser, which reads a tree that ends
+            // inside an entry past its end; the reader converts that into CorruptObjectException
+            DirCache tree = firstParentTree == null ? DirCache.newInCore()
+                    : RepositoryReader.read(firstParentTree, "tree", () -> DirCache.read(reader, firstParentTree));
             Optional<String> collision = checkAgainstTree(tree, treeEdits);
             if (collision.isPresent()) {
                 return GitResult.of(GitOutcome.NOT_FOUND, collision.get());
@@ -225,7 +228,9 @@ public final class InCoreWriter {
              ObjectInserter inserter = repository.newObjectInserter()) {
             List<RevCommit> parentCommits = new ArrayList<>(parentIds.size());
             for (String parentId : parentIds) {
-                Optional<RevCommit> parent = parseCommit(walk, parentId);
+                // parsed as it is and required to be a commit: JGit 7.8.1 RevWalk.parseCommit would peel the id of an
+                // annotated tag and write the tagged commit as the parent
+                Optional<RevCommit> parent = JGitRepositoryOperations.parseCommit(walk, parentId);
                 if (parent.isEmpty()) {
                     return GitResult.of(GitOutcome.NOT_FOUND, PARENTS + ": not found");
                 }
@@ -423,22 +428,6 @@ public final class InCoreWriter {
         decomposed.codePoints().forEach(
                 codePoint -> folded.appendCodePoint(Character.toLowerCase(Character.toUpperCase(codePoint))));
         return Normalizer.normalize(folded, Normalizer.Form.NFC);
-    }
-
-    /**
-     * Parses a parent; empty when the id names no commit of the repository.
-     * <p>
-     * The object is parsed as it is ({@code RevWalk.parseAny}) and must be a commit itself: JGit 7.8.1
-     * {@code RevWalk.parseCommit} peels an annotated tag to the commit it points at ({@code peel(parseAny(id))}), so it
-     * would accept the id of a tag and write the tagged commit as the parent.
-     */
-    private static Optional<RevCommit> parseCommit(RevWalk walk, String id) throws IOException {
-        try {
-            return walk.parseAny(ObjectId.fromString(id)) instanceof RevCommit commit ? Optional.of(commit)
-                    : Optional.empty();
-        } catch (MissingObjectException | IncorrectObjectTypeException e) {
-            return Optional.empty();
-        }
     }
 
     private static void applyEdits(DirCache tree, List<GitTreeEdit> edits, ObjectInserter inserter) throws IOException {
