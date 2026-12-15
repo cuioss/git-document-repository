@@ -106,10 +106,21 @@ public final class StoreReferences {
      * {@link #FETCHED_HEADS}, the Git tags and the notes mirrored to the same name, each forced. A pruning fetch with
      * them deletes references below these destinations and, through the configured {@code remote.origin.fetch}
      * specification of the clone, a branch the remote deleted ({@link BranchHold}), never a draft or an applied-draft
-     * reference.
+     * reference. Derived from {@link #PUSH_REF_SPECS}, so a namespace the clone pushes is the namespace it fetches and
+     * prunes.
      */
-    static final List<String> FETCH_REF_SPECS = List.of("+" + HEADS + "*:" + FETCHED_HEADS + "*",
-            "+refs/tags/*:refs/tags/*", "+refs/notes/*:refs/notes/*");
+    static final List<String> FETCH_REF_SPECS = PUSH_REF_SPECS.stream().map(StoreReferences::fetchSpec).toList();
+
+    /**
+     * The forced fetch specification of one push specification: its source, into {@link #FETCHED_HEADS} for the
+     * branches and into the same name for every other namespace.
+     */
+    private static String fetchSpec(String pushSpec) {
+        String source = pushSpec.substring(0, pushSpec.indexOf(':'));
+        String destination = source.startsWith(HEADS) ? FETCHED_HEADS + source.substring(HEADS.length())
+                : pushSpec.substring(pushSpec.indexOf(':') + 1);
+        return "+" + source + ":" + destination;
+    }
 
     /** The remote of every bare clone of the store; the one home of the constant in {@code git-store}. */
     static final String ORIGIN = "origin";
