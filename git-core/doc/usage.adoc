@@ -244,22 +244,23 @@ Source: `RepositoryReaderTest`, `branch`.
 ----
 try (RevWalk walk = new RevWalk(repository)) {
     RevCommit commit = RepositoryReader.parseCommit(walk, commitId);
-    Optional<RepositoryReader.TreeEntry> entry =
-            RepositoryReader.findPath(walk.getObjectReader(), path, commit.getTree());
-    Optional<byte[]> content =
-            RepositoryReader.readBlob(walk.getObjectReader(), entry.orElseThrow().objectId(), limit);
+    ObjectReader objects = walk.getObjectReader();
+    Optional<FileMode> mode = RepositoryReader.findMode(objects, path, commit.getTree());
+    ObjectId blob = RepositoryReader.findObjectId(objects, path, commit.getTree()).orElseThrow();
+    Optional<byte[]> read = RepositoryReader.readBlob(objects, blob, limit);
 }
 ----
 
 Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 
 * The static members of `RepositoryReader` are the one read path of every module for a commit, an object, a blob and a
-  path: `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto`, `next`, `committer`, `readBlob`, `findPath`, and `read`
-  for any other walk. Each takes the caller's `RevWalk` or `ObjectReader`.
+  path: `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto`, `next`, `committer`, `readBlob`, `findMode`,
+  `findObjectId`, and `read` for any other walk. Each takes the caller's `RevWalk` or `ObjectReader`.
 * A commit, tree or blob JGit 7.8.1 cannot parse or hold in memory throws `CorruptObjectException`, an `IOException`,
   with the JGit exception as its cause. Report its class only, never its message.
-* `readBlob` returns empty for a blob above the limit and never loads it; `findPath` returns empty for a path the tree
-  does not hold.
+* `readBlob` returns empty for a blob above the limit and never loads it. `findMode` gives the JGit `FileMode` of the
+  entry at a path and `findObjectId` the id of the object it names; both return empty for a path the tree does not
+  hold.
 * Details: xref:design.adoc#one-reader[Design, The One Reader of Objects].
 
 === Linked working trees

@@ -21,7 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-
+import java.util.function.Function;
 
 import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import org.eclipse.jgit.errors.CorruptObjectException;
@@ -65,7 +65,8 @@ import org.jspecify.annotations.Nullable;
  * <h2>The one reader of objects</h2>
  * The static members are the one read path of every module for a commit, an object, a blob and a path of a tree:
  * {@link #parseCommit}, {@link #parseAny}, {@link #parseRaw}, {@link #isMergedInto}, {@link #next},
- * {@link #committer}, {@link #readBlob}, {@link #findPath} and, for any other walk, {@link #read}. Each takes the
+ * {@link #committer}, {@link #readBlob}, {@link #findMode}, {@link #findObjectId} and, for any other walk,
+ * {@link #read}. Each takes the
  * caller's {@link RevWalk} or {@link ObjectReader}, so a walk over a reader of the caller's own keeps reading through
  * it.
  * <p>
@@ -218,38 +219,6 @@ public final class RepositoryReader {
         public PathChange {
             Objects.requireNonNull(path, PATH);
             Objects.requireNonNull(type, "type");
-        }
-    }
-
-    /**
-     * An entry of a tree found at a path by {@link #findPath(ObjectReader, String, AnyObjectId)}.
-     *
-     * @param rawMode  the raw file mode of the entry, as {@code TreeWalk.getRawMode(0)} of JGit 7.8.1 gives it; compare
-     *                 it with the constants of {@link FileMode}
-     * @param objectId the id of the object the entry names: a blob, a tree or, for a gitlink, a commit of another
-     *                 repository
-     * @since 0.1
-     */
-    public record TreeEntry(int rawMode, ObjectId objectId) {
-
-        /**
-         * Checks the object id.
-         *
-         * @param rawMode  the raw file mode
-         * @param objectId the object id
-         * @throws NullPointerException if {@code objectId} is {@code null}
-         */
-        public TreeEntry {
-            Objects.requireNonNull(objectId, "objectId");
-        }
-
-        /**
-         * Tells whether the entry is a directory.
-         *
-         * @return whether its mode is {@link FileMode#TREE}
-         */
-        public boolean isTree() {
-            return FileMode.TREE.equals(rawMode);
         }
     }
 
@@ -455,28 +424,62 @@ public final class RepositoryReader {
     }
 
     /**
-     * Finds the entry at a path of a tree, through one JGit 7.8.1 {@code TreeWalk.forPath}, which returns
-     * {@code null} for a path the tree does not hold; the walk is closed before the entry is returned.
+     * Finds the file mode of the entry at a path of a tree, through one JGit 7.8.1 {@code TreeWalk.forPath}, which
+     * returns {@code null} for a path the tree does not hold; the walk is closed before the mode is returned.
+     * <p>
+     * JGit 7.8.1 {@code CanonicalTreeParser} reads the object id of an entry only when it is asked for, so the mode of
+     * an entry whose name and mode are whole and whose object id is cut off is returned; only
+     * {@link #findObjectId(ObjectReader, String, AnyObjectId)} reads that id and converts its failure.
      *
      * @param reader the caller's reader
      * @param path   the repository-relative path
      * @param tree   the tree
-     * @return the entry, or empty when the tree holds nothing at the path
+     * @return the mode of the entry, as {@code TreeWalk.getFileMode(0)} of JGit 7.8.1 gives it (compare it with the
+     *         constants of {@link FileMode}), or empty when the tree holds nothing at the path
      * @throws CorruptObjectException   if JGit cannot parse a tree on the way, with the JGit exception as its cause
      * @throws IOException              as {@code TreeWalk.forPath}: a missing tree or an I/O failure
      * @throws IllegalArgumentException as {@code TreeWalk.forPath}, for an empty path
      * @throws NullPointerException     if an argument is {@code null}
      */
-    public static Optional<TreeEntry> findPath(ObjectReader reader, String path, AnyObjectId tree) throws IOException {
+    public static Optional<FileMode> findMode(ObjectReader reader, String path, AnyObjectId tree) throws IOException {
+        return findAt(reader, path, tree, walk -> walk.getFileMode(0));
+    }
+
+    /**
+     * Finds the object id of the entry at a path of a tree, through one JGit 7.8.1 {@code TreeWalk.forPath}, which
+     * returns {@code null} for a path the tree does not hold; the walk is closed before the id is returned.
+     *
+     * @param reader the caller's reader
+     * @param path   the repository-relative path
+     * @param tree   the tree
+     * @return the id of the object the entry names (a blob, a tree or, for a gitlink, a commit of another repository),
+     *         or empty when the tree holds nothing at the path
+     * @throws CorruptObjectException   if JGit cannot parse a tree on the way, with the JGit exception as its cause
+     * @throws IOException              as {@code TreeWalk.forPath}: a missing tree or an I/O failure
+     * @throws IllegalArgumentException as {@code TreeWalk.forPath}, for an empty path
+     * @throws NullPointerException     if an argument is {@code null}
+     */
+    public static Optional<ObjectId> findObjectId(ObjectReader reader, String path, AnyObjectId tree)
+            throws IOException {
+        return findAt(reader, path, tree, walk -> walk.getObjectId(0));
+    }
+
+    /**
+     * The one lookup of a path: runs {@code TreeWalk.forPath} through the conversion of the class description and
+     * takes a value of the entry it stands on.
+     */
+    private static <T> Optional<T> findAt(ObjectReader reader, String path, AnyObjectId tree,
+            Function<TreeWalk, T> value) throws IOException {
         Objects.requireNonNull(reader, "reader");
         Objects.requireNonNull(path, PATH);
+        Objects.requireNonNull(tree, TREE);
         return read(tree, TREE, () -> {
             TreeWalk found = TreeWalk.forPath(reader, path, tree);
             if (found == null) {
                 return Optional.empty();
             }
             try (found) {
-                return Optional.of(new TreeEntry(found.getRawMode(0), found.getObjectId(0)));
+                return Optional.of(value.apply(found));
             }
         });
     }

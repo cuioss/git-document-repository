@@ -606,6 +606,26 @@ class RepositoryReaderTest {
                 MalformedObjects.truncatedDirectoryTree(repository, directory, name, TreeCut.IN_NAME), "m");
     }
 
+    /**
+     * Asserts the mode lookup of the one entry of a tree cut off: JGit 7.8.1 {@code CanonicalTreeParser} reads the
+     * object id of an entry only when it is asked for, so an entry whose name and mode are whole and whose id is cut
+     * off ({@link TreeCut#IN_ID}) still gives its regular-file mode, while an entry cut inside its name converts.
+     */
+    private static void assertModeOfACutEntry(TreeCut cut, ModeLookup lookup, String message) throws IOException {
+        if (cut == TreeCut.IN_ID) {
+            assertEquals(Optional.of(FileMode.REGULAR_FILE), lookup.find(), message + ": the mode is whole");
+        } else {
+            assertCorrupt(ArrayIndexOutOfBoundsException.class, lookup::find, message);
+        }
+    }
+
+    /** A mode lookup of a path. */
+    @FunctionalInterface
+    private interface ModeLookup {
+
+        Optional<FileMode> find() throws IOException;
+    }
+
     /** Asserts that a read throws CorruptObjectException whose cause is of the given class. */
     private static void assertCorrupt(Class<? extends Throwable> cause, Executable read, String message) {
         var thrown = assertThrows(CorruptObjectException.class, read, message);
@@ -668,55 +688,103 @@ class RepositoryReaderTest {
 
             try (RevWalk walk = new RevWalk(repository)) {
                 RevCommit commit = RepositoryReader.parseCommit(walk, commitId);
-                Optional<RepositoryReader.TreeEntry> entry =
-                        RepositoryReader.findPath(walk.getObjectReader(), path, commit.getTree());
-                Optional<byte[]> read =
-                        RepositoryReader.readBlob(walk.getObjectReader(), entry.orElseThrow().objectId(), limit);
+                ObjectReader objects = walk.getObjectReader();
+                Optional<FileMode> mode = RepositoryReader.findMode(objects, path, commit.getTree());
+                ObjectId blob = RepositoryReader.findObjectId(objects, path, commit.getTree()).orElseThrow();
+                Optional<byte[]> read = RepositoryReader.readBlob(objects, blob, limit);
 
                 assertAll(
-                        () -> assertEquals(FileMode.REGULAR_FILE.getBits(), entry.orElseThrow().rawMode(),
-                                "the mode of the file"),
-                        () -> assertEquals(blobId(content), entry.orElseThrow().objectId(), "the blob of the file"),
+                        () -> assertEquals(Optional.of(FileMode.REGULAR_FILE), mode, "the mode of the file"),
+                        () -> assertEquals(blobId(content), blob, "the blob of the file"),
                         () -> assertArrayEquals(content.getBytes(StandardCharsets.UTF_8), read.orElseThrow(),
                                 "the content, a blob of exactly the limit included"),
-                        () -> assertEquals(Optional.empty(), RepositoryReader.readBlob(walk.getObjectReader(),
-                                entry.orElseThrow().objectId(), limit - 1), "a blob above the limit is not read"));
+                        () -> assertEquals(Optional.empty(), RepositoryReader.readBlob(objects, blob, limit - 1),
+                                "a blob above the limit is not read"));
             }
         }
 
         @Test
-        @DisplayName("the path lookup is empty for an absent path and reports a directory and a gitlink by their modes")
-        void findPathEntries(@InMemory Repository repository) throws Exception {
+        @DisplayName("the two path lookups give the mode and the id of a file, a directory and a gitlink, and are empty for an absent path")
+        void pathLookups(@InMemory Repository repository) throws Exception {
             var directory = TestCommits.name();
             var file = directory + "/" + TestCommits.name();
             var link = TestCommits.name();
             var linked = TestCommits.commit(repository, null);
+            var blob = blobId(content());
+            ObjectId below;
             ObjectId tree;
             try (ObjectInserter inserter = repository.newObjectInserter()) {
-                var below = new TreeFormatter();
-                below.append(file.substring(directory.length() + 1), FileMode.REGULAR_FILE,
-                        inserter.insert(Constants.OBJ_BLOB, content().getBytes(StandardCharsets.UTF_8)));
+                var belowTree = new TreeFormatter();
+                belowTree.append(file.substring(directory.length() + 1), FileMode.REGULAR_FILE, blob);
+                below = inserter.insert(belowTree);
                 var root = new TreeFormatter();
-                root.append(directory, FileMode.TREE, inserter.insert(below));
+                root.append(directory, FileMode.TREE, below);
                 root.append(link, FileMode.GITLINK, linked);
                 tree = inserter.insert(root);
                 inserter.flush();
             }
+            var absent = TestCommits.name();
+            var belowAFile = file + "/" + TestCommits.name();
 
             try (ObjectReader objects = repository.newObjectReader()) {
-                var directoryEntry = RepositoryReader.findPath(objects, directory, tree).orElseThrow();
-                var linkEntry = RepositoryReader.findPath(objects, link, tree).orElseThrow();
                 assertAll(
-                        () -> assertEquals(Optional.empty(), RepositoryReader.findPath(objects, TestCommits.name(),
-                                tree), "an absent path"),
-                        () -> assertEquals(Optional.empty(), RepositoryReader.findPath(objects,
-                                file + "/" + TestCommits.name(), tree), "a path below a file"),
-                        () -> assertTrue(directoryEntry.isTree(), "a directory is a tree entry"),
-                        () -> assertFalse(linkEntry.isTree(), "a gitlink is no tree entry"),
-                        () -> assertEquals(FileMode.GITLINK.getBits(), linkEntry.rawMode(), "a gitlink by its mode"),
-                        () -> assertEquals(linked, linkEntry.objectId(), "a gitlink names its commit"),
-                        () -> assertTrue(RepositoryReader.findPath(objects, file, tree).isPresent(),
-                                "a file below the directory"));
+                        () -> assertEquals(Optional.of(FileMode.REGULAR_FILE),
+                                RepositoryReader.findMode(objects, file, tree), "the mode of a file"),
+                        () -> assertEquals(Optional.of(blob), RepositoryReader.findObjectId(objects, file, tree),
+                                "the blob of a file"),
+                        () -> assertEquals(Optional.of(FileMode.TREE),
+                                RepositoryReader.findMode(objects, directory, tree), "the mode of a directory"),
+                        () -> assertEquals(Optional.of(below), RepositoryReader.findObjectId(objects, directory, tree),
+                                "the tree of a directory"),
+                        () -> assertEquals(Optional.of(FileMode.GITLINK),
+                                RepositoryReader.findMode(objects, link, tree), "the mode of a gitlink"),
+                        () -> assertEquals(Optional.of(linked), RepositoryReader.findObjectId(objects, link, tree),
+                                "a gitlink names its commit"),
+                        () -> assertEquals(Optional.empty(), RepositoryReader.findMode(objects, absent, tree),
+                                "no mode for an absent path"),
+                        () -> assertEquals(Optional.empty(), RepositoryReader.findObjectId(objects, absent, tree),
+                                "no id for an absent path"),
+                        () -> assertEquals(Optional.empty(), RepositoryReader.findMode(objects, belowAFile, tree),
+                                "no mode for a path below a file"),
+                        () -> assertEquals(Optional.empty(), RepositoryReader.findObjectId(objects, belowAFile, tree),
+                                "no id for a path below a file"),
+                        () -> assertThrows(IllegalArgumentException.class,
+                                () -> RepositoryReader.findMode(objects, "", tree), "an empty path"),
+                        () -> assertThrows(IllegalArgumentException.class,
+                                () -> RepositoryReader.findObjectId(objects, "", tree), "an empty path"));
+            }
+        }
+
+        @ParameterizedTest
+        @EnumSource(TreeCut.class)
+        @DisplayName("the two path lookups convert a root or directory tree cut off, and pass a blob in place of a tree on")
+        void pathLookupsOnMalformedTrees(TreeCut cut, @InMemory Repository repository) throws Exception {
+            var directory = TestCommits.name();
+            var name = TestCommits.name();
+            var cutRoot = MalformedObjects.truncatedTree(repository, name, cut);
+            var cutDirectory = MalformedObjects.truncatedDirectoryTree(repository, directory, name, cut);
+            var inDirectory = directory + "/" + name;
+            ObjectId blobAsTree;
+            try (RevWalk walk = new RevWalk(repository)) {
+                blobAsTree = walk.parseCommit(MalformedObjects.treeIsBlobCommit(repository)).getTree();
+            }
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                assertAll(
+                        () -> assertModeOfACutEntry(cut, () -> RepositoryReader.findMode(objects, name, cutRoot),
+                                "mode in a root cut off"),
+                        () -> assertCorrupt(ArrayIndexOutOfBoundsException.class,
+                                () -> RepositoryReader.findObjectId(objects, name, cutRoot), "id in a root cut off"),
+                        () -> assertModeOfACutEntry(cut,
+                                () -> RepositoryReader.findMode(objects, inDirectory, cutDirectory),
+                                "mode in a directory cut off"),
+                        () -> assertCorrupt(ArrayIndexOutOfBoundsException.class,
+                                () -> RepositoryReader.findObjectId(objects, inDirectory, cutDirectory),
+                                "id in a directory cut off"),
+                        () -> assertThrows(IncorrectObjectTypeException.class,
+                                () -> RepositoryReader.findMode(objects, name, blobAsTree), "mode in a blob"),
+                        () -> assertThrows(IncorrectObjectTypeException.class,
+                                () -> RepositoryReader.findObjectId(objects, name, blobAsTree), "id in a blob"));
             }
         }
 
@@ -829,20 +897,15 @@ class RepositoryReaderTest {
         }
 
         @Test
-        @DisplayName("a tree cut off converts in the path lookup and in a read, which passes other exceptions on")
-        void treesAndReads(@InMemory Repository repository) throws Exception {
-            var directory = TestCommits.name();
-            var name = TestCommits.name();
-            var tree = MalformedObjects.truncatedDirectoryTree(repository, directory, name, TreeCut.IN_ID);
+        @DisplayName("a read passes other exceptions on, and a blob read refuses a missing object, a tree and a negative limit")
+        void reads(@InMemory Repository repository) throws Exception {
+            var tree = MalformedObjects.emptyTree(repository);
             var blob = blobId(content());
             var refused = new IllegalStateException();
             var missing = new MissingObjectException(blob, Constants.OBJ_BLOB);
 
             try (ObjectReader objects = repository.newObjectReader()) {
                 assertAll(
-                        () -> assertCorrupt(ArrayIndexOutOfBoundsException.class,
-                                () -> RepositoryReader.findPath(objects, directory + "/" + name, tree),
-                                "a path in a tree cut off"),
                         () -> assertSame(refused, assertThrows(IllegalStateException.class,
                                 () -> RepositoryReader.read(tree, "tree", () -> {
                                     throw refused;
@@ -858,20 +921,6 @@ class RepositoryReaderTest {
                         () -> assertThrows(IllegalArgumentException.class,
                                 () -> RepositoryReader.readBlob(objects, blob, -1), "a negative limit"));
             }
-        }
-
-        @Test
-        @DisplayName("a tree entry rejects a null id and tells a directory by its mode")
-        void treeEntry() {
-            var id = blobId(content());
-
-            assertAll(
-                    () -> assertTrue(new RepositoryReader.TreeEntry(FileMode.TREE.getBits(), id).isTree(),
-                            "a directory"),
-                    () -> assertFalse(new RepositoryReader.TreeEntry(FileMode.REGULAR_FILE.getBits(), id).isTree(),
-                            "a file"),
-                    () -> assertThrows(NullPointerException.class,
-                            () -> new RepositoryReader.TreeEntry(0, nullValue()), "a null id is rejected"));
         }
 
         /** Runs a read on a walk of its own, so no earlier parse leaves an object in its pool. */

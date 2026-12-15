@@ -864,12 +864,16 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 return GitResult.of(GitOutcome.NOT_FOUND, "commit " + commitId.name() + " is not in the cache");
             }
             RevCommit commit = RepositoryReader.parseCommit(walk, commitId);
-            Optional<RepositoryReader.TreeEntry> entry = RepositoryReader.findPath(walk.getObjectReader(),
-                    input.path(), commit.getTree());
-            if (entry.isEmpty() || (entry.get().rawMode() & FileMode.TYPE_MASK) != FileMode.TYPE_FILE) {
+            ObjectReader objects = walk.getObjectReader();
+            boolean isFile = RepositoryReader.findMode(objects, input.path(), commit.getTree())
+                    .filter(mode -> (mode.getBits() & FileMode.TYPE_MASK) == FileMode.TYPE_FILE).isPresent();
+            Optional<ObjectId> blob = isFile
+                    ? RepositoryReader.findObjectId(objects, input.path(), commit.getTree())
+                    : Optional.empty();
+            if (blob.isEmpty()) {
                 return GitResult.of(GitOutcome.NOT_FOUND, "path: no file at " + commitId.name());
             }
-            return readBlob(repository, entry.get().objectId());
+            return readBlob(repository, blob.get());
         } catch (RepositoryNotFoundException e) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.cache()));
         } catch (IllegalArgumentException e) {

@@ -831,10 +831,19 @@ tree, and it holds the one conversion of JGit's unchecked parse failures. Its st
 |`committer(RevCommit)` |The committer of a parsed commit, never `null`
 |`readBlob(ObjectReader, AnyObjectId, int)` |A blob of at most a limit, empty above it: the size is asked first
 (`ObjectLoader.getSize()`), since `ObjectLoader.getBytes(int)` returns an object held in memory whole
-|`findPath(ObjectReader, String, AnyObjectId)` |The `TreeEntry` (raw mode, object id) at a path of a tree, empty when the
-tree holds nothing there; one `TreeWalk.forPath`, its `null` checked before the walk is opened as a resource
+|`findMode(ObjectReader, String, AnyObjectId)` |The JGit `FileMode` of the entry at a path of a tree
+(`TreeWalk.getFileMode(0)`), empty when the tree holds nothing there
+|`findObjectId(ObjectReader, String, AnyObjectId)` |The id of the object the entry at a path of a tree names (a blob, a
+tree or, for a gitlink, a commit of another repository), empty when the tree holds nothing there
 |`read(AnyObjectId, String, ObjectRead)` |Any other read, a tree walk among them, under the same conversion
 |===
+
+The two path lookups share one private lookup: one `TreeWalk.forPath`, its `null` checked before the walk is opened as a
+resource, under the conversion. They return no type of their own (owner's decision of 2026-12-15): a caller that needs
+both the mode and the id, such as `readFile`, asks each, at the cost of a second `TreeWalk.forPath`. JGit 7.8.1
+`CanonicalTreeParser` reads an entry's object id only when asked, so `findMode` returns the mode of an entry whose id is
+cut off, and only `findObjectId` reads that id and converts its failure (`RepositoryReaderTest`,
+`pathLookupsOnMalformedTrees`).
 
 The conversion was checked against the sources of JGit 7.8.1 (`v7.8.1.202611041320-r`):
 
