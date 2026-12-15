@@ -43,6 +43,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
+import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
@@ -65,7 +66,8 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code 0} for a reference whose commits all verify, {@code 1} with one line {@code <commit id> <reason>} per
  * unverified commit, {@code 2} for a usage error, an argument that is no valid path, an unreadable allowed-signers file,
  * an unknown reference, a directory that is no repository and a history behind a shallow boundary; nothing printed
- * carries key text, a principal or a path.
+ * carries key text, a principal or a path. A commit outside the paths of its key (GDR-STORE-26) is printed as
+ * {@code OUTSIDE_PATHS} like any other unverified commit.
  * <p>
  * Principals, paths, contents and pseudonyms are generated; the exit codes, the reasons and the printed details are the
  * specified vocabulary and kept as literals.
@@ -198,6 +200,26 @@ class VerifySignaturesTest {
                 () -> assertEquals(VerifySignatures.UNVERIFIED, ran.code(), "unverified"),
                 () -> assertEquals(unsigned.name() + " UNSIGNED" + System.lineSeparator(), ran.out(), "one line"),
                 () -> assertEquals("", ran.err(), "no error"),
+                () -> assertNoSecret(ran, principal, key, allowed));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: a commit outside the paths of its key exits 1 like any unverified commit, naming no path")
+    void outsidePaths(@Remote LocalRemote remote) throws Exception {
+        var key = saveSigned(remote);
+        var tip = Objects.requireNonNull(remote.repository().exactRef(StoreReferences.MAIN)).getObjectId();
+        var principal = word() + "@example.org";
+        var scope = GitGenerators.distinctTexts().next() + "/";
+        var allowed = Files.writeString(temp.resolve(word() + ".allowed"),
+                principal + " paths=\"" + scope + "\" " + key.publicKeyLine() + "\n");
+
+        var ran = run(gitDir(remote), allowed.toString(), StoreReferences.MAIN);
+
+        assertAll(
+                () -> assertEquals(new Ran(VerifySignatures.UNVERIFIED,
+                                tip.name() + " OUTSIDE_PATHS" + System.lineSeparator(), ""), ran,
+                        "the saved commit changed files outside the paths"),
+                () -> assertFalse(ran.out().contains(scope), "no listed path"),
                 () -> assertNoSecret(ran, principal, key, allowed));
     }
 

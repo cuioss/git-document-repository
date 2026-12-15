@@ -779,7 +779,7 @@ class StoreIndexTest {
             var executor = new RecordingExecutor();
 
             try (var fixture = open(remote, layout, interval, new Recorder())) {
-                var future = fixture.writer().fetchPeriodically(executor);
+                var future = fixture.writer().schedules().fetchPeriodically(executor);
                 var outside = commit(remote.repository(), StoreReferences.MAIN,
                         merged(layout.main(), Map.of(word() + ".txt", content())), layout.mainTip());
 
@@ -809,7 +809,7 @@ class StoreIndexTest {
             var executor = new RecordingExecutor();
 
             try (var fixture = open(remote, layout, Duration.ofMinutes(1), new Recorder())) {
-                fixture.writer().fetchPeriodically(executor);
+                fixture.writer().schedules().fetchPeriodically(executor);
                 fixture.operations().failFetch(GitOutcome.UNREACHABLE);
 
                 assertDoesNotThrow(executor::runOnce, "the failure does not escape the scheduled run");
@@ -1257,7 +1257,7 @@ class StoreIndexTest {
                 commit(remote.repository(), StoreReferences.MAIN, merged(layout.main(), Map.of(path(added, ".json"),
                         text)), layout.mainTip());
 
-                var schedule = fixture.writer().fetchPeriodically(executor);
+                var schedule = fixture.writer().schedules().fetchPeriodically(executor);
                 var future = Objects.requireNonNull(executor.scheduled.get(), "scheduled");
                 var failure = assertThrows(ExecutionException.class, () -> future.get(WAIT_SECONDS, TimeUnit.SECONDS),
                         "the run threw");
@@ -1735,6 +1735,49 @@ class StoreIndexTest {
                                 "the next no-move operation indexes the working branch at C"),
                         () -> assertEquals(List.of(layout.working()), gate.calls(),
                                 "the retry reads the moved document"));
+            }
+        }
+
+        /**
+         * The invalidation of another writer's open reaches the index from a contributor of its running refresh, with
+         * no {@code moved} call after it (an earlier observer threw): like a nested move it leaves the refresh stale,
+         * so the next no-move operation indexes what the contributor changed, and the refresh does not clear the mark.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: an invalidation from a contributor leaves the running refresh stale")
+        void nestedInvalidationLeavesRunningRefreshStale(@Remote LocalRemote remote) {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var events = new StoreEvents(updates -> {
+                // no listeners
+            });
+            var gate = new Gate();
+
+            try (var index = direct(repository, layout, gate, events)) {
+                var workingBefore = tip(index, layout.workingBranch());
+                var mainBefore = tip(index, StoreReferences.MAIN);
+                var mainMoved = commit(repository, StoreReferences.MAIN, merged(layout.main(),
+                        Map.of(path(layout.finalized(), ".json"), content())), mainBefore);
+                AtomicReference<@Nullable ObjectId> workingMoved = new AtomicReference<>();
+                gate.reset();
+                gate.runOnce(() -> {
+                    workingMoved.set(commit(repository, layout.workingBranch(), merged(layout.workingTree(),
+                            Map.of(path(layout.working(), ".json"), content())), workingBefore));
+                    events.invalidate();
+                });
+
+                events.emit(List.of(new StoreEvents.Update(StoreReferences.MAIN, mainBefore.name(),
+                        mainMoved.name())));
+                var workingAfterOuter = tip(index, layout.workingBranch());
+                gate.reset();
+                events.emit(List.of());
+
+                assertAll(
+                        () -> assertEquals(workingBefore, workingAfterOuter,
+                                "the running refresh publishes the working branch it read"),
+                        () -> assertEquals(Objects.requireNonNull(workingMoved.get(), "the contributor moved"),
+                                tip(index, layout.workingBranch()),
+                                "the next no-move operation indexes the working branch the contributor moved"));
             }
         }
 

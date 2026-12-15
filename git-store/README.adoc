@@ -16,6 +16,8 @@ The module provides:
 * the repository registry and the typed configuration;
 * drafts, the explicit save with lease, the finalize into a version and the draft expiry;
 * the signature and the identity trailers of every save and version commit, with their verification;
+* signing keys restricted to paths, with the hold of a branch before a commit outside the paths of its key
+  (xref:doc/design.adoc#GDR-STORE-26[design], xref:doc/usage.adoc#_restrict_a_signing_key_to_paths[usage]);
 * the in-memory index the consumer fills, and post-commit listeners;
 * the anchoring, with `signed`, the store's own timestamp provider;
 * the person directory interface, through which the store resolves the author pseudonym of every write.
@@ -49,8 +51,10 @@ xref:doc/usage.adoc#_setup[Using `git-store`, Setup].
 has no write
 |`PersonEntry` |The entry of a pseudonym: `Member` or `FormerMember`
 |`Membership` |A pair of team and role of a person entry
-|`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners, and
-`repository()`, the bare clone it opened
+|`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners,
+`repository()`, the bare clone it opened, and `heldBranches()` with its record `StoreWriter.HeldBranch`; its periodic
+fetch and due check are reached through `schedules()`
+|`StoreSchedules` |The periodic work of a writer on the caller's executor: `fetchPeriodically` and `anchorPeriodically`
 |`DocumentCollection` |A collection and the way its documents are kept on branches
 |`DocumentKey` |A collection and the id of a document or entry within it
 |`Ulid` |The id of a document of a per-document collection and of the draft of a new numbered entry
@@ -76,7 +80,7 @@ ended it
 |`Codec` |Converts a value to the content of a file and back; implemented above `git-store`
 |`StoreReferences` |The reference layout: branches, drafts, versions and checkpoint tags, notes
 |`StoreResult`, `StoreOutcome` |The result of an operation; the closed list of outcomes
-|`AllowedSigners` |The keys a signature verification trusts
+|`AllowedSigners` |The keys a signature verification trusts, each optionally restricted to paths
 |`SignatureVerification` |Lists the commits without a signature valid at their committer time
 |`AnchorVerification` |Checks the checkpoints, versions and stored proofs of one anchor provider
 |`VerifySignatures`, `VerifyAnchors` |The CI main classes of the two verifications
@@ -85,7 +89,7 @@ ended it
 
 == Documentation
 
-* Requirements: xref:../doc/requirements/git-store.adoc[`git-store` Requirements] (`GDR-STORE-1` to `GDR-STORE-21`)
+* Requirements: xref:../doc/requirements/git-store.adoc[`git-store` Requirements] (`GDR-STORE-1` to `GDR-STORE-26`)
 * Design and behaviour: xref:doc/design.adoc[`git-store` Design]
 * Usage: xref:doc/usage.adoc[Using `git-store`]
 * Extending: xref:doc/extending.adoc[Extending `git-store`]

@@ -186,6 +186,22 @@ final class MalformedObjects {
     }
 
     /**
+     * Records an object as the fetched tip of a branch of a writer's clone ({@link StoreReferences#FETCHED_HEADS}), by
+     * {@link #writeLooseRef}: every fetch and open of the writer moves the branch to its fetched tip
+     * ({@code BranchHold}), so a tip a test writes into the branch itself stays only when the fetched reference names
+     * it too.
+     *
+     * @param repository the clone, stored in its git directory
+     * @param branch     the full name of the branch
+     * @param id         the object the fetched reference names
+     * @throws IOException if the reference file cannot be written
+     */
+    static void writeFetchedTip(Repository repository, String branch, ObjectId id) throws IOException {
+        writeLooseRef(repository, StoreReferences.FETCHED_HEADS + branch.substring(StoreReferences.HEADS.length()),
+                id);
+    }
+
+    /**
      * Builds a commit with {@link #BUILT_AT} as its time and replaces the seconds of its committer line by
      * {@link #OUT_OF_RANGE_SECONDS}.
      *

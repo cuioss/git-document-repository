@@ -24,8 +24,8 @@ import java.util.regex.Pattern;
 
 /**
  * The reference layout of a repository of the store (GDR-STORE-2): the finalized state, the working and collection
- * branches, the versions, each stored as a Git tag (GDR-STORE-6), the drafts, the applied drafts and the push
- * reference specifications.
+ * branches, the versions, each stored as a Git tag (GDR-STORE-6), the drafts, the applied drafts, the push reference
+ * specifications, and the clone-only fetched branches with the fetch reference specifications (GDR-STORE-26).
  * <p>
  * Every reference name is built from segments that contain no character git-check-ref-format(1) forbids, no dot and no
  * slash: the collection name ({@code [a-z0-9-]+}, {@link DocumentCollection}), the id ({@link DocumentKey}) and the
@@ -90,6 +90,37 @@ public final class StoreReferences {
 
     /** The prefix of every branch; the one home of the constant in {@code git-store}. */
     static final String HEADS = "refs/heads/";
+
+    /**
+     * The prefix of the clone-only references of the fetched branches, {@code refs/fetched/heads/} (GDR-STORE-26): every
+     * fetch of the store writes the remote branch {@code refs/heads/<branch>} to {@code refs/fetched/heads/<branch>},
+     * and only the store moves its own {@code refs/heads/<branch>}: while a key is restricted, the hold
+     * ({@link BranchHold}) moves it to no commit from which an unresolved offending commit is reachable. Outside
+     * {@code refs/heads/}, {@code refs/tags/} and {@code refs/notes/}, so it is never pushed and never listed by a
+     * checkpoint.
+     */
+    static final String FETCHED_HEADS = "refs/fetched/heads/";
+
+    /**
+     * The fetch reference specifications of every fetch of the store's branches, Git tags and notes: the branches into
+     * {@link #FETCHED_HEADS}, the Git tags and the notes mirrored to the same name, each forced. A pruning fetch with
+     * them deletes references below these destinations and, through the configured {@code remote.origin.fetch}
+     * specification of the clone, a branch the remote deleted ({@link BranchHold}), never a draft or an applied-draft
+     * reference. Derived from {@link #PUSH_REF_SPECS}, so a namespace the clone pushes is the namespace it fetches and
+     * prunes.
+     */
+    static final List<String> FETCH_REF_SPECS = PUSH_REF_SPECS.stream().map(StoreReferences::fetchSpec).toList();
+
+    /**
+     * The forced fetch specification of one push specification: its source, into {@link #FETCHED_HEADS} for the
+     * branches and into the same name for every other namespace.
+     */
+    private static String fetchSpec(String pushSpec) {
+        String source = pushSpec.substring(0, pushSpec.indexOf(':'));
+        String destination = source.startsWith(HEADS) ? FETCHED_HEADS + source.substring(HEADS.length())
+                : pushSpec.substring(pushSpec.indexOf(':') + 1);
+        return "+" + source + ":" + destination;
+    }
 
     /** The remote of every bare clone of the store; the one home of the constant in {@code git-store}. */
     static final String ORIGIN = "origin";

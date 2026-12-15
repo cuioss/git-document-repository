@@ -93,7 +93,7 @@ import org.jspecify.annotations.Nullable;
  * changes, and the same content on another source, for example after it is finalized onto {@code main}, is a new
  * document on that source, for which the contributor is called once more. Since every index is called, the first
  * newly failing document of each index of the writer is recorded by one and the same operation. On a periodic fetch
- * the exception ends the schedule ({@link StoreWriter#fetchPeriodically}).
+ * the exception ends the schedule ({@link StoreSchedules#fetchPeriodically}).
  * <p>
  * The opening of an index and a snapshot skip no document. An exception a contributor throws while
  * {@link #open(StoreWriter, Map)} builds the index closes that index before it leaves {@code open}; its record belongs to
@@ -187,12 +187,17 @@ public final class StoreIndex<E> implements AutoCloseable {
         /**
          * Marks the index stale before an emission calls its first observer, under the lock of the index, so an index
          * whose {@link #moved} does not complete its refresh is refreshed by the next save, finalize or fetch of the writer, also one
-         * that moves nothing; a refresh that succeeds clears the mark.
+         * that moves nothing; a refresh that succeeds clears the mark. Called from a contributor of a running refresh or
+         * snapshot, which holds the lock already (a hold count above one), it also marks that refresh as overtaken, like
+         * {@link #moved}, so the running refresh publishes its own result but stays stale instead of clearing the mark.
          */
         @Override
         public void invalidate() {
             lock.lock();
             try {
+                if (lock.getHoldCount() > 1) {
+                    movedDuringRefresh = true;
+                }
                 stale = true;
             } finally {
                 lock.unlock();

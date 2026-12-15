@@ -23,13 +23,13 @@ import java.util.concurrent.ScheduledFuture;
 
 /**
  * The schedule of the periodic fetch of a {@link StoreWriter} on the caller's executor (GDR-STORE-9), returned by
- * {@link StoreWriter#fetchPeriodically}.
+ * {@link StoreSchedules#fetchPeriodically}.
  * <p>
  * It wraps the {@link ScheduledFuture} that {@code ScheduledExecutorService.scheduleWithFixedDelay} returns (Java SE 21
  * API), so the store exposes no wildcard type, and offers the operations a caller needs: ending the schedule, telling
  * whether it ended and reading why it ended. A run that throws, for example through an exception of a
  * {@link CommitListener} or an {@link IndexContributor}, ends the schedule; the store logs that once
- * ({@code GIT_STORE-115}) and {@link #failure()} returns the exception.
+ * ({@code GIT_STORE-116}) and {@link #failure()} returns the exception.
  *
  * @since 0.1
  */

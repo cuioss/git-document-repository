@@ -1913,8 +1913,8 @@ class FinalizeVersionTest {
          * version commit keeps the tree of the working branch, so the finalize walks it for a gitlink, and the
          * {@code CanonicalTreeParser} of JGit 7.8.1 reads the truncated tree with {@link ArrayIndexOutOfBoundsException}.
          * The finalize ends as the passed-on {@code FAILED} naming the class of the converted exception, and nothing
-         * escapes raw. The fetch of JGit 7.8.1 refuses such a tree itself, so the tip is written into the clone and the
-         * fetch of the attempt changes nothing.
+         * escapes raw. The fetch of JGit 7.8.1 refuses such a tree itself, so the tip is written into the clone, as the
+         * branch and as its fetched tip, and the fetch of the attempt changes nothing.
          */
         @ParameterizedTest(name = "{0}")
         @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
@@ -1928,8 +1928,9 @@ class FinalizeVersionTest {
             var author = Author.of(pseudonym());
 
             try (var fixture = open(remote)) {
-                MalformedObjects.truncatedDirectoryCommit(fixture.writer().repository(), target, directory, name,
-                        shape, start);
+                Repository clone = fixture.writer().repository();
+                MalformedObjects.writeFetchedTip(clone, target,
+                        MalformedObjects.truncatedDirectoryCommit(clone, target, directory, name, shape, start));
                 fixture.operations().unchangedFetches(1);
 
                 var result = fixture.finalizeVersion(author, key);
@@ -1949,7 +1950,8 @@ class FinalizeVersionTest {
          * parses the source commit, which JGit 7.8.1 {@code RevCommit.parseCanonical} reads with an unchecked
          * {@code InvalidObjectIdException}, and {@code CommitParsing} converts it. The finalize ends as the passed-on
          * {@code FAILED} naming the class of the converted exception, and nothing escapes raw. A fetch never brings such
-         * a commit in, so the reference is written into the clone directly and the fetch of the attempt changes nothing.
+         * a commit in, so the reference is written into the clone directly, as the branch and as its fetched tip, and the
+         * fetch of the attempt changes nothing.
          */
         @Test
         @DisplayName("GDR-STORE-6: a working branch on an unparseable commit ends the finalize as FAILED")
@@ -1961,7 +1963,9 @@ class FinalizeVersionTest {
 
             try (var fixture = open(remote)) {
                 Repository clone = fixture.writer().repository();
-                MalformedObjects.writeLooseRef(clone, target, MalformedObjects.invalidTreeIdCommit(clone));
+                var unparseable = MalformedObjects.invalidTreeIdCommit(clone);
+                MalformedObjects.writeLooseRef(clone, target, unparseable);
+                MalformedObjects.writeFetchedTip(clone, target, unparseable);
                 fixture.operations().unchangedFetches(1);
 
                 var result = fixture.finalizeVersion(author, key);

@@ -74,7 +74,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The end of a periodic schedule of {@link StoreWriter} (GDR-STORE-9, GDR-STORE-15): a scheduled run that throws,
  * through a {@link CommitListener} on the periodic fetch or through the {@link AnchorProvider} on the periodic
- * anchoring, ends its schedule; the end is logged once ({@code GIT_STORE-115}) and {@link FetchSchedule#failure()} or
+ * anchoring, ends its schedule; the end is logged once ({@code GIT_STORE-116}) and {@link FetchSchedule#failure()} or
  * {@link AnchorSchedule#failure()} returns the thrown exception. A schedule that runs answers {@code failure()} empty
  * without blocking, and a due check handed over after a save that throws ends no schedule and logs no end.
  * <p>
@@ -291,7 +291,7 @@ class ScheduleFailureTest {
             });
             commit(remote.repository(), StoreReferences.MAIN, main);
 
-            var schedule = fixture.writer().fetchPeriodically(executor);
+            var schedule = fixture.writer().schedules().fetchPeriodically(executor);
             var cause = executor.awaitPeriodicFailure();
             subscription.close();
 
@@ -316,7 +316,7 @@ class ScheduleFailureTest {
             fixture.clock().advance(INTERVAL.plusMinutes(1));
             provider.throwNext();
 
-            var schedule = fixture.writer().anchorPeriodically(executor);
+            var schedule = fixture.writer().schedules().anchorPeriodically(executor);
             var cause = executor.awaitPeriodicFailure();
             var failure = schedule.failure();
 
@@ -338,7 +338,7 @@ class ScheduleFailureTest {
         var key = forked(remote.repository());
         var provider = new ScriptedAnchorProvider("a" + word());
         try (var fixture = open(remote, provider, NEVER, NEVER)) {
-            var schedule = fixture.writer().anchorPeriodically(executor);
+            var schedule = fixture.writer().schedules().anchorPeriodically(executor);
             fixture.clock().advance(INTERVAL.plusMinutes(1));
             provider.throwNext();
 
@@ -360,7 +360,7 @@ class ScheduleFailureTest {
     void runningOrCancelledFetchScheduleHasNoFailure(@Remote LocalRemote remote) throws Exception {
         commit(remote.repository(), StoreReferences.MAIN);
         try (var fixture = open(remote, null, NEVER, NEVER)) {
-            var schedule = fixture.writer().fetchPeriodically(executor);
+            var schedule = fixture.writer().schedules().fetchPeriodically(executor);
 
             var running = schedule.failure();
             var cancelled = schedule.cancel();

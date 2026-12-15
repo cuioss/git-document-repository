@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.store;
 
+import java.util.List;
 import java.util.Objects;
 
 
@@ -43,6 +44,17 @@ final class StoreClone {
     private final ListenerDispatch listeners;
     private final CloneWrites writes;
     private final CloneSchedules schedules;
+    private final BranchHold hold;
+
+    /**
+     * The parts that work on an opened clone.
+     *
+     * @param writes    the writes of the clone
+     * @param schedules the fetch and the schedules of the clone
+     * @param hold      the hold of the branches of the clone (GDR-STORE-26)
+     */
+    record Parts(CloneWrites writes, CloneSchedules schedules, BranchHold hold) {
+    }
 
     /**
      * Holds an opened clone with the parts that work on it.
@@ -51,17 +63,25 @@ final class StoreClone {
      *                  shared with {@code schedules}, a save and a finalize
      * @param events    the notification seam of the clone
      * @param listeners the listener dispatch, the last observer of the events
-     * @param writes    the writes of the clone
-     * @param schedules the fetch and the schedules of the clone
-     * @throws NullPointerException if an argument is {@code null}
+     * @param parts     the writes, the fetch with the schedules and the hold of the clone
+     * @throws NullPointerException if an argument or a part is {@code null}
      */
-    StoreClone(ExplicitSave.Clone clone, StoreEvents events, ListenerDispatch listeners, CloneWrites writes,
-            CloneSchedules schedules) {
+    StoreClone(ExplicitSave.Clone clone, StoreEvents events, ListenerDispatch listeners, Parts parts) {
         this.clone = Objects.requireNonNull(clone, "clone");
         this.events = Objects.requireNonNull(events, "events");
         this.listeners = Objects.requireNonNull(listeners, "listeners");
-        this.writes = Objects.requireNonNull(writes, "writes");
-        this.schedules = Objects.requireNonNull(schedules, "schedules");
+        this.writes = Objects.requireNonNull(parts.writes(), "writes");
+        this.schedules = Objects.requireNonNull(parts.schedules(), "schedules");
+        this.hold = Objects.requireNonNull(parts.hold(), "hold");
+    }
+
+    /**
+     * Returns the branches of the clone its hold holds (GDR-STORE-26), sorted by branch.
+     *
+     * @return the held branches, possibly none
+     */
+    List<StoreWriter.HeldBranch> heldBranches() {
+        return hold.heldBranches();
     }
 
     /**
@@ -153,6 +173,8 @@ final class StoreClone {
             LOGGER.warn(GitStoreLogMessages.WARN.CLOSE_REFUSED, alias(), RepositoryGuard.CLOSE_IN_CALLBACK);
             return;
         }
+        // the opens of other writers of the clone no longer reach the observers of this one
+        guard.detach(events);
         guard.anchoring(() -> {
             if (!clone.closed().getAndSet(true)) {
                 clone.repository().close();

@@ -69,7 +69,9 @@ import org.opentest4j.TestAbortedException;
  * with an allowed-signers file whose validity includes the committer time, and rejects it with one whose
  * {@code valid-before} lies before it, which Git passes to {@code ssh-keygen} since Git 2.35. The commit time is
  * historical and the accepting validity ends after it but long before the test runs, so only a check at the commit
- * time, never one at the wall time, passes both cases.
+ * time, never one at the wall time, passes both cases. A key listed only on a line with the store's own option
+ * {@code paths} (GDR-STORE-26) is not verified: {@code ssh-keygen} refuses the line, so no stock tool ignores the
+ * restriction.
  * <p>
  * The test runs only when {@code git --version} reports 2.35 or later and the {@code ssh-keygen} on the {@code PATH}
  * finds principals and honours key lifetimes at a verify time ({@link ExternalTools#verifiesWithLifetimes}); that
@@ -209,6 +211,25 @@ class GitVerifyCommitCompatibilityTest {
         assertAll(
                 () -> assertEquals(0, accepted.code(), () -> "accepted: " + accepted.output()),
                 () -> assertNotEquals(0, rejected.code(), () -> "rejected: " + rejected.output()));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-26: git verify-commit does not verify a commit whose key is listed only on a paths line")
+    void gitVerifyCommitRefusesPathsLine(@Remote LocalRemote remote) throws Exception {
+        var keygen = assumeToolsPresent();
+        var signed = saveSigned(remote);
+        var principal = word() + "@example.org";
+        var plain = Files.writeString(temp.resolve("plain"), principal + " " + signed.key().publicKeyLine() + "\n");
+        var restricted = Files.writeString(temp.resolve("restricted"), principal + " paths=\"" + word() + "/\" "
+                + signed.key().publicKeyLine() + "\n");
+
+        var accepted = verifyCommit(remote, keygen, plain, signed.commitId());
+        var refused = verifyCommit(remote, keygen, restricted, signed.commitId());
+
+        assertAll(
+                () -> assertEquals(0, accepted.code(), () -> "the same key without paths: " + accepted.output()),
+                () -> assertNotEquals(0, refused.code(), () -> "the paths line is no stock option: "
+                        + refused.output()));
     }
 
     @Test

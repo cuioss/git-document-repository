@@ -48,7 +48,7 @@ import org.jspecify.annotations.Nullable;
  * the document is passed again whenever a refresh finds it changed against the indexed commit, also when it changed
  * back to the content it failed with. The same content on another source, for example after the document is finalized
  * onto {@code main}, is passed once more. On a periodic fetch the exception reaches the caller's executor and ends
- * that schedule ({@link StoreWriter#fetchPeriodically}).
+ * that schedule ({@link StoreSchedules#fetchPeriodically}).
  * <p>
  * The opening of an index and a snapshot still propagate the exception each time: {@link StoreIndex#open} closes the
  * index it began before the exception leaves, so a new opening passes the document again, and

@@ -21,7 +21,7 @@ import java.util.concurrent.ScheduledFuture;
 
 /**
  * The schedule of the periodic anchoring due check of a {@link StoreWriter} on the caller's executor (GDR-STORE-16,
- * GDR-STORE-17), returned by {@link StoreWriter#anchorPeriodically}: every {@code anchor.retry-interval} it runs one due
+ * GDR-STORE-17), returned by {@link StoreSchedules#anchorPeriodically}: every {@code anchor.retry-interval} it runs one due
  * check, which creates a due checkpoint and retries every pending subject.
  * <p>
  * It wraps the {@link ScheduledFuture} that {@code ScheduledExecutorService.scheduleWithFixedDelay} returns (Java SE 21
@@ -31,7 +31,7 @@ import java.util.concurrent.ScheduledFuture;
  * the executor of a later one, leaves the later schedule in place.
  * <p>
  * A scheduled due check that throws, for example through an exception of the {@link AnchorProvider}, ends the
- * schedule; the store logs that once ({@code GIT_STORE-115}) and {@link #failure()} returns the exception. A due check
+ * schedule; the store logs that once ({@code GIT_STORE-116}) and {@link #failure()} returns the exception. A due check
  * handed over after a save, a finalize or a fetch that throws does not end the schedule and is not logged as its end.
  *
  * @since 0.1

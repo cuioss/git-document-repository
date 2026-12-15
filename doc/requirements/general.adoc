@@ -115,7 +115,8 @@ one is required
   `WorkingTreeOptions` keys for `commit`, `worktreeStatus` and `worktreeRemove`; in-core writing, compare-and-swap and
   notes write: `gpg.format` of a signed commit
 * in-core writing, compare-and-swap, in-core merge and notes write: a stored tree JGit cannot take in (a path it
-  refuses, such as `.GIT` or `git~1`, or a tree too large to be read in one piece)
+  refuses, such as `.GIT` or `git~1`, or a tree too large to be read in one piece); in-core merge also: a stored tree
+  with an entry of a mode without a file type, such as `644`, or with two entries of one name
 
 The detail names the failure class only.
 |`NOTHING_TO_COMMIT` |nothing to commit |_worktrees_: commit from a working tree with nothing changed

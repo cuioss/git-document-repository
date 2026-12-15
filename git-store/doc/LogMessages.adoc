@@ -48,7 +48,8 @@ version's reference and the full id of the version commit.
 |GIT_STORE-6 |GIT_STORE |Verified the signatures of a reference: %s commits, %s unverified
 |Logged when a signature verification of a reference against the allowed signers finished
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-14[GDR-STORE-14]): the number of commits reachable from the
-reference and the number of those without a signature valid at their committer time, never the reference name, which
+reference and the number of those without a signature valid at their committer time, those outside the paths of their
+key (xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]) included, never the reference name, which
 may carry a document id, a principal, a key or a commit message.
 |GIT_STORE-7 |GIT_STORE |Signed an anchor proof of repository %s for object %s at %s, sequence %s, SHA-256 %s
 |Logged once per proof the anchor provider `signed` signed
@@ -76,6 +77,13 @@ anchored commit, a version commit or a checkpoint; never a reference name, which
 xref:../../doc/requirements/git-store.adoc#GDR-STORE-18[GDR-STORE-18]): the provider id, the number of checkpoint
 tags, of subjects (checkpoint and version commits), of proofs verified in chain order and of findings; counts only,
 never a commit id, a reference name or a proof.
+|GIT_STORE-11 |GIT_STORE |Released the hold of a branch of repository %s before commit %s, now at commit %s
+|Logged when an open or fetch found that a branch held before a commit outside the paths of its key was deleted on the
+remote, or reaches no such
+commit unrestored any more, so the clone reads on
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]): the repository alias, the full id of the
+offending commit that held the branch and the full id of the commit the branch of the clone points at now (`none` when
+the branch is absent). Never the branch name, which may carry a document id, nor a key, a principal or a path.
 |===
 
 == WARN Level (100-199)
@@ -119,7 +127,7 @@ of a version the remote already holds at the version commit completes the finali
 merge, a refused push of `main` or a lease refused on every attempt: the repository alias, the working or collection
 branch of the document or entry and the name of the outcome, never a path or a credential.
 |GIT_STORE-107 |GIT_STORE |The periodic fetch of repository %s failed: %s
-|Logged when a fetch started by `StoreWriter.fetchPeriodically` failed
+|Logged when a fetch started by `StoreSchedules.fetchPeriodically` failed
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]) with a non-success: the repository alias and the
 name of the outcome, never a credential. The schedule goes on, and the next run fetches again. A run that throws is not
 logged here: the exception reaches the caller's executor and ends the schedule.
@@ -161,8 +169,18 @@ save, finalize or fetch of the writer retries the refresh.
 an anchor provider call (xref:design.adoc#GDR-STORE-16[the design of GDR-STORE-16]): the repository alias
 and the detail `close: refused inside a callback that holds a lock of the clone`. The close returns at once without
 waiting; the writer stays open and usable, and a close after the callback returned closes it.
-|GIT_STORE-115 |GIT_STORE |The %s schedule of repository %s ended without completing
-|Logged once when a scheduled run of `StoreWriter.fetchPeriodically` or `StoreWriter.anchorPeriodically` threw, so its
+|GIT_STORE-115 |GIT_STORE |Held a branch of repository %s at commit %s before the commit %s outside the paths of its key
+or above 16 MiB
+|Logged once when an open or fetch held a branch of the clone before a commit signed with a key restricted to paths
+that changes a path outside them, or before a commit above 16 MiB while a key is restricted, or held it at another
+commit
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-26[GDR-STORE-26]): the repository alias, the full id of the
+commit the branch of the clone is held at (`none` when no commit of it can be read and the branch is absent) and the
+full id of the offending commit. The store reads the branch no further and refuses a save or finalize onto it until a
+commit signed with a key valid and unrestricted at its time restores the files; `StoreWriter.heldBranches()` lists the
+hold. Never the branch name, which may carry a document id, nor a key, a principal or a path.
+|GIT_STORE-116 |GIT_STORE |The %s schedule of repository %s ended without completing
+|Logged once when a scheduled run of `StoreSchedules.fetchPeriodically` or `StoreSchedules.anchorPeriodically` threw, so its
 `ScheduledExecutorService` ended the schedule
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9],
 xref:../../doc/requirements/git-store.adoc#GDR-STORE-15[GDR-STORE-15]): the schedule (`fetch` or `anchoring`) and the

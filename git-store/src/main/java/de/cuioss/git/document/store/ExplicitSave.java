@@ -40,10 +40,8 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreWriter;
-import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.ReferenceUpdater;
 import de.cuioss.git.document.core.RepositoryOperations;
-import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.ChangeType;
@@ -80,12 +78,17 @@ import org.jspecify.annotations.Nullable;
  * earlier save of that draft has settled, so it never applies again the changes an earlier save applied; a failed
  * write of the applied-draft reference for a kept draft is outside that guarantee (see {@code setApplied}). The save
  * reads the draft tip once, and every attempt applies that draft commit, so a draft written during the save is not
- * applied with the expectations and the message of this save. An attempt fetches with the mirror reference
- * specifications {@link JGitRepositoryOperations#MIRROR_FETCH_REF_SPECS}, passed explicitly, and the credentials of
- * the technical user, pruning every reference below {@code refs/heads/}, {@code refs/tags/} and {@code refs/notes/}
- * the remote deleted: JGit 7.8.1 prunes only the destinations of the given reference specifications, so a draft or an
- * applied-draft reference is never pruned, whatever fetch reference specifications the clone's configuration holds.
- * It takes the local tip of the target branch as the base; a target branch that does not exist (any more) starts at the local tip of {@code main} (else at
+ * applied with the expectations and the message of this save. An attempt fetches through the {@link BranchHold} of the
+ * clone, with the reference specifications {@link StoreReferences#FETCH_REF_SPECS}, passed explicitly, and the
+ * credentials of the technical user, pruning every reference below {@code refs/fetched/heads/}, {@code refs/tags/} and
+ * {@code refs/notes/} the remote deleted, and below {@code refs/heads/}: JGit 7.8.1 {@code Transport.fetch} adds, for
+ * each given specification, the first configured one with a destination whose source equals the given one's, here
+ * one of the clone's {@code remote.origin.fetch} specifications, which write nothing a given one matched first, and
+ * prunes the destinations of all of them. None of
+ * them reaches a draft or an applied-draft reference, so neither is ever pruned. The hold then moves every branch of the clone to its checked tip (GDR-STORE-26); a
+ * target branch held before a commit outside the paths of its key ends the save as {@link StoreOutcome#REFUSED} with
+ * the detail {@code <target>}{@value BranchHold#HELD_BEFORE}{@code <commit id>}, nothing written or pushed, since its
+ * local tip is no lease the remote would accept. It takes the local tip of the target branch as the base; a target branch that does not exist (any more) starts at the local tip of {@code main} (else at
  * nothing, so the commit is a root commit) and is pushed against the zero-id lease, which expects the remote branch to
  * be absent. The changes of the draft are the paths changed since the draft commit a former save applied
  * ({@link StoreReferences#APPLIED}), when the draft descends from it; otherwise between the merge base of draft tip
@@ -98,7 +101,14 @@ import org.jspecify.annotations.Nullable;
  * {@link InCoreWriter}, with the author and committer of {@link CommitIdentities}, the caller's message followed by the
  * {@link IdentityTrailers} of the author's pseudonym and the checked trailers of the caller's {@link Attestation}
  * (GDR-STORE-13), and signed through
- * {@link CommitSignatures} (GDR-STORE-12), and pushed to the target with the lease of the base. A blank message is
+ * {@link CommitSignatures} (GDR-STORE-12), and pushed to the target with the lease of the base. Before the push the
+ * written commit is checked by {@link BranchHold#beforePush}: a commit outside the paths the allowed signers list for
+ * the store's own key, or one above {@link #BLOB_LIMIT} while a key is restricted, ends the save as
+ * {@link StoreOutcome#REFUSED} with the detail
+ * {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}, and a commit whose history the allowed signers, changed since the
+ * last hold, would hold, with {@code <target>}{@value BranchHold#HELD_BEFORE}{@code <offending commit id>}; each with
+ * nothing pushed, no reference moved and the draft kept, and a
+ * configured allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}. A blank message is
  * replaced by the subject {@code Save <collection>/<id>} ({@link #defaultSubject}), so the trailers never become the
  * subject; a message whose first paragraph is the subject of a finalize of the document
  * ({@link DocumentFinalization#isFinalizeSubject}), and on a save onto {@code main}, where every version commit lands,
@@ -283,6 +293,7 @@ final class ExplicitSave {
     private final int attempts;
     private final LeasePause pause;
     private final StoreEvents events;
+    private final BranchHold hold;
     private final InCoreWriter writer = new InCoreWriter();
     private final ReferenceUpdater updater = new ReferenceUpdater(writer);
     private final RepositoryReader reader = new RepositoryReader();
@@ -362,11 +373,15 @@ final class ExplicitSave {
      * @param pause      the pause between two attempts after a lost lease
      * @param events     the notification seam of the writer, told of the moved references after the locks were
      *                   released
+     * @param hold       the hold of the branches of the clone, through which every attempt fetches (GDR-STORE-26)
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if {@code attempts} is less than 1
      */
+    // the seams of one save, each a part of the clone the opening builds once
+    @SuppressWarnings("java:S107")
     ExplicitSave(Clone clone, RepositoryOperations operations, TechnicalUser user, Committing committing,
-            int attempts, LeasePause pause, StoreEvents events) {
+            int attempts, LeasePause pause, StoreEvents events, BranchHold hold) {
+        this.hold = Objects.requireNonNull(hold, "hold");
         this.clone = Objects.requireNonNull(clone, "clone");
         this.operations = Objects.requireNonNull(operations, "operations");
         this.user = Objects.requireNonNull(user, "user");
@@ -403,7 +418,10 @@ final class ExplicitSave {
      *         a gitlink among its changed paths (detail {@value #GITLINK}),
      *         the outcome a refusal of the step carries ({@link StoreOutcome#REFUSED} by default, detail
      *         {@code <target>}{@value #STEP_REFUSED}), {@link StoreOutcome#REFUSED} for a refusal of the signing key
-     *         source, {@link StoreOutcome#UNAVAILABLE} for a signing key source that
+     *         source, for a target branch held before a commit outside the paths of its key (detail
+     *         {@code <target>}{@value BranchHold#HELD_BEFORE}{@code <commit id>}) and for a save commit outside the
+     *         paths of the store's own key (detail {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}),
+     *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that
      *         cannot be reached, {@link GitOutcome#NOT_FOUND} for a missing draft, the passed-on
      *         {@link GitOutcome#FAILED} for a step that threw an {@link java.io.UncheckedIOException} (every other
      *         exception of the step propagates), {@link GitOutcome#REJECTED} after every attempt lost its lease, when the pause after a lost
@@ -516,13 +534,14 @@ final class ExplicitSave {
     private Optional<SaveResult> attempt(Request request, Drafted drafted) {
         Repository repository = clone.repository();
         try {
-            var fetched = operations.fetch(FetchInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
-                    .refSpecs(JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS).credentials(user.credentials())
-                    .prune(true).build());
+            var fetched = hold.fetch(request.updates());
             if (!fetched.isOk()) {
-                return Optional.of(passedOn(fetched));
+                return Optional.of(SaveResult.NotSaved.of(fetched));
             }
-            StoreEvents.fetched(fetched.value(), request.updates());
+            Optional<StoreWriter.HeldBranch> held = hold.held(request.target());
+            if (held.isPresent()) {
+                return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED, BranchHold.refusal(held.get())));
+            }
             Base base = base(repository, request.target());
             try (RevWalk walk = new RevWalk(repository)) {
                 RevCommit draftCommit = CommitParsing.parseCommit(walk, drafted.draft());
@@ -657,6 +676,16 @@ final class ExplicitSave {
         }
         ObjectId draft = drafted.draft();
         String commit = Objects.requireNonNull(written.value());
+        // a commit the hold of every other instance would hold the target before is never published
+        var checked = hold.beforePush(request.target(), ObjectId.fromString(commit));
+        if (!checked.isOk()) {
+            return Optional.of(SaveResult.NotSaved.of(checked));
+        }
+        Optional<String> refusal = Objects.requireNonNull(checked.value());
+        if (refusal.isPresent()) {
+            LOGGER.debug("A save in %s is refused: its commit or its history would be held", clone.alias());
+            return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED, refusal.get()));
+        }
         var pushed = operations.push(PushInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
                 .localRef(commit).remoteRef(request.target()).expectedRemoteHead(base.lease().name())
                 .credentials(user.credentials()).build());
@@ -672,6 +701,14 @@ final class ExplicitSave {
             return Optional.of(passedOn(pushed));
         }
         request.updates().add(StoreEvents.Update.pushed(request.target(), base.lease().name(), commit));
+        try {
+            hold.pushed(request.target(), ObjectId.fromString(commit));
+        } catch (IOException e) {
+            // the accepted push stays: the branch moves on below, the next fetch writes the fetched reference from
+            // the remote, and an open before it records the branch's tip as fetched (BranchHold.open)
+            LOGGER.debug("The fetched reference of a branch in %s was not moved: %s", clone.alias(),
+                    e.getClass().getSimpleName());
+        }
         try {
             moveLocal(request.target(), base.localExpected(), ObjectId.fromString(commit));
         } catch (IOException e) {

@@ -28,9 +28,7 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 
-import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations;
-import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.LargeObjectException;
@@ -49,9 +47,11 @@ import org.jspecify.annotations.Nullable;
  * A due check runs under the anchoring lock of the clone, so two due checks never request a proof for the same subject,
  * and in three phases:
  * <ol>
- * <li>under the shared side of the maintenance lock and the transport lock: a fetch that mirrors the remote and
- * prunes; the push of the tag of a checkpoint and of the note of a proof an earlier due check kept because its push
- * failed; a new checkpoint when one is due ({@link Checkpoints#due}) and no kept checkpoint waits for its tag push; and
+ * <li>under the shared side of the maintenance lock and the transport lock: a fetch through the {@link BranchHold} of
+ * the clone that prunes and moves every branch to its checked tip; the push of the tag of a checkpoint and of the note
+ * of a proof an earlier due check kept because its push failed; a new checkpoint when one is due
+ * ({@link Checkpoints#due}), no kept checkpoint waits for its tag push and no branch of the clone is held
+ * (GDR-STORE-26), since a checkpoint lists the branches of the clone; and
  * the pending subjects, derived from Git state only: the commit of every version (unless {@code anchor.versions}
  * is {@code false}) and every checkpoint without a note in the notes reference of the provider as the fetch mirrored
  * it, oldest commit time first;</li>
@@ -76,11 +76,15 @@ import org.jspecify.annotations.Nullable;
  * An exception of the provider is not caught: it ends the due check with the subject pending and propagates to the
  * caller of {@link StoreWriter#anchor()}, or to the executor of the periodic anchoring, which ends that schedule. It
  * never reaches the caller of a save, a finalize or a fetch, which hand their due check to the executor of the
- * registered schedule. In phase one an {@link IOException} of the clone, a malformed fetched commit included (a commit
- * JGit cannot parse, or whose committer line it cannot read, read as a {@code CorruptObjectException} through
- * {@link CommitParsing}), and a {@code LargeObjectException} of JGit for an object too large to load, end the due check
- * as {@link StoreOutcome#INCOMPLETE} naming the class of the exception, so a periodic anchoring goes on; every other
- * exception propagates. The reference updates of the fetch of a due check are handed to the
+ * registered schedule. Phase one fetches through the hold of the branches ({@link BranchHold#fetch}), whose
+ * non-success ends the due check unchanged: the passed-on outcome of the fetch, that of reading a configured
+ * {@code signing.allowed-signers}, or the passed-on {@code FAILED} for a clone the hold cannot read, a malformed
+ * fetched commit included, which the hold reads while a key is restricted. After that fetch an {@link IOException} of
+ * the clone, a malformed fetched commit included (a commit JGit cannot parse, or whose committer line it cannot read,
+ * read as a {@code CorruptObjectException} through {@link CommitParsing}), and a {@code LargeObjectException} of JGit
+ * for an object too large to load, end the due check as {@link StoreOutcome#INCOMPLETE} naming the class of the
+ * exception. Either way the due check ends with a result, so a periodic anchoring goes on; every other exception
+ * propagates. The reference updates of the fetch of a due check are handed to the
  * events of the clone ({@link StoreEvents}) once every lock was released, as those of every other fetch, also when the
  * due check ended early or by an exception.
  */
@@ -120,10 +124,9 @@ final class AnchorEngine {
     private final ExplicitSave.Clone clone;
     private final @Nullable AnchorProvider provider;
     private final StoreConfiguration.Anchor configuration;
-    private final RepositoryOperations operations;
-    private final TechnicalUser user;
     private final ExplicitSave.Committing committing;
     private final StoreEvents events;
+    private final BranchHold hold;
     private final Checkpoints checkpoints;
     private final @Nullable AnchorNotes notes;
 
@@ -157,15 +160,18 @@ final class AnchorEngine {
      * @param committing the identities, the signing seam and the clock of the checkpoint and notes commits
      * @param attempts   the attempts of a compare-and-swap ({@code save.max-attempts}), at least 1
      * @param events     the notification seam of the clone, for the reference updates of the fetch of a due check
+     * @param hold       the hold of the branches of the clone, through which the due check fetches and which keeps
+     *                   a new checkpoint from being made while a branch is held (GDR-STORE-26)
      * @throws NullPointerException if an argument is {@code null}
      */
+    // the seams of one due check, each a part of the clone the opening builds once
+    @SuppressWarnings("java:S107")
     AnchorEngine(ExplicitSave.Clone clone, Selection selection, RepositoryOperations operations, TechnicalUser user,
-            ExplicitSave.Committing committing, int attempts, StoreEvents events) {
+            ExplicitSave.Committing committing, int attempts, StoreEvents events, BranchHold hold) {
+        this.hold = Objects.requireNonNull(hold, "hold");
         this.clone = Objects.requireNonNull(clone, "clone");
         this.provider = Objects.requireNonNull(selection, "selection").provider();
         this.configuration = selection.configuration();
-        this.operations = Objects.requireNonNull(operations, "operations");
-        this.user = Objects.requireNonNull(user, "user");
         this.committing = Objects.requireNonNull(committing, "committing");
         this.events = Objects.requireNonNull(events, "events");
         this.checkpoints = new Checkpoints(clone, operations, user, committing);
@@ -200,9 +206,10 @@ final class AnchorEngine {
      *         the clone, with or without a provider;
      *         {@link StoreOutcome#REFUSED} with {@value #CLOSED} for a closed clone, with or without a provider; or the
      *         non-success that ended the due check before any subject
-     *         was asked for, for example the passed-on outcome of the fetch or {@link StoreOutcome#INCOMPLETE} naming
-     *         the class of an {@link IOException}, {@code CorruptObjectException} for a malformed fetched commit, or a
-     *         {@code LargeObjectException} of the clone; a refusal of the
+     *         was asked for, for example the passed-on outcome of the fetch, the non-success of its hold ({@code FAILED}
+     *         for a clone or a fetched commit the hold cannot read) or {@link StoreOutcome#INCOMPLETE} naming the class
+     *         of an {@link IOException}, {@code CorruptObjectException} for a malformed fetched commit the hold did not
+     *         read, or a {@code LargeObjectException} of the clone after the fetch; a refusal of the
      *         provider or a failed push is reported through the pending subjects, not as a non-success. An exception
      *         of the provider propagates unchanged, after the updates of the fetch were emitted; an exception an
      *         observer throws during that emission is added to it as suppressed
@@ -319,7 +326,8 @@ final class AnchorEngine {
      * notes ({@link AnchorNotes#notes}) call for a commit or tree larger than they load into memory. The other
      * unchecked failures of those reads, the parse failures of a malformed fetched commit, never reach this method:
      * every parse of phase one goes through {@link CommitParsing}, which turns them into the
-     * {@code CorruptObjectException} that {@link #prepare} ends as {@link StoreOutcome#INCOMPLETE}. The due check then
+     * {@code CorruptObjectException} that {@link #prepare} ends as {@link StoreOutcome#INCOMPLETE} after its fetch; a
+     * commit the hold of that fetch reads first ends the due check with the non-success of the hold. The due check then
      * ends with a result and the updates its fetch collected are still emitted. Every other exception propagates.
      */
     private StoreResult<Plan> safePrepare(AnchorNotes proofs, List<String> anchored,
@@ -338,13 +346,10 @@ final class AnchorEngine {
      * derive the pending subjects with the notes tip.
      */
     private StoreResult<Plan> prepare(AnchorNotes proofs, List<String> anchored, List<StoreEvents.Update> updates) {
-        var fetched = operations.fetch(FetchInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
-                .refSpecs(JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS).credentials(user.credentials())
-                .prune(true).build());
+        var fetched = hold.fetch(updates);
         if (!fetched.isOk()) {
-            return StoreResult.passOn(fetched);
+            return new StoreResult<>(fetched.outcome(), null, fetched.detail());
         }
-        StoreEvents.fetched(fetched.value(), updates);
         try {
             Checkpoints.Standing standing = checkpoint();
             if (standing == Checkpoints.Standing.STRANDED) {
@@ -400,6 +405,12 @@ final class AnchorEngine {
         }
         if (!repair.pushed().isEmpty()) {
             latest = checkpoints.latest();
+        }
+        if (hold.anyHeld()) {
+            // a checkpoint lists the branches of the clone, and a held branch does not stand for the remote
+            // (GDR-STORE-26); the versions are still anchored
+            LOGGER.debug("A branch is held; no checkpoint is made");
+            return Checkpoints.Standing.CURRENT;
         }
         byte[] listed = Checkpoints.refsFile(clone.repository());
         if (!checkpoints.due(latest, listed, committing.clock().instant(), configuration.checkpointInterval())) {

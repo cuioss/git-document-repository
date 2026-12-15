@@ -137,6 +137,19 @@ public final class GitStoreLogMessages {
                 .prefix(PREFIX)
                 .identifier(10)
                 .build();
+
+        /**
+         * A branch of the clone is no longer held before an offending commit (GDR-STORE-26), with one of two outcomes: a
+         * restoring commit released it and the branch reads on to the commit id given, or the remote deleted the branch,
+         * the clone's branch is deleted with it and the commit id is {@code none}. The parameters are the repository
+         * alias, the offending commit id that held it and the commit id the branch points at now or {@code none}, never
+         * the branch, whose name may carry a document id, a key, a principal or a path.
+         */
+        public static final LogRecord HOLD_RELEASED = LogRecordModel.builder()
+                .template("Released the hold of a branch of repository %s before commit %s, now at commit %s")
+                .prefix(PREFIX)
+                .identifier(11)
+                .build();
     }
 
     /**
@@ -285,6 +298,23 @@ public final class GitStoreLogMessages {
                 .build();
 
         /**
+         * A branch of the clone is held before a commit signed with a key restricted to paths that changes a path
+         * outside them, or before a commit above 16 MiB, whoever signed it, whose changed paths all count as outside
+         * (GDR-STORE-26); the store reads and writes the branch no further until a commit signed with an unrestricted
+         * key restores the files, or until the remote deletes the branch, which releases the hold with no commit
+         * restoring anything ({@link INFO#HOLD_RELEASED} with {@code none} as the commit the branch is at): the
+         * repository alias, the commit id the branch is held at ({@code none}
+         * when no commit of it can be read) and the offending commit id, never the branch, a key, a principal or a
+         * path.
+         */
+        public static final LogRecord BRANCH_HELD = LogRecordModel.builder()
+                .template("Held a branch of repository %s at commit %s before the commit %s outside the paths of its key"
+                        + " or above 16 MiB")
+                .prefix(PREFIX)
+                .identifier(115)
+                .build();
+
+        /**
          * A scheduled run of the periodic fetch or of the periodic anchoring did not complete, so its executor ended the
          * schedule (GDR-STORE-9, GDR-STORE-15): the schedule ({@code fetch} or {@code anchoring}) and the repository
          * alias, never the exception, whose class and message the caller reads from {@code failure()} of the schedule.
@@ -293,7 +323,7 @@ public final class GitStoreLogMessages {
         public static final LogRecord SCHEDULE_ENDED = LogRecordModel.builder()
                 .template("The %s schedule of repository %s ended without completing")
                 .prefix(PREFIX)
-                .identifier(115)
+                .identifier(116)
                 .build();
     }
 }

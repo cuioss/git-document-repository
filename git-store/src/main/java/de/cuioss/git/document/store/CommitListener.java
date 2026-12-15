@@ -50,7 +50,7 @@ package de.cuioss.git.document.store;
  * next delivery of the subscription, also when the next move of the branch no longer reaches them. A subscription
  * whose listener throws inside {@link StoreWriter#subscribe} is closed before the exception propagates, since no
  * subscription reaches the caller to close it, and its queued commits are never delivered. On a periodic fetch the
- * exception reaches the caller's executor and ends that schedule ({@link StoreWriter#fetchPeriodically}). The store
+ * exception reaches the caller's executor and ends that schedule ({@link StoreSchedules#fetchPeriodically}). The store
  * keeps no progress of a listener: what must not be lost has to be derivable from the Git state at start.
  *
  * @since 0.1

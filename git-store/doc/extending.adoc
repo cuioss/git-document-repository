@@ -165,7 +165,7 @@ built-in provider `signed` is `SignedAnchorProvider`, built by the selection fro
   pending and ends the due check, logged as `GIT_STORE-111`; the next due check retries.
 * An exception of `obtain` is not caught: the subject stays pending, and the exception propagates out of `anchor()`
   or reaches the caller's executor. There, during the periodic due check, it ends the periodic anchoring, logged once
-  as `GIT_STORE-115`, and `AnchorSchedule.failure()` returns it; during a due check handed over after a save, finalize
+  as `GIT_STORE-116`, and `AnchorSchedule.failure()` returns it; during a due check handed over after a save, finalize
   or fetch it ends only that due check and logs no end (`ScheduleFailureTest`).
 * A refusing or throwing provider never fails a save, finalize or fetch: their due checks run on the executor.
 * An exception of `id()` or `verify` ends the anchor verification and propagates out of
@@ -265,7 +265,7 @@ for.
   with. The same content on another source, for example after a finalize onto `main`, is called once more.
 * *`StoreIndex.open` and `snapshot`* skip no document and propagate the exception each time; `open` closes the index it
   began.
-* On a periodic fetch the exception ends the schedule, logged once as `GIT_STORE-115`; `FetchSchedule.failure()`
+* On a periodic fetch the exception ends the schedule, logged once as `GIT_STORE-116`; `FetchSchedule.failure()`
   returns it.
 
 So a contributor that throws for one document costs that document's fresh entry, not the index (`StoreIndexTest`).
@@ -361,7 +361,7 @@ or fetch that triggered the call, or out of `subscribe` when the subscription de
 * The later commits of the move a listener was handed when an exception left its call stay queued for its next
   delivery, even when the next move of the branch no longer reaches them. A subscription closed because its listener threw
   inside `subscribe` never delivers them.
-* On a periodic fetch the exception ends the schedule, logged once as `GIT_STORE-115`; `FetchSchedule.failure()`
+* On a periodic fetch the exception ends the schedule, logged once as `GIT_STORE-116`; `FetchSchedule.failure()`
   returns it.
 
 === `Attestation`
@@ -418,6 +418,10 @@ the remote policy and the refusing file system, hold for the JGit implementation
   change of the store.
 * The pause between lost leases, the blob read bound `ExplicitSave.BLOB_LIMIT` and the bounds of an allowed-signers
   file are compiled in and not configurable.
+* The hold of a branch before a commit outside the paths of its key (xref:design.adoc#GDR-STORE-26[GDR-STORE-26])
+  has no hook and no override. A listener, a contributor and a component reading `StoreWriter.repository()` see a held
+  branch at its held tip only. The file of anchor keys, `anchor.signed.allowed-signers`, takes no `paths`, so the
+  provider `signed` refuses such a line as `MALFORMED`.
 * `StoreWriter`, `StoreIndex` and the verification classes are final; only their arguments and the configuration
   change their behaviour.
 

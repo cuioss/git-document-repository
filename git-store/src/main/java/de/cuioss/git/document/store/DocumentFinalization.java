@@ -30,7 +30,6 @@ import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreMerger;
 import de.cuioss.git.document.core.InCoreWriter;
-import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.MergeResult;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
@@ -58,9 +57,11 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A finalize runs under the shared side of the clone's maintenance lock, and each of its attempts under the clone's
  * transport lock ({@link RepositoryGuard}), from the fetch to the push of the version reference, so no fetch of another
- * operation of the process prunes the local reference before it is pushed. An attempt fetches with
- * {@link JGitRepositoryOperations#MIRROR_FETCH_REF_SPECS} and the credentials of the technical user, pruning what the
- * remote deleted, and reads {@code main}, the working or collection branch and the versions of the document once.
+ * operation of the process prunes the local reference before it is pushed. An attempt fetches through the
+ * {@link BranchHold} of the clone, with {@link StoreReferences#FETCH_REF_SPECS} and the credentials of the technical
+ * user, pruning what the remote deleted; when the working or collection branch or {@code main} is then held before a
+ * commit outside the paths of its key (GDR-STORE-26), the finalize ends as {@link StoreOutcome#REFUSED} with the detail
+ * {@code <branch>}{@value BranchHold#HELD_BEFORE}{@code <commit id>}, nothing written or pushed. Otherwise it reads {@code main}, the working or collection branch and the versions of the document once.
  * The number {@code n} is one more than the highest {@code v<k>} below the document's version prefix
  * ({@link StoreReferences#versions}); a finalize whose {@code n} would exceed
  * {@link StoreReferences#MAX_VERSION_NUMBER} ends {@link StoreOutcome#REFUSED} with the detail
@@ -103,7 +104,15 @@ import org.jspecify.annotations.Nullable;
  * only pushes a missing reference never asks the source; a source that refuses or cannot be reached ends the finalize
  * with {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} after the fetch of that attempt and before
  * anything is written, and a signature that fails while an attempt writes its commit ends it with the outcome of the
- * source, nothing pushed.
+ * source, nothing pushed. A written version commit is checked by {@link BranchHold#beforePush} before its local
+ * reference is written and before anything is pushed: a version commit outside the paths the allowed signers list for
+ * the store's own key, compared with each of its parents, or one above {@link ExplicitSave#BLOB_LIMIT} while a key is
+ * restricted, ends the finalize as {@link StoreOutcome#REFUSED} with the
+ * detail {@code refs/heads/main}{@value BranchHold#OUTSIDE_OWN_PATHS}, and a version commit whose history the allowed
+ * signers, changed since the last hold, would hold with
+ * {@code refs/heads/main}{@value BranchHold#HELD_BEFORE}{@code <offending commit id>}; each with no reference written
+ * or moved, and a configured
+ * allowed-signers file that cannot be read with the result of {@link AllowedSigners#from}.
  * <p>
  * A finalize may be pinned to a commit, the full id of the commit a save wrote. Then every attempt, after its fetch and
  * before it prepares the signing or writes anything, compares the fetched tip of the working or collection branch with
@@ -216,6 +225,7 @@ final class DocumentFinalization {
     private final int attempts;
     private final LeasePause pause;
     private final StoreEvents events;
+    private final BranchHold hold;
     private final InCoreWriter writer = new InCoreWriter();
     private final InCoreMerger merger = new InCoreMerger();
 
@@ -230,11 +240,15 @@ final class DocumentFinalization {
      * @param pause      the pause between two attempts after a lost lease of {@code main}
      * @param events     the notification seam of the writer, told of the moved references after the locks were
      *                   released
+     * @param hold       the hold of the branches of the clone, through which every attempt fetches (GDR-STORE-26)
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if {@code attempts} is less than 1
      */
+    // the seams of one finalize, each a part of the clone the opening builds once
+    @SuppressWarnings("java:S107")
     DocumentFinalization(ExplicitSave.Clone clone, RepositoryOperations operations, TechnicalUser user,
-            ExplicitSave.Committing committing, int attempts, LeasePause pause, StoreEvents events) {
+            ExplicitSave.Committing committing, int attempts, LeasePause pause, StoreEvents events, BranchHold hold) {
+        this.hold = Objects.requireNonNull(hold, "hold");
         this.clone = Objects.requireNonNull(clone, "clone");
         this.operations = Objects.requireNonNull(operations, "operations");
         this.user = Objects.requireNonNull(user, "user");
@@ -271,7 +285,10 @@ final class DocumentFinalization {
      *         another commit; {@link StoreOutcome#MALFORMED} for content without versions, an invalid pseudonym, an
      *         expected commit id that is no full commit id or a gitlink among the paths ({@value #GITLINK});
      *         {@link StoreOutcome#REFUSED} with {@value #VERSIONS_EXHAUSTED} when the next version would exceed
-     *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written;
+     *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written; {@link StoreOutcome#REFUSED} with
+     *         {@code <branch>}{@value BranchHold#HELD_BEFORE}{@code <commit id>} for a held branch and with
+     *         {@code refs/heads/main}{@value BranchHold#OUTSIDE_OWN_PATHS} for a version commit outside the paths of
+     *         the store's own key, nothing pushed;
      *         {@link StoreOutcome#REFUSED} or {@link StoreOutcome#UNAVAILABLE} of the signing key source; the
      *         passed-on {@link GitOutcome#NOT_FOUND} for a missing working or collection branch,
      *         {@link GitOutcome#CONFLICT} for a conflicting merge, a branch that no longer points to the expected
@@ -352,13 +369,18 @@ final class DocumentFinalization {
     private Optional<StoreResult<Version>> attempt(Request request, CommitSignatures.Lazy lazySigning) {
         Repository repository = clone.repository();
         try {
-            var fetched = operations.fetch(FetchInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
-                    .refSpecs(JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS).credentials(user.credentials())
-                    .prune(true).build());
+            var fetched = hold.fetch(request.updates());
             if (!fetched.isOk()) {
-                return Optional.of(StoreResult.passOn(fetched));
+                return Optional.of(new StoreResult<>(fetched.outcome(), null, fetched.detail()));
             }
-            StoreEvents.fetched(fetched.value(), request.updates());
+            // a held branch is no lease the remote would accept, and its version would merge unchecked commits
+            for (String branch : List.of(request.source(), StoreReferences.MAIN)) {
+                Optional<StoreWriter.HeldBranch> held = hold.held(branch);
+                if (held.isPresent()) {
+                    LOGGER.debug("A finalize in %s is refused: a branch is held", clone.alias());
+                    return Optional.of(StoreResult.of(StoreOutcome.REFUSED, BranchHold.refusal(held.get())));
+                }
+            }
             @Nullable ObjectId main = tip(repository, StoreReferences.MAIN);
             @Nullable ObjectId source = tip(repository, request.source());
             if (source == null) {
@@ -442,6 +464,18 @@ final class DocumentFinalization {
             return Optional.of(unsigned.orElseGet(() -> StoreResult.passOn(written)));
         }
         ObjectId commit = ObjectId.fromString(Objects.requireNonNull(written.value()));
+        // a version commit the hold of every other instance would hold main before is never published; checked
+        // before the local version reference is written, so none points at it
+        var checked = hold.beforePush(StoreReferences.MAIN, commit);
+        if (!checked.isOk()) {
+            return Optional.of(new StoreResult<>(checked.outcome(), null, checked.detail()));
+        }
+        Optional<String> refusal = Objects.requireNonNull(checked.value());
+        if (refusal.isPresent()) {
+            LOGGER.debug("A finalize in %s is refused: its version commit or its history would be held",
+                    clone.alias());
+            return Optional.of(StoreResult.of(StoreOutcome.REFUSED, refusal.get()));
+        }
         if (!createReference(repository, state.reference(), commit)) {
             return Optional.of(passedOn(GitOutcome.REJECTED, state.reference() + ": exists"));
         }
@@ -457,6 +491,14 @@ final class DocumentFinalization {
                     : Optional.of(StoreResult.passOn(pushed));
         }
         request.updates().add(StoreEvents.Update.pushed(StoreReferences.MAIN, lease.name(), commit.name()));
+        try {
+            hold.pushed(StoreReferences.MAIN, commit);
+        } catch (IOException e) {
+            // the accepted push stays: main moves on below, the next fetch writes the fetched reference of main from
+            // the remote, and an open before it records main's tip as fetched (BranchHold.open)
+            LOGGER.debug("The fetched reference of main in %s was not moved: %s", clone.alias(),
+                    e.getClass().getName());
+        }
         moveMain(repository, lease, commit);
         return Optional.of(pushReference(request, state.reference(), commit, state.number(), false));
     }

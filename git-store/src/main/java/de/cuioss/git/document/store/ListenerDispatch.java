@@ -26,6 +26,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 
 
 import de.cuioss.tools.logging.CuiLogger;
@@ -55,7 +56,12 @@ import org.jspecify.annotations.Nullable;
  * later move dispatched first delivers the earlier commits with it, and the earlier move then finds them delivered. A
  * branch created after the subscription delivers its own commits, and the history it forked from that was not in the
  * clone when the subscription started. Neither start nor delivered tips are persisted: a new writer starts its
- * subscriptions at the tips of the clone and delivers nothing older.
+ * subscriptions at the tips of the clone and delivers nothing older. An event whose new id the branch of the clone no
+ * longer reaches when it arrives is not delivered while the hold of the writer holds the branch ({@link #moved}): the
+ * hold may have taken the branch back before it after the operation released its locks (GDR-STORE-26), and its commits
+ * reach the listener with the move that makes the branch reach them again. An unheld branch is delivered to whatever it
+ * reaches, so an accepted save whose local branch could not follow it is delivered at the push. A move queued by a
+ * listener that threw is delivered as below, whatever the branch reaches.
  * <p>
  * The delivery of one subscription is serialised by its lock, so concurrent triggers deliver every commit once, in
  * order. A thread never waits for the lock of a subscription while it is inside a listener call: a listener that calls
@@ -115,16 +121,32 @@ final class ListenerDispatch implements StoreEvents.Observer {
     /** The numbers of the exceptions that left calls of the listeners of this dispatch, ascending from 1. */
     private final AtomicLong failures = new AtomicLong();
 
+    /** Whether the hold of the writer holds a branch, by its full name (GDR-STORE-26). */
+    private final Predicate<String> held;
+
     /**
-     * Creates the dispatch of a clone.
+     * Creates the dispatch of a clone whose branches no hold holds back: every move is delivered.
      *
      * @param alias      the alias of the repository, for the log
      * @param repository the opened clone
      * @throws NullPointerException if an argument is {@code null}
      */
     ListenerDispatch(String alias, Repository repository) {
+        this(alias, repository, branch -> false);
+    }
+
+    /**
+     * Creates the dispatch of a clone whose branches the hold of the writer may hold back.
+     *
+     * @param alias      the alias of the repository, for the log
+     * @param repository the opened clone
+     * @param held       whether the hold of the writer holds a branch, by its full name ({@link BranchHold#held})
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    ListenerDispatch(String alias, Repository repository, Predicate<String> held) {
         this.alias = Objects.requireNonNull(alias, "alias");
         this.repository = Objects.requireNonNull(repository, "repository");
+        this.held = Objects.requireNonNull(held, "held");
     }
 
     /**
@@ -195,13 +217,20 @@ final class ListenerDispatch implements StoreEvents.Observer {
      * Queues the new id of every moved branch for each subscription of that branch, once every index was called and
      * before any listener is, also when an index threw, so no thread hands the move to a listener before the indexes
      * were called and an exception of an index cannot keep the move from the subscription's next delivery. Queuing
-     * never waits.
+     * never waits. A move to an id the branch of the clone no longer reaches when the event arrives is not queued while
+     * the hold of the writer holds the branch: the event is emitted after its operation released its locks, so a later
+     * hold may already have taken the branch back before the id (GDR-STORE-26); its commits reach the listener with the
+     * move that makes the branch reach them again. A branch the hold does not hold is queued to whatever it reaches, so
+     * the commit of an accepted save or finalize whose local branch could not follow it reaches the listener at the
+     * push. A branch that cannot be read is queued as before. A queued move is checked the same way again when it is
+     * walked, since a later hold may take the branch back while it waits in the queue. An id already queued for a
+     * subscription is not queued twice.
      *
      * @param updates the moved references of one operation
      */
     @Override
     public void queue(List<StoreEvents.Update> updates) {
-        forEachMove(updates, (subscription, newId) -> subscription.pending.add(newId));
+        forEachMove(updates, Subscription::queue);
     }
 
     /**
@@ -216,7 +245,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
      * leaves this operation and, unless the calling listener handles it, the call of that listener. The first exception
      * that leaves a call ends the loop, and the subscriptions after it keep their queue for the next save, finalize or fetch that moves a reference; since
      * the subscription of that call then comes after them, a subscription whose calls an exception keeps leaving keeps
-     * no other from its commits for more than one operation.
+     * no other from its commits for more than one operation. A move the hold of the writer keeps from the queue
+     * ({@link #queue}) is not delivered either.
      *
      * @param updates the moved references of one operation
      */
@@ -225,9 +255,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
         List<Subscription> movedHere = new ArrayList<>();
         forEachMove(updates, (subscription, newId) -> {
             // an emission queued it already; a move handed over without queue is queued here
-            if (!subscription.pending.contains(newId)) {
-                subscription.pending.add(newId);
-            }
+            subscription.queue(newId);
             if (!movedHere.contains(subscription)) {
                 movedHere.add(subscription);
             }
@@ -268,7 +296,20 @@ final class ListenerDispatch implements StoreEvents.Observer {
     private record Turn(Subscription subscription, long lastFailure) {
     }
 
-    /** Calls the action with every subscription of a moved branch and the new id of the branch. */
+    /**
+     * A move queued for a subscription.
+     *
+     * @param id      the new id of the branch
+     * @param putBack whether the move was put back after an exception left a call of the listener, so it is walked
+     *                whatever the branch reaches; {@code false} for a move an operation queued
+     */
+    private record Move(ObjectId id, boolean putBack) {
+    }
+
+    /**
+     * Calls the action with every subscription of a moved branch and the new id of the branch, unless the hold of the
+     * writer holds the branch and the branch of the clone no longer reaches the new id.
+     */
     private void forEachMove(List<StoreEvents.Update> updates, BiConsumer<Subscription, ObjectId> action) {
         for (StoreEvents.Update update : updates) {
             @Nullable String newId = update.newId();
@@ -276,11 +317,32 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 continue;
             }
             ObjectId moved = ObjectId.fromString(newId);
+            boolean reached = false;
             for (Subscription subscription : subscriptions) {
-                if (subscription.branch.equals(update.ref())) {
+                if (subscription.branch.equals(update.ref())
+                        && (reached || !held.test(update.ref()) || reaches(update.ref(), moved))) {
+                    reached = true;
                     action.accept(subscription, moved);
                 }
             }
+        }
+    }
+
+    /** Whether the branch of the clone reaches a commit, its tip included; {@code true} when it cannot be read. */
+    private boolean reaches(String branch, ObjectId commit) {
+        try (RevWalk walk = new RevWalk(repository)) {
+            Ref ref = repository.exactRef(branch);
+            @Nullable ObjectId tip = ref == null ? null : ref.getObjectId();
+            boolean reached = tip != null && CommitParsing.isMergedInto(walk, CommitParsing.parseCommit(walk, commit),
+                    CommitParsing.parseCommit(walk, tip));
+            if (!reached) {
+                LOGGER.debug("A move of a subscribed branch in %s the branch no longer reaches is not delivered",
+                        alias);
+            }
+            return reached;
+        } catch (IOException e) {
+            LOGGER.debug("The tip of a subscribed branch in %s was not compared: %s", alias, e.getClass().getName());
+            return true;
         }
     }
 
@@ -348,8 +410,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /** The start, fixed once by {@link #subscribe} under {@link #lock} before any walk; guarded by it. */
         private List<ObjectId> start = List.of();
 
-        /** The new ids still to walk, queued by any thread without waiting. */
-        private final Queue<ObjectId> pending = new ConcurrentLinkedQueue<>();
+        /** The moves still to walk, queued by any thread without waiting. */
+        private final Queue<Move> pending = new ConcurrentLinkedQueue<>();
 
         /** The new ids walked, none an ancestor of another; guarded by {@link #lock}. */
         private List<ObjectId> delivered = List.of();
@@ -411,14 +473,29 @@ final class ListenerDispatch implements StoreEvents.Observer {
             }
         }
 
-        /** Walks every queued new id; with the lock held. */
+        /**
+         * Walks every queued move; with the lock held. A move an operation queued is checked against the hold again
+         * when it is walked, since it may wait in the queue while a later hold takes the branch back before its id
+         * (GDR-STORE-26): while the hold holds the branch and the branch of the clone no longer reaches the id, the move
+         * is dropped, and its commits reach the listener with the move that makes the branch reach them again. A move
+         * put back after an exception left a call is walked whatever the branch reaches.
+         */
         private void drain() {
-            for (ObjectId next = pending.poll(); next != null; next = pending.poll()) {
+            for (Move next = pending.poll(); next != null; next = pending.poll()) {
                 if (closed) {
                     pending.clear();
                     return;
                 }
-                walk(next);
+                if (next.putBack() || !held.test(branch) || reaches(branch, next.id())) {
+                    walk(next.id());
+                }
+            }
+        }
+
+        /** Queues a move of an operation, unless the same id is queued already. */
+        void queue(ObjectId newId) {
+            if (pending.stream().noneMatch(move -> move.id().equals(newId))) {
+                pending.add(new Move(newId, false));
             }
         }
 
@@ -454,7 +531,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
                             delivered = advanced(handed);
                         }
                         if (index < commits.size() - 1) {
-                            pending.add(newId);
+                            pending.add(new Move(newId, true));
                         }
                     }
                 }

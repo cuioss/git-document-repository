@@ -132,6 +132,34 @@ class StoreReferencesTest {
                     () -> assertFalse(covered(pushed, StoreReferences.DRAFTS) || covered(mirrored,
                             StoreReferences.DRAFTS), "a draft is neither pushed nor pruned"));
         }
+
+        @Test
+        @DisplayName("GDR-STORE-26: the store fetches the branches below refs/fetched/heads/, never pushed or listed")
+        void fetchSpecificationKeepsBranchesApart() {
+            // the expected mappings derived from the push specifications: each source forced, the branches remapped
+            // below the clone-only prefix, every other namespace to the same name
+            var expected = StoreReferences.PUSH_REF_SPECS.stream().map(spec -> {
+                String source = spec.substring(0, spec.indexOf(':'));
+                String destination = "refs/heads/*".equals(source) ? StoreReferences.FETCHED_HEADS + "*"
+                        : spec.substring(spec.indexOf(':') + 1);
+                return "+" + source + ":" + destination;
+            }).toList();
+            var pushed = namespaces(StoreReferences.PUSH_REF_SPECS, false);
+            var fetchedBranch = StoreReferences.FETCHED_HEADS + name();
+
+            assertAll(
+                    () -> assertEquals("refs/fetched/heads/", StoreReferences.FETCHED_HEADS, "the clone-only prefix"),
+                    () -> assertEquals(StoreReferences.FETCH_REF_SPECS, expected,
+                            "every pushed namespace is fetched forced, the branches below the prefix, the rest to the "
+                                    + "same name"),
+                    () -> assertTrue(expected.contains("+refs/heads/*:refs/fetched/heads/*"),
+                            "the branches are fetched below the clone-only prefix"),
+                    () -> assertTrue(StoreReferences.PUSH_REF_SPECS.stream()
+                            .noneMatch(spec -> spec.contains("refs/fetched/")), "no push specification carries it"),
+                    () -> assertFalse(covered(pushed, fetchedBranch), "a fetched branch is never pushed"),
+                    () -> assertFalse(StoreReferences.listedByCheckpoint(fetchedBranch),
+                            "a fetched branch is never listed by a checkpoint"));
+        }
     }
 
     @Nested

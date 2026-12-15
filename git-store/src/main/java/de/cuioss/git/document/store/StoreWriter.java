@@ -21,14 +21,12 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ScheduledExecutorService;
 
 
-import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
-import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryOperations;
 import org.eclipse.jgit.lib.Repository;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The write path of one repository of the store: drafts per user and document (GDR-STORE-2) and the explicit save
@@ -40,11 +38,11 @@ import org.eclipse.jgit.lib.Repository;
  * <p>
  * {@link #open} clones the remote of the repository into a bare clone if none exists yet, with the push reference
  * specifications {@link StoreReferences#PUSH_REF_SPECS} (never {@code refs/drafts/*}, ADR-0003) and the credentials of
- * the technical user, and opens the clone on a {@link RefusingFS}, so no operation on the clone starts a process
+ * the technical user, and opens the clone on a {@link de.cuioss.git.document.core.RefusingFS}, so no operation on the clone starts a process
  * (GDR-CORE-1). That covers the clone only: JGit 7.8.1 reads the user and system configuration through the process-wide
  * {@code SystemReader}, whose default runs {@code git} once per JVM to locate the system configuration, so an embedding
  * application that needs the guarantee for its whole JVM installs
- * {@link RefusingFS#systemReader(org.eclipse.jgit.util.SystemReader)} before any JGit use. An
+ * {@link de.cuioss.git.document.core.RefusingFS#systemReader(org.eclipse.jgit.util.SystemReader)} before any JGit use. An
  * existing clone is reused only when every fetch and push destination of its {@code origin} is the registered remote;
  * a clone of another repository at the path is refused. Every commit identity comes from the section {@code commit}
  * of the configuration and the technical user.
@@ -78,7 +76,7 @@ import org.eclipse.jgit.lib.Repository;
  * <p>
  * Opened with the {@link StoreProviders} of the start, the writer anchors through the active
  * {@link AnchorProvider} (GDR-STORE-15 to GDR-STORE-17): {@link #anchor()} runs a due check on demand, and
- * {@link #anchorPeriodically} runs one every {@code anchor.retry-interval} and after every save, finalize and fetch on
+ * {@link StoreSchedules#anchorPeriodically} runs one every {@code anchor.retry-interval} and after every save, finalize and fetch on
  * the caller's executor. A due check pushes checkpoint tags {@code refs/tags/checkpoints/<n>} and notes under
  * {@code refs/notes/anchors/<provider>} in their own pushes, separately from save commits, under the transport lock;
  * the checkpoint and notes commits are signed like save commits and carry no identity trailers. A refusing or
@@ -102,7 +100,7 @@ import org.eclipse.jgit.lib.Repository;
  * the calling listener ({@link CommitListener}). A save or finalize given a {@link SaveReceipt} records what it wrote
  * there before the events are emitted, so its caller reads the commit and the version from the receipt when the exception replaced the result. On the
  * caller's executor, an exception ends the periodic fetch or the periodic anchoring that ran into it; the writer logs
- * that end once ({@code GIT_STORE-115}), and {@link FetchSchedule#failure()} or {@link AnchorSchedule#failure()}
+ * that end once ({@code GIT_STORE-116}), and {@link FetchSchedule#failure()} or {@link AnchorSchedule#failure()}
  * returns the exception.
  *
  * @since 0.1
@@ -145,6 +143,10 @@ public final class StoreWriter implements AutoCloseable {
      * {@code signing.key}, the person directory resolves the author pseudonym of every draft, save and finalize
      * (GDR-STORE-19), and the anchor provider, when one is active, anchors the version commits and checkpoints of the
      * repository (GDR-STORE-15).
+     * <p>
+     * Before the writer is returned, every branch of the clone is checked against the configured
+     * {@code signing.allowed-signers} and held before a commit outside the paths of its key (GDR-STORE-26,
+     * {@link #heldBranches()}).
      *
      * @param storeRepository the repository of the registry
      * @param gitDir          the git directory of the bare clone
@@ -160,10 +162,12 @@ public final class StoreWriter implements AutoCloseable {
      *         {@link StoreReferences#collections(List)}, or with the detail {@code signing.key is missing} for a
      *         configuration without the key reference, both checked before anything is cloned; or the passed-on Git
      *         outcome of the clone or of opening it, for example
-     *         {@link GitOutcome#UNREACHABLE}, {@link GitOutcome#CREDENTIALS_INVALID},
-     *         {@link GitOutcome#REFUSED_BY_POLICY}, {@link GitOutcome#FAILED}, or {@link GitOutcome#NOT_A_REPOSITORY}
+     *         {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE}, {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID},
+     *         {@link de.cuioss.git.document.core.GitOutcome#REFUSED_BY_POLICY}, {@link de.cuioss.git.document.core.GitOutcome#FAILED}, or {@link de.cuioss.git.document.core.GitOutcome#NOT_A_REPOSITORY}
      *         with the detail {@code <alias>: clone: remote does not match the registry} for an existing clone whose
-     *         remote is not the registered one; no detail names a URL, a credential, a key reference, a collection or
+     *         remote is not the registered one; the non-success of reading a configured
+     *         {@code signing.allowed-signers}, or the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} of a clone whose branches
+     *         cannot be checked, the clone released; no detail names a URL, a credential, a key reference, a collection or
      *         a path
      * @throws NullPointerException if an argument or a collection is {@code null}
      */
@@ -344,7 +348,12 @@ public final class StoreWriter implements AutoCloseable {
      *         {@code message: a line starts with ---}, never the message) or a draft that holds a gitlink (a submodule entry, mode {@code 160000}) among its
      *         changed paths (detail {@code draft: a gitlink path cannot be saved}, nothing written or pushed, the draft
      *         kept), {@link StoreOutcome#REFUSED} for a
-     *         signing key source that refuses or a key of another type than Ed25519,
+     *         signing key source that refuses or a key of another type than Ed25519, or with the detail
+     *         {@code <target>: held before <commit id>} for a target branch held after the fetch of an attempt
+     *         ({@link #heldBranches()}, GDR-STORE-26), or with the detail
+     *         {@code <target>: outside the paths of its key or above 16 MiB, not pushed} for a save commit the store
+     *         would hold the
+     *         target before, nothing pushed,
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that cannot be reached,
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing draft,
      *         {@link de.cuioss.git.document.core.GitOutcome#REJECTED} after the last attempt lost its lease (detail
@@ -531,7 +540,13 @@ public final class StoreWriter implements AutoCloseable {
      *         a pseudonym outside {@code [A-Za-z0-9-]+} or a gitlink among the paths the finalize would write (detail
      *         {@code entry: a gitlink path cannot be finalized}); {@link StoreOutcome#REFUSED} with the detail
      *         {@code version: the highest version number 999999999 is reached} when the next version would exceed
-     *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written or pushed; {@link StoreOutcome#REFUSED} or
+     *         {@link StoreReferences#MAX_VERSION_NUMBER}, nothing written or pushed; {@link StoreOutcome#REFUSED} with
+     *         the detail {@code <branch>: held before <commit id>} when the working or collection branch or
+     *         {@code main} is held after the fetch of an attempt ({@link #heldBranches()}, GDR-STORE-26), nothing
+     *         written or pushed; {@link StoreOutcome#REFUSED} with the detail
+     *         {@code refs/heads/main: outside the paths of its key or above 16 MiB, not pushed} for a version commit
+     *         the store would
+     *         hold {@code main} before, nothing pushed; {@link StoreOutcome#REFUSED} or
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that refuses or cannot be reached, or
      *         {@link StoreOutcome#REFUSED} for a key of another type than Ed25519, nothing pushed; the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a missing working or collection branch,
@@ -678,9 +693,13 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
-     * Fetches the remote into the clone (GDR-STORE-9): every branch, Git tag and note of the remote mirrored, with the
-     * credentials of the technical user, and every local branch, Git tag and note the remote deleted pruned; drafts
-     * and applied-draft references are never pruned. The fetch runs under the shared side of the clone's maintenance
+     * Fetches the remote into the clone (GDR-STORE-9): every branch of the remote into the clone-only
+     * {@code refs/fetched/heads/<branch>}, every Git tag and note mirrored, with the credentials of the technical user,
+     * and every fetched branch, Git tag and note the remote deleted pruned; drafts and applied-draft references are
+     * never pruned. Then every branch of the clone moves to its fetched tip, or is deleted when the remote deleted it,
+     * unless it is held before a commit outside the paths of its key (GDR-STORE-26, {@link #heldBranches()}): the
+     * configured {@code signing.allowed-signers} is read again, and a held branch moves to its held tip only. The
+     * fetch runs under the shared side of the clone's maintenance
      * lock and under its transport lock; after both were released, the moved references are handed to every
      * {@link StoreIndex} opened over this writer, which refreshes. A fetch that moved no reference still lets an index
      * whose last refresh failed retry it; the listeners are called only for moved references. An exception of an
@@ -688,34 +707,29 @@ public final class StoreWriter implements AutoCloseable {
      * fetch mirrored. Every index is still called, but after an exception of a contributor no listener of the fetch
      * is, and after one of a listener the listeners after it are not.
      *
-     * @return {@link StoreOutcome#OK} with the full names of the references the fetch moved, created or deleted, sorted,
-     *         possibly none; or the passed-on Git outcome of the fetch, for example
+     * @return {@link StoreOutcome#OK} with the full names of the references of the clone the fetch moved, created or
+     *         deleted, sorted, possibly none, never a {@code refs/fetched/} reference; the non-success of reading a
+     *         configured {@code signing.allowed-signers}, for example {@link StoreOutcome#MALFORMED}, with no branch
+     *         moved by the hold, though a branch the remote deleted is pruned by then and reaches the indexes and
+     *         listeners; or the passed-on Git outcome of the fetch, for example
      *         {@link de.cuioss.git.document.core.GitOutcome#UNREACHABLE} or
-     *         {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID}
+     *         {@link de.cuioss.git.document.core.GitOutcome#CREDENTIALS_INVALID}, or
+     *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone the hold cannot read
      */
     public StoreResult<List<String>> fetch() {
         return clone.schedules().fetch();
     }
 
     /**
-     * Schedules {@link #fetch()} on the caller's executor at {@code fetch.interval} of the configuration, the first
-     * run one interval from now and every next one an interval after the previous one ended (GDR-STORE-9). The writer
-     * starts no thread of its own. A fetch that returns a non-success is logged ({@code GIT_STORE-107}) with the alias
-     * and the outcome, and the schedule goes on. An exception of a run, one of an {@link IndexContributor} or a
-     * {@link CommitListener} included, is not caught: it reaches the executor, and a {@link ScheduledExecutorService}
-     * runs no further run of a schedule whose run threw, so the schedule ends. That end is logged once
-     * ({@code GIT_STORE-115}) with the alias and without the exception, which {@link FetchSchedule#failure()} returns.
-     * Otherwise the schedule ends when the caller cancels the returned {@link FetchSchedule} or shuts the executor
-     * down, which the caller does before it closes the writer.
+     * Returns the periodic work of this writer on the caller's executor: {@link StoreSchedules#fetchPeriodically} runs
+     * {@link #fetch()} at {@code fetch.interval} (GDR-STORE-9) and {@link StoreSchedules#anchorPeriodically} runs the
+     * due check of {@link #anchor()} at {@code anchor.retry-interval} (GDR-STORE-17). The writer starts no thread of its
+     * own.
      *
-     * @param executor the executor of the caller
-     * @return the schedule, to cancel it and to read whether and why it ended
-     * @throws NullPointerException                                if {@code executor} is {@code null}
-     * @throws java.util.concurrent.RejectedExecutionException if the executor refuses the schedule
+     * @return the periodic work
      */
-    public FetchSchedule fetchPeriodically(ScheduledExecutorService executor) {
-        Objects.requireNonNull(executor, "executor");
-        return clone.schedules().fetchPeriodically(executor);
+    public StoreSchedules schedules() {
+        return new StoreSchedules(clone.schedules());
     }
 
     /**
@@ -740,39 +754,17 @@ public final class StoreWriter implements AutoCloseable {
      * turn. The refusal does not wait, logs nothing and reaches no index and no listener.
      *
      * @return {@link StoreOutcome#OK} with the anchored and the pending subjects; or the non-success that ended the
-     *         due check before any subject was asked for, for example the passed-on outcome of its fetch,
-     *         {@link StoreOutcome#INCOMPLETE} with the detail {@code anchor: <class name of the exception>} for an
-     *         {@link java.io.IOException} or a JGit {@code LargeObjectException} of the clone while it repaired or
-     *         planned, {@link StoreOutcome#REFUSED} with the detail
-     *         {@code anchor: the writer is closed} after {@link #close()}, or {@link StoreOutcome#REFUSED} with the
-     *         detail {@code anchor: refused inside a callback that holds a lock of the clone} for a call from a thread
-     *         that holds a lock of the clone
+     *         due check before any subject was asked for, for example the passed-on outcome of its fetch, the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone or a fetched commit the hold of that
+     *         fetch cannot read (GDR-STORE-26), {@link StoreOutcome#INCOMPLETE} with the detail
+     *         {@code anchor: <class name of the exception>} for an {@link java.io.IOException} or a JGit
+     *         {@code LargeObjectException} of the clone while it repaired or planned, {@link StoreOutcome#REFUSED} with
+     *         the detail {@code anchor: the writer is closed} after {@link #close()}, or {@link StoreOutcome#REFUSED}
+     *         with the detail {@code anchor: refused inside a callback that holds a lock of the clone} for a call from a
+     *         thread that holds a lock of the clone
      */
     public StoreResult<Anchoring> anchor() {
         return clone.schedules().anchor();
-    }
-
-    /**
-     * Schedules the due check of {@link #anchor()} on the caller's executor at {@code anchor.retry-interval}, the
-     * first run one interval from now, and registers the executor for the due checks that follow every save, finalize
-     * and fetch of this writer: those are handed to the executor once the operation released every lock, coalesced
-     * while one is waiting, so a slow, refusing or throwing provider never delays or fails the operation. The writer
-     * starts no thread of its own; a due check that returns a non-success is logged and the schedule goes on. An
-     * exception of a due check, one of the {@link AnchorProvider} included, is not caught: it reaches the executor, and
-     * a {@link ScheduledExecutorService} runs no further run of a schedule whose run threw, so the schedule ends. That
-     * end is logged once ({@code GIT_STORE-115}) with the alias and without the exception, which
-     * {@link AnchorSchedule#failure()} returns. A due check handed over after an operation is no run of the schedule:
-     * it hands its exception to the executor that ran it, ends no schedule and logs no end. The caller cancels the
-     * returned {@link AnchorSchedule} or shuts the executor down before it closes the writer.
-     *
-     * @param executor the executor of the caller
-     * @return the schedule, to cancel it and to read whether and why it ended
-     * @throws NullPointerException                                if {@code executor} is {@code null}
-     * @throws java.util.concurrent.RejectedExecutionException if the executor refuses the schedule
-     */
-    public AnchorSchedule anchorPeriodically(ScheduledExecutorService executor) {
-        Objects.requireNonNull(executor, "executor");
-        return clone.schedules().anchorPeriodically(executor);
     }
 
     /**
@@ -831,7 +823,7 @@ public final class StoreWriter implements AutoCloseable {
      * when its move no longer reaches them. When the exception leaves
      * this method, the subscription is closed first, so no listener stays registered without a subscription the caller
      * could close, and the commits still queued are never delivered. A listener on a periodic fetch ends that schedule
-     * ({@link #fetchPeriodically}).
+     * ({@link StoreSchedules#fetchPeriodically}).
      *
      * @param branch   the branch, by its full name ({@code refs/heads/main}) or its name below {@code refs/heads/}
      * @param listener the listener
@@ -851,10 +843,67 @@ public final class StoreWriter implements AutoCloseable {
      * signature and the events of the store. The repository belongs to the writer, which releases it on
      * {@link #close()}; the caller never closes it, and does not use it after the writer was closed.
      *
+     * <p>
+     * A branch of the returned repository, {@code refs/heads/<branch>}, is moved by the writer only: a branch held
+     * before a commit outside the paths of its key (GDR-STORE-26) stays at its held tip, or is absent when no commit of
+     * it can be read, and the commits the remote holds beyond are below the clone-only
+     * {@code refs/fetched/heads/<branch>}, which a component does not read ({@link #heldBranches()}). The hold is no
+     * verification of the commits: without a restricted key in {@code signing.allowed-signers} it checks none, and
+     * with one it still passes an unsigned commit, or one of an unknown or expired key, of at most 16 MiB. A component
+     * that needs verified commits verifies them ({@link VerifySignatures}).
+     *
      * @return the opened bare clone
      */
     public Repository repository() {
         return clone.repository();
+    }
+
+    /**
+     * Returns the branches of the clone held before a commit outside the paths of its key (GDR-STORE-26), sorted by
+     * branch, as the last open or fetch of the writer left them. A branch is held when the configured
+     * {@code signing.allowed-signers}, read on every open and fetch, restricts a key to paths and a commit signed with
+     * that key, valid at its committer time, changes a path outside them, and no later commit signed with an
+     * unrestricted key restores the files it changed outside its paths, as GDR-STORE-26 defines restored. While a key
+     * is restricted, a commit above 16 MiB holds its branch in the same way whoever signed it: it is not verified, and
+     * every path it changes counts as outside; one that changes no file holds nothing. The clone's branch stays at the
+     * newest commit of its first-parent chain that reaches no such commit, the index and the listeners read nothing
+     * beyond, and a save or finalize onto the branch is refused with {@link StoreOutcome#REFUSED}; a new checkpoint is
+     * not created while any branch is held. The hold is released by the fetch after which the remote branch no longer reaches an
+     * unrestored commit, or is gone. The list names branches and commit ids only, never a key, a principal or a
+     * path.
+     *
+     * @return the held branches, possibly none
+     */
+    public List<HeldBranch> heldBranches() {
+        return clone.heldBranches();
+    }
+
+    /**
+     * A branch of the clone held before a commit outside the paths of its key (GDR-STORE-26).
+     *
+     * @param branch            the full name of the branch, {@code refs/heads/<branch>}
+     * @param heldCommitId      the full id of the commit the branch of the clone points at; {@code null} when no commit
+     *                          of the branch can be read and the branch is absent from the clone
+     * @param offendingCommitId the full id of the oldest commit that changes a path outside the paths of its key, or
+     *                          is above the size bound of {@link #heldBranches()}, and is not restored as seen from the
+     *                          next commit of the first-parent chain after the held one; a commit further on may already
+     *                          restore it
+     * @since 0.1
+     */
+    public record HeldBranch(String branch, @Nullable String heldCommitId, String offendingCommitId) {
+
+        /**
+         * Checks the components.
+         *
+         * @param branch            the branch
+         * @param heldCommitId      the held commit, or {@code null}
+         * @param offendingCommitId the offending commit
+         * @throws NullPointerException if {@code branch} or {@code offendingCommitId} is {@code null}
+         */
+        public HeldBranch {
+            Objects.requireNonNull(branch, "branch");
+            Objects.requireNonNull(offendingCommitId, "offendingCommitId");
+        }
     }
 
     /**

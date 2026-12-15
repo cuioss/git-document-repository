@@ -52,7 +52,6 @@ import java.util.stream.IntStream;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
-import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -921,9 +920,9 @@ class ExplicitSaveTest {
                         () -> assertEquals(kept, fixture.localTip(keptRef), "the unsaved draft is kept"),
                         () -> assertEquals(kept, fixture.localTip(keptApplied),
                                 "its applied-draft reference is kept"),
-                        () -> assertEquals(JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS,
+                        () -> assertEquals(StoreReferences.FETCH_REF_SPECS,
                                 fixture.operations().fetches().getLast().refSpecs(),
-                                "the save fetches the mirrored namespaces only"));
+                                "the save fetches the branches below refs/fetched/heads/, the Git tags and notes only"));
             }
         }
 
@@ -2036,8 +2035,8 @@ class ExplicitSaveTest {
          * directory: the check for a file of the tip below the written path reads the truncated tree, which the
          * {@code CanonicalTreeParser} of JGit 7.8.1 reads with {@link ArrayIndexOutOfBoundsException}. The save ends as
          * the passed-on {@code FAILED} naming the class of the converted exception, and nothing escapes raw. The fetch of
-         * JGit 7.8.1 refuses such a tree itself, so the tip is written into the clone and the fetch of the attempt
-         * changes nothing.
+         * JGit 7.8.1 refuses such a tree itself, so the tip is written into the clone, as the branch and as its fetched
+         * tip, and the fetch of the attempt changes nothing.
          */
         @ParameterizedTest(name = "{0}")
         @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
@@ -2052,7 +2051,8 @@ class ExplicitSaveTest {
             try (var fixture = open(remote)) {
                 fixture.draft(author, key, puts(files(directory + "/" + word())));
                 try (Repository clone = fixture.openClone()) {
-                    MalformedObjects.truncatedDirectoryCommit(clone, target, directory, word(), shape, start);
+                    MalformedObjects.writeFetchedTip(clone, target,
+                            MalformedObjects.truncatedDirectoryCommit(clone, target, directory, word(), shape, start));
                 }
                 fixture.operations().unchangedFetches(1);
 

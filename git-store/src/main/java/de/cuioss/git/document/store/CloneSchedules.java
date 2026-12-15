@@ -28,9 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 
-import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations;
-import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
@@ -46,7 +44,7 @@ import org.jspecify.annotations.Nullable;
  * propagates to the caller's executor, and a {@link ScheduledExecutorService} ends a schedule whose run threw, keeping
  * the exception in the schedule's future. So that the end is never unseen, each scheduled run executes its body in a
  * {@code try}/{@code finally} with a completion flag: a {@code finally} that sees the run not completed logs once
- * ({@code GIT_STORE-115}) that the fetch or the anchoring schedule of the alias ended, without the exception, which a
+ * ({@code GIT_STORE-116}) that the fetch or the anchoring schedule of the alias ended, without the exception, which a
  * {@code finally} does not see; the caller reads it from {@link FetchSchedule#failure()} or
  * {@link AnchorSchedule#failure()}. A due check handed over after a save, a finalize or a fetch is no scheduled run: it
  * runs the plain due check, logs no end of a schedule and hands its exception to the executor that ran it. A
@@ -57,10 +55,10 @@ final class CloneSchedules {
 
     private static final CuiLogger LOGGER = new CuiLogger(CloneSchedules.class);
 
-    /** The schedule of the periodic fetch, as {@code GIT_STORE-115} names it. */
+    /** The schedule of the periodic fetch, as {@code GIT_STORE-116} names it. */
     static final String FETCH_SCHEDULE = "fetch";
 
-    /** The schedule of the periodic anchoring, as {@code GIT_STORE-115} names it. */
+    /** The schedule of the periodic anchoring, as {@code GIT_STORE-116} names it. */
     static final String ANCHORING = "anchoring";
 
     private final ExplicitSave.Clone clone;
@@ -68,6 +66,7 @@ final class CloneSchedules {
     private final StoreEvents events;
     private final AnchorEngine anchors;
     private final AtomicBoolean closed;
+    private final BranchHold hold;
 
     /**
      * The registration of the schedule whose executor runs the due checks after a save, a finalize or a fetch;
@@ -111,15 +110,17 @@ final class CloneSchedules {
      * @param events    the notification seam of the clone
      * @param anchors   the anchoring engine of the clone
      * @param closed    the closed flag of the clone, set by {@link StoreClone#close()} under the anchoring lock
+     * @param hold      the hold of the branches of the clone, through which every fetch runs (GDR-STORE-26)
      * @throws NullPointerException if an argument is {@code null}
      */
     CloneSchedules(ExplicitSave.Clone clone, Transport transport, StoreEvents events, AnchorEngine anchors,
-            AtomicBoolean closed) {
+            AtomicBoolean closed, BranchHold hold) {
         this.clone = Objects.requireNonNull(clone, "clone");
         this.transport = Objects.requireNonNull(transport, "transport");
         this.events = Objects.requireNonNull(events, "events");
         this.anchors = Objects.requireNonNull(anchors, "anchors");
         this.closed = Objects.requireNonNull(closed, "closed");
+        this.hold = Objects.requireNonNull(hold, "hold");
     }
 
     /**
@@ -137,18 +138,18 @@ final class CloneSchedules {
         return result;
     }
 
+    /**
+     * Fetches through the hold of the clone, which moves every branch to its checked tip (GDR-STORE-26).
+     */
     private StoreResult<List<String>> mirror(List<StoreEvents.Update> updates) {
-        var fetched = transport.operations().fetch(FetchInput.builder().root(clone.gitDir())
-                .remote(StoreReferences.ORIGIN).refSpecs(JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS)
-                .credentials(transport.user().credentials()).prune(true).build());
+        StoreResult<Boolean> fetched = hold.fetch(updates);
         if (!fetched.isOk()) {
-            return StoreResult.passOn(fetched);
+            return new StoreResult<>(fetched.outcome(), null, fetched.detail());
         }
-        StoreEvents.fetched(fetched.value(), updates);
         return StoreResult.ok(updates.stream().map(StoreEvents.Update::ref).sorted().toList());
     }
 
-    /** Schedules the fetch on the caller's executor; see {@link StoreWriter#fetchPeriodically}. */
+    /** Schedules the fetch on the caller's executor; see {@link StoreSchedules#fetchPeriodically}. */
     FetchSchedule fetchPeriodically(ScheduledExecutorService executor) {
         long interval = nanos(transport.fetchInterval());
         return new FetchSchedule(
@@ -158,7 +159,7 @@ final class CloneSchedules {
     /**
      * One run of the periodic fetch. A fetch that failed is a result, logged with its outcome, and the schedule goes
      * on; an exception, one of a {@link CommitListener} or an {@link IndexContributor} included, is not caught: the
-     * {@code finally} logs that the schedule ended ({@code GIT_STORE-115}) and the exception propagates to the
+     * {@code finally} logs that the schedule ended ({@code GIT_STORE-116}) and the exception propagates to the
      * executor, which ends the schedule and keeps it for {@link FetchSchedule#failure()}.
      */
     private void periodicFetch() {
@@ -184,7 +185,7 @@ final class CloneSchedules {
 
     /**
      * Schedules the due check of the anchoring on the caller's executor at {@code anchor.retry-interval} and registers
-     * the executor for the due checks after a save, a finalize or a fetch; see {@link StoreWriter#anchorPeriodically}.
+     * the executor for the due checks after a save, a finalize or a fetch; see {@link StoreSchedules#anchorPeriodically}.
      * The executor is registered only once the schedule exists: when it refuses the schedule, the refusal propagates
      * and the schedule registered before stays in effect.
      */
@@ -257,7 +258,7 @@ final class CloneSchedules {
     /**
      * One scheduled run of the anchoring, the command of {@link #anchorPeriodically}. An expected failure is a result of
      * the due check ({@link AnchorEngine} logs it); an exception, one of an {@link AnchorProvider} included, is not
-     * caught: the {@code finally} logs that the schedule ended ({@code GIT_STORE-115}) and the exception propagates to
+     * caught: the {@code finally} logs that the schedule ended ({@code GIT_STORE-116}) and the exception propagates to
      * the executor, which ends the schedule and keeps it for {@link AnchorSchedule#failure()}.
      */
     private void scheduledAnchoring() {

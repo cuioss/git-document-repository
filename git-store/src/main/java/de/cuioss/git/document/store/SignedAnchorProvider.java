@@ -90,6 +90,9 @@ public final class SignedAnchorProvider implements AnchorProvider {
     /** The detail of a clock more than the largest skew behind the commit time of the subject. */
     static final String CLOCK_BEHIND_COMMIT = "signed: clock behind the commit time of the subject";
 
+    /** The message of a verifier refused for allowed signers that restrict a key to paths (GDR-STORE-26). */
+    static final String PATHS_NOT_FOR_ANCHOR = "signed: anchor keys take no paths";
+
     /** The detail of a chain whose sequence numbers are exhausted. */
     static final String SEQUENCE_EXHAUSTED = "signed: sequence exhausted";
 
@@ -153,14 +156,24 @@ public final class SignedAnchorProvider implements AnchorProvider {
 
     /**
      * Creates an instance that only verifies, for CI: {@link #obtain(String, ObjectId, Instant, byte[])} refuses.
+     * <p>
+     * Anchor keys take no {@code paths} (GDR-STORE-26): allowed signers read as commit-signing keys
+     * ({@link AllowedSigners#read}) with a line that restricts its key to paths are refused, so such a key never counts
+     * for a proof without its restriction.
      *
      * @param allowedSigners the anchor allowed signers ({@code anchor.signed.allowed-signers})
      * @return the verifying provider
-     * @throws NullPointerException if {@code allowedSigners} is {@code null}
+     * @throws NullPointerException     if {@code allowedSigners} is {@code null}
+     * @throws IllegalArgumentException if a line of {@code allowedSigners} carries {@code paths}, with the constant
+     *                                  message {@value #PATHS_NOT_FOR_ANCHOR}, which names no key, principal or path
      */
     public static SignedAnchorProvider verifier(AllowedSigners allowedSigners) {
-        return new SignedAnchorProvider(null, Objects.requireNonNull(allowedSigners, "allowedSigners"),
-                StoreConfiguration.Anchor.Signed.DEFAULT_MAX_CLOCK_SKEW, Clock.systemUTC());
+        Objects.requireNonNull(allowedSigners, "allowedSigners");
+        if (allowedSigners.restricted()) {
+            throw new IllegalArgumentException(PATHS_NOT_FOR_ANCHOR);
+        }
+        return new SignedAnchorProvider(null, allowedSigners, StoreConfiguration.Anchor.Signed.DEFAULT_MAX_CLOCK_SKEW,
+                Clock.systemUTC());
     }
 
     @Override

@@ -73,7 +73,10 @@ listeners, `repository()` for its bare clone) and `StoreIndex` with `IndexContri
 takes a `Caller` (authority, subject); the writer resolves the author pseudonym through the active `PersonDirectory`,
 which creates none, and `Author` is package-private. With `Caller.expecting` a pseudonym, an operation of several
 writes refuses a write the directory answers differently for (`CONFLICT`, `Caller.IDENTITY_CHANGED`). Save and
-version commits are SSH-signed and carry an `Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI. Anchoring:
+version commits are SSH-signed and carry an `Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI. A key of
+`signing.allowed-signers` may be restricted with `paths`; a commit outside them is `OUTSIDE_PATHS`, and the
+package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
+finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. Anchoring:
 `anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. From the exception handling: `CommitParsing` turns JGit's
 unchecked parse failures into `CorruptObjectException`, keeping the JGit exception as its cause; `StoreEvents.Emission`
 emits an operation's updates however it ends. A callback exception still propagates, but its effects are contained:
@@ -83,7 +86,7 @@ uncalled receives the commit with a later save, finalize or fetch that moves a r
 another listener's call, each other listener whose call an exception leaves and each newly failing document delaying it by at
 most one such operation, and a listener that keeps failing never keeps it from its commits; an exception of a listener
 reached by an operation made from within another listener's call also leaves that call, unless that listener handles it;
-a schedule that ends logs `GIT_STORE-115` and `FetchSchedule.failure()` /
+a schedule that ends logs `GIT_STORE-116` and `FetchSchedule.failure()` /
 `AnchorSchedule.failure()` return the exception. Log messages: `GitStoreLogMessages`. Details:
 [`git-store/README.adoc`](git-store/README.adoc).
 

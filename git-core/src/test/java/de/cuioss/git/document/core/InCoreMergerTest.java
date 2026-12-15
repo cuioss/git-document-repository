@@ -22,6 +22,7 @@ import static de.cuioss.git.document.core.InCoreWriterTest.refs;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,6 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +57,8 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TagBuilder;
+import org.eclipse.jgit.lib.TreeFormatter;
+import org.eclipse.jgit.merge.MergeStrategy;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -61,6 +66,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * In-core merge at path level (GDR-CORE-6) against the in-memory and the local-repository fixtures of
@@ -506,22 +512,92 @@ class InCoreMergerTest {
                     "the refused path is a failure, the detail naming the exception class, never the path");
         }
 
+        /**
+         * Two entries of one name in a tree taken from a tip: JGit 7.8.1 {@code DirCacheBuilder} throws an
+         * {@code IllegalStateException} for two files ("Duplicate stages not allowed"), and its subclass
+         * {@code DirCacheNameConflictException} for a file and a directory.
+         */
+        @ParameterizedTest(name = "[a file and a directory: {0}]")
+        @ValueSource(booleans = {false, true})
+        @DisplayName("GDR-CORE-6: a tip whose tree holds two entries of one name is a failure naming the class only")
+        void twoEntriesOfOneNameInATip(boolean directory, @InMemory Repository repository) throws Exception {
+            var changed = TestCommits.name();
+            var files = Map.of(TestCommits.name(), file(), changed, file());
+            var base = commit(repository, files);
+            var ours = commit(repository, with(files, Map.of(changed, file())), base);
+            var name = TestCommits.name().getBytes(UTF_8);
+            var second = directory
+                    ? new RawEntry(name, FileMode.TREE, rawTree(repository,
+                    List.of(new RawEntry(TestCommits.name().getBytes(UTF_8), FileMode.REGULAR_FILE, blob(repository)))))
+                    : new RawEntry(name, FileMode.REGULAR_FILE, blob(repository));
+            var theirs = commitOfTree(repository, treeWith(repository, base,
+                    List.of(new RawEntry(name, FileMode.REGULAR_FILE, blob(repository)), second)), base);
+
+            var result = merge(repository, ours, theirs);
+
+            assertEquals(new MergeResult.NotMerged(GitOutcome.FAILED,
+                            directory ? "DirCacheNameConflictException" : "IllegalStateException"), result,
+                    "the refused tree is a failure, the detail naming the exception class, never the path");
+        }
+
+        /**
+         * An entry of the mode {@code 644}, which has no file type, in a tree taken from a tip: JGit 7.8.1
+         * {@code DirCacheEntry.setFileMode} throws an {@code IllegalArgumentException} for it.
+         */
+        @Test
+        @DisplayName("GDR-CORE-6: a tip whose tree holds an entry of a mode without a file type is a failure naming the class only")
+        void modeWithoutATypeInATip(@InMemory Repository repository) throws Exception {
+            var changed = TestCommits.name();
+            var files = Map.of(TestCommits.name(), file(), changed, file());
+            var base = commit(repository, files);
+            var ours = commit(repository, with(files, Map.of(changed, file())), base);
+            var theirs = commitOfTree(repository, treeWith(repository, base, List.of(
+                    new RawEntry(TestCommits.name().getBytes(UTF_8), FileMode.fromBits(0644), blob(repository)))),
+                    base);
+
+            var result = merge(repository, ours, theirs);
+
+            assertEquals(new MergeResult.NotMerged(GitOutcome.FAILED, "IllegalArgumentException"), result,
+                    "the refused mode is a failure, the detail naming the exception class, never the path");
+        }
+
+        /**
+         * {@link InCoreMerger#attempt} is the rule {@code merge} and a caller asking the same of trees share: a clean
+         * merge and a refusal each read as a result, and a missing merger is refused up front.
+         */
+        @Test
+        @DisplayName("GDR-CORE-6: attempt reads a clean merge and a refusal as results and refuses a missing merger")
+        void attemptReadsRefusalsAsResults(@InMemory Repository repository) throws Exception {
+            var changed = TestCommits.name();
+            var files = Map.of(TestCommits.name(), file(), changed, file());
+            var base = commit(repository, files);
+            var ours = commit(repository, with(files, Map.of(changed, file())), base);
+            var clean = commit(repository, files, base);
+            var refused = commitOfTree(repository, treeWith(repository, base, List.of(
+                    new RawEntry(TestCommits.name().getBytes(UTF_8), FileMode.fromBits(0644), blob(repository)))),
+                    base);
+
+            var spareMerger = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
+            var merged = InCoreMerger.attempt(MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository), ours, clean);
+            var rejected = InCoreMerger.attempt(MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository), ours,
+                    refused);
+
+            assertAll(
+                    () -> assertEquals(new InCoreMerger.Attempt(true, null), merged),
+                    () -> assertFalse(merged.refused()),
+                    () -> assertEquals(new InCoreMerger.Attempt(false, "IllegalArgumentException"), rejected,
+                            "a refusal names the exception class only"),
+                    () -> assertTrue(rejected.refused()),
+                    () -> assertThrows(NullPointerException.class,
+                            () -> InCoreMerger.attempt(spareMerger, null, ours)));
+        }
+
         @Test
         @DisplayName("GDR-CORE-6: a tip whose tree is too large to read in one piece is a failure naming the class")
         void largeTreeInATip(@LocalRepository Repository repository) throws Exception {
             var base = commit(repository, Map.of(TestCommits.name(), file()));
             var theirs = commit(repository, Map.of(TestCommits.name(), file()), base);
-            ObjectId ours;
-            try (ObjectInserter inserter = repository.newObjectInserter()) {
-                var commit = new CommitBuilder();
-                commit.setTreeId(largeLooseTree(repository));
-                commit.setParentIds(base);
-                commit.setAuthor(person());
-                commit.setCommitter(person());
-                commit.setMessage(InCoreWriterTest.message());
-                ours = inserter.insert(commit);
-                inserter.flush();
-            }
+            var ours = commitOfTree(repository, largeLooseTree(repository), base);
 
             var result = merge(repository, ours, theirs);
 
@@ -575,6 +651,71 @@ class InCoreMergerTest {
             out.write(stub);
         }
         return id;
+    }
+
+    /** One raw entry of a tree. */
+    private record RawEntry(byte[] name, FileMode mode, ObjectId id) {
+    }
+
+    /** Writes a commit of the tree without moving any reference. */
+    private static ObjectId commitOfTree(Repository repository, ObjectId tree, ObjectId... parents)
+            throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var commit = new CommitBuilder();
+            commit.setTreeId(tree);
+            commit.setParentIds(parents);
+            commit.setAuthor(person());
+            commit.setCommitter(person());
+            commit.setMessage(InCoreWriterTest.message());
+            var id = inserter.insert(commit);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    private static ObjectId blob(Repository repository) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var id = inserter.insert(Constants.OBJ_BLOB, content().getBytes(UTF_8));
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /** The tree of a commit's top-level entries and the added ones, written raw, so two entries of one name stay. */
+    private static ObjectId treeWith(Repository repository, ObjectId commit, List<RawEntry> added)
+            throws IOException {
+        List<RawEntry> entries = new ArrayList<>(added);
+        try (TreeWalk walk = new TreeWalk(repository)) {
+            walk.addTree(parse(repository, commit.name()).getTree());
+            while (walk.next()) {
+                entries.add(new RawEntry(walk.getRawPath(), walk.getFileMode(0), walk.getObjectId(0)));
+            }
+        }
+        return rawTree(repository, entries);
+    }
+
+    /** Writes a tree of the entries in Git's order, keeping two entries of one name, which TreeFormatter allows. */
+    private static ObjectId rawTree(Repository repository, List<RawEntry> entries) throws IOException {
+        List<RawEntry> sorted = new ArrayList<>(entries);
+        sorted.sort((a, b) -> Arrays.compareUnsigned(sortName(a), sortName(b)));
+        var tree = new TreeFormatter();
+        for (RawEntry entry : sorted) {
+            tree.append(entry.name(), entry.mode(), entry.id());
+        }
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var id = inserter.insert(tree);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    private static byte[] sortName(RawEntry entry) {
+        if (!FileMode.TREE.equals(entry.mode())) {
+            return entry.name();
+        }
+        byte[] name = Arrays.copyOf(entry.name(), entry.name().length + 1);
+        name[name.length - 1] = '/';
+        return name;
     }
 
     static ObjectId annotatedTag(Repository repository, ObjectId commit) throws IOException {
