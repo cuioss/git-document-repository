@@ -165,10 +165,8 @@ public final class BlobStreams {
             return GitResult.ok(parser.getObject(0).name());
         } catch (AlreadyPresentException e) {
             return GitResult.ok(e.blobId.name());
-        } catch (ShortStreamException e) {
-            return GitResult.of(GitOutcome.REFUSED_BY_POLICY, STREAM + ": shorter than the declared length");
-        } catch (LongStreamException e) {
-            return GitResult.of(GitOutcome.REFUSED_BY_POLICY, STREAM + ": longer than the declared length");
+        } catch (LengthMismatchException e) {
+            return GitResult.of(GitOutcome.REFUSED_BY_POLICY, STREAM + ": " + e.getMessage());
         } catch (IOException | Sha1CollisionException e) {
             return GitResult.of(GitOutcome.FAILED, JGitRepositoryOperations.failureName(e));
         }
@@ -307,7 +305,7 @@ public final class BlobStreams {
         private final MessageDigest packDigest = Constants.newMessageDigest();
         private final Deflater deflater = new Deflater(Deflater.DEFAULT_COMPRESSION);
         private final byte[] input = new byte[STEP];
-        private byte[] pending = new byte[STEP];
+        private final byte[] pending = new byte[STEP];
         private int pendingStart;
         private int pendingEnd;
         private long remaining;
@@ -360,8 +358,6 @@ public final class BlobStreams {
 
         /** Produces the next bytes of the pack into the pending buffer; it may produce none. */
         private void produce() throws IOException {
-            pendingStart = 0;
-            pendingEnd = 0;
             switch (state) {
                 case HEADER -> header();
                 case CONTENT -> content();
@@ -377,7 +373,7 @@ public final class BlobStreams {
             NB.encodeInt32(header, 4, PACK_VERSION);
             NB.encodeInt32(header, 8, 1);
             int end = objectHeader(header, 12, remaining);
-            emit(header, 0, end);
+            emit(header, end);
             blobDigest.update(Constants.encodedTypeString(Constants.OBJ_BLOB));
             blobDigest.update((byte) ' ');
             blobDigest.update(Constants.encodeASCII(remaining));
@@ -408,20 +404,20 @@ public final class BlobStreams {
                 if (remaining > 0) {
                     int read = source.read(input, 0, (int) Math.min(input.length, remaining));
                     if (read < 0) {
-                        throw new ShortStreamException();
+                        throw new LengthMismatchException("shorter than the declared length");
                     }
                     blobDigest.update(input, 0, read);
                     deflater.setInput(input, 0, read);
                     remaining -= read;
                 } else {
                     if (source.read() >= 0) {
-                        throw new LongStreamException();
+                        throw new LengthMismatchException("longer than the declared length");
                     }
                     deflater.finish();
                 }
             }
             int compressed = deflater.deflate(pending, 0, pending.length);
-            emit(pending, 0, compressed);
+            emit(pending, compressed);
             if (deflater.finished()) {
                 state = State.TRAILER;
             }
@@ -434,43 +430,32 @@ public final class BlobStreams {
                 throw new AlreadyPresentException(blobId);
             }
             byte[] checksum = packDigest.digest();
-            emit(checksum, 0, checksum.length);
+            emit(checksum, checksum.length);
             state = State.DONE;
         }
 
         /** Makes bytes pending and adds them to the pack checksum. */
-        private void emit(byte[] bytes, int start, int length) {
-            packDigest.update(bytes, start, length);
+        private void emit(byte[] bytes, int length) {
+            packDigest.update(bytes, 0, length);
             if (bytes != pending) {
-                if (pending.length < length) {
-                    pending = new byte[length];
-                }
-                System.arraycopy(bytes, start, pending, 0, length);
+                System.arraycopy(bytes, 0, pending, 0, length);
             }
             pendingStart = 0;
             pendingEnd = length;
         }
     }
 
-    /** The caller's stream ended before the declared length; nothing of the pack is kept. */
-    private static final class ShortStreamException extends IOException {
+    /**
+     * The caller's stream does not hold the declared length; nothing of the pack is kept. The message is the reason of
+     * the refusal, a fixed text.
+     */
+    private static final class LengthMismatchException extends IOException {
 
         @Serial
         private static final long serialVersionUID = 1L;
 
-        ShortStreamException() {
-            super("stream shorter than the declared length");
-        }
-    }
-
-    /** The caller's stream holds more than the declared length; nothing of the pack is kept. */
-    private static final class LongStreamException extends IOException {
-
-        @Serial
-        private static final long serialVersionUID = 1L;
-
-        LongStreamException() {
-            super("stream longer than the declared length");
+        LengthMismatchException(String reason) {
+            super(reason);
         }
     }
 

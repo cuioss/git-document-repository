@@ -118,25 +118,12 @@ final class CloneWrites {
      * lock; see {@link StoreWriter#draft(Caller, DocumentKey, List, Map, String)}. A put by blob id among the edits is
      * {@link StoreOutcome#MALFORMED} ({@value Uploads#RAW_BLOB}); the binaries become puts by the ids of their uploads
      * after the issuer check ({@link Uploads#resolve}), and once the draft commit is written their upload references
-     * are deleted ({@link Uploads#delete}). Nothing is written for a refused edit or binary.
+     * are deleted ({@link Uploads#delete}). Nothing is written for a refused edit or binary. With {@code onlyNew}, the
+     * draft is written only where the author holds none ({@link StoreWriter#newDraft(Caller, DocumentKey, List, Map,
+     * String)}).
      */
     StoreResult<String> draft(Author author, DocumentKey key, List<GitTreeEdit> edits, Map<String, BinaryRef> binaries,
-            String message) {
-        return draft(author, key, edits, binaries, message, false);
-    }
-
-    /**
-     * Writes a draft only where the author holds none, under the shared side of the maintenance lock; see
-     * {@link StoreWriter#newDraft(Caller, DocumentKey, List, Map, String)}; the edits and binaries are checked and
-     * resolved as for {@link #draft}.
-     */
-    StoreResult<String> newDraft(Author author, DocumentKey key, List<GitTreeEdit> edits,
-            Map<String, BinaryRef> binaries, String message) {
-        return draft(author, key, edits, binaries, message, true);
-    }
-
-    private StoreResult<String> draft(Author author, DocumentKey key, List<GitTreeEdit> edits,
-            Map<String, BinaryRef> binaries, String message, boolean onlyNew) {
+            String message, boolean onlyNew) {
         List<GitTreeEdit> copy = List.copyOf(Objects.requireNonNull(edits, "edits"));
         Map<String, BinaryRef> handles = Map.copyOf(Objects.requireNonNull(binaries, "binaries"));
         if (Uploads.holdsRawBlob(copy)) {

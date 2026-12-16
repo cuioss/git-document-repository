@@ -159,8 +159,7 @@ final class AuthoredWrites {
             return new StoreResult<>(author.outcome(), null, author.detail());
         }
         Author resolved = Objects.requireNonNull(author.value());
-        return onlyNew ? writes.newDraft(resolved, key, edits, binaries, message)
-                : writes.draft(resolved, key, edits, binaries, message);
+        return writes.draft(resolved, key, edits, binaries, message, onlyNew);
     }
 
     /**

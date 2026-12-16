@@ -446,8 +446,8 @@ public final class InCoreWriter {
     /**
      * The length of the blob of every {@link GitTreeEdit.PutBlob}, by its id, read through
      * {@link RepositoryReader#findBlobSize(ObjectReader, org.eclipse.jgit.lib.AnyObjectId)}, which reads no content;
-     * empty when an id is no full object id or names no blob of the repository. It runs before any blob is inserted,
-     * so a refused write inserts nothing.
+     * empty when an id names no blob of the repository. It runs before any blob is inserted, so a refused write inserts
+     * nothing.
      */
     private static Optional<Map<String, Long>> blobLengths(ObjectReader reader, List<GitTreeEdit> edits)
             throws IOException {

@@ -16,7 +16,6 @@
 package de.cuioss.git.document.store;
 
 import java.io.ByteArrayInputStream;
-import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Clock;
@@ -206,9 +205,6 @@ final class Uploads {
      */
     record Resolved(List<GitTreeEdit> puts, List<Consumed> consumed) {
 
-        /** No handle. */
-        static final Resolved NONE = new Resolved(List.of(), List.of());
-
         /**
          * Copies the components.
          *
@@ -343,7 +339,7 @@ final class Uploads {
         ObjectId blob = ObjectId.fromString(blobId);
         String id = Ulid.next(clock.instant());
         try {
-            RefUpdate.Result result = update(StoreReferences.UPLOADS + id, ObjectId.zeroId(), blob);
+            RefUpdate.Result result = create(StoreReferences.UPLOADS + id, blob);
             if (result != RefUpdate.Result.NEW) {
                 // a fresh ULID of 80 random bits names no existing reference; anything else is a failure
                 return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, StoreReferences.UPLOADS + ": " + result));
@@ -356,10 +352,12 @@ final class Uploads {
 
     /**
      * The caller's stream as the write reads it, every piece read handed to the check of the upload first. The stream
-     * is never closed through this wrapper: the caller closes it.
+     * is never closed through this wrapper: the caller closes it. A skip of {@link InputStream} reads, so the check
+     * sees skipped bytes as well.
      */
-    static final class CheckedStream extends FilterInputStream {
+    static final class CheckedStream extends InputStream {
 
+        private final InputStream content;
         private final BinaryCheck check;
 
         /**
@@ -369,13 +367,13 @@ final class Uploads {
          * @param check   the check that sees every piece read
          */
         CheckedStream(InputStream content, BinaryCheck check) {
-            super(content);
+            this.content = content;
             this.check = check;
         }
 
         @Override
         public int read() throws IOException {
-            int value = in.read();
+            int value = content.read();
             if (value >= 0) {
                 check.update(new byte[]{(byte) value}, 0, 1);
             }
@@ -384,36 +382,11 @@ final class Uploads {
 
         @Override
         public int read(byte[] buffer, int offset, int length) throws IOException {
-            int count = in.read(buffer, offset, length);
+            int count = content.read(buffer, offset, length);
             if (count > 0) {
                 check.update(buffer, offset, count);
             }
             return count;
-        }
-
-        @Override
-        public long skip(long count) throws IOException {
-            // skipped bytes are read, so the check sees them as well
-            byte[] buffer = new byte[(int) Math.min(count, 8192)];
-            long skipped = 0;
-            while (skipped < count) {
-                int read = read(buffer, 0, (int) Math.min(buffer.length, count - skipped));
-                if (read < 0) {
-                    break;
-                }
-                skipped += read;
-            }
-            return skipped;
-        }
-
-        @Override
-        public void close() {
-            // the caller closes its stream
-        }
-
-        @Override
-        public boolean markSupported() {
-            return false;
         }
     }
 
@@ -429,9 +402,6 @@ final class Uploads {
      */
     StoreResult<Resolved> resolve(Map<String, BinaryRef> binaries) {
         Objects.requireNonNull(binaries, "binaries");
-        if (binaries.isEmpty()) {
-            return StoreResult.ok(Resolved.NONE);
-        }
         List<GitTreeEdit> puts = new ArrayList<>(binaries.size());
         List<Consumed> consumed = new ArrayList<>(binaries.size());
         for (Map.Entry<String, BinaryRef> binary : binaries.entrySet()) {
@@ -537,12 +507,12 @@ final class Uploads {
         config.save();
     }
 
-    /** Creates or moves a reference to a blob, expecting its old id, on a walk that reads no blob content. */
-    private RefUpdate.Result update(String refName, ObjectId expected, ObjectId blob) throws IOException {
+    /** Creates a reference to a blob, expecting it absent, on a walk that reads no blob content. */
+    private RefUpdate.Result create(String refName, ObjectId blob) throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
             walk.lookupBlob(blob);
             RefUpdate update = repository.updateRef(refName);
-            update.setExpectedOldObjectId(expected);
+            update.setExpectedOldObjectId(ObjectId.zeroId());
             update.setNewObjectId(blob);
             update.disableRefLog();
             return update.update(walk);

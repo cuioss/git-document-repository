@@ -2852,8 +2852,8 @@ class JGitWorktreeOperationsTest {
          * {@code RefDirectory.parsePackedRefs} reads as an {@link IOException} on every read of all references.
          * <p>
          * The lookup of an existing branch ({@code existingBranchStart}) reads the same reference database a moment
-         * later in the same call; no fixture can let the first read succeed and the second fail, so that branch is
-         * named in the plan's notes for the pull request instead of a test.
+         * later in the same call; no fixture can let the first read succeed and the second fail, so that branch has no
+         * test.
          */
         @Test
         @DisplayName("GDR-GEN-3: a start point that cannot be looked up is FAILED, nothing is added")
