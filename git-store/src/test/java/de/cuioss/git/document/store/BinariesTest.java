@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -36,6 +37,7 @@ import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -668,6 +670,95 @@ class BinariesTest {
                         () -> assertEquals(Uploads.FOREIGN, notSaved.reason(), "naming the field"),
                         () -> assertNull(remote.repository().exactRef(StoreReferences.target(key)),
                                 "nothing pushed"));
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Open content across the draft expiry")
+    class AcrossExpiry {
+
+        /** A content spread over many windows of the pack, so a read after the repack needs a window not yet read. */
+        private static byte[] large() {
+            return Generators.letterStrings(600_000, 700_000).next().getBytes(StandardCharsets.UTF_8);
+        }
+
+        /** Reads a first part of a content that is not its whole. */
+        private static byte[] firstPart(BinaryContent content) throws IOException {
+            return content.stream().readNBytes(Generators.integers(1, 8 * 1024).next());
+        }
+
+        private static byte[] concat(byte[] first, byte[] rest) {
+            var joined = new ByteArrayOutputStream();
+            joined.writeBytes(first);
+            joined.writeBytes(rest);
+            return joined.toByteArray();
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: an open content read across the repack of the draft expiry is read whole, by "
+                + "stream and by transferTo")
+        void readableAcrossRepack(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var path = pathOf(key);
+            var content = large();
+            var caller = persons.caller(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                value(writer.draft(caller, key, List.of(), Map.of(path, upload(writer, content)), word()));
+                assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key, Map.of(), word()),
+                        "the draft is saved");
+
+                try (BinaryContent byStream = value(writer.open(key, path, StoreReferences.target(key)));
+                     BinaryContent byTransfer = value(writer.open(key, path, StoreReferences.target(key)))) {
+                    byte[] streamed = firstPart(byStream);
+                    byte[] transferred = firstPart(byTransfer);
+                    value(writer.expireDrafts(Instant.now()));
+                    var target = new ByteArrayOutputStream();
+                    target.writeBytes(transferred);
+                    long copied = byTransfer.transferTo(target);
+                    byte[] restStreamed = byStream.stream().readAllBytes();
+
+                    assertAll(
+                            () -> assertArrayEquals(content, concat(streamed, restStreamed), "read whole by stream"),
+                            () -> assertArrayEquals(content, target.toByteArray(), "read whole by transferTo"),
+                            () -> assertEquals(content.length - transferred.length, copied, "the rest is copied"),
+                            () -> assertEquals(content.length, byStream.size(), "the size is unchanged"),
+                            () -> assertEquals(-1, byStream.stream().read(), "the stream is at its end"));
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: an open content no reference reaches after the expiry fails with an IOException, "
+                + "never with wrong or short bytes")
+        void prunedContentFails(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var path = pathOf(key);
+            var content = large();
+            var caller = persons.caller(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                String draftCommit = value(writer.draft(caller, key, List.of(), Map.of(path,
+                        upload(writer, content)), word()));
+
+                try (BinaryContent opened = value(writer.open(key, path, draftCommit))) {
+                    byte[] first = firstPart(opened);
+                    // every draft is older than this cutoff, so the draft and its blob are collected
+                    value(writer.expireDrafts(Instant.now().plus(Duration.ofDays(400))));
+
+                    var rest = new ByteArrayOutputStream();
+                    assertThrows(IOException.class, () -> opened.transferTo(rest), "the rest cannot be read");
+                    assertAll(
+                            () -> assertTrue(first.length + rest.size() < content.length,
+                                    "the content was not read whole"),
+                            () -> assertArrayEquals(Arrays.copyOfRange(content, first.length,
+                                    first.length + rest.size()), rest.toByteArray(), "what was read is right"));
+                }
             }
         }
     }

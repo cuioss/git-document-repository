@@ -168,8 +168,9 @@ final class CloneWrites {
 
     /**
      * Opens the content of a file of a document at the tip of its target branch, a commit or one of its versions, under
-     * the shared side of the maintenance lock; see {@link StoreWriter#open}. The reader the content is opened on is
-     * handed to the content, which closes it; on every other path it is closed here.
+     * the shared side of the maintenance lock, which is released when this call returns; see {@link StoreWriter#open}.
+     * The reader the content is opened on is handed to the content, which closes it; on every other path it is closed
+     * here. The content takes the clone, the guard and the limit along, so it can reopen its blob after a repack.
      */
     StoreResult<BinaryContent> open(DocumentKey key, String path, String at) {
         Objects.requireNonNull(key, "key");
@@ -193,13 +194,14 @@ final class CloneWrites {
                 if (entry.isEmpty() || !isFile(entry.get().rawMode())) {
                     return notFound();
                 }
-                GitResult<BlobStreams.OpenBlob> opened = new BlobStreams().open(reader, entry.get().objectId(),
-                        parts.uploads().limit());
+                long limit = parts.uploads().limit();
+                GitResult<BlobStreams.OpenBlob> opened = new BlobStreams().open(reader, entry.get().objectId(), limit);
                 if (!opened.isOk()) {
                     return StoreResult.<BinaryContent>passOn(opened);
                 }
                 handedOver = true;
-                return StoreResult.ok(new BinaryContent(reader, Objects.requireNonNull(opened.value())));
+                return StoreResult.ok(new BinaryContent(repository, clone.guard(), limit, reader,
+                        Objects.requireNonNull(opened.value())));
             } catch (MissingObjectException | IncorrectObjectTypeException e) {
                 return notFound();
             } catch (IOException e) {

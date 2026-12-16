@@ -109,7 +109,9 @@ An upload is kept reachable until a draft or save consumes it:
 
 Every clone saves `core.bigFileThreshold` = 1 MiB in its own configuration. JGit reads it in the push
 (`Transport.getPackConfig`) and in the collection of the draft expiry (`GarbageCollectCommand`). A blob above 1 MiB is
-therefore never a delta candidate and never stored as a delta in the clone.
+therefore never a delta candidate when the clone packs it, so the clone's own uploads stay stored whole. A blob the
+clone receives by a fetch is stored as it was sent: one another clone or the server sent as a delta stays a delta and
+is held whole on download (see _Consequences_).
 
 == Alternatives rejected
 
@@ -159,6 +161,9 @@ The application lowers JGit's JVM-wide stream-file threshold, so every read stre
 * JGit 7.8.1 `Pack.load` rebuilds a deltified packed object in memory whatever the threshold. A binary another writer's
   clone or the server sends deltified is therefore held whole on download.
 * An object below the 64 KiB threshold of a read is held whole, at most that size.
+* A download holds no lock, so the collection of the draft expiry may delete the pack it reads from. The open content
+  then reopens the blob by its id and reads the part already delivered once more to skip it. A blob no reference
+  reaches any more is collected, and its download fails with an `IOException`.
 * Two uploads of the same content racing each other can both reach JGit's collision check. It opens the existing copy
   on the parser's reader, which holds a duplicate below the process-wide threshold, 50 MiB by default, in memory.
 * A collection of the clone reads loose objects below the process-wide threshold whole while it repacks. Uploads are

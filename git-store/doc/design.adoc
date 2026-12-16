@@ -2752,7 +2752,15 @@ the draft expiry (<<GDR-STORE-7>>).
   unopened (`BlobStreams.open`).
 
 `BinaryContent` holds the open stream and the object reader it was opened on; closing it releases both. Its `id()` is
-the blob id, usable as an entity tag.
+the blob id, usable as an entity tag. The lock is released when `open` returns, so a download never keeps the draft
+expiry from running. Its collection may then close and delete the pack the stream reads from (JGit 7.8.1.202611041320-r
+`GC.deleteOldPacks`), and the next read of the stream fails with an `IOException` (`FileNotFoundException` of the pack
+file, observed in `BinariesTest`). The content then reopens the blob by its id on a new object reader, under the shared
+side of the lock for the reopen only, and skips the bytes read so far by reading them again piece by piece; a blob is
+identified by its content, so the read goes on with the same bytes. This covers `stream()` and `transferTo`; `size()`
+and `id()` stay those of the first open. A blob no reference reaches any more, such as one of a draft the expiry
+deleted, is collected: the reopen does not find it and the read fails with the original `IOException`, never with
+wrong or short bytes. One read reopens at most three times.
 
 *Limits.* `store.binaries.max-size` (<<GDR-STORE-20>>) bounds every upload and open. The overloads of `upload` take a
 use's limit, which lowers it for that upload (`Math.min`) and never raises it; a negative one is an
@@ -2788,7 +2796,8 @@ content's size
 |`BinariesTest` |round trip at tip, commit and version; the upload reference until consumed; length mismatch; the delta
 bound per clone; the refusals of open, a traversal below the versions and a further segment included, of a foreign,
 consumed or raw handle, also from a step, and of one path named by an edit and a binary, in a step and in a draft; a
-step's binary replacing the draft's edit of its path
+step's binary replacing the draft's edit of its path; an open content read whole across the repack of the draft
+expiry, by `stream()` and by `transferTo`, and one whose blob the expiry collected failing with an `IOException`
 |`BinaryLimitsTest` |limits lowered and never raised; checks; transforms and their bound
 |`DraftExpiryTest`, nested class `UploadExpiry` |a stale upload is deleted and collected; a younger one is kept
 |`FinalizeVersionTest.oversizedBlobIsFinalizedById` |a file above 16 MiB is finalized by id

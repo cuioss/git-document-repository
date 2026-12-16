@@ -327,9 +327,9 @@ public final class StoreWriter implements AutoCloseable {
      * Uploads binary content of a declared length for a use with a lower limit and a check, streamed as by
      * {@link #upload(InputStream, long)} (GDR-STORE-27).
      * <p>
-     * The limit of the upload is {@code store.binaries.max-size} lowered by {@code limit}, such as the
-     * {@code attachments.max-size} of a kind of document or the limit of a use like an image; a larger {@code limit}
-     * leaves the configured one as it is, so a kind or a use never raises it. The declared length is checked against
+     * The limit of the upload is {@code store.binaries.max-size} lowered by {@code limit}, the limit the caller sets for
+     * a use, such as an attachment of a kind of document or an image; a larger {@code limit} leaves the configured one
+     * as it is, so a use never raises it. The declared length is checked against
      * that limit before a byte is read. The check sees every piece of the content while it streams and decides once it
      * was stored ({@link BinaryCheck}); a refusal creates no upload reference, and the stored blob is collected by the
      * next {@link #expireDrafts}.

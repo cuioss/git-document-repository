@@ -492,7 +492,7 @@ public final class InCoreWriter {
         };
     }
 
-    /** The JGit mode of a tree entry a {@link GitTreeEdit.Put} writes. */
+    /** The JGit mode of a tree entry a {@link GitTreeEdit.Put} or a {@link GitTreeEdit.PutBlob} writes. */
     private static FileMode fileMode(GitTreeEdit.Mode mode) {
         return switch (mode) {
             case REGULAR_FILE -> FileMode.REGULAR_FILE;
