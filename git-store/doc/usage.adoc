@@ -237,7 +237,8 @@ streams.
   `git-store`, `BinaryCheck`]). A use that changes the content, such as scaling an image, adds a transform and is
   bounded at 1 MiB (`BinaryLimitsTest`).
 
-A save and a finalize copy binaries by blob id and read none (xref:design.adoc#GDR-STORE-27[GDR-STORE-27]).
+A save and a finalize copy binaries by blob id (xref:design.adoc#GDR-STORE-27[GDR-STORE-27]). They read no content of
+a binary stored whole; for a deltified one see the known limits below.
 
 WARNING: Every binary stays in every clone and in the remote's history. An erasure cannot remove it from history.
 
@@ -797,9 +798,9 @@ configuration report the finding again; the stored proof is the operator's to ex
 
 * The cross-checks of the signature format against stock `ssh-keygen` and `git` are skipped where those tools are not
   on the `PATH`; whether they run in CI is open (xref:design.adoc#GDR-STORE-14[GDR-STORE-14]).
-* A binary another clone or the server sends deltified is materialised whole in memory on download: JGit 7.8.1
-  `Pack.load` rebuilds a delta in one array. A clone packs its own uploads whole and never deltifies a blob above
-  1 MiB (xref:design.adoc#GDR-STORE-27[GDR-STORE-27]).
+* A binary another clone or the server sends deltified is materialised whole in memory on download, and by each save
+  and finalize that copies it: JGit 7.8.1 `Pack.load` rebuilds a delta in one array. A clone packs its own uploads whole
+  and never deltifies a blob above 1 MiB (xref:design.adoc#GDR-STORE-27[GDR-STORE-27]).
 * The index and the restore of earlier files by `git-forms` read every file whole, binaries included, bounded at
   16 MiB. With `store.binaries.max-size` above 16 MiB, a larger binary leaves the index of its source stale and ends
   such a restore as `FAILED`; every smaller binary is loaded on each index refresh. Both are open questions to the

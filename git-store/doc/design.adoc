@@ -2811,7 +2811,8 @@ adds to the test compilation only (`--add-modules jdk.jfr`, `--add-reads`); it i
 *Known limits.*
 
 * JGit 7.8.1 `Pack.load` rebuilds a deltified object in memory. A binary another clone or the server sends deltified
-  is held whole on download.
+  is held whole on download, and by each save and finalize that copies it: their type check of the blob id opens it
+  (`RepositoryReader.findBlobSize`).
 * The index hands each file of a document whole to its contributors, bounded at 16 MiB (<<GDR-STORE-21>>). With
   `store.binaries.max-size` above 16 MiB, a larger binary leaves the index of its source stale (`GIT_STORE-113`), and
   every smaller binary is loaded on each refresh.

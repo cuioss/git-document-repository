@@ -151,7 +151,8 @@ The application lowers JGit's JVM-wide stream-file threshold, so every read stre
   `git-store` records every allocation above a thread-local buffer through JDK Flight Recorder and asserts it per phase.
 * A declared length above the limit, a stream shorter or longer than declared, a foreign handle and a blob above the
   limit at read time are results, not exceptions.
-* A save and a finalize copy binaries by id: neither reads a binary.
+* A save and a finalize copy binaries by id and read no content of one stored whole. One stored deltified is rebuilt
+  in memory by the check that its id names a blob (see _Accepted costs_).
 * `git-core` gains no dependency and touches no process-wide JGit setting.
 
 === Accepted costs
@@ -159,7 +160,8 @@ The application lowers JGit's JVM-wide stream-file threshold, so every read stre
 * Every binary stays in every clone and in the remote's history. An erasure cannot remove it from history.
 * Each upload is one pack until the next collection of the draft expiry consolidates them.
 * JGit 7.8.1 `Pack.load` rebuilds a deltified packed object in memory whatever the threshold. A binary another writer's
-  clone or the server sends deltified is therefore held whole on download.
+  clone or the server sends deltified is therefore held whole on download, and once by each save and finalize that
+  copies it (`RepositoryReader.findBlobSize`).
 * An object below the 64 KiB threshold of a read is held whole, at most that size.
 * A download holds no lock, so the collection of the draft expiry may delete the pack it reads from. The open content
   then reopens the blob by its id and reads the part already delivered once more to skip it. A blob no reference

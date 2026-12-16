@@ -466,7 +466,8 @@ Q18 of 2026-12-08.
 * Each refusal must be a result, not an exception.
 
 NOTE: Met in part, limits of JGit 7.8.1.202611041320-r and of two reads above. A binary another clone or the server sends
-deltified is held whole on download. The index (<<GDR-STORE-9>>) and the restore of earlier files by `git-forms` hold
-every file whole, binaries included, bounded at 16 MiB. ADR-0015 records these costs as open questions to the owner.
+deltified is held whole on download, and by each save and finalize that copies it. The index (<<GDR-STORE-9>>) and the
+restore of earlier files by `git-forms` hold every file whole, binaries included, bounded at 16 MiB. ADR-0015 records
+these costs, the last two as open questions to the owner.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-27[GDR-STORE-27].

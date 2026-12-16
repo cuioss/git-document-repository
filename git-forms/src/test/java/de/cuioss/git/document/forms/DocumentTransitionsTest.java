@@ -964,7 +964,7 @@ class DocumentTransitionsTest {
 
             assertAll(transition,
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(
-                            new FormsResult.PassedOn(StoreOutcome.MALFORMED), RAW_BLOB), result,
+                                    new FormsResult.PassedOn(StoreOutcome.MALFORMED), RAW_BLOB), result,
                             "the store's refusal of the put by blob id"),
                     () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
                             "no draft written"),
