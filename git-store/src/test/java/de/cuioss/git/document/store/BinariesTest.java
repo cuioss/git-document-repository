@@ -267,6 +267,35 @@ class BinariesTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-27: a closed content refuses every read, whether it was streamed or held in memory")
+        void closedContentRefusesReads(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var streamed = pathOf(key);
+            var held = pathOf(key);
+            var caller = persons.caller(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                String draftCommit = value(writer.draft(caller, key,
+                        List.of(new GitTreeEdit.Put(held, word().getBytes(StandardCharsets.UTF_8))),
+                        Map.of(streamed, upload(writer, binary())), word()));
+
+                for (String path : List.of(streamed, held)) {
+                    BinaryContent content = value(writer.open(key, path, draftCommit));
+                    content.stream().readNBytes(1);
+                    content.close();
+
+                    assertAll(
+                            () -> assertThrows(IOException.class, () -> content.stream().read(), "read"),
+                            () -> assertThrows(IOException.class,
+                                    () -> content.transferTo(new ByteArrayOutputStream()), "transferTo"));
+                    content.close();
+                }
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-27: an upload is kept by a local reference until the draft that consumes it is written")
         void uploadReferenceLivesUntilConsumed(@Remote LocalRemote remote) throws Exception {
             startMain(remote.repository());

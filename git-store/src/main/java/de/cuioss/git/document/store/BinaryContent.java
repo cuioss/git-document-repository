@@ -132,7 +132,8 @@ public final class BinaryContent implements AutoCloseable {
     }
 
     /**
-     * Closes the stream and releases the reader it was opened on; a second call has no further effect.
+     * Closes the stream and releases the reader it was opened on; a second call has no further effect. A read of the
+     * closed content fails with an {@link IOException}.
      *
      * @throws IOException if the stream cannot be closed; the reader is released all the same
      */
@@ -171,6 +172,7 @@ public final class BinaryContent implements AutoCloseable {
         private Source source;
         private long position;
         private boolean skipPending;
+        private boolean closed;
 
         Resuming(ObjectReader reader, BlobStreams.OpenBlob blob) {
             this.source = new Source(reader, blob);
@@ -186,6 +188,10 @@ public final class BinaryContent implements AutoCloseable {
         @Override
         public int read(byte[] target, int offset, int length) throws IOException {
             Objects.checkFromIndexSize(offset, length, target.length);
+            if (closed) {
+                // without this, the failed read of the closed source would reopen the blob on a reader nobody closes
+                throw new IOException("the content is closed");
+            }
             if (length == 0) {
                 return 0;
             }
@@ -244,7 +250,10 @@ public final class BinaryContent implements AutoCloseable {
 
         @Override
         public void close() throws IOException {
-            source.close();
+            if (!closed) {
+                closed = true;
+                source.close();
+            }
         }
     }
 }
