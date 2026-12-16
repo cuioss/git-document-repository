@@ -127,21 +127,19 @@ public final class StoreWriter implements AutoCloseable {
     /** The name of the receipt argument in its null check. */
     private static final String RECEIPT = "receipt";
 
-    /** The opened clone and the parts that work on it; every operation delegates to it. */
+    /**
+     * The opened clone and the parts that work on it, the writes that name an author among them; every operation
+     * delegates to it.
+     */
     private final StoreClone clone;
-
-    /** The writes that name an author, resolved through the active person directory on every draft, save and finalize. */
-    private final AuthoredWrites authored;
 
     /**
      * Creates the writer over an opened clone; only {@link CloneOpening#writer} calls it.
      *
-     * @param clone    the opened clone
-     * @param authored the writes that name an author
+     * @param clone the opened clone
      */
-    StoreWriter(StoreClone clone, AuthoredWrites authored) {
+    StoreWriter(StoreClone clone) {
         this.clone = clone;
-        this.authored = authored;
     }
 
     /**
@@ -214,7 +212,7 @@ public final class StoreWriter implements AutoCloseable {
      *                              unchanged
      */
     public StoreResult<String> pseudonym(Caller caller) {
-        return authored.pseudonym(caller);
+        return clone.authored().pseudonym(caller);
     }
 
     /**
@@ -235,7 +233,7 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        return authored.draft(caller, key, edits, message);
+        return clone.authored().draft(caller, key, edits, message);
     }
 
     /**
@@ -253,7 +251,7 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<String> newDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        return authored.newDraft(caller, key, edits, message);
+        return clone.authored().newDraft(caller, key, edits, message);
     }
 
     /**
@@ -268,7 +266,7 @@ public final class StoreWriter implements AutoCloseable {
      *                              {@link Attestation#trailers()} propagates unchanged
      */
     public StoreResult<Void> checkAttestation(Attestation attestation) {
-        return authored.checkAttestation(attestation);
+        return clone.authored().checkAttestation(attestation);
     }
 
     /**
@@ -357,7 +355,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message) {
-        return authored.save(caller, attestation, key, expectedBlobIds, message, null, new SaveReceipt());
+        return clone.authored().save(caller, attestation, key, expectedBlobIds, message, null, new SaveReceipt());
     }
 
     /**
@@ -386,7 +384,7 @@ public final class StoreWriter implements AutoCloseable {
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
-        return authored.save(caller, attestation, key, expectedBlobIds, message, null, receipt);
+        return clone.authored().save(caller, attestation, key, expectedBlobIds, message, null, receipt);
     }
 
     /**
@@ -431,8 +429,8 @@ public final class StoreWriter implements AutoCloseable {
      */
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveStep step) {
-        return authored.save(caller, attestation, key, expectedBlobIds, message, Objects.requireNonNull(step, STEP),
-                new SaveReceipt());
+        return clone.authored().save(caller, attestation, key, expectedBlobIds, message,
+                Objects.requireNonNull(step, STEP), new SaveReceipt());
     }
 
     /**
@@ -458,8 +456,8 @@ public final class StoreWriter implements AutoCloseable {
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveStep step, SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
-        return authored.save(caller, attestation, key, expectedBlobIds, message, Objects.requireNonNull(step, STEP),
-                receipt);
+        return clone.authored().save(caller, attestation, key, expectedBlobIds, message,
+                Objects.requireNonNull(step, STEP), receipt);
     }
 
     /**
@@ -552,7 +550,7 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key) {
-        return authored.finalizeVersion(caller, attestation, key, null, new SaveReceipt());
+        return clone.authored().finalizeVersion(caller, attestation, key, null, new SaveReceipt());
     }
 
     /**
@@ -575,7 +573,7 @@ public final class StoreWriter implements AutoCloseable {
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
-        return authored.finalizeVersion(caller, attestation, key, null, receipt);
+        return clone.authored().finalizeVersion(caller, attestation, key, null, receipt);
     }
 
     /**
@@ -617,7 +615,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             String expectedCommitId) {
-        return authored.finalizeVersion(caller, attestation, key,
+        return clone.authored().finalizeVersion(caller, attestation, key,
                 Objects.requireNonNull(expectedCommitId, EXPECTED_COMMIT_ID), new SaveReceipt());
     }
 
@@ -643,7 +641,7 @@ public final class StoreWriter implements AutoCloseable {
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             String expectedCommitId, SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
-        return authored.finalizeVersion(caller, attestation, key,
+        return clone.authored().finalizeVersion(caller, attestation, key,
                 Objects.requireNonNull(expectedCommitId, EXPECTED_COMMIT_ID), receipt);
     }
 

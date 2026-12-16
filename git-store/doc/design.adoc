@@ -1791,9 +1791,11 @@ exception is added to the provider's as suppressed. The closed flag is read unde
 takes to set it (<<GDR-STORE-16>>): a due check run after the close does nothing, one running ends first.
 
 *Structure.* `StoreWriter` delegates to the package-private `StoreClone` (the opened clone, its events, the listener
-subscription, the closed flag and `close()`). It holds `CloneWrites` (drafts, listing, save, finalize, expiry) and
-`CloneSchedules` (fetch, periodic fetch, anchoring, the coalescing due-check trigger). `CloneOpening` checks the
-arguments of `open`, builds the providers and the three parts, and the `BranchHold` every fetching part shares
+subscription, the closed flag and `close()`). It holds `CloneWrites` (drafts, listing, save, finalize, expiry),
+`AuthoredWrites` (draft, save and finalize once the author was resolved through the active person directory,
+<<GDR-STORE-19>>) and `CloneSchedules` (fetch, periodic fetch, anchoring, the coalescing due-check trigger), so the
+writer holds the clone only. `CloneOpening` checks the
+arguments of `open`, builds the providers and the parts, and the `BranchHold` every fetching part shares
 (<<GDR-STORE-26>>), and builds the writer itself (`CloneOpening.writer`, also the seam through which the tests pass a
 pause that never sleeps). `ExplicitSave` runs a save, its requests, locks, attempts, signing, push and settling of the
 draft; the tree reads of an attempt are in the package-private `SaveTrees`: the changed paths, the conflict and overlap

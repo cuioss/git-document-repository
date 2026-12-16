@@ -31,7 +31,8 @@ import org.jspecify.annotations.Nullable;
  * caller with the caller's address, and hands the call to the {@link CloneWrites} of the opened clone. The directory is
  * asked on every call and nothing is cached; a non-success of the directory is the result of the call, passed on, with
  * nothing read, written or pushed. The class holds no state of its own beyond the two collaborators, so the one place
- * that resolves an author is not the public facade, which only delegates.
+ * that resolves an author is not the public facade, which only delegates. It is a part of the {@link StoreClone}
+ * ({@link StoreClone#authored()}), built by {@link CloneOpening} with the other parts.
  */
 final class AuthoredWrites {
 
@@ -54,16 +55,15 @@ final class AuthoredWrites {
     }
 
     /**
-     * Builds the author-resolving writes over an opened clone.
+     * Builds the author-resolving writes over the writes of an opened clone.
      *
-     * @param clone     the opened clone
-     * @param providers the selected providers, whose person directory resolves every author
+     * @param writes  the writes of the opened clone
+     * @param persons the active person directory, which resolves every author
      * @return the writes
      * @throws NullPointerException if an argument is {@code null}
      */
-    static AuthoredWrites over(StoreClone clone, StoreProviders providers) {
-        return new AuthoredWrites(Objects.requireNonNull(clone, "clone").writes(),
-                Objects.requireNonNull(providers, "providers").persons());
+    static AuthoredWrites over(CloneWrites writes, PersonDirectory persons) {
+        return new AuthoredWrites(Objects.requireNonNull(writes, "writes"), Objects.requireNonNull(persons, "persons"));
     }
 
     /**
