@@ -160,11 +160,21 @@ final class CloneWrites {
     }
 
     /**
-     * Uploads content of a declared length under the shared side of the maintenance lock; see
-     * {@link StoreWriter#upload}.
+     * Uploads content of a declared length under the shared side of the maintenance lock, bounded by the configured
+     * limit lowered by the caller's and streamed through the check; see
+     * {@link StoreWriter#upload(InputStream, long, long, BinaryCheck)}.
      */
-    StoreResult<BinaryRef> upload(InputStream content, long length) {
-        return parts.uploads().upload(content, length, Uploads.LIMIT_BYTES);
+    StoreResult<BinaryRef> upload(InputStream content, long length, long lowerLimit, BinaryCheck check) {
+        return parts.uploads().upload(content, length, lowerLimit, check);
+    }
+
+    /**
+     * Uploads content of a declared length changed by a transform; see
+     * {@link StoreWriter#upload(InputStream, long, long, BinaryCheck, BinaryCheck.Transform)}.
+     */
+    StoreResult<BinaryRef> upload(InputStream content, long length, long lowerLimit, BinaryCheck check,
+            BinaryCheck.Transform transform) {
+        return parts.uploads().upload(content, length, lowerLimit, check, transform);
     }
 
     /**
@@ -195,7 +205,7 @@ final class CloneWrites {
                     return notFound();
                 }
                 GitResult<BlobStreams.OpenBlob> opened = new BlobStreams().open(reader, entry.get().objectId(),
-                        Uploads.LIMIT_BYTES);
+                        parts.uploads().limit());
                 if (!opened.isOk()) {
                     return StoreResult.<BinaryContent>passOn(opened);
                 }

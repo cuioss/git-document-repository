@@ -231,7 +231,8 @@ final class CloneOpening {
                 events, new AnchorEngine(bareClone, new AnchorEngine.Selection(anchor, configuration.anchor()),
                         operations, user, committing, attempts, events, hold),
                 closed, hold);
-        var uploads = new Uploads(storeRepository.alias(), repository, guard, clock);
+        var uploads = new Uploads(storeRepository.alias(), repository, guard, clock,
+                configuration.binaries().maxSize());
         var writes = new CloneWrites(bareClone, new CloneWrites.Parts(
                         new DraftReferences(storeRepository.alias(), repository, updater, identities, clock, attempts),
                         new ExplicitSave(bareClone, operations, user, committing, attempts, pause, events, hold,

@@ -140,6 +140,24 @@
                         </path>
                     </annotationProcessorPaths>
                 </configuration>
+                <!-- GDR-STORE-27: BinaryStreamingTest records the allocations of the JVM through the JDK Flight
+                     Recorder (module jdk.jfr of the JDK, no Maven dependency). The test sources are compiled into the
+                     module de.cuioss.git.document.store, which does not read jdk.jfr, so the test compilation adds the
+                     module and the read edge; module-info.java and the main compilation are unchanged. The tests run
+                     on the class path (see the Surefire configuration above), where every system module is readable. -->
+                <executions>
+                    <execution>
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <compilerArgs combine.children="append">
+                                <arg>--add-modules</arg>
+                                <arg>jdk.jfr</arg>
+                                <arg>--add-reads</arg>
+                                <arg>de.cuioss.git.document.store=jdk.jfr</arg>
+                            </compilerArgs>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

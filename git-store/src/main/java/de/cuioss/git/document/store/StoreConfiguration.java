@@ -51,10 +51,11 @@ import org.jspecify.annotations.Nullable;
  * @param anchor       the section {@code anchor}
  * @param directory    the section {@code directory}
  * @param commit       the section {@code commit}
+ * @param binaries     the section {@code store.binaries}
  * @since 0.1
  */
 public record StoreConfiguration(RepositoryRegistry repositories, Save save, Drafts drafts, Fetch fetch,
-Signing signing, Anchor anchor, Directory directory, Commit commit) {
+Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries binaries) {
 
     private static final CuiLogger LOGGER = new CuiLogger(StoreConfiguration.class);
 
@@ -83,6 +84,7 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
     private static final String SIGNED_ALLOWED_SIGNERS = "anchor.signed.allowed-signers";
     private static final String SIGNED_MAX_CLOCK_SKEW = "anchor.signed.max-clock-skew";
     static final String PERSONS_PROVIDER = "directory.persons.provider";
+    static final String BINARIES_MAX_SIZE = "store.binaries.max-size";
 
     /**
      * Checks that every section is present.
@@ -95,6 +97,7 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
      * @param anchor       the section {@code anchor}
      * @param directory    the section {@code directory}
      * @param commit       the section {@code commit}
+     * @param binaries     the section {@code store.binaries}
      * @throws NullPointerException if a section is {@code null}
      */
     public StoreConfiguration {
@@ -106,6 +109,7 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
         Objects.requireNonNull(anchor, "anchor");
         Objects.requireNonNull(directory, "directory");
         Objects.requireNonNull(commit, "commit");
+        Objects.requireNonNull(binaries, "binaries");
     }
 
     /**
@@ -121,8 +125,9 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
      * {@code Identity-Verification} or {@code Source-Commit} without regard to case, is malformed with the detail
      * {@code commit.required-trailers[<index>] is malformed}; more than 32 distinct keys, compared without regard to
      * case, are malformed with the detail {@code commit.required-trailers has more than 32 distinct keys}, because no
-     * attestation carries more than 32 trailers); only an omitted key takes its default, a key supplied with a {@code null} value
-     * is malformed. A
+     * attestation carries more than 32 trailers), and {@code store.binaries.max-size} (a positive integer of bytes,
+     * default {@value Binaries#DEFAULT_MAX_SIZE}, see {@link Binaries}); only an omitted key takes its default, a key
+     * supplied with a {@code null} value is malformed. A
      * missing required key, a malformed value (among them an {@code anchor.provider} outside {@code [a-z0-9-]+}, the
      * alphabet of a repository alias), a refused repository of the registry and an anchor key
      * equal to the commit-signing key are refused: {@link StoreOutcome#MALFORMED}, or the passed-on
@@ -178,6 +183,10 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
         if (!commit.isOk()) {
             return retype(commit);
         }
+        var binaries = readBinaries(tree);
+        if (!binaries.isOk()) {
+            return retype(binaries);
+        }
         var registry = readRegistry(tree, policy);
         if (!registry.isOk()) {
             return retype(registry);
@@ -190,7 +199,17 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
         return StoreResult.ok(new StoreConfiguration(Objects.requireNonNull(registry.value()),
                 Objects.requireNonNull(save.value()), Objects.requireNonNull(drafts.value()),
                 Objects.requireNonNull(fetch.value()), signingSection, anchorSection,
-                Objects.requireNonNull(directory.value()), Objects.requireNonNull(commit.value())));
+                Objects.requireNonNull(directory.value()), Objects.requireNonNull(commit.value()),
+                Objects.requireNonNull(binaries.value())));
+    }
+
+    private static StoreResult<Binaries> readBinaries(ConfigurationTree tree) {
+        var maxSize = tree.longInteger(BINARIES_MAX_SIZE);
+        if (!maxSize.isOk()) {
+            return retype(maxSize);
+        }
+        long value = orDefault(maxSize.value(), Binaries.DEFAULT_MAX_SIZE);
+        return value < 1 ? tree.malformed(BINARIES_MAX_SIZE) : StoreResult.ok(new Binaries(value));
     }
 
     private static boolean anchorKeyIsSigningKey(Signing signing, Anchor.Signed signed) {
@@ -702,6 +721,40 @@ Signing signing, Anchor anchor, Directory directory, Commit commit) {
          */
         public Commit {
             requiredTrailers = List.copyOf(Objects.requireNonNull(requiredTrailers, "requiredTrailers"));
+        }
+    }
+
+    /**
+     * The section {@code store.binaries}: the binary content of the store (GDR-STORE-27). The key carries the prefix
+     * {@code store.}, unlike the other keys of the store, as the owner decided.
+     * <p>
+     * {@code store.binaries.max-size} bounds every upload, checked against the declared length before a byte is read,
+     * and every open of a file as a stream ({@link StoreWriter#upload}, {@link StoreWriter#open}). The configuration
+     * sets no upper bound of its own; the bound below it is that of {@code git-core}:
+     * {@link de.cuioss.git.document.core.BlobStreams} refuses a declared length above
+     * {@link de.cuioss.git.document.core.BlobStreams#MAX_BLOB_BYTES} ({@code Integer.MAX_VALUE - 8}, the cap of the JGit
+     * 7.8.1 pack parser), whatever the configured size. A kind of document or a use lowers the limit for its own uploads
+     * and never raises it ({@link StoreWriter#upload(java.io.InputStream, long, long, BinaryCheck)}).
+     *
+     * @param maxSize the largest binary in bytes ({@code store.binaries.max-size}), default
+     *                {@value #DEFAULT_MAX_SIZE} (16 MiB); positive
+     * @since 0.1
+     */
+    public record Binaries(long maxSize) {
+
+        /** The default of {@code store.binaries.max-size}: 16 MiB. */
+        public static final long DEFAULT_MAX_SIZE = 16L * 1024 * 1024;
+
+        /**
+         * Checks the size.
+         *
+         * @param maxSize the largest binary in bytes
+         * @throws IllegalArgumentException if {@code maxSize} is less than 1
+         */
+        public Binaries {
+            if (maxSize < 1) {
+                throw new IllegalArgumentException("maxSize must be positive");
+            }
         }
     }
 }

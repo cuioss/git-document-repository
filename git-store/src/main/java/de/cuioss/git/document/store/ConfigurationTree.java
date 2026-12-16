@@ -126,6 +126,35 @@ final class ConfigurationTree {
     }
 
     /**
+     * Reads an integer of the range of {@code long}, converted exactly as {@link #integer(String)} converts one of the
+     * range of {@code int}.
+     *
+     * @param key the dotted key
+     * @return the integer, a success without value when absent, or {@link StoreOutcome#MALFORMED} for another type, a
+     *         value with a fraction or a value beyond the range of {@code long}
+     */
+    StoreResult<Long> longInteger(String key) {
+        var raw = find(key);
+        if (!raw.isOk() || raw.value() == null) {
+            return retype(raw);
+        }
+        Object value = raw.value();
+        try {
+            return switch (value) {
+                case Long exact -> StoreResult.ok(exact);
+                case Integer exact -> StoreResult.ok(exact.longValue());
+                case Short exact -> StoreResult.ok(exact.longValue());
+                case Byte exact -> StoreResult.ok(exact.longValue());
+                case BigInteger big -> StoreResult.ok(big.longValueExact());
+                case BigDecimal decimal -> StoreResult.ok(decimal.longValueExact());
+                default -> malformed(key);
+            };
+        } catch (ArithmeticException e) {
+            return malformed(key);
+        }
+    }
+
+    /**
      * Reads a boolean.
      *
      * @param key the dotted key

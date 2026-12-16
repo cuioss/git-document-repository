@@ -39,6 +39,7 @@ import java.util.stream.Stream;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.StoreConfiguration.Anchor;
+import de.cuioss.git.document.store.StoreConfiguration.Binaries;
 import de.cuioss.git.document.store.StoreConfiguration.Commit;
 import de.cuioss.git.document.store.StoreConfiguration.Directory;
 import de.cuioss.git.document.store.StoreConfiguration.Drafts;
@@ -987,5 +988,83 @@ class StoreConfigurationTest {
             assertRefusalLogged(result);
             assertNoneCarried(result, host);
         }
+    }
+
+    @Nested
+    @DisplayName("The section store.binaries (GDR-STORE-27)")
+    class BinariesSection {
+
+        private static final String KEY = "store.binaries.max-size";
+
+        @Test
+        @DisplayName("an omitted store.binaries.max-size defaults to 16 MiB")
+        void defaultMaxSize() {
+            var configuration = configuration(StoreConfiguration.from(minimal(), HTTPS));
+
+            assertAll(
+                    () -> assertEquals(16L * 1024 * 1024, Binaries.DEFAULT_MAX_SIZE, "the default is 16 MiB"),
+                    () -> assertEquals(new Binaries(Binaries.DEFAULT_MAX_SIZE), configuration.binaries(),
+                            "the default applies"));
+        }
+
+        @Test
+        @DisplayName("a raised store.binaries.max-size is read, beyond the range of an int as well")
+        void raisedMaxSize() {
+            long raised = Binaries.DEFAULT_MAX_SIZE + Generators.longs(1, Integer.MAX_VALUE).next();
+            long wide = Integer.MAX_VALUE + Generators.longs(1, Integer.MAX_VALUE).next();
+            var tree = minimal();
+            put(tree, KEY, raised);
+            var wideTree = minimal();
+            put(wideTree, KEY, BigInteger.valueOf(wide));
+
+            assertAll(
+                    () -> assertEquals(raised, configuration(StoreConfiguration.from(tree, HTTPS)).binaries()
+                            .maxSize(), "the raised size"),
+                    () -> assertEquals(wide, configuration(StoreConfiguration.from(wideTree, HTTPS)).binaries()
+                            .maxSize(), "no upper bound of the configuration's own"));
+        }
+
+        @ParameterizedTest(name = "store.binaries.max-size = {0}")
+        @MethodSource("de.cuioss.git.document.store.StoreConfigurationTest#malformedMaxSizes")
+        @DisplayName("a malformed store.binaries.max-size is MALFORMED, its value neither in the detail nor logged")
+        void malformedMaxSize(Object maxSize) {
+            var tree = minimal();
+            put(tree, KEY, maxSize);
+
+            var result = StoreConfiguration.from(tree, HTTPS);
+
+            assertMalformed(KEY + " is malformed", result);
+            if (maxSize instanceof String text) {
+                // a number may share digits with the identifier GIT_STORE-100; a generated word cannot
+                assertNoneCarried(result, text);
+            }
+        }
+
+        @Test
+        @DisplayName("a store.binaries.max-size of null is MALFORMED")
+        void nullMaxSize() {
+            var tree = minimal();
+            Map<String, Object> binaries = new LinkedHashMap<>();
+            binaries.put("max-size", null);
+            put(tree, "store.binaries", binaries);
+
+            assertMalformed(KEY + " is malformed", StoreConfiguration.from(tree, HTTPS));
+        }
+
+        @Test
+        @DisplayName("the section refuses a size below 1")
+        void sectionRefusesNonPositiveSize() {
+            long size = -Generators.longs(0, Long.MAX_VALUE - 1).next();
+
+            assertThrows(IllegalArgumentException.class, () -> new Binaries(size), "a size below 1");
+        }
+    }
+
+    /** Values of {@code store.binaries.max-size} that are no positive integer of the range of {@code long}. */
+    static Stream<Object> malformedMaxSizes() {
+        return Stream.of(0, -Generators.integers(1, Integer.MAX_VALUE).next(), word(),
+                new BigDecimal(Generators.integers(1, 1000).next() + ".5"),
+                BigInteger.valueOf(Long.MAX_VALUE).add(BigInteger.valueOf(Generators.integers(1, 1000).next())),
+                (double) Generators.integers(1, 1000).next(), true);
     }
 }

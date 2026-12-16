@@ -50,6 +50,7 @@ import java.util.logging.LogRecord;
 
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.StoreConfiguration.Anchor;
+import de.cuioss.git.document.store.StoreConfiguration.Binaries;
 import de.cuioss.git.document.store.StoreConfiguration.Commit;
 import de.cuioss.git.document.store.StoreConfiguration.Directory;
 import de.cuioss.git.document.store.StoreConfiguration.Drafts;
@@ -109,7 +110,8 @@ class StoreProvidersTest {
                 new Fetch(Duration.ofMinutes(1)), new Signing(signing, null, null),
                 new Anchor(anchor, true, Anchor.DEFAULT_CHECKPOINT_INTERVAL, Anchor.DEFAULT_RETRY_INTERVAL,
                         new Anchor.Signed(null, null, null, Anchor.Signed.DEFAULT_MAX_CLOCK_SKEW)),
-                new Directory(persons), new Commit(Commit.DEFAULT_EMAIL, List.of()));
+                new Directory(persons), new Commit(Commit.DEFAULT_EMAIL, List.of()),
+                new Binaries(Binaries.DEFAULT_MAX_SIZE));
     }
 
     private static StoreProviders providers(StoreResult<StoreProviders> result) {
@@ -404,7 +406,8 @@ class StoreProvidersTest {
                     new Anchor(SignedAnchorProvider.PROVIDER_ID, true, Anchor.DEFAULT_CHECKPOINT_INTERVAL,
                             Anchor.DEFAULT_RETRY_INTERVAL, new Anchor.Signed(anchorKeySource, anchorKey,
                                     allowedSigners, Anchor.Signed.DEFAULT_MAX_CLOCK_SKEW)),
-                    new Directory(TestPersonDirectory.ID), new Commit(Commit.DEFAULT_EMAIL, List.of()));
+                    new Directory(TestPersonDirectory.ID), new Commit(Commit.DEFAULT_EMAIL, List.of()),
+                    new Binaries(Binaries.DEFAULT_MAX_SIZE));
         }
 
         private StoreResult<StoreProviders> select(StoreConfiguration configuration, SigningKeySource... sources) {
@@ -481,7 +484,8 @@ class StoreProvidersTest {
                     new Anchor(SignedAnchorProvider.PROVIDER_ID, true, Anchor.DEFAULT_CHECKPOINT_INTERVAL,
                             Anchor.DEFAULT_RETRY_INTERVAL, new Anchor.Signed(COMMIT_SOURCE, dotted, null,
                                     Anchor.Signed.DEFAULT_MAX_CLOCK_SKEW)),
-                    new Directory(TestPersonDirectory.ID), new Commit(Commit.DEFAULT_EMAIL, List.of()));
+                    new Directory(TestPersonDirectory.ID), new Commit(Commit.DEFAULT_EMAIL, List.of()),
+                    new Binaries(Binaries.DEFAULT_MAX_SIZE));
 
             var result = StoreProviders.select(configuration,
                     List.of(new SpelledSource(COMMIT_SOURCE, TestKeys.ed25519(), Set.of(plain, dotted))), List.of(),
