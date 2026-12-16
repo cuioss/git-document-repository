@@ -130,19 +130,21 @@ final class CloneWrites {
             return StoreResult.of(StoreOutcome.MALFORMED, Uploads.RAW_BLOB);
         }
         return clone.guard().shared(() -> {
-            var resolved = parts.uploads().resolve(handles);
-            if (!resolved.isOk()) {
-                return new StoreResult<String>(resolved.outcome(), null, resolved.detail());
+            try (var claims = parts.uploads().claims()) {
+                var resolved = parts.uploads().resolve(handles, claims);
+                if (!resolved.isOk()) {
+                    return new StoreResult<String>(resolved.outcome(), null, resolved.detail());
+                }
+                Uploads.Resolved puts = Objects.requireNonNull(resolved.value());
+                List<GitTreeEdit> all = new ArrayList<>(copy);
+                all.addAll(puts.puts());
+                StoreResult<String> written = onlyNew ? parts.drafts().writeNew(author, key, all, message)
+                        : parts.drafts().write(author, key, all, message);
+                if (written.isOk()) {
+                    parts.uploads().delete(puts.consumed());
+                }
+                return written;
             }
-            Uploads.Resolved puts = Objects.requireNonNull(resolved.value());
-            List<GitTreeEdit> all = new ArrayList<>(copy);
-            all.addAll(puts.puts());
-            StoreResult<String> written = onlyNew ? parts.drafts().writeNew(author, key, all, message)
-                    : parts.drafts().write(author, key, all, message);
-            if (written.isOk()) {
-                parts.uploads().delete(puts.consumed());
-            }
-            return written;
         });
     }
 

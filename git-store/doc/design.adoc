@@ -2719,11 +2719,15 @@ step resolves each handle (`Uploads.resolve`):
 
 |of this writer, reference present |a `PutBlob` of a regular file by the blob id
 |of another writer, also another writer of the same clone |`MALFORMED`, detail `binaries: not an upload of this writer`
+|held by another running draft or save |`MALFORMED`, detail `binaries: the upload is used by another call`
 |reference gone: consumed by a draft or save, or deleted by the expiry |`MALFORMED`, detail
 `binaries: the upload was consumed`
 |a `PutBlob` among the caller's own edits or a step's edits |`MALFORMED`, detail
 `edits: a put by blob id is not accepted`
 |===
+
+A draft or save holds the handles it resolved until it ends, a save over all its attempts (`Uploads.Claims`, in memory,
+complete because a handle is bound to its writer), so two concurrent calls never consume one handle.
 
 Nothing is written for a refusal. The consumer deletes the reference expecting the blob after its commit is written, a
 save only once its push is accepted. A failed delete is logged at DEBUG by the class only and leaves the reference to
@@ -2749,8 +2753,9 @@ use's limit, which lowers it for that upload (`Math.min`) and never raises it; a
 
 *Check and transform.* `BinaryCheck.update` sees every piece in stream order before it is written, and `accepted()`
 decides once the blob is stored. A refusal is `MALFORMED`, detail `content: refused by the check`, no reference
-created; the blob goes with the next collection. A `BinaryCheck.Transform` changes the whole content in memory. Its
-upload is bounded by `BinaryCheck.TRANSFORM_LIMIT_BYTES` (1 MiB) for the content read and the content returned:
+created; the blob goes with the next collection. A `BinaryCheck.Transform` changes the whole content in memory;
+`accepted()` then decides before the transform, and a refusal stores nothing. Its upload is bounded by
+`BinaryCheck.TRANSFORM_LIMIT_BYTES` (1 MiB) for the content read and the content returned:
 
 * a declared length above it is `length: larger than the limit`, unread;
 * a transformed content above it is `content: transformed larger than the limit`;

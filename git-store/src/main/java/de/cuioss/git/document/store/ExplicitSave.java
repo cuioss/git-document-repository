@@ -461,12 +461,13 @@ final class ExplicitSave {
         if (!composed.isOk()) {
             return report(target, SaveResult.NotSaved.of(composed));
         }
+        var claims = uploads.claims();
         var request = new Request(author, target, Objects.requireNonNull(draftRef.value()), expected,
-                Objects.requireNonNull(composed.value()), step, new ArrayList<>());
+                Objects.requireNonNull(composed.value()), step, new ArrayList<>(), claims);
         RepositoryGuard guard = clone.guard();
         // the moves the fetch of an attempt made reach the observers also when the step or the signing key source
-        // throws
-        try (var emission = events.emission(request.updates())) {
+        // throws; the claims close first, so an observer finds the handles of the save released
+        try (var emission = events.emission(request.updates()); claims) {
             SaveResult result = report(target, guard.shared(() -> guard.draft(request.draft(),
                     () -> saveDraft(request))));
             // recorded before the emission closes, so the caller holds the commit when an observer throws there
@@ -600,7 +601,8 @@ final class ExplicitSave {
             return new Stepped(null, notSaved(GitOutcome.FAILED, request.target() + STEP_FAILED + type), List.of());
         }
         return switch (outcome) {
-            case SaveStep.Edits(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries) -> stepped(edits, binaries);
+            case SaveStep.Edits(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries) ->
+                stepped(edits, binaries, request.claims());
             case SaveStep.Refusal(StoreOutcome refused) -> new Stepped(null,
                     new SaveResult.NotSaved(refused, request.target() + STEP_REFUSED), List.of());
         };
@@ -611,11 +613,11 @@ final class ExplicitSave {
      * ({@value Uploads#RAW_BLOB}), and every binary becomes a put by the id of its upload after the issuer check
      * ({@link Uploads#resolve}); nothing is written.
      */
-    private Stepped stepped(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries) {
+    private Stepped stepped(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries, Uploads.Claims claims) {
         if (Uploads.holdsRawBlob(edits)) {
             return new Stepped(null, new SaveResult.NotSaved(StoreOutcome.MALFORMED, Uploads.RAW_BLOB), List.of());
         }
-        var resolved = uploads.resolve(binaries);
+        var resolved = uploads.resolve(binaries, claims);
         if (!resolved.isOk()) {
             return new Stepped(null, SaveResult.NotSaved.of(resolved), List.of());
         }
@@ -887,9 +889,10 @@ final class ExplicitSave {
      * @param step     the per-attempt step; {@code null} for none
      * @param updates  the references the save moved, in the clone by its fetches and on the remote by its push,
      *                 collected on the saving thread and emitted after the locks were released
+     * @param claims   the upload handles the step's binaries hold over all attempts
      */
     private record Request(Author author, String target, String draft, Map<String, ObjectId> expected,
-    String message, @Nullable SaveStep step, List<StoreEvents.Update> updates) {
+    String message, @Nullable SaveStep step, List<StoreEvents.Update> updates, Uploads.Claims claims) {
     }
 
     /**

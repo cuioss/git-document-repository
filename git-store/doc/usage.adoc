@@ -228,7 +228,8 @@ streams.
 * *Upload.* The length is declared before the first byte. A length above `store.binaries.max-size` is refused unread;
   a stream shorter or longer than declared is refused. The caller closes its stream.
 * *Handle.* A `BinaryRef` is accepted once, by the writer that issued it, in `draft`, `newDraft` or a save step's
-  `SaveStep.Edits`. Until then the upload lives in the clone only; the draft expiry deletes one left unused.
+  `SaveStep.Edits`; a second call that passes it while the first one runs is `MALFORMED`. Until it is consumed the
+  upload lives in the clone only; the draft expiry deletes one left unused.
 * *Open.* `at` is the target branch for the tip, a commit id such as `saved.commitId()`, or `Version.reference()`. The
   caller closes the content. `id()` is the blob id and changes exactly when the content changes.
 * *A use's limit and check.* `writer.upload(content, length, limit, check)` lowers the limit for one upload, never

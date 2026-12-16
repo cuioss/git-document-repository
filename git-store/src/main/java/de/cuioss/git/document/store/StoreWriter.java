@@ -250,8 +250,9 @@ public final class StoreWriter implements AutoCloseable {
      * @param binaries the upload per path, possibly none; a path both name is refused by the commit writer
      * @param message  the commit message
      * @return the results of {@link #draft(Caller, DocumentKey, List, String)}, and {@link StoreOutcome#MALFORMED} with
-     *         nothing written for a handle another writer issued (detail {@code binaries: not an upload of this writer})
-     *         or one whose upload a draft or save consumed or the expiry deleted (detail
+     *         nothing written for a handle another writer issued (detail {@code binaries: not an upload of this writer}),
+     *         one another running draft or save holds (detail {@code binaries: the upload is used by another call}) or
+     *         one whose upload a draft or save consumed or the expiry deleted (detail
      *         {@code binaries: the upload was consumed})
      * @throws NullPointerException if an argument, a path or a handle is {@code null}; an exception of the directory
      *                              propagates unchanged
@@ -804,8 +805,9 @@ public final class StoreWriter implements AutoCloseable {
      * Deletes every draft unchanged for {@code drafts.expiry} and removes the objects reachable only from deleted
      * references (GDR-STORE-7): a draft whose tip has a committer time at or before {@code now} minus
      * {@code drafts.expiry} (UTC) is deleted by compare-and-delete expecting that tip, so a draft changed meanwhile is
-     * kept; then a garbage collection runs. Both run under the exclusive side of the clone's maintenance lock, so no
-     * draft write or save of this writer runs meanwhile.
+     * kept. Every upload reference of {@link #upload} whose upload time lies at or before the same cutoff is deleted the
+     * same way, also one no draft or save consumed; then a garbage collection runs. All run under the exclusive side of
+     * the clone's maintenance lock, so no upload, draft write or save of this writer runs meanwhile.
      * <p>
      * The expiry never waits for that lock: while a draft write, a save, a finalize or another expiry of the clone holds
      * it, the expiry ends at once as the passed-on {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the

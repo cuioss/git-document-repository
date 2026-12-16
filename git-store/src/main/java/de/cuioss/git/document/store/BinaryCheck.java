@@ -23,8 +23,10 @@ package de.cuioss.git.document.store;
  * {@link #update(byte[], int, int)} in stream order, as it is read and before it is written, and asks
  * {@link #accepted()} once the whole content was read and stored. A check that does not accept ends the upload as
  * {@link StoreOutcome#MALFORMED} with the detail {@code content: refused by the check}, and no upload reference is
- * created, so the stored blob is collected by the next draft expiry. A check never holds the content: it receives the
- * pieces one by one, in a buffer the upload reuses, and keeps what it needs of them.
+ * created, so the stored blob is collected by the next draft expiry. An upload with a transform instead asks
+ * {@link #accepted()} once the whole content was read, before the transform, and a refusal stores nothing. A check never
+ * holds the content: it receives the pieces one by one, in a buffer the upload reuses, and keeps what it needs of
+ * them.
  * <p>
  * A check is called on the thread of the upload, once per upload; an instance is not reused across uploads unless it
  * resets itself. An exception it throws propagates unchanged to the caller of the upload, no upload reference created.

@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -34,10 +35,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -118,9 +121,9 @@ class BinariesTest {
         return key.collection().name() + "/" + key.id() + "/" + word() + ".bin";
     }
 
-    private static StoreConfiguration configuration() {
+    private static StoreConfiguration configuration(int maxAttempts) {
         Map<String, Object> tree = new LinkedHashMap<>();
-        tree.put("save", Map.of("max-attempts", Generators.integers(1, 10).next()));
+        tree.put("save", Map.of("max-attempts", maxAttempts));
         tree.put("drafts", Map.of("expiry", Period.ofDays(Generators.integers(1, 90).next()).toString()));
         tree.put("fetch", Map.of("interval", Duration.ofMinutes(Generators.integers(1, 60).next()).toString()));
         tree.put("signing", Map.of("key", word()));
@@ -150,6 +153,17 @@ class BinariesTest {
             RefUpdate update = repository.updateRef(StoreReferences.MAIN);
             update.setNewObjectId(id);
             assertEquals(RefUpdate.Result.NEW, update.update(), "the fixture writes main");
+        }
+    }
+
+    /** Creates a branch of a repository at the tip of its {@code main}. */
+    private static void createBranch(Repository repository, String branch) {
+        try {
+            RefUpdate update = repository.updateRef(branch);
+            update.setNewObjectId(repository.resolve(StoreReferences.MAIN));
+            assertEquals(RefUpdate.Result.NEW, update.update(), "the fixture creates the branch");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 
@@ -188,10 +202,14 @@ class BinariesTest {
     }
 
     private Fixture open(LocalRemote remote) {
+        return open(remote, Generators.integers(1, 10).next());
+    }
+
+    private Fixture open(LocalRemote remote, int maxAttempts) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var gitDir = temp.resolve(word() + ".git");
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
-        var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
+        var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(maxAttempts), List.of(),
                 new StoreProviders(TestKeys.ed25519().source(), persons, null),
                 new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(Instant.now(), ZoneOffset.UTC)));
         return new Fixture(writer, gitDir);
@@ -427,6 +445,52 @@ class BinariesTest {
                         () -> assertEquals(blobId(content), fixture.blobAt(saved.commitId(), path),
                                 "the save commit references the uploaded blob"),
                         () -> assertEquals(List.of(), fixture.uploadReferences(), "the upload reference is deleted"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a handle a running save holds is MALFORMED for another call, then consumed once")
+        void handleOfARunningSaveIsRefused(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var second = key();
+            var path = pathOf(key);
+            var content = binary();
+            var caller = persons.caller(pseudonym());
+            var otherPseudonym = pseudonym();
+            var other = persons.caller(otherPseudonym);
+
+            try (var fixture = open(remote, Generators.integers(2, 10).next())) {
+                var writer = fixture.writer();
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(key.collection().name() + "/" + key.id()
+                        + ".json", word().getBytes(StandardCharsets.UTF_8))), word()));
+                var handle = upload(writer, content);
+                var attempts = new AtomicInteger();
+                var concurrent = new ArrayList<StoreResult<String>>();
+
+                var saved = assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key, Map.of(),
+                        word(), attempt -> {
+                            if (attempts.incrementAndGet() == 1) {
+                                // the target appears on the remote, so this attempt loses its lease
+                                createBranch(remote.repository(), StoreReferences.target(key));
+                            } else {
+                                // the save holds the handle since its first attempt
+                                concurrent.add(writer.draft(other, second, List.of(), Map.of(pathOf(second), handle),
+                                        word()));
+                            }
+                            return new SaveStep.Edits(List.of(), Map.of(path, handle));
+                        }), "saved");
+
+                var after = writer.draft(other, second, List.of(), Map.of(pathOf(second), handle), word());
+
+                assertAll(
+                        () -> assertEquals(1, concurrent.size(), "the second attempt tried the handle"),
+                        () -> assertEquals(StoreOutcome.MALFORMED, concurrent.getFirst().outcome(), "refused"),
+                        () -> assertEquals(Uploads.IN_USE, concurrent.getFirst().detail(), "naming the field"),
+                        () -> assertEquals(blobId(content), fixture.blobAt(saved.commitId(), path),
+                                "the save consumed the handle"),
+                        () -> assertEquals(Uploads.CONSUMED, after.detail(), "consumed once the save ended"),
+                        () -> assertFalse(fixture.holdsDraft(otherPseudonym, second), "no draft written"));
             }
         }
 

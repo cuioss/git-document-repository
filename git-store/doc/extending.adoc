@@ -392,7 +392,8 @@ anything is read from the clone. `null` is `MALFORMED` with `attestation: no tra
 
 * `update(buffer, offset, length)` sees every piece of the content in stream order, before it is written. The upload
   reuses the buffer after the call, so the check keeps what it needs of a piece, never the buffer.
-* `accepted()` is asked once, after the whole content was seen and stored, and decides whether the upload is kept.
+* `accepted()` is asked once and decides whether the upload is kept: after the whole content was seen and stored, or,
+  for an upload with a transform, after it was seen and before the transform, with nothing stored yet.
 * `BinaryCheck.none()` accepts everything and looks at nothing.
 
 A `BinaryCheck.Transform` changes the content in memory: `byte[] apply(byte[] content)` gets the whole content as
@@ -434,7 +435,8 @@ transform.
 resets itself.
 
 * `accepted()` returning `false` ends the upload as `MALFORMED`, detail `content: refused by the check`. No upload
-  reference is created; the stored blob goes with the next collection of the draft expiry.
+  reference is created; a blob already stored goes with the next collection of the draft expiry, and an upload with a
+  transform stores nothing.
 * A transformed content above 1 MiB or the use's limit ends the upload as the passed-on `REFUSED_BY_POLICY`, detail
   `content: transformed larger than the limit`, nothing written. A transform returning `null` is a
   `NullPointerException`.

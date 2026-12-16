@@ -25,9 +25,10 @@ import java.util.Objects;
  * The handle is issued by one writer and names its upload reference {@code refs/uploads/<ulid>}
  * ({@link StoreReferences#UPLOADS}), which keeps the uploaded blob in the writer's clone until a draft or a save
  * consumes it; it carries the size of the content. It gives no access to the blob id, so a caller cannot put an
- * arbitrary object of the clone at a path through it. A writer refuses a handle another writer issued, and one whose
- * upload a draft or save already consumed, as {@link StoreOutcome#MALFORMED}, nothing written. The handle is immutable
- * and may be passed between threads; two handles are equal only when they are the same instance.
+ * arbitrary object of the clone at a path through it. A writer refuses a handle another writer issued, one another
+ * running draft or save holds, and one whose upload a draft or save already consumed, as
+ * {@link StoreOutcome#MALFORMED}, nothing written. The handle is immutable and may be passed between threads; two
+ * handles are equal only when they are the same instance.
  * {@link #toString()} renders the size only, never content, a file name or a person datum (GDR-NFR-3).
  *
  * @since 0.1

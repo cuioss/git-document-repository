@@ -21,9 +21,12 @@ import java.io.InputStream;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 
 import de.cuioss.git.document.core.BlobStreams;
@@ -60,9 +63,11 @@ import org.jspecify.annotations.Nullable;
  * the whole content in memory, so an upload with a transform is bounded by {@link BinaryCheck#TRANSFORM_LIMIT_BYTES} as
  * well, for the content it reads and the content it stores.
  * <p>
- * A draft or save resolves the handles it is given by {@link #resolve}: a handle another writer issued, or one whose
- * reference is gone because a draft or save consumed it or the expiry deleted it, is {@link StoreOutcome#MALFORMED}
- * with a fixed detail naming the field ({@value #FOREIGN}, {@value #CONSUMED}). Each resolved handle becomes a
+ * A draft or save resolves the handles it is given by {@link #resolve}: a handle another writer issued, one another
+ * running draft or save holds, or one whose reference is gone because a draft or save consumed it or the expiry deleted
+ * it, is {@link StoreOutcome#MALFORMED} with a fixed detail naming the field ({@value #FOREIGN}, {@value #IN_USE},
+ * {@value #CONSUMED}). A draft or save holds its handles in {@link Claims} from the moment it resolves them until it
+ * ends, so two concurrent calls never consume one handle. Each resolved handle becomes a
  * {@link GitTreeEdit.PutBlob} of a regular file by the blob id, so the commit references the uploaded blob without
  * reading it. After the commit that references the blob is written, the consumer deletes the reference by
  * {@link #delete}, expecting the blob; a delete that fails leaves the reference to the draft expiry, which deletes every
@@ -122,6 +127,9 @@ final class Uploads {
     /** The detail of a handle whose upload a draft or save consumed, or the expiry deleted. */
     static final String CONSUMED = "binaries: the upload was consumed";
 
+    /** The detail of a handle another running draft or save holds. */
+    static final String IN_USE = "binaries: the upload is used by another call";
+
     /** The detail of a put by blob id among a caller's edits. */
     static final String RAW_BLOB = "edits: a put by blob id is not accepted";
 
@@ -130,6 +138,7 @@ final class Uploads {
     private final RepositoryGuard guard;
     private final Clock clock;
     private final long limit;
+    private final Set<String> claimed = ConcurrentHashMap.newKeySet();
 
     /**
      * Creates the uploads of a clone.
@@ -391,17 +400,49 @@ final class Uploads {
     }
 
     /**
+     * Returns the handles one draft or save holds, none yet. The caller closes it when the draft or save ends.
+     *
+     * @return the claims of one call
+     */
+    Claims claims() {
+        return new Claims();
+    }
+
+    /**
+     * The handles one draft or save holds, so no other call consumes them meanwhile. A call may claim a handle it holds
+     * again, such as a save step on a later attempt; {@link #close} releases all of them. Used by one thread.
+     */
+    final class Claims implements AutoCloseable {
+
+        private final Set<String> held = new HashSet<>();
+
+        private boolean claim(String id) {
+            return held.contains(id) || claimed.add(id) && held.add(id);
+        }
+
+        @Override
+        public void close() {
+            claimed.removeAll(held);
+            held.clear();
+        }
+    }
+
+    /**
      * Resolves the handles of a draft or save to puts by blob id, regular files, after checking that this writer
-     * issued each one and that its upload reference still exists. Nothing is written.
+     * issued each one, that no other running call holds it and that its upload reference still exists. Nothing is
+     * written.
      *
      * @param binaries the handle per path
+     * @param claims   the claims of the calling draft or save, which hold every resolved handle until closed
      * @return {@link StoreOutcome#OK} with the puts and the uploads they consume; {@link StoreOutcome#MALFORMED} with
-     *         {@value #FOREIGN} for a handle of another writer or {@value #CONSUMED} for one whose reference is gone;
-     *         the passed-on {@link GitOutcome#FAILED} for an I/O failure reading a reference
-     * @throws NullPointerException if {@code binaries}, a path or a handle is {@code null}
+     *         {@value #FOREIGN} for a handle of another writer, {@value #IN_USE} for one another call holds or
+     *         {@value #CONSUMED} for one whose reference is gone; the passed-on {@link GitOutcome#FAILED} for an I/O
+     *         failure reading a reference
+     * @throws NullPointerException if {@code binaries}, a path, a handle or {@code claims} is {@code null}
      */
-    StoreResult<Resolved> resolve(Map<String, BinaryRef> binaries) {
+    StoreResult<Resolved> resolve(Map<String, BinaryRef> binaries, Claims claims) {
         Objects.requireNonNull(binaries, "binaries");
+        Objects.requireNonNull(claims, "claims");
         List<GitTreeEdit> puts = new ArrayList<>(binaries.size());
         List<Consumed> consumed = new ArrayList<>(binaries.size());
         for (Map.Entry<String, BinaryRef> binary : binaries.entrySet()) {
@@ -409,6 +450,10 @@ final class Uploads {
             BinaryRef handle = Objects.requireNonNull(binary.getValue(), "binary");
             if (!handle.issuedBy(this)) {
                 return StoreResult.of(StoreOutcome.MALFORMED, FOREIGN);
+            }
+            // claimed before the reference is read, so a call that claims it next finds the reference deleted
+            if (!claims.claim(handle.id())) {
+                return StoreResult.of(StoreOutcome.MALFORMED, IN_USE);
             }
             String refName = StoreReferences.UPLOADS + handle.id();
             Ref ref;
