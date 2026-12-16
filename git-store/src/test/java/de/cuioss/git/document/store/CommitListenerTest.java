@@ -1281,6 +1281,157 @@ class CommitListenerTest {
         }
     }
 
+    /**
+     * A listener throws on one thread while a second operation waits for its lock, so the second operation defers it
+     * behind a listener with a queued move whose lock a third operation holds inside its call. Once that third
+     * operation drains its listener and lets go, it resumes the deferred one: the commit of the second operation reaches
+     * the listener that threw without any later operation, once, after the one before it.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: a listener deferred behind a busy one receives its commit once that one is drained")
+    void deferredListenerIsResumedOnceTheListenerBeforeItIsDrained(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var xBranch = branch();
+        var yBranch = branch();
+        var x0 = commit(repository, xBranch, files());
+        var y0 = commit(repository, yBranch, files());
+        var x1 = commit(repository, SCRATCH, files(), x0);
+        var x2 = commit(repository, SCRATCH, files(), x1);
+        var y1 = commit(repository, SCRATCH, files(), y0);
+        var y2 = commit(repository, SCRATCH, files(), y1);
+        var dispatch = new ListenerDispatch(word(), repository);
+        var thrown = new IllegalStateException(content());
+        var yInside = new CountDownLatch(1);
+        var yRelease = new CountDownLatch(1);
+        var onY = new Recording();
+        CommitListener throwingOnce = (name, commitId) -> {
+            onY.committed(name, commitId);
+            if (onY.commits().size() == 1) {
+                awaitInside(yInside, yRelease);
+                throw thrown;
+            }
+        };
+        var xInside = new CountDownLatch(1);
+        var xRelease = new CountDownLatch(1);
+        var onX = new Recording();
+        List<IllegalStateException> failures = Collections.synchronizedList(new ArrayList<>());
+
+        // y is subscribed first, so of equal numbers its turn comes before the one of x
+        try (var ySubscription = dispatch.subscribe(yBranch, throwingOnce);
+             var xSubscription = dispatch.subscribe(xBranch, blockingOnce(onX, xInside, xRelease))) {
+            point(repository, xBranch, x2);
+            point(repository, yBranch, y2);
+            var busy = new Thread(() -> dispatch.moved(List.of(new StoreEvents.Update(xBranch, x0.name(),
+                    x1.name()))));
+            busy.start();
+            assertTrue(xInside.await(WAIT_SECONDS, TimeUnit.SECONDS), "the busy operation is inside the call of x");
+            // a move of x queued while x is busy, as an emission of another operation queues it
+            dispatch.queue(List.of(new StoreEvents.Update(xBranch, x1.name(), x2.name())));
+            var throwing = new Thread(() -> moveCatching(dispatch, yBranch, y0, y1, failures));
+            throwing.start();
+            assertTrue(yInside.await(WAIT_SECONDS, TimeUnit.SECONDS), "the throwing operation is inside the call of y");
+            var waiting = new Thread(() -> moveCatching(dispatch, yBranch, y1, y2, failures));
+            waiting.start();
+            // the waiting operation took its order, y before x, and waits for the lock of y
+            ThreadStates.awaitParkedOrEnded(waiting, WAIT_SECONDS);
+            yRelease.countDown();
+            throwing.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+            waiting.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+            List<String> yWhileXBusy = onY.commits();
+            xRelease.countDown();
+            busy.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+
+            assertAll(
+                    () -> assertFalse(throwing.isAlive(), "the throwing operation ended"),
+                    () -> assertFalse(waiting.isAlive(), "the waiting operation ended"),
+                    () -> assertFalse(busy.isAlive(), "the busy operation ended"),
+                    () -> assertEquals(List.of(thrown), failures, "only the throwing operation met the exception"),
+                    () -> assertEquals(List.of(y1.name()), yWhileXBusy,
+                            "the waiting operation deferred y behind x, which had a queued move"),
+                    () -> assertEquals(List.of(x1.name(), x2.name()), onX.commits(), "every commit of x once"),
+                    () -> assertEquals(List.of(y1.name(), y2.name()), onY.commits(),
+                            "once x was drained, its operation resumed y: every commit of y once, in order"));
+        }
+    }
+
+    /**
+     * A listener that recovered from an earlier exception keeps its turn while another listener with a queued move is
+     * busy inside its call on another thread: the busy listener's lock was found taken, and no exception left a call
+     * of the recovered one since the operation took its order, so it does not yield to the busy one.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: a listener that threw before is not delayed by a busy listener with a queued move")
+    void recoveredListenerIsNotDelayedByABusyListener(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var xBranch = branch();
+        var yBranch = branch();
+        var x0 = commit(repository, xBranch, files());
+        var y0 = commit(repository, yBranch, files());
+        var x1 = commit(repository, SCRATCH, files(), x0);
+        var x2 = commit(repository, SCRATCH, files(), x1);
+        var y1 = commit(repository, SCRATCH, files(), y0);
+        var y2 = commit(repository, SCRATCH, files(), y1);
+        var y3 = commit(repository, SCRATCH, files(), y2);
+        var dispatch = new ListenerDispatch(word(), repository);
+        var thrown = new IllegalStateException(content());
+        var onY = new Recording();
+        CommitListener throwingOnce = (name, commitId) -> {
+            onY.committed(name, commitId);
+            if (onY.commits().size() == 1) {
+                throw thrown;
+            }
+        };
+        var xInside = new CountDownLatch(1);
+        var xRelease = new CountDownLatch(1);
+        var onX = new Recording();
+
+        try (var xSubscription = dispatch.subscribe(xBranch, blockingOnce(onX, xInside, xRelease));
+             var ySubscription = dispatch.subscribe(yBranch, throwingOnce)) {
+            point(repository, xBranch, x2);
+            point(repository, yBranch, y3);
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> dispatch.moved(List.of(new StoreEvents.Update(yBranch, y0.name(), y1.name()))),
+                    "the listener of y throws once");
+            var busy = new Thread(() -> dispatch.moved(List.of(new StoreEvents.Update(xBranch, x0.name(),
+                    x1.name()))));
+            busy.start();
+            assertTrue(xInside.await(WAIT_SECONDS, TimeUnit.SECONDS), "the busy operation is inside the call of x");
+            dispatch.queue(List.of(new StoreEvents.Update(xBranch, x1.name(), x2.name())));
+            dispatch.moved(List.of(new StoreEvents.Update(yBranch, y1.name(), y2.name())));
+            dispatch.moved(List.of(new StoreEvents.Update(yBranch, y2.name(), y3.name())));
+            List<String> yWhileXBusy = onY.commits();
+            xRelease.countDown();
+            busy.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+
+            assertAll(
+                    () -> assertSame(thrown, failure, "unchanged"),
+                    () -> assertFalse(busy.isAlive(), "the busy operation ended"),
+                    () -> assertEquals(List.of(y1.name(), y2.name(), y3.name()), yWhileXBusy,
+                            "both saves onto y reached its listener while x was busy"),
+                    () -> assertEquals(List.of(x1.name(), x2.name()), onX.commits(), "every commit of x once"));
+        }
+    }
+
+    /** A listener that records its commits and, on its first call, signals that it is inside and waits for release. */
+    private static CommitListener blockingOnce(Recording recording, CountDownLatch inside, CountDownLatch release) {
+        return (branch, commitId) -> {
+            recording.committed(branch, commitId);
+            if (recording.commits().size() == 1) {
+                awaitInside(inside, release);
+            }
+        };
+    }
+
+    /** Signals that a listener is inside its call and waits until the test releases it. */
+    private static void awaitInside(CountDownLatch inside, CountDownLatch release) {
+        inside.countDown();
+        try {
+            assertTrue(release.await(WAIT_SECONDS, TimeUnit.SECONDS), "released");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     /** Emits one move and records the exception of a listener it propagates, so the test thread can assert it. */
     private static void moveCatching(ListenerDispatch dispatch, String branch, ObjectId from, ObjectId to,
             List<IllegalStateException> failures) {

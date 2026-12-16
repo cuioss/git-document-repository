@@ -1202,14 +1202,27 @@ commit stays pushed, and the listeners of the subscriptions after it are not cal
   since, and a listener that keeps failing never keeps another from its commits
   (`CommitListenerTest.alwaysThrowingListenerStarvesNoOther`). Two operations on two threads can take their snapshot
   before a listener throws, the second then waiting for its lock while the first is inside its call. So the order is
-  checked again once a dispatch holds the lock of a subscription, before it walks the queue: while another
-  subscription, of any branch as in the snapshot, has a queued move and a lower number than this one has now, the
-  dispatch leaves the queue untouched for the next save, finalize or fetch and goes on to the next turn. The check reads
-  the numbers and the queues only and waits for no lock; a subscription whose lock the thread holds is not counted,
-  and one no exception has left a call of never yields, nor does one with the lowest number or without another with a
-  queued move, so a sole failing listener is still called on every operation. The second of two overlapping
-  operations therefore hands a listener the first one skipped its commits
+  checked again once a dispatch holds the lock of a subscription, before it walks the queue. It yields only when an
+  exception left a call of that listener since the dispatch took its snapshot, on another thread while the dispatch
+  waited for the lock, and another subscription, of any branch as in the snapshot, has a queued move and a lower number
+  than this one has now; then the dispatch leaves the queue untouched, marks the subscription deferred and goes on to
+  the next turn. The check reads the numbers and the queues only and waits for no lock. A subscription whose number is
+  still the one of the snapshot never yields, so a listener that threw on an earlier operation is not delayed by
+  another that is merely busy in its call on another thread
+  (`CommitListenerTest.recoveredListenerIsNotDelayedByABusyListener`); neither is counted a subscription whose lock
+  the thread holds or one whose lock the dispatch found taken, which it cannot drain, nor does a sole failing listener
+  ever yield. The second of two overlapping operations therefore hands a listener the first one skipped its commits
   (`CommitListenerTest.overlappingOperationsDelayAHealthyListenerByOneOperation`).
+* *Resuming a deferred listener.* A deferred subscription is not left waiting for the next operation while the
+  listener before it is drained by another thread: a dispatch that has drained a subscription and released its lock
+  resumes every subscription another dispatch deferred, while its lock is free, against the number that dispatch took,
+  and the deferring dispatch tries again itself once the listener before it has no queued move by the time it released
+  the lock. Neither waits for a lock, and no lock is held across the call of another subscription's listener. A
+  subscription the dispatch deferred itself, behind a listener that same dispatch drains later, waits for the next save,
+  finalize or fetch, within the bound of one operation stated under _Catch-up_
+  (`CommitListenerTest.deferredListenerIsResumedOnceTheListenerBeforeItIsDrained`: the commit of the deferring operation
+  reaches the listener that threw once the busy listener before it was drained, without a later operation, once, in
+  order).
 * *What was written.* The exception replaces the result of the save or finalize. A caller that passes a `SaveReceipt`
   still reads what was written; see _Receipt_ below.
 * When an exception leaves a listener call, a `finally` of the walk counts every commit of the move handed to the

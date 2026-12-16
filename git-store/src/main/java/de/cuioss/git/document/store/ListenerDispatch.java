@@ -86,9 +86,14 @@ import org.jspecify.annotations.Nullable;
  * exception, one never left so first and equal ones in the order of subscription, so such a subscription goes behind
  * every one whose call no exception has left since, and a listener that throws on every commit keeps no other from
  * being handed its commits. The order is checked again once the dispatch holds the lock of a subscription, since an
- * exception may have left a call of its listener on another thread after the dispatch took the order: while another
- * subscription with a queued move then comes before it, the dispatch leaves its queue to the next save, finalize or
- * fetch, so of two overlapping operations the second does not call a listener that just threw before one that did not.
+ * exception may have left a call of its listener on another thread after the dispatch took the order: only then, and
+ * only while another subscription with a queued move, whose lock the dispatch did not find taken, comes before it, the
+ * dispatch defers the subscription, so of two overlapping operations the second does not call a listener that just
+ * threw before one that did not. A subscription whose number is still the one the dispatch took keeps its turn, so one
+ * merely busy on another thread delays no other. A deferred subscription is drained once that other one is: the thread
+ * of another dispatch that drains a subscription resumes every subscription another dispatch deferred, while its lock
+ * is free, and the deferring thread tries again itself when the other one no longer has a queued move by the time it
+ * released the lock; one its own dispatch deferred and no other resumed waits for the next save, finalize or fetch.
  * A move is queued for every subscription of its branch once every index was called, also
  * when one threw, and before any listener is called ({@link #queue}), and every dispatch, also one within a listener
  * call, drains every subscription with a queued move, not only those of the branches it moved ({@link #moved}), so a
@@ -107,14 +112,15 @@ import org.jspecify.annotations.Nullable;
  * the delivered tips hold every commit handed so far, the later commits reach the listener with the move that makes the
  * branch reach them again. Queuing never waits,
  * and a queued move is walked only under the lock of its subscription, so it is neither lost nor delivered twice;
- * a subscription the dispatch did not move is drained only while its lock is free ({@code tryLock}), and the thread
- * that holds it drains the queue before it lets go, so the catch-up never waits for another subscription and cannot
- * deadlock. A subscription whose listener throws inside {@code subscribe} is closed before the exception propagates,
- * since no handle reaches its caller: it stays registered for no later move, and the commits still queued are never
- * delivered. A walk that fails to read the clone delivers nothing and keeps the delivered tips; every commit of the
- * walk is parsed through {@link RepositoryReader}, so a malformed fetched commit, which JGit 7.8.1 reads with an
- * unchecked exception, is such a failure ({@code CorruptObjectException}) and never reaches the caller of the
- * operation. The dispatch reads neither a committer time nor a tree.
+ * a subscription the dispatch did not move, or one it resumes, is drained only while its lock is free
+ * ({@code tryLock}), and the thread that holds it drains the queue before it lets go, or tries again after a deferral,
+ * so the catch-up never waits for another subscription and cannot deadlock. A subscription whose listener throws inside
+ * {@code subscribe} is closed before the exception propagates, since no handle reaches its caller: it stays registered
+ * for no later move, and the commits still queued are never delivered. A walk that fails to read the clone delivers
+ * nothing and keeps the delivered tips; every commit of the walk is parsed through {@link RepositoryReader}, so a
+ * malformed fetched commit, which JGit 7.8.1 reads with an unchecked exception, is such a failure
+ * ({@code CorruptObjectException}) and never reaches the caller of the operation. The dispatch reads neither a
+ * committer time nor a tree.
  */
 final class ListenerDispatch implements StoreEvents.Observer {
 
@@ -210,7 +216,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
         }
         boolean drained = false;
         try {
-            subscription.drainWhileFree();
+            // its own number is its turn, so it never yields; it resumes no other subscription
+            subscription.drainWhileFree(new Pass(false), subscription.lastFailure);
             drained = true;
         } finally {
             if (!drained) {
@@ -269,14 +276,74 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 movedHere.add(subscription);
             }
         });
+        var pass = new Pass(true);
         for (Turn turn : turns()) {
             Subscription subscription = turn.subscription();
             if (movedHere.contains(subscription)) {
-                subscription.deliver();
+                subscription.deliver(pass, turn.lastFailure());
             } else {
-                subscription.catchUp();
+                subscription.catchUp(pass, turn.lastFailure());
             }
         }
+    }
+
+    /**
+     * Resumes the subscriptions another dispatch deferred ({@link Subscription#drain}) once a subscription was drained
+     * and its lock released: each with a queued move whose lock the thread does not hold is drained while its lock is
+     * free, against the number its deferring dispatch took, so it yields again only while another subscription with a
+     * queued move still comes before it. A subscription this dispatch deferred itself is left to the next save,
+     * finalize or fetch, as is every subscription when the pass resumes none.
+     *
+     * @param drained the subscription just drained
+     * @param pass    the pass of the current dispatch
+     */
+    private void resumeDeferred(Subscription drained, Pass pass) {
+        if (!pass.resumes) {
+            return;
+        }
+        for (Subscription other : subscriptions) {
+            @Nullable Deferral deferral = other.deferral;
+            if (other != drained && deferral != null && deferral.pass() != pass && !other.pending.isEmpty()
+                    && !other.lock.isHeldByCurrentThread()) {
+                other.drainWhileFree(pass, deferral.lastFailure());
+            }
+        }
+    }
+
+    /**
+     * One pass of a dispatch over the subscriptions: whether it resumes the subscriptions other dispatches deferred, and
+     * the subscriptions whose lock it found taken, confined to the thread of the pass.
+     */
+    private static final class Pass {
+
+        private final boolean resumes;
+        private final List<Subscription> skipped = new ArrayList<>();
+
+        private Pass(boolean resumes) {
+            this.resumes = resumes;
+        }
+
+        /** Records a subscription whose lock this pass found taken by another thread. */
+        private void skip(Subscription subscription) {
+            if (!skipped.contains(subscription)) {
+                skipped.add(subscription);
+            }
+        }
+
+        /** Whether this pass found the lock of a subscription taken. */
+        private boolean skipped(Subscription subscription) {
+            return skipped.contains(subscription);
+        }
+    }
+
+    /**
+     * A subscription that yielded its turn ({@link Subscription#drain}): the pass that yielded it and the number of its
+     * listener that pass took.
+     *
+     * @param pass        the pass of the dispatch that yielded
+     * @param lastFailure the number the dispatch took for the subscription in its turns
+     */
+    private record Deferral(Pass pass, long lastFailure) {
     }
 
     /**
@@ -423,6 +490,12 @@ final class ListenerDispatch implements StoreEvents.Observer {
          */
         private volatile long lastFailure;
 
+        /**
+         * The pass that yielded this subscription's turn while its queue was not empty, and the number that pass took;
+         * {@code null} once a drain walks the queue. Written under {@link #lock}, read by any thread.
+         */
+        private volatile @Nullable Deferral deferral;
+
         Subscription(String branch, CommitListener listener) {
             this.branch = branch;
             this.listener = listener;
@@ -431,54 +504,84 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /**
          * Delivers the queued moves of a branch the operation moved. Inside a listener call the thread never waits for
          * the lock: the moves are walked at once only when the lock is free, else by the thread that holds it.
+         *
+         * @param pass        the pass of the dispatch
+         * @param lastFailure the number the dispatch took for this subscription in its turns
          */
-        void deliver() {
+        void deliver(Pass pass, long lastFailure) {
             if (lock.isHeldByCurrentThread()) {
                 return;
             }
             if (!inCallback()) {
-                boolean yielded;
+                boolean drained;
                 lock.lock();
                 try {
-                    yielded = !drain();
+                    drained = drain(pass, lastFailure);
                 } finally {
                     lock.unlock();
                 }
-                if (yielded) {
+                if (!settled(drained, pass, lastFailure)) {
                     return;
                 }
             }
-            drainWhileFree();
+            drainWhileFree(pass, lastFailure);
         }
 
         /**
          * Delivers the moves still queued from an earlier operation, whose delivery an exception skipped, while the lock
          * is free; never waits. Within a call of its own listener the thread holds the lock already, and nothing is
          * walked, so the calls of one subscription never overlap.
+         *
+         * @param pass        the pass of the dispatch
+         * @param lastFailure the number the dispatch took for this subscription in its turns
          */
-        void catchUp() {
+        void catchUp(Pass pass, long lastFailure) {
             if (!lock.isHeldByCurrentThread()) {
-                drainWhileFree();
+                drainWhileFree(pass, lastFailure);
             }
         }
 
         /**
          * Drains the queue as long as the lock is free, checking again after each release, so a move a thread queued
-         * without waiting is walked by whoever holds the lock last. A drain that yields ({@link #drain}) ends it: the
-         * queue stays for the next operation.
+         * without waiting is walked by whoever holds the lock last. A lock another thread holds is recorded in the pass
+         * and left to that thread, which drains the queue before it lets go. A drain that yields ({@link #drain}) ends
+         * it while the subscription still comes behind another one once the lock is released: the thread that drains
+         * that other one resumes it then ({@link #resumeDeferred}).
+         *
+         * @param pass        the pass of the dispatch
+         * @param lastFailure the number the dispatch took for this subscription
          */
-        private void drainWhileFree() {
-            while (!pending.isEmpty() && lock.tryLock()) {
+        private void drainWhileFree(Pass pass, long lastFailure) {
+            while (!pending.isEmpty()) {
+                if (!lock.tryLock()) {
+                    pass.skip(this);
+                    return;
+                }
                 boolean drained;
                 try {
-                    drained = drain();
+                    drained = drain(pass, lastFailure);
                 } finally {
                     lock.unlock();
                 }
-                if (!drained) {
+                if (!settled(drained, pass, lastFailure)) {
                     return;
                 }
             }
+        }
+
+        /**
+         * Settles a drain once the lock was released: a drain that walked the queue resumes the subscriptions other
+         * dispatches deferred; one that yielded is tried again when the subscription no longer comes behind another
+         * one, since the drain of that one may have ended while this thread held the lock and found it taken.
+         *
+         * @return whether the caller drains the queue again while the lock is free
+         */
+        private boolean settled(boolean drained, Pass pass, long lastFailure) {
+            if (drained) {
+                resumeDeferred(this, pass);
+                return true;
+            }
+            return !behindAnother(pass, lastFailure);
         }
 
         /**
@@ -492,16 +595,21 @@ final class ListenerDispatch implements StoreEvents.Observer {
          * <p>
          * The order of the calls is checked again once the lock is held ({@link #behindAnother}): a dispatch took the
          * order of its turns before it waited for this lock, and an exception may have left a call of this listener
-         * meanwhile, on another thread. While the subscription comes behind another one with a queued move, the queue is
-         * left untouched and drained by the next save, finalize or fetch, so two overlapping operations do not both call
-         * a listener that threw before a listener that did not.
+         * meanwhile, on another thread. While the subscription then comes behind another one with a queued move, the
+         * queue is left untouched and the subscription deferred: the thread of another dispatch that drains that other
+         * one resumes it ({@link #resumeDeferred}), else the next save, finalize or fetch drains it, so two overlapping
+         * operations do not both call a listener that threw before a listener that did not.
          *
+         * @param pass        the pass of the dispatch
+         * @param lastFailure the number the dispatch took for this subscription
          * @return {@code false} if the subscription yielded and walked nothing, {@code true} otherwise
          */
-        private boolean drain() {
-            if (behindAnother()) {
+        private boolean drain(Pass pass, long lastFailure) {
+            if (behindAnother(pass, lastFailure)) {
+                deferral = new Deferral(pass, lastFailure);
                 return false;
             }
+            deferral = null;
             for (ObjectId next = pending.poll(); next != null; next = pending.poll()) {
                 if (closed) {
                     pending.clear();
@@ -515,21 +623,26 @@ final class ListenerDispatch implements StoreEvents.Observer {
         }
 
         /**
-         * Whether another subscription of this dispatch, of any branch as in {@link #turns}, has a queued move and a
-         * lower failure number than this one has now. A subscription no exception has left a call of never comes
-         * behind another, and one with the lowest number, or without another with a queued move, never either, so a
-         * sole failing listener is still called on every operation. A subscription whose lock the current thread holds
-         * is not counted: no dispatch of this thread walks it. Reads the volatile numbers and the queues only; waits for
-         * no lock.
+         * Whether this subscription comes behind another one now although the dispatch did not order it so: an
+         * exception left a call of its listener since the dispatch took its number ({@code lastFailure}), on another
+         * thread while the dispatch waited for its lock, and another subscription of this dispatch, of any branch as in
+         * {@link #turns}, has a queued move and a lower number than this one has now. Only that case yields: a
+         * subscription whose number is still the one its dispatch took keeps its turn, whatever another subscription
+         * holds, so a subscription that is merely busy on another thread delays none. A subscription whose lock the
+         * current thread holds is not counted, since no dispatch of this thread walks it, nor one whose lock this pass
+         * found taken, which this pass cannot drain. Reads the volatile numbers and the queues only; waits for no lock.
+         *
+         * @param pass        the pass of the dispatch
+         * @param lastFailure the number the dispatch took for this subscription
          */
-        private boolean behindAnother() {
-            long own = lastFailure;
-            if (own == 0) {
+        private boolean behindAnother(Pass pass, long lastFailure) {
+            long own = this.lastFailure;
+            if (own == lastFailure) {
                 return false;
             }
             for (Subscription other : subscriptions) {
                 if (other != this && other.lastFailure < own && !other.pending.isEmpty()
-                        && !other.lock.isHeldByCurrentThread()) {
+                        && !other.lock.isHeldByCurrentThread() && !pass.skipped(other)) {
                     return true;
                 }
             }
