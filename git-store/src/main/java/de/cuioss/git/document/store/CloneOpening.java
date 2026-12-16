@@ -99,6 +99,44 @@ final class CloneOpening {
     record Arguments(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
     StoreConfiguration configuration, List<DocumentCollection> collections, RepositoryOperations operations,
     Clock clock, LeasePause pause) {
+
+        /**
+         * The arguments of the public {@link StoreWriter#open}, with the bounded backoff {@link LeasePause#backoff()}.
+         *
+         * @param storeRepository the repository of the registry
+         * @param gitDir          the git directory of the bare clone
+         * @param user            the technical user
+         * @param configuration   the configuration of the store
+         * @param collections     the declared collections of the repository
+         * @param operations      the repository operations of {@code git-core}
+         * @param clock           the clock of every commit time and of the due checks of the anchoring
+         * @return the arguments
+         */
+        static Arguments withBackoff(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
+                StoreConfiguration configuration, List<DocumentCollection> collections, RepositoryOperations operations,
+                Clock clock) {
+            return new Arguments(storeRepository, gitDir, user, configuration, collections, operations, clock,
+                    LeasePause.backoff());
+        }
+    }
+
+    /**
+     * Opens the write path of a repository with the providers selected at start; see
+     * {@link StoreWriter#open(StoreRepository, Path, TechnicalUser, StoreConfiguration, List, StoreProviders, RepositoryOperations, Clock)}.
+     * The tests of the package pass the arguments with a pause that never sleeps.
+     *
+     * @param arguments the arguments of {@code open}, the pause included
+     * @param providers the selected providers
+     * @return the results of {@link StoreWriter#open}, with the writer as the value
+     * @throws NullPointerException if an argument or a collection is {@code null}
+     */
+    static StoreResult<StoreWriter> writer(Arguments arguments, StoreProviders providers) {
+        StoreResult<StoreClone> opened = open(arguments, providers);
+        if (!opened.isOk()) {
+            return new StoreResult<>(opened.outcome(), null, opened.detail());
+        }
+        StoreClone cloned = Objects.requireNonNull(opened.value());
+        return StoreResult.ok(new StoreWriter(cloned, AuthoredWrites.over(cloned, providers)));
     }
 
     /**

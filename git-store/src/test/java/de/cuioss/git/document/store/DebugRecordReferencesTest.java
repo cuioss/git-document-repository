@@ -237,7 +237,7 @@ class DebugRecordReferencesTest {
         var operations = new ScriptedRepositoryOperations();
         var pause = RecordingLeasePause.recording();
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
-        var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository,
+        var writer = value(CloneOpening.writer(new CloneOpening.Arguments(storeRepository,
                         temp.resolve(word() + ".git"), user, configuration(), List.of(), operations,
                         Clock.fixed(time(), ZoneOffset.UTC), pause),
                 new StoreProviders(TestKeys.ed25519().source(), persons, null)));

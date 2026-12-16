@@ -661,7 +661,11 @@ final class DocumentFinalization {
         return Objects.equals(entry(repository, path, one), entry(repository, path, other));
     }
 
-    /** The mode and object id of a path in a tree; {@code null} when the tree or the path is absent. */
+    /**
+     * The raw mode and object id of a path in a tree; {@code null} when the tree or the path is absent. The raw mode, as
+     * {@link #walkChanges} compares it, so a change of only the permission bits on {@code main}, such as {@code 100666}
+     * for {@code 100644}, is a change of the path.
+     */
     private static @Nullable Entry entry(Repository repository, String path, @Nullable ObjectId tree)
             throws IOException {
         if (tree == null) {
@@ -670,12 +674,12 @@ final class DocumentFinalization {
         // the path lookups of the one reader: empty for a path the tree does not hold, a tree that ends inside an entry
         // as its CorruptObjectException
         try (ObjectReader objects = repository.newObjectReader()) {
-            Optional<FileMode> mode = RepositoryReader.findMode(objects, path, tree);
-            if (mode.isEmpty()) {
+            OptionalInt rawMode = RepositoryReader.findRawMode(objects, path, tree);
+            if (rawMode.isEmpty()) {
                 return null;
             }
             Optional<ObjectId> id = RepositoryReader.findObjectId(objects, path, tree);
-            return id.isEmpty() ? null : new Entry(mode.get().getBits(), id.get());
+            return id.isEmpty() ? null : new Entry(rawMode.getAsInt(), id.get());
         }
     }
 

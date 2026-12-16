@@ -674,9 +674,12 @@ working or collection branch and the document's versions once. A missing branch 
   `<branch>: <n> conflicting paths`.
 * *Numbered.* Only the entry's paths go from the collection branch onto `main`, the only parent: new or differing
   entry files are put, those the collection branch lacks deleted. Other entries and the counter file stay as on `main`.
-* *Numbered conflict check.* Before anything is read or written, every path the copy would change is compared, by mode
-  and object id, between `main` and the commit of `v<n-1>` (an empty tree for `v1`). A path `main` changed since, by a
-  save onto `main` for example, is the passed-on `CONFLICT`, detail
+* *Numbered conflict check.* Before anything is read or written, every path the copy would change is compared, by raw
+  mode and object id, between `main` and the commit of `v<n-1>` (an empty tree for `v1`). The raw mode is the one the
+  tree holds, read through `RepositoryReader.findRawMode` of `git-core`, not the canonical `FileMode` of `findMode`,
+  which reads `100666` as `100644`; so a change of only the permission bits of a path on `main` is a change too
+  (`FinalizeVersionTest`, `numberedEntryModeOnlyChangedOnMainConflicts`). A path `main` changed since, by a save onto
+  `main` for example, is the passed-on `CONFLICT`, detail
   `<branch>: <n> paths changed on main since the previous version`; nothing is written.
 * *Without `main`.* A per-document version commit has the working branch as only parent and takes its tree; a
   numbered one is a root commit holding the entry's files.
@@ -1138,8 +1141,11 @@ but not from the start reaches the listener exactly once, oldest first, whatever
   branch reach them again, a restoring commit's for a held one. `ListenerDispatch` decides it when the event arrives
   and again when a move leaves the catch-up queue of a subscription, so a move queued behind a listener that threw is
   not delivered past a hold a later fetch set meanwhile. A move put back into the queue after a listener exception,
-  the later commits of a move whose call threw (_Listener failure_), is delivered regardless: its earlier commits were
-  delivered already. A branch the hold does not hold is delivered to
+  the later commits of a move whose call threw (_Listener failure_), is decided the same way: while the hold holds the
+  branch before it, it is dropped, and since the delivered tips hold every commit handed so far, its later commits
+  reach the listener with the move that makes the branch reach them again, once each, oldest first
+  (`putBackMoveIsNotDeliveredWhileItsBranchIsHeld` of `CommitListenerTest`). A branch the hold does not hold is
+  delivered to
   whatever it reaches: the commit of an accepted save or finalize whose local branch could not follow it reaches the
   listener at the push, and a later fetch that moves the branch there delivers it no second time
   (`acceptedSaveTheLocalBranchLagsBehindIsDeliveredAtThePush` of `CommitListenerTest`). A branch that cannot be read is
@@ -1168,7 +1174,8 @@ commit stays pushed, and the listeners of the subscriptions after it are not cal
   not recorded as failing) can delay it by at most one such operation: a refresh that throws ends the emission before
   the dispatch, but only after every other index was called, so the first newly failing document of each index is
   recorded by that one operation, and a listener whose call an exception left goes behind every listener whose call
-  none has left since (_Order_). A listener that keeps failing therefore never keeps it from its commits
+  none has left since, checked again once a dispatch holds its lock, so also when two operations overlap (_Order_). A
+  listener that keeps failing therefore never keeps it from its commits
   (`CommitListenerTest`: with one throwing listener, the second of two subscriptions receives the commit with the next
   dispatch, also when that dispatch moved another branch, with one document whose contributor throws, no subscription
   waits beyond the next dispatch, and with the contributors of two indexes throwing in one save, both are called by it
@@ -1193,7 +1200,16 @@ commit stays pushed, and the listeners of the subscriptions after it are not cal
   list of subscriptions itself is never reordered, so a move queued on another thread meanwhile reaches every
   subscription. A listener whose call an exception left therefore goes behind every listener whose call none has left
   since, and a listener that keeps failing never keeps another from its commits
-  (`CommitListenerTest.alwaysThrowingListenerStarvesNoOther`).
+  (`CommitListenerTest.alwaysThrowingListenerStarvesNoOther`). Two operations on two threads can take their snapshot
+  before a listener throws, the second then waiting for its lock while the first is inside its call. So the order is
+  checked again once a dispatch holds the lock of a subscription, before it walks the queue: while another
+  subscription, of any branch as in the snapshot, has a queued move and a lower number than this one has now, the
+  dispatch leaves the queue untouched for the next save, finalize or fetch and goes on to the next turn. The check reads
+  the numbers and the queues only and waits for no lock; a subscription whose lock the thread holds is not counted,
+  and one no exception has left a call of never yields, nor does one with the lowest number or without another with a
+  queued move, so a sole failing listener is still called on every operation. The second of two overlapping
+  operations therefore hands a listener the first one skipped its commits
+  (`CommitListenerTest.overlappingOperationsDelayAHealthyListenerByOneOperation`).
 * *What was written.* The exception replaces the result of the save or finalize. A caller that passes a `SaveReceipt`
   still reads what was written; see _Receipt_ below.
 * When an exception leaves a listener call, a `finally` of the walk counts every commit of the move handed to the
@@ -1201,7 +1217,8 @@ commit stays pushed, and the listeners of the subscriptions after it are not cal
   commit is delivered twice.
 * When that happens before the move's last commit, the same `finally` re-queues the move's new id. The
   subscription's next delivery delivers the later commits, oldest first, against the advanced delivered tips, even when
-  the branch's next move no longer reaches them (a forced fetch onto another line). The exception ends the drain, so
+  the branch's next move no longer reaches them (a forced fetch onto another line), unless the hold of the writer holds
+  the branch before them then (_Oldest first, exactly once_). The exception ends the drain, so
   the drain does not walk the id again (`laterCommitsOfAThrowingMoveStayQueued` of `CommitListenerTest`).
 * A subscription whose listener throws inside `subscribe` is closed before the exception propagates (a `finally` around
   its drain), since no handle reaches the caller; its queued commits are never delivered.
@@ -1776,9 +1793,13 @@ takes to set it (<<GDR-STORE-16>>): a due check run after the close does nothing
 *Structure.* `StoreWriter` delegates to the package-private `StoreClone` (the opened clone, its events, the listener
 subscription, the closed flag and `close()`). It holds `CloneWrites` (drafts, listing, save, finalize, expiry) and
 `CloneSchedules` (fetch, periodic fetch, anchoring, the coalescing due-check trigger). `CloneOpening` checks the
-arguments of `open` and builds the providers and the three parts, and the `BranchHold` every fetching part shares
-(<<GDR-STORE-26>>). The split keeps behaviour, locks and lock order, and
-every class below the dependency threshold of Sonar's `java:S6539` without a suppression.
+arguments of `open`, builds the providers and the three parts, and the `BranchHold` every fetching part shares
+(<<GDR-STORE-26>>), and builds the writer itself (`CloneOpening.writer`, also the seam through which the tests pass a
+pause that never sleeps). `ExplicitSave` runs a save, its requests, locks, attempts, signing, push and settling of the
+draft; the tree reads of an attempt are in the package-private `SaveTrees`: the changed paths, the conflict and overlap
+checks, the draft's edits, the check whether the edits leave the target's tree as it is, and `SaveTrees.View`, the
+step's read-only view. The split keeps behaviour, locks and lock order, and
+aims to keep every class below the dependency threshold of Sonar's `java:S6539` without a suppression.
 
 * *Checkpoints.* The package-private `Checkpoints` writes the checkpoint commit of <<GDR-STORE-16>> in core, signed
   through `CommitSignatures` without identity trailers (<<GDR-STORE-12>>, <<GDR-STORE-13>>). It writes the tag
@@ -2326,7 +2347,8 @@ Several sites parse fetched commits. A malformed commit raises three unchecked p
 the entry at a path of a tree goes through `RepositoryReader` of `git-core`
 (xref:../../git-core/doc/design.adoc#one-reader[`git-core`, The One Reader of Objects]), whose static members take the
 store's own `RevWalk` or `ObjectReader`: `parseCommit`, `parseAny`, `parseRaw`, `next`, `isMergedInto`, `committer`,
-`readBlob`, `findMode`, `findObjectId`, and `read` for any other tree or commit walk. It converts the unchecked parse
+`readBlob`, `findMode`, `findRawMode` (the numbered finalize compares the raw mode of a path, <<GDR-STORE-6>>),
+`findObjectId`, and `read` for any other tree or commit walk. It converts the unchecked parse
 failures, `LargeObjectException` and the `DateTimeException` of a committer line beyond `Instant.MAX` included, into
 `CorruptObjectException`, an `IOException`, with the JGit exception as its cause and the object named
 (`RepositoryReaderTest` of `git-core`). `git-store` keeps no conversion of its own and no main source of it catches

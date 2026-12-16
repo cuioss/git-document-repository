@@ -182,6 +182,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     /** The input field of a pinned commit. */
     private static final String COMMIT = "commit";
 
+    /** What the type probe of {@link #isCommit} names in the exception the one reader converts. */
+    private static final String OBJECT = "object";
+
     /** The detail suffix of an input field whose value names nothing in the repository. */
     private static final String NOT_FOUND_SUFFIX = ": not found";
 
@@ -929,11 +932,21 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         return GitResult.of(GitOutcome.NOT_A_REPOSITORY, cache + NO_BARE_REPOSITORY);
     }
 
-    private static boolean isCommit(Repository repository, ObjectId id) throws IOException {
+    /**
+     * Whether the repository holds the object and it is a commit. A type probe only: the commit is not parsed and its
+     * size is not checked. The probe opens the object through {@link RepositoryReader#read}, so an unchecked JGit read
+     * failure of the open is the {@link CorruptObjectException} of the one reader, which every caller maps to
+     * {@link GitOutcome#FAILED} like any other {@link IOException}.
+     *
+     * @return {@code true} if the object is present and a commit
+     * @throws CorruptObjectException if JGit fails unchecked on opening the object
+     * @throws IOException            if the object cannot be read
+     */
+    static boolean isCommit(Repository repository, ObjectId id) throws IOException {
         if (!repository.getObjectDatabase().has(id)) {
             return false;
         }
-        return repository.open(id).getType() == Constants.OBJ_COMMIT;
+        return RepositoryReader.read(id, OBJECT, () -> repository.open(id).getType()) == Constants.OBJ_COMMIT;
     }
 
     /**
@@ -1000,7 +1013,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         }
         ObjectId object = selected.get();
         try {
-            return Optional.ofNullable(RepositoryReader.read(object, "commit",
+            return Optional.ofNullable(RepositoryReader.read(object, COMMIT,
                     () -> repository.resolve(object.name() + "^{commit}")));
         } catch (MissingObjectException e) {
             return Optional.empty();

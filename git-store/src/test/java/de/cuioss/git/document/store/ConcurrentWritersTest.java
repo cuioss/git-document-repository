@@ -222,7 +222,7 @@ class ConcurrentWritersTest {
      */
     private StoreWriter open(StoreRepository storeRepository, RepositoryOperations operations, int attempts) {
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
-        return value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, temp.resolve(word() + ".git"), user,
+        return value(CloneOpening.writer(new CloneOpening.Arguments(storeRepository, temp.resolve(word() + ".git"), user,
                 configuration(attempts), List.of(), operations, Clock.fixed(Instant.now(), ZoneOffset.UTC),
                 RecordingLeasePause.recording()), new StoreProviders(TestKeys.ed25519().source(), persons, null)));
     }

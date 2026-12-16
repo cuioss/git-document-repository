@@ -72,12 +72,14 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.easymock.EasyMock;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.TransportException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Config;
 import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectDatabase;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
@@ -142,6 +144,31 @@ class JGitRepositoryOperationsTest {
 
     @TempDir
     Path temp;
+
+    /**
+     * The type probe of {@code readFile}, {@code fetchCommit} and the push check opens the object through the one
+     * reader. A double of the repository throws, on the open, one of the unchecked failures the reader converts; without
+     * the reader the {@link ArrayIndexOutOfBoundsException} would leave the operation
+     * instead of its {@code FAILED}, which every caller maps from the {@link CorruptObjectException}.
+     */
+    @Test
+    @DisplayName("Should probe the object type through the one reader, converting an unchecked failure of the open")
+    void typeProbeReadsThroughTheOneReader() throws Exception {
+        ObjectId id = new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB,
+                Generators.letterStrings(1, 20).next().getBytes(StandardCharsets.UTF_8));
+        ObjectDatabase objects = EasyMock.createMock(ObjectDatabase.class);
+        EasyMock.expect(objects.has(id)).andReturn(true);
+        Repository repository = EasyMock.createMock(Repository.class);
+        EasyMock.expect(repository.getObjectDatabase()).andReturn(objects).anyTimes();
+        EasyMock.expect(repository.open(id)).andThrow(new ArrayIndexOutOfBoundsException(1));
+        EasyMock.replay(objects, repository);
+
+        var thrown = assertThrows(CorruptObjectException.class,
+                () -> JGitRepositoryOperations.isCommit(repository, id));
+
+        assertInstanceOf(ArrayIndexOutOfBoundsException.class, thrown.getCause());
+        EasyMock.verify(objects, repository);
+    }
 
     /** The values asserted absent from a detail, a log or a file: distinct by construction, found nowhere by chance. */
     private final TypedGenerator<String> distinctTexts = GitGenerators.distinctTexts();

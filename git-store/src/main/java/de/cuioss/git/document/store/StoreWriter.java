@@ -133,7 +133,13 @@ public final class StoreWriter implements AutoCloseable {
     /** The writes that name an author, resolved through the active person directory on every draft, save and finalize. */
     private final AuthoredWrites authored;
 
-    private StoreWriter(StoreClone clone, AuthoredWrites authored) {
+    /**
+     * Creates the writer over an opened clone; only {@link CloneOpening#writer} calls it.
+     *
+     * @param clone    the opened clone
+     * @param authored the writes that name an author
+     */
+    StoreWriter(StoreClone clone, AuthoredWrites authored) {
         this.clone = clone;
         this.authored = authored;
     }
@@ -177,27 +183,8 @@ public final class StoreWriter implements AutoCloseable {
     public static StoreResult<StoreWriter> open(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
             StoreConfiguration configuration, List<DocumentCollection> collections, StoreProviders providers,
             RepositoryOperations operations, Clock clock) {
-        return open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration, collections, operations,
-                clock, LeasePause.backoff()), providers);
-    }
-
-    /**
-     * Opens the write path of a repository with the providers selected at start, like the public form, with the
-     * {@link LeasePause} of the arguments; the seam through which the tests of the package pass a pause that never
-     * sleeps.
-     *
-     * @param arguments the arguments of {@code open}, the pause included
-     * @param providers the selected providers
-     * @return the results of the public form
-     * @throws NullPointerException if an argument or a collection is {@code null}
-     */
-    static StoreResult<StoreWriter> open(CloneOpening.Arguments arguments, StoreProviders providers) {
-        StoreResult<StoreClone> opened = CloneOpening.open(arguments, providers);
-        if (!opened.isOk()) {
-            return new StoreResult<>(opened.outcome(), null, opened.detail());
-        }
-        StoreClone cloned = Objects.requireNonNull(opened.value());
-        return StoreResult.ok(new StoreWriter(cloned, AuthoredWrites.over(cloned, providers)));
+        return CloneOpening.writer(CloneOpening.Arguments.withBackoff(storeRepository, gitDir, user, configuration,
+                collections, operations, clock), providers);
     }
 
     /**

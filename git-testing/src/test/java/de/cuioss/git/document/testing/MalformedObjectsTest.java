@@ -26,6 +26,7 @@ import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -35,6 +36,7 @@ import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
@@ -113,9 +115,9 @@ class MalformedObjectsTest {
     @Test
     @DisplayName("A commit whose tree line names a blob parses, its tree read fails with IncorrectObjectTypeException")
     void treeIsBlob(@InMemory Repository repository) throws Exception {
-        var commit = parse(repository, MalformedObjects.treeIsBlobCommit(repository));
+        var tree = parse(repository, MalformedObjects.treeIsBlobCommit(repository)).getTree();
 
-        assertThrows(IncorrectObjectTypeException.class, () -> walkTree(repository, commit.getTree()));
+        assertThrows(IncorrectObjectTypeException.class, () -> walkTree(repository, tree));
     }
 
     @ParameterizedTest(name = "cut {0}")
@@ -132,9 +134,28 @@ class MalformedObjectsTest {
     @DisplayName("A root tree whose directory is truncated fails a recursive tree walk with ArrayIndexOutOfBounds")
     void truncatedDirectoryTree(TreeCut cut, @InMemory Repository repository) throws Exception {
         var tree = MalformedObjects.truncatedDirectoryTree(repository, word(), word(), cut);
-        var commit = parse(repository, MalformedObjects.commit(repository, tree, word()));
+        var commitTree = parse(repository, MalformedObjects.commit(repository, tree, word())).getTree();
 
-        assertThrows(ArrayIndexOutOfBoundsException.class, () -> walkTree(repository, commit.getTree()));
+        assertThrows(ArrayIndexOutOfBoundsException.class, () -> walkTree(repository, commitTree));
+    }
+
+    @Test
+    @DisplayName("A tree entry of raw mode 100666 keeps it as its raw mode and reads as a regular file")
+    void rawModeTree(@InMemory Repository repository) throws Exception {
+        var name = word();
+        ObjectId blob;
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            blob = inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8));
+            inserter.flush();
+        }
+        var tree = MalformedObjects.rawModeTree(repository, name, 0100666, blob);
+
+        try (var walk = TreeWalk.forPath(repository, name, tree)) {
+            assertNotNull(walk, "the entry is found");
+            assertEquals(0100666, walk.getRawMode(0), "the raw mode as written");
+            assertEquals(FileMode.REGULAR_FILE, walk.getFileMode(0), "the canonical mode");
+            assertEquals(blob, walk.getObjectId(0), "the object the entry names");
+        }
     }
 
     @Test

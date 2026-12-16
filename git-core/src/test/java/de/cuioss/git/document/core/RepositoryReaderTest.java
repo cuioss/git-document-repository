@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -629,6 +630,24 @@ class RepositoryReaderTest {
         Optional<FileMode> find() throws IOException;
     }
 
+    /** As {@link #assertModeOfACutEntry}, for the raw mode: {@code 100644} of an entry cut in its id. */
+    private static void assertRawModeOfACutEntry(TreeCut cut, RawModeLookup lookup, String message)
+            throws IOException {
+        if (cut == TreeCut.IN_ID) {
+            assertEquals(OptionalInt.of(FileMode.REGULAR_FILE.getBits()), lookup.find(),
+                    message + ": the mode is whole");
+        } else {
+            assertCorrupt(ArrayIndexOutOfBoundsException.class, lookup::find, message);
+        }
+    }
+
+    /** A raw-mode lookup of a path. */
+    @FunctionalInterface
+    private interface RawModeLookup {
+
+        OptionalInt find() throws IOException;
+    }
+
     /** Asserts that a read throws CorruptObjectException whose cause is of the given class. */
     private static void assertCorrupt(Class<? extends Throwable> cause, Executable read, String message) {
         var thrown = assertThrows(CorruptObjectException.class, read, message);
@@ -835,6 +854,67 @@ class RepositoryReaderTest {
                                 () -> RepositoryReader.findMode(objects, name, blobAsTree), "mode in a blob"),
                         () -> assertThrows(IncorrectObjectTypeException.class,
                                 () -> RepositoryReader.findObjectId(objects, name, blobAsTree), "id in a blob"));
+            }
+        }
+
+        @Test
+        @DisplayName("the raw-mode lookup keeps a mode findMode canonicalises, and is empty for an absent path")
+        void rawModeLookup(@InMemory Repository repository) throws Exception {
+            var name = TestCommits.name();
+            var blob = blobId(content());
+            var rawTree = MalformedObjects.rawModeTree(repository, name, 0100666, blob);
+            ObjectId canonicalTree;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                var formatter = new TreeFormatter();
+                formatter.append(name, FileMode.REGULAR_FILE, blob);
+                canonicalTree = inserter.insert(formatter);
+                inserter.flush();
+            }
+            var absent = TestCommits.name();
+            var belowAFile = name + "/" + TestCommits.name();
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                assertAll(
+                        () -> assertEquals(OptionalInt.of(0100666), RepositoryReader.findRawMode(objects, name, rawTree),
+                                "the raw mode as the tree holds it"),
+                        () -> assertEquals(Optional.of(FileMode.REGULAR_FILE),
+                                RepositoryReader.findMode(objects, name, rawTree),
+                                "findMode canonicalises the same entry to a regular file"),
+                        () -> assertEquals(OptionalInt.of(FileMode.REGULAR_FILE.getBits()),
+                                RepositoryReader.findRawMode(objects, name, canonicalTree), "the raw mode of 100644"),
+                        () -> assertEquals(OptionalInt.empty(), RepositoryReader.findRawMode(objects, absent, rawTree),
+                                "no mode for an absent path"),
+                        () -> assertEquals(OptionalInt.empty(),
+                                RepositoryReader.findRawMode(objects, belowAFile, rawTree),
+                                "no mode for a path below a file"),
+                        () -> assertThrows(IllegalArgumentException.class,
+                                () -> RepositoryReader.findRawMode(objects, "", rawTree), "an empty path"));
+            }
+        }
+
+        @ParameterizedTest
+        @EnumSource(TreeCut.class)
+        @DisplayName("the raw-mode lookup converts a tree cut inside a name and reads the mode of an entry cut in its id")
+        void rawModeLookupOnMalformedTrees(TreeCut cut, @InMemory Repository repository) throws Exception {
+            var directory = TestCommits.name();
+            var name = TestCommits.name();
+            var cutRoot = MalformedObjects.truncatedTree(repository, name, cut);
+            var cutDirectory = MalformedObjects.truncatedDirectoryTree(repository, directory, name, cut);
+            var inDirectory = directory + "/" + name;
+            ObjectId blobAsTree;
+            try (RevWalk walk = new RevWalk(repository)) {
+                blobAsTree = walk.parseCommit(MalformedObjects.treeIsBlobCommit(repository)).getTree();
+            }
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                assertAll(
+                        () -> assertRawModeOfACutEntry(cut, () -> RepositoryReader.findRawMode(objects, name, cutRoot),
+                                "raw mode in a root cut off"),
+                        () -> assertRawModeOfACutEntry(cut,
+                                () -> RepositoryReader.findRawMode(objects, inDirectory, cutDirectory),
+                                "raw mode in a directory cut off"),
+                        () -> assertThrows(IncorrectObjectTypeException.class,
+                                () -> RepositoryReader.findRawMode(objects, name, blobAsTree), "raw mode in a blob"));
             }
         }
 

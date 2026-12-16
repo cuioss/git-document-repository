@@ -52,6 +52,8 @@ import org.eclipse.jgit.lib.TreeFormatter;
  * fails with {@link org.eclipse.jgit.errors.IncorrectObjectTypeException} ({@link #treeIsBlobCommit}).</li>
  * <li>A tree that ends inside an entry: a {@code TreeWalk} over it reads past its end with
  * {@link ArrayIndexOutOfBoundsException} ({@link #truncatedTree}, {@link #truncatedDirectoryTree}).</li>
+ * <li>A tree entry whose raw mode is no canonical mode, such as {@code 100666}: a {@code TreeWalk} reads it, and
+ * {@code getRawMode} keeps the raw mode while {@code getFileMode} canonicalises it ({@link #rawModeTree}).</li>
  * <li>A commit without an author or committer line, or with a committer line that is no identity: the commit parses,
  * and {@code RevCommit.getAuthorIdent} or {@code getCommitterIdent} returns {@code null} ({@link #withoutAuthorCommit},
  * {@link #withoutCommitterCommit}, {@link #malformedCommitterCommit}).</li>
@@ -83,6 +85,9 @@ public final class MalformedObjects {
     /** The time of every identity the factories write, and the one {@link #withCommitterOutOfRange} replaces. */
     private static final Instant BUILT_AT = Instant.ofEpochSecond(1_234_567_890);
 
+    /** The start of the tree line of a commit object, before the object id of its tree. */
+    private static final String TREE_HEADER = "tree ";
+
     /** A well-formed author line at {@link #BUILT_AT}. */
     private static final String AUTHOR = "author a <> " + BUILT_AT.getEpochSecond() + " +0000\n";
 
@@ -111,7 +116,7 @@ public final class MalformedObjects {
      * @throws IOException if the repository cannot be written
      */
     public static ObjectId invalidTreeIdCommit(Repository repository) throws IOException {
-        return rawCommit(repository, "tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n");
+        return rawCommit(repository, TREE_HEADER + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n");
     }
 
     /**
@@ -123,7 +128,7 @@ public final class MalformedObjects {
      * @throws IOException if the repository cannot be written
      */
     public static ObjectId invalidParentIdCommit(Repository repository, ObjectId tree) throws IOException {
-        return rawCommit(repository, "tree " + tree.name() + "\nparent " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH)
+        return rawCommit(repository, TREE_HEADER + tree.name() + "\nparent " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH)
                 + "\n" + AUTHOR + COMMITTER + "\nm\n");
     }
 
@@ -136,7 +141,7 @@ public final class MalformedObjects {
      * @throws IOException if the repository cannot be written
      */
     public static ObjectId endsAfterTreeLineCommit(Repository repository, ObjectId tree) throws IOException {
-        return rawCommit(repository, "tree " + tree.name() + "\n");
+        return rawCommit(repository, TREE_HEADER + tree.name() + "\n");
     }
 
     /**
@@ -149,7 +154,7 @@ public final class MalformedObjects {
      * @throws IOException if the repository cannot be written
      */
     public static ObjectId parentIsItsTreeCommit(Repository repository, ObjectId tree) throws IOException {
-        return rawCommit(repository, "tree " + tree.name() + "\nparent " + tree.name() + "\n" + AUTHOR + COMMITTER
+        return rawCommit(repository, TREE_HEADER + tree.name() + "\nparent " + tree.name() + "\n" + AUTHOR + COMMITTER
                 + "\nm\n");
     }
 
@@ -167,7 +172,7 @@ public final class MalformedObjects {
             blob = inserter.insert(Constants.OBJ_BLOB, "m\n".getBytes(US_ASCII));
             inserter.flush();
         }
-        return rawCommit(repository, "tree " + blob.name() + "\n" + AUTHOR + COMMITTER + "\nm\n");
+        return rawCommit(repository, TREE_HEADER + blob.name() + "\n" + AUTHOR + COMMITTER + "\nm\n");
     }
 
     /**
@@ -210,6 +215,33 @@ public final class MalformedObjects {
     }
 
     /**
+     * Writes a tree with one entry of the given name whose mode is the given raw mode as written, such as
+     * {@code 0100666}, a regular file with other permission bits than {@code 100644}. JGit 7.8.1 {@code TreeFormatter}
+     * writes the canonical modes of {@link FileMode} only and {@code FileMode.fromBits} canonicalises, so the tree is
+     * written byte for byte. A {@code TreeWalk} over it reads the entry without an exception: {@code getRawMode} returns
+     * the raw mode, while {@code getFileMode} returns the canonical mode, {@link FileMode#REGULAR_FILE} for
+     * {@code 0100666}.
+     *
+     * @param repository the repository
+     * @param name       the name of the entry
+     * @param rawMode    the raw mode of the entry, for example {@code 0100666}
+     * @param id         the object the entry names
+     * @return the id of the tree
+     * @throws IOException if the repository cannot be written
+     */
+    public static ObjectId rawModeTree(Repository repository, String name, int rawMode, ObjectId id)
+            throws IOException {
+        byte[] header = (Integer.toOctalString(rawMode) + " " + name + "\0").getBytes(UTF_8);
+        byte[] entry = Arrays.copyOf(header, header.length + Constants.OBJECT_ID_LENGTH);
+        id.copyRawTo(entry, header.length);
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = inserter.insert(Constants.OBJ_TREE, entry);
+            inserter.flush();
+            return tree;
+        }
+    }
+
+    /**
      * Writes a commit without an author line, which the commit parse reads without an exception.
      *
      * @param repository the repository
@@ -218,7 +250,7 @@ public final class MalformedObjects {
      * @throws IOException if the repository cannot be written
      */
     public static ObjectId withoutAuthorCommit(Repository repository, ObjectId tree) throws IOException {
-        return rawCommit(repository, "tree " + tree.name() + "\n" + COMMITTER + "\nm\n");
+        return rawCommit(repository, TREE_HEADER + tree.name() + "\n" + COMMITTER + "\nm\n");
     }
 
     /**
@@ -230,7 +262,7 @@ public final class MalformedObjects {
      * @throws IOException if the repository cannot be written
      */
     public static ObjectId withoutCommitterCommit(Repository repository, ObjectId tree) throws IOException {
-        return rawCommit(repository, "tree " + tree.name() + "\n" + AUTHOR + "\nm\n");
+        return rawCommit(repository, TREE_HEADER + tree.name() + "\n" + AUTHOR + "\nm\n");
     }
 
     /**
@@ -247,7 +279,7 @@ public final class MalformedObjects {
      * @throws IOException if the repository cannot be written
      */
     public static ObjectId malformedCommitterCommit(Repository repository, ObjectId tree) throws IOException {
-        return rawCommit(repository, "tree " + tree.name() + "\n" + AUTHOR + "committer a " + BUILT_AT.getEpochSecond()
+        return rawCommit(repository, TREE_HEADER + tree.name() + "\n" + AUTHOR + "committer a " + BUILT_AT.getEpochSecond()
                 + " +0000\n\nm\n");
     }
 
@@ -261,7 +293,7 @@ public final class MalformedObjects {
      * @throws IOException if the repository cannot be written
      */
     public static ObjectId committerOutOfRangeCommit(Repository repository, ObjectId tree) throws IOException {
-        return rawCommit(repository, "tree " + tree.name() + "\n" + AUTHOR + "committer a <> " + OUT_OF_RANGE_SECONDS
+        return rawCommit(repository, TREE_HEADER + tree.name() + "\n" + AUTHOR + "committer a <> " + OUT_OF_RANGE_SECONDS
                 + " +0000\n\nm\n");
     }
 

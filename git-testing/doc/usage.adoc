@@ -147,6 +147,8 @@ its objects into the repository it is given, moves no reference and returns the 
 |`truncatedTree`, `truncatedDirectoryTree` |A tree, or the tree of a directory of a whole root tree, that ends inside
 the name (`TreeCut.IN_NAME`) or the object id (`TreeCut.IN_ID`) of its one entry |A `TreeWalk` over it:
 `ArrayIndexOutOfBoundsException`
+|`rawModeTree` |A tree whose one entry carries a raw mode that is no canonical mode, such as `100666` |A `TreeWalk`
+reads it; `getRawMode` keeps the raw mode, `getFileMode` canonicalises it to `REGULAR_FILE`
 |`withoutAuthorCommit`, `withoutCommitterCommit` |A commit without an author or a committer line |The commit parses;
 `getAuthorIdent` or `getCommitterIdent` returns `null`, a commit without a committer has commit time 0
 |`malformedCommitterCommit` |A commit whose committer line, the last of its header, has no e-mail address |The commit

@@ -62,8 +62,8 @@ import org.jspecify.annotations.Nullable;
  * longer reaches when it arrives is not delivered while the hold of the writer holds the branch ({@link #moved}): the
  * hold may have taken the branch back before it after the operation released its locks (GDR-STORE-26), and its commits
  * reach the listener with the move that makes the branch reach them again. An unheld branch is delivered to whatever it
- * reaches, so an accepted save whose local branch could not follow it is delivered at the push. A move queued by a
- * listener that threw is delivered as below, whatever the branch reaches.
+ * reaches, so an accepted save whose local branch could not follow it is delivered at the push. A move queued again
+ * after a listener threw is checked the same way, so no commit the hold holds the branch before reaches a listener.
  * <p>
  * The delivery of one subscription is serialised by its lock, so concurrent triggers deliver every commit once, in
  * order. A thread never waits for the lock of a subscription while it is inside a listener call: a listener that calls
@@ -85,7 +85,11 @@ import org.jspecify.annotations.Nullable;
  * A dispatch calls the subscriptions in ascending order of when a call of their listener was last left by an
  * exception, one never left so first and equal ones in the order of subscription, so such a subscription goes behind
  * every one whose call no exception has left since, and a listener that throws on every commit keeps no other from
- * being handed its commits. A move is queued for every subscription of its branch once every index was called, also
+ * being handed its commits. The order is checked again once the dispatch holds the lock of a subscription, since an
+ * exception may have left a call of its listener on another thread after the dispatch took the order: while another
+ * subscription with a queued move then comes before it, the dispatch leaves its queue to the next save, finalize or
+ * fetch, so of two overlapping operations the second does not call a listener that just threw before one that did not.
+ * A move is queued for every subscription of its branch once every index was called, also
  * when one threw, and before any listener is called ({@link #queue}), and every dispatch, also one within a listener
  * call, drains every subscription with a queued move, not only those of the branches it moved ({@link #moved}), so a
  * subscription skipped because another listener or an {@link IndexContributor} threw receives its commits with a later
@@ -98,7 +102,10 @@ import org.jspecify.annotations.Nullable;
  * threw on keeps its previous entry while its content is unchanged. Every commit of the move a listener was handed
  * when an exception left its call, the one of that call included, counts as delivered, so none is delivered again;
  * the later commits of that move stay queued, its new id put back, and are delivered, oldest first, by the next
- * delivery of the subscription, also when the next move of the branch no longer reaches them. Queuing never waits,
+ * delivery of the subscription, also when the next move of the branch no longer reaches them, unless the hold of the
+ * writer holds the branch then and the branch no longer reaches the id: the move is dropped like any other, and since
+ * the delivered tips hold every commit handed so far, the later commits reach the listener with the move that makes the
+ * branch reach them again. Queuing never waits,
  * and a queued move is walked only under the lock of its subscription, so it is neither lost nor delivered twice;
  * a subscription the dispatch did not move is drained only while its lock is free ({@code tryLock}), and the thread
  * that holds it drains the queue before it lets go, so the catch-up never waits for another subscription and cannot
@@ -299,16 +306,6 @@ final class ListenerDispatch implements StoreEvents.Observer {
     }
 
     /**
-     * A move queued for a subscription.
-     *
-     * @param id      the new id of the branch
-     * @param putBack whether the move was put back after an exception left a call of the listener, so it is walked
-     *                whatever the branch reaches; {@code false} for a move an operation queued
-     */
-    private record Move(ObjectId id, boolean putBack) {
-    }
-
-    /**
      * Calls the action with every subscription of a moved branch and the new id of the branch, unless the hold of the
      * writer holds the branch and the branch of the clone no longer reaches the new id.
      */
@@ -412,8 +409,8 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /** The start, fixed once by {@link #subscribe} under {@link #lock} before any walk; guarded by it. */
         private List<ObjectId> start = List.of();
 
-        /** The moves still to walk, queued by any thread without waiting. */
-        private final Queue<Move> pending = new ConcurrentLinkedQueue<>();
+        /** The new ids of the moves still to walk, queued by any thread without waiting. */
+        private final Queue<ObjectId> pending = new ConcurrentLinkedQueue<>();
 
         /** The new ids walked, none an ancestor of another; guarded by {@link #lock}. */
         private List<ObjectId> delivered = List.of();
@@ -440,11 +437,15 @@ final class ListenerDispatch implements StoreEvents.Observer {
                 return;
             }
             if (!inCallback()) {
+                boolean yielded;
                 lock.lock();
                 try {
-                    drain();
+                    yielded = !drain();
                 } finally {
                     lock.unlock();
+                }
+                if (yielded) {
+                    return;
                 }
             }
             drainWhileFree();
@@ -463,41 +464,85 @@ final class ListenerDispatch implements StoreEvents.Observer {
 
         /**
          * Drains the queue as long as the lock is free, checking again after each release, so a move a thread queued
-         * without waiting is walked by whoever holds the lock last.
+         * without waiting is walked by whoever holds the lock last. A drain that yields ({@link #drain}) ends it: the
+         * queue stays for the next operation.
          */
         private void drainWhileFree() {
             while (!pending.isEmpty() && lock.tryLock()) {
+                boolean drained;
                 try {
-                    drain();
+                    drained = drain();
                 } finally {
                     lock.unlock();
+                }
+                if (!drained) {
+                    return;
                 }
             }
         }
 
         /**
-         * Walks every queued move; with the lock held. A move an operation queued is checked against the hold again
-         * when it is walked, since it may wait in the queue while a later hold takes the branch back before its id
+         * Walks every queued move; with the lock held. A queued move is checked against the hold again when it is
+         * walked, since it may wait in the queue while a later hold takes the branch back before its id
          * (GDR-STORE-26): while the hold holds the branch and the branch of the clone no longer reaches the id, the move
          * is dropped, and its commits reach the listener with the move that makes the branch reach them again. A move
-         * put back after an exception left a call is walked whatever the branch reaches.
+         * put back after an exception left a call is checked the same way: every commit of it the listener was handed
+         * is in the delivered tips, so dropping it loses nothing, and while the branch is not held it is walked whatever
+         * the branch reaches, so its later commits are delivered also after a forced fetch onto another line.
+         * <p>
+         * The order of the calls is checked again once the lock is held ({@link #behindAnother}): a dispatch took the
+         * order of its turns before it waited for this lock, and an exception may have left a call of this listener
+         * meanwhile, on another thread. While the subscription comes behind another one with a queued move, the queue is
+         * left untouched and drained by the next save, finalize or fetch, so two overlapping operations do not both call
+         * a listener that threw before a listener that did not.
+         *
+         * @return {@code false} if the subscription yielded and walked nothing, {@code true} otherwise
          */
-        private void drain() {
-            for (Move next = pending.poll(); next != null; next = pending.poll()) {
+        private boolean drain() {
+            if (behindAnother()) {
+                return false;
+            }
+            for (ObjectId next = pending.poll(); next != null; next = pending.poll()) {
                 if (closed) {
                     pending.clear();
-                    return;
+                    return true;
                 }
-                if (next.putBack() || !held.test(branch) || reaches(branch, next.id())) {
-                    walk(next.id());
+                if (!held.test(branch) || reaches(branch, next)) {
+                    walk(next);
                 }
             }
+            return true;
         }
 
-        /** Queues a move of an operation, unless the same id is queued already. */
+        /**
+         * Whether another subscription of this dispatch, of any branch as in {@link #turns}, has a queued move and a
+         * lower failure number than this one has now. A subscription no exception has left a call of never comes
+         * behind another, and one with the lowest number, or without another with a queued move, never either, so a
+         * sole failing listener is still called on every operation. A subscription whose lock the current thread holds
+         * is not counted: no dispatch of this thread walks it. Reads the volatile numbers and the queues only; waits for
+         * no lock.
+         */
+        private boolean behindAnother() {
+            long own = lastFailure;
+            if (own == 0) {
+                return false;
+            }
+            for (Subscription other : subscriptions) {
+                if (other != this && other.lastFailure < own && !other.pending.isEmpty()
+                        && !other.lock.isHeldByCurrentThread()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Queues a move, of an operation or put back after an exception left a call, unless the same id is queued
+         * already. Every queued move is checked against the hold when it is walked ({@link #drain}).
+         */
         void queue(ObjectId newId) {
-            if (pending.stream().noneMatch(move -> move.id().equals(newId))) {
-                pending.add(new Move(newId, false));
+            if (!pending.contains(newId)) {
+                pending.add(newId);
             }
         }
 
@@ -533,7 +578,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
                             delivered = advanced(handed);
                         }
                         if (index < commits.size() - 1) {
-                            pending.add(new Move(newId, true));
+                            queue(newId);
                         }
                     }
                 }

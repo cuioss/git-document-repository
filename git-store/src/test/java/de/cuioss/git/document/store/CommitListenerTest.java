@@ -859,6 +859,61 @@ class CommitListenerTest {
         }
     }
 
+    /**
+     * A listener throws on the first commit of a move of three, so the move is put back; then the hold of the writer
+     * holds the branch before the put-back id, the branch of the clone no longer reaching it (GDR-STORE-26). The next
+     * dispatch must not hand the listener the later commits; once the branch reaches them again they follow, once each,
+     * oldest first.
+     */
+    @Test
+    @DisplayName("GDR-STORE-26: a move put back after a listener exception is not delivered while the hold holds its branch")
+    void putBackMoveIsNotDeliveredWhileItsBranchIsHeld(@Remote LocalRemote remote) {
+        var repository = remote.repository();
+        var branch = branch();
+        var tip = commit(repository, branch, files());
+        var held = new AtomicBoolean();
+        var dispatch = new ListenerDispatch(word(), repository, name -> held.get());
+        var calls = new Recording();
+        var thrown = new IllegalStateException(content());
+        boolean[] threw = new boolean[1];
+        CommitListener failingOnce = (name, commitId) -> {
+            calls.committed(name, commitId);
+            if (!threw[0]) {
+                threw[0] = true;
+                throw thrown;
+            }
+        };
+
+        try (var subscription = dispatch.subscribe(branch, failingOnce)) {
+            var one = commit(repository, branch, files(), tip);
+            var two = commit(repository, branch, files(), one);
+            var three = commit(repository, branch, files(), two);
+            var move = List.of(new StoreEvents.Update(branch, tip.name(), three.name()));
+            var failure = assertThrows(IllegalStateException.class, () -> dispatch.moved(move),
+                    "the exception of the listener leaves the dispatch");
+            List<String> callsAfterFailure = calls.commits();
+
+            // the hold takes the branch back before the put-back id
+            held.set(true);
+            point(repository, branch, tip);
+            // a dispatch that moves no subscribed branch drains the queue
+            dispatch.moved(List.of());
+            List<String> callsWhileHeld = calls.commits();
+
+            // a restoring move makes the branch reach the commits again
+            point(repository, branch, three);
+            dispatch.moved(move);
+
+            assertAll(
+                    () -> assertSame(thrown, failure, "unchanged"),
+                    () -> assertEquals(List.of(one.name()), callsAfterFailure, "the move ended at the throwing call"),
+                    () -> assertEquals(List.of(one.name()), callsWhileHeld,
+                            "no commit the hold holds the branch before reaches the listener"),
+                    () -> assertEquals(List.of(one.name(), two.name(), three.name()), calls.commits(),
+                            "once the branch reaches them again, the later commits follow once each, oldest first"));
+        }
+    }
+
     /** A second document of the collection of the layout, whose working branch the remote does not hold yet. */
     private static DocumentKey otherDocument(Layout layout) {
         return value(DocumentKey.of(layout.key().collection(), Ulid.next()));
@@ -1149,6 +1204,84 @@ class CommitListenerTest {
                 dispatch.moved(List.of(other));
             }
         };
+    }
+
+    /**
+     * Two operations on two threads that both take the order of their turns before the first listener throws: the
+     * second waits for the lock of that listener while the first is inside its call. Without the check of the order
+     * once the lock is held, the second would call the throwing listener again and skip the other one a second time.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: of two overlapping operations, the second hands a skipped listener its commits")
+    void overlappingOperationsDelayAHealthyListenerByOneOperation(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var branch = branch();
+        var tip = commit(repository, branch, files());
+        var c1 = commit(repository, SCRATCH, files(), tip);
+        var c2 = commit(repository, SCRATCH, files(), c1);
+        var c3 = commit(repository, SCRATCH, files(), c2);
+        var dispatch = new ListenerDispatch(word(), repository);
+        var thrown = new IllegalStateException(content());
+        var inside = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var throwingCalls = new Recording();
+        CommitListener throwing = (name, commitId) -> {
+            throwingCalls.committed(name, commitId);
+            if (throwingCalls.commits().size() == 1) {
+                inside.countDown();
+                try {
+                    assertTrue(release.await(WAIT_SECONDS, TimeUnit.SECONDS), "released");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            throw thrown;
+        };
+        var healthy = new Recording();
+        List<IllegalStateException> failures = Collections.synchronizedList(new ArrayList<>());
+
+        try (var first = dispatch.subscribe(branch, throwing); var second = dispatch.subscribe(branch, healthy)) {
+            point(repository, branch, c3);
+            var one = new Thread(() -> moveCatching(dispatch, branch, tip, c1, failures));
+            one.start();
+            assertTrue(inside.await(WAIT_SECONDS, TimeUnit.SECONDS), "the first operation is inside the throwing call");
+            var two = new Thread(() -> moveCatching(dispatch, branch, c1, c2, failures));
+            two.start();
+            // the second operation took its order and waits for the lock of the throwing listener
+            ThreadStates.awaitParkedOrEnded(two, WAIT_SECONDS);
+            release.countDown();
+            one.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+            two.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+            List<String> healthyAfterTwo = healthy.commits();
+            List<String> throwingAfterTwo = throwingCalls.commits();
+            var third = List.of(new StoreEvents.Update(branch, c2.name(), c3.name()));
+            var thirdFailure = assertThrows(IllegalStateException.class, () -> dispatch.moved(third),
+                    "the third operation calls the throwing listener again");
+
+            assertAll(
+                    () -> assertFalse(one.isAlive(), "the first operation ended"),
+                    () -> assertFalse(two.isAlive(), "the second operation ended"),
+                    () -> assertEquals(List.of(thrown), failures, "only the first operation met the exception"),
+                    () -> assertEquals(List.of(c1.name(), c2.name()), healthyAfterTwo,
+                            "the second operation handed the healthy listener both commits"),
+                    () -> assertEquals(List.of(c1.name()), throwingAfterTwo,
+                            "the second operation did not call the listener that had just thrown"),
+                    () -> assertSame(thrown, thirdFailure, "unchanged"),
+                    () -> assertEquals(List.of(c1.name(), c2.name()), throwingCalls.commits(),
+                            "the throwing listener is not lost: the next operation hands it the commit it left"),
+                    () -> assertEquals(List.of(c1.name(), c2.name(), c3.name()), healthy.commits(),
+                            "the healthy listener received the third commit before the throwing one was called"));
+        }
+    }
+
+    /** Emits one move and records the exception of a listener it propagates, so the test thread can assert it. */
+    private static void moveCatching(ListenerDispatch dispatch, String branch, ObjectId from, ObjectId to,
+            List<IllegalStateException> failures) {
+        try {
+            dispatch.moved(List.of(new StoreEvents.Update(branch, from.name(), to.name())));
+        } catch (IllegalStateException e) {
+            failures.add(e);
+        }
     }
 
     @Test

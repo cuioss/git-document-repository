@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -67,7 +68,8 @@ import org.jspecify.annotations.Nullable;
  * <h2>The one reader of objects</h2>
  * The static members are the one read path of every module for a commit, an object, a blob and a path of a tree:
  * {@link #parseCommit}, {@link #parseAny}, {@link #parseRaw}, {@link #isMergedInto}, {@link #next},
- * {@link #author}, {@link #committer}, {@link #readBlob}, {@link #findMode}, {@link #findObjectId} and, for any other
+ * {@link #author}, {@link #committer}, {@link #readBlob}, {@link #findMode}, {@link #findRawMode},
+ * {@link #findObjectId} and, for any other
  * walk, {@link #read}. Each takes the caller's {@link RevWalk} or {@link ObjectReader}, or the parsed
  * {@link RevCommit} whose identity it reads, so a walk over a reader of the caller's own keeps reading through it.
  * {@code JGitRepositoryOperations} reads its log, the two identities of every commit the log lists included, and
@@ -367,7 +369,7 @@ public final class RepositoryReader {
      */
     public static Optional<RevCommit> next(RevWalk walk, AnyObjectId start) throws IOException {
         Objects.requireNonNull(walk, "walk");
-        return Optional.ofNullable(read(start, COMMIT, walk::next));
+        return read(start, COMMIT, () -> Optional.ofNullable(walk.next()));
     }
 
     /**
@@ -492,6 +494,32 @@ public final class RepositoryReader {
      */
     public static Optional<FileMode> findMode(ObjectReader reader, String path, AnyObjectId tree) throws IOException {
         return findAt(reader, path, tree, walk -> walk.getFileMode(0));
+    }
+
+    /**
+     * Finds the raw mode of the entry at a path of a tree, through one JGit 7.8.1 {@code TreeWalk.forPath}, which
+     * returns {@code null} for a path the tree does not hold; the walk is closed before the mode is returned.
+     * <p>
+     * Unlike {@link #findMode(ObjectReader, String, AnyObjectId)}, whose {@link FileMode} is canonical and so tells
+     * apart a regular from an executable file only, the raw mode keeps every bit the tree entry holds, such as the
+     * {@code 100666} of a regular file whose permission bits differ from {@code 100644}: a comparison of two entries by
+     * their mode compares it. As for {@code findMode}, JGit 7.8.1 {@code CanonicalTreeParser} reads the object id of an
+     * entry only when it is asked for, so the raw mode of an entry whose name and mode are whole and whose object id is
+     * cut off is returned.
+     *
+     * @param reader the caller's reader
+     * @param path   the repository-relative path
+     * @param tree   the tree
+     * @return the raw mode of the entry, as {@code TreeWalk.getRawMode(0)} of JGit 7.8.1 gives it, or empty when the
+     *         tree holds nothing at the path
+     * @throws CorruptObjectException   if JGit cannot parse a tree on the way, with the JGit exception as its cause
+     * @throws IOException              as {@code TreeWalk.forPath}: a missing tree or an I/O failure
+     * @throws IllegalArgumentException as {@code TreeWalk.forPath}, for an empty path
+     * @throws NullPointerException     if an argument is {@code null}
+     */
+    public static OptionalInt findRawMode(ObjectReader reader, String path, AnyObjectId tree) throws IOException {
+        Optional<Integer> rawMode = findAt(reader, path, tree, walk -> walk.getRawMode(0));
+        return rawMode.map(OptionalInt::of).orElseGet(OptionalInt::empty);
     }
 
     /**

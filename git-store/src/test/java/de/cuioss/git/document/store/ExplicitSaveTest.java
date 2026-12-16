@@ -398,7 +398,7 @@ class ExplicitSaveTest {
         var now = time();
         var operations = new ScriptedRepositoryOperations();
         var persons = new TestPersonDirectory();
-        var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
+        var writer = value(CloneOpening.writer(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
                         List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause),
                 new StoreProviders(source, persons, null)));
         return new Fixture(writer, gitDir, user, now, operations, pause, persons);

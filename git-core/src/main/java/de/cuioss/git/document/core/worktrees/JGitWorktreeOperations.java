@@ -776,10 +776,11 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         ObjectId selected;
         if (lookup.resolution() == GitIdentity.Resolution.REF) {
             Ref ref = repository.exactRef(target);
-            if (ref == null || ref.getObjectId() == null) {
+            @Nullable ObjectId tip = ref == null ? null : ref.getObjectId();
+            if (tip == null) {
                 return Optional.empty();
             }
-            selected = ref.getObjectId();
+            selected = tip;
         } else {
             selected = ObjectId.fromString(target);
         }

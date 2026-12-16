@@ -77,6 +77,7 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
@@ -380,7 +381,7 @@ class FinalizeVersionTest {
         var operations = new ScriptedRepositoryOperations();
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
         var persons = new TestPersonDirectory();
-        var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
+        var writer = value(CloneOpening.writer(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
                         List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause),
                 new StoreProviders(source, persons, null)));
         return new Fixture(writer, operations, pause, persons);
@@ -1471,6 +1472,76 @@ class FinalizeVersionTest {
                                 "main is unchanged"),
                         () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 2)), "no v2"),
                         () -> assertNothingLeaks(result.detail(), List.of(path, author.pseudonym())));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-6: a numbered entry whose raw mode alone main changed since the previous version is CONFLICT")
+        void numberedEntryModeOnlyChangedOnMainConflicts(@Remote LocalRemote remote) throws Exception {
+            var collection = collection(Kind.NUMBERED);
+            var key = entry(collection);
+            var name = key.id() + ".json";
+            var path = collection.name() + "/" + name;
+            var target = StoreReferences.target(key);
+            var base = files(word());
+            var start = commit(remote.repository(), StoreReferences.MAIN, base);
+            var finalized = commit(remote.repository(), target, merged(base, files(path)), start);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var first = value(fixture.finalizeVersion(author, key));
+                var firstCommit = ObjectId.fromString(first.commitId());
+                var changedOnMain = withRawMode(remote.repository(), firstCommit, collection.name(), name, 0100666);
+                commit(remote.repository(), target, merged(base, files(path)), finalized);
+
+                var result = fixture.finalizeVersion(author, key);
+
+                assertAll(
+                        () -> assertEquals(tree(remote.repository(), firstCommit),
+                                tree(remote.repository(), changedOnMain), "main holds the same blobs"),
+                        () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null,
+                                        target + ": 1 paths changed on main since the previous version"), result,
+                                "the raw mode 100666 is a change of the path, though its canonical mode is regular"),
+                        () -> assertEquals(changedOnMain, tip(remote.repository(), StoreReferences.MAIN),
+                                "main is unchanged"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 2)), "no v2"));
+            }
+        }
+
+        /**
+         * Commits onto {@code main}, with the given commit as its parent, the tree of that commit in which the one entry
+         * of a directory of the root has the given raw mode, the blob kept. The directory tree is the one-entry tree of
+         * {@link MalformedObjects#rawModeTree}, since JGit 7.8.1 writes canonical modes only.
+         */
+        private static ObjectId withRawMode(Repository repository, ObjectId parent, String directory, String name,
+                int rawMode) throws IOException {
+            try (ObjectInserter inserter = repository.newObjectInserter();
+                 TreeWalk walk = new TreeWalk(repository)) {
+                walk.addTree(parse(repository, parent).getTree());
+                var root = new TreeFormatter();
+                while (walk.next()) {
+                    if (directory.equals(walk.getNameString())) {
+                        ObjectId blob;
+                        try (TreeWalk entry = TreeWalk.forPath(repository, name, walk.getObjectId(0))) {
+                            blob = Objects.requireNonNull(entry, "the entry exists").getObjectId(0);
+                        }
+                        root.append(directory, FileMode.TREE,
+                                MalformedObjects.rawModeTree(repository, name, rawMode, blob));
+                    } else {
+                        root.append(walk.getNameString(), walk.getFileMode(0), walk.getObjectId(0));
+                    }
+                }
+                var commit = new CommitBuilder();
+                var ident = new PersonIdent(pseudonym(), "");
+                commit.setTreeId(inserter.insert(root));
+                commit.setParentIds(parent);
+                commit.setAuthor(ident);
+                commit.setCommitter(ident);
+                commit.setMessage(word());
+                var id = inserter.insert(commit);
+                inserter.flush();
+                setRef(repository, StoreReferences.MAIN, id);
+                return id;
             }
         }
 
