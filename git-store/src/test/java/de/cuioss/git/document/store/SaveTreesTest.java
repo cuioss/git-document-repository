@@ -81,7 +81,7 @@ class SaveTreesTest {
 
     @Test
     @DisplayName("a put keeps the mode the draft holds each path in; a deleted path is a delete")
-    void putsKeepTheModeOfTheDraft(@InMemory Repository repository) throws IOException {
+    void putsKeepTheModeOfTheDraft(@InMemory Repository repository) throws Exception {
         var executable = name("a");
         var symlink = name("b");
         var regular = name("c");
@@ -107,7 +107,7 @@ class SaveTreesTest {
 
         assertTrue(result.isOk(), () -> "accepted: " + result.detail());
         List<GitTreeEdit> edits = Objects.requireNonNull(result.value());
-        var executablePut = assertInstanceOf(GitTreeEdit.Put.class, edits.get(0), "the executable file");
+        var executablePut = assertInstanceOf(GitTreeEdit.Put.class, edits.getFirst(), "the executable file");
         var symlinkPut = assertInstanceOf(GitTreeEdit.Put.class, edits.get(1), "the symbolic link");
         var regularPut = assertInstanceOf(GitTreeEdit.Put.class, edits.get(2), "the regular file");
         assertAll(
@@ -123,7 +123,7 @@ class SaveTreesTest {
 
     @Test
     @DisplayName("a file whose raw mode is 100666 is put as the regular file findMode reads it as")
-    void rawRegularModeIsPutAsARegularFile(@InMemory Repository repository) throws IOException {
+    void rawRegularModeIsPutAsARegularFile(@InMemory Repository repository) throws Exception {
         var path = name("a");
         byte[] content = content();
         var tree = MalformedObjects.rawModeTree(repository, path, 0100666, insertBlob(repository, content));
@@ -140,7 +140,7 @@ class SaveTreesTest {
 
     @Test
     @DisplayName("a gitlink ends the edits as MALFORMED before any blob of the draft is read")
-    void gitlinkIsRefusedBeforeAnyBlobIsRead(@InMemory Repository repository) throws IOException {
+    void gitlinkIsRefusedBeforeAnyBlobIsRead(@InMemory Repository repository) throws Exception {
         var file = name("a");
         var gitlink = name("b");
         ObjectId tree;

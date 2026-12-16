@@ -433,7 +433,7 @@ class SaveReceiptTest {
 
     @Test
     @DisplayName("GDR-STORE-10: a repeat that finds the version commit on main records it also when its reference is not created")
-    void repeatRecordsTheVersionCommitBeforeCreatingTheReference(@Remote LocalRemote remote) throws IOException {
+    void repeatRecordsTheVersionCommitBeforeCreatingTheReference(@Remote LocalRemote remote) throws Exception {
         var layout = layout(remote.repository());
         var key = layout.key();
         var reference = StoreReferences.version(key, 1);
