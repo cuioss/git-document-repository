@@ -2840,4 +2840,39 @@ class JGitWorktreeOperationsTest {
                             () -> assertFalse(logs.contains(value), "no log message carries " + value)))));
         }
     }
+
+    @Nested
+    @DisplayName("an identity lookup that cannot read the repository")
+    class FailedLookup {
+
+        /**
+         * GDR-GEN-3: the start point is looked up after every guard that reads no reference, so a reference database
+         * damaged on disk is the lookup's {@code FAILED} with its own detail, and nothing is claimed. The damage is a
+         * {@code packed-refs} line without the space between id and name, which JGit 7.8.1
+         * {@code RefDirectory.parsePackedRefs} reads as an {@link IOException} on every read of all references.
+         * <p>
+         * The lookup of an existing branch ({@code existingBranchStart}) reads the same reference database a moment
+         * later in the same call; no fixture can let the first read succeed and the second fail, so that branch is
+         * named in the plan's notes for the pull request instead of a test.
+         */
+        @Test
+        @DisplayName("GDR-GEN-3: a start point that cannot be looked up is FAILED, nothing is added")
+        void startPoint(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var line = GitGenerators.distinctTexts().next();
+            Files.writeString(main.root().resolve(Constants.DOT_GIT).resolve(Constants.PACKED_REFS), line + "\n");
+            var path = main.root().resolve(name());
+
+            var result = operations.worktreeAdd(detached(main, path, Constants.HEAD));
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED, "repository not readable: IOException"),
+                            result, "the lookup failure is the result, with its own detail"),
+                    () -> assertFalse(Objects.requireNonNull(result.detail()).contains(line),
+                            "the detail carries nothing of the damaged file"),
+                    () -> assertFalse(Files.exists(path, LinkOption.NOFOLLOW_LINKS), "the target is not created"),
+                    () -> assertFalse(Files.exists(main.root().resolve(Constants.DOT_GIT)
+                            .resolve(LinkedWorktrees.WORKTREES)), "no administration directory is written"));
+        }
+    }
 }
