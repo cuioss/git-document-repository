@@ -21,11 +21,16 @@ not isolated. Each reports an expected failure as a result where its contract ha
 unchanged to the caller of the operation, as each section's _Failure behaviour_ states. The store turns only the
 `UncheckedIOException` of a save step into a result (xref:design.adoc#failure-analysis[Failure analysis]).
 
-The store limits what an exception costs without catching it: an index holds a contributor failure to its document; a
-listener left uncalled receives the commit with a later save, finalize or fetch of the writer that moves a reference, also one made
-from within another listener's call (an operation that moves none dispatches nothing, and neither does a draft), each other listener whose call an exception
-leaves and each newly failing document delaying it by at most one such operation; a listener that keeps failing never keeps it from its commits; a save or finalize fills the caller's
-`SaveReceipt` before it calls either; and a schedule that ends is logged and readable through `failure()`.
+The store limits what an exception costs without catching it:
+
+* An index holds a contributor failure to its document.
+* A listener left uncalled receives the commit with a later save, finalize or fetch of the writer that moves a
+  reference. This includes one made from within another listener's call. An operation that moves no reference
+  dispatches nothing, and neither does a draft.
+* Each other listener whose call an exception leaves, and each newly failing document, delays that listener by at most
+  one such operation. A listener that keeps failing never keeps it from its commits.
+* A save or finalize fills the caller's `SaveReceipt` before it calls a contributor or a listener.
+* A schedule that ends is logged and readable through `failure()`.
 
 == Extension points
 

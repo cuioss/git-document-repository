@@ -26,8 +26,8 @@ in memory (`readFile` and the store's blob reads, 16 MiB each). YAML data and ge
 parsed anyway.
 
 *The decision:* binary content streams from the caller's `InputStream` into the object database and back out as an
-`InputStream`. A limit, checked before the first byte, bounds it both ways. The JGit facts below were read in the sources of JGit
-7.8.1.202611041320-r on 2026-12-16.
+`InputStream`. A limit, checked before the first byte, bounds it both ways. The JGit facts below were read in the
+sources of JGit 7.8.1.202611041320-r on 2026-12-16.
 
 === Layering
 

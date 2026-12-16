@@ -297,8 +297,8 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 * The static members of `RepositoryReader` are the one read path of every module for a commit, an object, a blob and a
   path it reads itself: `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto`, `next`, `author`, `committer`,
   `readBlob`, `openBlob`, `findBlobSize`, `findMode`, `findRawMode`, `findObjectId`, `findEntry`, and `read` for any
-  other walk. Each takes the caller's `RevWalk` or `ObjectReader`, `author` and `committer` the parsed `RevCommit`. `JGitRepositoryOperations.log` and `readFile` read
-  through them too.
+  other walk. Each takes the caller's `RevWalk` or `ObjectReader`, `author` and `committer` the parsed `RevCommit`.
+  `JGitRepositoryOperations.log` and `readFile` read through them too.
 * `log` reads the author and committer of every commit it lists through `author` and `committer`. A listed commit, the
   start commit or a parent below it, without an author or committer line, with one that is no identity or with a time
   beyond the range of `Instant` ends `log` as `FAILED` with the detail `CorruptObjectException`; the shapes are
@@ -382,7 +382,8 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 
 * *Deltified blobs.* JGit 7.8.1 `Pack.load` rebuilds a blob stored as a pack delta in memory, whatever the threshold.
   `BlobStreams.open` and `copy` therefore hold such a blob whole, and so does the type check of a
-  `GitTreeEdit.PutBlob`. A blob `BlobStreams.write` stored is packed whole; a blob another tool packed as a delta is not.
+  `GitTreeEdit.PutBlob`. A blob `BlobStreams.write` stored is packed whole; a blob another tool packed as a delta is
+  not.
 * *Racing duplicates.* Two writes of the same content at the same time can both reach JGit's collision check. That
   check holds the existing copy in memory below the process-wide stream-file threshold, 50 MiB by default.
 

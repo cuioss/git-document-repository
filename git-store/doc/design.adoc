@@ -416,8 +416,10 @@ path saved already. The reference lives in the clone only and is deleted with th
 *Commit and push.* `InCoreWriter` of `git-core` writes one commit, the base its only parent and the changes its edits,
 and pushes it with the base as lease; a new target against the zero-id lease. Every put of a draft's file is a
 `GitTreeEdit.PutBlob` of the blob id the draft holds. So the save reads no file of the draft and saves a binary of any
-size (<<GDR-STORE-27>>). A lease refusal starts the next attempt from the fetch. After the last of `save.max-attempts` the save is `NotSaved`, passed-on `REJECTED`, detail
-`<target>: lease refused on every attempt (<n>)`.
+size (<<GDR-STORE-27>>).
+
+A lease refusal starts the next attempt from the fetch. After the last of `save.max-attempts` the save is `NotSaved`,
+passed-on `REJECTED`, detail `<target>: lease refused on every attempt (<n>)`.
 
 *Pause.* The package-private `LeasePause` pauses between attempts, never after the last, with the attempt's transport
 lock released: a fetch or another operation on the clone runs meanwhile. The shared maintenance side and the draft
