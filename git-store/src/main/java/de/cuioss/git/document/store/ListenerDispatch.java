@@ -25,6 +25,7 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
 import java.util.function.Predicate;
@@ -288,29 +289,6 @@ final class ListenerDispatch implements StoreEvents.Observer {
     }
 
     /**
-     * Resumes the subscriptions another dispatch deferred ({@link Subscription#drain}) once a subscription was drained
-     * and its lock released: each with a queued move whose lock the thread does not hold is drained while its lock is
-     * free, against the number its deferring dispatch took, so it yields again only while another subscription with a
-     * queued move still comes before it. A subscription this dispatch deferred itself is left to the next save,
-     * finalize or fetch, as is every subscription when the pass resumes none.
-     *
-     * @param drained the subscription just drained
-     * @param pass    the pass of the current dispatch
-     */
-    private void resumeDeferred(Subscription drained, Pass pass) {
-        if (!pass.resumes) {
-            return;
-        }
-        for (Subscription other : subscriptions) {
-            @Nullable Deferral deferral = other.deferral;
-            if (other != drained && deferral != null && deferral.pass() != pass && !other.pending.isEmpty()
-                    && !other.lock.isHeldByCurrentThread()) {
-                other.drainWhileFree(pass, deferral.lastFailure());
-            }
-        }
-    }
-
-    /**
      * One pass of a dispatch over the subscriptions: whether it resumes the subscriptions other dispatches deferred, and
      * the subscriptions whose lock it found taken, confined to the thread of the pass.
      */
@@ -492,9 +470,10 @@ final class ListenerDispatch implements StoreEvents.Observer {
 
         /**
          * The pass that yielded this subscription's turn while its queue was not empty, and the number that pass took;
-         * {@code null} once a drain walks the queue. Written under {@link #lock}, read by any thread.
+         * {@code null} once a drain walks the queue. Written under {@link #lock}, read by any thread; the atomic
+         * reference publishes every write to the reading threads.
          */
-        private volatile @Nullable Deferral deferral;
+        private final AtomicReference<@Nullable Deferral> deferral = new AtomicReference<>();
 
         Subscription(String branch, CommitListener listener) {
             this.branch = branch;
@@ -578,10 +557,32 @@ final class ListenerDispatch implements StoreEvents.Observer {
          */
         private boolean settled(boolean drained, Pass pass, long lastFailure) {
             if (drained) {
-                resumeDeferred(this, pass);
+                resumeDeferred(pass);
                 return true;
             }
             return !behindAnother(pass, lastFailure);
+        }
+
+        /**
+         * Resumes the subscriptions another dispatch deferred ({@link #drain}) once this subscription was drained and
+         * its lock released: each with a queued move whose lock the thread does not hold is drained while its lock is
+         * free, against the number its deferring dispatch took, so it yields again only while another subscription
+         * with a queued move still comes before it. A subscription this dispatch deferred itself is left to the next
+         * save, finalize or fetch, as is every subscription when the pass resumes none.
+         *
+         * @param pass the pass of the current dispatch
+         */
+        private void resumeDeferred(Pass pass) {
+            if (!pass.resumes) {
+                return;
+            }
+            for (Subscription other : subscriptions) {
+                @Nullable Deferral deferred = other.deferral.get();
+                if (other != this && deferred != null && deferred.pass() != pass && !other.pending.isEmpty()
+                        && !other.lock.isHeldByCurrentThread()) {
+                    other.drainWhileFree(pass, deferred.lastFailure());
+                }
+            }
         }
 
         /**
@@ -606,10 +607,10 @@ final class ListenerDispatch implements StoreEvents.Observer {
          */
         private boolean drain(Pass pass, long lastFailure) {
             if (behindAnother(pass, lastFailure)) {
-                deferral = new Deferral(pass, lastFailure);
+                deferral.set(new Deferral(pass, lastFailure));
                 return false;
             }
-            deferral = null;
+            deferral.set(null);
             for (ObjectId next = pending.poll(); next != null; next = pending.poll()) {
                 if (closed) {
                     pending.clear();

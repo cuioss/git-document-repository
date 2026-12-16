@@ -1389,8 +1389,8 @@ class CommitListenerTest {
              var ySubscription = dispatch.subscribe(yBranch, throwingOnce)) {
             point(repository, xBranch, x2);
             point(repository, yBranch, y3);
-            var failure = assertThrows(IllegalStateException.class,
-                    () -> dispatch.moved(List.of(new StoreEvents.Update(yBranch, y0.name(), y1.name()))),
+            List<StoreEvents.Update> yFirstMove = List.of(new StoreEvents.Update(yBranch, y0.name(), y1.name()));
+            var failure = assertThrows(IllegalStateException.class, () -> dispatch.moved(yFirstMove),
                     "the listener of y throws once");
             var busy = new Thread(() -> dispatch.moved(List.of(new StoreEvents.Update(xBranch, x0.name(),
                     x1.name()))));
