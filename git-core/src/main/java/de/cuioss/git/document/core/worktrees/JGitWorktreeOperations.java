@@ -44,6 +44,7 @@ import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.RepositoryOperations.Identity;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.api.CommitCommand;
 import org.eclipse.jgit.api.Git;
@@ -114,9 +115,12 @@ import org.jspecify.annotations.Nullable;
  * {@code IncorrectObjectTypeException} included; a {@link GitAPIException} of a command; a
  * {@link JGitInternalException}, {@link CapabilityRefusedException} included; the {@link IllegalArgumentException} of an
  * invalid configuration value or of {@code RevisionSyntaxException}; the {@link NoWorkTreeException} of a repository
- * without a working tree; in {@link #worktreeAdd}, the
- * {@link LargeObjectException} {@code RevWalk.parseCommit} raises for a commit above its 5 MiB cache limit and the
- * {@link UncheckedIOException} of a directory stream. Every other exception, a programming error among them, propagates
+ * without a working tree; in {@link #worktreeAdd}, the {@link LargeObjectException} of the tree reads of
+ * {@code DirCacheCheckout} and the {@link UncheckedIOException} of a directory stream. The start commit of
+ * {@link #worktreeAdd} is parsed through {@link RepositoryReader#parseCommit}, so a start commit JGit cannot parse, one
+ * above the 5 MiB cache limit of {@code RevWalk} included, is a {@link org.eclipse.jgit.errors.CorruptObjectException}
+ * with the JGit exception as its cause, and ends {@link GitOutcome#FAILED} after the rollback. Every other exception,
+ * a programming error among them, propagates
  * unchanged to the caller of the operation; an addition it interrupts is rolled back first.
  * <p>
  * Details name the input field, a path, a reference of the repository or a commit id, and log messages a commit id,
@@ -400,7 +404,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             Path created = LinkedWorktrees.create(commonDir, target, branchRef != null ? branchRef : start.name());
             admin = created;
             try (Repository linked = openRepository(target); RevWalk walk = new RevWalk(linked)) {
-                RevCommit commit = walk.parseCommit(start);
+                RevCommit commit = RepositoryReader.parseCommit(walk, start);
                 var checkout = new DirCacheCheckout(linked, linked.lockDirCache(), commit.getTree());
                 checkout.setFailOnConflict(true);
                 checkout.checkout();
@@ -759,9 +763,12 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
     }
 
     /**
-     * Resolves a supported identity to its commit: a reference by its exact full name, a full commit id as itself. A
-     * full commit id whose object is absent is not found: JGit 7.8.1 {@code Repository.resolve("<id>^{commit}")}
-     * throws {@link MissingObjectException} for it.
+     * Resolves a supported identity to its commit: a reference by its exact full name, a full commit id as itself, an
+     * annotated tag peeled to its commit. The object is parsed through {@link RepositoryReader#parseCommit}, which
+     * peels as JGit 7.8.1 {@code Repository.resolve("<id>^{commit}")} does, so a commit JGit cannot parse is a
+     * {@link org.eclipse.jgit.errors.CorruptObjectException}. A full commit id whose object is absent is not found
+     * ({@link MissingObjectException}); an object that is no commit is an
+     * {@link org.eclipse.jgit.errors.IncorrectObjectTypeException}.
      */
     private static Optional<ObjectId> resolveCommit(Repository repository, GitIdentity.Lookup lookup)
             throws IOException {
@@ -769,15 +776,16 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         ObjectId selected;
         if (lookup.resolution() == GitIdentity.Resolution.REF) {
             Ref ref = repository.exactRef(target);
-            if (ref == null || ref.getObjectId() == null) {
+            @Nullable ObjectId tip = ref == null ? null : ref.getObjectId();
+            if (tip == null) {
                 return Optional.empty();
             }
-            selected = ref.getObjectId();
+            selected = tip;
         } else {
             selected = ObjectId.fromString(target);
         }
-        try {
-            return Optional.ofNullable(repository.resolve(selected.name() + "^{commit}"));
+        try (RevWalk walk = new RevWalk(repository)) {
+            return Optional.of(RepositoryReader.parseCommit(walk, selected).copy());
         } catch (MissingObjectException e) {
             return Optional.empty();
         }

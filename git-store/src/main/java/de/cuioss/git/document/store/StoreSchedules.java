@@ -45,12 +45,13 @@ public final class StoreSchedules {
      * The writer starts no thread of its own. A fetch that returns a non-success is logged ({@code GIT_STORE-107}) with
      * the alias and the outcome, and the schedule goes on. An exception of a run, one of an {@link IndexContributor} or
      * a {@link CommitListener} included, is not caught: it reaches the executor, and a
-     * {@link ScheduledExecutorService} runs no further run of a schedule whose run threw, so the schedule ends.
-     * Otherwise the schedule ends when the caller cancels the returned {@link FetchSchedule} or shuts the executor
-     * down, which the caller does before it closes the writer.
+     * {@link ScheduledExecutorService} runs no further run of a schedule whose run threw, so the schedule ends. That
+     * end is logged once ({@code GIT_STORE-116}) with the alias and without the exception, which
+     * {@link FetchSchedule#failure()} returns. Otherwise the schedule ends when the caller cancels the returned
+     * {@link FetchSchedule} or shuts the executor down, which the caller does before it closes the writer.
      *
      * @param executor the executor of the caller
-     * @return the schedule, to cancel it
+     * @return the schedule, to cancel it and to read whether and why it ended
      * @throws NullPointerException                            if {@code executor} is {@code null}
      * @throws java.util.concurrent.RejectedExecutionException if the executor refuses the schedule
      */
@@ -67,12 +68,13 @@ public final class StoreSchedules {
      * fails the operation. The writer starts no thread of its own; a due check that returns a non-success is logged and
      * the schedule goes on. An exception of a due check, one of the {@link AnchorProvider} included, is not caught: it
      * reaches the executor, and a {@link ScheduledExecutorService} runs no further run of a schedule whose run threw,
-     * so the schedule ends; a due check handed over after an operation hands its exception to the executor that ran
-     * it. The caller cancels the returned {@link AnchorSchedule} or shuts the executor down before it closes the
-     * writer.
+     * so the schedule ends. That end is logged once ({@code GIT_STORE-116}) with the alias and without the exception,
+     * which {@link AnchorSchedule#failure()} returns. A due check handed over after an operation is no run of the
+     * schedule: it hands its exception to the executor that ran it, ends no schedule and logs no end. The caller
+     * cancels the returned {@link AnchorSchedule} or shuts the executor down before it closes the writer.
      *
      * @param executor the executor of the caller
-     * @return the schedule, to cancel it
+     * @return the schedule, to cancel it and to read whether and why it ended
      * @throws NullPointerException                            if {@code executor} is {@code null}
      * @throws java.util.concurrent.RejectedExecutionException if the executor refuses the schedule
      */

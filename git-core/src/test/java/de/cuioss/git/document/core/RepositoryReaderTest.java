@@ -25,17 +25,26 @@ import static de.cuioss.git.document.core.InCoreWriterTest.blobId;
 import static de.cuioss.git.document.core.InCoreWriterTest.content;
 import static de.cuioss.git.document.core.InCoreWriterTest.parse;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -48,30 +57,48 @@ import de.cuioss.git.document.core.RepositoryReader.FileKind;
 import de.cuioss.git.document.core.RepositoryReader.PathChange;
 import de.cuioss.git.document.core.RepositoryReader.SnapshotFile;
 import de.cuioss.git.document.testing.InMemory;
+import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.errors.CorruptObjectException;
+import org.eclipse.jgit.errors.IncorrectObjectTypeException;
+import org.eclipse.jgit.errors.InvalidObjectIdException;
+import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.errors.MissingObjectException;
+import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
+import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.ObjectLoader;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Reading without a working tree (GDR-CORE-9) against the in-memory fixture of {@code git-testing}: the snapshot of a
  * branch, a lightweight and an annotated tag and a full commit id, the refusal of an ambiguous, abbreviated or unknown
  * revision; the history of a path newest first, empty for a path never changed, bounded by {@code maxCount} without
  * reading ahead, with a merge that differs from one parent kept and one that equals every parent left out, and an I/O
- * failure of the walk as {@link GitOutcome#FAILED}; the
+ * failure of the walk and a malformed commit or tree in it as {@link GitOutcome#FAILED}; the
  * paths added, modified in content or mode and deleted between two commits, nested paths, identical trees and ids that
- * are no commit.
+ * are no commit. The malformed commits and trees of {@link MalformedObjects} of {@code git-testing} are the one set of
+ * malformed-object tests of the module: {@code snapshot}, {@code history} and {@code changes} return them as
+ * {@code FAILED} with the detail {@code CorruptObjectException}, and each static member of the one reader converts them
+ * into a {@link CorruptObjectException} whose cause is the JGit exception.
  */
 @EnableGeneratorController
 @DisplayName("RepositoryReader (GDR-CORE-9)")
@@ -368,6 +395,77 @@ class RepositoryReaderTest {
                     "the missing tree of the parent is a failure, not an exception");
         }
 
+        @Test
+        @DisplayName("GDR-CORE-9: a malformed commit or tree in the walk is FAILED as CorruptObjectException")
+        void malformedObjectsInTheWalk(@InMemory Repository fixture) throws Exception {
+            var path = TestCommits.name();
+            // a parent whose tree line is no object id: JGit 7.8.1 RevWalk.next() parses the parents of the commit it
+            // returns, which raises InvalidObjectIdException
+            var broken = MalformedObjects.invalidTreeIdCommit(fixture);
+            var tip = commitAt(fixture, start(), treeWith(fixture, path, "tip-"), broken);
+            // a root commit whose directory tree ends inside its one entry: the tree walk of the path reads past its
+            // end with ArrayIndexOutOfBoundsException
+            var directory = TestCommits.name();
+            var name = TestCommits.name();
+            var truncated = truncatedCommit(fixture, directory, name);
+            var failed = GitResult.of(GitOutcome.FAILED, "CorruptObjectException");
+
+            assertAll(
+                    () -> assertEquals(failed, reader.history(fixture, tip.name(), path, 10),
+                            "a malformed parent commit is a failure, not an exception"),
+                    () -> assertEquals(failed, reader.history(fixture, truncated.name(), directory + "/" + name, 10),
+                            "a truncated tree is a failure, not an exception"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-9: a parent line naming an object the walk holds as a tree is FAILED as CorruptObjectException")
+        void parentNamingATree(@InMemory Repository fixture) throws Exception {
+            var path = TestCommits.name();
+            // the parent's parent line names its own tree: JGit 7.8.1 RevWalk.next() parses the parent, whose tree line
+            // the walk reads first, so RevWalk.lookupCommit finds a RevTree and casts it, raising ClassCastException
+            var parent = MalformedObjects.parentIsItsTreeCommit(fixture, treeWith(fixture, path, "parent-"));
+            var tip = commitAt(fixture, start(), treeWith(fixture, path, "tip-"), parent);
+
+            assertEquals(GitResult.of(GitOutcome.FAILED, "CorruptObjectException"),
+                    reader.history(fixture, tip.name(), path, 10), "a parent of another type is a failure");
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-9: a changing commit without author or committer, or with a committer time out of range, is FAILED")
+        void unreadableIdentities(@InMemory Repository fixture) throws Exception {
+            var path = TestCommits.name();
+            var tree = treeWith(fixture, path, "root-");
+            // JGit 7.8.1 RevCommit.getAuthorIdent and getCommitterIdent return null for a missing line, and
+            // RawParseUtils.parsePersonIdent hands seconds beyond Instant.MAX to Instant.ofEpochSecond, which throws
+            // DateTimeException; each commit is a root commit holding the path, so the history describes it
+            var withoutAuthor = MalformedObjects.withoutAuthorCommit(fixture, tree);
+            var withoutCommitter = MalformedObjects.withoutCommitterCommit(fixture, tree);
+            var malformedCommitter = MalformedObjects.malformedCommitterCommit(fixture, tree);
+            var outOfRange = MalformedObjects.committerOutOfRangeCommit(fixture, tree);
+            var failed = GitResult.of(GitOutcome.FAILED, "CorruptObjectException");
+
+            assertAll(
+                    () -> assertEquals(failed, reader.history(fixture, withoutAuthor.name(), path, 10),
+                            "a commit without an author line"),
+                    () -> assertEquals(failed, reader.history(fixture, withoutCommitter.name(), path, 10),
+                            "a commit without a committer line"),
+                    () -> assertEquals(failed, reader.history(fixture, malformedCommitter.name(), path, 10),
+                            "a commit whose committer line is no identity"),
+                    () -> assertEquals(failed, reader.history(fixture, outOfRange.name(), path, 10),
+                            "a committer time beyond Instant.MAX"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-9: a parent that ends within its header lines is FAILED as CorruptObjectException")
+        void parentEndingInItsHeader(@InMemory Repository fixture) throws Exception {
+            var path = TestCommits.name();
+            var parent = MalformedObjects.endsAfterTreeLineCommit(fixture, treeWith(fixture, path, "parent-"));
+            var tip = commitAt(fixture, start(), treeWith(fixture, path, "tip-"), parent);
+
+            assertEquals(GitResult.of(GitOutcome.FAILED, "CorruptObjectException"),
+                    reader.history(fixture, tip.name(), path, 10), "a parent cut off in its header is a failure");
+        }
+
         /** A generated start time that leaves room for later commits. */
         private static Instant start() {
             return Instant.ofEpochSecond(Generators.integers(0, Integer.MAX_VALUE / 2).next());
@@ -504,6 +602,578 @@ class RepositoryReaderTest {
                                     () -> assertEquals(GitResult.of(GitOutcome.NOT_FOUND, "to: not found"),
                                             reader.changes(repository, id, other), "to is no commit")))));
         }
+    }
+
+    /** A well-formed commit whose root tree holds one directory whose tree ends inside its one entry. */
+    private static ObjectId truncatedCommit(Repository repository, String directory, String name) throws IOException {
+        return MalformedObjects.commit(repository,
+                MalformedObjects.truncatedDirectoryTree(repository, directory, name, TreeCut.IN_NAME), "m");
+    }
+
+    /**
+     * Asserts the mode lookup of the one entry of a tree cut off: JGit 7.8.1 {@code CanonicalTreeParser} reads the
+     * object id of an entry only when it is asked for, so an entry whose name and mode are whole and whose id is cut
+     * off ({@link TreeCut#IN_ID}) still gives its regular-file mode, while an entry cut inside its name converts.
+     */
+    private static void assertModeOfACutEntry(TreeCut cut, ModeLookup lookup, String message) throws IOException {
+        if (cut == TreeCut.IN_ID) {
+            assertEquals(Optional.of(FileMode.REGULAR_FILE), lookup.find(), message + ": the mode is whole");
+        } else {
+            assertCorrupt(ArrayIndexOutOfBoundsException.class, lookup::find, message);
+        }
+    }
+
+    /** A mode lookup of a path. */
+    @FunctionalInterface
+    private interface ModeLookup {
+
+        Optional<FileMode> find() throws IOException;
+    }
+
+    /** As {@link #assertModeOfACutEntry}, for the raw mode: {@code 100644} of an entry cut in its id. */
+    private static void assertRawModeOfACutEntry(TreeCut cut, RawModeLookup lookup, String message)
+            throws IOException {
+        if (cut == TreeCut.IN_ID) {
+            assertEquals(OptionalInt.of(FileMode.REGULAR_FILE.getBits()), lookup.find(),
+                    message + ": the mode is whole");
+        } else {
+            assertCorrupt(ArrayIndexOutOfBoundsException.class, lookup::find, message);
+        }
+    }
+
+    /** A raw-mode lookup of a path. */
+    @FunctionalInterface
+    private interface RawModeLookup {
+
+        OptionalInt find() throws IOException;
+    }
+
+    /** Asserts that a read throws CorruptObjectException whose cause is of the given class. */
+    private static void assertCorrupt(Class<? extends Throwable> cause, Executable read, String message) {
+        var thrown = assertThrows(CorruptObjectException.class, read, message);
+        assertInstanceOf(cause, thrown.getCause(), message + ": the JGit exception is the cause");
+    }
+
+    @Nested
+    @DisplayName("snapshot and changes on malformed objects")
+    class MalformedReads {
+
+        @ParameterizedTest
+        @EnumSource(TreeCut.class)
+        @DisplayName("GDR-CORE-9: a snapshot of a commit whose tree is cut off is FAILED as CorruptObjectException")
+        void snapshotOfATruncatedTree(TreeCut cut, @InMemory Repository repository) throws Exception {
+            var commit = MalformedObjects.commit(repository,
+                    MalformedObjects.truncatedDirectoryTree(repository, TestCommits.name(), TestCommits.name(), cut),
+                    "m");
+            var branch = TestCommits.name();
+            TestCommits.setRef(repository, GitIdentity.branchRef(branch), commit);
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED, "CorruptObjectException"),
+                            reader.snapshot(repository, branch), "by the branch"),
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED, "CorruptObjectException"),
+                            reader.snapshot(repository, commit.name()), "by the full commit id"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-9: changes with a commit that cannot be parsed or a tree cut off are FAILED as CorruptObjectException")
+        void changesOfMalformedObjects(@InMemory Repository repository) throws Exception {
+            var good = commit(repository, Map.of(TestCommits.name(), file())).name();
+            var invalidTree = MalformedObjects.invalidTreeIdCommit(repository).name();
+            var tree = parse(repository, good).getTree();
+            var endsEarly = MalformedObjects.endsAfterTreeLineCommit(repository, tree).name();
+            var truncated = truncatedCommit(repository, TestCommits.name(), TestCommits.name()).name();
+            var failed = GitResult.of(GitOutcome.FAILED, "CorruptObjectException");
+
+            assertAll(
+                    () -> assertEquals(failed, reader.changes(repository, good, invalidTree),
+                            "a tree line that is no object id"),
+                    () -> assertEquals(failed, reader.changes(repository, invalidTree, good),
+                            "the older commit malformed"),
+                    () -> assertEquals(failed, reader.changes(repository, good, endsEarly),
+                            "a commit cut off in its header"),
+                    () -> assertEquals(failed, reader.changes(repository, good, truncated), "a tree cut off"));
+        }
+    }
+
+    @Nested
+    @DisplayName("the one reader of objects")
+    class OneReader {
+
+        @Test
+        @DisplayName("a commit, the entry at its path and the blob are read through the one reader")
+        void readsAFileThroughTheOneReader(@InMemory Repository repository) throws Exception {
+            var path = nestedPath();
+            var content = content();
+            var commitId = commit(repository, Map.of(path, file(content), TestCommits.name(), file()));
+            int limit = content.getBytes(StandardCharsets.UTF_8).length;
+
+            try (RevWalk walk = new RevWalk(repository)) {
+                RevCommit commit = RepositoryReader.parseCommit(walk, commitId);
+                ObjectReader objects = walk.getObjectReader();
+                Optional<FileMode> mode = RepositoryReader.findMode(objects, path, commit.getTree());
+                ObjectId blob = RepositoryReader.findObjectId(objects, path, commit.getTree()).orElseThrow();
+                Optional<byte[]> read = RepositoryReader.readBlob(objects, blob, limit);
+
+                assertAll(
+                        () -> assertEquals(Optional.of(FileMode.REGULAR_FILE), mode, "the mode of the file"),
+                        () -> assertEquals(blobId(content), blob, "the blob of the file"),
+                        () -> assertArrayEquals(content.getBytes(StandardCharsets.UTF_8), read.orElseThrow(),
+                                "the content, a blob of exactly the limit included"),
+                        () -> assertEquals(Optional.empty(), RepositoryReader.readBlob(objects, blob, limit - 1),
+                                "a blob above the limit is not read"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-9: a loose blob above the limit is never opened, one within the limit is read")
+        void looseBlobAboveTheLimitIsNeverOpened(@LocalRepository Repository repository) throws Exception {
+            byte[] content = content().getBytes(StandardCharsets.UTF_8);
+            ObjectId blob;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                // an inserter of a repository on disk writes a loose object, which JGit 7.8.1 ObjectReader.open
+                // inflates whole below the stream file threshold (UnpackedObject.open)
+                blob = inserter.insert(Constants.OBJ_BLOB, content);
+                inserter.flush();
+            }
+            List<ObjectId> opened = new ArrayList<>();
+
+            try (ObjectReader objects = recordingOpens(repository.newObjectReader(), opened)) {
+                Optional<byte[]> above = RepositoryReader.readBlob(objects, blob, content.length - 1);
+                List<ObjectId> openedAbove = List.copyOf(opened);
+                Optional<byte[]> atTheLimit = RepositoryReader.readBlob(objects, blob, content.length);
+                Optional<byte[]> within = RepositoryReader.readBlob(objects, blob, content.length + 1);
+
+                assertAll(
+                        () -> assertEquals(Optional.empty(), above, "a blob above the limit is empty"),
+                        () -> assertEquals(List.of(), openedAbove, "a blob above the limit is never opened"),
+                        () -> assertArrayEquals(content, atTheLimit.orElseThrow(),
+                                "a blob of exactly the limit is read"),
+                        () -> assertArrayEquals(content, within.orElseThrow(), "a blob within the limit is read"),
+                        () -> assertEquals(List.of(blob, blob), opened,
+                                "a blob within the limit is opened once per read"));
+            }
+        }
+
+        /** A reader that records the id of every object it opens and otherwise reads through the delegate. */
+        private static ObjectReader recordingOpens(ObjectReader delegate, List<ObjectId> opened) {
+            return new ObjectReader.Filter() {
+
+                @Override
+                protected ObjectReader delegate() {
+                    return delegate;
+                }
+
+                @Override
+                public ObjectLoader open(AnyObjectId objectId, int typeHint) throws IOException {
+                    opened.add(objectId.copy());
+                    return super.open(objectId, typeHint);
+                }
+            };
+        }
+
+        @Test
+        @DisplayName("the two path lookups give the mode and the id of a file, a directory and a gitlink, and are empty for an absent path")
+        void pathLookups(@InMemory Repository repository) throws Exception {
+            var directory = TestCommits.name();
+            var file = directory + "/" + TestCommits.name();
+            var link = TestCommits.name();
+            var linked = TestCommits.commit(repository, null);
+            var blob = blobId(content());
+            ObjectId below;
+            ObjectId tree;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                var belowTree = new TreeFormatter();
+                belowTree.append(file.substring(directory.length() + 1), FileMode.REGULAR_FILE, blob);
+                below = inserter.insert(belowTree);
+                var root = new TreeFormatter();
+                root.append(directory, FileMode.TREE, below);
+                root.append(link, FileMode.GITLINK, linked);
+                tree = inserter.insert(root);
+                inserter.flush();
+            }
+            var absent = TestCommits.name();
+            var belowAFile = file + "/" + TestCommits.name();
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                assertAll(
+                        () -> assertEquals(Optional.of(FileMode.REGULAR_FILE),
+                                RepositoryReader.findMode(objects, file, tree), "the mode of a file"),
+                        () -> assertEquals(Optional.of(blob), RepositoryReader.findObjectId(objects, file, tree),
+                                "the blob of a file"),
+                        () -> assertEquals(Optional.of(FileMode.TREE),
+                                RepositoryReader.findMode(objects, directory, tree), "the mode of a directory"),
+                        () -> assertEquals(Optional.of(below), RepositoryReader.findObjectId(objects, directory, tree),
+                                "the tree of a directory"),
+                        () -> assertEquals(Optional.of(FileMode.GITLINK),
+                                RepositoryReader.findMode(objects, link, tree), "the mode of a gitlink"),
+                        () -> assertEquals(Optional.of(linked), RepositoryReader.findObjectId(objects, link, tree),
+                                "a gitlink names its commit"),
+                        () -> assertEquals(Optional.empty(), RepositoryReader.findMode(objects, absent, tree),
+                                "no mode for an absent path"),
+                        () -> assertEquals(Optional.empty(), RepositoryReader.findObjectId(objects, absent, tree),
+                                "no id for an absent path"),
+                        () -> assertEquals(Optional.empty(), RepositoryReader.findMode(objects, belowAFile, tree),
+                                "no mode for a path below a file"),
+                        () -> assertEquals(Optional.empty(), RepositoryReader.findObjectId(objects, belowAFile, tree),
+                                "no id for a path below a file"),
+                        () -> assertThrows(IllegalArgumentException.class,
+                                () -> RepositoryReader.findMode(objects, "", tree), "an empty path"),
+                        () -> assertThrows(IllegalArgumentException.class,
+                                () -> RepositoryReader.findObjectId(objects, "", tree), "an empty path"));
+            }
+        }
+
+        @ParameterizedTest
+        @EnumSource(TreeCut.class)
+        @DisplayName("the two path lookups convert a root or directory tree cut off, and pass a blob in place of a tree on")
+        void pathLookupsOnMalformedTrees(TreeCut cut, @InMemory Repository repository) throws Exception {
+            var directory = TestCommits.name();
+            var name = TestCommits.name();
+            var cutRoot = MalformedObjects.truncatedTree(repository, name, cut);
+            var cutDirectory = MalformedObjects.truncatedDirectoryTree(repository, directory, name, cut);
+            var inDirectory = directory + "/" + name;
+            ObjectId blobAsTree;
+            try (RevWalk walk = new RevWalk(repository)) {
+                blobAsTree = walk.parseCommit(MalformedObjects.treeIsBlobCommit(repository)).getTree();
+            }
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                assertAll(
+                        () -> assertModeOfACutEntry(cut, () -> RepositoryReader.findMode(objects, name, cutRoot),
+                                "mode in a root cut off"),
+                        () -> assertCorrupt(ArrayIndexOutOfBoundsException.class,
+                                () -> RepositoryReader.findObjectId(objects, name, cutRoot), "id in a root cut off"),
+                        () -> assertModeOfACutEntry(cut,
+                                () -> RepositoryReader.findMode(objects, inDirectory, cutDirectory),
+                                "mode in a directory cut off"),
+                        () -> assertCorrupt(ArrayIndexOutOfBoundsException.class,
+                                () -> RepositoryReader.findObjectId(objects, inDirectory, cutDirectory),
+                                "id in a directory cut off"),
+                        () -> assertThrows(IncorrectObjectTypeException.class,
+                                () -> RepositoryReader.findMode(objects, name, blobAsTree), "mode in a blob"),
+                        () -> assertThrows(IncorrectObjectTypeException.class,
+                                () -> RepositoryReader.findObjectId(objects, name, blobAsTree), "id in a blob"));
+            }
+        }
+
+        @Test
+        @DisplayName("the raw-mode lookup keeps a mode findMode canonicalises, and is empty for an absent path")
+        void rawModeLookup(@InMemory Repository repository) throws Exception {
+            var name = TestCommits.name();
+            var blob = blobId(content());
+            var rawTree = MalformedObjects.rawModeTree(repository, name, 0100666, blob);
+            ObjectId canonicalTree;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                var formatter = new TreeFormatter();
+                formatter.append(name, FileMode.REGULAR_FILE, blob);
+                canonicalTree = inserter.insert(formatter);
+                inserter.flush();
+            }
+            var absent = TestCommits.name();
+            var belowAFile = name + "/" + TestCommits.name();
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                assertAll(
+                        () -> assertEquals(OptionalInt.of(0100666), RepositoryReader.findRawMode(objects, name, rawTree),
+                                "the raw mode as the tree holds it"),
+                        () -> assertEquals(Optional.of(FileMode.REGULAR_FILE),
+                                RepositoryReader.findMode(objects, name, rawTree),
+                                "findMode canonicalises the same entry to a regular file"),
+                        () -> assertEquals(OptionalInt.of(FileMode.REGULAR_FILE.getBits()),
+                                RepositoryReader.findRawMode(objects, name, canonicalTree), "the raw mode of 100644"),
+                        () -> assertEquals(OptionalInt.empty(), RepositoryReader.findRawMode(objects, absent, rawTree),
+                                "no mode for an absent path"),
+                        () -> assertEquals(OptionalInt.empty(),
+                                RepositoryReader.findRawMode(objects, belowAFile, rawTree),
+                                "no mode for a path below a file"),
+                        () -> assertThrows(IllegalArgumentException.class,
+                                () -> RepositoryReader.findRawMode(objects, "", rawTree), "an empty path"));
+            }
+        }
+
+        @ParameterizedTest
+        @EnumSource(TreeCut.class)
+        @DisplayName("the raw-mode lookup converts a tree cut inside a name and reads the mode of an entry cut in its id")
+        void rawModeLookupOnMalformedTrees(TreeCut cut, @InMemory Repository repository) throws Exception {
+            var directory = TestCommits.name();
+            var name = TestCommits.name();
+            var cutRoot = MalformedObjects.truncatedTree(repository, name, cut);
+            var cutDirectory = MalformedObjects.truncatedDirectoryTree(repository, directory, name, cut);
+            var inDirectory = directory + "/" + name;
+            ObjectId blobAsTree;
+            try (RevWalk walk = new RevWalk(repository)) {
+                blobAsTree = walk.parseCommit(MalformedObjects.treeIsBlobCommit(repository)).getTree();
+            }
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                assertAll(
+                        () -> assertRawModeOfACutEntry(cut, () -> RepositoryReader.findRawMode(objects, name, cutRoot),
+                                "raw mode in a root cut off"),
+                        () -> assertRawModeOfACutEntry(cut,
+                                () -> RepositoryReader.findRawMode(objects, inDirectory, cutDirectory),
+                                "raw mode in a directory cut off"),
+                        () -> assertThrows(IncorrectObjectTypeException.class,
+                                () -> RepositoryReader.findRawMode(objects, name, blobAsTree), "raw mode in a blob"));
+            }
+        }
+
+        @Test
+        @DisplayName("the entry lookup reads the raw mode and the object id of a file, a directory and a gitlink in one")
+        void entryLookup(@InMemory Repository repository) throws Exception {
+            var file = "a" + TestCommits.name();
+            var directory = "b" + TestCommits.name();
+            var gitlink = "c" + TestCommits.name();
+            var blob = blobId(content());
+            var linked = blobId(content());
+            ObjectId subtree;
+            ObjectId tree;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                var below = new TreeFormatter();
+                below.append(TestCommits.name(), FileMode.REGULAR_FILE, blob);
+                subtree = inserter.insert(below);
+                var formatter = new TreeFormatter();
+                formatter.append(file, FileMode.REGULAR_FILE, blob);
+                formatter.append(directory, FileMode.TREE, subtree);
+                formatter.append(gitlink, FileMode.GITLINK, linked);
+                tree = inserter.insert(formatter);
+                inserter.flush();
+            }
+            var rawTree = MalformedObjects.rawModeTree(repository, file, 0100666, blob);
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                assertAll(
+                        () -> assertEquals(Optional.of(new RepositoryReader.PathEntry(FileMode.REGULAR_FILE.getBits(),
+                                blob)), RepositoryReader.findEntry(objects, file, tree), "a file"),
+                        () -> assertEquals(Optional.of(new RepositoryReader.PathEntry(FileMode.TREE.getBits(),
+                                subtree)), RepositoryReader.findEntry(objects, directory, tree), "a directory"),
+                        () -> assertEquals(Optional.of(new RepositoryReader.PathEntry(FileMode.GITLINK.getBits(),
+                                linked)), RepositoryReader.findEntry(objects, gitlink, tree), "a gitlink"),
+                        () -> assertEquals(Optional.of(new RepositoryReader.PathEntry(0100666, blob)),
+                                RepositoryReader.findEntry(objects, file, rawTree),
+                                "the raw mode as the tree holds it, not canonicalised"),
+                        () -> assertEquals(Optional.empty(),
+                                RepositoryReader.findEntry(objects, "d" + TestCommits.name(), tree), "an absent path"),
+                        () -> assertEquals(Optional.empty(),
+                                RepositoryReader.findEntry(objects, file + "/" + TestCommits.name(), tree),
+                                "a path below a file"),
+                        () -> assertThrows(IllegalArgumentException.class,
+                                () -> RepositoryReader.findEntry(objects, "", tree), "an empty path"),
+                        () -> assertThrows(NullPointerException.class,
+                                () -> new RepositoryReader.PathEntry(0, null), "no object id"));
+            }
+        }
+
+        @ParameterizedTest
+        @EnumSource(TreeCut.class)
+        @DisplayName("the entry lookup converts every malformed tree, an entry cut in its id included, with the JGit cause")
+        void entryLookupOnMalformedTrees(TreeCut cut, @InMemory Repository repository) throws Exception {
+            var directory = TestCommits.name();
+            var name = TestCommits.name();
+            var cutRoot = MalformedObjects.truncatedTree(repository, name, cut);
+            var cutDirectory = MalformedObjects.truncatedDirectoryTree(repository, directory, name, cut);
+            var inDirectory = directory + "/" + name;
+            ObjectId blobAsTree;
+            try (RevWalk walk = new RevWalk(repository)) {
+                blobAsTree = walk.parseCommit(MalformedObjects.treeIsBlobCommit(repository)).getTree();
+            }
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                assertAll(
+                        () -> assertCorrupt(ArrayIndexOutOfBoundsException.class,
+                                () -> RepositoryReader.findEntry(objects, name, cutRoot), "entry in a root cut off"),
+                        () -> assertCorrupt(ArrayIndexOutOfBoundsException.class,
+                                () -> RepositoryReader.findEntry(objects, inDirectory, cutDirectory),
+                                "entry in a directory cut off"),
+                        () -> assertThrows(IncorrectObjectTypeException.class,
+                                () -> RepositoryReader.findEntry(objects, name, blobAsTree), "entry in a blob"));
+            }
+        }
+
+        @Test
+        @DisplayName("each parse member converts each malformed commit into CorruptObjectException with the JGit cause")
+        void parseMembersConvert(@InMemory Repository repository) throws Exception {
+            var tree = MalformedObjects.emptyTree(repository);
+            var shapes = Map.<ObjectId, Class<? extends Throwable>>of(
+                    MalformedObjects.invalidTreeIdCommit(repository), InvalidObjectIdException.class,
+                    MalformedObjects.invalidParentIdCommit(repository, tree), InvalidObjectIdException.class,
+                    MalformedObjects.endsAfterTreeLineCommit(repository, tree), ArrayIndexOutOfBoundsException.class,
+                    MalformedObjects.parentIsItsTreeCommit(repository, tree), ClassCastException.class);
+
+            assertAll(shapes.entrySet().stream().<Executable>map(shape -> () -> {
+                var id = shape.getKey();
+                byte[] raw;
+                try (ObjectReader objects = repository.newObjectReader()) {
+                    raw = objects.open(id, Constants.OBJ_COMMIT).getBytes();
+                }
+                assertAll(
+                        () -> assertCorrupt(shape.getValue(), () -> parseFresh(repository,
+                                walk -> RepositoryReader.parseCommit(walk, id)), "parseCommit"),
+                        () -> assertCorrupt(shape.getValue(), () -> parseFresh(repository,
+                                walk -> RepositoryReader.parseAny(walk, id)), "parseAny"),
+                        () -> assertCorrupt(shape.getValue(), () -> parseFresh(repository,
+                                walk -> RepositoryReader.parseRaw(walk, id, raw)), "parseRaw"));
+            }));
+        }
+
+        @Test
+        @DisplayName("a walk over a malformed ancestor converts in isMergedInto and next")
+        void walksConvert(@InMemory Repository repository) throws Exception {
+            var broken = MalformedObjects.invalidTreeIdCommit(repository);
+            var tip = MalformedObjects.commit(repository, MalformedObjects.emptyTree(repository), "m", broken);
+            var other = TestCommits.commit(repository, null);
+
+            assertAll(
+                    () -> assertCorrupt(InvalidObjectIdException.class, () -> parseFresh(repository,
+                            walk -> RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, other),
+                                    RepositoryReader.parseCommit(walk, tip))), "isMergedInto"),
+                    () -> assertCorrupt(InvalidObjectIdException.class, () -> parseFresh(repository, walk -> {
+                        walk.markStart(RepositoryReader.parseCommit(walk, tip));
+                        return RepositoryReader.next(walk, tip);
+                    }), "next"));
+        }
+
+        @Test
+        @DisplayName("next gives every commit of a walk and is empty at its end; isMergedInto answers for a sound history")
+        void soundWalks(@InMemory Repository repository) throws Exception {
+            var root = TestCommits.commit(repository, null);
+            var tip = TestCommits.commit(repository, root);
+            var other = TestCommits.commit(repository, null);
+
+            try (RevWalk walk = new RevWalk(repository)) {
+                walk.markStart(RepositoryReader.parseCommit(walk, tip));
+                var first = RepositoryReader.next(walk, tip);
+                var second = RepositoryReader.next(walk, tip);
+                var end = RepositoryReader.next(walk, tip);
+                assertAll(
+                        () -> assertEquals(tip, first.orElseThrow(), "the tip first"),
+                        () -> assertEquals(root, second.orElseThrow(), "then its parent"),
+                        () -> assertEquals(Optional.empty(), end, "empty at the end"));
+            }
+            try (RevWalk walk = new RevWalk(repository)) {
+                var tipCommit = RepositoryReader.parseCommit(walk, tip);
+                assertAll(
+                        () -> assertTrue(RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, root),
+                                tipCommit), "an ancestor"),
+                        () -> assertFalse(RepositoryReader.isMergedInto(walk,
+                                RepositoryReader.parseCommit(walk, other), tipCommit), "an unrelated commit"));
+            }
+        }
+
+        @Test
+        @DisplayName("committer converts a missing, malformed or out-of-range committer and returns a sound one")
+        void committer(@InMemory Repository repository) throws Exception {
+            var tree = MalformedObjects.emptyTree(repository);
+            var sound = MalformedObjects.commit(repository, tree, "m");
+
+            try (RevWalk walk = new RevWalk(repository)) {
+                var withoutCommitter = RepositoryReader.parseCommit(walk,
+                        MalformedObjects.withoutCommitterCommit(repository, tree));
+                var malformed = RepositoryReader.parseCommit(walk,
+                        MalformedObjects.malformedCommitterCommit(repository, tree));
+                var outOfRange = RepositoryReader.parseCommit(walk,
+                        MalformedObjects.committerOutOfRangeCommit(repository, tree));
+                var soundCommit = RepositoryReader.parseCommit(walk, sound);
+                assertAll(
+                        () -> assertNull(assertThrows(CorruptObjectException.class,
+                                        () -> RepositoryReader.committer(withoutCommitter), "no committer line").getCause(),
+                                "nothing was thrown to keep"),
+                        () -> assertThrows(CorruptObjectException.class,
+                                () -> RepositoryReader.committer(malformed), "a committer line that is no identity"),
+                        () -> assertCorrupt(DateTimeException.class, () -> RepositoryReader.committer(outOfRange),
+                                "a committer time beyond Instant.MAX"),
+                        () -> assertEquals(MalformedObjects.builtAt("a").getWhenAsInstant(),
+                                RepositoryReader.committer(soundCommit).getWhenAsInstant(), "a sound committer"));
+            }
+        }
+
+        @Test
+        @DisplayName("author converts a missing author and returns a sound one, also beside an unreadable committer")
+        void author(@InMemory Repository repository) throws Exception {
+            var tree = MalformedObjects.emptyTree(repository);
+            var sound = MalformedObjects.commit(repository, tree, "m");
+
+            try (RevWalk walk = new RevWalk(repository)) {
+                var withoutAuthor = RepositoryReader.parseCommit(walk,
+                        MalformedObjects.withoutAuthorCommit(repository, tree));
+                var committerOutOfRange = RepositoryReader.parseCommit(walk,
+                        MalformedObjects.committerOutOfRangeCommit(repository, tree));
+                var soundCommit = RepositoryReader.parseCommit(walk, sound);
+                var expected = MalformedObjects.builtAt("a");
+                assertAll(
+                        () -> assertNull(assertThrows(CorruptObjectException.class,
+                                        () -> RepositoryReader.author(withoutAuthor), "no author line").getCause(),
+                                "nothing was thrown to keep"),
+                        () -> assertEquals(expected.getWhenAsInstant(),
+                                RepositoryReader.author(committerOutOfRange).getWhenAsInstant(),
+                                "the author line is read on its own, whatever the committer line holds"),
+                        () -> assertEquals(expected.getName(), RepositoryReader.author(soundCommit).getName(),
+                                "the name of a sound author"),
+                        () -> assertEquals(expected.getWhenAsInstant(),
+                                RepositoryReader.author(soundCommit).getWhenAsInstant(), "the time of a sound author"));
+            }
+        }
+
+        @Test
+        @DisplayName("a commit above the walk's load limit converts LargeObjectException")
+        void largeCommit(@InMemory Repository repository) throws Exception {
+            int size = MalformedObjects.WALK_LOAD_LIMIT + 1;
+            var large = MalformedObjects.largeCommit(repository, MalformedObjects.emptyTree(repository), size);
+            ((InMemoryRepository) repository).getObjectDatabase().getReaderOptions().setStreamFileThreshold(size);
+
+            assertCorrupt(LargeObjectException.class,
+                    () -> parseFresh(repository, walk -> RepositoryReader.parseCommit(walk, large)), "parseCommit");
+        }
+
+        @Test
+        @DisplayName("a read passes other exceptions on, and a blob read refuses a missing object, a tree within the limit and a negative limit")
+        void reads(@InMemory Repository repository) throws Exception {
+            var tree = MalformedObjects.emptyTree(repository);
+            var blob = blobId(content());
+            var refused = new IllegalStateException();
+            var missing = new MissingObjectException(blob, Constants.OBJ_BLOB);
+            ObjectId largerTree;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                var formatter = new TreeFormatter();
+                formatter.append(TestCommits.name(), FileMode.REGULAR_FILE, blob);
+                largerTree = inserter.insert(formatter);
+                inserter.flush();
+            }
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                assertAll(
+                        () -> assertSame(refused, assertThrows(IllegalStateException.class,
+                                () -> RepositoryReader.read(tree, "tree", () -> {
+                                    throw refused;
+                                }), "another unchecked exception"), "propagates unchanged"),
+                        () -> assertSame(missing, assertThrows(MissingObjectException.class,
+                                () -> RepositoryReader.read(tree, "tree", () -> {
+                                    throw missing;
+                                }), "an IOException"), "propagates unchanged"),
+                        () -> assertThrows(MissingObjectException.class,
+                                () -> RepositoryReader.readBlob(objects, blob, 1), "a missing blob"),
+                        () -> assertThrows(IncorrectObjectTypeException.class,
+                                () -> RepositoryReader.readBlob(objects, tree, 1), "a tree is no blob"),
+                        () -> assertEquals(Optional.empty(), RepositoryReader.readBlob(objects, largerTree, 0),
+                                "JGit 7.8.1 getObjectSize does not check the type: a tree above the limit is empty"),
+                        () -> assertThrows(IllegalArgumentException.class,
+                                () -> RepositoryReader.readBlob(objects, blob, -1), "a negative limit"));
+            }
+        }
+
+        /** Runs a read on a walk of its own, so no earlier parse leaves an object in its pool. */
+        private static <T> T parseFresh(Repository repository, WalkRead<T> read) throws IOException {
+            try (RevWalk walk = new RevWalk(repository)) {
+                return read.read(walk);
+            }
+        }
+    }
+
+    /** A read on a walk. */
+    @FunctionalInterface
+    private interface WalkRead<T> {
+
+        T read(RevWalk walk) throws IOException;
     }
 
     @Test

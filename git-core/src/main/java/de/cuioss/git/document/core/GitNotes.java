@@ -95,8 +95,12 @@ public final class GitNotes {
      * <li>{@link GitOutcome#NOT_FOUND}: {@code commitId} is no full commit id or no commit of the repository
      * (detail {@code commit: not a full commit id} or {@code commit: not found}), the notes reference does not exist
      * ({@code notesRef: not found}), or the commit has no note under it ({@code note: not found});</li>
-     * <li>{@link GitOutcome#FAILED}: an I/O failure, a notes reference that points at no commit included; the detail
-     * names the exception class.</li>
+     * <li>{@link GitOutcome#FAILED}: an I/O failure, a notes reference that points at no commit included; a commit or
+     * a notes commit JGit cannot parse, read through {@link RepositoryReader} ({@code CorruptObjectException}, with the
+     * JGit exception as its cause); or a notes tree or note too large to be read in one piece
+     * ({@code LargeObjectException} of JGit 7.8.1 {@code NoteMap.read}, {@code NoteMap.readTree} or
+     * {@code ObjectLoader.getBytes()}, mapped by its class name, not converted); the detail names the exception
+     * class.</li>
      * </ul>
      *
      * @param repository the repository
@@ -126,13 +130,15 @@ public final class GitNotes {
             if (notesCommit == null) {
                 return GitResult.of(GitOutcome.NOT_FOUND, NOTES_REF + NOT_FOUND_REASON);
             }
-            NoteMap notes = NoteMap.read(reader, walk.parseCommit(notesCommit));
+            NoteMap notes = NoteMap.read(reader, RepositoryReader.parseCommit(walk, notesCommit));
             ObjectId note = notes.get(commit.get());
             if (note == null) {
                 return GitResult.of(GitOutcome.NOT_FOUND, "note: not found");
             }
             return GitResult.ok(reader.open(note, Constants.OBJ_BLOB).getBytes());
         } catch (IOException | LargeObjectException e) {
+            // a result mapping, not a conversion: the remaining LargeObjectException is the size refusal of JGit
+            // 7.8.1 NoteMap.read, NoteMap.readTree and the note blob's getBytes(), APIs RepositoryReader does not wrap
             return JGitRepositoryOperations.failure(e);
         }
     }

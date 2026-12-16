@@ -31,7 +31,8 @@ import org.jspecify.annotations.Nullable;
  * caller with the caller's address, and hands the call to the {@link CloneWrites} of the opened clone. The directory is
  * asked on every call and nothing is cached; a non-success of the directory is the result of the call, passed on, with
  * nothing read, written or pushed. The class holds no state of its own beyond the two collaborators, so the one place
- * that resolves an author is not the public facade, which only delegates.
+ * that resolves an author is not the public facade, which only delegates. It is a part of the {@link StoreClone}
+ * ({@link StoreClone#authored()}), built by {@link CloneOpening} with the other parts.
  */
 final class AuthoredWrites {
 
@@ -40,6 +41,9 @@ final class AuthoredWrites {
 
     /** The name of the attestation argument in the null check of every operation that takes one. */
     private static final String ATTESTATION = "attestation";
+
+    /** The name of the receipt argument in the null check of the save and the finalize. */
+    private static final String RECEIPT = "receipt";
 
     private final CloneWrites writes;
 
@@ -51,16 +55,15 @@ final class AuthoredWrites {
     }
 
     /**
-     * Builds the author-resolving writes over an opened clone.
+     * Builds the author-resolving writes over the writes of an opened clone.
      *
-     * @param clone     the opened clone
-     * @param providers the selected providers, whose person directory resolves every author
+     * @param writes  the writes of the opened clone
+     * @param persons the active person directory, which resolves every author
      * @return the writes
      * @throws NullPointerException if an argument is {@code null}
      */
-    static AuthoredWrites over(StoreClone clone, StoreProviders providers) {
-        return new AuthoredWrites(Objects.requireNonNull(clone, "clone").writes(),
-                Objects.requireNonNull(providers, "providers").persons());
+    static AuthoredWrites over(CloneWrites writes, PersonDirectory persons) {
+        return new AuthoredWrites(Objects.requireNonNull(writes, "writes"), Objects.requireNonNull(persons, "persons"));
     }
 
     /**
@@ -163,22 +166,25 @@ final class AuthoredWrites {
      * @param expectedBlobIds the blob ids the caller loaded per path
      * @param message         the commit message
      * @param step            the per-attempt step, or {@code null} for none
+     * @param receipt         the receipt of the call, filled by the save before its events are emitted
      * @return the result of the save
      * @throws NullPointerException if an argument other than {@code step} is {@code null}; an exception of the
      *                              directory propagates unchanged
      */
     SaveResult save(Caller caller, Attestation attestation, DocumentKey key, Map<String, String> expectedBlobIds,
-            String message, @Nullable SaveStep step) {
+            String message, @Nullable SaveStep step, SaveReceipt receipt) {
         Objects.requireNonNull(caller, CALLER);
         Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(expectedBlobIds, "expectedBlobIds");
         Objects.requireNonNull(message, "message");
+        Objects.requireNonNull(receipt, RECEIPT);
         StoreResult<Author> author = author(caller);
         if (!author.isOk()) {
             return SaveResult.NotSaved.of(author);
         }
-        return writes.save(Objects.requireNonNull(author.value()), attestation, key, expectedBlobIds, message, step);
+        return writes.save(Objects.requireNonNull(author.value()), attestation, key, expectedBlobIds, message, step,
+                receipt);
     }
 
     /**
@@ -189,19 +195,22 @@ final class AuthoredWrites {
      * @param attestation      what the application attests about the caller
      * @param key              the document or numbered entry
      * @param expectedCommitId the commit to finalize, or {@code null} for the tip of the branch
+     * @param receipt          the receipt of the call, filled by the finalize before its events are emitted
      * @return the result of the finalize
      * @throws NullPointerException if an argument other than {@code expectedCommitId} is {@code null}; an exception of
      *                              the directory propagates unchanged
      */
     StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
-            @Nullable String expectedCommitId) {
+            @Nullable String expectedCommitId, SaveReceipt receipt) {
         Objects.requireNonNull(caller, CALLER);
         Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(receipt, RECEIPT);
         StoreResult<Author> author = author(caller);
         if (!author.isOk()) {
             return new StoreResult<>(author.outcome(), null, author.detail());
         }
-        return writes.finalizeVersion(Objects.requireNonNull(author.value()), attestation, key, expectedCommitId);
+        return writes.finalizeVersion(Objects.requireNonNull(author.value()), attestation, key, expectedCommitId,
+                receipt);
     }
 }

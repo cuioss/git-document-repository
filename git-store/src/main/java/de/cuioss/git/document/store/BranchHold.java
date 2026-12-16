@@ -35,9 +35,9 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.InCoreMerger;
 import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.core.RepositoryOperations.FetchInput;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
-import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
@@ -118,9 +118,13 @@ import org.jspecify.annotations.Nullable;
  * hold, the commit's whole history is checked again with the new list, and a commit on a history it would hold is
  * refused with {@code <target branch>}{@value #HELD_BEFORE}{@code <offending commit id>}.
  * <p>
- * Expected failures are results: an {@link IOException} of the clone, a malformed commit ({@link CommitParsing}) and a
- * tree that ends inside an entry included, and JGit's {@link LargeObjectException} for an object too large to load are the passed-on
- * {@link GitOutcome#FAILED} naming the class of the exception, and a configured allowed-signers file that cannot be read
+ * Expected failures are results: an {@link IOException} of the clone is the passed-on {@link GitOutcome#FAILED} naming the
+ * class of the exception. Every commit, tree and blob the hold reads is read through {@link RepositoryReader} of
+ * {@code git-core}, which converts JGit's unchecked parse failures, a tree that ends inside an entry and an object too
+ * large to load included, into a {@link CorruptObjectException} with the JGit exception as its cause, so such an object
+ * is that failure, naming {@code CorruptObjectException}; the hold keeps no conversion of its own. A tree too large for
+ * the merger of an offending merge is the refusal {@link InCoreMerger#attempt} maps in {@code git-core}, so that merge
+ * takes its first parent's state. A configured allowed-signers file that cannot be read
  * is the result of {@link AllowedSigners#from}. Every other exception propagates. Nothing this class logs or returns
  * names a key, a principal or a path (GDR-NFR-3); a detail names a reference and a commit id only.
  */
@@ -215,9 +219,9 @@ final class BranchHold {
                 }
             }
         }
-        // as for a hold: an unreadable clone, a malformed commit, and JGit 7.8.1's unchecked LargeObjectException end
-        // the open as a result
-        catch (IOException | LargeObjectException e) {
+        // as for a hold: an unreadable clone and a malformed or too large commit (RepositoryReader) end the open as a
+        // result
+        catch (IOException e) {
             return failed(e.getClass());
         }
         return holdAll(updates, true);
@@ -255,9 +259,10 @@ final class BranchHold {
     private boolean reaches(ObjectId tip, ObjectId commit) throws IOException {
         try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
             walk.setRetainBody(false);
-            walk.markStart(CommitParsing.parseCommit(walk, tip));
-            for (RevCommit next = CommitParsing.next(walk, tip); next != null; next = CommitParsing.next(walk, tip)) {
-                if (next.equals(commit)) {
+            walk.markStart(RepositoryReader.parseCommit(walk, tip));
+            for (Optional<RevCommit> next = RepositoryReader.next(walk, tip); next.isPresent();
+                 next = RepositoryReader.next(walk, tip)) {
+                if (next.get().equals(commit)) {
                     return true;
                 }
             }
@@ -312,7 +317,7 @@ final class BranchHold {
         // checked before the push; its history counts as checked only when every parent is a tip this hold checked
         boolean onChecked = true;
         try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
-            for (RevCommit parent : CommitParsing.parseCommit(walk, commit).getParents()) {
+            for (RevCommit parent : RepositoryReader.parseCommit(walk, commit).getParents()) {
                 onChecked &= checkedTips.containsValue(parent);
             }
         }
@@ -370,9 +375,9 @@ final class BranchHold {
             return StoreResult.ok(offending == null ? Optional.empty()
                     : Optional.of(branch + HELD_BEFORE + offending.name()));
         }
-        // as for a hold: an unreadable clone, a malformed commit or tree, and JGit 7.8.1's unchecked
-        // LargeObjectException for an object too large to load end the check as a result
-        catch (IOException | LargeObjectException e) {
+        // as for a hold: an unreadable clone and a malformed or too large commit or tree (RepositoryReader) end the
+        // check as a result
+        catch (IOException e) {
             return failed(e.getClass());
         }
     }
@@ -449,10 +454,10 @@ final class BranchHold {
             checkedWith = allowed;
             return StoreResult.ok(Boolean.TRUE);
         }
-        // an unreadable clone or a malformed commit or tree, and the unchecked LargeObjectException of
-        // JGit 7.8.1 ObjectLoader.getCachedBytes for an object too large to load, end the hold as a result; every
-        // other exception propagates
-        catch (IOException | LargeObjectException e) {
+        // an unreadable clone and a malformed or too large commit or tree, which every read of the hold converts into
+        // a CorruptObjectException through RepositoryReader, end the hold as a result; every other exception
+        // propagates
+        catch (IOException e) {
             return failed(e.getClass());
         }
     }
@@ -571,10 +576,18 @@ final class BranchHold {
     /**
      * Updates or deletes a reference of the hold. JGit 7.8.1 {@code RefUpdate} parses the old and the new commit, so
      * they are read as the walks of the hold read them.
+     * <p>
+     * {@code RefUpdate.updateImpl} of JGit 7.8.1 parses the commit the reference stands on ({@code safeParseOld}) and
+     * the new one ({@code safeParseNew}) with {@code RevWalk.parseAny}, so a malformed commit would escape it as JGit's
+     * unchecked parse failure, such as {@code InvalidObjectIdException}. {@link ReferenceUpdates#run} parses both first
+     * through the one reader ({@link RepositoryReader#parseAny}) on the walk of the hold, so a malformed commit ends the
+     * hold as the {@code CorruptObjectException} of every other read. One that another writer of the clone puts on the
+     * reference between that read and the update is not parsed first, and the expected old id of the update then fails
+     * the swap.
      */
     private RefUpdate.Result update(RefUpdate update, boolean delete) throws IOException {
         try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
-            return delete ? update.delete(walk) : update.update(walk);
+            return ReferenceUpdates.run(clone.repository(), walk, update, delete);
         }
     }
 
@@ -595,7 +608,7 @@ final class BranchHold {
             walk.setRetainBody(false);
             List<RevCommit> chain = new ArrayList<>();
             @Nullable ObjectId kept = null;
-            for (@Nullable RevCommit commit = CommitParsing.parseCommit(walk, fetched); commit != null;
+            for (@Nullable RevCommit commit = RepositoryReader.parseCommit(walk, fetched); commit != null;
                  commit = firstParent(walk, commit)) {
                 if (commit.equals(base)) {
                     kept = base;
@@ -606,13 +619,14 @@ final class BranchHold {
             walk.reset();
             walk.sort(RevSort.TOPO, true);
             walk.sort(RevSort.REVERSE, true);
-            walk.markStart(CommitParsing.parseCommit(walk, fetched));
+            walk.markStart(RepositoryReader.parseCommit(walk, fetched));
             if (kept != null) {
-                walk.markUninteresting(CommitParsing.parseCommit(walk, kept));
+                walk.markUninteresting(RepositoryReader.parseCommit(walk, kept));
             }
             var states = new States(repository, walk.getObjectReader());
-            for (RevCommit commit = CommitParsing.next(walk, fetched); commit != null;
-                 commit = CommitParsing.next(walk, fetched)) {
+            for (Optional<RevCommit> next = RepositoryReader.next(walk, fetched); next.isPresent();
+                 next = RepositoryReader.next(walk, fetched)) {
+                RevCommit commit = next.get();
                 var check = SignatureVerification.holdCheck(checks, commit, signers);
                 // an offense may take over the states of one the kept history resolved: judge on the whole history, as
                 // open does, before any merge is computed from the part of it walked here
@@ -637,7 +651,7 @@ final class BranchHold {
 
     /** The first parent of a commit, parsed; {@code null} for a root commit. */
     private static @Nullable RevCommit firstParent(RevWalk walk, RevCommit commit) throws IOException {
-        return commit.getParentCount() == 0 ? null : CommitParsing.parseCommit(walk, commit.getParent(0));
+        return commit.getParentCount() == 0 ? null : RepositoryReader.parseCommit(walk, commit.getParent(0));
     }
 
     private static @Nullable ObjectId tip(Repository repository, String ref) throws IOException {
@@ -666,7 +680,7 @@ final class BranchHold {
      * @param id   the object id
      * @param mode the raw mode
      */
-    private record Entry(ObjectId id, int mode) {
+    record Entry(ObjectId id, int mode) {
     }
 
     /**
@@ -746,7 +760,8 @@ final class BranchHold {
                 return false;
             }
             Set<ByteBuffer> twice = new HashSet<>();
-            Map<ByteBuffer, Entry> held = entries(commit.getTree(), offense.restored().keySet(), twice);
+            Map<ByteBuffer, Entry> held = BranchHold.entries(reader, commit.getTree(), offense.restored().keySet(),
+                    twice);
             return twice.isEmpty() && offense.restored().entrySet().stream()
                     .allMatch(file -> file.getValue().contains(held.get(file.getKey())));
         }
@@ -815,7 +830,7 @@ final class BranchHold {
         private Map<ByteBuffer, Set<Entry>> merged(RevCommit ours, RevCommit theirs, Set<ByteBuffer> paths)
                 throws IOException {
             List<ObjectId> bases = mergeBases(ours, theirs);
-            boolean firstParentOnly = bases.size() > 1 || refused(bases, ours, theirs);
+            boolean firstParentOnly = bases.size() > 1 || BranchHold.refused(repository, reader, bases, ours, theirs);
             // the merge base is not read for a merge that takes the first parent: its tree may be too large to load
             Map<ByteBuffer, Entry> original = firstParentOnly ? Map.of() : baseEntries(bases, paths);
             Map<ByteBuffer, Entry> left = entries(ours.getTree(), paths);
@@ -836,49 +851,13 @@ final class BranchHold {
             return restored;
         }
 
-        /**
-         * Whether JGit's merger refuses the trees of a merge with at most one merge base, for a path or a file mode it
-         * rejects, a tree with two entries of one name or a tree too large to load. It is given the trees alone, so it
-         * reads no commit.
-         *
-         * @throws CorruptObjectException if a tree ends inside an entry, which no check of a commit reads for a tree of
-         *                                the merge base: JGit 7.8.1 {@code CanonicalTreeParser} throws an unchecked
-         *                                {@code ArrayIndexOutOfBoundsException}
-         */
-        private boolean refused(List<ObjectId> bases, RevCommit ours, RevCommit theirs) throws IOException {
-            ThreeWayMerger trees = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
-            try (RevWalk walk = new RevWalk(reader); ObjectInserter inserter = repository.newObjectInserter()) {
-                ObjectId base = bases.isEmpty()
-                        ? inserter.insert(Constants.OBJ_TREE, new byte[0])
-                        : CommitParsing.parseCommit(walk, bases.getFirst()).getTree();
-                inserter.flush();
-                trees.setBase(base);
-                return rejects(trees, ours, theirs);
-            } catch (LargeObjectException e) {
-                return true;
-            } catch (ArrayIndexOutOfBoundsException e) {
-                throw new CorruptObjectException(ours, "tree");
-            }
-        }
-
-        /**
-         * Whether the merger, its base set, refuses the trees of two commits, by the rule of {@link InCoreMerger}
-         * itself ({@link InCoreMerger#attempt}).
-         *
-         * @throws IOException          if a tree cannot be read
-         * @throws LargeObjectException if a tree is too large to be read in one piece
-         */
-        private static boolean rejects(ThreeWayMerger trees, RevCommit ours, RevCommit theirs) throws IOException {
-            return InCoreMerger.attempt(trees, ours.getTree(), theirs.getTree()).refused();
-        }
-
         /** The states of the files in the first of the merge bases; none without a merge base. */
         private Map<ByteBuffer, Entry> baseEntries(List<ObjectId> bases, Set<ByteBuffer> paths) throws IOException {
             if (bases.isEmpty()) {
                 return Map.of();
             }
             try (RevWalk walk = new RevWalk(reader)) {
-                return entries(CommitParsing.parseCommit(walk, bases.getFirst()).getTree(), paths);
+                return entries(RepositoryReader.parseCommit(walk, bases.getFirst()).getTree(), paths);
             }
         }
 
@@ -894,38 +873,83 @@ final class BranchHold {
         private List<ObjectId> mergeBases(RevCommit ours, RevCommit theirs) throws IOException {
             try (RevWalk walk = new RevWalk(reader)) {
                 walk.setRevFilter(RevFilter.MERGE_BASE);
-                walk.markStart(CommitParsing.parseCommit(walk, ours));
-                walk.markStart(CommitParsing.parseCommit(walk, theirs));
+                walk.markStart(RepositoryReader.parseCommit(walk, ours));
+                walk.markStart(RepositoryReader.parseCommit(walk, theirs));
                 List<ObjectId> bases = new ArrayList<>();
-                for (@Nullable RevCommit found = CommitParsing.next(walk, ours); found != null;
-                     found = CommitParsing.next(walk, ours)) {
-                    bases.add(found.copy());
+                for (Optional<RevCommit> found = RepositoryReader.next(walk, ours); found.isPresent();
+                     found = RepositoryReader.next(walk, ours)) {
+                    bases.add(found.get().copy());
                 }
                 return bases;
             }
         }
 
-        /**
-         * The state of each of the paths in a tree, {@link BranchHold#ABSENT} for one it lacks. The paths are compared
-         * byte for byte, so a name that is not UTF-8, and an empty name, which JGit 7.8.1 {@code PathFilter.create}
-         * refuses, are found. Every path is that of a file, so a directory of the name is not taken for it: a tree may
-         * hold both, and an empty one added beside a file changes no file. A file the tree holds twice takes its first
-         * entry, the one a reader gets (JGit 7.8.1 {@code TreeWalk.forPath}).
-         *
-         * @throws CorruptObjectException if a tree on the way ends inside an entry
-         */
+        /** The state of each of the paths in a tree ({@link BranchHold#entries}). */
         private Map<ByteBuffer, Entry> entries(AnyObjectId tree, Set<ByteBuffer> paths) throws IOException {
-            return entries(tree, paths, new HashSet<>());
+            return BranchHold.entries(reader, tree, paths, new HashSet<>());
         }
+    }
 
-        /**
-         * The state of each of the paths in a tree, as {@link #entries(AnyObjectId, Set)} gives it, adding to
-         * {@code twice} every one of the paths the tree holds more than one file entry of.
-         *
-         * @throws CorruptObjectException if a tree on the way ends inside an entry
-         */
-        private Map<ByteBuffer, Entry> entries(AnyObjectId tree, Set<ByteBuffer> paths, Set<ByteBuffer> twice)
-                throws IOException {
+    /**
+     * Whether JGit's merger refuses the trees of a merge with at most one merge base, for a path or a file mode it
+     * rejects, a tree with two entries of one name or a tree too large to load, by the rule of {@link InCoreMerger}
+     * itself ({@link InCoreMerger#attempt}, which maps each of them in {@code git-core}). It is given the trees alone,
+     * so it reads no commit beyond the merge base.
+     * <p>
+     * The merger reads the trees with JGit 7.8.1 {@code CanonicalTreeParser}, which reads a tree that ends inside an
+     * entry past its end with an unchecked {@link ArrayIndexOutOfBoundsException}; no check of a commit reads a tree of
+     * the merge base, so the whole read runs through {@link RepositoryReader#read}, which converts it into the
+     * {@link CorruptObjectException} it means, named by our commit, with the JGit exception as its cause.
+     *
+     * @param repository the clone, whose merger and inserter the merge uses
+     * @param reader     the reader of the walk of the hold, through which the merge base is parsed
+     * @param bases      the merge bases of the two commits, at most one
+     * @param ours       our commit, parsed
+     * @param theirs     their commit, parsed
+     * @return whether the merger refuses the trees
+     * @throws CorruptObjectException if a commit or a tree of the merge is malformed, with the JGit exception as its
+     *                                cause
+     * @throws IOException            if an object cannot be read
+     */
+    static boolean refused(Repository repository, ObjectReader reader, List<ObjectId> bases, RevCommit ours,
+            RevCommit theirs) throws IOException {
+        ThreeWayMerger trees = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
+        return RepositoryReader.read(ours, "tree", () -> {
+            try (RevWalk walk = new RevWalk(reader); ObjectInserter inserter = repository.newObjectInserter()) {
+                ObjectId base = bases.isEmpty()
+                        ? inserter.insert(Constants.OBJ_TREE, new byte[0])
+                        : RepositoryReader.parseCommit(walk, bases.getFirst()).getTree();
+                inserter.flush();
+                trees.setBase(base);
+                return InCoreMerger.attempt(trees, ours.getTree(), theirs.getTree()).refused();
+            }
+        });
+    }
+
+    /**
+     * The state of each of the paths in a tree, {@link #ABSENT} for one it lacks, adding to {@code twice} every one of
+     * the paths the tree holds more than one file entry of. The paths are compared byte for byte, so a name that is not
+     * UTF-8, and an empty name, which JGit 7.8.1 {@code PathFilter.create} refuses, are found. Every path is that of a
+     * file, so a directory of the name is not taken for it: a tree may hold both, and an empty one added beside a file
+     * changes no file. A file the tree holds twice takes its first entry, the one a reader gets (JGit 7.8.1
+     * {@code TreeWalk.forPath}).
+     * <p>
+     * The walk runs through {@link RepositoryReader#read}: JGit 7.8.1 {@code CanonicalTreeParser.parseEntry} reads a
+     * tree that ends inside an entry past its end with an unchecked {@link ArrayIndexOutOfBoundsException}, which the one
+     * reader converts into the {@link CorruptObjectException} it means, named by the tree, with the JGit exception as its
+     * cause.
+     *
+     * @param reader the reader of the walk of the hold
+     * @param tree   the tree
+     * @param paths  the paths, each as the bytes a tree holds
+     * @param twice  receives the paths the tree holds twice
+     * @return the state of each path
+     * @throws CorruptObjectException if a tree on the way is malformed, with the JGit exception as its cause
+     * @throws IOException            if a tree cannot be read
+     */
+    static Map<ByteBuffer, Entry> entries(ObjectReader reader, AnyObjectId tree, Set<ByteBuffer> paths,
+            Set<ByteBuffer> twice) throws IOException {
+        return RepositoryReader.read(tree, "tree", () -> {
             Map<ByteBuffer, Entry> found = new HashMap<>();
             paths.forEach(path -> found.put(path, ABSENT));
             Set<ByteBuffer> seen = new HashSet<>();
@@ -945,18 +969,14 @@ final class BranchHold {
                     }
                 }
             }
-            // JGit 7.8.1 CanonicalTreeParser.parseEntry reads a tree that ends inside an entry past its end
-            catch (ArrayIndexOutOfBoundsException e) {
-                throw new CorruptObjectException(tree, "tree");
-            }
             return found;
-        }
+        });
+    }
 
-        /** Whether one of the paths lies below a directory. */
-        private boolean leadsTo(ByteBuffer directory, Set<ByteBuffer> paths) {
-            int length = directory.limit();
-            return paths.stream().anyMatch(path -> path.limit() > length && path.get(length) == '/'
-                    && path.duplicate().limit(length).equals(directory));
-        }
+    /** Whether one of the paths lies below a directory. */
+    private static boolean leadsTo(ByteBuffer directory, Set<ByteBuffer> paths) {
+        int length = directory.limit();
+        return paths.stream().anyMatch(path -> path.limit() > length && path.get(length) == '/'
+                && path.duplicate().limit(length).equals(directory));
     }
 }

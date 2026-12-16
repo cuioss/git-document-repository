@@ -36,6 +36,7 @@ import java.util.function.Supplier;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.CommitListener;
@@ -46,7 +47,6 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.tools.logging.CuiLogger;
-import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevWalk;
@@ -84,10 +84,9 @@ import org.jspecify.annotations.Nullable;
  * that is or descends from the saved commit clears the mark, the read after the next commit of {@code main} the store
  * delivers; the save itself stays successful. A read fails as a result when the tip or a blob of it cannot be read; any
  * other exception of a read propagates unchanged, out of {@code attach} after its rollback and out of the
- * {@link CommitListener} to the caller of the fetch, save or finalize that delivered the commit, and marks nothing
- * stale. Closing the
- * subscription {@code attach}
- * returns detaches the provider, so it can be attached again. The instance {@link java.util.ServiceLoader} creates
+ * {@link CommitListener} to the caller of the fetch, save or finalize that delivered the commit; the read after a commit
+ * marks the directory stale before the exception leaves, so the previous entries are never served as current. Closing
+ * the subscription {@code attach} returns detaches the provider, so it can be attached again. The instance {@link java.util.ServiceLoader} creates
  * through the public no-argument constructor is unconfigured and cannot be attached.
  * <p>
  * Resolving a pseudonym assigns none: only {@link #login(String, String)} holds a new pseudonym in memory for a pair
@@ -528,19 +527,30 @@ public final class GitPersonDirectory implements PersonDirectory {
     /**
      * Reads the entries again after a commit of {@code main}; a failed read, a result of {@link #load()}, marks the
      * directory stale and is logged. The read and the stale mark are one operation under the monitor of the instance, so
-     * no other read publishes between them and a failed read never marks a newer index stale. Every unchecked exception
-     * of the read propagates unchanged out of the {@link CommitListener} and, since {@code git-store} isolates no
-     * listener, to the caller of the fetch, save or finalize that delivered the commit; the published state is left as it
-     * was. Package-private as the seam of a test that reads a tip of the clone no fetch delivers.
+     * no other read publishes between them and a failed read never marks a newer index stale. An unchecked exception of
+     * the read is not caught: a {@code finally} that sees the read not completed marks the directory stale before the
+     * exception propagates unchanged out of the {@link CommitListener} and, since {@code git-store} isolates no listener,
+     * to the caller of the fetch, save or finalize that delivered the commit. Every later read then answers
+     * {@link StoreOutcome#UNAVAILABLE} until the next commit of {@code main} reads the entries again. Package-private as
+     * the seam of a test that reads a tip of the clone no fetch delivers.
      */
     synchronized void refresh() {
-        StoreResult<PersonIndex> read = load();
-        if (read.isOk()) {
-            return;
-        }
-        afterFailedRead.run();
-        if (markStale()) {
-            LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, personsRepository(), WHAT, read.detail());
+        boolean completed = false;
+        try {
+            StoreResult<PersonIndex> read = load();
+            completed = true;
+            if (read.isOk()) {
+                return;
+            }
+            afterFailedRead.run();
+            if (markStale()) {
+                LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, personsRepository(), WHAT, read.detail());
+            }
+        } finally {
+            if (!completed) {
+                // an unchecked exception of the read: the published entries are no longer current
+                markStale();
+            }
         }
     }
 
@@ -569,10 +579,11 @@ public final class GitPersonDirectory implements PersonDirectory {
      * catalogs share the repository.
      * <p>
      * The failures of reading the tip are results: {@link MainTip#read(Repository, MainTip.Scope)} returns those of the
-     * reference, the commit and the trees, and the blob read of {@link MainTip#content(String)} fails with an {@link IOException} or with the
-     * unchecked {@link LargeObjectException} that JGit 7.8.1 {@code ObjectLoader.getBytes(int)} declares for an object
-     * above its limit and, as {@code LargeObjectException.OutOfMemory}, for an array it cannot allocate; both become the
-     * passed-on {@link GitOutcome#FAILED} naming the exception class. A malformed YAML file is a result as well:
+     * reference, the commit and the trees, a tip commit or tree JGit cannot parse included, and the blob read of
+     * {@link MainTip#content(String)} fails with an {@link IOException}: {@link RepositoryReader#readBlob} of
+     * {@code git-core} turns the unchecked {@code LargeObjectException} JGit 7.8.1 raises for a blob it cannot hold in
+     * memory into a {@link org.eclipse.jgit.errors.CorruptObjectException}. Each becomes the passed-on
+     * {@link GitOutcome#FAILED} naming the exception class. A malformed YAML file is a result as well:
      * {@code DirectoryYaml} turns every {@code YamlEngineException} of snakeyaml-engine into
      * {@link StoreOutcome#MALFORMED}.
      *
@@ -596,7 +607,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         StoreResult<PersonIndex> indexed;
         try {
             indexed = PersonIndex.read(read, personsRepository(), previous);
-        } catch (IOException | LargeObjectException e) {
+        } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + e.getClass().getSimpleName()));
         }
         if (!indexed.isOk()) {
@@ -618,9 +629,12 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Tells whether a tip is a commit or descends from it; a tip or a commit the clone cannot read counts as lacking
-     * it, so the directory stays stale rather than serve an index that may lack the commit.
+     * it, so the directory stays stale rather than serve an index that may lack the commit. That includes a commit on
+     * the way JGit cannot parse, which {@link RepositoryReader} of {@code git-core} converts into a
+     * {@link org.eclipse.jgit.errors.CorruptObjectException}, and an id that is no object id. Package-private as the
+     * seam of a test that walks a history of the clone no fetch delivers.
      */
-    private static boolean contains(Repository repository, @Nullable String tipId, String commitId) {
+    static boolean contains(Repository repository, @Nullable String tipId, String commitId) {
         if (tipId == null) {
             return false;
         }
@@ -628,10 +642,13 @@ public final class GitPersonDirectory implements PersonDirectory {
             return true;
         }
         // JGit 7.8.1 RevWalk.isMergedInto(base, tip): true when a path of commits leads from tip to base, the merge
-        // base walk; it throws MissingObjectException, IncorrectObjectTypeException or IOException, caught here
+        // base walk; it throws MissingObjectException, IncorrectObjectTypeException or IOException, caught here, and
+        // RepositoryReader turns an unchecked parse failure of a commit on the way into CorruptObjectException, an
+        // IOException; ObjectId.fromString throws an IllegalArgumentException for an id that is no object id
         try (var walk = new RevWalk(repository)) {
-            return walk.isMergedInto(walk.parseCommit(ObjectId.fromString(commitId)),
-                    walk.parseCommit(ObjectId.fromString(tipId)));
+            return RepositoryReader.isMergedInto(walk,
+                    RepositoryReader.parseCommit(walk, ObjectId.fromString(commitId)),
+                    RepositoryReader.parseCommit(walk, ObjectId.fromString(tipId)));
         } catch (IOException | IllegalArgumentException e) {
             return false;
         }

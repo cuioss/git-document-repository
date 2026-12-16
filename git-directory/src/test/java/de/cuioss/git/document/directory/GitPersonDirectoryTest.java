@@ -61,12 +61,15 @@ import de.cuioss.git.document.store.StoreConfiguration;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreProviders;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -677,14 +680,15 @@ class GitPersonDirectoryTest {
 
     @Test
     // no data the reader accepts makes a read throw an unchecked exception, so it is planted inside the read itself,
-    // into the reference read of the clone the provider is attached to; a broad catch around the read would turn it
-    // into a failed result and a stale mark, which this test refutes (shouldBeStaleAfterFailedRefresh is the control
-    // of a failed result); the refresh is called through the package-private seam refresh()
-    @DisplayName("GDR-DIR-2: an unchecked exception of a refresh propagates unchanged and marks nothing stale")
+    // into the reference read of the clone the provider is attached to; the exception is not caught, so it is no
+    // failed result and is not logged (shouldBeStaleAfterFailedRefresh is the control of a failed result), but the
+    // directory fails closed; the refresh is called through the package-private seam refresh()
+    @DisplayName("GDR-DIR-2: an unchecked exception of a refresh propagates unchanged and leaves the reads UNAVAILABLE")
     void shouldPropagateUncheckedExceptionOfRefresh(@Remote LocalRemote remote) throws Exception {
         String bound = new Pseudonyms().next();
         String subject = word();
-        commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
+        Map<String, String> files = Map.of(path(bound), bound(hash(subject), word()));
+        commitOnMain(remote.repository(), files);
         var alias = word();
         var planted = new IllegalStateException(word());
         var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID)));
@@ -699,11 +703,19 @@ class GitPersonDirectoryTest {
                     "the unchecked exception propagates");
             clone.heal();
             var pseudonym = persons.pseudonym(AUTHORITY, subject);
+            var entry = persons.entry(bound);
+            commitOnMain(opened.repository(), files);
+            persons.refresh();
 
             assertAll(
                     () -> assertSame(planted, thrown, "the exception is passed on unchanged"),
-                    () -> assertEquals(bound, value(pseudonym), "the published index is served, not marked stale"),
-                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-102"));
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, pseudonym.outcome(),
+                            "the previous index is not served as current"),
+                    () -> assertEquals(GitPersonDirectory.STALE, pseudonym.detail(), "the fixed detail"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, entry.outcome(), "no entry is served"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-102"),
+                    () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)),
+                            "the next successful read of a new commit clears the mark"));
         }
     }
 
@@ -1022,5 +1034,29 @@ class GitPersonDirectoryTest {
                     () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(added)), "the new entry"),
                     () -> assertSame(before, value(persons.entry(kept)), "the unchanged entry is reused"));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: a tip whose history JGit cannot parse lacks the saved commit, so the directory stays stale")
+    void shouldTreatAnUnparsableHistoryAsLackingTheCommit(@InMemory Repository repository) throws Exception {
+        var empty = MalformedObjects.emptyTree(repository);
+        var saved = MalformedObjects.commit(repository, empty, word());
+        var afterHeader = MalformedObjects.commit(repository, empty, word(),
+                MalformedObjects.endsAfterTreeLineCommit(repository, empty));
+        var afterInvalidId = MalformedObjects.commit(repository, empty, word(),
+                MalformedObjects.invalidTreeIdCommit(repository));
+        var parentIsItsTree = MalformedObjects.parentIsItsTreeCommit(repository, empty);
+
+        assertAll(
+                () -> assertFalse(GitPersonDirectory.contains(repository, afterHeader.name(), saved.name()),
+                        "a parent that ends after its tree line"),
+                () -> assertFalse(GitPersonDirectory.contains(repository, afterInvalidId.name(), saved.name()),
+                        "a parent whose tree line is no object id"),
+                () -> assertFalse(GitPersonDirectory.contains(repository, parentIsItsTree.name(), saved.name()),
+                        "a tip whose parent line names its own tree"),
+                () -> assertFalse(GitPersonDirectory.contains(repository, saved.name(), afterHeader.name()),
+                        "the saved commit descends from none of them"),
+                () -> assertTrue(GitPersonDirectory.contains(repository, saved.name(), saved.name()),
+                        "the commit itself"));
     }
 }

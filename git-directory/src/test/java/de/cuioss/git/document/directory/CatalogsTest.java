@@ -62,11 +62,13 @@ import de.cuioss.git.document.store.CommitListener;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -1093,11 +1095,60 @@ class CatalogsTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-1: an attach on a clone whose main is a commit JGit cannot parse is FAILED, naming the converted class")
+    void shouldFailAttachOnMalformedTipCommit(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            MalformedObjects.writeLooseRef(opened.repository(), MainTip.MAIN,
+                    MalformedObjects.invalidTreeIdCommit(opened.repository()));
+
+            var failed = catalogs.attach(opened.writer(), opened.repository());
+            var resolved = catalogs.resolve("role", "auditor");
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                            failed.outcome(), "the attach passes the failed read on"),
+                    () -> assertEquals(MainTip.MAIN + ": " + CorruptObjectException.class.getSimpleName(),
+                            failed.detail(), "naming the converted class"),
+                    () -> assertEquals(Catalogs.NOT_ATTACHED, resolved.detail(), "nothing stays attached"));
+        }
+    }
+
+    @Test
+    // a tip of the clone that no fetch delivers is read through the package-private seam refresh()
+    @DisplayName("GDR-DIR-1: a refresh onto a commit JGit cannot parse marks the catalogs stale")
+    void shouldBeStaleAfterRefreshOntoMalformedCommit(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), files());
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+            MalformedObjects.writeLooseRef(opened.repository(), MainTip.MAIN,
+                    MalformedObjects.endsAfterTreeLineCommit(opened.repository(),
+                            MalformedObjects.emptyTree(opened.repository())));
+
+            catalogs.refresh();
+            var resolved = catalogs.resolve("role", "auditor");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, resolved.outcome(), "resolve while stale"),
+                    () -> assertEquals(Catalogs.STALE, resolved.detail(), "the fixed detail"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            "GIT_DIRECTORY-102: Could not read in repository " + alias
+                                    + " the catalogs, marking the directory stale"));
+        }
+    }
+
+    @Test
     // no data the reader accepts makes a read throw an unchecked exception, so it is planted inside the read itself,
-    // into the reference read of the clone the catalogs are attached to; a broad catch around the read would turn it
-    // into a failed result and a stale mark, which this test refutes (shouldBeStaleAfterFailedRefresh is the control
-    // of a failed result); the refresh is called through the package-private seam refresh()
-    @DisplayName("GDR-DIR-1: an unchecked exception of a refresh propagates unchanged and marks nothing stale")
+    // into the reference read of the clone the catalogs are attached to; the exception is not caught, so it is no
+    // failed result and is not logged (shouldBeStaleAfterFailedRefresh is the control of a failed result), but the
+    // catalogs fail closed; the refresh is called through the package-private seam refresh()
+    @DisplayName("GDR-DIR-1: an unchecked exception of a refresh propagates unchanged and leaves the reads UNAVAILABLE")
     void shouldPropagateUncheckedExceptionOfRefresh(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), files());
         var alias = word();
@@ -1113,11 +1164,20 @@ class CatalogsTest {
                     "the unchecked exception propagates");
             clone.heal();
             var resolved = catalogs.resolve("role", "auditor");
+            var entry = catalogs.entry("role:auditor");
+            commitOnMain(opened.repository(), files());
+            catalogs.refresh();
 
             assertAll(
                     () -> assertSame(planted, thrown, "the exception is passed on unchanged"),
-                    () -> assertTrue(value(resolved), "the published snapshot is served, not marked stale"),
-                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-102"));
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, resolved.outcome(),
+                            "the previous snapshot is not served as current"),
+                    () -> assertEquals(Catalogs.STALE, resolved.detail(), "the fixed detail"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), entry.outcome(),
+                            "entry while stale"),
+                    () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-102"),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"),
+                            "the next successful read of a new commit clears the mark"));
         }
     }
 

@@ -39,11 +39,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Opens the bare clone of one {@link StoreWriter}: checks the arguments of {@link StoreWriter#open}, builds the
- * {@link Providers} from the selected {@link StoreProviders}, whose person directory the writer itself holds, clones
- * the remote if the clone
+ * {@link Providers} from the selected {@link StoreProviders}, clones the remote if the clone
  * does not exist yet, opens the clone on a {@link RefusingFS}, refuses declared collections that hold one name twice
  * and a clone whose {@code origin} is not the registered remote, and builds the parts that work on the opened clone
- * into a {@link StoreClone} with its {@link CloneWrites} and {@link CloneSchedules}, which share the closed flag the
+ * into a {@link StoreClone} with its {@link CloneWrites}, the {@link AuthoredWrites} over them and the active person
+ * directory, and its {@link CloneSchedules}, which share the closed flag the
  * {@link ExplicitSave.Clone} carries, so a save or finalize reads it after a pause between two attempts: among them one {@link CommitSignatures} per clone over the
  * active signing key source and {@code signing.key}, whose presence is checked before anything is cloned, and the
  * {@link AnchorEngine} over the active anchor provider, the section {@code anchor}, that signing seam, the technical
@@ -65,18 +65,21 @@ final class CloneOpening {
      *
      * @param signing the active signing key source
      * @param anchor  the active anchor provider; {@code null} when none is active, so nothing is anchored
+     * @param persons the active person directory, which resolves the author of every draft, save and finalize
      */
-    record Providers(SigningKeySource signing, @Nullable AnchorProvider anchor) {
+    record Providers(SigningKeySource signing, @Nullable AnchorProvider anchor, PersonDirectory persons) {
 
         /**
-         * Checks the signing key source.
+         * Checks the signing key source and the person directory.
          *
          * @param signing the signing key source
          * @param anchor  the anchor provider, or {@code null}
-         * @throws NullPointerException if {@code signing} is {@code null}
+         * @param persons the person directory
+         * @throws NullPointerException if {@code signing} or {@code persons} is {@code null}
          */
         Providers {
             Objects.requireNonNull(signing, "signing");
+            Objects.requireNonNull(persons, "persons");
         }
     }
 
@@ -99,6 +102,43 @@ final class CloneOpening {
     record Arguments(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
     StoreConfiguration configuration, List<DocumentCollection> collections, RepositoryOperations operations,
     Clock clock, LeasePause pause) {
+
+        /**
+         * The arguments of the public {@link StoreWriter#open}, with the bounded backoff {@link LeasePause#backoff()}.
+         *
+         * @param storeRepository the repository of the registry
+         * @param gitDir          the git directory of the bare clone
+         * @param user            the technical user
+         * @param configuration   the configuration of the store
+         * @param collections     the declared collections of the repository
+         * @param operations      the repository operations of {@code git-core}
+         * @param clock           the clock of every commit time and of the due checks of the anchoring
+         * @return the arguments
+         */
+        static Arguments withBackoff(StoreRepository storeRepository, Path gitDir, TechnicalUser user,
+                StoreConfiguration configuration, List<DocumentCollection> collections, RepositoryOperations operations,
+                Clock clock) {
+            return new Arguments(storeRepository, gitDir, user, configuration, collections, operations, clock,
+                    LeasePause.backoff());
+        }
+    }
+
+    /**
+     * Opens the write path of a repository with the providers selected at start; see
+     * {@link StoreWriter#open(StoreRepository, Path, TechnicalUser, StoreConfiguration, List, StoreProviders, RepositoryOperations, Clock)}.
+     * The tests of the package pass the arguments with a pause that never sleeps.
+     *
+     * @param arguments the arguments of {@code open}, the pause included
+     * @param providers the selected providers
+     * @return the results of {@link StoreWriter#open}, with the writer as the value
+     * @throws NullPointerException if an argument or a collection is {@code null}
+     */
+    static StoreResult<StoreWriter> writer(Arguments arguments, StoreProviders providers) {
+        StoreResult<StoreClone> opened = open(arguments, providers);
+        if (!opened.isOk()) {
+            return new StoreResult<>(opened.outcome(), null, opened.detail());
+        }
+        return StoreResult.ok(new StoreWriter(Objects.requireNonNull(opened.value())));
     }
 
     /**
@@ -112,7 +152,7 @@ final class CloneOpening {
      */
     static StoreResult<StoreClone> open(Arguments arguments, StoreProviders providers) {
         Objects.requireNonNull(providers, "providers");
-        return open(arguments, new Providers(providers.signing(), providers.anchor()));
+        return open(arguments, new Providers(providers.signing(), providers.anchor(), providers.persons()));
     }
 
     private static StoreResult<StoreClone> open(Arguments arguments, Providers providers) {
@@ -191,7 +231,9 @@ final class CloneOpening {
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),
                                 attempts)),
                 schedules::triggerDueCheck, configuration.commit().requiredTrailers());
-        var opened = new StoreClone(bareClone, events, listeners, new StoreClone.Parts(writes, schedules, hold));
+        var authored = AuthoredWrites.over(writes, providers.persons());
+        var opened = new StoreClone(bareClone, events, listeners,
+                new StoreClone.Parts(writes, authored, schedules, hold));
         publish(guard, events, moved, opened);
         return StoreResult.ok(opened);
     }

@@ -44,7 +44,9 @@ Setup].
 |`GitTreeOperation` |The caller's code that derives the edits of one compare-and-swap attempt
 |`InCoreMerger` |Merges two commits into a tree
 |`MergeResult` |Result of a merge: `Merged`, `Conflicting` or `NotMerged`
-|`RepositoryReader` |Snapshot of a revision, history of a path, changed paths between two commits
+|`RepositoryReader` |Snapshot of a revision, history of a path, changed paths between two commits; the one reader of
+commits, objects, blobs and paths of every module, which turns JGit 7.8.1's unchecked parse failures into
+`CorruptObjectException` with the JGit exception as its cause
 |`GitNotes` |Reads and writes Git notes
 |`GitCoreLogMessages` |The log records of the module
 2+|*`de.cuioss.git.document.core.worktrees`*

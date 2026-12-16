@@ -29,6 +29,7 @@ import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.PersonDirectory;
+import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
@@ -131,6 +132,15 @@ import org.jspecify.annotations.Nullable;
  * version of the saved state, {@link Result.NotPerformed#allocatedKey()} holds the key of the number: the caller retries
  * under it, which resumes the finalize and allocates no second number.
  * <p>
+ * An exception of an {@link de.cuioss.git.document.store.IndexContributor} or a
+ * {@link de.cuioss.git.document.store.CommitListener} called after a save or a finalize of the transition pushed
+ * propagates in place of the result, as the store documents. The forms of {@link #perform}, {@link #complete} and
+ * {@link #reopen} that take a {@link SaveReceipt} leave the caller what was written all the same: the store records the
+ * commit of the save, also of the second save that rewrites a stale output, and the version of the finalize before
+ * those callbacks run, and the step records the key of the
+ * running number it allocated to a new entry before the commit is pushed (GDR-FORMS-9), so the caller finds the entry
+ * and performs the transition again under that key; a save that pushed nothing leaves the key of the call there.
+ * <p>
  * The current state is read through the bare clone of the writer, which the caller opens on the git directory it
  * passed to {@link StoreWriter#open}; this class only reads it, through the package-private {@link CloneReader}. This
  * class is the facade of the package-private {@link TransitionRunner}, which runs a transition over
@@ -160,6 +170,9 @@ public final class DocumentTransitions {
     /** The detail of a finalize that only completed an earlier finalize of another save. */
     static final String SAVED_NOT_FINALIZED_DETAIL = "finalize: an earlier finalize was completed, the saved state is not"
             + " finalized";
+
+    /** The name of the receipt argument in its null check. */
+    private static final String RECEIPT = "receipt";
 
     private final TransitionRunner runner;
 
@@ -269,12 +282,47 @@ public final class DocumentTransitions {
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
     public Result perform(Caller caller, Attestation attestation, DocumentKey key, String transition, Change change) {
+        return perform(caller, attestation, key, transition, change, new SaveReceipt());
+    }
+
+    /**
+     * Performs a transition of the workflow on a document or entry like
+     * {@link #perform(Caller, Attestation, DocumentKey, String, Change)} and records what it wrote in the caller's
+     * receipt (GDR-STORE-10, GDR-FORMS-9). The receipt is emptied first, before the other arguments are checked, so it
+     * holds nothing of an earlier call. The save and the finalize of the transition record there, before their
+     * events reach the indexes and the listeners, the commit they wrote and the version of the finalize; so does the
+     * second save that rewrites an output that is stale on the commit of an unchanged save, replacing the commit of the
+     * first, whose own save wrote no commit and recorded the tip of the target branch. A finalize that reached no
+     * version commit and a second save that saved nothing leave the commit recorded before them; the step of
+     * the first save of a new entry of a numbered kind replaces the key of the call with the key of the running number
+     * it allocated, before the commit is pushed, and a save that pushed nothing gets the key of the call back once it
+     * returned or threw. When an {@link de.cuioss.git.document.store.IndexContributor} or a
+     * {@link de.cuioss.git.document.store.CommitListener} throws after the push, its exception propagates in place of
+     * the result, and the receipt still holds the commit, the version of a completed finalize and the allocated key,
+     * under which the caller finds the entry and performs the transition again. One that throws while the events of
+     * the save before a finalize are emitted ends the call before the finalize runs, so the receipt then holds the
+     * commit of that save and no version. An {@code intermediate-save} writes
+     * only a draft and records nothing.
+     *
+     * @param caller      the caller: by its pseudonym the owner of the draft and the author of the commits
+     * @param attestation what the caller attests about themselves, as for the receipt-less form
+     * @param key         the document or entry, of the collection of the kind
+     * @param transition  the name of the transition
+     * @param change      the edits, the expected blob ids and the message of the call
+     * @param receipt     the receipt of this call, confined to its thread
+     * @return the results of {@link #perform(Caller, Attestation, DocumentKey, String, Change)}
+     * @throws NullPointerException     if an argument is {@code null}
+     * @throws IllegalArgumentException if the key is not of the collection of the kind
+     */
+    public Result perform(Caller caller, Attestation attestation, DocumentKey key, String transition, Change change,
+            SaveReceipt receipt) {
+        Objects.requireNonNull(receipt, RECEIPT).clear();
         Objects.requireNonNull(caller, "caller");
         Objects.requireNonNull(attestation, "attestation");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(transition, "transition");
         Objects.requireNonNull(change, "change");
-        return runner.perform(caller, attestation, key, transition, change);
+        return runner.perform(caller, attestation, key, transition, change, receipt);
     }
 
     /**
@@ -321,7 +369,31 @@ public final class DocumentTransitions {
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
     public Result complete(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change) {
-        return operate(caller, attestation, key, stage, change, TransitionCall.Operation.COMPLETE);
+        return complete(caller, attestation, key, stage, change, new SaveReceipt());
+    }
+
+    /**
+     * Completes a stage of a document like {@link #complete(Caller, Attestation, DocumentKey, String, Change)} and
+     * records the commit its save wrote in the caller's receipt before the events of the save reach the indexes and the
+     * listeners, so the receipt holds it also when one of them throws and its exception replaces the result. The
+     * receipt is emptied first, before the other arguments are checked, so it holds nothing of an earlier call. When the
+     * save changed nothing and the output is stale on the saved commit, the second save that rewrites it records its
+     * commit there in the same way; when that second save saves nothing, the receipt keeps the commit the first one
+     * recorded.
+     *
+     * @param caller      the caller, as for the receipt-less form
+     * @param attestation what the caller attests about themselves, as for {@link #perform}
+     * @param key         the document, of the collection of the kind
+     * @param stage       the name of the stage
+     * @param change      the edits of other files, the expected blob ids and the message
+     * @param receipt     the receipt of this call, confined to its thread
+     * @return the results of {@link #complete(Caller, Attestation, DocumentKey, String, Change)}
+     * @throws NullPointerException     if an argument is {@code null}
+     * @throws IllegalArgumentException if the key is not of the collection of the kind
+     */
+    public Result complete(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change,
+            SaveReceipt receipt) {
+        return operate(caller, attestation, key, stage, change, TransitionCall.Operation.COMPLETE, receipt);
     }
 
     /**
@@ -357,17 +429,38 @@ public final class DocumentTransitions {
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
     public Result reopen(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change) {
-        return operate(caller, attestation, key, stage, change, TransitionCall.Operation.REOPEN);
+        return reopen(caller, attestation, key, stage, change, new SaveReceipt());
+    }
+
+    /**
+     * Reopens a completed stage of a document like {@link #reopen(Caller, Attestation, DocumentKey, String, Change)} and
+     * records the commit its save wrote in the caller's receipt, as
+     * {@link #complete(Caller, Attestation, DocumentKey, String, Change, SaveReceipt)} does.
+     *
+     * @param caller      the caller, as for the receipt-less form
+     * @param attestation what the caller attests about themselves, as for {@link #perform}
+     * @param key         the document, of the collection of the kind
+     * @param stage       the name of the stage
+     * @param change      the edits of other files, the expected blob ids and the message
+     * @param receipt     the receipt of this call, confined to its thread
+     * @return the results of {@link #reopen(Caller, Attestation, DocumentKey, String, Change)}
+     * @throws NullPointerException     if an argument is {@code null}
+     * @throws IllegalArgumentException if the key is not of the collection of the kind
+     */
+    public Result reopen(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change,
+            SaveReceipt receipt) {
+        return operate(caller, attestation, key, stage, change, TransitionCall.Operation.REOPEN, receipt);
     }
 
     private Result operate(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change,
-            TransitionCall.Operation operation) {
+            TransitionCall.Operation operation, SaveReceipt receipt) {
+        Objects.requireNonNull(receipt, RECEIPT).clear();
         Objects.requireNonNull(caller, "caller");
         Objects.requireNonNull(attestation, "attestation");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(stage, "stage");
         Objects.requireNonNull(change, "change");
-        return runner.operate(caller, attestation, key, stage, change, operation);
+        return runner.operate(caller, attestation, key, stage, change, operation, receipt);
     }
 
     /**

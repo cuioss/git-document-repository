@@ -38,17 +38,28 @@ import org.jspecify.annotations.Nullable;
  * the coalescing trigger that hands one due check to the registered schedule after a save, a finalize or a fetch. The
  * locks and their order are those {@link StoreWriter} documents; this class adds none.
  * <p>
- * The two scheduled runners, the periodic fetch and the due check of the anchoring off the caller's thread, catch
- * nothing: the fetch and the due check report every expected failure as a result, which the runner logs and after
- * which the schedule goes on. An exception, one of a {@link CommitListener}, an {@link IndexContributor} or an
- * {@link AnchorProvider} included, propagates to the caller's executor, and a {@link ScheduledExecutorService} ends a
- * schedule whose run threw; a due check handed over after a save, a finalize or a fetch hands its exception to the
- * executor that ran it. A handed-over due check of a closed clone does not run, and every due check reads the closed
- * flag of the clone under the anchoring lock that {@link StoreClone#close()} takes ({@link AnchorEngine#dueCheck}).
+ * The two scheduled runners, the periodic fetch and the scheduled due check of the anchoring, catch nothing: the fetch
+ * and the due check report every expected failure as a result, which the runner logs and after which the schedule goes
+ * on. An exception, one of a {@link CommitListener}, an {@link IndexContributor} or an {@link AnchorProvider} included,
+ * propagates to the caller's executor, and a {@link ScheduledExecutorService} ends a schedule whose run threw, keeping
+ * the exception in the schedule's future. So that the end is never unseen, each scheduled run executes its body in a
+ * {@code try}/{@code finally} with a completion flag: a {@code finally} that sees the run not completed logs once
+ * ({@code GIT_STORE-116}) that the fetch or the anchoring schedule of the alias ended, without the exception, which a
+ * {@code finally} does not see; the caller reads it from {@link FetchSchedule#failure()} or
+ * {@link AnchorSchedule#failure()}. A due check handed over after a save, a finalize or a fetch is no scheduled run: it
+ * runs the plain due check, logs no end of a schedule and hands its exception to the executor that ran it. A
+ * handed-over due check of a closed clone does not run, and every due check reads the closed flag of the clone under
+ * the anchoring lock that {@link StoreClone#close()} takes ({@link AnchorEngine#dueCheck}).
  */
 final class CloneSchedules {
 
     private static final CuiLogger LOGGER = new CuiLogger(CloneSchedules.class);
+
+    /** The schedule of the periodic fetch, as {@code GIT_STORE-116} names it. */
+    static final String FETCH_SCHEDULE = "fetch";
+
+    /** The schedule of the periodic anchoring, as {@code GIT_STORE-116} names it. */
+    static final String ANCHORING = "anchoring";
 
     private final ExplicitSave.Clone clone;
     private final Transport transport;
@@ -147,14 +158,23 @@ final class CloneSchedules {
 
     /**
      * One run of the periodic fetch. A fetch that failed is a result, logged with its outcome, and the schedule goes
-     * on; an exception, one of a {@link CommitListener} or an {@link IndexContributor} included, propagates to the
-     * executor, which ends the schedule.
+     * on; an exception, one of a {@link CommitListener} or an {@link IndexContributor} included, is not caught: the
+     * {@code finally} logs that the schedule ended ({@code GIT_STORE-116}) and the exception propagates to the
+     * executor, which ends the schedule and keeps it for {@link FetchSchedule#failure()}.
      */
     private void periodicFetch() {
-        var fetched = fetch();
-        if (!fetched.isOk()) {
-            LOGGER.warn(GitStoreLogMessages.WARN.PERIODIC_FETCH_FAILED, clone.alias(),
-                    StoreResult.name(fetched.outcome()));
+        boolean completed = false;
+        try {
+            var fetched = fetch();
+            if (!fetched.isOk()) {
+                LOGGER.warn(GitStoreLogMessages.WARN.PERIODIC_FETCH_FAILED, clone.alias(),
+                        StoreResult.name(fetched.outcome()));
+            }
+            completed = true;
+        } finally {
+            if (!completed) {
+                LOGGER.warn(GitStoreLogMessages.WARN.SCHEDULE_ENDED, FETCH_SCHEDULE, clone.alias());
+            }
         }
     }
 
@@ -172,7 +192,7 @@ final class CloneSchedules {
     AnchorSchedule anchorPeriodically(ScheduledExecutorService executor) {
         var registration = new Registration(executor);
         long interval = nanos(transport.retryInterval());
-        ScheduledFuture<?> future = executor.scheduleWithFixedDelay(this::scheduledDueCheck, interval, interval,
+        ScheduledFuture<?> future = executor.scheduleWithFixedDelay(this::scheduledAnchoring, interval, interval,
                 TimeUnit.NANOSECONDS);
         anchorRegistration.set(registration);
         return new AnchorSchedule(future, () -> end(registration));
@@ -204,7 +224,7 @@ final class CloneSchedules {
             registration.executor.execute(() -> {
                 registration.queued.set(false);
                 if (!registration.ended && !closed.get()) {
-                    scheduledDueCheck();
+                    anchors.dueCheck(closed::get);
                 }
             });
         } catch (RejectedExecutionException e) {
@@ -236,12 +256,21 @@ final class CloneSchedules {
     }
 
     /**
-     * One due check off the caller's thread. An expected failure is a result of the due check ({@link AnchorEngine}
-     * logs it); an exception, one of an {@link AnchorProvider} included, propagates to the executor, which ends the
-     * schedule that ran it.
+     * One scheduled run of the anchoring, the command of {@link #anchorPeriodically}. An expected failure is a result of
+     * the due check ({@link AnchorEngine} logs it); an exception, one of an {@link AnchorProvider} included, is not
+     * caught: the {@code finally} logs that the schedule ended ({@code GIT_STORE-116}) and the exception propagates to
+     * the executor, which ends the schedule and keeps it for {@link AnchorSchedule#failure()}.
      */
-    private void scheduledDueCheck() {
-        anchors.dueCheck(closed::get);
+    private void scheduledAnchoring() {
+        boolean completed = false;
+        try {
+            anchors.dueCheck(closed::get);
+            completed = true;
+        } finally {
+            if (!completed) {
+                LOGGER.warn(GitStoreLogMessages.WARN.SCHEDULE_ENDED, ANCHORING, clone.alias());
+            }
+        }
     }
 
     private static long nanos(Duration duration) {

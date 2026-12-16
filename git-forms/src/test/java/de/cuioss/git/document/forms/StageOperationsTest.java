@@ -57,6 +57,7 @@ import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -390,6 +391,64 @@ class StageOperationsTest {
                     () -> assertEquals(Map.of("relevant", true), partOnRemote(remote, key, "triage"),
                             "completion removed, the part kept"),
                     () -> assertEquals(seeded, parent(remote.repository(), saved), "one save commit"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: complete with a receipt leaves the written commit in it when a listener throws after the push")
+    void completeLeavesTheCommitInTheReceipt(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, Map.of("relevant", true), null, null);
+        var thrown = new IllegalStateException("listener");
+        try (var fixture = open(remote)) {
+            var receipt = new SaveReceipt();
+            var transitions = fixture.transitions();
+            var operation = change(List.of());
+            IllegalStateException failure;
+            try (var onTarget = fixture.writer().subscribe(StoreReferences.target(key), (branch, commitId) -> {
+                     throw thrown;
+                 })) {
+                failure = assertThrows(IllegalStateException.class,
+                        () -> transitions.complete(AUTHOR, ATTESTATION, key, "triage", operation, receipt),
+                        "the exception of the listener replaces the result");
+            }
+
+            var saved = Objects.requireNonNull(tip(remote.repository(), StoreReferences.target(key)), "the target");
+            assertAll(
+                    () -> assertSame(thrown, failure, "the exception passes unchanged"),
+                    () -> assertTrue(partOnRemote(remote, key, "triage").containsKey(Stages.COMPLETION),
+                            "the completion was saved"),
+                    () -> assertEquals(Optional.of(saved.name()), receipt.commitId(), "the written commit"),
+                    () -> assertEquals(Optional.of(key), receipt.key(), "the key of the operation"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: reopen with a receipt leaves the written commit in it when a listener throws after the push")
+    void reopenLeavesTheCommitInTheReceipt(@Remote LocalRemote remote) {
+        var key = document();
+        seed(remote, key, completed(Map.of("relevant", true)), null, null);
+        var thrown = new IllegalStateException("listener");
+        try (var fixture = open(remote)) {
+            var receipt = new SaveReceipt();
+            var transitions = fixture.transitions();
+            var operation = change(List.of());
+            IllegalStateException failure;
+            try (var onTarget = fixture.writer().subscribe(StoreReferences.target(key), (branch, commitId) -> {
+                     throw thrown;
+                 })) {
+                failure = assertThrows(IllegalStateException.class,
+                        () -> transitions.reopen(AUTHOR, ATTESTATION, key, "triage", operation, receipt),
+                        "the exception of the listener replaces the result");
+            }
+
+            var saved = Objects.requireNonNull(tip(remote.repository(), StoreReferences.target(key)), "the target");
+            assertAll(
+                    () -> assertSame(thrown, failure, "the exception passes unchanged"),
+                    () -> assertEquals(Map.of("relevant", true), partOnRemote(remote, key, "triage"),
+                            "the reopen was saved"),
+                    () -> assertEquals(Optional.of(saved.name()), receipt.commitId(), "the written commit"),
+                    () -> assertEquals(Optional.of(key), receipt.key(), "the key of the operation"));
         }
     }
 

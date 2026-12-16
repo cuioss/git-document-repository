@@ -190,7 +190,8 @@ so a setting such as `init.defaultBranch`, `commit.gpgSign` or `http.followRedir
 * `git-core`, package `de.cuioss.git.document.core.worktrees`: `AbsenceContractsTest`,
   `GitWorktreeListCompatibilityTest`, `JGitWorktreeOperationsTest`, `LinkedWorktreesTest` and `WorktreeStatusTest`.
 * `git-testing`: `CombinedFixturesTest`, `InMemoryRepositoryExtensionTest` (its comparison with a bare local
-  repository), `LocalRemoteExtensionTest`, `LocalRepositoryExtensionTest` and `PerClassLifecycleTest`.
+  repository), `LocalRemoteExtensionTest`, `LocalRepositoryExtensionTest`, `MalformedObjectsTest` (its tests on a
+  local repository) and `PerClassLifecycleTest`.
 
 The other test classes of both modules open none and carry none. Special cases:
 
@@ -205,6 +206,86 @@ The other test classes of both modules open none and carry none. Special cases:
   fixtures of `PerClassLifecycleTest` are created before the first test method, with the previous reader.
 * A JGit reader reaches no other process: the `git` that `GitWorktreeListCompatibilityTest` starts reads the host's
   configuration.
+
+[#malformed-objects]
+== Malformed Objects
+
+A remote may send commits and trees that JGit stores but cannot read. Every module that reads them converts the
+failure, and its tests need such objects. `MalformedObjects` is the one set of them: the modules keep no copies of
+their own. Each factory inserts its objects through an `ObjectInserter` of the repository it is given and returns the
+id of the object it wrote; none moves a reference. The reads in the table were checked against the sources jar of JGit
+7.8.1 on 2026-12-15.
+
+[cols="2,3,3"]
+|===
+|Factory |Shape |JGit 7.8.1 read and its failure
+
+|`invalidTreeIdCommit`, `invalidParentIdCommit`
+|The tree or the parent line holds no object id
+|`RevWalk.parseCommit`: `RevCommit.parseFromObject` reads the id with `MutableObjectId.fromString`, which turns the
+`ArrayIndexOutOfBoundsException` of the hex parse into `InvalidObjectIdException`
+
+|`endsAfterTreeLineCommit`
+|The commit ends right after its tree line
+|`RevWalk.parseCommit`: `RevCommit.parseFromObject` looks for a parent line at offset 46, past the end,
+`ArrayIndexOutOfBoundsException`
+
+|`parentIsItsTreeCommit`
+|The parent line names the commit's own tree
+|`RevWalk.parseCommit`: `RevWalk.lookupCommit` casts the tree the walk already holds for that id,
+`ClassCastException`
+
+|`treeIsBlobCommit`
+|The tree line names a blob
+|The commit parses; a `TreeWalk` opens the blob with the type hint tree, and the `open` of the file and of the DFS
+reader throws `IncorrectObjectTypeException`
+
+|`truncatedTree`, `truncatedDirectoryTree`
+|A tree ends inside the name (`TreeCut.IN_NAME`) or the object id (`TreeCut.IN_ID`) of its one entry; the second
+factory puts it below a whole root tree as a directory
+|A `TreeWalk`: `CanonicalTreeParser.parseEntry` reads past the end of the tree, `ArrayIndexOutOfBoundsException`
+
+|`withoutAuthorCommit`, `withoutCommitterCommit`
+|No author or no committer line
+|The commit parses; `getAuthorIdent` or `getCommitterIdent` returns `null`, a commit without a committer has commit
+time 0
+
+|`malformedCommitterCommit`
+|The committer line, the last line of the header, has no e-mail address
+|The commit parses with commit time 0; `getCommitterIdent` returns `null`
+
+|`committerOutOfRangeCommit`, `withCommitterOutOfRange`
+|The committer seconds are `OUT_OF_RANGE_SECONDS`, beyond `Instant.MAX` (31556889864403199)
+|The commit parses, its commit time read as an `int`; `getCommitterIdent`: `RawParseUtils.parsePersonIdent` hands the
+seconds to `Instant.ofEpochSecond`, `DateTimeException`
+
+|`largeCommit`
+|The commit is larger than a given size
+|`RevWalk.parseCommit` over a reader that streams it: `LargeObjectException`
+|===
+
+Three of the shapes depend on details of JGit's reading:
+
+* An identity line without an e-mail address is `null` only as the last line of the header.
+  `RawParseUtils.parsePersonIdent` that finds no `<` up to the end of the line reads the address from the start of the
+  next line, and returns `null` only when that line is empty. An author line followed by a committer line therefore
+  yields an identity read out of both lines. The factory malforms the committer line for that reason.
+* `RevWalk` loads a streamed object whole up to 5 MiB (`RevWalk.getCachedBytes` with the limit `5 * MB`), so
+  `largeCommit` fails a walk only above `WALK_LOAD_LIMIT` and the stream threshold of the reader. A reader on disk
+  takes the threshold from `ObjectReader.setStreamFileThreshold`. The reader of an in-memory repository takes it from
+  the reader options of its object database.
+* A reference update parses its new target (`RefUpdate.safeParseNew`), so no `RefUpdate` points a reference at a
+  commit whose tree line is no object id. `writeLooseRef` writes the loose reference file of a repository on disk
+  instead; a loose reference takes precedence over a packed one of the same name. A reference may point at the other
+  commits through a `RefUpdate`, since it parses the commit and not its tree or identities.
+
+The helpers `commit`, `emptyTree` and `builtAt` write a well-formed commit on any tree and parents, the empty tree and
+the identity at the fixed time every factory writes. `withCommitterOutOfRange` takes a `CommitBuilder` whose committer
+is `builtAt` and throws `IllegalArgumentException` for another. The class uses JGit and JDK types only.
+
+`MalformedObjectsTest` reads each shape with JGit, as the table names, and asserts the failure, so a JGit release that
+reads a shape without it turns the test red. The large commit is read once on a local repository, through
+`ObjectReader.setStreamFileThreshold`, and once in memory, through the reader options.
 
 [#failure-analysis]
 == Failure Analysis

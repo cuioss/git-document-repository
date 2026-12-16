@@ -29,9 +29,9 @@ import java.util.function.BooleanSupplier;
 
 
 import de.cuioss.git.document.core.RepositoryOperations;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
-import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
@@ -80,10 +80,11 @@ import org.jspecify.annotations.Nullable;
  * non-success ends the due check unchanged: the passed-on outcome of the fetch, that of reading a configured
  * {@code signing.allowed-signers}, or the passed-on {@code FAILED} for a clone the hold cannot read, a malformed
  * fetched commit included, which the hold reads while a key is restricted. After that fetch an {@link IOException} of
- * the clone, a malformed fetched commit included (a commit JGit cannot parse, or whose committer line it cannot read,
- * read as a {@code CorruptObjectException} through {@link CommitParsing}), and a {@code LargeObjectException} of JGit
- * for an object too large to load, end the due check as {@link StoreOutcome#INCOMPLETE} naming the class of the
- * exception. Either way the due check ends with a result, so a periodic anchoring goes on; every other exception
+ * the clone ends the due check as {@link StoreOutcome#INCOMPLETE} naming the class of the exception; a malformed
+ * fetched commit or tree (a commit JGit cannot parse, or whose committer line it cannot read) and an object too large to
+ * load are such an exception, the {@code CorruptObjectException} that {@link RepositoryReader} of {@code git-core}
+ * converts JGit's unchecked failure into, so the engine keeps no conversion of its own; a kept checkpoint reference at
+ * such a commit is one too, since its deletion parses the commit through that reader first. Either way the due check ends with a result, so a periodic anchoring goes on; every other exception
  * propagates. The reference updates of the fetch of a due check are handed to the
  * events of the clone ({@link StoreEvents}) once every lock was released, as those of every other fetch, also when the
  * due check ended early or by an exception.
@@ -208,8 +209,9 @@ final class AnchorEngine {
      *         non-success that ended the due check before any subject
      *         was asked for, for example the passed-on outcome of the fetch, the non-success of its hold ({@code FAILED}
      *         for a clone or a fetched commit the hold cannot read) or {@link StoreOutcome#INCOMPLETE} naming the class
-     *         of an {@link IOException}, {@code CorruptObjectException} for a malformed fetched commit the hold did not
-     *         read, or a {@code LargeObjectException} of the clone after the fetch; a refusal of the
+     *         of an {@link IOException} of the clone after the fetch, {@code CorruptObjectException} for a malformed
+     *         fetched commit or tree the hold did not read, for an object too large to load, or for a kept checkpoint
+     *         reference that stands on such a commit; a refusal of the
      *         provider or a failed push is reported through the pending subjects, not as a non-success. An exception
      *         of the provider propagates unchanged, after the updates of the fetch were emitted; an exception an
      *         observer throws during that emission is added to it as suppressed
@@ -246,7 +248,7 @@ final class AnchorEngine {
     private StoreResult<StoreWriter.Anchoring> run(AnchorProvider active, AnchorNotes proofs, RepositoryGuard guard,
             List<StoreEvents.Update> updates) {
         List<String> anchored = new ArrayList<>();
-        StoreResult<Plan> planned = guard.shared(() -> guard.transport(() -> safePrepare(proofs, anchored, updates)));
+        StoreResult<Plan> planned = guard.shared(() -> guard.transport(() -> prepare(proofs, anchored, updates)));
         if (!planned.isOk()) {
             if (!String.valueOf(planned.detail()).endsWith(KEPT_NOT_PUSHED)) {
                 // a failed push of a kept proof was logged once already, by the notes (GIT_STORE-112)
@@ -320,30 +322,20 @@ final class AnchorEngine {
     }
 
     /**
-     * Phase one, with the one unchecked exception of JGit 7.8.1 that its reads of the clone raise for an expected
-     * condition mapped to {@link StoreOutcome#INCOMPLETE} naming its class: a {@link LargeObjectException} (and its
-     * subclasses) of {@code ObjectLoader.getCachedBytes}, which {@code RevWalk.parseCommit} and the tree walk of the
-     * notes ({@link AnchorNotes#notes}) call for a commit or tree larger than they load into memory. The other
-     * unchecked failures of those reads, the parse failures of a malformed fetched commit, never reach this method:
-     * every parse of phase one goes through {@link CommitParsing}, which turns them into the
-     * {@code CorruptObjectException} that {@link #prepare} ends as {@link StoreOutcome#INCOMPLETE} after its fetch; a
-     * commit the hold of that fetch reads first ends the due check with the non-success of the hold. The due check then
-     * ends with a result and the updates its fetch collected are still emitted. Every other exception propagates.
-     */
-    private StoreResult<Plan> safePrepare(AnchorNotes proofs, List<String> anchored,
-            List<StoreEvents.Update> updates) {
-        try {
-            return prepare(proofs, anchored, updates);
-        } catch (LargeObjectException e) {
-            String type = e.getClass().getName();
-            LOGGER.debug("An object of the clone is too large for the due check: %s", type);
-            return StoreResult.of(StoreOutcome.INCOMPLETE, DETAIL + type);
-        }
-    }
-
-    /**
      * Phase one, under the transport lock: fetch, push what an earlier due check kept, make a due checkpoint, and
      * derive the pending subjects with the notes tip.
+     * <p>
+     * Every read of the clone after the fetch, of a commit, a notes or checkpoint tree or a blob, goes through
+     * {@link RepositoryReader} of {@code git-core}, which converts JGit 7.8.1's unchecked parse failures and its
+     * {@code LargeObjectException} for an object too large to load into a {@code CorruptObjectException}, an
+     * {@link IOException} this method ends as {@link StoreOutcome#INCOMPLETE} naming its class; the engine keeps no
+     * conversion of its own. The reference updates of the checkpoints that can stand on such a commit, the deletion and
+     * the forced update of a kept checkpoint reference, parse their targets through that reader first
+     * ({@link ReferenceUpdates}), because JGit 7.8.1 {@code RefUpdate} parses the object a reference stands on even for
+     * a forced update or a deletion; a kept reference at a commit JGit cannot load or parse thus ends the due check as
+     * {@code INCOMPLETE} naming {@code CorruptObjectException}. A commit the hold of the fetch reads first ends the due
+     * check with the non-success of the hold. The due check then ends with a result and the updates its fetch collected are still emitted. Every other
+     * exception propagates.
      */
     private StoreResult<Plan> prepare(AnchorNotes proofs, List<String> anchored, List<StoreEvents.Update> updates) {
         var fetched = hold.fetch(updates);
@@ -486,7 +478,7 @@ final class AnchorEngine {
                     Optional<RevCommit> commit = commit(walk, target);
                     if (commit.isPresent()) {
                         subjects.put(commit.get().copy(),
-                                CommitParsing.committer(commit.get()).getWhenAsInstant());
+                                RepositoryReader.committer(commit.get()).getWhenAsInstant());
                     }
                 }
             }
@@ -497,11 +489,11 @@ final class AnchorEngine {
     /**
      * The commit a Git tag points at, an annotated tag peeled; empty for a tag on a blob or a tree.
      *
-     * @throws org.eclipse.jgit.errors.CorruptObjectException for a commit JGit cannot parse ({@link CommitParsing})
+     * @throws org.eclipse.jgit.errors.CorruptObjectException for a commit JGit cannot parse ({@link RepositoryReader})
      */
     private static Optional<RevCommit> commit(RevWalk walk, ObjectId target) throws IOException {
         try {
-            return Optional.of(CommitParsing.parseCommit(walk, target));
+            return Optional.of(RepositoryReader.parseCommit(walk, target));
         } catch (IncorrectObjectTypeException e) {
             return Optional.empty();
         }

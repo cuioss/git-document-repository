@@ -23,22 +23,35 @@ package de.cuioss.git.document.store;
  * the branch that was not reachable from its tip when the listener subscribed (from the tip of any branch, for a
  * branch that did not exist yet), after every save or finalize the store pushed onto the branch, and after every fetch
  * that moved the branch. The call happens on the thread of the save, finalize or fetch, after it released every lock of
- * the store, and after the index was refreshed, or on the thread of a concurrent trigger of the same subscription that
- * was delivering already; the calls of one subscription never overlap. A listener may call the store, a save included:
- * the commits that call adds are delivered after the listener returned, and listeners that save onto each other's
- * branches never deadlock.
+ * the store, and after every index of the writer was called, or on the thread of a concurrent trigger of the same
+ * subscription that was delivering already; the calls of one subscription never overlap. When an
+ * {@link IndexContributor} threw, an index may not hold the commit when the listener is called: an index whose refresh
+ * threw keeps its previous state until a later save, finalize or fetch of the writer refreshes it, and the document the contributor
+ * threw on keeps its previous entry while its content is unchanged. A listener may call the store, a save included:
+ * the commits that call adds to the listener's own branch are delivered to it after it returned, and listeners that
+ * save onto each other's branches never deadlock.
  * <p>
  * A listener handles its own failures and throws nothing; the store catches nothing around the call. An exception it
  * throws propagates unchanged to the caller of the save, finalize or fetch that triggered the call, or of
- * {@link StoreWriter#subscribe} when the subscription delivers while it starts: the commit stays pushed, the remaining
- * listeners of that commit are not called, and every commit of the move the listener was handed, the one it threw on
- * included, counts as delivered and is never delivered again; the later commits of the same move stay queued and are
- * delivered by the next delivery of the subscription, with the next move of the branch, also when that move no longer
- * reaches them. A subscription whose listener throws inside {@link StoreWriter#subscribe} is closed before the
- * exception propagates, since no subscription reaches the caller to close it, and its queued commits are never
- * delivered. On a periodic fetch the exception reaches the caller's executor and
- * ends that schedule ({@link StoreSchedules#fetchPeriodically}). The store keeps no progress of a listener: what must not
- * be lost has to be derivable from the Git state at start.
+ * {@link StoreWriter#subscribe} when the subscription delivers while it starts: the commit stays pushed, and the
+ * listeners after it are not called then. A listener left uncalled that way, because another listener or an
+ * {@link IndexContributor} threw, receives the commit with a later save, finalize or fetch of the writer that moves a
+ * reference, whichever branch it moves, also one another listener makes from within its call; each other listener
+ * whose call an exception leaves and each document whose contributor newly fails can delay it by at most one such
+ * operation. An operation a listener makes from within its call can call other listeners, those of the branches it
+ * moves and those it catches up, but no listener whose call is in progress on that thread: an exception one of them
+ * throws propagates out of the operation and, unless the calling listener handles it, out of that call too, which then
+ * counts as a call left by an exception, and the commit the calling listener was handed counts as delivered. The
+ * listeners are called in ascending order of when a call of theirs was last left by an exception, one whose calls
+ * never were first and equal ones in the order they subscribed, so such a listener goes behind every listener whose
+ * call no exception has left since: a listener that keeps failing never keeps another from being handed its commits.
+ * Every commit of the move the listener whose call an exception left was handed, the one of that call included, counts
+ * as delivered and is never delivered again; the later commits of the same move stay queued and are delivered by the
+ * next delivery of the subscription, also when the next move of the branch no longer reaches them. A subscription
+ * whose listener throws inside {@link StoreWriter#subscribe} is closed before the exception propagates, since no
+ * subscription reaches the caller to close it, and its queued commits are never delivered. On a periodic fetch the
+ * exception reaches the caller's executor and ends that schedule ({@link StoreSchedules#fetchPeriodically}). The store
+ * keeps no progress of a listener: what must not be lost has to be derivable from the Git state at start.
  *
  * @since 0.1
  */

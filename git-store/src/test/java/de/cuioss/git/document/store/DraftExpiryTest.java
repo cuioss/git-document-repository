@@ -735,7 +735,7 @@ class DraftExpiryTest {
         /**
          * A draft commit whose committer time lies beyond {@link Instant#MAX}: JGit 7.8.1
          * {@code RawParseUtils.parsePersonIdent} hands the seconds to {@code Instant.ofEpochSecond}
-         * ({@code DateTimeException}), which {@code CommitParsing.committer} converts into a
+         * ({@code DateTimeException}), which {@code RepositoryReader.committer} converts into a
          * {@code CorruptObjectException}, so the expiry is the passed-on {@code FAILED}, no exception, and the
          * malformed draft is kept.
          */
@@ -751,7 +751,7 @@ class DraftExpiryTest {
                     tree = inserter.insert(new TreeFormatter());
                     inserter.flush();
                 }
-                malformed = MalformedObjects.committerOutOfRangeCommit(writer, draftRef, tree);
+                malformed = FixtureRefs.committerOutOfRangeCommit(writer, draftRef, tree);
             }
 
             try (Repository repository = openRepository(gitDir)) {

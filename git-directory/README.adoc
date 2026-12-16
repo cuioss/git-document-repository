@@ -20,7 +20,8 @@ The module reads two kinds of data from the tip of `main` of a store repository:
   `PersonDirectory` interface of `git-store` only reads, so writing needs the concrete `GitPersonDirectory`.
 
 Both read the tip when attached and again on every new commit of `main` the store delivers, and answer from memory.
-Every expected outcome is a `DirectoryResult` or a `StoreResult`, never an exception.
+Every expected outcome is a `DirectoryResult` or a `StoreResult`, never an exception. Every read of a commit, tree or
+blob goes through `RepositoryReader` of `git-core`; the module keeps no conversion of JGit's parse failures of its own.
 
 image::../doc/resources/diagrams/directory-layout.svg["The repository layout of git-directory: catalog files in the directory's repository, persons/<pseudonym>.yaml and erasures.yaml in the persons' repository, and the fields of a person entry",align=center]
 

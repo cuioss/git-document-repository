@@ -104,8 +104,12 @@ public final class InCoreMerger {
      * {@code IllegalStateException}, for a file and a directory its subclass
      * {@code DirCacheNameConflictException}); or a tree too large to be read in one piece
      * ({@code LargeObjectException}: JGit 7.8.1 {@code CanonicalTreeParser.reset} reads a tree through
-     * {@code ObjectLoader.getCachedBytes()}, which throws it above the streaming threshold). The detail names the
-     * exception class only, never its message, which names the path.</li>
+     * {@code ObjectLoader.getCachedBytes()}, which throws it above the streaming threshold: {@link #attempt} maps it
+     * for the tree reads of JGit 7.8.1 {@code StrategySimpleTwoWayInCore}, and the catch of
+     * {@code LargeObjectException} here for those of the walk of the conflicting paths, neither of which
+     * {@link RepositoryReader} wraps); or a tip or merge base JGit cannot parse, read through
+     * {@link RepositoryReader} ({@code CorruptObjectException}, with the JGit exception as its cause). The detail names
+     * the exception class only, never its message, which names the path.</li>
      * </ul>
      *
      * @param repository the repository holding both commits
@@ -154,7 +158,7 @@ public final class InCoreMerger {
      * @return the merged tree, the conflicting paths, or the outcome that prevented the merge
      * @throws IOException           if an object cannot be read
      * @throws NoMergeBaseException  if the merge base cannot be determined, more than one included
-     * @throws LargeObjectException  if a tree is too large to be read in one piece
+     * @throws LargeObjectException  if a tree of the conflicting paths is too large to be read in one piece
      */
     private static MergeResult mergeParsed(Repository repository, RevWalk walk, RevCommit oursCommit,
             RevCommit theirsCommit) throws IOException {
@@ -168,7 +172,7 @@ public final class InCoreMerger {
             return new MergeResult.Merged(merger.getResultTreeId().name());
         }
         @Nullable ObjectId base = merger.getBaseCommitId();
-        @Nullable ObjectId baseTree = base == null ? null : walk.parseCommit(base).getTree();
+        @Nullable ObjectId baseTree = base == null ? null : RepositoryReader.parseCommit(walk, base).getTree();
         try (ObjectReader reader = repository.newObjectReader()) {
             List<String> paths = conflictingPathsOf(reader, baseTree, oursCommit.getTree(), theirsCommit.getTree());
             return paths.isEmpty() ? new MergeResult.NotMerged(GitOutcome.CONFLICT, "merge: no conflicting path")
@@ -205,8 +209,11 @@ public final class InCoreMerger {
      * {@code IllegalStateException} for two entries of one name, two files ("Duplicate stages not allowed") or a file
      * and a directory (its subclass {@code DirCacheNameConflictException}), and an {@code IllegalArgumentException}
      * from {@code DirCacheEntry.setFileMode} for a mode without a file type, such as 644, and as its subclass
-     * {@code InvalidPathException} from the {@code DirCacheEntry} constructor for a path it rejects. Every other
-     * exception propagates.
+     * {@code InvalidPathException} from the {@code DirCacheEntry} constructor for a path it rejects. A tree too large
+     * to be read in one piece is a refusal as well: the merger reads every tree it walks through
+     * {@code CanonicalTreeParser.reset}, which calls {@code ObjectLoader.getCachedBytes()} and throws the unchecked
+     * {@link LargeObjectException} above the streaming threshold, a read {@link RepositoryReader} does not wrap, so its
+     * one mapping lives here. Every other exception propagates.
      *
      * @param merger the merger; for tips that are trees, one whose base the caller set
      * @param ours   our tip
@@ -214,7 +221,6 @@ public final class InCoreMerger {
      * @return the result of the merge, or the refusal
      * @throws NullPointerException if an argument is {@code null}
      * @throws IOException          if an object cannot be read
-     * @throws LargeObjectException if a tree is too large to be read in one piece
      */
     public static Attempt attempt(ThreeWayMerger merger, AnyObjectId ours, AnyObjectId theirs) throws IOException {
         Objects.requireNonNull(merger, "merger");
@@ -222,7 +228,7 @@ public final class InCoreMerger {
         Objects.requireNonNull(theirs, THEIRS);
         try {
             return new Attempt(merger.merge(ours, theirs), null);
-        } catch (IllegalStateException | IllegalArgumentException e) {
+        } catch (IllegalStateException | IllegalArgumentException | LargeObjectException e) {
             return new Attempt(false, JGitRepositoryOperations.failureName(e));
         }
     }

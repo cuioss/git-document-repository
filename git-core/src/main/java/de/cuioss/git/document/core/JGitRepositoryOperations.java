@@ -44,6 +44,7 @@ import org.eclipse.jgit.api.TransportConfigCallback;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.api.errors.InvalidRemoteException;
 import org.eclipse.jgit.api.errors.JGitInternalException;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.errors.NoRemoteRepositoryException;
@@ -53,7 +54,6 @@ import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.NullProgressMonitor;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
@@ -79,7 +79,6 @@ import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.http.HttpConnection;
 import org.eclipse.jgit.transport.http.HttpConnectionFactory;
 import org.eclipse.jgit.transport.http.HttpConnectionFactory2;
-import org.eclipse.jgit.treewalk.TreeWalk;
 import org.eclipse.jgit.util.FS;
 import org.eclipse.jgit.util.FileUtils;
 import org.jspecify.annotations.Nullable;
@@ -182,6 +181,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
     /** The input field of a pinned commit. */
     private static final String COMMIT = "commit";
+
+    /** What the type probe of {@link #isCommit} names in the exception the one reader converts. */
+    private static final String OBJECT = "object";
 
     /** The detail suffix of an input field whose value names nothing in the repository. */
     private static final String NOT_FOUND_SUFFIX = ": not found";
@@ -632,18 +634,19 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             if (!start.isOk()) {
                 return withoutValue(start);
             }
-            walk.markStart(walk.parseCommit(Objects.requireNonNull(start.value())));
+            ObjectId startId = Objects.requireNonNull(start.value());
+            walk.markStart(RepositoryReader.parseCommit(walk, startId));
             int limit = Math.max(1, maxCount);
             var commits = new ArrayList<GitCommitInfo>();
-            // walk.next(), not the iterator: JGit 7.8.1 RevWalk.iterator() reads one commit ahead of the one it
-            // returns and rethrows a read failure as the unchecked RevWalkException, so it would read past the limit
-            // and let a missing commit there escape
+            // RepositoryReader.next (walk.next()), not the iterator: JGit 7.8.1 RevWalk.iterator() reads one commit
+            // ahead of the one it returns and rethrows a read failure as the unchecked RevWalkException, so it would
+            // read past the limit and let a missing commit there escape
             while (commits.size() < limit) {
-                RevCommit commit = walk.next();
-                if (commit == null) {
+                Optional<RevCommit> commit = RepositoryReader.next(walk, startId);
+                if (commit.isEmpty()) {
                     break;
                 }
-                commits.add(toInfo(commit));
+                commits.add(toInfo(commit.get()));
             }
             return GitResult.ok(List.copyOf(commits));
         } catch (RepositoryNotFoundException e) {
@@ -863,13 +866,17 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             if (!isCommit(repository, commitId)) {
                 return GitResult.of(GitOutcome.NOT_FOUND, "commit " + commitId.name() + " is not in the cache");
             }
-            RevCommit commit = walk.parseCommit(commitId);
-            try (TreeWalk tree = TreeWalk.forPath(repository, input.path(), commit.getTree())) {
-                if (tree == null || (tree.getRawMode(0) & FileMode.TYPE_MASK) != FileMode.TYPE_FILE) {
-                    return GitResult.of(GitOutcome.NOT_FOUND, "path: no file at " + commitId.name());
-                }
-                return readBlob(repository, tree.getObjectId(0));
+            RevCommit commit = RepositoryReader.parseCommit(walk, commitId);
+            ObjectReader objects = walk.getObjectReader();
+            boolean isFile = RepositoryReader.findMode(objects, input.path(), commit.getTree())
+                    .filter(mode -> (mode.getBits() & FileMode.TYPE_MASK) == FileMode.TYPE_FILE).isPresent();
+            Optional<ObjectId> blob = isFile
+                    ? RepositoryReader.findObjectId(objects, input.path(), commit.getTree())
+                    : Optional.empty();
+            if (blob.isEmpty()) {
+                return GitResult.of(GitOutcome.NOT_FOUND, "path: no file at " + commitId.name());
             }
+            return readBlob(objects, blob.get());
         } catch (RepositoryNotFoundException e) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.cache()));
         } catch (IllegalArgumentException e) {
@@ -880,25 +887,18 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     }
 
     /**
-     * Reads a blob of at most {@link #READ_FILE_LIMIT_BYTES}. The size is asked first, through
-     * {@link ObjectReader#getObjectSize(org.eclipse.jgit.lib.AnyObjectId, int)}, which JGit 7.8.1 reads from the header
-     * of a loose object or from the pack entry without inflating the content; the loader is opened only for a blob
-     * within the limit, because JGit 7.8.1 {@code Repository.open} reads a blob below its streaming threshold
-     * completely into memory before it returns the loader.
+     * Reads a blob of at most {@link #READ_FILE_LIMIT_BYTES} through
+     * {@link RepositoryReader#readBlob(ObjectReader, org.eclipse.jgit.lib.AnyObjectId, int)}, which asks the size
+     * before it opens the blob, so a blob above the limit is never opened.
      *
      * @return the content, or {@link GitOutcome#REFUSED_BY_POLICY} for a blob above the limit
-     * @throws IOException if the blob is missing or cannot be read
+     * @throws CorruptObjectException if JGit cannot read the blob in one piece
+     * @throws IOException            if the blob is missing or cannot be read
      */
-    private static GitResult<byte[]> readBlob(Repository repository, ObjectId blobId) throws IOException {
-        try (ObjectReader reader = repository.newObjectReader()) {
-            if (reader.getObjectSize(blobId, Constants.OBJ_BLOB) > READ_FILE_LIMIT_BYTES) {
-                return GitResult.of(GitOutcome.REFUSED_BY_POLICY, LARGER_THAN_LIMIT);
-            }
-            ObjectLoader blob = reader.open(blobId, Constants.OBJ_BLOB);
-            try (var content = blob.openStream()) {
-                return GitResult.ok(content.readAllBytes());
-            }
-        }
+    private static GitResult<byte[]> readBlob(ObjectReader objects, ObjectId blobId) throws IOException {
+        return RepositoryReader.readBlob(objects, blobId, Math.toIntExact(READ_FILE_LIMIT_BYTES))
+                .map(GitResult::ok)
+                .orElseGet(() -> GitResult.of(GitOutcome.REFUSED_BY_POLICY, LARGER_THAN_LIMIT));
     }
 
     /**
@@ -932,11 +932,21 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         return GitResult.of(GitOutcome.NOT_A_REPOSITORY, cache + NO_BARE_REPOSITORY);
     }
 
-    private static boolean isCommit(Repository repository, ObjectId id) throws IOException {
+    /**
+     * Whether the repository holds the object and it is a commit. A type probe only: the commit is not parsed and its
+     * size is not checked. The probe opens the object through {@link RepositoryReader#read}, so an unchecked JGit read
+     * failure of the open is the {@link CorruptObjectException} of the one reader, which every caller maps to
+     * {@link GitOutcome#FAILED} like any other {@link IOException}.
+     *
+     * @return {@code true} if the object is present and a commit
+     * @throws CorruptObjectException if JGit fails unchecked on opening the object
+     * @throws IOException            if the object cannot be read
+     */
+    static boolean isCommit(Repository repository, ObjectId id) throws IOException {
         if (!repository.getObjectDatabase().has(id)) {
             return false;
         }
-        return repository.open(id).getType() == Constants.OBJ_COMMIT;
+        return RepositoryReader.read(id, OBJECT, () -> repository.open(id).getType()) == Constants.OBJ_COMMIT;
     }
 
     /**
@@ -985,9 +995,15 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
     /**
      * Resolves a supported identity to its commit. A full commit id whose object is absent from the repository is not
-     * found: JGit 7.8.1 {@code Repository.resolve("<id>^{commit}")} throws {@link MissingObjectException} for it.
+     * found: JGit 7.8.1 {@code Repository.resolve("<id>^{commit}")} throws {@link MissingObjectException} for it. The
+     * resolution parses the selected object, and a tag on the way to its commit, through
+     * {@link RepositoryReader#read(org.eclipse.jgit.lib.AnyObjectId, String, RepositoryReader.ObjectRead)}, so an object
+     * JGit cannot parse is a {@link org.eclipse.jgit.errors.CorruptObjectException} named by the selected object.
      *
      * @return the commit, or empty when the identity names no commit of the repository
+     * @throws org.eclipse.jgit.errors.CorruptObjectException if JGit cannot parse an object of the resolution, with the
+     *                                                        JGit exception as its cause
+     * @throws IOException                                    for another failure to read the repository
      */
     static Optional<ObjectId> resolveCommit(Repository repository, GitIdentity.Lookup lookup)
             throws IOException {
@@ -995,8 +1011,10 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         if (selected.isEmpty()) {
             return Optional.empty();
         }
+        ObjectId object = selected.get();
         try {
-            return Optional.ofNullable(repository.resolve(selected.get().name() + "^{commit}"));
+            return Optional.ofNullable(RepositoryReader.read(object, COMMIT,
+                    () -> repository.resolve(object.name() + "^{commit}")));
         } catch (MissingObjectException e) {
             return Optional.empty();
         }
@@ -1291,32 +1309,37 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * <p>
      * The object is parsed as it is ({@code RevWalk.parseAny}) and must be a commit itself: JGit 7.8.1
      * {@code RevWalk.parseCommit} peels an annotated tag to the commit it points at, so a caller that must act on the
-     * addressed commit alone would act on the tagged commit.
+     * addressed commit alone would act on the tagged commit. The object is read through
+     * {@link RepositoryReader#parseAny}, so a commit JGit cannot parse is a {@link CorruptObjectException}.
      *
      * @param walk the walk that parses the object
      * @param id   the full id of the object
      * @return the commit, or empty when the object is missing or no commit
-     * @throws IOException if the repository cannot be read
+     * @throws CorruptObjectException if JGit cannot parse the commit, with the JGit exception as its cause
+     * @throws IOException            if the repository cannot be read
      */
     static Optional<RevCommit> parseCommit(RevWalk walk, String id) throws IOException {
         try {
-            return walk.parseAny(ObjectId.fromString(id)) instanceof RevCommit commit ? Optional.of(commit)
-                    : Optional.empty();
+            return RepositoryReader.parseAny(walk, ObjectId.fromString(id)) instanceof RevCommit commit
+                    ? Optional.of(commit) : Optional.empty();
         } catch (MissingObjectException | IncorrectObjectTypeException e) {
             return Optional.empty();
         }
     }
 
     /**
-     * Converts a parsed commit into its description.
+     * Converts a parsed commit into its description. Both identities are read through
+     * {@link RepositoryReader#author(RevCommit)} and {@link RepositoryReader#committer(RevCommit)}.
      *
      * @param commit the commit, with its headers parsed
      * @return the id, the parents, author and committer with their times, and the full message
+     * @throws CorruptObjectException if the commit has no author or committer line JGit 7.8.1 can read, or one whose
+     *                                time lies outside the range of {@link java.time.Instant}
      */
-    static GitCommitInfo toInfo(RevCommit commit) {
+    static GitCommitInfo toInfo(RevCommit commit) throws CorruptObjectException {
         var parents = Arrays.stream(commit.getParents()).map(RevCommit::name).toList();
-        PersonIdent author = commit.getAuthorIdent();
-        PersonIdent committer = commit.getCommitterIdent();
+        PersonIdent author = RepositoryReader.author(commit);
+        PersonIdent committer = RepositoryReader.committer(commit);
         return GitCommitInfo.builder()
                 .id(commit.name())
                 .parents(parents)

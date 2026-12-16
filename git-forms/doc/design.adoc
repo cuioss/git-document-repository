@@ -1287,7 +1287,8 @@ the restore is added to it as suppressed, never in its place (JLS 21, 14.20.3.1)
 A listener or contributor throws after the remote accepted the push and the store settled the draft, and also on the
 fetch moves of a save that pushed nothing: the references the fetches of its attempts moved reach the listeners and
 contributors as well, and such a save applied no draft. The exception alone does not tell whether the save applied
-what the operation staged; the Git state decides (`DraftStaging.restoreUnapplied`):
+what the operation staged; the Git state decides (`DraftStaging.restoreUnapplied`). A caller that passed a
+`SaveReceipt` to `complete` or `reopen` reads the pushed commit there (<<transition-receipt>>):
 
 * A draft the save deleted is not written again.
 * A draft the author wrote again after the save deleted it, while a listener or contributor ran, started from the
@@ -1641,6 +1642,50 @@ is allocated and committed all the same. `DocumentTransitions.Result.NotPerforme
 the draft's ULID. The entry is then in the finalize transition's `to` state on the collection branch, so the retry
 resumes the finalize (<<GDR-FORMS-5>>), finalizes the entry under its number and allocates no second number.
 
+[#transition-receipt]
+=== The Receipt of a Transition
+
+An exception of an `IndexContributor` or a `CommitListener` after a save or finalize of the transition pushed propagates
+in place of the result, as the store documents
+(xref:../../git-store/doc/design.adoc#GDR-STORE-10[design of GDR-STORE-10]). The caller then has no `Result`, so
+neither `Performed.key()` nor `NotPerformed.allocatedKey()`. `perform`, `complete` and `reopen` therefore each have one
+overload with a trailing `SaveReceipt` of `git-store` (the owner's decision of 2026-12-14); the forms without one are
+unchanged. The receipt holds the commit, the version and the key also when the call throws:
+
+* *Emptied first.* `DocumentTransitions` empties the receipt before it checks the other arguments, so it holds nothing
+  of an earlier call (`DocumentTransitionsTest.reusedReceiptHoldsNothingOfAnEarlierTransition`). The first save of the
+  transition records in that receipt. The store empties every receipt a call is given, so the second save of an
+  unchanged save and the finalize record in receipts of their own, which `TransitionSave.takeOver` carries over, also
+  when the call throws: the key, and the version with its commit, else the commit. What such a call did not record
+  keeps the value before it.
+* *Key.* The store records the key of the call. The step of the first save of a new numbered entry records the key of
+  the call on every attempt and replaces it with the key of the number it allocates (`TransitionStep`), before the
+  store commits and pushes. So the receipt holds the key of the attempt the store pushed, under which the caller finds
+  the entry and performs the transition again. A save that pushes nothing, because every attempt lost its lease, the
+  push was rejected or unreachable, the signature failed or a later attempt ended before the step, records no commit,
+  and once it returned or threw the transition puts the key of the call back (`TransitionSave`), so the receipt never
+  names a number this call wrote nothing under.
+* *Commit.* The save that ran the transition step records the commit it pushed, before its events are emitted. A save
+  that changed nothing writes no commit and records the tip of the target branch; when the output on that tip is stale,
+  the second save that rewrites it (`UnchangedSave`) replaces that commit with its own, recorded before its events are
+  emitted; a second save that saves nothing leaves it.
+* *Version.* The finalize of a `finalize` transition, a resumed one included, records the version commit and, when it
+  completed, the `Version`, also when a callback throws while the events of the finalize are emitted. A finalize that
+  reached no version commit leaves the commit of the save. A callback on the target branch that throws while the events
+  of the save before the finalize are emitted propagates out of `StoreWriter.save` before `TransitionSave.afterSave`
+  runs, so the finalize never runs and the receipt holds the commit of that save and no `Version`.
+
+*What takes no receipt.* An `intermediate-save` writes a draft only and records nothing. A receipt is confined to the
+thread of its call, so two transitions running at the same time each take their own.
+
+Tests: `RunningNumbersTest.firstSaveWithThrowingListenerFillsTheReceipt` (the allocated key `R-001` and the pushed
+commit after a throwing listener), `RunningNumbersTest.firstSaveThatPushesNothingKeepsTheKeyOfTheCall` (the key of the
+call and no commit after a refused signature), `DocumentTransitionsTest.throwingListenerLeavesTheReceipt` (the commit of a save
+and the version of a finalize whose `main` listener throws), `DocumentTransitionsTest.throwingListenerAfterStaleOutputRewriteLeavesItsCommit`
+(the commit of the second save that rewrote a stale output) and
+`DocumentTransitionsTest.reusedReceiptHoldsNothingOfAnEarlierTransition` (a refused transition leaves a reused
+receipt empty).
+
 [#GDR-FORMS-13]
 == GDR-FORMS-13: Person Fields
 
@@ -1863,6 +1908,17 @@ is written (<<GDR-FORMS-5>>).
 | As for `TransitionSave.checkResumed`.
 | As for `TransitionSave.checkResumed`; every other exception propagates to the caller of the operation, nothing
 finalized and no stale output rewritten (<<GDR-FORMS-5>>).
+
+| `CloneReader`, every read of the clone for a transition
+| A fetched commit or tree JGit 7.8.1 cannot parse: a tree or parent line that is no object id, a commit that ends
+within its header lines, a tree that ends inside an entry, a line naming an object of another type; a blob too large to
+load in one piece.
+| Every commit parse, merge-base walk, path lookup, tree walk and blob read goes through `RepositoryReader` of
+`git-core`, which converts each of these into a `CorruptObjectException` with the JGit exception as its cause
+(xref:../../git-core/doc/design.adoc#GDR-CORE-9[design of GDR-CORE-9]). `git-forms` keeps no conversion of its own:
+the `CorruptObjectException` is an `IOException`, which the reader wraps in `ReadFailure` like any other, so it ends
+the operation as the read failure of the site that called the reader (`read: CorruptObjectException` in the rows
+above), never as a raw JGit exception.
 
 | `SchemaValidator.prepare`, the registration of a schema with the validator
 | The library refuses the schema: with a `JsonSchemaException` (its subclasses `InvalidSchemaException`,

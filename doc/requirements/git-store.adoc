@@ -119,6 +119,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-8[GDR-STORE-8].
   after every fetch, save and finalize.
 * The consumer must supply the index content through an index interface.
 * The store must fetch every `fetch.interval`, so outside changes reach the index.
+* The schedule of that fetch may end, when a run throws. Its end must be logged and its caller must be able to read
+  that it ended and the exception that ended it.
 * It must build an index from a version or commit for a reporting date, keeping the current index.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-9[GDR-STORE-9].
@@ -129,7 +131,12 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-9[GDR-STORE-9].
 * The store must call every registered listener in process with each new commit of its subscribed branches, oldest
   first: after every save or finalize it pushed and every fetch moving a subscribed branch.
 * A listener's exception propagates to the caller of the triggering operation; the commit stays pushed, its
-  remaining listeners uncalled.
+  remaining listeners uncalled. A write that happened must be readable by its caller all the same: a save or finalize
+  must let its caller read the commit and the version it wrote, also when such an exception replaced its result.
+* A listener left uncalled by another listener's or an index contributor's exception must receive the commit with a
+  later save, finalize or fetch of the store that moves a reference, whichever branch it moves. Each other listener
+  and each newly failing document must delay it by at most one such operation, and a listener that keeps failing must
+  never keep another listener from its commits.
 * The store must keep no listener progress; work that must not be lost must be derivable from the Git state at start.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-10[GDR-STORE-10].
@@ -186,6 +193,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-14[GDR-STORE-14].
 * At most one provider must be active, named by `anchor.provider`; without one the store must anchor nothing.
 * The store must decide which subjects are anchored (<<GDR-STORE-16>>); a provider must only obtain and verify proofs.
 * A failing or unreachable provider must not block or fail a save, finalize or fetch.
+* The periodic anchoring may end, when a scheduled due check throws. Its end must be logged and its caller must be
+  able to read that it ended and the exception that ended it.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-15[GDR-STORE-15].
 

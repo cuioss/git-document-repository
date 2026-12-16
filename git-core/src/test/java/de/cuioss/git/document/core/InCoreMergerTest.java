@@ -45,6 +45,7 @@ import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.dircache.DirCache;
@@ -474,6 +475,20 @@ class InCoreMergerTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-6: a tip JGit cannot parse is FAILED as CorruptObjectException")
+        void malformedTip(@InMemory Repository repository) throws Exception {
+            var commit = commit(repository, Map.of(TestCommits.name(), file()));
+            var tree = MalformedObjects.emptyTree(repository);
+            var failed = new MergeResult.NotMerged(GitOutcome.FAILED, "CorruptObjectException");
+
+            assertAll(Stream.of(MalformedObjects.invalidTreeIdCommit(repository),
+                    MalformedObjects.endsAfterTreeLineCommit(repository, tree),
+                    MalformedObjects.parentIsItsTreeCommit(repository, tree)).<Executable>map(id -> () -> assertAll(
+                    () -> assertEquals(failed, merge(repository, id, commit), "ours malformed"),
+                    () -> assertEquals(failed, merge(repository, commit, id), "theirs malformed"))));
+        }
+
+        @Test
         @DisplayName("GDR-CORE-6: more than one merge base is a conflict without paths")
         void multipleMergeBases(@InMemory Repository repository) throws Exception {
             var files = Map.of(TestCommits.name(), file());
@@ -603,6 +618,27 @@ class InCoreMergerTest {
 
             assertEquals(new MergeResult.NotMerged(GitOutcome.FAILED, "LargeObjectException"), result,
                     "the large tree is a failure, the detail naming the exception class only");
+        }
+
+        /**
+         * JGit 7.8.1 {@code StrategySimpleTwoWayInCore} reads every tree through {@code CanonicalTreeParser.reset},
+         * whose {@code getCachedBytes()} throws a {@code LargeObjectException} above the streaming threshold:
+         * {@link InCoreMerger#attempt} reads it as a refusal, so a caller asking the same of trees needs no catch.
+         */
+        @Test
+        @DisplayName("GDR-CORE-6: attempt reads a tree too large to read in one piece as a refusal naming the class")
+        void attemptReadsALargeTreeAsARefusal(@LocalRepository Repository repository) throws Exception {
+            var base = commit(repository, Map.of(TestCommits.name(), file()));
+            var theirs = commit(repository, Map.of(TestCommits.name(), file()), base);
+            var ours = commitOfTree(repository, largeLooseTree(repository), base);
+
+            var attempt = InCoreMerger.attempt(MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository), ours,
+                    theirs);
+
+            assertAll(
+                    () -> assertEquals(new InCoreMerger.Attempt(false, "LargeObjectException"), attempt,
+                            "the large tree is a refusal naming the exception class only"),
+                    () -> assertTrue(attempt.refused()));
         }
 
         @Test

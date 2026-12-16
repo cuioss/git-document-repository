@@ -16,6 +16,7 @@ A test receives a repository through an annotated parameter:
 
 Each such parameter receives its own fixture, cleaned up when the test ends. Test data comes from
 `GitGenerators`. `@HermeticGitConfiguration` keeps the build machine's Git configuration out of a test.
+`MalformedObjects` writes the malformed commits and trees a remote may send into such a repository.
 
 == Setup
 
@@ -118,6 +119,59 @@ Source: `RepositoryOperationsRecordsTest` of `git-core`. The secrets tests of `J
 token from the distinct generator instead, so a token found in a detail or log record is the one they put there.
 `GitCredential.toString()` masks the token; the token is a `char[]` the test may clear after use.
 
+=== Write a malformed commit or tree
+
+[source,java]
+----
+var id = MalformedObjects.parentIsItsTreeCommit(repository, MalformedObjects.emptyTree(repository));
+
+assertThrows(ClassCastException.class, () -> parse(repository, id));
+----
+
+Source: `MalformedObjectsTest.parentIsItsTree` of `git-testing`, where `parse` is a `RevWalk.parseCommit`. A test of
+a reader passes the id to the code under test instead and asserts how it reports the object. Each factory inserts
+its objects into the repository it is given, moves no reference and returns the id it wrote:
+
+[cols="2,3,3"]
+|===
+|Factory |Shape |JGit 7.8.1 read and its failure
+
+|`invalidTreeIdCommit`, `invalidParentIdCommit` |A commit whose tree or parent line is no object id
+|`RevWalk.parseCommit`: `InvalidObjectIdException`
+|`endsAfterTreeLineCommit` |A commit that ends right after its tree line
+|`RevWalk.parseCommit`: `ArrayIndexOutOfBoundsException`
+|`parentIsItsTreeCommit` |A commit whose parent line names its own tree
+|`RevWalk.parseCommit`: `ClassCastException`
+|`treeIsBlobCommit` |A commit whose tree line names a blob |The commit parses; a `TreeWalk` over its tree:
+`IncorrectObjectTypeException`
+|`truncatedTree`, `truncatedDirectoryTree` |A tree, or the tree of a directory of a whole root tree, that ends inside
+the name (`TreeCut.IN_NAME`) or the object id (`TreeCut.IN_ID`) of its one entry |A `TreeWalk` over it:
+`ArrayIndexOutOfBoundsException`
+|`rawModeTree` |A tree whose one entry carries a raw mode that is no canonical mode, such as `100666` |A `TreeWalk`
+reads it; `getRawMode` keeps the raw mode, `getFileMode` canonicalises it to `REGULAR_FILE`
+|`withoutAuthorCommit`, `withoutCommitterCommit` |A commit without an author or a committer line |The commit parses;
+`getAuthorIdent` or `getCommitterIdent` returns `null`, a commit without a committer has commit time 0
+|`malformedCommitterCommit` |A commit whose committer line, the last of its header, has no e-mail address |The commit
+parses with commit time 0; `getCommitterIdent` returns `null`
+|`committerOutOfRangeCommit`, `withCommitterOutOfRange` |A commit whose committer seconds are
+`OUT_OF_RANGE_SECONDS`, beyond `Instant.MAX` |The commit parses; `getCommitterIdent`: `DateTimeException`
+|`largeCommit` |A commit larger than a given size, above `WALK_LOAD_LIMIT` (5 MiB) |`RevWalk.parseCommit` over a
+reader that streams it: `LargeObjectException`
+|===
+
+Helpers for the shapes:
+
+* `commit` writes a well-formed commit on any tree and parents, malformed ones included; `emptyTree` writes the empty
+  tree.
+* `builtAt` is the identity at the fixed time every factory writes; `withCommitterOutOfRange` takes a `CommitBuilder`
+  whose committer is `builtAt`, for a commit a test builds itself, for example one it signs.
+* `writeLooseRef` points a reference of a repository on disk at any object, also one a `RefUpdate` refuses because it
+  parses its new target.
+
+A reader streams the commit of `largeCommit` when its stream threshold is at or below the commit's size: set it with
+`ObjectReader.setStreamFileThreshold`, or for an `@InMemory` repository on the reader options of its object database,
+as `MalformedObjectsTest.largeCommitInMemory` does.
+
 == Outcomes and how to handle them
 
 The fixtures return no results.
@@ -126,6 +180,9 @@ The fixtures return no results.
   `ParameterResolutionException`.
 * A failed cleanup fails the test after it ran. When closing and deleting both fail, the closing failure is thrown
   with the deletion failure suppressed in it.
+* A factory of `MalformedObjects` throws the `IOException` of a repository it cannot write.
+  `withCommitterOutOfRange` throws `IllegalArgumentException` for a commit whose committer is not `builtAt`, and
+  `writeLooseRef` for a repository without a git directory, such as an `@InMemory` one.
 
 == Limits
 

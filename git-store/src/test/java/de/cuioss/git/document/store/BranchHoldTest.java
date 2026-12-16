@@ -27,6 +27,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,15 +40,18 @@ import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.DeflaterOutputStream;
 
 
@@ -58,6 +62,8 @@ import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -68,6 +74,7 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -79,6 +86,7 @@ import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
+import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.eclipse.jgit.treewalk.TreeWalk;
@@ -736,9 +744,10 @@ class BranchHoldTest {
             }
         };
 
+        // the listener of the other branch subscribes first, so a dispatch calls it before the listener of main
         try (var writer = value(open(remote, keys, file));
-             var onMain = writer.subscribe(StoreReferences.MAIN, (branch, commitId) -> delivered.add(commitId));
-             var onSide = writer.subscribe(side, blocking)) {
+             var onSide = writer.subscribe(side, blocking);
+             var onMain = writer.subscribe(StoreReferences.MAIN, (branch, commitId) -> delivered.add(commitId))) {
             var third = commit(remote.repository(), StoreReferences.MAIN, keys.restricted(),
                     files(history.inside(), paths.outside(), word()), history.second());
             commit(remote.repository(), side, keys.unrestricted(), files(history.root(), paths.other(), word()),
@@ -2075,5 +2084,102 @@ class BranchHoldTest {
             }
         }
         return entries;
+    }
+
+    /**
+     * The merger reads the tree of the merge base with JGit 7.8.1 {@code CanonicalTreeParser}, which reads a tree that
+     * ends inside an entry past its end with an {@link ArrayIndexOutOfBoundsException}: the one reader of
+     * {@code git-core} converts it and keeps it as the cause.
+     */
+    @ParameterizedTest
+    @EnumSource(TreeCut.class)
+    @DisplayName("GDR-STORE-26: a merge base whose tree ends inside an entry is a CorruptObjectException caused by the JGit exception")
+    void truncatedMergeBaseTreeKeepsTheJGitCause(TreeCut cut, @Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var base = FixtureRefs.truncatedTreeCommit(repository, side(), word(), word(), cut);
+        var ours = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), base);
+        var theirs = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), base);
+
+        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
+            RevCommit parsedOurs = walk.parseCommit(ours);
+            RevCommit parsedTheirs = walk.parseCommit(theirs);
+
+            var thrown = assertThrows(CorruptObjectException.class,
+                    () -> BranchHold.refused(repository, reader, List.of(base), parsedOurs, parsedTheirs));
+
+            assertInstanceOf(ArrayIndexOutOfBoundsException.class, thrown.getCause(),
+                    "the JGit exception is kept as the cause");
+        }
+    }
+
+    /**
+     * The walk of the paths reads a tree with JGit 7.8.1 {@code CanonicalTreeParser.parseEntry}, which reads a tree
+     * that ends inside an entry past its end with an {@link ArrayIndexOutOfBoundsException}, at the root or in a
+     * directory on the way: the one reader of {@code git-core} converts it and keeps it as the cause.
+     */
+    @ParameterizedTest
+    @EnumSource(TreeCut.class)
+    @DisplayName("GDR-STORE-26: a path tree that ends inside an entry is a CorruptObjectException caused by the JGit exception")
+    void truncatedPathTreeKeepsTheJGitCause(TreeCut cut, @Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var name = word();
+        var directory = word();
+        var root = MalformedObjects.truncatedTree(repository, name, cut);
+        var nested = MalformedObjects.truncatedDirectoryTree(repository, directory, name, cut);
+
+        try (ObjectReader reader = repository.newObjectReader()) {
+            var atTheRoot = assertThrows(CorruptObjectException.class, () -> BranchHold.entries(reader, root,
+                    Set.of(ByteBuffer.wrap(name.getBytes(StandardCharsets.UTF_8))), new HashSet<>()));
+            var onTheWay = assertThrows(CorruptObjectException.class, () -> BranchHold.entries(reader, nested,
+                    Set.of(ByteBuffer.wrap((directory + "/" + name).getBytes(StandardCharsets.UTF_8))),
+                    new HashSet<>()));
+
+            assertAll(
+                    () -> assertInstanceOf(ArrayIndexOutOfBoundsException.class, atTheRoot.getCause(),
+                            "the JGit exception of the root tree is kept as the cause"),
+                    () -> assertInstanceOf(ArrayIndexOutOfBoundsException.class, onTheWay.getCause(),
+                            "the JGit exception of the directory's tree is kept as the cause"));
+        }
+    }
+
+    /**
+     * A tree too large to load ({@link #unloadableTree}, JGit 7.8.1 {@code LargeObjectException}) of an offending
+     * commit ends the check of the hold, on open and before a push, as the passed-on {@code FAILED} naming the
+     * {@link CorruptObjectException} the one reader of {@code git-core} converts it into; the hold keeps no conversion
+     * of its own.
+     */
+    @ParameterizedTest(name = "before a push: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-STORE-26: a tree too large to load ends the check of the hold with its result, on open and before a push")
+    void unloadableTreeEndsTheCheckWithItsResult(boolean beforePush, @Remote LocalRemote remote) throws Exception {
+        var keys = Keys.generate();
+        var paths = Paths.generate();
+        var history = history(remote.repository(), keys, paths);
+        var file = signersFile(keys.lines(paths));
+        var alias = word();
+
+        try (var writer = value(open(remote, keys, file))) {
+            var clone = writer.repository();
+            // written into the clone, which no transport could carry it into; the hold is built over it directly, as
+            // the opening of a writer builds it
+            var offending = commitTree(clone, side(), keys.restricted(), unloadableTree(clone), history.second());
+            var tip = commit(clone, beforePush ? side() : StoreReferences.FETCHED_HEADS + "main", keys.unrestricted(),
+                    history.inside(), offending);
+            var hold = new BranchHold(
+                    new ExplicitSave.Clone(alias, clone, clone.getDirectory().toPath(), new RepositoryGuard(),
+                            new AtomicBoolean()),
+                    new JGitRepositoryOperations(RemotePolicy.localOnly()),
+                    new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word())),
+                    configuration(file));
+
+            StoreResult<?> checked = beforePush ? hold.beforePush(StoreReferences.MAIN, tip)
+                    : hold.open(new ArrayList<>());
+
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), checked.outcome(), "a failure"),
+                    () -> assertEquals(alias + ": hold: CorruptObjectException", checked.detail(),
+                            "the detail names the converted exception"),
+                    () -> assertNull(checked.value(), "no value"));
+        }
     }
 }

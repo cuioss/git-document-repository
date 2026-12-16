@@ -34,6 +34,7 @@ import java.util.stream.Stream;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentCollection;
@@ -46,12 +47,10 @@ import de.cuioss.git.document.store.StoreWriter;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevTree;
 import org.eclipse.jgit.revwalk.RevWalk;
-import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -573,7 +572,10 @@ final class PersonSave {
          * @param path     the repository-relative path
          * @return the full blob id, or {@code null} when the commit holds no regular file, executable file or symbolic
          *         link there
-         * @throws UncheckedIOException if the commit or a tree cannot be read
+         * @throws UncheckedIOException if the commit or a tree cannot be read, also when JGit cannot parse it: that
+         *                              is a {@link org.eclipse.jgit.errors.CorruptObjectException} of
+         *                              {@link RepositoryReader} of {@code git-core} with the JGit exception as its
+         *                              cause
          */
         @Nullable
         String blobId(String commitId, String path);
@@ -582,13 +584,14 @@ final class PersonSave {
          * The objects of a clone, read through one reader. The size is read with JGit 7.8.1
          * {@code ObjectReader.getObjectSize}, which opens a loader by default and which the reader of a repository on
          * disk ({@code org.eclipse.jgit.internal.storage.file.WindowCursor}) overrides to read the size without
-         * inflating the content; the content is read with JGit 7.8.1 {@code ObjectReader.open(AnyObjectId, int)}, whose
-         * loader's {@code getSize()} is compared to {@value #READ_LIMIT} before {@code ObjectLoader.getBytes(int)},
-         * since its {@code getCachedBytes(int)} returns a cached object whole whatever the limit unless the object
-         * {@code isLarge()}; the blob id of a file is found with JGit 7.8.1
-         * {@code TreeWalk.forPath(ObjectReader, String, AnyObjectId...)} on the tree of the commit, parsed by a
-         * {@code RevWalk} over the same reader. The statements on {@code ObjectReader}, {@code WindowCursor} and
-         * {@code ObjectLoader} are checked against the sources of {@code org.eclipse.jgit} 7.8.1.202611041320-r.
+         * inflating the content; the content is read by {@link RepositoryReader#readBlob} of {@code git-core} with the
+         * limit {@value #READ_LIMIT}, which asks the size before it reads and converts a {@code LargeObjectException}
+         * into a {@link org.eclipse.jgit.errors.CorruptObjectException}; the blob id of a file is found by
+         * {@link RepositoryReader#findMode} and {@link RepositoryReader#findObjectId} on the tree of the commit, parsed
+         * by {@link RepositoryReader#parseCommit} on a {@code RevWalk} over the same reader, so a commit or a tree JGit
+         * cannot parse fails the read as a {@link org.eclipse.jgit.errors.CorruptObjectException}. The statements on
+         * {@code ObjectReader} and {@code WindowCursor} are checked against the sources of {@code org.eclipse.jgit}
+         * 7.8.1.202611041320-r.
          *
          * @param reader the reader of the clone, open for as long as the objects are asked
          * @return the objects
@@ -608,28 +611,23 @@ final class PersonSave {
                 @Override
                 public byte[] content(String blobId) {
                     try {
-                        ObjectLoader loader = reader.open(ObjectId.fromString(blobId), Constants.OBJ_BLOB);
-                        if (loader.getSize() <= READ_LIMIT) {
-                            return loader.getBytes(READ_LIMIT);
-                        }
+                        return RepositoryReader.readBlob(reader, ObjectId.fromString(blobId), READ_LIMIT)
+                                .orElseThrow(() -> new IOException("blob larger than " + READ_LIMIT + " bytes"));
                     } catch (IOException e) {
                         throw new UncheckedIOException(e);
                     }
-                    throw new UncheckedIOException(new IOException("blob larger than " + READ_LIMIT + " bytes"));
                 }
 
                 @Override
                 public @Nullable String blobId(String commitId, String path) {
                     try (var walk = new RevWalk(reader)) {
-                        RevTree tree = walk.parseCommit(ObjectId.fromString(commitId)).getTree();
-                        try (TreeWalk found = TreeWalk.forPath(reader, path, tree)) {
-                            if (found == null) {
-                                return null;
-                            }
-                            int mode = found.getRawMode(0);
-                            return FileMode.TREE.equals(mode) || FileMode.GITLINK.equals(mode) ? null
-                                    : found.getObjectId(0).name();
+                        RevTree tree = RepositoryReader.parseCommit(walk, ObjectId.fromString(commitId)).getTree();
+                        Optional<FileMode> mode = RepositoryReader.findMode(reader, path, tree);
+                        if (mode.isEmpty() || FileMode.TREE.equals(mode.get().getBits())
+                                || FileMode.GITLINK.equals(mode.get().getBits())) {
+                            return null;
                         }
+                        return RepositoryReader.findObjectId(reader, path, tree).map(ObjectId::name).orElse(null);
                     } catch (IOException e) {
                         throw new UncheckedIOException(e);
                     }

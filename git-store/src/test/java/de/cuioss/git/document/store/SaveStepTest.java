@@ -52,6 +52,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -83,7 +84,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The per-attempt step of an explicit save against a {@code git-testing} local remote (GDR-STORE-3): the step runs on
@@ -1304,9 +1304,9 @@ class SaveStepTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+    @EnumSource(TreeCut.class)
     @DisplayName("GDR-STORE-3: a tree of the tip that ends inside an entry ends a save whose step reads it as FAILED")
-    void brokenTreeOfTheTipFailsTheReadOfTheStep(String shape, @Remote LocalRemote remote) throws Exception {
+    void brokenTreeOfTheTipFailsTheReadOfTheStep(TreeCut shape, @Remote LocalRemote remote) throws Exception {
         var key = key();
         var target = StoreReferences.target(key);
         var directory = word();
@@ -1322,7 +1322,7 @@ class SaveStepTest {
                 attempt -> attempt.modes(directory),
                 attempt -> attempt.tipContent(path)));
         // the mode of an entry cut inside its object id still reads; cut inside its name, the entry does not
-        if (MalformedObjects.ENDS_IN_NAME.equals(shape)) {
+        if (shape == TreeCut.IN_NAME) {
             reads.add(attempt -> attempt.mode(path));
         }
 
@@ -1331,7 +1331,7 @@ class SaveStepTest {
             // the fetch of JGit 7.8.1 refuses such a tree itself, so it is written into the clone and not fetched
             try (Repository clone = new FileRepositoryBuilder().setGitDir(fixture.gitDir().toFile()).setMustExist(true)
                          .build()) {
-                MalformedObjects.truncatedDirectoryCommit(clone, target, directory, name, shape, start);
+                FixtureRefs.truncatedDirectoryCommit(clone, target, directory, name, shape, start);
                 // as a fetch writes it: the hold moves the branch of the clone to its fetched tip (GDR-STORE-26)
                 RefUpdate fetched = clone.updateRef(StoreReferences.FETCHED_HEADS
                         + target.substring(StoreReferences.HEADS.length()));

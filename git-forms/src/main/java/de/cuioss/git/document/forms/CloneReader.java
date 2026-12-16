@@ -28,16 +28,17 @@ import java.util.function.Function;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreReferences;
-import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectLoader;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevTree;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.treewalk.TreeWalk;
@@ -50,8 +51,12 @@ import org.jspecify.annotations.Nullable;
  * versions of a document and its highest version, whether a commit is in the history of another, the
  * file the draft started from, and a saved commit read as the attempt of a save, whose
  * {@link SaveStep.Attempt#mode(String)} reports the mode of a regular, executable or symbolic-link file and no mode for
- * a directory or a gitlink, as the view of the store does. It only reads the clone; an I/O failure, and a file larger than {@link OutputCheck#MAX_FILE_BYTES},
- * is a {@link ReadFailure}. A reader serves the thread of one transition.
+ * a directory or a gitlink, as the view of the store does. It only reads the clone; an I/O failure, and a file larger
+ * than {@link OutputCheck#MAX_FILE_BYTES}, is a {@link ReadFailure}. So is a fetched commit or tree that JGit cannot
+ * parse: every read of a commit, a commit walk, a tree, a path or a blob goes through {@link RepositoryReader} of
+ * {@code git-core}, which converts JGit's unchecked parse failure into a
+ * {@link org.eclipse.jgit.errors.CorruptObjectException} with that failure as its cause, an {@link IOException} the
+ * reader turns into a {@link ReadFailure} like any other. A reader serves the thread of one transition.
  */
 final class CloneReader {
 
@@ -162,10 +167,12 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
      */
     boolean contains(String tipCommitId, String commitId) {
+        ObjectId tipId = ObjectId.fromString(tipCommitId);
+        ObjectId id = ObjectId.fromString(commitId);
         try (RevWalk walk = new RevWalk(repository)) {
-            RevCommit tip = walk.parseCommit(ObjectId.fromString(tipCommitId));
-            RevCommit commit = walk.parseCommit(ObjectId.fromString(commitId));
-            return walk.isMergedInto(commit, tip);
+            RevCommit tip = RepositoryReader.parseCommit(walk, tipId);
+            RevCommit commit = RepositoryReader.parseCommit(walk, id);
+            return RepositoryReader.isMergedInto(walk, commit, tip);
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
@@ -240,8 +247,9 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
      */
     List<String> trailerValues(String commitId, String key) {
+        ObjectId id = ObjectId.fromString(commitId);
         try (RevWalk walk = new RevWalk(repository)) {
-            return List.copyOf(walk.parseCommit(ObjectId.fromString(commitId)).getFooterLines(key));
+            return List.copyOf(RepositoryReader.parseCommit(walk, id).getFooterLines(key));
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
@@ -255,8 +263,9 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
      */
     Optional<String> firstParent(String commitId) {
+        ObjectId id = ObjectId.fromString(commitId);
         try (RevWalk walk = new RevWalk(repository)) {
-            RevCommit commit = walk.parseCommit(ObjectId.fromString(commitId));
+            RevCommit commit = RepositoryReader.parseCommit(walk, id);
             return commit.getParentCount() == 0 ? Optional.empty() : Optional.of(commit.getParent(0).name());
         } catch (IOException e) {
             throw new ReadFailure(e);
@@ -270,19 +279,31 @@ final class CloneReader {
      *                     {@link OutputCheck#MAX_FILE_BYTES}
      */
     private Optional<GitTreeEdit.Put> file(ObjectId commit, String path) {
-        try (RevWalk walk = new RevWalk(repository);
-             TreeWalk file = TreeWalk.forPath(repository, path, walk.parseCommit(commit).getTree())) {
-            if (file == null || FileMode.TREE.equals(file.getRawMode(0))) {
+        try (RevWalk walk = new RevWalk(repository)) {
+            RevTree tree = RepositoryReader.parseCommit(walk, commit).getTree();
+            ObjectReader objects = walk.getObjectReader();
+            Optional<FileMode> found = RepositoryReader.findMode(objects, path, tree);
+            if (found.isEmpty() || FileMode.TREE.equals(found.get())) {
                 return Optional.empty();
             }
-            Optional<GitTreeEdit.Mode> mode = modeOf(file.getRawMode(0));
+            Optional<GitTreeEdit.Mode> mode = modeOf(found.get().getBits());
             if (mode.isEmpty()) {
                 throw new ReadFailure(new IOException("not a file"));
             }
-            return Optional.of(new GitTreeEdit.Put(path, load(file.getObjectId(0)), mode.get()));
+            return Optional.of(new GitTreeEdit.Put(path, load(objects, blobAt(objects, path, tree)), mode.get()));
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
+    }
+
+    /**
+     * The object id at a path of a tree whose mode was found there.
+     *
+     * @throws IOException for an I/O failure, and when the tree holds nothing at the path any longer
+     */
+    private static ObjectId blobAt(ObjectReader objects, String path, RevTree tree) throws IOException {
+        return RepositoryReader.findObjectId(objects, path, tree)
+                .orElseThrow(() -> new IOException("no entry at the path"));
     }
 
     /**
@@ -337,17 +358,30 @@ final class CloneReader {
         try (RevWalk walk = new RevWalk(repository)) {
             Ref one = repository.exactRef(first);
             Ref other = repository.exactRef(second);
-            if (one == null || other == null || one.getObjectId() == null || other.getObjectId() == null) {
+            @Nullable ObjectId oneId = one == null ? null : one.getObjectId();
+            @Nullable ObjectId otherId = other == null ? null : other.getObjectId();
+            if (oneId == null || otherId == null) {
                 return null;
             }
             walk.setRevFilter(RevFilter.MERGE_BASE);
-            walk.markStart(walk.parseCommit(one.getObjectId()));
-            walk.markStart(walk.parseCommit(other.getObjectId()));
-            RevCommit found = walk.next();
-            return found == null ? null : found.copy();
+            return mergeBase(walk, oneId, otherId);
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
+    }
+
+    /**
+     * The merge base of two commits by a walk set to {@code RevFilter.MERGE_BASE}, or {@code null} when they have no
+     * common commit.
+     *
+     * @throws IOException for an I/O failure while reading the clone, a
+     *                     {@link org.eclipse.jgit.errors.CorruptObjectException} for a commit on the way JGit cannot
+     *                     parse included
+     */
+    private static @Nullable ObjectId mergeBase(RevWalk walk, ObjectId one, ObjectId other) throws IOException {
+        walk.markStart(RepositoryReader.parseCommit(walk, one));
+        walk.markStart(RepositoryReader.parseCommit(walk, other));
+        return RepositoryReader.next(walk, one).map(RevCommit::copy).orElse(null);
     }
 
     /**
@@ -357,29 +391,27 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, and for a file larger than {@link OutputCheck#MAX_FILE_BYTES}
      */
     private Optional<byte[]> read(ObjectId commit, String path) {
-        try (RevWalk walk = new RevWalk(repository);
-             TreeWalk file = TreeWalk.forPath(repository, path, walk.parseCommit(commit).getTree())) {
-            if (file == null || FileMode.TREE.equals(file.getRawMode(0))) {
+        try (RevWalk walk = new RevWalk(repository)) {
+            RevTree tree = RepositoryReader.parseCommit(walk, commit).getTree();
+            ObjectReader objects = walk.getObjectReader();
+            Optional<FileMode> mode = RepositoryReader.findMode(objects, path, tree);
+            if (mode.isEmpty() || FileMode.TREE.equals(mode.get())) {
                 return Optional.empty();
             }
-            return Optional.of(load(file.getObjectId(0)));
+            return Optional.of(load(objects, blobAt(objects, path, tree)));
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
     }
 
     /**
-     * Loads a blob.
+     * Loads a blob through {@link RepositoryReader#readBlob}, which asks its size before reading it.
      *
      * @throws IOException for an I/O failure, and for a blob larger than {@link OutputCheck#MAX_FILE_BYTES}
      */
-    private byte[] load(ObjectId blob) throws IOException {
-        ObjectLoader loader = repository.open(blob, Constants.OBJ_BLOB);
-        // JGit 7.8.1 ObjectLoader.getBytes(int) returns a cached object whole, so the size is checked first.
-        if (loader.getSize() > OutputCheck.MAX_FILE_BYTES) {
-            throw new IOException("too large");
-        }
-        return loader.getBytes(OutputCheck.MAX_FILE_BYTES);
+    private static byte[] load(ObjectReader objects, ObjectId blob) throws IOException {
+        return RepositoryReader.readBlob(objects, blob, OutputCheck.MAX_FILE_BYTES)
+                .orElseThrow(() -> new IOException("too large"));
     }
 
     /**
@@ -426,10 +458,11 @@ final class CloneReader {
         @Override
         public Optional<GitTreeEdit.Mode> mode(String path) {
             Objects.requireNonNull(path, "path");
-            try (RevWalk walk = new RevWalk(repository);
-                 TreeWalk file = TreeWalk.forPath(repository, path,
-                         walk.parseCommit(ObjectId.fromString(commitId)).getTree())) {
-                return file == null ? Optional.empty() : modeOf(file.getRawMode(0));
+            ObjectId id = ObjectId.fromString(commitId);
+            try (RevWalk walk = new RevWalk(repository)) {
+                RevTree tree = RepositoryReader.parseCommit(walk, id).getTree();
+                return RepositoryReader.findMode(walk.getObjectReader(), path, tree)
+                        .flatMap(found -> modeOf(found.getBits()));
             } catch (IOException e) {
                 throw new ReadFailure(e);
             }
@@ -439,14 +472,19 @@ final class CloneReader {
         public List<String> paths(String directory) {
             String prefix = directory.isEmpty() ? "" : directory + "/";
             List<String> paths = new ArrayList<>();
+            ObjectId id = ObjectId.fromString(commitId);
             try (RevWalk walk = new RevWalk(repository); TreeWalk tree = new TreeWalk(repository)) {
-                tree.addTree(walk.parseCommit(ObjectId.fromString(commitId)).getTree());
-                tree.setRecursive(true);
-                while (tree.next()) {
-                    if (tree.getPathString().startsWith(prefix)) {
-                        paths.add(tree.getPathString());
+                RevTree root = RepositoryReader.parseCommit(walk, id).getTree();
+                RepositoryReader.read(root, "tree", () -> {
+                    tree.addTree(root);
+                    tree.setRecursive(true);
+                    while (tree.next()) {
+                        if (tree.getPathString().startsWith(prefix)) {
+                            paths.add(tree.getPathString());
+                        }
                     }
-                }
+                    return null;
+                });
             } catch (IOException e) {
                 throw new ReadFailure(e);
             }
@@ -482,20 +520,25 @@ final class CloneReader {
             Objects.requireNonNull(directory, "directory");
             String prefix = directory.isEmpty() ? "" : directory + "/";
             Map<String, V> files = new TreeMap<>();
+            ObjectId id = ObjectId.fromString(commitId);
             try (RevWalk walk = new RevWalk(repository); TreeWalk tree = new TreeWalk(repository)) {
-                tree.addTree(walk.parseCommit(ObjectId.fromString(commitId)).getTree());
-                tree.setRecursive(true);
-                if (!directory.isEmpty()) {
-                    // JGit 7.8.1 PathFilter.create matches the directory and every path below it
-                    tree.setFilter(PathFilter.create(directory));
-                }
-                while (tree.next()) {
-                    String path = tree.getPathString();
-                    // JGit 7.8.1 FileMode.GITLINK: a submodule entry, a commit of another repository and no file
-                    if (path.startsWith(prefix) && !FileMode.GITLINK.equals(tree.getRawMode(0))) {
-                        files.put(path, read.apply(tree));
+                RevTree root = RepositoryReader.parseCommit(walk, id).getTree();
+                RepositoryReader.read(root, "tree", () -> {
+                    tree.addTree(root);
+                    tree.setRecursive(true);
+                    if (!directory.isEmpty()) {
+                        // JGit 7.8.1 PathFilter.create matches the directory and every path below it
+                        tree.setFilter(PathFilter.create(directory));
                     }
-                }
+                    while (tree.next()) {
+                        String path = tree.getPathString();
+                        // JGit 7.8.1 FileMode.GITLINK: a submodule entry, a commit of another repository and no file
+                        if (path.startsWith(prefix) && !FileMode.GITLINK.equals(tree.getRawMode(0))) {
+                            files.put(path, read.apply(tree));
+                        }
+                    }
+                    return null;
+                });
             } catch (IOException e) {
                 throw new ReadFailure(e);
             }

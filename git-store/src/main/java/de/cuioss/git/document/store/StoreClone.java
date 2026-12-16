@@ -24,9 +24,10 @@ import org.eclipse.jgit.lib.Repository;
 
 /**
  * The opened bare clone of one {@link StoreWriter}: its alias, its repository and its notification seam, the listener
- * subscription, the closed flag and {@link #close()}, with the two parts that work on it: the writes
- * ({@link CloneWrites}: drafts, listing, save, finalize, expiry) and the fetch with the schedules
- * ({@link CloneSchedules}: fetch, periodic fetch, anchoring). The writer is the public face of the store and delegates
+ * subscription, the closed flag and {@link #close()}, with the parts that work on it: the writes
+ * ({@link CloneWrites}: drafts, listing, save, finalize, expiry), the writes that name an author over them
+ * ({@link AuthoredWrites}: draft, save and finalize after the author was resolved through the active person directory)
+ * and the fetch with the schedules ({@link CloneSchedules}: fetch, periodic fetch, anchoring). The writer is the public face of the store and delegates
  * every operation here; the behaviour, the locks and their order are those its documentation states.
  * {@link CloneOpening} opens the clone and builds these parts.
  * <p>
@@ -43,6 +44,7 @@ final class StoreClone {
     private final StoreEvents events;
     private final ListenerDispatch listeners;
     private final CloneWrites writes;
+    private final AuthoredWrites authored;
     private final CloneSchedules schedules;
     private final BranchHold hold;
 
@@ -50,10 +52,11 @@ final class StoreClone {
      * The parts that work on an opened clone.
      *
      * @param writes    the writes of the clone
+     * @param authored  the writes of the clone that name an author, resolved through the active person directory
      * @param schedules the fetch and the schedules of the clone
      * @param hold      the hold of the branches of the clone (GDR-STORE-26)
      */
-    record Parts(CloneWrites writes, CloneSchedules schedules, BranchHold hold) {
+    record Parts(CloneWrites writes, AuthoredWrites authored, CloneSchedules schedules, BranchHold hold) {
     }
 
     /**
@@ -71,6 +74,7 @@ final class StoreClone {
         this.events = Objects.requireNonNull(events, "events");
         this.listeners = Objects.requireNonNull(listeners, "listeners");
         this.writes = Objects.requireNonNull(parts.writes(), "writes");
+        this.authored = Objects.requireNonNull(parts.authored(), "authored");
         this.schedules = Objects.requireNonNull(parts.schedules(), "schedules");
         this.hold = Objects.requireNonNull(parts.hold(), "hold");
     }
@@ -118,6 +122,16 @@ final class StoreClone {
      */
     CloneWrites writes() {
         return writes;
+    }
+
+    /**
+     * Returns the writes of the clone that name an author: draft, save and finalize, each resolving the author through
+     * the active person directory first (GDR-STORE-19).
+     *
+     * @return the author-resolving writes
+     */
+    AuthoredWrites authored() {
+        return authored;
     }
 
     /**

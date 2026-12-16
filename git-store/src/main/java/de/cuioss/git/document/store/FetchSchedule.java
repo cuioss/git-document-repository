@@ -16,6 +16,9 @@
 package de.cuioss.git.document.store;
 
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledFuture;
 
 /**
@@ -23,8 +26,10 @@ import java.util.concurrent.ScheduledFuture;
  * {@link StoreSchedules#fetchPeriodically}.
  * <p>
  * It wraps the {@link ScheduledFuture} that {@code ScheduledExecutorService.scheduleWithFixedDelay} returns (Java SE 21
- * API), so the store exposes no wildcard type, and offers the two operations a caller needs: ending the schedule and
- * telling whether it ended.
+ * API), so the store exposes no wildcard type, and offers the operations a caller needs: ending the schedule, telling
+ * whether it ended and reading why it ended. A run that throws, for example through an exception of a
+ * {@link CommitListener} or an {@link IndexContributor}, ends the schedule; the store logs that once
+ * ({@code GIT_STORE-116}) and {@link #failure()} returns the exception.
  *
  * @since 0.1
  */
@@ -59,6 +64,44 @@ public final class FetchSchedule {
      */
     public boolean isDone() {
         return future.isDone();
+    }
+
+    /**
+     * Returns the exception that ended the schedule, without blocking.
+     *
+     * @return the exception a run threw, which ended the schedule; empty while the schedule runs, and when it was
+     *         cancelled, by {@link #cancel()} or by its executor
+     * @since 0.1
+     */
+    public Optional<Throwable> failure() {
+        return failureOf(future);
+    }
+
+    /**
+     * Reads the exception that ended a schedule from its future (Java SE 21 {@link Future}): empty while the future is
+     * not done or when it was cancelled; otherwise the cause of the {@link ExecutionException} {@link Future#get()}
+     * throws for a future whose task threw. A future of {@code scheduleWithFixedDelay} completes normally never, so a
+     * done future that was not cancelled always threw. {@code get()} is called only on a done future, which it does not
+     * wait for, so it never blocks on a running schedule and cannot be interrupted while waiting.
+     *
+     * @param future the future of a schedule
+     * @return the exception that ended the schedule, or empty
+     * @throws IllegalStateException never for a done future; it wraps an {@link InterruptedException}, which
+     *                               {@code get()} declares only for a wait it does not do here
+     */
+    static Optional<Throwable> failureOf(Future<?> future) {
+        if (!future.isDone() || future.isCancelled()) {
+            return Optional.empty();
+        }
+        try {
+            future.get();
+            return Optional.empty();
+        } catch (ExecutionException e) {
+            return Optional.ofNullable(e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("a done future was waited for", e);
+        }
     }
 
     /**

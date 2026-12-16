@@ -52,7 +52,16 @@ Package `de.cuioss.git.document.core`, copied from `pm-provider-git`: `RefusingF
 `JGitRepositoryOperations` (open, init, clone, log, fetch, leased push, cache repository, `readFile` bounded at 16 MiB).
 A leased push is `LEASE_REFUSED` when the advertised reference differs from the lease or the refusal is worded as in
 `LOST_RACE_MESSAGES`; any other refusal is `REJECTED`. In core: `InCoreWriter`, `ReferenceUpdater` (compare-and-swap),
-`InCoreMerger`, `RepositoryReader`, `GitNotes`. Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
+`InCoreMerger`, `RepositoryReader`, `GitNotes`. `RepositoryReader` is the one reader of the commits, objects, blobs and
+paths every module reads itself (static members on the caller's `RevWalk` or `ObjectReader`; `JGitRepositoryOperations`
+reads `log` and `readFile` through it, `log` also the author and committer of every listed commit through `author` and
+`committer`, so a listed commit without an author or committer line, with one that is no identity or with a time beyond
+`Instant` ends `log` as `FAILED`) and holds the one conversion of JGit's unchecked parse failures,
+`LargeObjectException` included, into `CorruptObjectException` with the JGit exception as its cause. Its `readBlob`
+asks the size before it opens a blob. Reads JGit makes inside an API the reader cannot wrap stay outside it; their
+catches of `LargeObjectException` are the other ones in main sources, result mappings in `git-core`: `GitNotes` (note
+map and note blob), `InCoreMerger` (`merge`, and `attempt`, which reads a tree too large for the merger as a refusal,
+and the walk of conflicting paths), `InCoreWriter` (a `GitTreeSource`) and `JGitWorktreeOperations` (`DirCacheCheckout`). Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
 with `JGitWorktreeOperations` and `WorktreeStatus`. The only `LogRecord` holder is `GitCoreLogMessages`. Details:
 [`git-core/README.adoc`](git-core/README.adoc).
 
@@ -60,7 +69,9 @@ with `JGitWorktreeOperations` and `WorktreeStatus`. The only `LogRecord` holder 
 
 Package `de.cuioss.git.document.testing`. Generators: `GitCredentialGenerator` and `DistinctTextGenerator`, both
 reached through `GitGenerators`. `GitGenerators.distinctTexts()` gives a value asserted absent from a text, or two
-values that must differ. Fixtures: `@LocalRepository`, `@InMemory` and `@Remote`. `@HermeticGitConfiguration` with
+values that must differ. Fixtures: `@LocalRepository`, `@InMemory` and `@Remote`, and `MalformedObjects`, the one set
+of malformed commit and tree shapes every module's tests use, each named with the JGit 7.8.1 exception it raises.
+`@HermeticGitConfiguration` with
 `HermeticGitConfigurationExtension` isolates a test from the host's Git configuration; it does not support tests that
 run concurrently in one JVM. Details: [`git-testing/README.adoc`](git-testing/README.adoc).
 
@@ -77,9 +88,24 @@ version commits are SSH-signed and carry an `Attestation`'s trailers, a version 
 `signing.allowed-signers` may be restricted with `paths`; a commit outside them is `OUTSIDE_PATHS`, and the
 package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
 finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. Anchoring:
-`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. From the exception handling: `CommitParsing` turns JGit's
-unchecked parse failures into `CorruptObjectException`; `StoreEvents.Emission` emits an operation's updates however it
-ends. Log messages: `GitStoreLogMessages`. Details: [`git-store/README.adoc`](git-store/README.adoc).
+`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. From the exception handling: every read of a commit, object, blob
+or path goes through `RepositoryReader` of `git-core`, which turns JGit's unchecked parse failures and its
+`LargeObjectException` into `CorruptObjectException`; the tree walks of `BranchHold` and the commit reads of
+`SignatureVerification` run through its `read`, and the reference updates of the hold and of the checkpoints parse the
+objects JGit's `RefUpdate` parses through it first (package-private `ReferenceUpdates`), so `git-store` keeps no conversion of its own and no catch of
+`ArrayIndexOutOfBoundsException` or `LargeObjectException` (a tree too large for the merger of an offending merge is the
+refusal `InCoreMerger.attempt` maps), and `StoreIndex.snapshot` of a malformed commit or
+truncated tree is the passed-on `FAILED`; `StoreEvents.Emission`
+emits an operation's updates however it ends. A callback exception still propagates, but its effects are contained:
+`SaveReceipt`, passed to an overload of `save` and `finalizeVersion`, holds the commit and the version a call wrote
+even when a contributor or listener throws; an index holds a contributor failure to its document; a listener left
+uncalled receives the commit with a later save, finalize or fetch that moves a reference, also one made from within
+another listener's call, each other listener whose call an exception leaves and each newly failing document delaying it by at
+most one such operation, and a listener that keeps failing never keeps it from its commits; an exception of a listener
+reached by an operation made from within another listener's call also leaves that call, unless that listener handles it;
+a schedule that ends logs `GIT_STORE-116` and `FetchSchedule.failure()` /
+`AnchorSchedule.failure()` return the exception. Log messages: `GitStoreLogMessages`. Details:
+[`git-store/README.adoc`](git-store/README.adoc).
 
 ### `git-forms`
 
@@ -90,8 +116,12 @@ Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `T
 `CatalogResolver`, and `RunningNumbers`. `DocumentTransitions` runs a transition or a stage operation over
 `StoreWriter`, on a `Definition` built by `Definition.of`, which returns a stage that does not match the schema or the
 template as `MALFORMED`. Every save checks a newly entered field of the format `gdr-person` for a current member of the
-`PersonDirectory` the transitions take (GDR-FORMS-13). Package-private helpers include `SchemaResources`, `EvaluatedLocations`, `LinkFields`, `StateMerge`,
-`TransitionCall` and `TransitionOutcomes`. Details: [`git-forms/README.adoc`](git-forms/README.adoc).
+`PersonDirectory` the transitions take (GDR-FORMS-13). `perform`, `complete` and `reopen` each have an overload taking
+a `SaveReceipt`, which holds the commit, the version of a completed finalize and the key of an allocated running
+number also when a callback throws after the push; a callback that throws on the save before a finalize leaves the
+commit of that save and no version. The package-private `CloneReader` reads the clone through `RepositoryReader` of `git-core` and
+keeps no conversion of its own. Package-private helpers include `SchemaResources`, `EvaluatedLocations`, `LinkFields`,
+`StateMerge`, `TransitionCall` and `TransitionOutcomes`. Details: [`git-forms/README.adoc`](git-forms/README.adoc).
 
 ### `git-timestamp`
 
@@ -111,8 +141,10 @@ entry is deleted.
 `GitPersonDirectory` is the default `PersonDirectory` of `git-store`: first login, prefilled entries, periodic
 confirmation and erasure, each write taking an `Attestation`. Both are built by `from` from the shared configuration
 (read by the package-private `DirectoryConfiguration`) and attached to a writer. They answer from memory and reread
-on every new commit of `main`. An entry holds the `SubjectHash` (SHA-256), never authority or subject.
-`GitPersonDirectory` is provided to `ServiceLoader`. Details: [`git-directory/README.adoc`](git-directory/README.adoc).
+on every new commit of `main`. A reread that fails, as a result or by an unchecked exception, marks them stale (fail
+closed): every read answers `UNAVAILABLE` until the next commit of `main` is read. Every read of a commit, tree or
+blob goes through `RepositoryReader` of `git-core`; the module keeps no conversion of its own. An entry holds the
+`SubjectHash` (SHA-256), never authority or subject. `GitPersonDirectory` is provided to `ServiceLoader`. Details: [`git-directory/README.adoc`](git-directory/README.adoc).
 
 ## Build checks
 

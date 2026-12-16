@@ -19,7 +19,12 @@ toc::[]
 Listeners, index contributors, save steps, attestations, anchor providers and signing key sources are not isolated:
 each reports an expected failure as a result where its contract has one, and what it throws propagates unchanged to
 the caller of the operation, as each section's _Failure behaviour_ states. The store turns only the
-`UncheckedIOException` of a save step into a result (xref:design.adoc#failure-analysis[Failure analysis]).
+`UncheckedIOException` of a save step into a result (xref:design.adoc#failure-analysis[Failure analysis]). It limits
+what an exception costs without catching it: an index holds a contributor failure to its document; a listener left
+uncalled receives the commit with a later save, finalize or fetch of the writer that moves a reference, also one made
+from within another listener's call (an operation that moves none dispatches nothing, and neither does a draft), each other listener whose call an exception
+leaves and each newly failing document delaying it by at most one such operation; a listener that keeps failing never keeps it from its commits; a save or finalize fills the caller's
+`SaveReceipt` before it calls either; and a schedule that ends is logged and readable through `failure()`.
 
 == Extension points
 
@@ -159,7 +164,9 @@ built-in provider `signed` is `SignedAnchorProvider`, built by the selection fro
 * A non-success of `obtain`, an empty proof, or a proof over three quarters of the 16 MiB read bound leaves the subject
   pending and ends the due check, logged as `GIT_STORE-111`; the next due check retries.
 * An exception of `obtain` is not caught: the subject stays pending, and the exception propagates out of `anchor()`
-  or ends the periodic anchoring on the caller's executor.
+  or reaches the caller's executor. There, during the periodic due check, it ends the periodic anchoring, logged once
+  as `GIT_STORE-116`, and `AnchorSchedule.failure()` returns it; during a due check handed over after a save, finalize
+  or fetch it ends only that due check and logs no end (`ScheduleFailureTest`).
 * A refusing or throwing provider never fails a save, finalize or fetch: their due checks run on the executor.
 * An exception of `id()` or `verify` ends the anchor verification and propagates out of
   `AnchorVerification.verifyAnchors`. A non-success of `verify` is a `PROOF_REJECTED` finding; the verification goes
@@ -235,11 +242,35 @@ Source: `IndexFootprintTest`, constant `FIELD_MAP`.
 *Registration.* None; one contributor per `DocumentCollection` in the map passed to `StoreIndex.open`. A collection
 without one is not indexed.
 
-*Failure behaviour.* An exception of the contributor is not caught. It ends the read and propagates out of
-`StoreIndex.open` (which closes the index it began), `snapshot`, or the save, finalize or fetch whose refresh called
-it. That operation keeps what it pushed or mirrored, and its remaining indexes and listeners are not called. The index
-keeps its previous entries and is marked stale, so the next operation retries it. On a periodic fetch the exception
-ends the schedule.
+*Failure behaviour.* An exception of the contributor is not caught; the index holds it to the document it was thrown
+for.
+
+* *During a refresh* it propagates out of the save, finalize or fetch whose refresh called it, once. That operation
+  keeps what it pushed or mirrored, still calls every other index of the writer and then calls no listener; a caller
+  that passed a `SaveReceipt` still reads what was written. The index keeps its previous entries for that refresh, is
+  marked stale, and records the document on its source with its content.
+* *Several indexes throwing in one operation* are all called; the exception of the first one that throws propagates,
+  and that of each later one is added as suppressed to the exception of the previous one that threw, so each is
+  reachable from the one that propagates, unless that previous exception was created with suppression disabled
+  (`Throwable(String, Throwable, boolean, boolean)` with `enableSuppression` false), which drops what is added to it.
+  When an index throws the very same instance as the previous one that threw,
+  Java's try-with-resources cannot suppress an exception into itself: an `IllegalArgumentException` with that instance
+  as its cause takes the place of both (`StoreEvents`, `CommitListenerTest.twoThrowingIndexesAreBothCalled`,
+  `CommitListenerTest.twoIndexesThrowingOneInstance`).
+* *The next refresh*, run by the next save, finalize or fetch even if it moves nothing, does not call the contributor for that
+  document while its content on that source is unchanged: the document keeps its previous entry, or stays out when it
+  is new. A refresh ends at the first document whose contributor throws, so each failing document costs one
+  operation: with several, every other document is indexed once each of them was recorded, one per operation. A
+  refresh that reads the source at a commit at which the document has other content than recorded, or none, drops the
+  record before it calls any contributor of that source; from then on the contributor is called for the document
+  whenever a refresh finds it changed against the indexed commit, also when it changed back to the content it failed
+  with. The same content on another source, for example after a finalize onto `main`, is called once more.
+* *`StoreIndex.open` and `snapshot`* skip no document and propagate the exception each time; `open` closes the index it
+  began.
+* On a periodic fetch the exception ends the schedule, logged once as `GIT_STORE-116`; `FetchSchedule.failure()`
+  returns it.
+
+So a contributor that throws for one document costs that document's fresh entry, not the index (`StoreIndexTest`).
 
 === `SaveStep`
 
@@ -309,11 +340,31 @@ unsubscribes. Nothing about a subscription is kept, so derive work that must not
 *Failure behaviour.* A listener handles its own failures. An exception it throws propagates out of the save, finalize
 or fetch that triggered the call, or out of `subscribe` when the subscription delivers while it starts.
 
-* The commit stays pushed and counts as delivered; the remaining listeners of that commit are not called.
-* The later commits of the same move stay queued for the next delivery, with the next move of the branch, even when
-  that move no longer reaches them. A subscription closed because its listener threw inside `subscribe` never
-  delivers them.
-* On a periodic fetch the exception ends the schedule.
+* The commit stays pushed and counts as delivered; the listeners of the subscriptions after it are not called then.
+  A caller that passed a `SaveReceipt` still reads what the save or finalize wrote.
+* A subscription left uncalled, because another listener or an `IndexContributor` threw, keeps the move queued and
+  receives the commit with a later save, finalize or fetch of the writer that moves a reference, whichever branch it
+  moves, also one another listener makes from within its call. Each other listener whose call an exception leaves and
+  each newly failing document can delay it by at most one such operation (`CommitListenerTest`).
+* A save, finalize or fetch a listener makes from within its call delivers the branches it moves and catches the other
+  subscriptions up, except those whose listener's call is in progress on that thread
+  (`CommitListenerTest.saveWithinAListenerCallCatchesUpASkippedSubscription`). An exception a listener called there
+  throws propagates out of that operation: unless the calling listener handles it, it ends that call too, which then
+  counts as a call left by an exception, and the commit the calling listener was handed counts as delivered
+  (`CommitListenerTest.listenerCaughtUpWithinAnotherCallThrowsOutOfThatCall`). So a listener that saves from within its
+  call handles, or lets through, the exceptions of every other listener, not only of those of the branch it saves.
+* The indexes are called before any listener, but when a contributor threw, an index may not hold the commit when the
+  listener gets it: an index whose refresh threw keeps its previous state until a later save, finalize or fetch refreshes it, and
+  the document the contributor threw on keeps its previous entry while its content is unchanged.
+* The listeners are called in ascending order of when a call of theirs was last left by an exception, one whose calls
+  never were first and equal ones in the order they subscribed. Such a listener goes behind every listener whose call
+  no exception has left since, so a listener that keeps failing never keeps another from its commits
+  (`CommitListenerTest.alwaysThrowingListenerStarvesNoOther`).
+* The later commits of the move a listener was handed when an exception left its call stay queued for its next
+  delivery, even when the next move of the branch no longer reaches them. A subscription closed because its listener threw
+  inside `subscribe` never delivers them.
+* On a periodic fetch the exception ends the schedule, logged once as `GIT_STORE-116`; `FetchSchedule.failure()`
+  returns it.
 
 === `Attestation`
 
@@ -327,7 +378,7 @@ attestation on every call.
 *Registration.* None; an argument of every save and finalize.
 
 *Failure behaviour.* Nothing is written. An exception of `trailers()` propagates out of the save or finalize before
-anything is read. `null` is `MALFORMED` with `attestation: no trailers`; a syntax violation or a missing key of
+anything is read from the clone. `null` is `MALFORMED` with `attestation: no trailers`; a syntax violation or a missing key of
 `commit.required-trailers` is `MALFORMED` naming the position and the rule.
 
 === `Codec`

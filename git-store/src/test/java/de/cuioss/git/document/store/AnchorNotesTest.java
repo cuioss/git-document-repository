@@ -48,6 +48,7 @@ import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -77,7 +78,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * The anchor proofs as notes through {@link StoreWriter#anchor()} against a {@code git-testing} local remote
@@ -851,14 +852,14 @@ class AnchorNotesTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {MalformedObjects.ENDS_IN_ID, MalformedObjects.ENDS_IN_NAME})
+    @EnumSource(TreeCut.class)
     // JGit 7.8.1 CanonicalTreeParser.parseEntry reads the mode and name of an entry without a bound and sets its end
     // 20 bytes after the name unchecked, so a tree that ends inside an entry raises ArrayIndexOutOfBoundsException
     @DisplayName("GDR-STORE-17: a notes tree that ends inside an entry is a CorruptObjectException, named by the notes commit")
-    void truncatedNotesTreeIsCorrupt(String shape, @Remote LocalRemote remote) throws Exception {
+    void truncatedNotesTreeIsCorrupt(TreeCut shape, @Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();
         var annotated = ObjectId.fromString("4".repeat(Constants.OBJECT_ID_STRING_LENGTH));
-        var commit = MalformedObjects.truncatedTreeCommit(repository, "refs/notes/" + Generators.letterStrings(4, 8)
+        var commit = FixtureRefs.truncatedTreeCommit(repository, "refs/notes/" + Generators.letterStrings(4, 8)
                 .next(), annotated, shape);
 
         try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
@@ -867,7 +868,11 @@ class AnchorNotesTest {
             var thrown = assertThrows(CorruptObjectException.class, () -> AnchorNotes.notes(reader, parsed),
                     "the truncated tree is reported as the corrupt object it is");
 
-            assertTrue(thrown.getMessage().contains(commit.name()), () -> "the notes commit is named: " + thrown);
+            assertAll(
+                    () -> assertTrue(thrown.getMessage().contains(commit.name()),
+                            () -> "the notes commit is named: " + thrown),
+                    () -> assertInstanceOf(ArrayIndexOutOfBoundsException.class, thrown.getCause(),
+                            "JGit's parse failure is kept as the cause"));
         }
     }
 }

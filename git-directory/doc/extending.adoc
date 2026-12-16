@@ -69,9 +69,11 @@ extension point: its rules cannot be replaced or extended.
   catalogs stay served.
 * The schema validation's one declared exception, an `IllegalArgumentException` for data outside the JSON data model,
   makes the catalog unreadable the same way. Any other exception of the validation propagates: out of `attach`, or
-  from a read after a commit of `main` to the caller of the `save`, `finalizeVersion` or `fetch` that delivered it.
-* An unreadable tip or blob of `main` marks the catalogs stale (`GIT_DIRECTORY-102`; see
-  xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis]).
+  from a read after a commit of `main` to the caller of the `save`, `finalizeVersion` or `fetch` that delivered it,
+  after the read marked the catalogs stale.
+* An unreadable tip or blob of `main`, a malformed commit or tree included, which `RepositoryReader` of `git-core`
+  reports as `CorruptObjectException`, marks the catalogs stale (`GIT_DIRECTORY-102`). While stale, every resolution of every catalog answers `UNAVAILABLE` until the next commit of
+  `main` is read (xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis]).
 * The id of an entry file reaches the log in its path, so an id must name no person.
 
 === A further `PersonDirectory`
@@ -95,11 +97,22 @@ the interface:
   repository and its index, never an entry.
 * *Answer from memory.* A resolution reads only the value published at the last read of `main`, so it can run
   inside the save step of the store, as the catalog resolution of `git-forms` does.
-* *Return expected failures, let the rest propagate.* `git` returns an unreadable tip or blob of `main` as a failed
-  result and marks itself stale. A provider that reads the writer's clone takes it from `StoreWriter.repository()`.
-  Every other exception of a read propagates unchanged, out of `attach` after a
-  rollback and out of its `CommitListener` to the caller that delivered the commit
+* *Return expected failures, let the rest propagate, fail closed.* `git` returns an unreadable tip or blob of `main`
+  as a failed result and marks itself stale; a commit or tree JGit cannot parse is such a failure, converted with its
+  cause. A provider that reads the writer's clone takes it from `StoreWriter.repository()`. Every other exception of a
+  read propagates unchanged, out of `attach` after a rollback and out of its `CommitListener` to the caller that
+  delivered the commit; a `finally` of that read marks `git` stale first, so it never serves the former tip as current
   (xref:design.adoc#failure-analysis[`git-directory` Design, Failure analysis]).
+
+*As a listener of the writer.* `git` reads `main` again in a `CommitListener` of the persons' writer. Its exception
+reaches the caller of the save, finalize or fetch that delivered the commit, which keeps what it pushed; a caller that
+passed a `SaveReceipt` reads what was written, and the listeners of other subscriptions left uncalled receive the
+commit with a later save, finalize or fetch of the writer that moves a reference, also one made from within another
+listener's call, each other listener whose call an exception leaves and each newly failing document of an index delaying it by
+at most one such operation. An operation another listener of the persons' writer makes from within its call can call
+the listener of `git` too, and its exception then also leaves that call unless that listener handles it
+(xref:../../git-store/doc/extending.adoc[Extending `git-store`], `CommitListener`). While `git` is stale, the store ends
+every draft, save and finalize of the persons' writer with the passed-on `UNAVAILABLE` of `pseudonym`, nothing written.
 
 *Implementation.* A class implementing `de.cuioss.git.document.store.PersonDirectory`, in a module of its own that
 requires `de.cuioss.git.document.store`. The `module-info.java` of `git-directory` shows the registration:

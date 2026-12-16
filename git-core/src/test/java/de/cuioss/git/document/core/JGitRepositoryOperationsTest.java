@@ -60,6 +60,7 @@ import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
@@ -71,12 +72,14 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.easymock.EasyMock;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.TransportException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Config;
 import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectDatabase;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
@@ -141,6 +144,31 @@ class JGitRepositoryOperationsTest {
 
     @TempDir
     Path temp;
+
+    /**
+     * The type probe of {@code readFile}, {@code fetchCommit} and the push check opens the object through the one
+     * reader. A double of the repository throws, on the open, one of the unchecked failures the reader converts; without
+     * the reader the {@link ArrayIndexOutOfBoundsException} would leave the operation
+     * instead of its {@code FAILED}, which every caller maps from the {@link CorruptObjectException}.
+     */
+    @Test
+    @DisplayName("Should probe the object type through the one reader, converting an unchecked failure of the open")
+    void typeProbeReadsThroughTheOneReader() throws Exception {
+        ObjectId id = new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB,
+                Generators.letterStrings(1, 20).next().getBytes(StandardCharsets.UTF_8));
+        ObjectDatabase objects = EasyMock.createMock(ObjectDatabase.class);
+        EasyMock.expect(objects.has(id)).andReturn(true);
+        Repository repository = EasyMock.createMock(Repository.class);
+        EasyMock.expect(repository.getObjectDatabase()).andReturn(objects).anyTimes();
+        EasyMock.expect(repository.open(id)).andThrow(new ArrayIndexOutOfBoundsException(1));
+        EasyMock.replay(objects, repository);
+
+        var thrown = assertThrows(CorruptObjectException.class,
+                () -> JGitRepositoryOperations.isCommit(repository, id));
+
+        assertInstanceOf(ArrayIndexOutOfBoundsException.class, thrown.getCause());
+        EasyMock.verify(objects, repository);
+    }
 
     /** The values asserted absent from a detail, a log or a file: distinct by construction, found nowhere by chance. */
     private final TypedGenerator<String> distinctTexts = GitGenerators.distinctTexts();
@@ -288,6 +316,60 @@ class JGitRepositoryOperationsTest {
                             "a missing parent of a listed commit fails the log"),
                     () -> assertEquals("MissingObjectException", reaching.detail(),
                             "the detail names the failure class"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-9: a commit JGit parses unchecked ends log as FAILED, also as a parent below the first listed commit")
+        void malformedCommitsInTheWalk(@LocalRepository Repository repository) throws Exception {
+            var tree = MalformedObjects.emptyTree(repository);
+            // JGit 7.8.1 RevCommit.parseCanonical: ArrayIndexOutOfBoundsException for a commit that ends after its
+            // tree line, ClassCastException for a parent line naming the commit's own tree
+            var endsAfterTreeLine = MalformedObjects.endsAfterTreeLineCommit(repository, tree);
+            var parentIsItsTree = MalformedObjects.parentIsItsTreeCommit(repository, tree);
+            var aboveEnding = MalformedObjects.commit(repository, tree, "m", endsAfterTreeLine);
+            var aboveParentIsItsTree = MalformedObjects.commit(repository, tree, "m", parentIsItsTree);
+
+            assertAll(Stream.of(endsAfterTreeLine, parentIsItsTree, aboveEnding, aboveParentIsItsTree)
+                    .<Executable>map(start -> () -> {
+                        var logged = operations.log(dir(repository), start.name(), 10);
+                        assertAll(
+                                () -> assertEquals(GitOutcome.FAILED, logged.outcome(),
+                                        "a malformed commit of the walk fails the log"),
+                                () -> assertEquals("CorruptObjectException", logged.detail(),
+                                        "the detail names the converted exception class"));
+                    }));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-9: a commit whose author or committer cannot be read ends log as FAILED, also as a parent below the first listed commit")
+        void unreadableIdentitiesInTheWalk(@LocalRepository Repository repository) throws Exception {
+            var tree = MalformedObjects.emptyTree(repository);
+            // JGit 7.8.1 RevCommit.getAuthorIdent and getCommitterIdent return null for a missing or malformed line,
+            // and RawParseUtils.parsePersonIdent raises DateTimeException for seconds beyond Instant.MAX
+            var withoutAuthor = MalformedObjects.withoutAuthorCommit(repository, tree);
+            var withoutCommitter = MalformedObjects.withoutCommitterCommit(repository, tree);
+            var malformedCommitter = MalformedObjects.malformedCommitterCommit(repository, tree);
+            var committerOutOfRange = MalformedObjects.committerOutOfRangeCommit(repository, tree);
+            var checks = new ArrayList<Executable>();
+            for (ObjectId shape : List.of(withoutAuthor, withoutCommitter, malformedCommitter, committerOutOfRange)) {
+                var above = MalformedObjects.commit(repository, tree, "m", shape);
+                for (ObjectId start : List.of(shape, above)) {
+                    checks.add(() -> {
+                        var logged = operations.log(dir(repository), start.name(), 10);
+                        assertAll(
+                                () -> assertEquals(GitOutcome.FAILED, logged.outcome(),
+                                        "a commit of the walk whose identity cannot be read fails the log"),
+                                () -> assertEquals("CorruptObjectException", logged.detail(),
+                                        "the detail names the converted exception class"));
+                    });
+                }
+                checks.add(() -> assertEquals(List.of(above.name()),
+                        Objects.requireNonNull(operations.log(dir(repository), above.name(), 1).value(),
+                                "the commit above the shape is listed").stream().map(GitCommitInfo::id).toList(),
+                        "the commit above the shape is readable, so the failure is the shape's"));
+            }
+
+            assertAll(checks);
         }
 
         @Test

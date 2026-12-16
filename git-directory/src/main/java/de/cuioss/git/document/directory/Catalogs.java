@@ -31,7 +31,6 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.tools.logging.CuiLogger;
-import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
@@ -49,8 +48,9 @@ import org.jspecify.annotations.Nullable;
  * previous snapshot is kept only for the reuse by the next read, and the next successful read of {@code main} clears
  * the mark. A read fails as a result when the tip or a blob of it cannot be read; any other exception of a read
  * propagates unchanged, out of {@code attach} after its rollback and out of the {@link CommitListener} to the caller of
- * the fetch, save or finalize that delivered the commit, and marks nothing stale. Closing the subscription
- * {@code attach} returns detaches the catalogs, so they can be attached again.
+ * the fetch, save or finalize that delivered the commit; the read after a commit marks the catalogs stale before the
+ * exception leaves, so the previous snapshot is never served as current. Closing the subscription {@code attach}
+ * returns detaches the catalogs, so they can be attached again.
  * <p>
  * {@link #resolve(String, String)} reads only the published snapshot, in memory and without a lock, so it is fit to be
  * called inside the save step of the store, as {@link CatalogResolver} requires. Before {@code attach} every read is
@@ -291,19 +291,30 @@ public final class Catalogs implements CatalogResolver {
     /**
      * Reads the catalogs again after a commit of {@code main}; a failed read, a result of {@link #load()}, marks the
      * catalogs stale and is logged. The read and the stale mark are one operation under the monitor of the instance, so
-     * no other read publishes between them and a failed read never marks a newer snapshot stale. Every unchecked
-     * exception of the read propagates unchanged out of the {@link CommitListener} and, since {@code git-store} isolates
-     * no listener, to the caller of the fetch, save or finalize that delivered the commit; the published state is left as
-     * it was. Package-private as the seam of a test that reads a tip of the clone no fetch delivers.
+     * no other read publishes between them and a failed read never marks a newer snapshot stale. An unchecked exception
+     * of the read is not caught: a {@code finally} that sees the read not completed marks the catalogs stale before the
+     * exception propagates unchanged out of the {@link CommitListener} and, since {@code git-store} isolates no listener,
+     * to the caller of the fetch, save or finalize that delivered the commit. Every later read then answers
+     * {@link StoreOutcome#UNAVAILABLE} until the next commit of {@code main} reads the catalogs again. Package-private as
+     * the seam of a test that reads a tip of the clone no fetch delivers.
      */
     synchronized void refresh() {
-        StoreResult<CatalogSnapshot> read = load();
-        if (read.isOk()) {
-            return;
-        }
-        afterFailedRead.run();
-        if (markStale()) {
-            LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, configuration.repository(), WHAT, read.detail());
+        boolean completed = false;
+        try {
+            StoreResult<CatalogSnapshot> read = load();
+            completed = true;
+            if (read.isOk()) {
+                return;
+            }
+            afterFailedRead.run();
+            if (markStale()) {
+                LOGGER.warn(GitDirectoryLogMessages.WARN.LOAD_FAILED, configuration.repository(), WHAT, read.detail());
+            }
+        } finally {
+            if (!completed) {
+                // an unchecked exception of the read: the published catalogs are no longer current
+                markStale();
+            }
         }
     }
 
@@ -331,10 +342,11 @@ public final class Catalogs implements CatalogResolver {
      * only, also where the persons share the repository.
      * <p>
      * The failures of reading the tip are results: {@link MainTip#read(Repository, MainTip.Scope)} returns those of the
-     * reference, the commit and the trees, and the blob read of {@link MainTip#content(String)} fails with an {@link IOException} or with the
-     * unchecked {@link LargeObjectException} that JGit 7.8.1 {@code ObjectLoader.getBytes(int)} declares for an object
-     * above its limit and, as {@code LargeObjectException.OutOfMemory}, for an array it cannot allocate; both become the
-     * passed-on {@link GitOutcome#FAILED} naming the exception class. A malformed YAML file is a result as well:
+     * reference, the commit and the trees, a tip commit or tree JGit cannot parse included, and the blob read of
+     * {@link MainTip#content(String)} fails with an {@link IOException}: {@code RepositoryReader.readBlob} of
+     * {@code git-core} turns the unchecked {@code LargeObjectException} JGit 7.8.1 raises for a blob it cannot hold in
+     * memory into a {@link org.eclipse.jgit.errors.CorruptObjectException}. Each becomes the passed-on
+     * {@link GitOutcome#FAILED} naming the exception class. A malformed YAML file is a result as well:
      * {@code DirectoryYaml} turns every {@code YamlEngineException} of snakeyaml-engine into a refusal of its catalog.
      *
      * @throws RuntimeException any other unchecked exception, which propagates unchanged
@@ -357,7 +369,7 @@ public final class Catalogs implements CatalogResolver {
         CatalogSnapshot loaded;
         try {
             loaded = CatalogSnapshot.read(read, configuration, configuration.repository(), previous);
-        } catch (IOException | LargeObjectException e) {
+        } catch (IOException e) {
             return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, WHAT + ": " + e.getClass().getSimpleName()));
         }
         state.set(new Published(loaded, false));

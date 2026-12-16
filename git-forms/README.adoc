@@ -24,6 +24,9 @@ exception.
   of Mustache; the condition language has four forms.
 * It reads no configuration file apart from `kinds.yaml` and the files named on the command line of `VerifyOutput`. The
   application passes the schema, template and workflow files as bytes.
+* It parses no Git object itself: the package-private `CloneReader` reads the writer's clone through `RepositoryReader`
+  of `git-core`, so a malformed commit or tree is a `CorruptObjectException` that ends a transition as a result
+  (xref:doc/design.adoc#failure-analysis[Failure analysis]).
 
 == Public types
 

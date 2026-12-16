@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -61,6 +62,7 @@ import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.RepositoryRegistry;
+import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SigningKeySource;
 import de.cuioss.git.document.store.StoreConfiguration;
 import de.cuioss.git.document.store.StoreIndex;
@@ -487,6 +489,83 @@ class DocumentTransitionsTest {
                     () -> assertEquals(approved.commitId(),
                             Objects.requireNonNull(tip(remote.repository(), StoreReferences.version(key, 1))).name(),
                             "the version reference on the version commit"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a transition whose listener throws after the push leaves the commit and the version in the receipt")
+    void throwingListenerLeavesTheReceipt(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var author = TestPersons.caller("p-author");
+        var thrown = new IllegalStateException("listener");
+        try (var fixture = open(remote)) {
+            perform(fixture, key, "edit");
+            var transitions = fixture.transitions();
+            var submitReceipt = new SaveReceipt();
+            var submit = DocumentTransitions.Change.of(List.of(), "Transition submit");
+            IllegalStateException submitFailure;
+            try (var onTarget = fixture.writer().subscribe(target, (branch, commitId) -> {
+                     throw thrown;
+                 })) {
+                submitFailure = assertThrows(IllegalStateException.class,
+                        () -> transitions.perform(author, ATTESTATION, key, "submit", submit, submitReceipt),
+                        "the exception of the listener replaces the result of the save");
+            }
+            var submitted = Objects.requireNonNull(tip(remote.repository(), target)).name();
+            var submittedState = state(remote.repository(), target, directory(key) + DocumentLayout.DOCUMENT_FILE);
+            perform(fixture, key, "rework", "submit");
+            var approveReceipt = new SaveReceipt();
+            var approve = DocumentTransitions.Change.of(List.of(), "Transition approve");
+            IllegalStateException approveFailure;
+            try (var onMain = fixture.writer().subscribe(StoreReferences.MAIN, (branch, commitId) -> {
+                     throw thrown;
+                 })) {
+                approveFailure = assertThrows(IllegalStateException.class,
+                        () -> transitions.perform(author, ATTESTATION, key, "approve", approve, approveReceipt),
+                        "the exception of the listener replaces the result of the finalize");
+            }
+            var version = approveReceipt.version().orElseThrow();
+
+            assertAll("the receipts",
+                    () -> assertEquals(thrown, submitFailure, "the save passes the exception unchanged"),
+                    () -> assertEquals(thrown, approveFailure, "the finalize passes the exception unchanged"),
+                    () -> assertEquals(Optional.of(submitted), submitReceipt.commitId(), "the pushed save commit"),
+                    () -> assertEquals("review", submittedState, "the submit was saved"),
+                    () -> assertEquals(Optional.of(key), submitReceipt.key(), "the key of the transition"),
+                    () -> assertEquals(1, version.number(), "the first version"),
+                    () -> assertEquals(Objects.requireNonNull(tip(remote.repository(), StoreReferences.version(key, 1)))
+                            .name(), version.commitId(), "the version reference on the version commit"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a receipt passed to a later transition holds nothing of an earlier one")
+    void reusedReceiptHoldsNothingOfAnEarlierTransition(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var author = TestPersons.caller("p-author");
+        try (var fixture = open(remote)) {
+            perform(fixture, key, "edit");
+            var transitions = fixture.transitions();
+            var receipt = new SaveReceipt();
+            var submit = DocumentTransitions.Change.of(List.of(), "Transition submit");
+            assertInstanceOf(DocumentTransitions.Result.Performed.class,
+                    transitions.perform(author, ATTESTATION, key, "submit", submit, receipt), "the first submit");
+            var afterSubmit = receipt.commitId();
+
+            var refused = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class,
+                    transitions.perform(author, ATTESTATION, key, "submit", submit, receipt),
+                    "a second submit is not allowed in the state review");
+
+            assertAll("the receipt",
+                    () -> assertTrue(afterSubmit.isPresent(), "the first submit recorded its commit"),
+                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, refused.outcome(),
+                            "refused before anything was written"),
+                    () -> assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty()),
+                            List.of(receipt.key(), receipt.commitId(), receipt.version()),
+                            "nothing of the first submit"));
         }
     }
 
@@ -1040,6 +1119,42 @@ class DocumentTransitionsTest {
                             .check(remote.repository(), target).outcome(), "the output matches its data"),
                     () -> assertEquals(rewritten, parents(remote.repository(),
                             ObjectId.fromString(republished.commitId())).get(1), "the rewritten commit finalized"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a listener that throws after the rewrite of a stale output leaves the rewrite's commit in the receipt")
+    void throwingListenerAfterStaleOutputRewriteLeavesItsCommit(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var stale = commit(remote.repository(), target, Map.of(
+                directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "approved"),
+                directory(key) + "narrative/summary.adoc", bytes("A summary.\n"),
+                directory(key) + DocumentLayout.OUTPUT_FILE, bytes("stale\n")), main);
+        var thrown = new IllegalStateException("listener");
+        try (var fixture = openSelfLoops(remote)) {
+            value(fixture.writer().fetch());
+            var transitions = fixture.transitions();
+            var receipt = new SaveReceipt();
+            var resave = DocumentTransitions.Change.of(List.of(), "Transition resave");
+            var author = TestPersons.caller("p-author");
+            IllegalStateException failure;
+            try (var onTarget = fixture.writer().subscribe(target, (branch, commitId) -> {
+                     throw thrown;
+                 })) {
+                failure = assertThrows(IllegalStateException.class,
+                        () -> transitions.perform(author, ATTESTATION, key, "resave", resave, receipt),
+                        "the exception of the listener replaces the result of the rewrite");
+            }
+
+            var rewritten = Objects.requireNonNull(tip(remote.repository(), target), "the rewrite");
+            assertAll(
+                    () -> assertEquals(thrown, failure, "the exception passed on unchanged"),
+                    () -> assertNotEquals(stale, rewritten, "the stale output rewritten by a second save"),
+                    () -> assertEquals(Optional.of(rewritten.name()), receipt.commitId(),
+                            "the receipt holds the commit of the rewrite, not of the unchanged save"),
+                    () -> assertEquals(Optional.of(key), receipt.key(), "the key of the transition"));
         }
     }
 

@@ -112,22 +112,24 @@ final class CloneWrites {
 
     /**
      * Saves a draft of the author the writer resolved through the directory; see
-     * {@link StoreWriter#save(Caller, Attestation, DocumentKey, Map, String, SaveStep)}. The trailers of the
-     * attestation are read once and checked ({@link IdentityTrailers#read}) before anything is read from or written to
-     * the clone; every attempt of the save writes that checked snapshot.
+     * {@link StoreWriter#save(Caller, Attestation, DocumentKey, Map, String, SaveStep, SaveReceipt)}. The trailers of
+     * the attestation are read once and checked ({@link IdentityTrailers#read}) before anything is read from or written
+     * to the clone; every attempt of the save writes that checked snapshot. The receipt is passed to the save, which
+     * fills it before its events are emitted.
      */
     SaveResult save(Author author, Attestation attestation, DocumentKey key, Map<String, String> expectedBlobIds,
-            String message, @Nullable SaveStep step) {
+            String message, @Nullable SaveStep step, SaveReceipt receipt) {
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(expectedBlobIds, "expectedBlobIds");
         Objects.requireNonNull(message, "message");
+        Objects.requireNonNull(receipt, "receipt");
         var checked = IdentityTrailers.read(attestation, requiredTrailers);
         if (!checked.isOk()) {
             return SaveResult.NotSaved.of(checked);
         }
         SaveResult result = parts.saves().save(author, Objects.requireNonNull(checked.value()), key, expectedBlobIds,
-                message, step);
+                message, step, receipt);
         if (result instanceof SaveResult.Saved) {
             dueCheck.run();
         }
@@ -139,18 +141,19 @@ final class CloneWrites {
      * resolved through the directory; see {@link StoreWriter#finalizeVersion(Caller, Attestation, DocumentKey, String)}
      * and {@link StoreWriter#finalizeVersion(Caller, Attestation, DocumentKey)}. The trailers of the attestation are read
      * once and checked before anything is read from or written to the clone; every attempt writes that checked
-     * snapshot.
+     * snapshot. The receipt is passed to the finalize, which fills it before its events are emitted.
      */
     StoreResult<Version> finalizeVersion(Author author, Attestation attestation, DocumentKey key,
-            @Nullable String expectedCommitId) {
+            @Nullable String expectedCommitId, SaveReceipt receipt) {
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(receipt, "receipt");
         var checked = IdentityTrailers.read(attestation, requiredTrailers);
         if (!checked.isOk()) {
             return new StoreResult<>(checked.outcome(), null, checked.detail());
         }
         var result = parts.finalizations().finalizeVersion(author, Objects.requireNonNull(checked.value()), key,
-                expectedCommitId);
+                expectedCommitId, receipt);
         if (result.isOk() || result.outcome() == StoreOutcome.INCOMPLETE) {
             dueCheck.run();
         }

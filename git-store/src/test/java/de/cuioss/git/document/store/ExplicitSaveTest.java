@@ -55,6 +55,8 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -64,6 +66,7 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Constants;
@@ -395,7 +398,7 @@ class ExplicitSaveTest {
         var now = time();
         var operations = new ScriptedRepositoryOperations();
         var persons = new TestPersonDirectory();
-        var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
+        var writer = value(CloneOpening.writer(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
                         List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause),
                 new StoreProviders(source, persons, null)));
         return new Fixture(writer, gitDir, user, now, operations, pause, persons);
@@ -2020,6 +2023,81 @@ class ExplicitSaveTest {
                                 ScriptedRepositoryOperations.SCRIPTED), result, "passed on"),
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "no push"),
                         () -> assertEquals(tipId, tip(remote.repository(), target), "the remote is unchanged"));
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Malformed fetched objects (GDR-STORE-3)")
+    class MalformedFetched {
+
+        /**
+         * A fetched tip whose tree holds a directory that ends inside its one entry, under a draft that writes into that
+         * directory: the check for a file of the tip below the written path reads the truncated tree, which the
+         * {@code CanonicalTreeParser} of JGit 7.8.1 reads with {@link ArrayIndexOutOfBoundsException}. The save ends as
+         * the passed-on {@code FAILED} naming the class of the converted exception, and nothing escapes raw. The fetch of
+         * JGit 7.8.1 refuses such a tree itself, so the tip is written into the clone, as the branch and as its fetched
+         * tip, and the fetch of the attempt changes nothing.
+         */
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(TreeCut.class)
+        @DisplayName("GDR-STORE-3: a fetched tip with a truncated tree ends the save as FAILED, nothing pushed")
+        void truncatedTreeOfTheTipIsPassedOn(TreeCut shape, @Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var start = commit(remote.repository(), target, files(word()));
+            var directory = word();
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.draft(author, key, puts(files(directory + "/" + word())));
+                try (Repository clone = fixture.openClone()) {
+                    FixtureRefs.writeFetchedTip(clone, target,
+                            FixtureRefs.truncatedDirectoryCommit(clone, target, directory, word(), shape, start));
+                }
+                fixture.operations().unchangedFetches(1);
+
+                var result = fixture.save(author, key, Map.of());
+
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.FAILED),
+                                        target + ": " + CorruptObjectException.class.getSimpleName()), result,
+                                "failed, naming the converted class"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "no push"),
+                        () -> assertEquals(start, tip(remote.repository(), target), "the remote is unchanged"));
+            }
+        }
+
+        /**
+         * A draft reference in the writer's own bare clone that names a commit whose tree line is no object id: the save
+         * parses the draft commit, which JGit 7.8.1 {@code RevCommit.parseCanonical} reads with an unchecked
+         * {@code InvalidObjectIdException}, and {@code RepositoryReader} converts it. The save ends as the passed-on
+         * {@code FAILED} naming the class of the converted exception, and nothing escapes raw. A fetch never brings
+         * such a commit in, so the reference is written into the clone directly.
+         */
+        @Test
+        @DisplayName("GDR-STORE-3: a draft on an unparseable commit ends the save as FAILED, nothing pushed")
+        void unparseableDraftCommitIsPassedOn(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var start = commit(remote.repository(), target, files(word()));
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.draft(author, key, puts(files(word())));
+                var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+                try (Repository clone = fixture.openClone()) {
+                    MalformedObjects.writeLooseRef(clone, draftRef, MalformedObjects.invalidTreeIdCommit(clone));
+                }
+
+                var result = fixture.save(author, key, Map.of());
+
+                assertAll(
+                        () -> assertEquals(new SaveResult.NotSaved(new StoreResult.PassedOn(GitOutcome.FAILED),
+                                        target + ": " + CorruptObjectException.class.getSimpleName()), result,
+                                "failed, naming the converted class"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "no push"),
+                        () -> assertEquals(start, tip(remote.repository(), target), "the remote is unchanged"));
             }
         }
     }

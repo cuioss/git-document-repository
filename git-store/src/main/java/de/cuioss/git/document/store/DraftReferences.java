@@ -31,6 +31,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.GitTreeOperation;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.ReferenceUpdater;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.lib.ObjectId;
@@ -235,7 +236,7 @@ final class DraftReferences {
      * @return {@link StoreOutcome#OK} with the drafts, possibly none, without a reference whose tip is no commit;
      *         {@link StoreOutcome#MALFORMED} for an invalid pseudonym; the passed-on {@link GitOutcome#FAILED} for an
      *         I/O failure, also for a draft commit JGit cannot parse or whose committer line it cannot read or whose
-     *         committer time lies outside the range of {@link java.time.Instant}, read through {@link CommitParsing} as a
+     *         committer time lies outside the range of {@link java.time.Instant}, read through {@link RepositoryReader} as a
      *         {@code CorruptObjectException} (detail {@code refs/drafts/<pseudonym>/: CorruptObjectException})
      * @throws NullPointerException if {@code pseudonym} is {@code null}
      */
@@ -273,10 +274,10 @@ final class DraftReferences {
             return Optional.empty();
         }
         try {
-            // a malformed draft commit or committer time is a CorruptObjectException (CommitParsing), an IOException
-            RevCommit commit = CommitParsing.parseCommit(walk, id);
+            // a malformed draft commit or committer time is a CorruptObjectException (RepositoryReader), an IOException
+            RevCommit commit = RepositoryReader.parseCommit(walk, id);
             return Optional.of(new Draft(segments[0], segments[1], id.name(),
-                    CommitParsing.committer(commit).getWhenAsInstant()));
+                    RepositoryReader.committer(commit).getWhenAsInstant()));
         } catch (IncorrectObjectTypeException e) {
             // a reference of this form whose tip is no commit was not written by this class; it is no draft
             LOGGER.debug("Skipped a reference below %s whose tip is no commit: %s", StoreReferences.DRAFTS,

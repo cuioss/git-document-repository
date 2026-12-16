@@ -34,6 +34,7 @@ import java.util.TreeMap;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
@@ -91,11 +92,13 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The provider is not isolated: an exception of its {@code id} or {@code verify} ends the verification and propagates
  * unchanged to its caller. A repository that cannot be read, an {@link IOException}, also one wrapped as an
- * {@link UncheckedIOException} by the reachability check, a commit JGit cannot parse (in the notes chain, the
- * checkpoint chain, behind a version reference or in the history a reachability check walks), which is read as a
- * {@code CorruptObjectException} as {@link SignatureVerification} reads it, or a {@code LargeObjectException} of JGit
- * for an object too large to load, ends it with the passed-on {@link GitOutcome#FAILED} naming the class of the
- * exception only; every other exception propagates.
+ * {@link UncheckedIOException} by the reachability check, ends it with the passed-on {@link GitOutcome#FAILED} naming the
+ * class of the exception only; every other exception propagates. A commit JGit cannot parse (in the notes chain, the
+ * checkpoint chain, behind a version reference or in the history a reachability check walks), a notes tree that ends
+ * inside an entry and an object too large to load are such an exception: every read goes through
+ * {@link RepositoryReader} of {@code git-core}, which converts JGit 7.8.1's unchecked failure into a
+ * {@code CorruptObjectException} with the JGit exception as its cause, so the verification keeps no conversion of its
+ * own.
  *
  * @since 0.1
  */
@@ -224,7 +227,7 @@ public final class AnchorVerification {
      * @throws NullPointerException if an argument is {@code null}
      * @throws RuntimeException     any exception of {@link AnchorProvider#id} or {@link AnchorProvider#verify}, an
      *                              {@link UncheckedIOException} or a {@link LargeObjectException} included, propagates
-     *                              unchanged
+     *                              unchanged, since the provider is called outside every handler
      */
     public static StoreResult<Report> verifyAnchors(Repository repository, AnchorProvider provider) {
         Objects.requireNonNull(repository, "repository");
@@ -239,14 +242,13 @@ public final class AnchorVerification {
             reading = read(repository, providerId);
         }
         // a repository that cannot be read ends the verification as a result, naming the class of the failure only
-        // (GDR-STORE-17, GDR-NFR-3): an IOException, a malformed commit or notes tree included (CommitParsing and
-        // AnchorNotes.notes convert JGit's unchecked parse failures into a CorruptObjectException), the
-        // UncheckedIOException of the cached reachability check (reachesQuietly), or the LargeObjectException of JGit
-        // 7.8.1 ObjectLoader.getCachedBytes for a commit or tree too large to load (RevWalk.parseCommit, TreeWalk); the
-        // provider is called only outside this handler, its id before the reads and verify after them, each stored
-        // proof read in its own handler just before its verify, so an exception of the provider, one of these types
-        // included, propagates unchanged
-        catch (IOException | UncheckedIOException | LargeObjectException e) {
+        // (GDR-STORE-17, GDR-NFR-3): an IOException, a malformed or too large commit, notes tree or checkpoint tree
+        // included (every read goes through RepositoryReader, which converts JGit's unchecked parse failures and its
+        // LargeObjectException into a CorruptObjectException), or the UncheckedIOException of the cached reachability
+        // check (reachesQuietly); the provider is called only outside this handler, its id before the reads and verify
+        // after them, each stored proof read in its own handler just before its verify, so an exception of the
+        // provider, one of these types included, propagates unchanged
+        catch (IOException | UncheckedIOException e) {
             return failed(e.getClass());
         }
         List<Finding> findings = new ArrayList<>(reading.checkpointFindings());
@@ -257,7 +259,7 @@ public final class AnchorVerification {
                 byte[] raw;
                 try {
                     raw = ExplicitSave.readBlob(reader, stored.note());
-                } catch (IOException | LargeObjectException e) {
+                } catch (IOException e) {
                     return failed(e.getClass());
                 }
                 byte @Nullable [] proof = AnchorNotes.decode(raw);
@@ -377,7 +379,7 @@ public final class AnchorVerification {
             String notesRef, Set<ObjectId> subjects, List<Finding> findings) throws IOException {
         Ref ref = repository.exactRef(notesRef);
         @Nullable ObjectId tipId = ref == null ? null : ref.getObjectId();
-        @Nullable RevCommit tip = tipId == null ? null : CommitParsing.parseCommit(walk, tipId);
+        @Nullable RevCommit tip = tipId == null ? null : RepositoryReader.parseCommit(walk, tipId);
         Map<ObjectId, ObjectId> before = Map.of();
         List<StoredNote> proofs = new ArrayList<>();
         for (RevCommit notesCommit : firstParents(walk, tip)) {
@@ -400,7 +402,7 @@ public final class AnchorVerification {
     private static List<RevCommit> firstParents(RevWalk walk, @Nullable RevCommit tip) throws IOException {
         List<RevCommit> commits = new ArrayList<>();
         for (RevCommit commit = tip; commit != null;
-             commit = commit.getParentCount() == 0 ? null : CommitParsing.parseCommit(walk, commit.getParent(0))) {
+             commit = commit.getParentCount() == 0 ? null : RepositoryReader.parseCommit(walk, commit.getParent(0))) {
             commits.add(commit);
         }
         Collections.reverse(commits);
@@ -441,7 +443,7 @@ public final class AnchorVerification {
             return null;
         }
         try {
-            return CommitParsing.parseCommit(walk, target);
+            return RepositoryReader.parseCommit(walk, target);
         } catch (IncorrectObjectTypeException e) {
             findings.add(new Finding(Kind.CHECKPOINT_UNREADABLE, tag, tag, null));
             return null;
@@ -489,20 +491,24 @@ public final class AnchorVerification {
      * Whether the tree of a checkpoint holds the regular file {@value Checkpoints#REFS_FILE} and nothing else; a
      * malformed tree does not, so its checkpoint is {@link Kind#CHECKPOINT_UNREADABLE}. A checkpoint tree is fetched, so
      * it may be malformed: JGit 7.8.1 {@code CanonicalTreeParser.parseEntry} raises
-     * {@link ArrayIndexOutOfBoundsException} for a tree that ends inside an entry, which means the tree is corrupt, as a
-     * {@link CorruptObjectException} does.
+     * {@link ArrayIndexOutOfBoundsException} for a tree that ends inside an entry, which means the tree is corrupt;
+     * {@link RepositoryReader#read} converts it into the {@link CorruptObjectException} it is.
      *
      * @throws IOException if the tree cannot be read
      */
     private static boolean refsFileOnly(Repository repository, RevCommit commit) throws IOException {
-        try (TreeWalk walk = new TreeWalk(repository)) {
-            walk.addTree(commit.getTree());
-            if (!walk.next() || !Checkpoints.REFS_FILE.equals(walk.getPathString())
-                    || !FileMode.REGULAR_FILE.equals(walk.getRawMode(0))) {
-                return false;
-            }
-            return !walk.next();
-        } catch (CorruptObjectException | ArrayIndexOutOfBoundsException e) {
+        try {
+            return RepositoryReader.read(commit.getTree(), "checkpoint tree", () -> {
+                try (TreeWalk walk = new TreeWalk(repository)) {
+                    walk.addTree(commit.getTree());
+                    if (!walk.next() || !Checkpoints.REFS_FILE.equals(walk.getPathString())
+                            || !FileMode.REGULAR_FILE.equals(walk.getRawMode(0))) {
+                        return false;
+                    }
+                    return !walk.next();
+                }
+            });
+        } catch (CorruptObjectException e) {
             LOGGER.debug("The tree of a checkpoint is malformed: %s", e.getClass().getSimpleName());
             return false;
         }
@@ -596,8 +602,8 @@ public final class AnchorVerification {
         }
         try {
             walk.reset();
-            return CommitParsing.isMergedInto(walk, CommitParsing.parseCommit(walk, listed),
-                    CommitParsing.parseCommit(walk, tip));
+            return RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, listed),
+                    RepositoryReader.parseCommit(walk, tip));
         } catch (MissingObjectException | IncorrectObjectTypeException e) {
             return false;
         }
@@ -613,8 +619,8 @@ public final class AnchorVerification {
             throw new MissingObjectException(ObjectId.zeroId(), "tag target");
         }
         // JGit 7.8.1 RevWalk.parseCommit peels annotated tags and throws IncorrectObjectTypeException for a blob or
-        // tree, MissingObjectException for an absent object; CommitParsing adds CorruptObjectException for a
+        // tree, MissingObjectException for an absent object; RepositoryReader adds CorruptObjectException for a
         // malformed commit
-        return CommitParsing.parseCommit(walk, target);
+        return RepositoryReader.parseCommit(walk, target);
     }
 }

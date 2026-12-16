@@ -420,11 +420,14 @@ public final class ReferenceUpdater {
     /**
      * Parses the object a reference points at as it is; empty when it is no commit. JGit 7.8.1
      * {@code RevWalk.parseCommit} peels an annotated tag ({@code peel(parseAny(id))}), so it would write the next commit
-     * on the tagged commit and move the reference away from the tag; {@code parseAny} does not peel.
+     * on the tagged commit and move the reference away from the tag; {@code parseAny} does not peel. The object is read
+     * through {@link RepositoryReader#parseAny}, so a commit JGit cannot parse is a
+     * {@link org.eclipse.jgit.errors.CorruptObjectException}.
      */
     private static Optional<RevCommit> parseCommit(Repository repository, ObjectId id) throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
-            return walk.parseAny(id) instanceof RevCommit commit ? Optional.of(commit) : Optional.empty();
+            return RepositoryReader.parseAny(walk, id) instanceof RevCommit commit ? Optional.of(commit)
+                    : Optional.empty();
         }
     }
 

@@ -44,6 +44,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -64,6 +65,7 @@ import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
+import org.eclipse.jgit.storage.file.WindowCacheConfig;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
@@ -553,6 +555,69 @@ class CheckpointsTest {
 
             var second = parse(repository, checkpoint(repository, 2));
             assertEquals(List.of(main), List.of(second.getParents()), "the parent is the peeled commit");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-16: a stale kept checkpoint reference at a commit JGit parses unchecked ends the due check as INCOMPLETE, and the next one anchors")
+    void staleKeptReferenceAtMalformedCommit(@Remote LocalRemote remote) throws Exception {
+        // JGit 7.8.1 RevCommit.parseCanonical raises ArrayIndexOutOfBoundsException for this commit
+        staleKeptReference(remote, clone -> MalformedObjects.endsAfterTreeLineCommit(clone,
+                MalformedObjects.emptyTree(clone)));
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-16: a stale kept checkpoint reference at a commit too large to load ends the due check as INCOMPLETE, and the next one anchors")
+    void staleKeptReferenceAtLargeCommit(@Remote LocalRemote remote) throws Exception {
+        // JGit 7.8.1 RevWalk.getCachedBytes raises LargeObjectException for a commit above 5 MiB that is streamed; a
+        // repository on disk streams a loose object from the stream file threshold of the window cache on
+        var streaming = new WindowCacheConfig();
+        streaming.setStreamFileThreshold(MalformedObjects.WALK_LOAD_LIMIT);
+        streaming.install();
+        try {
+            staleKeptReference(remote, clone -> MalformedObjects.largeCommit(clone, MalformedObjects.emptyTree(clone),
+                    MalformedObjects.WALK_LOAD_LIMIT + 1));
+        } finally {
+            new WindowCacheConfig().install();
+        }
+    }
+
+    /** Writes an object into a repository. */
+    @FunctionalInterface
+    private interface ObjectWrite {
+
+        ObjectId write(Repository repository) throws IOException;
+    }
+
+    /**
+     * A kept checkpoint reference whose number does not follow the newest checkpoint is dropped by the repair, by a
+     * deletion JGit 7.8.1 {@code RefUpdate} makes only after parsing the commit the reference stands on.
+     */
+    private void staleKeptReference(LocalRemote remote, ObjectWrite unreadable) throws Exception {
+        commit(remote.repository(), StoreReferences.MAIN);
+        // no checkpoint exists, so a kept reference of any number above 1 does not follow the newest one
+        String stale = StoreReferences.retainedCheckpoints() + Generators.integers(2, 99).next();
+
+        try (var fixture = open(remote)) {
+            try (Repository clone = new FileRepositoryBuilder().setGitDir(fixture.gitDir().toFile()).setMustExist(true)
+                         .build()) {
+                // a RefUpdate parses the commit it is to name, so the reference file is written directly
+                MalformedObjects.writeLooseRef(clone, stale, unreadable.write(clone));
+            }
+
+            var ended = fixture.writer().anchor();
+            var keptAfterwards = cloneTip(fixture, stale);
+            var checkpointAfterwards = tip(remote.repository(), StoreReferences.checkpoint(1));
+            Files.delete(fixture.gitDir().resolve(stale));
+            var next = fixture.anchor();
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, "anchor: CorruptObjectException"),
+                            ended, "the due check ends with a result naming the converted class"),
+                    () -> assertNotNull(keptAfterwards, "the reference was not deleted"),
+                    () -> assertNull(checkpointAfterwards, "no checkpoint was made by the ended due check"),
+                    () -> assertEquals(List.of(checkpoint(remote.repository(), 1).name()), next.anchored(),
+                            "the next due check makes and anchors the checkpoint"));
         }
     }
 

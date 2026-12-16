@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -55,6 +56,8 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.MalformedObjects;
+import de.cuioss.git.document.testing.MalformedObjects.TreeCut;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -65,6 +68,7 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -74,6 +78,7 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
@@ -83,6 +88,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * The finalizing of a document or numbered entry into a version against a {@code git-testing} local remote
@@ -375,7 +382,7 @@ class FinalizeVersionTest {
         var operations = new ScriptedRepositoryOperations();
         var now = Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next());
         var persons = new TestPersonDirectory();
-        var writer = value(StoreWriter.open(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
+        var writer = value(CloneOpening.writer(new CloneOpening.Arguments(storeRepository, gitDir, user, configuration,
                         List.of(), operations, Clock.fixed(now, ZoneOffset.UTC), pause),
                 new StoreProviders(source, persons, null)));
         return new Fixture(writer, operations, pause, persons);
@@ -1124,6 +1131,54 @@ class FinalizeVersionTest {
             });
         }
 
+        /**
+         * A numbered entry whose finalize merged v1 without its reference is repeated pinned to a commit of the clone
+         * whose root tree holds one directory with a tree cut off inside its one entry: the comparison of the pinned
+         * commit with v1 enters that directory, whose tree the {@code CanonicalTreeParser} of JGit 7.8.1 reads with
+         * {@link ArrayIndexOutOfBoundsException} and
+         * {@code RepositoryReader} converts. The repeat ends as the passed-on {@code FAILED}, and its receipt still holds
+         * the version commit it found on {@code main}, recorded before the comparison, and no version.
+         */
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(TreeCut.class)
+        @DisplayName("GDR-STORE-10: a numbered repair whose pin comparison fails records the version commit on main")
+        void numberedRepairWithAFailingComparisonRecordsTheVersionCommit(TreeCut shape, @Remote LocalRemote remote)
+                throws Exception {
+            var collection = collection(Kind.NUMBERED);
+            var key = entry(collection);
+            var path = collection.name() + "/" + key.id() + ".json";
+            var reference = StoreReferences.version(key, 1);
+            var base = files(word());
+            var start = commit(remote.repository(), StoreReferences.MAIN, base);
+            var saved = commit(remote.repository(), StoreReferences.target(key), merged(base, files(path)), start);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.operations().failPushTo(reference, GitOutcome.UNREACHABLE);
+                var incomplete = fixture.finalizeVersion(author, key, saved);
+                var versionCommit = requiredTip(remote.repository(), StoreReferences.MAIN);
+                Repository clone = fixture.writer().repository();
+                // the directory sorts before the collection, so the walk enters it before it meets a path of the entry
+                var pin = MalformedObjects.commit(clone,
+                        MalformedObjects.truncatedDirectoryTree(clone, "a" + word(), word(), shape), word());
+                var receipt = new SaveReceipt();
+
+                var repeated = fixture.writer().finalizeVersion(fixture.caller(author), ATTESTATION, key, pin.name(),
+                        receipt);
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "first incomplete"),
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), repeated.outcome(), "failed"),
+                        () -> assertEquals(StoreReferences.target(key) + ": " + CorruptObjectException.class.getName(),
+                                repeated.detail(), "naming the converted class"),
+                        () -> assertEquals(Optional.of(versionCommit.name()), receipt.commitId(),
+                                "the receipt holds the version commit on main"),
+                        () -> assertEquals(versionCommit, tip(remote.repository(), StoreReferences.MAIN),
+                                "main unchanged by the repeat"),
+                        () -> assertEquals(Optional.empty(), receipt.version(), "no version"));
+            }
+        }
+
         @Test
         @DisplayName("GDR-STORE-6: a refused push of main is REJECTED at once; no version reference reaches the remote")
         void refusedPushOfMainIsRejected(@Remote LocalRemote remote) {
@@ -1466,6 +1521,76 @@ class FinalizeVersionTest {
                                 "main is unchanged"),
                         () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 2)), "no v2"),
                         () -> assertNothingLeaks(result.detail(), List.of(path, author.pseudonym())));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-6: a numbered entry whose raw mode alone main changed since the previous version is CONFLICT")
+        void numberedEntryModeOnlyChangedOnMainConflicts(@Remote LocalRemote remote) throws Exception {
+            var collection = collection(Kind.NUMBERED);
+            var key = entry(collection);
+            var name = key.id() + ".json";
+            var path = collection.name() + "/" + name;
+            var target = StoreReferences.target(key);
+            var base = files(word());
+            var start = commit(remote.repository(), StoreReferences.MAIN, base);
+            var finalized = commit(remote.repository(), target, merged(base, files(path)), start);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var first = value(fixture.finalizeVersion(author, key));
+                var firstCommit = ObjectId.fromString(first.commitId());
+                var changedOnMain = withRawMode(remote.repository(), firstCommit, collection.name(), name, 0100666);
+                commit(remote.repository(), target, merged(base, files(path)), finalized);
+
+                var result = fixture.finalizeVersion(author, key);
+
+                assertAll(
+                        () -> assertEquals(tree(remote.repository(), firstCommit),
+                                tree(remote.repository(), changedOnMain), "main holds the same blobs"),
+                        () -> assertEquals(new StoreResult<>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null,
+                                        target + ": 1 paths changed on main since the previous version"), result,
+                                "the raw mode 100666 is a change of the path, though its canonical mode is regular"),
+                        () -> assertEquals(changedOnMain, tip(remote.repository(), StoreReferences.MAIN),
+                                "main is unchanged"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 2)), "no v2"));
+            }
+        }
+
+        /**
+         * Commits onto {@code main}, with the given commit as its parent, the tree of that commit in which the one entry
+         * of a directory of the root has the given raw mode, the blob kept. The directory tree is the one-entry tree of
+         * {@link MalformedObjects#rawModeTree}, since JGit 7.8.1 writes canonical modes only.
+         */
+        private static ObjectId withRawMode(Repository repository, ObjectId parent, String directory, String name,
+                int rawMode) throws IOException {
+            try (ObjectInserter inserter = repository.newObjectInserter();
+                 TreeWalk walk = new TreeWalk(repository)) {
+                walk.addTree(parse(repository, parent).getTree());
+                var root = new TreeFormatter();
+                while (walk.next()) {
+                    if (directory.equals(walk.getNameString())) {
+                        ObjectId blob;
+                        try (TreeWalk entry = TreeWalk.forPath(repository, name, walk.getObjectId(0))) {
+                            blob = Objects.requireNonNull(entry, "the entry exists").getObjectId(0);
+                        }
+                        root.append(directory, FileMode.TREE,
+                                MalformedObjects.rawModeTree(repository, name, rawMode, blob));
+                    } else {
+                        root.append(walk.getNameString(), walk.getFileMode(0), walk.getObjectId(0));
+                    }
+                }
+                var commit = new CommitBuilder();
+                var ident = new PersonIdent(pseudonym(), "");
+                commit.setTreeId(inserter.insert(root));
+                commit.setParentIds(parent);
+                commit.setAuthor(ident);
+                commit.setCommitter(ident);
+                commit.setMessage(word());
+                var id = inserter.insert(commit);
+                inserter.flush();
+                setRef(repository, StoreReferences.MAIN, id);
+                return id;
             }
         }
 
@@ -1898,6 +2023,82 @@ class FinalizeVersionTest {
                             "number 0"),
                     () -> assertNotEquals(StoreReferences.version(key, 1), StoreReferences.version(key, 2),
                             "one reference per version"));
+        }
+    }
+
+    @Nested
+    @DisplayName("Malformed fetched objects (GDR-STORE-6)")
+    class MalformedFetched {
+
+        /**
+         * A fetched working branch whose tree holds a directory that ends inside its one entry, with no {@code main}: the
+         * version commit keeps the tree of the working branch, so the finalize walks it for a gitlink, and the
+         * {@code CanonicalTreeParser} of JGit 7.8.1 reads the truncated tree with {@link ArrayIndexOutOfBoundsException}.
+         * The finalize ends as the passed-on {@code FAILED} naming the class of the converted exception, and nothing
+         * escapes raw. The fetch of JGit 7.8.1 refuses such a tree itself, so the tip is written into the clone, as the
+         * branch and as its fetched tip, and the fetch of the attempt changes nothing.
+         */
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(TreeCut.class)
+        @DisplayName("GDR-STORE-6: a fetched working branch with a truncated tree ends the finalize as FAILED")
+        void truncatedTreeOfTheSourceIsPassedOn(TreeCut shape, @Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var target = StoreReferences.target(key);
+            var start = commit(remote.repository(), target, files(key.collection().name() + "/" + key.id() + ".json"));
+            var directory = word();
+            var name = word();
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                Repository clone = fixture.writer().repository();
+                FixtureRefs.writeFetchedTip(clone, target,
+                        FixtureRefs.truncatedDirectoryCommit(clone, target, directory, name, shape, start));
+                fixture.operations().unchangedFetches(1);
+
+                var result = fixture.finalizeVersion(author, key);
+
+                assertAll(
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(), "failed"),
+                        () -> assertEquals(target + ": " + CorruptObjectException.class.getName(), result.detail(),
+                                "naming the converted class"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing was pushed"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.MAIN), "no main"),
+                        () -> assertNothingLeaks(result.detail(), List.of(directory, name)));
+            }
+        }
+
+        /**
+         * A working branch in the writer's clone that names a commit whose tree line is no object id: the finalize
+         * parses the source commit, which JGit 7.8.1 {@code RevCommit.parseCanonical} reads with an unchecked
+         * {@code InvalidObjectIdException}, and {@code RepositoryReader} converts it. The finalize ends as the
+         * passed-on {@code FAILED} naming the class of the converted exception, and nothing escapes raw. A fetch never
+         * brings such a commit in, so the reference is written into the clone directly, as the branch and as its
+         * fetched tip, and the fetch of the attempt changes nothing.
+         */
+        @Test
+        @DisplayName("GDR-STORE-6: a working branch on an unparseable commit ends the finalize as FAILED")
+        void unparseableSourceCommitIsPassedOn(@Remote LocalRemote remote) throws Exception {
+            var key = document();
+            var target = StoreReferences.target(key);
+            commit(remote.repository(), target, files(key.collection().name() + "/" + key.id() + ".json"));
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                Repository clone = fixture.writer().repository();
+                var unparseable = MalformedObjects.invalidTreeIdCommit(clone);
+                MalformedObjects.writeLooseRef(clone, target, unparseable);
+                FixtureRefs.writeFetchedTip(clone, target, unparseable);
+                fixture.operations().unchangedFetches(1);
+
+                var result = fixture.finalizeVersion(author, key);
+
+                assertAll(
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(), "failed"),
+                        () -> assertEquals(target + ": " + CorruptObjectException.class.getName(), result.detail(),
+                                "naming the converted class"),
+                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing was pushed"),
+                        () -> assertNull(tip(remote.repository(), StoreReferences.MAIN), "no main"));
+            }
         }
     }
 }

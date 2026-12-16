@@ -26,6 +26,7 @@ import java.util.Objects;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
+import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SaveResult;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreResult;
@@ -65,13 +66,18 @@ final class UnchangedSave {
      * {@link UncheckedIOException} of the checks, for example of a {@link CatalogResolver} for its own I/O failure, end
      * the transition as the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}, the detail of the latter
      * naming the class of the exception only; every other exception of the checks propagates unchanged to the caller of
-     * the transition, the saved commit staying on the branch and nothing being finalized.
+     * the transition, the saved commit staying on the branch and nothing being finalized. The second save records its
+     * commit in a receipt of its own before its events are emitted, which {@link TransitionSave#takeOver} carries over
+     * into the receipt of the call whether the save returned or threw, so the receipt holds the rewrite's commit also
+     * when a listener or an index contributor throws after its push, and the commit the first save recorded when the
+     * second save saved nothing.
      *
      * @param call     the transition
      * @param commitId the full id of the saved commit
+     * @param receipt  the receipt of the call, into which what the second save recorded is carried over
      * @return {@link Result.Performed} with the commit the transition continues with, or the result that ends it
      */
-    Result verifySaved(TransitionCall call, String commitId) {
+    Result verifySaved(TransitionCall call, String commitId, SaveReceipt receipt) {
         SaveStep.Attempt view = context.reader().savedCommit(commitId);
         var check = context.step(call, Map.of());
         SaveStep.Outcome outcome;
@@ -93,11 +99,14 @@ final class UnchangedSave {
         if (stale.isEmpty()) {
             return new Result.Performed(commitId, call.key(), null);
         }
-        return rewrite(call, view, stale);
+        return rewrite(call, view, stale, receipt);
     }
 
-    /** Writes the regenerated edits of a stale saved commit through a second draft and save with a fresh step. */
-    private Result rewrite(TransitionCall call, SaveStep.Attempt view, List<GitTreeEdit> stale) {
+    /**
+     * Writes the regenerated edits of a stale saved commit through a second draft and save with a fresh step, whose
+     * commit is carried over into the receipt ({@link TransitionSave#takeOver}).
+     */
+    private Result rewrite(TransitionCall call, SaveStep.Attempt view, List<GitTreeEdit> stale, SaveReceipt receipt) {
         StoreResult<Map<String, @Nullable Object>> saved;
         try {
             saved = context.codec().decode(view.content(call.documentPath()).orElseThrow());
@@ -109,8 +118,14 @@ final class UnchangedSave {
             return TransitionOutcomes.passOn(drafted);
         }
         var step = context.step(call, Objects.requireNonNull(saved.value(), "the verification decoded the saved file"));
-        SaveResult result = writer.save(call.caller(), call.commitAttestation(), call.key(), Map.of(),
-                call.change().message(), step);
+        var rewriteReceipt = new SaveReceipt();
+        SaveResult result;
+        try {
+            result = writer.save(call.caller(), call.commitAttestation(), call.key(), Map.of(),
+                    call.change().message(), step, rewriteReceipt);
+        } finally {
+            TransitionSave.takeOver(receipt, rewriteReceipt);
+        }
         return switch (result) {
             case SaveResult.Saved(String commitId) -> new Result.Performed(commitId, call.key(), null);
             case SaveResult.Conflicting(List<String> paths) -> new Result.Conflicting(paths);

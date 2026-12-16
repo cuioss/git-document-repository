@@ -31,6 +31,7 @@ import java.util.Optional;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.ReferenceUpdater;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
@@ -96,7 +97,7 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * and does not end the expiry.
  * <p>
  * A draft commit JGit cannot parse, or whose committer line it cannot read or whose committer time lies outside the
- * range of {@link Instant} (checked against JGit 7.8.1.202611041320-r), is read through {@link CommitParsing} as a
+ * range of {@link Instant} (checked against JGit 7.8.1.202611041320-r), is read through {@link RepositoryReader} as a
  * {@code CorruptObjectException}: it ends the expiry as the passed-on {@link GitOutcome#FAILED} with the detail
  * {@code refs/drafts/: CorruptObjectException}, the drafts deleted before it in name order stay deleted and no garbage is
  * collected. The store never pushes or fetches a draft (ADR 0003), so such a commit is written into the clone only by
@@ -266,8 +267,8 @@ final class DraftExpiry {
         }
         Instant committed;
         try {
-            // a malformed draft commit or committer time is a CorruptObjectException (CommitParsing), an IOException
-            committed = CommitParsing.committer(CommitParsing.parseCommit(walk, tip)).getWhenAsInstant();
+            // a malformed draft commit or committer time is a CorruptObjectException (RepositoryReader), an IOException
+            committed = RepositoryReader.committer(RepositoryReader.parseCommit(walk, tip)).getWhenAsInstant();
         } catch (IncorrectObjectTypeException e) {
             // a reference below refs/drafts/ this class did not write; it is no draft and is left as it is
             LOGGER.debug("Skipped a reference below %s whose tip is no commit: %s", StoreReferences.DRAFTS,

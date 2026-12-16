@@ -440,6 +440,52 @@ Source: `RunningNumbersTest#numberPadded`. A new entry of a numbered kind is dra
 `RunningNumbers.newKey(kind)`, a ULID. It receives its number on its first `save` or `finalize`;
 `Result.Performed.key()` then holds the key of the number, which the caller uses from then on.
 
+[[_read_the_allocated_key_after_a_throwing_call]]
+=== Read the allocated key and the commit after a throwing call
+
+After the save or finalize of a transition pushed, the store refreshes the indexes and calls the listeners. When one
+of them throws, its exception replaces the `Result`, so neither `Performed.key()` nor `NotPerformed.allocatedKey()`
+reaches the caller, although the entry is saved under its number. Pass a `SaveReceipt` of `git-store` to the form of
+`perform`, `complete` or `reopen` that takes one:
+
+[source,java]
+----
+var receipt = new SaveReceipt();
+try {
+    transitions.perform(author, attestation, entry, "submit", change, receipt);
+} catch (IllegalStateException e) {
+    // the listener's exception replaced the result; the entry is saved
+}
+Optional<String> commitId = receipt.commitId();        // the commit the save left its branch at, empty when none was reached
+Optional<DocumentKey> saved = commitId.isPresent()
+        ? receipt.key()                                // the key of the allocated number, R-001 (first save of a new entry)
+        : Optional.empty();                            // nothing pushed: no number was allocated
+----
+
+Source: `RunningNumbersTest.firstSaveWithThrowingListenerFillsTheReceipt`, where a listener on the collection branch
+throws an `IllegalStateException`; the `try` stands for the application's handling of what its own callback throws.
+Once the first save of a new entry pushed, the receipt holds its commit and the key of the allocated number, and the
+caller performs the next transition under `saved`, as after `Performed.key()`. For a `finalize` transition the receipt
+holds the `Version` once the finalize completed, also when a listener throws while the events of the finalize are
+emitted (`DocumentTransitionsTest.throwingListenerLeavesTheReceipt`, a listener on `main`). A listener or index
+contributor on the target branch that throws while the events of the save before the finalize are emitted ends the
+call before the finalize runs: the receipt then holds the commit of that save and no `Version`. A first save of a new entry that
+pushed nothing, for example after a refused signature, leaves the key of the call, the draft's ULID, and no commit
+(`RunningNumbersTest.firstSaveThatPushesNothingKeepsTheKeyOfTheCall`): the entry keeps its draft under that key and
+has no number. `commitId` proves a push only for the first save of a new entry: a save of an existing entry that
+changes nothing records the tip of its target branch without pushing (`SaveReceipt#commitId`), and an unchanged save
+of an entry with no target branch yet is refused. A call that ends before the store recorded a key, such as one
+refused by the person directory, leaves the receipt empty.
+
+An `intermediate-save` writes a draft only and records nothing. When a save changed nothing and the output on the
+saved commit is stale, the second save that rewrites the output records its commit in the same receipt
+(`DocumentTransitionsTest.throwingListenerAfterStaleOutputRewriteLeavesItsCommit`).
+
+Each call empties the receipt first, so a receipt passed again holds nothing of the earlier transition
+(`DocumentTransitionsTest.reusedReceiptHoldsNothingOfAnEarlierTransition`). Create one receipt per call; the forms
+without a receipt are unchanged. Details:
+xref:design.adoc#transition-receipt[`git-forms` Design, The Receipt of a Transition].
+
 === Check the output from CI
 
 [source,text]

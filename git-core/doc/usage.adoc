@@ -235,6 +235,50 @@ Source: `RepositoryReaderTest`, `branch`.
 * A revision is a branch, a tag or a full commit id.
 * An abbreviated id, an unknown reference and a revision expression such as `branch~1` are refused.
 * `history` reads the history of a path, `changes` the changed paths between two commits.
+* A malformed commit or tree ends `snapshot`, `history` and `changes` as `FAILED` with the detail
+  `CorruptObjectException`.
+
+=== Read a commit, a path and a blob through the one reader
+
+[source,java]
+----
+try (RevWalk walk = new RevWalk(repository)) {
+    RevCommit commit = RepositoryReader.parseCommit(walk, commitId);
+    ObjectReader objects = walk.getObjectReader();
+    Optional<FileMode> mode = RepositoryReader.findMode(objects, path, commit.getTree());
+    ObjectId blob = RepositoryReader.findObjectId(objects, path, commit.getTree()).orElseThrow();
+    Optional<byte[]> read = RepositoryReader.readBlob(objects, blob, limit);
+}
+----
+
+Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
+
+* The static members of `RepositoryReader` are the one read path of every module for a commit, an object, a blob and a
+  path it reads itself: `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto`, `next`, `author`, `committer`,
+  `readBlob`, `findMode`, `findRawMode`, `findObjectId`, `findEntry`, and `read` for any other walk. Each takes the
+  caller's `RevWalk` or
+  `ObjectReader`, `author` and `committer` the parsed `RevCommit`. `JGitRepositoryOperations.log` and `readFile` read
+  through them too.
+* `log` reads the author and committer of every commit it lists through `author` and `committer`. A listed commit, the
+  start commit or a parent below it, without an author or committer line, with one that is no identity or with a time
+  beyond the range of `Instant` ends `log` as `FAILED` with the detail `CorruptObjectException`; the shapes are
+  `withoutAuthorCommit`, `withoutCommitterCommit`, `malformedCommitterCommit` and `committerOutOfRangeCommit` of
+  `MalformedObjects` (`JGitRepositoryOperationsTest.OpenInitLog#unreadableIdentitiesInTheWalk`). A commit the walk only
+  parses to order the history, below the last listed one, is not read for its identities.
+* Reads JGit makes inside an API the reader does not wrap stay outside it, each with its own documented result for a
+  `LargeObjectException`: the note map and note blob of `GitNotes`, the merge and the walk of conflicting paths of
+  `InCoreMerger`, the `GitTreeSource` of `InCoreWriter` and the `DirCacheCheckout` of `JGitWorktreeOperations`.
+* A commit, tree or blob JGit 7.8.1 cannot parse or hold in memory throws `CorruptObjectException`, an `IOException`,
+  with the JGit exception as its cause. Report its class only, never its message.
+* `readBlob` asks the size (`ObjectReader.getObjectSize`) before it opens the blob, returns empty for a blob above the
+  limit and never opens it. The size check does not check the type in JGit 7.8.1, so an object that is no blob is
+  `IncorrectObjectTypeException` within the limit and empty above it. `findMode` gives the canonical JGit `FileMode`
+  of the entry at a path, `findRawMode` its raw mode as the tree holds it, `findObjectId` the id of the object it
+  names, and `findEntry` the raw mode and the id together in one walk, as a `PathEntry`, for a caller that reads both
+  of a path (source: `RepositoryReaderTest.OneReader#entryLookup`); each returns empty for a path the tree does not
+  hold. Compare two entries by `findRawMode`: the canonical mode of a raw mode such as `100666` is a regular file, equal
+  to `100644` (source: `RepositoryReaderTest.OneReader#rawModeLookup`).
+* Details: xref:design.adoc#one-reader[Design, The One Reader of Objects].
 
 === Linked working trees
 

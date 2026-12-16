@@ -101,6 +101,16 @@ public interface RepositoryOperations {
      * No commit past {@code maxCount} is listed or read beyond the parents of the listed ones, which the walk reads to
      * order the history: a commit missing further back does not matter, and a missing parent of a listed commit ends
      * {@link GitOutcome#FAILED}.
+     * <p>
+     * Every commit the walk reads is read through {@link RepositoryReader}, so a commit JGit 7.8.1 parses unchecked, the
+     * start commit or a parent the walk reaches (one that ends within its header lines, or whose tree or parent line
+     * names an object the walk holds as another type), ends {@link GitOutcome#FAILED} with the detail
+     * {@code CorruptObjectException}. The author and the committer of every commit the log lists are read through
+     * {@link RepositoryReader#author} and {@link RepositoryReader#committer}, so a listed commit, the start commit or a
+     * parent below it, without an author or committer line, with one that is no identity, or with a time outside the
+     * range of {@link java.time.Instant} ends the log {@link GitOutcome#FAILED} with the detail
+     * {@code CorruptObjectException} as well. The identities of a parent the walk reads only to order the history are
+     * not read.
      *
      * @param root     a working-tree root or the git directory of a bare repository
      * @param revision the start revision: {@code HEAD}, a reference by its short or full name, or a full commit id
@@ -208,7 +218,8 @@ public interface RepositoryOperations {
      * @return {@link GitOutcome#OK} with the bytes, {@link GitOutcome#REFUSED_BY_POLICY} if the blob is larger than
      *         16 MiB, {@link GitOutcome#NOT_FOUND} if the commit is not in the cache or the path is no regular file at
      *         the commit, {@link GitOutcome#NOT_A_REPOSITORY} if the cache is no repository, or
-     *         {@link GitOutcome#FAILED}
+     *         {@link GitOutcome#FAILED}, with the detail {@code CorruptObjectException} for a commit or tree JGit cannot
+     *         parse ({@link RepositoryReader})
      */
     GitResult<byte[]> readFile(ReadFileInput input);
 
