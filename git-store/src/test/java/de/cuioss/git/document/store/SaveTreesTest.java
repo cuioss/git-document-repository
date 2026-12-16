@@ -228,7 +228,7 @@ class SaveTreesTest {
                     () -> assertFalse(SaveTrees.leavesTreeAsItIs(repository, tip,
                             List.of(new GitTreeEdit.PutBlob(path, other.name()))), "another blob"),
                     () -> assertFalse(SaveTrees.leavesTreeAsItIs(repository, tip,
-                            List.of(new GitTreeEdit.PutBlob(path, blob.name(), GitTreeEdit.Mode.EXECUTABLE_FILE))),
+                                    List.of(new GitTreeEdit.PutBlob(path, blob.name(), GitTreeEdit.Mode.EXECUTABLE_FILE))),
                             "another mode"));
         }
 

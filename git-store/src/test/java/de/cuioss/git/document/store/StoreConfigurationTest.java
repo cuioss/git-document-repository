@@ -1002,7 +1002,7 @@ class StoreConfigurationTest {
             var configuration = configuration(StoreConfiguration.from(minimal(), HTTPS));
 
             assertAll(
-                    () -> assertEquals(16L * 1024 * 1024, Binaries.DEFAULT_MAX_SIZE, "the default is 16 MiB"),
+                    () -> assertEquals(Binaries.DEFAULT_MAX_SIZE, 16L * 1024 * 1024, "the default is 16 MiB"),
                     () -> assertEquals(new Binaries(Binaries.DEFAULT_MAX_SIZE), configuration.binaries(),
                             "the default applies"));
         }

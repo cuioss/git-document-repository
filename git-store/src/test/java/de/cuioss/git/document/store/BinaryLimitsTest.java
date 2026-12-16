@@ -108,7 +108,7 @@ class BinaryLimitsTest {
 
         List<String> uploadReferences() throws IOException {
             try (Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
-                    .build()) {
+                         .build()) {
                 return clone.getRefDatabase().getRefsByPrefix(StoreReferences.UPLOADS).stream()
                         .map(ref -> ref.getName()).toList();
             }

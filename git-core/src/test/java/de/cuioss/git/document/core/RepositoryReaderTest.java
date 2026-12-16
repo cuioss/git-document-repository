@@ -778,7 +778,7 @@ class RepositoryReaderTest {
                 Optional<ObjectStream> above = RepositoryReader.openBlob(objects, blob, content.length - 1L,
                         BlobStreams.STREAM_FILE_THRESHOLD_BYTES);
                 try (ObjectStream stream = RepositoryReader.openBlob(plain, blob, content.length,
-                        BlobStreams.STREAM_FILE_THRESHOLD_BYTES).orElseThrow()) {
+                             BlobStreams.STREAM_FILE_THRESHOLD_BYTES).orElseThrow()) {
                     assertAll(
                             () -> assertEquals(Optional.empty(), above, "a blob above the limit is empty"),
                             () -> assertEquals(List.of(), opened, "a blob above the limit is never opened"),
@@ -846,7 +846,7 @@ class RepositoryReaderTest {
                 assertAll(
                         () -> assertSame(large, converted.getCause(), "the JGit exception is the cause"),
                         () -> assertSame(large, assertThrows(CorruptObjectException.class,
-                                () -> RepositoryReader.findBlobSize(failing, blob)).getCause(),
+                                        () -> RepositoryReader.findBlobSize(failing, blob)).getCause(),
                                 "the size lookup converts it too"),
                         () -> assertThrows(IllegalArgumentException.class,
                                 () -> RepositoryReader.openBlob(delegate, blob, -1, 0), "a negative limit"),
