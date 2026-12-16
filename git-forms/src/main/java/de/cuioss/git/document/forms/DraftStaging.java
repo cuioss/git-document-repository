@@ -382,6 +382,8 @@ final class DraftStaging {
      * author, else the branch of the key, holds it, with {@value Stages#COMPLETION} added or removed, so the save has a
      * change; a caller's edit of the part in the call itself is replaced by the part the draft holds. The step writes
      * this staged part, with the draft's edits, on every attempt, adding or removing {@value Stages#COMPLETION} again.
+     * A caller's put by blob id of the part is not replaced: it reaches the draft write, which the store refuses with
+     * nothing written (GDR-STORE-27).
      * An operation that is not performed, refused by its step or not saved, has the draft restored ({@link #restore}),
      * best effort: the staged part is taken back unless a later draft write of the author changed the part meanwhile,
      * which is then left as that write left it, or the restore fails; a part that cannot be decoded ends the operation
@@ -399,7 +401,8 @@ final class DraftStaging {
             List<GitTreeEdit> edits, Map<String, Optional<byte[]>> read) {
         Stage stage = operation.stage();
         String partPath = context.partPath(call.key(), stage);
-        edits.removeIf(edit -> edit.path().equals(partPath));
+        // a put by blob id stays, so the store refuses it (GDR-STORE-27) instead of the part replacing it unseen
+        edits.removeIf(edit -> edit.path().equals(partPath) && !(edit instanceof GitTreeEdit.PutBlob));
         Optional<byte[]> content;
         try {
             content = draftContent(draftRef, call.key(), partPath);
@@ -533,7 +536,9 @@ final class DraftStaging {
     /**
      * The caller's edits split at the file of the document or entry: the edits of every other path in the caller's
      * order, whether the caller edited that file, and the content of the caller's last edit of it (empty for a
-     * deletion or when not edited).
+     * deletion or when not edited). Only a {@link GitTreeEdit.Put} or a {@link GitTreeEdit.Delete} of that file is
+     * taken out: a {@link GitTreeEdit.PutBlob} stays among the others, so the draft write hands it to the store, which
+     * refuses a put by blob id from a caller with nothing written (GDR-STORE-27), instead of it being read as a deletion.
      */
     private static final class EditSplit {
 
@@ -544,11 +549,16 @@ final class DraftStaging {
         static EditSplit of(List<GitTreeEdit> edits, String documentPath) {
             var split = new EditSplit();
             for (GitTreeEdit edit : edits) {
-                if (edit.path().equals(documentPath)) {
-                    split.edited = true;
-                    split.content = edit instanceof GitTreeEdit.Put put ? Optional.of(put.content()) : Optional.empty();
-                } else {
-                    split.others.add(edit);
+                switch (edit) {
+                    case GitTreeEdit.Put put when put.path().equals(documentPath) -> {
+                        split.edited = true;
+                        split.content = Optional.of(put.content());
+                    }
+                    case GitTreeEdit.Delete delete when delete.path().equals(documentPath) -> {
+                        split.edited = true;
+                        split.content = Optional.empty();
+                    }
+                    default -> split.others.add(edit);
                 }
             }
             return split;
