@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -427,6 +428,49 @@ class SaveReceiptTest {
                             "the repeat recorded the version commit it pushed the reference for"),
                     () -> assertEquals(Optional.empty(), repeat.version(), "no version"),
                     () -> assertEquals(Optional.of(key), repeat.key(), "the key"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-10: a repeat that finds the version commit on main records it also when its reference is not created")
+    void repeatRecordsTheVersionCommitBeforeCreatingTheReference(@Remote LocalRemote remote) throws IOException {
+        var layout = layout(remote.repository());
+        var key = layout.key();
+        var reference = StoreReferences.version(key, 1);
+        var operations = new ScriptedRepositoryOperations().failPushTo(reference, GitOutcome.UNREACHABLE);
+
+        try (var writer = open(remote, operations)) {
+            var caller = persons.caller(word());
+            var incomplete = writer.finalizeVersion(caller, ATTESTATION, key, new SaveReceipt());
+            var mainTip = tip(remote.repository(), StoreReferences.MAIN).name();
+            // the clone holds no local version reference, and a lock file keeps the repeat from creating it
+            Repository clone = writer.repository();
+            RefUpdate delete = clone.updateRef(reference);
+            delete.setForceUpdate(true);
+            var deleted = delete.delete();
+            Path lock = clone.getDirectory().toPath().resolve(reference + ".lock");
+            Files.createDirectories(lock.getParent());
+            Files.createFile(lock);
+            var receipt = new SaveReceipt();
+
+            var locked = writer.finalizeVersion(caller, ATTESTATION, key, receipt);
+            var afterLocked = List.of(receipt.commitId(), receipt.version());
+            Files.delete(lock);
+            var completed = writer.finalizeVersion(caller, ATTESTATION, key, receipt);
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "the reference was not pushed"),
+                    () -> assertEquals(RefUpdate.Result.FORCED, deleted, "the local version reference was deleted"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.REJECTED), locked.outcome(),
+                            "the locked reference was not created"),
+                    () -> assertEquals(List.of(Optional.of(mainTip), Optional.empty()), afterLocked,
+                            "the repeat recorded the version commit it found on main, and no version"),
+                    () -> assertTrue(completed.isOk(), () -> "the clean repeat completes: " + completed.detail()),
+                    () -> assertEquals(mainTip, receipt.version().orElseThrow().commitId(),
+                            "the clean repeat recorded the version"),
+                    () -> assertEquals(Optional.of(mainTip), receipt.commitId(), "and its commit"),
+                    () -> assertEquals(mainTip, tip(remote.repository(), reference).name(),
+                            "the version reference was pushed on the version commit"));
         }
     }
 

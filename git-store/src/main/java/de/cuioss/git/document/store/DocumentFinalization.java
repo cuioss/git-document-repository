@@ -505,9 +505,13 @@ final class DocumentFinalization {
         return Optional.of(pushReference(request, state.reference(), commit, state.number(), false));
     }
 
-    /** Creates the missing local reference of a merged version and pushes it. */
+    /**
+     * Creates the missing local reference of a merged version and pushes it. The version commit is on {@code main}
+     * already, so it is recorded in the receipt first, also when the reference is not created.
+     */
     private StoreResult<Version> referenceAndPush(Request request, ObjectId commit, String reference, int number,
             boolean newerSaveExists) throws IOException {
+        request.receipt().recordCommit(commit.name());
         if (!createReference(clone.repository(), reference, commit)) {
             return passedOn(GitOutcome.REJECTED, reference + ": exists");
         }

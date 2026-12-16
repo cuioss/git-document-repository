@@ -47,9 +47,9 @@ import org.jspecify.annotations.Nullable;
  * A read accessor is empty for what the call did not write: a save that conflicts or is not saved records no commit,
  * and a finalize that reached no version commit on {@code main} records neither a commit nor a version. A finalize that
  * only creates and pushes the missing version reference of a version commit already merged onto {@code main}, as the
- * repeat of an {@link StoreOutcome#INCOMPLETE} finalize does, records that version commit before it pushes the
- * reference, so it holds it also when the reference push fails and the call is {@link StoreOutcome#INCOMPLETE}
- * again, with no version. Several calls may share a receipt one after the other, a save and the finalize of what it
+ * repeat of an {@link StoreOutcome#INCOMPLETE} finalize does, records that version commit once it found it on
+ * {@code main}, before it creates the local reference and pushes it, so it holds it also when the local reference is not
+ * created or the reference push fails, with no version. Several calls may share a receipt one after the other, a save and the finalize of what it
  * saved: every save and finalize empties the receipt first ({@link #clear()}), before it checks its other arguments,
  * so the receipt then holds what the last of them recorded and nothing of an earlier call, also when that call
  * returns early or throws.
