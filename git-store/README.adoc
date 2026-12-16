@@ -55,8 +55,7 @@ has no write
 |`PersonEntry` |The entry of a pseudonym: `Member` or `FormerMember`
 |`Membership` |A pair of team and role of a person entry
 |`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners, `upload`
-and `open` of binary content,
-`repository()`, the bare clone it opened, and `heldBranches()` with its record `StoreWriter.HeldBranch`; its periodic
+and `open` of binary content. Also `repository()`, the bare clone it opened, and `heldBranches()` with its record `StoreWriter.HeldBranch`; its periodic
 fetch and due check are reached through `schedules()`
 |`StoreSchedules` |The periodic work of a writer on the caller's executor: `fetchPeriodically` and `anchorPeriodically`
 |`DocumentCollection` |A collection and the way its documents are kept on branches

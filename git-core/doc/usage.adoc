@@ -297,9 +297,7 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 * The static members of `RepositoryReader` are the one read path of every module for a commit, an object, a blob and a
   path it reads itself: `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto`, `next`, `author`, `committer`,
   `readBlob`, `openBlob`, `findBlobSize`, `findMode`, `findRawMode`, `findObjectId`, `findEntry`, and `read` for any
-  other walk. Each takes the
-  caller's `RevWalk` or
-  `ObjectReader`, `author` and `committer` the parsed `RevCommit`. `JGitRepositoryOperations.log` and `readFile` read
+  other walk. Each takes the caller's `RevWalk` or `ObjectReader`, `author` and `committer` the parsed `RevCommit`. `JGitRepositoryOperations.log` and `readFile` read
   through them too.
 * `log` reads the author and committer of every commit it lists through `author` and `committer`. A listed commit, the
   start commit or a parent below it, without an author or committer line, with one that is no identity or with a time
@@ -344,8 +342,8 @@ success that yields a value, `detail()` for every non-success.
 |`REJECTED` |The remote or JGit refused the update; also a lost race the remote reported in an unrecognised wording.
 Not retried automatically.
 |`UNREACHABLE`, `CREDENTIALS_INVALID` |Transport failures: retry later, or renew the credentials.
-|`REFUSED_BY_POLICY` |A remote outside the policy, a hook or process start, an invalid reference name, a blob above
-the read limit, or a declared length above the limit or a stream of another length (`BlobStreams.write`). Not
+|`REFUSED_BY_POLICY` |A remote outside the policy, a hook or process start, an invalid reference name or a blob above
+the read limit. For `BlobStreams.write` also a declared length above the limit or a stream of another length. Not
 retryable with the same input.
 |`NOT_FOUND`, `UNSERVED`, `AMBIGUOUS`, `IDENTITY_MISMATCH` |The input names nothing, or something other than meant;
 the detail names which.
@@ -373,8 +371,8 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   `LEASE_REFUSED`. A race the remote reports with a message is `LEASE_REFUSED` only for a wording
   `JGitRepositoryOperations` recognises, otherwise `REJECTED` (xref:design.adoc#GDR-CORE-7[Design, GDR-CORE-7]).
 * *Blob streams.* `BlobStreams.write` accepts at most `BlobStreams.MAX_BLOB_BYTES` (`Integer.MAX_VALUE - 8`), the cap
-  of the JGit 7.8.1 pack parser. A read holds a blob below 64 KiB (`BlobStreams.STREAM_FILE_THRESHOLD_BYTES`) whole
-  (xref:design.adoc#GDR-CORE-16[Design, GDR-CORE-16]).
+  of the JGit 7.8.1 pack parser. A read holds a blob below `BlobStreams.STREAM_FILE_THRESHOLD_BYTES`, 64 KiB,
+  whole (xref:design.adoc#GDR-CORE-16[Design, GDR-CORE-16]).
 * *Transport timeout.* `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS` (60 seconds) bounds the connect and every
   read of fetch, push, clone and `fetchCommit`, not their total duration.
 * *Exclusive use of a working tree.* The caller of `worktreeRemove` and `releaseBranchReservation` guarantees that no
@@ -383,9 +381,9 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 == Known gaps
 
 * *Deltified blobs.* JGit 7.8.1 `Pack.load` rebuilds a blob stored as a pack delta in memory, whatever the threshold.
-  `BlobStreams.open` and `copy` therefore hold such a blob whole. A blob `BlobStreams.write` stored is packed whole; a
-  blob another tool packed as a delta is not.
-* *Racing duplicates.* Two writes of the same content at the same time can both reach JGit's collision check, which
-  holds the existing copy in memory below the process-wide stream-file threshold, 50 MiB by default.
+  `BlobStreams.open` and `copy` therefore hold such a blob whole, and so does the type check of a
+  `GitTreeEdit.PutBlob`. A blob `BlobStreams.write` stored is packed whole; a blob another tool packed as a delta is not.
+* *Racing duplicates.* Two writes of the same content at the same time can both reach JGit's collision check. That
+  check holds the existing copy in memory below the process-wide stream-file threshold, 50 MiB by default.
 
 Details: xref:design.adoc#GDR-CORE-16[Design, GDR-CORE-16].

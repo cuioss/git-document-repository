@@ -292,11 +292,14 @@ The check adds no `LogRecord` of its own; the read of `main` and its log are tho
 reads the view only. An `UncheckedIOException` of the view propagates as the `SaveStep` contract says, and so does
 every other exception of the reader.
 
-A catalog file above 16 MiB, the bound of the reads of `git-store`, reaches `main` only through a commit outside the
-libraries. The view does not read it, so a save in which the check has to read that file ends with the passed-on
-`FAILED`, not `MALFORMED`, and without a line of the check: a save whose draft leaves the file unchanged, and, while the
+A catalog file above 16 MiB, the bound of `git-store`'s reads, reaches `main` through a commit outside the libraries
+or a save without the check. Such a save copies a draft's files by blob id and reads none of them
+(xref:../../git-store/doc/design.adoc#GDR-STORE-27[`git-store` Design, GDR-STORE-27]).
+
+The view does not read such a file. A save in which the check has to read it ends with the passed-on `FAILED`, not
+`MALFORMED`, and without a line of the check. That is a save whose draft leaves the file unchanged and, while the
 catalogs are unattached, every save, the repairing one included. Such a file is repaired by a commit outside the
-libraries.
+libraries or by a save without the check.
 
 *Tests.* `CatalogCheckTest` saves through a real `StoreWriter.save` on a `git-testing` remote with the step and shows
 each refusal as `MALFORMED` with nothing pushed and the draft kept: a deleted entry, an unknown team `parent`, a cycle

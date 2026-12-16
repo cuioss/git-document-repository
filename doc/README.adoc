@@ -285,7 +285,8 @@ index with contributors and snapshots, post-commit listeners, codecs, signature,
 timestamp, person directory interface, configuration, search contract, tag criteria, person search, draft search,
 binary content
 a|* xref:requirements/git-store.adoc#GDR-STORE-27[GDR-STORE-27]: met in part. JGit 7.8.1 holds a binary sent
-deltified whole on download, and the index and the restore of `git-forms` read binaries whole, bounded at 16 MiB.
+deltified whole on download and in each save and finalize that copies it. The index and the restore of `git-forms`
+read binaries whole, bounded at 16 MiB.
 * xref:requirements/git-store.adoc#GDR-STORE-22[GDR-STORE-22] to
 xref:requirements/git-store.adoc#GDR-STORE-25[GDR-STORE-25]: design, implemented by PLAN-19.
 * xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21]: met in part. JGit 7.8.1.202611041320-r loads an object whole when a pack stores it

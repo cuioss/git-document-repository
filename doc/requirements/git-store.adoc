@@ -446,21 +446,22 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-26[GDR-STORE-26].
 Source: xref:../adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015], the owner's decisions Q15 to
 Q18 of 2026-12-08.
 
-* The store must upload binary content from the caller's stream, of a length the caller declares before the first
-  byte, without holding it whole in memory, and return a handle.
+* The store must upload binary content from the caller's stream without holding it whole in memory, and return a
+  handle. It must take the content's length as the caller declares it before the first byte.
 * `store.binaries.max-size`, default 16 MiB, must bound every upload and every open. A kind of document or a use may
   lower it for one upload, never raise it.
 * A declared length above the limit must be refused before a byte is read. A stream shorter or longer than declared
   must be refused, nothing referenced.
 * A use may check the content while it streams; a refusal must leave no upload. A use may transform content only in
   memory and within 1 MiB.
-* An upload must stay reachable in the clone until a draft or save consumes its handle, under a reference that is
-  never pushed, fetched or listed by a checkpoint. The draft expiry must delete an upload older than its cutoff.
+* An upload must stay reachable in the clone until a draft or save consumes its handle. It must be held under a
+  reference that is never pushed, fetched or listed by a checkpoint. The draft expiry must delete an upload older than
+  its cutoff.
 * A handle must be accepted only by the writer that issued it, and only once. A put of a raw blob id from the caller
   must be refused.
 * A draft and a save step must put a binary at a path by its handle. A save and a finalize must copy every file by its
   blob id, reading none.
-* The store must open a file of a document as a stream: at the tip of its target branch, at a commit or at a version.
+* The store must open a document's file as a stream at the tip of its target branch, at a commit or at a version.
   A file above the limit must be refused unopened.
 * Upload, save with its push and download must allocate no buffer of the content's size.
 * Each refusal must be a result, not an exception.

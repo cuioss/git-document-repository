@@ -21,12 +21,12 @@ Accepted
 Images, documents and attachments reach the store as binary content of up to many MiB. How does such content enter
 Git and come back out without one buffer of its size in memory?
 
-Until this decision every write of content was a `byte[]` (`GitTreeEdit.Put`) and every read was bounded but whole in
-memory (`readFile` and the store's blob reads, 16 MiB each). YAML data and generated text stay that way: they are
+Until this decision every write of content was a `byte[]`, through `GitTreeEdit.Put`. Every read was bounded but whole
+in memory (`readFile` and the store's blob reads, 16 MiB each). YAML data and generated text stay that way: they are
 parsed anyway.
 
 *The decision:* binary content streams from the caller's `InputStream` into the object database and back out as an
-`InputStream`, bounded by a limit checked before the first byte. The JGit facts below were read in the sources of JGit
+`InputStream`. A limit, checked before the first byte, bounds it both ways. The JGit facts below were read in the sources of JGit
 7.8.1.202611041320-r on 2026-12-16.
 
 === Layering
@@ -107,11 +107,11 @@ An upload is kept reachable until a draft or save consumes it:
 
 === Delta search bounded per clone
 
-Every clone saves `core.bigFileThreshold` = 1 MiB in its own configuration. JGit reads it in the push
-(`Transport.getPackConfig`) and in the collection of the draft expiry (`GarbageCollectCommand`). A blob above 1 MiB is
-therefore never a delta candidate when the clone packs it, so the clone's own uploads stay stored whole. A blob the
-clone receives by a fetch is stored as it was sent: one another clone or the server sent as a delta stays a delta and
-is held whole on download (see _Consequences_).
+Every clone saves `core.bigFileThreshold` = 1 MiB in its own configuration. JGit reads it in the push,
+through `Transport.getPackConfig`, and in the collection of the draft expiry (`GarbageCollectCommand`). A blob above
+1 MiB is therefore never a delta candidate when the clone packs it, so the clone's own uploads stay stored whole. A
+blob the clone receives by a fetch is stored as it was sent. One that another clone or the server sent as a delta stays
+a delta. It is held whole on download and by each save and finalize that copies it (see _Consequences_).
 
 == Alternatives rejected
 
@@ -149,8 +149,11 @@ The application lowers JGit's JVM-wide stream-file threshold, so every read stre
 
 * Upload, save with its push and download allocate no buffer of the content's size. `BinaryStreamingTest` of
   `git-store` records every allocation above a thread-local buffer through JDK Flight Recorder and asserts it per phase.
-* A declared length above the limit, a stream shorter or longer than declared, a foreign handle and a blob above the
-  limit at read time are results, not exceptions.
+* Each of these is a result, not an exception:
+** a declared length above the limit;
+** a stream shorter or longer than declared;
+** a foreign handle;
+** a blob above the limit at read time.
 * A save and a finalize copy binaries by id and read no content of one stored whole. One stored deltified is rebuilt
   in memory by the check that its id names a blob (see _Accepted costs_).
 * `git-core` gains no dependency and touches no process-wide JGit setting.
@@ -160,8 +163,8 @@ The application lowers JGit's JVM-wide stream-file threshold, so every read stre
 * Every binary stays in every clone and in the remote's history. An erasure cannot remove it from history.
 * Each upload is one pack until the next collection of the draft expiry consolidates them.
 * JGit 7.8.1 `Pack.load` rebuilds a deltified packed object in memory whatever the threshold. A binary another writer's
-  clone or the server sends deltified is therefore held whole on download, and once by each save and finalize that
-  copies it (`RepositoryReader.findBlobSize`).
+  clone or the server sends deltified is therefore held whole on download. Each save and finalize that copies it holds
+  it whole once (`RepositoryReader.findBlobSize`).
 * An object below the 64 KiB threshold of a read is held whole, at most that size.
 * A download holds no lock, so the collection of the draft expiry may delete the pack it reads from. The open content
   then reopens the blob by its id and reads the part already delivered once more to skip it. A blob no reference
@@ -170,8 +173,8 @@ The application lowers JGit's JVM-wide stream-file threshold, so every read stre
   on the parser's reader, which holds a duplicate below the process-wide threshold, 50 MiB by default, in memory.
 * A collection of the clone reads loose objects below the process-wide threshold whole while it repacks. Uploads are
   packed, never loose.
-* Two reads of the store still hold every file whole, binaries included, bounded at 16 MiB: the index hands each file
-  of a document to its contributors (`StoreIndex`), and `git-forms` restores the earlier files of a transition
+* Two reads of the store still hold every file whole, binaries included, bounded at 16 MiB. The index hands each file
+  of a document to its contributors (`StoreIndex`). `git-forms` restores the earlier files of a transition
   (`CloneReader`). With `store.binaries.max-size` above 16 MiB, a larger binary makes the index of its source stale and
   such a restore `FAILED`. Both are open questions to the owner.
 

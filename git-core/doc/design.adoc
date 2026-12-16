@@ -873,12 +873,12 @@ The members:
 `ObjectReader.open` inflates a loose blob below the streaming threshold whole (`UnpackedObject.open`). The size does not
 check the type (JGit 7.8.1 `WindowCursor` and `DfsReader`), so an object that is no blob is
 `IncorrectObjectTypeException` within the limit and empty above it
-|`openBlob(ObjectReader, AnyObjectId, long, int)` |A blob of at most a limit as a stream (`ObjectStream`), empty above
-it: the size is asked first, then the blob is opened with the reader's stream-file threshold lowered for that open
-only (<<GDR-CORE-16>>)
+|`openBlob(ObjectReader, AnyObjectId, long, int)` |A blob of at most a limit as an `ObjectStream`, empty above it
+(<<GDR-CORE-16>>). The size is asked first, then the blob is opened with the reader's stream-file threshold lowered for
+that open only
 |`findBlobSize(ObjectReader, AnyObjectId)` |The size of a blob without reading its content, empty for a missing object
-or one that is no blob; the type is checked by an open at threshold 0, which reads only the header of a loose or a
-whole packed object (<<GDR-CORE-16>>)
+or one that is no blob (<<GDR-CORE-16>>). The type is checked by an open at threshold 0, which reads only the header of
+a loose or a whole packed object
 |`findMode(ObjectReader, String, AnyObjectId)` |The canonical JGit `FileMode` of the entry at a path of a tree
 (`TreeWalk.getFileMode(0)`), empty when the tree holds nothing there
 |`findRawMode(ObjectReader, String, AnyObjectId)` |The raw mode of the entry at a path of a tree as the tree holds it
@@ -1420,8 +1420,8 @@ only (`onlyNamedReservation`).
 Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-16[GDR-CORE-16]. Decision:
 xref:../../doc/adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015].
 
-`BlobStreams` writes a blob from a caller's stream and reads one back as a stream, each bounded by the caller's limit,
-and `GitTreeEdit.PutBlob` puts such a blob into a tree by its id. No buffer of the blob's size is allocated on the way.
+`BlobStreams` writes a blob from a caller's stream and reads one back as a stream, each bounded by the caller's limit.
+`GitTreeEdit.PutBlob` puts such a blob into a tree by its id. No buffer of the blob's size is allocated on the way.
 
 `BlobStreams` is a public final class without state, one instance serving every repository and thread. It takes a JGit
 `Repository` or `ObjectReader`, as `InCoreWriter` and `RepositoryReader` do; the path-based `RepositoryOperations` is
@@ -1464,12 +1464,12 @@ in memory by its nature.
 |===
 
 The blob is thus packed whole and never a loose object. A push copies a whole packed object as it is
-(`Pack.copyAsIs`), while it would inflate a loose object below the process-wide stream-file threshold into a `byte[]`
+(`Pack.copyAsIs`). It would inflate a loose object below the process-wide stream-file threshold into a `byte[]`
 (`PackWriter.writeWholeObjectDeflate`, `UnpackedObject.open`).
 
-The generator counts the caller's bytes. A stream that ends before the declared length, or that yields one more byte
-when probed after it, ends the parse before the trailer is produced. The parser discards what it received, so nothing
-is written or referenced.
+The generator counts the caller's bytes. A shorter stream, or one that yields a further byte when probed
+after the declared length, ends the parse before the trailer is produced. The parser discards what it received, so
+nothing is written or referenced.
 
 The generator computes the blob id while it streams (JGit's `SHA1` with collision detection on). Before the trailer it
 asks the repository whether it holds that blob (`ObjectReader.has`, which reads no content). An existing blob ends the
@@ -1478,7 +1478,7 @@ existing object by its id
 (link:{jgit-src}/internal/storage/file/ObjectDirectoryInserter.java[`ObjectDirectoryInserter`]).
 
 It also keeps the parser's collision check from running. That check opens the existing copy on the parser's own reader,
-whose threshold is the process-wide one, 50 MiB by default, and `Pack.load` returns a whole packed object below it as a
+whose threshold is the process-wide one, 50 MiB by default. `Pack.load` returns a whole packed object below it as a
 `byte[]`. Two writes of the same content racing each other can both pass `has` and reach that check; the Javadoc of
 `BlobStreams` names this.
 
@@ -1491,7 +1491,7 @@ whose threshold is the process-wide one, 50 MiB by default, and `Pack.load` retu
 before a byte is read; `stream: shorter than the declared length` or `stream: longer than the declared length`,
 nothing written
 |`FAILED` |An I/O failure of the caller's stream or the object database, or a SHA-1 collision JGit detects
-(`Sha1CollisionException`); the detail names the exception class only
+(`Sha1CollisionException`). The detail names the exception class only
 |===
 
 The caller's stream is read and never closed. A negative limit is an `IllegalArgumentException`, a `null` argument a
@@ -1545,9 +1545,9 @@ exception class only
 === Put by id
 
 `InCoreWriter` writes a `GitTreeEdit.PutBlob` as a put whose content is the existing blob (<<GDR-CORE-4>>). Before any
-blob is inserted it finds the size of every such blob through `RepositoryReader.findBlobSize`, which opens the object at
-threshold 0 to check its type and reads only its header. The entry takes that size as its length. An id that names no
-blob refuses the whole write, nothing inserted.
+blob is inserted it finds the size of every such blob through `RepositoryReader.findBlobSize`. That call opens the
+object at threshold 0 to check its type and reads only its header. The entry takes that size as its length. An id that
+names no blob refuses the whole write, nothing inserted.
 
 A blob stored as a pack delta is rebuilt in memory by JGit 7.8.1 `Pack.load` for that type check. A blob written by
 `BlobStreams` is packed whole, so this does not apply to it.

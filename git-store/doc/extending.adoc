@@ -17,12 +17,12 @@ toc::[]
 `Codec` is defined by `git-store` but never called by it; the modules above implement and call it.
 
 Listeners, index contributors, save steps, attestations, binary checks, anchor providers and signing key sources are
-not isolated:
-each reports an expected failure as a result where its contract has one, and what it throws propagates unchanged to
-the caller of the operation, as each section's _Failure behaviour_ states. The store turns only the
-`UncheckedIOException` of a save step into a result (xref:design.adoc#failure-analysis[Failure analysis]). It limits
-what an exception costs without catching it: an index holds a contributor failure to its document; a listener left
-uncalled receives the commit with a later save, finalize or fetch of the writer that moves a reference, also one made
+not isolated. Each reports an expected failure as a result where its contract has one. What it throws propagates
+unchanged to the caller of the operation, as each section's _Failure behaviour_ states. The store turns only the
+`UncheckedIOException` of a save step into a result (xref:design.adoc#failure-analysis[Failure analysis]).
+
+The store limits what an exception costs without catching it: an index holds a contributor failure to its document; a
+listener left uncalled receives the commit with a later save, finalize or fetch of the writer that moves a reference, also one made
 from within another listener's call (an operation that moves none dispatches nothing, and neither does a draft), each other listener whose call an exception
 leaves and each newly failing document delaying it by at most one such operation; a listener that keeps failing never keeps it from its commits; a save or finalize fills the caller's
 `SaveReceipt` before it calls either; and a schedule that ends is logged and readable through `failure()`.
@@ -392,8 +392,9 @@ anything is read from the clone. `null` is `MALFORMED` with `attestation: no tra
 
 * `update(buffer, offset, length)` sees every piece of the content in stream order, before it is written. The upload
   reuses the buffer after the call, so the check keeps what it needs of a piece, never the buffer.
-* `accepted()` is asked once and decides whether the upload is kept: after the whole content was seen and stored, or,
-  for an upload with a transform, after it was seen and before the transform, with nothing stored yet.
+* `accepted()` is asked once and decides whether the upload is kept. Without a transform it is asked after the whole
+  content was seen and stored. With a transform it is asked after the content was seen and before the transform, with
+  nothing stored yet.
 * `BinaryCheck.none()` accepts everything and looks at nothing.
 
 A `BinaryCheck.Transform` changes the content in memory: `byte[] apply(byte[] content)` gets the whole content as
@@ -435,7 +436,7 @@ transform.
 resets itself.
 
 * `accepted()` returning `false` ends the upload as `MALFORMED`, detail `content: refused by the check`. No upload
-  reference is created; a blob already stored goes with the next collection of the draft expiry, and an upload with a
+  reference is created. A blob already stored goes with the next collection of the draft expiry, and an upload with a
   transform stores nothing.
 * A transformed content above 1 MiB or the use's limit ends the upload as the passed-on `REFUSED_BY_POLICY`, detail
   `content: transformed larger than the limit`, nothing written. A transform returning `null` is a

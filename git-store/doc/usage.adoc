@@ -15,7 +15,7 @@ xref:../README.adoc#_public_types[README] lists every top-level public type.
 * *Configuration and providers*: `StoreConfiguration` with the repository registry; `StoreProviders` selects the
   signing key source, the person directory and the optional anchor provider.
 * *Write path* (`StoreWriter`): drafts, the explicit save with lease and optional `SaveStep`, the finalize into a
-  version, the draft expiry, fetch and anchoring; binary content uploaded and opened as streams.
+  version, the draft expiry, fetch and anchoring. Binary content is uploaded and opened as streams.
 * *Read side*: the index `StoreIndex` over the consumer's `IndexContributor`, snapshots, and the per-branch
   `CommitListener`.
 * *Verification from CI*: the main classes `VerifySignatures` and `VerifyAnchors`, which run without the application.
@@ -206,8 +206,7 @@ An application that answers a change as saved without calling `save` checks the 
 === Upload and download a binary
 
 Images, documents and attachments go through the store as streams, never whole in memory. A web request handler
-uploads the request body with the length the client declared, puts the handle into a draft, and later streams the file
-back:
+uploads the request body with its declared length, puts the handle into a draft, and later streams the file back:
 
 [source,java]
 ----
@@ -228,12 +227,12 @@ streams.
 * *Upload.* The length is declared before the first byte. A length above `store.binaries.max-size` is refused unread;
   a stream shorter or longer than declared is refused. The caller closes its stream.
 * *Handle.* A `BinaryRef` is accepted once, by the writer that issued it, in `draft`, `newDraft` or a save step's
-  `SaveStep.Edits`; a second call that passes it while the first one runs is `MALFORMED`. Until it is consumed the
+  `SaveStep.Edits`. A second call that passes it while the first one runs is `MALFORMED`. Until it is consumed the
   upload lives in the clone only; the draft expiry deletes one left unused.
 * *Open.* `at` is the target branch for the tip, a commit id such as `saved.commitId()`, or `Version.reference()`. The
   caller closes the content. `id()` is the blob id and changes exactly when the content changes.
-* *A use's limit and check.* `writer.upload(content, length, limit, check)` lowers the limit for one upload, never
-  raises it, and lets a `BinaryCheck` see the content as it streams (xref:extending.adoc#_binarycheck[Extending
+* *A use's limit and check.* `writer.upload(content, length, limit, check)` lowers the limit for one upload and never
+  raises it. It lets a `BinaryCheck` see the content as it streams (xref:extending.adoc#_binarycheck[Extending
   `git-store`, `BinaryCheck`]). A use that changes the content, such as scaling an image, adds a transform and is
   bounded at 1 MiB (`BinaryLimitsTest`).
 
@@ -246,13 +245,16 @@ WARNING: Every binary stays in every clone and in the remote's history. An erasu
 |===
 |Result |Cause
 
-|passed-on `REFUSED_BY_POLICY` |upload: a negative length, one above the limit, a stream shorter or longer than declared,
-a transformed content above the limit; open: a blob above the limit (`blob: larger than the limit`)
-|`MALFORMED` |a handle of another writer (`binaries: not an upload of this writer`), a consumed one
-(`binaries: the upload was consumed`), a `GitTreeEdit.PutBlob` among the edits, a path a save step names both by an
-edit and by a binary (`binaries: a path is also named by an edit`), a refusing check
-(`content: refused by the check`), an `open` of a path outside the document or of another `at`, a name below the
-versions that is not exactly `Version.reference()` included
+|passed-on `REFUSED_BY_POLICY` |On upload: a negative length, one above the limit, a stream shorter or longer than
+declared, a transformed content above the limit. On open: a blob above the limit (`blob: larger than the limit`)
+|`MALFORMED`
+a|* a handle of another writer (`binaries: not an upload of this writer`)
+* a consumed handle (`binaries: the upload was consumed`)
+* a `GitTreeEdit.PutBlob` among the edits
+* a path a save step names both by an edit and by a binary (`binaries: a path is also named by an edit`)
+* a refusing check (`content: refused by the check`)
+* an `open` of a path outside the document or of another `at`, a name below the versions that is not exactly
+  `Version.reference()` included
 |passed-on `NOT_FOUND` |`open` of a missing commit, version or file (`open: no such file`)
 |===
 
@@ -749,12 +751,11 @@ configuration report the finding again; the stored proof is the operator's to ex
      failing document can delay it by at most one such operation, and a listener that keeps failing never keeps it
      from its commits; an exception of a listener reached by an operation made from within another listener's call
      also leaves that call, unless that listener handles it.
-* *Bounded reads.* Every blob the store reads into memory is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`): a larger
-  document file can be written to a draft, saved and finalized, which copy it by id, but not indexed or read by a save
-  step. A blob within the bound stored as a delta against a larger object still loads that object, and the signature
-  verification and the hold load a larger commit stored as a delta or delta base whole (JGit 7.8.1, accepted by the
-  owner on 2026-12-03,
-  xref:design.adoc#GDR-STORE-21[GDR-STORE-21]).
+* *Bounded reads.* Every blob the store reads into memory is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`). A larger
+  document file can be written to a draft, saved and finalized, which copy it by id. It cannot be indexed or read by a
+  save step. A blob within the bound stored as a delta against a larger object still loads that object, and the
+  signature verification and the hold load a larger commit stored as a delta or delta base whole (JGit 7.8.1, accepted
+  by the owner on 2026-12-03, xref:design.adoc#GDR-STORE-21[GDR-STORE-21]).
 * *Drafts live in the clone only.* A draft is lost with the clone unless the operator backs up its storage.
 * *Validity at the committer time.* The signature verification checks a key at the committer time the commit states,
   as `git verify-commit` does; the anchoring closes that gap.
@@ -803,5 +804,5 @@ configuration report the finding again; the stored proof is the operator's to ex
   and never deltifies a blob above 1 MiB (xref:design.adoc#GDR-STORE-27[GDR-STORE-27]).
 * The index and the restore of earlier files by `git-forms` read every file whole, binaries included, bounded at
   16 MiB. With `store.binaries.max-size` above 16 MiB, a larger binary leaves the index of its source stale and ends
-  such a restore as `FAILED`; every smaller binary is loaded on each index refresh. Both are open questions to the
+  such a restore as `FAILED`. Every smaller binary is loaded on each index refresh. Both are open questions to the
   owner (xref:../../doc/adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015]).
