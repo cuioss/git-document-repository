@@ -105,7 +105,12 @@ public interface RepositoryOperations {
      * Every commit the walk reads is read through {@link RepositoryReader}, so a commit JGit 7.8.1 parses unchecked, the
      * start commit or a parent the walk reaches (one that ends within its header lines, or whose tree or parent line
      * names an object the walk holds as another type), ends {@link GitOutcome#FAILED} with the detail
-     * {@code CorruptObjectException}.
+     * {@code CorruptObjectException}. The author and the committer of every commit the log lists are read through
+     * {@link RepositoryReader#author} and {@link RepositoryReader#committer}, so a listed commit, the start commit or a
+     * parent below it, without an author or committer line, with one that is no identity, or with a time outside the
+     * range of {@link java.time.Instant} ends the log {@link GitOutcome#FAILED} with the detail
+     * {@code CorruptObjectException} as well. The identities of a parent the walk reads only to order the history are
+     * not read.
      *
      * @param root     a working-tree root or the git directory of a bare repository
      * @param revision the start revision: {@code HEAD}, a reference by its short or full name, or a full commit id

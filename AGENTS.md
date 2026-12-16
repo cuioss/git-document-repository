@@ -54,7 +54,9 @@ A leased push is `LEASE_REFUSED` when the advertised reference differs from the 
 `LOST_RACE_MESSAGES`; any other refusal is `REJECTED`. In core: `InCoreWriter`, `ReferenceUpdater` (compare-and-swap),
 `InCoreMerger`, `RepositoryReader`, `GitNotes`. `RepositoryReader` is the one reader of the commits, objects, blobs and
 paths every module reads itself (static members on the caller's `RevWalk` or `ObjectReader`; `JGitRepositoryOperations`
-reads `log` and `readFile` through it) and holds the one conversion of JGit's unchecked parse failures,
+reads `log` and `readFile` through it, `log` also the author and committer of every listed commit through `author` and
+`committer`, so a listed commit without an author or committer line, with one that is no identity or with a time beyond
+`Instant` ends `log` as `FAILED`) and holds the one conversion of JGit's unchecked parse failures,
 `LargeObjectException` included, into `CorruptObjectException` with the JGit exception as its cause. Its `readBlob`
 asks the size before it opens a blob. Reads JGit makes inside an API the reader cannot wrap stay outside it; their
 catches of `LargeObjectException` are the other ones in main sources, result mappings in `git-core`: `GitNotes` (note

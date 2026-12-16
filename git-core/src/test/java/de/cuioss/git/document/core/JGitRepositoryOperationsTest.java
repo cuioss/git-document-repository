@@ -314,6 +314,38 @@ class JGitRepositoryOperationsTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-9: a commit whose author or committer cannot be read ends log as FAILED, also as a parent below the first listed commit")
+        void unreadableIdentitiesInTheWalk(@LocalRepository Repository repository) throws Exception {
+            var tree = MalformedObjects.emptyTree(repository);
+            // JGit 7.8.1 RevCommit.getAuthorIdent and getCommitterIdent return null for a missing or malformed line,
+            // and RawParseUtils.parsePersonIdent raises DateTimeException for seconds beyond Instant.MAX
+            var withoutAuthor = MalformedObjects.withoutAuthorCommit(repository, tree);
+            var withoutCommitter = MalformedObjects.withoutCommitterCommit(repository, tree);
+            var malformedCommitter = MalformedObjects.malformedCommitterCommit(repository, tree);
+            var committerOutOfRange = MalformedObjects.committerOutOfRangeCommit(repository, tree);
+            var checks = new ArrayList<Executable>();
+            for (ObjectId shape : List.of(withoutAuthor, withoutCommitter, malformedCommitter, committerOutOfRange)) {
+                var above = MalformedObjects.commit(repository, tree, "m", shape);
+                for (ObjectId start : List.of(shape, above)) {
+                    checks.add(() -> {
+                        var logged = operations.log(dir(repository), start.name(), 10);
+                        assertAll(
+                                () -> assertEquals(GitOutcome.FAILED, logged.outcome(),
+                                        "a commit of the walk whose identity cannot be read fails the log"),
+                                () -> assertEquals("CorruptObjectException", logged.detail(),
+                                        "the detail names the converted exception class"));
+                    });
+                }
+                checks.add(() -> assertEquals(List.of(above.name()),
+                        Objects.requireNonNull(operations.log(dir(repository), above.name(), 1).value(),
+                                "the commit above the shape is listed").stream().map(GitCommitInfo::id).toList(),
+                        "the commit above the shape is readable, so the failure is the shape's"));
+            }
+
+            assertAll(checks);
+        }
+
+        @Test
         @DisplayName("GDR-CORE-11: an unknown or abbreviated revision is not found, an ambiguous one lists candidates")
         void refusedRevisions(@LocalRepository Repository repository) throws Exception {
             var ref = branchRef();

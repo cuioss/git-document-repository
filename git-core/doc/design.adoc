@@ -810,9 +810,10 @@ is `NOT_FOUND` with the detail `path: not a valid path`; a path no commit change
 
 A malformed commit or tree is `FAILED` too, with the detail `CorruptObjectException`, in `snapshot`, `history` and
 `changes` alike: each reads its commits and trees through the conversion described in <<one-reader>>, the parse of the
-resolved commit included. The identities of a commit `history` returns are checked before it is described:
-`RevCommit.getAuthorIdent` and `getCommitterIdent` of JGit 7.8.1 return `null` for a missing or malformed line, and the
-check throws a `CorruptObjectException`, which as an `IOException` is `FAILED` with the same detail. The resolution of
+resolved commit included. A commit `history` returns is described with both identities read through `author` and
+`committer` of <<one-reader>>: `RevCommit.getAuthorIdent` and `getCommitterIdent` of JGit 7.8.1 return `null` for a
+missing or malformed line, and their parse raises `DateTimeException` for a time beyond the range of `Instant`; each is
+a `CorruptObjectException`, which as an `IOException` is `FAILED` with the same detail. The resolution of
 the revision, shared with `snapshot` and `log`, parses the object the revision selects through the same conversion
 (`JGitRepositoryOperations.resolveCommit`), so a revision naming an unparseable commit or tag is `FAILED` as well.
 Every other unchecked exception propagates (`RepositoryReaderTest`, on the malformed shapes of `MalformedObjects` of
@@ -825,9 +826,14 @@ Every other unchecked exception propagates (`RepositoryReaderTest`, on the malfo
 tree that the caller reads itself, and it holds the one conversion of JGit's unchecked parse failures. Its static
 members take the caller's `RevWalk` or `ObjectReader`, so a walk over a reader of the caller's own, such as the
 header-only reader of `git-store`, keeps reading through it. `JGitRepositoryOperations` reads `log` (the start commit
-and every commit of the walk, `parseCommit` and `next`) and `readFile` (`parseCommit`, `findMode`, `findObjectId` and
-`readBlob`) through it, so a commit JGit parses unchecked ends `log` as `FAILED` with the detail
-`CorruptObjectException`, a parent below the first listed commit included (`JGitRepositoryOperationsTest`).
+and every commit of the walk, `parseCommit` and `next`, and the author and committer of every listed commit, `author`
+and `committer`) and `readFile` (`parseCommit`, `findMode`, `findObjectId` and `readBlob`) through it. A commit JGit
+parses unchecked therefore ends `log` as `FAILED` with the detail `CorruptObjectException`, a parent below the first
+listed commit included (`malformedCommitsInTheWalk` of `JGitRepositoryOperationsTest`), and so does a listed commit,
+the start commit or a parent below it, whose author or committer cannot be read: the shapes `withoutAuthorCommit`,
+`withoutCommitterCommit`, `malformedCommitterCommit` and `committerOutOfRangeCommit` of `MalformedObjects`
+(`unreadableIdentitiesInTheWalk`). The identities of a parent the walk only parses to order the history are not read,
+so a log whose limit stops above such a parent is `OK`.
 
 Reads that JGit makes inside an API the reader does not wrap stay outside it. Each keeps its own documented mapping of
 `LargeObjectException` to a result, and none is a conversion:
@@ -848,6 +854,7 @@ The members:
 |`parseRaw(RevWalk, AnyObjectId, byte[])` |The raw bytes of a commit already read (`RevCommit.parse`)
 |`isMergedInto(RevWalk, RevCommit, RevCommit)` |Whether a commit is reachable from a tip (`RevWalk.isMergedInto`)
 |`next(RevWalk, AnyObjectId)` |The next commit of a started walk, empty at its end (`RevWalk.next`)
+|`author(RevCommit)` |The author of a parsed commit, never `null`
 |`committer(RevCommit)` |The committer of a parsed commit, never `null`
 |`readBlob(ObjectReader, AnyObjectId, int)` |A blob of at most a limit, empty above it: the size is asked first
 (`ObjectReader.getObjectSize`, the header of a loose object), and the blob is opened only within the limit, since
@@ -879,7 +886,8 @@ The conversion was checked against the sources of JGit 7.8.1 (`v7.8.1.2026110413
 * `RevWalk.getCachedBytes` raises `LargeObjectException` for a commit or tag above 5 MiB that the object database
   streams; `ObjectLoader.getBytes` raises it for an object that cannot be held in memory.
 * `RawParseUtils.parsePersonIdent` hands the seconds of an identity line to `Instant.ofEpochSecond`, which raises
-  `DateTimeException` beyond the range of `Instant`; `committer` converts it, and a `null` committer, the same way.
+  `DateTimeException` beyond the range of `Instant`; `author` and `committer` convert it, and a `null` identity, the
+  same way, through one private read of an identity line.
 
 Each becomes a `CorruptObjectException` naming the object, with the JGit or JDK exception as its cause: JGit 7.8.1
 `CorruptObjectException(AnyObjectId, String)` sets none, so the cause is set by `initCause`. As an `IOException` it

@@ -1315,15 +1315,18 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     }
 
     /**
-     * Converts a parsed commit into its description.
+     * Converts a parsed commit into its description. Both identities are read through
+     * {@link RepositoryReader#author(RevCommit)} and {@link RepositoryReader#committer(RevCommit)}.
      *
      * @param commit the commit, with its headers parsed
      * @return the id, the parents, author and committer with their times, and the full message
+     * @throws CorruptObjectException if the commit has no author or committer line JGit 7.8.1 can read, or one whose
+     *                                time lies outside the range of {@link java.time.Instant}
      */
-    static GitCommitInfo toInfo(RevCommit commit) {
+    static GitCommitInfo toInfo(RevCommit commit) throws CorruptObjectException {
         var parents = Arrays.stream(commit.getParents()).map(RevCommit::name).toList();
-        PersonIdent author = commit.getAuthorIdent();
-        PersonIdent committer = commit.getCommitterIdent();
+        PersonIdent author = RepositoryReader.author(commit);
+        PersonIdent committer = RepositoryReader.committer(commit);
         return GitCommitInfo.builder()
                 .id(commit.name())
                 .parents(parents)

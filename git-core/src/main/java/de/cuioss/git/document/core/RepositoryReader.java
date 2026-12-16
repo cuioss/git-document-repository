@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
@@ -66,10 +67,11 @@ import org.jspecify.annotations.Nullable;
  * <h2>The one reader of objects</h2>
  * The static members are the one read path of every module for a commit, an object, a blob and a path of a tree:
  * {@link #parseCommit}, {@link #parseAny}, {@link #parseRaw}, {@link #isMergedInto}, {@link #next},
- * {@link #committer}, {@link #readBlob}, {@link #findMode}, {@link #findObjectId} and, for any other walk,
- * {@link #read}. Each takes the
- * caller's {@link RevWalk} or {@link ObjectReader}, so a walk over a reader of the caller's own keeps reading through
- * it. {@code JGitRepositoryOperations} reads its log and {@code readFile} through them as well. Reads that JGit makes
+ * {@link #author}, {@link #committer}, {@link #readBlob}, {@link #findMode}, {@link #findObjectId} and, for any other
+ * walk, {@link #read}. Each takes the caller's {@link RevWalk} or {@link ObjectReader}, or the parsed
+ * {@link RevCommit} whose identity it reads, so a walk over a reader of the caller's own keeps reading through it.
+ * {@code JGitRepositoryOperations} reads its log, the two identities of every commit the log lists included, and
+ * {@code readFile} through them as well. Reads that JGit makes
  * inside an API this class does not wrap stay outside it and keep their own documented mapping of
  * {@link LargeObjectException} to a result: the note blob and note map reads of {@code GitNotes}, the merge and the
  * walk of conflicting paths of {@code InCoreMerger}, the {@code GitTreeSource} of {@code InCoreWriter} and the
@@ -369,6 +371,26 @@ public final class RepositoryReader {
     }
 
     /**
+     * The author of a parsed commit.
+     * <p>
+     * JGit 7.8.1 {@code RevCommit.getAuthorIdent} returns {@code null} for a missing author line and for one
+     * {@code RawParseUtils.parsePersonIdent} cannot read as an identity, and that parse passes the seconds of the line
+     * to {@code Instant.ofEpochSecond}, which throws {@link DateTimeException} for a value outside the range of
+     * {@link java.time.Instant}; an invalid zone offset is read as UTC and raises nothing.
+     *
+     * @param commit the commit, with its headers parsed
+     * @return its author
+     * @throws CorruptObjectException if the commit has no author line JGit can read, or one whose time lies outside the
+     *                                range of {@link java.time.Instant}, then with the {@link DateTimeException} as its
+     *                                cause
+     * @throws NullPointerException   if {@code commit} is {@code null}
+     */
+    public static PersonIdent author(RevCommit commit) throws CorruptObjectException {
+        Objects.requireNonNull(commit, COMMIT);
+        return identity(commit, "author", commit::getAuthorIdent);
+    }
+
+    /**
      * The committer of a parsed commit.
      * <p>
      * JGit 7.8.1 {@code RevCommit.getCommitterIdent} returns {@code null} for a missing or malformed committer line,
@@ -385,16 +407,25 @@ public final class RepositoryReader {
      */
     public static PersonIdent committer(RevCommit commit) throws CorruptObjectException {
         Objects.requireNonNull(commit, COMMIT);
-        PersonIdent committer;
+        return identity(commit, "committer", commit::getCommitterIdent);
+    }
+
+    /**
+     * The one read of an identity line: an absent identity and a {@link DateTimeException} of its parse are the
+     * {@link CorruptObjectException} of the commit, naming the line.
+     */
+    private static PersonIdent identity(RevCommit commit, String line, Supplier<@Nullable PersonIdent> parse)
+            throws CorruptObjectException {
+        PersonIdent identity;
         try {
-            committer = commit.getCommitterIdent();
+            identity = parse.get();
         } catch (DateTimeException e) {
-            throw corrupt(commit, "committer", e);
+            throw corrupt(commit, line, e);
         }
-        if (committer == null) {
-            throw new CorruptObjectException(commit, "committer");
+        if (identity == null) {
+            throw new CorruptObjectException(commit, line);
         }
-        return committer;
+        return identity;
     }
 
     /**
@@ -577,9 +608,10 @@ public final class RepositoryReader {
      * </ul>
      * <p>
      * Once the revision is resolved, every commit and tree the walk reads, the resolved commit itself included, is read
-     * through the conversion of the class description, and a commit the history returns is checked for both
-     * identities before it is described: {@code RevCommit.getAuthorIdent} and {@code getCommitterIdent} of JGit 7.8.1
-     * return {@code null} for a missing or malformed line. Each case is returned as {@link GitOutcome#FAILED} with the
+     * through the conversion of the class description, and a commit the history returns is described with both
+     * identities read through {@link #author(RevCommit)} and {@link #committer(RevCommit)}: a missing or malformed
+     * author or committer line, or one whose time lies outside the range of {@link java.time.Instant}, is a
+     * {@link CorruptObjectException}. Each case is returned as {@link GitOutcome#FAILED} with the
      * detail {@code CorruptObjectException}, the simple name of {@link CorruptObjectException}. The resolution of the
      * revision, which {@link #snapshot(Repository, String)} and {@code log} share, parses the selected object through
      * the same conversion, so an unparseable commit or tag the revision names is {@link GitOutcome#FAILED} as well.
@@ -634,12 +666,7 @@ public final class RepositoryReader {
             }
             RevCommit commit = next.get();
             if (changesPath(walk, commit, filter)) {
-                // JGit 7.8.1 RevCommit.getAuthorIdent returns null for a missing or malformed line, which toInfo
-                // would dereference; committer checks the committer line
-                committer(commit);
-                if (commit.getAuthorIdent() == null) {
-                    throw new CorruptObjectException(commit, "author");
-                }
+                // toInfo reads both identities through author and committer
                 commits.add(JGitRepositoryOperations.toInfo(commit));
             }
         }

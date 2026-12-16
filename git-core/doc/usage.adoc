@@ -254,9 +254,16 @@ try (RevWalk walk = new RevWalk(repository)) {
 Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 
 * The static members of `RepositoryReader` are the one read path of every module for a commit, an object, a blob and a
-  path it reads itself: `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto`, `next`, `committer`, `readBlob`,
-  `findMode`, `findObjectId`, and `read` for any other walk. Each takes the caller's `RevWalk` or `ObjectReader`.
-  `JGitRepositoryOperations.log` and `readFile` read through them too.
+  path it reads itself: `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto`, `next`, `author`, `committer`,
+  `readBlob`, `findMode`, `findObjectId`, and `read` for any other walk. Each takes the caller's `RevWalk` or
+  `ObjectReader`, `author` and `committer` the parsed `RevCommit`. `JGitRepositoryOperations.log` and `readFile` read
+  through them too.
+* `log` reads the author and committer of every commit it lists through `author` and `committer`. A listed commit, the
+  start commit or a parent below it, without an author or committer line, with one that is no identity or with a time
+  beyond the range of `Instant` ends `log` as `FAILED` with the detail `CorruptObjectException`; the shapes are
+  `withoutAuthorCommit`, `withoutCommitterCommit`, `malformedCommitterCommit` and `committerOutOfRangeCommit` of
+  `MalformedObjects` (`JGitRepositoryOperationsTest.OpenInitLog#unreadableIdentitiesInTheWalk`). A commit the walk only
+  parses to order the history, below the last listed one, is not read for its identities.
 * Reads JGit makes inside an API the reader does not wrap stay outside it, each with its own documented result for a
   `LargeObjectException`: the note map and note blob of `GitNotes`, the merge and the walk of conflicting paths of
   `InCoreMerger`, the `GitTreeSource` of `InCoreWriter` and the `DirCacheCheckout` of `JGitWorktreeOperations`.

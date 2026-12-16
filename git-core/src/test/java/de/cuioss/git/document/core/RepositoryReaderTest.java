@@ -936,6 +936,33 @@ class RepositoryReaderTest {
         }
 
         @Test
+        @DisplayName("author converts a missing author and returns a sound one, also beside an unreadable committer")
+        void author(@InMemory Repository repository) throws Exception {
+            var tree = MalformedObjects.emptyTree(repository);
+            var sound = MalformedObjects.commit(repository, tree, "m");
+
+            try (RevWalk walk = new RevWalk(repository)) {
+                var withoutAuthor = RepositoryReader.parseCommit(walk,
+                        MalformedObjects.withoutAuthorCommit(repository, tree));
+                var committerOutOfRange = RepositoryReader.parseCommit(walk,
+                        MalformedObjects.committerOutOfRangeCommit(repository, tree));
+                var soundCommit = RepositoryReader.parseCommit(walk, sound);
+                var expected = MalformedObjects.builtAt("a");
+                assertAll(
+                        () -> assertNull(assertThrows(CorruptObjectException.class,
+                                        () -> RepositoryReader.author(withoutAuthor), "no author line").getCause(),
+                                "nothing was thrown to keep"),
+                        () -> assertEquals(expected.getWhenAsInstant(),
+                                RepositoryReader.author(committerOutOfRange).getWhenAsInstant(),
+                                "the author line is read on its own, whatever the committer line holds"),
+                        () -> assertEquals(expected.getName(), RepositoryReader.author(soundCommit).getName(),
+                                "the name of a sound author"),
+                        () -> assertEquals(expected.getWhenAsInstant(),
+                                RepositoryReader.author(soundCommit).getWhenAsInstant(), "the time of a sound author"));
+            }
+        }
+
+        @Test
         @DisplayName("a commit above the walk's load limit converts LargeObjectException")
         void largeCommit(@InMemory Repository repository) throws Exception {
             int size = MalformedObjects.WALK_LOAD_LIMIT + 1;
