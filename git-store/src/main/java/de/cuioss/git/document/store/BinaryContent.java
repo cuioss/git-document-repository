@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.store;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -56,7 +57,7 @@ import org.jspecify.annotations.Nullable;
 public final class BinaryContent implements AutoCloseable {
 
     /** The reopens one read of the stream tries before it fails. */
-    static final int REOPENS = 3;
+    private static final int REOPENS = 3;
 
     private final Repository repository;
     private final RepositoryGuard guard;
@@ -150,8 +151,15 @@ public final class BinaryContent implements AutoCloseable {
         return "BinaryContent[id=" + blobId + ", size=" + size + "]";
     }
 
-    /** An open blob with the reader it was opened on. */
-    private record Source(ObjectReader reader, BlobStreams.OpenBlob blob) {
+    /** An open blob with the reader it was opened on; closing it releases both. */
+    private record Source(ObjectReader reader, BlobStreams.OpenBlob blob) implements Closeable {
+
+        @Override
+        public void close() throws IOException {
+            try (reader) {
+                blob.close();
+            }
+        }
     }
 
     /**
@@ -210,7 +218,11 @@ public final class BinaryContent implements AutoCloseable {
          * removed.
          */
         private void reopen(IOException failure) throws IOException {
-            release(source, failure);
+            try {
+                source.close();
+            } catch (IOException closing) {
+                failure.addSuppressed(closing);
+            }
             @Nullable Source reopened = guard.shared(this::openAgain);
             if (reopened == null) {
                 throw failure;
@@ -230,20 +242,9 @@ public final class BinaryContent implements AutoCloseable {
             return new Source(fresh, Objects.requireNonNull(opened.value()));
         }
 
-        /** Closes a source; a failure of the close is added to the failure that ended it. */
-        private static void release(Source released, IOException failure) {
-            try (ObjectReader reader = released.reader()) {
-                released.blob().close();
-            } catch (IOException closing) {
-                failure.addSuppressed(closing);
-            }
-        }
-
         @Override
         public void close() throws IOException {
-            try (ObjectReader reader = source.reader()) {
-                source.blob().close();
-            }
+            source.close();
         }
     }
 }
