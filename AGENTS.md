@@ -228,6 +228,9 @@ These follow the foundation code that moves here from its first client (see
   - Catch an expected failure by its specific type and return it as the module's result. Let every other exception
     propagate and document it.
   - The only framework exemption is `LocalRepositoryExtension` of `git-testing` (owner's decision of 2026-12-07).
+  - A test method may declare `throws Exception` (owner's decision of 2026-12-16): the quality gate's OpenRewrite recipe
+    `SimplifyTestThrows` rewrites a narrower clause back to it. This covers the `throws` clause of a test method only; a
+    `catch` or a `throw` of a broad type in a test stays a bug.
 - **Logging.** `CuiLogger` and one `LogRecord` holder per module.
 - **Tests.** JUnit 5, `cui-test-generator` for test data and value ranges, EasyMock for doubles of simple functional
   contracts, ArchUnit (`com.tngtech.archunit:archunit`, test scope, plain JUnit 5 tests) for the rule on domain terms.
