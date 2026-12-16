@@ -294,12 +294,13 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-20[GDR-STORE-20].
 * Every blob the store reads into memory must be bounded by 16 MiB, size checked from the object header before
   loading:
 ** documents handed to an index contributor (<<GDR-STORE-9>>);
-** files a finalize copies (<<GDR-STORE-6>>);
-** files of the fetched base a save step sees, and draft files a save writes (<<GDR-STORE-3>>);
+** files a save step reads, of the fetched base and of the tree the draft produces (<<GDR-STORE-3>>);
 ** the anchoring's notes and kept proofs, and a checkpoint's file `refs` (<<GDR-STORE-16>>, <<GDR-STORE-17>>);
 ** notes the anchor verification reads;
 ** every commit the signature verification checks (<<GDR-STORE-14>>).
-* A document file above 16 MiB can be written to a draft, but not saved, finalized or indexed.
+* A save and a finalize copy the files of a document by blob id and read none of them (<<GDR-STORE-27>>).
+* A document file above 16 MiB can be written to a draft, saved and finalized, but not indexed or read by a save
+  step.
 
 NOTE: Met in part, a limit of JGit 7.8.1.202611041320-r. A blob within the bound stored as a delta against a larger
 object loads that object. The signature verification, and the hold of <<GDR-STORE-26>>, load a larger commit whole when
@@ -438,3 +439,34 @@ parent holds the file, and absent where that parent lacks it.
   version.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-26[GDR-STORE-26].
+
+[#GDR-STORE-27]
+== GDR-STORE-27: Binary Content
+
+Source: xref:../adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015], the owner's decisions Q15 to
+Q18 of 2026-12-08.
+
+* The store must upload binary content from the caller's stream, of a length the caller declares before the first
+  byte, without holding it whole in memory, and return a handle.
+* `store.binaries.max-size`, default 16 MiB, must bound every upload and every open. A kind of document or a use may
+  lower it for one upload, never raise it.
+* A declared length above the limit must be refused before a byte is read. A stream shorter or longer than declared
+  must be refused, nothing referenced.
+* A use may check the content while it streams; a refusal must leave no upload. A use may transform content only in
+  memory and within 1 MiB.
+* An upload must stay reachable in the clone until a draft or save consumes its handle, under a reference that is
+  never pushed, fetched or listed by a checkpoint. The draft expiry must delete an upload older than its cutoff.
+* A handle must be accepted only by the writer that issued it, and only once. A put of a raw blob id from the caller
+  must be refused.
+* A draft and a save step must put a binary at a path by its handle. A save and a finalize must copy every file by its
+  blob id, reading none.
+* The store must open a file of a document as a stream: at the tip of its target branch, at a commit or at a version.
+  A file above the limit must be refused unopened.
+* Upload, save with its push and download must allocate no buffer of the content's size.
+* Each refusal must be a result, not an exception.
+
+NOTE: Met in part, limits of JGit 7.8.1.202611041320-r and of two reads above. A binary another clone or the server sends
+deltified is held whole on download. The index (<<GDR-STORE-9>>) and the restore of earlier files by `git-forms` hold
+every file whole, binaries included, bounded at 16 MiB. ADR-0015 records these costs as open questions to the owner.
+
+Design: xref:../../git-store/doc/design.adoc#GDR-STORE-27[GDR-STORE-27].

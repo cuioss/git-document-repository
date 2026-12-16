@@ -157,3 +157,18 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-14[GDR-CORE-14].
 * The release must start no process (<<GDR-CORE-1>>).
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-15[GDR-CORE-15].
+
+[#GDR-CORE-16]
+== GDR-CORE-16: Bounded Blob Streams
+
+* The library must write a blob from a caller's stream of a declared length without holding the blob whole in memory.
+* A declared length above the caller's limit must be refused before a byte is read.
+* A stream shorter or longer than its declared length must be refused, nothing written or referenced.
+* The library must open a blob as a stream, or copy it into the caller's stream, only after its size is within the
+  caller's limit; a larger blob must be refused unopened.
+* A tree written in core (<<GDR-CORE-4>>) must be able to reference a blob the repository already holds, by its id,
+  without reading the blob.
+* No process-wide setting may change to achieve this.
+* Each refusal must be an outcome, not an exception.
+
+Design: xref:../../git-core/doc/design.adoc#GDR-CORE-16[GDR-CORE-16].

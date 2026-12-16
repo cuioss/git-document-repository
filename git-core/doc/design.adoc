@@ -14,7 +14,7 @@ JGit, `cui-java-tools`, Lombok and JSpecify (<<GDR-GEN-1>>).
 
 The code is a copy of the repository part of `pm-provider-git`
 (xref:../../doc/clients/pm-mcp-core.adoc#_what_moves_where[Client: `pm-mcp-core`, What Moves Where]). <<GDR-CORE-2>>
-to <<GDR-CORE-15>> are implemented; <<GDR-CORE-1>> is met with the one limit stated there. The JGit APIs named here are
+to <<GDR-CORE-16>> are implemented; <<GDR-CORE-1>> is met with the one limit stated there. The JGit APIs named here are
 checked against JGit 7.8.1 (tag `v7.8.1.202611041320-r` of https://github.com/eclipse-jgit/jgit). Requirements:
 xref:../../doc/requirements/git-core.adoc[`git-core` Requirements]. Rationale:
 xref:../../doc/concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules] and
@@ -32,7 +32,10 @@ xref:../../doc/concepts/storage-engine.adoc[Storage Engine].
 xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3])
 |`RepositoryOperations` |The repository operations below with their input and value records
 |`JGitRepositoryOperations` |`RepositoryOperations` on JGit, in process, bound to one `RemotePolicy`
-|`GitTreeEdit` |One edit of a tree: `GitTreeEdit.Put` sets a path to content, `GitTreeEdit.Delete` removes it
+|`GitTreeEdit` |One edit of a tree: `GitTreeEdit.Put` sets a path to content, `GitTreeEdit.PutBlob` to a blob the
+repository holds, by its id, and `GitTreeEdit.Delete` removes it
+|`BlobStreams` |Writes a blob from a stream of a declared length and opens or copies one as a stream, each bounded by a
+limit (<<GDR-CORE-16>>)
 |`GitCommitMetadata` |Author, committer, message and optional signing of a commit
 |`GitCommitSigning` |The JGit `Signer`, signing key and credentials a commit is signed with
 |`InCoreWriter` |Writes blobs, trees and commits from in-memory content, without a working tree
@@ -254,11 +257,14 @@ once after the commit.
 
 * `GitTreeEdit.Put` sets a path to content with a `GitTreeEdit.Mode`: a regular file, `100644`, unless the caller names an
   executable file, `100755`, or a symbolic link, `120000`.
+* `GitTreeEdit.PutBlob` sets a path to a blob the repository already holds, by its full id, with a mode as a put. The
+  writer reads none of its bytes (<<GDR-CORE-16>>).
 * `GitTreeEdit.Delete` removes a path.
 * `GitCommitMetadata` carries author, committer, message and an optional `GitCommitSigning`, all set by the caller.
 * The parents are full commit ids of the repository.
 
-Every path of the edits is checked before anything is written:
+Every path of the edits is checked before anything is written. A `GitTreeEdit.PutBlob` creates a name as a
+`GitTreeEdit.Put` does, so every check here and below treats it as a put:
 
 * *Created names.* A `GitTreeEdit.Put` path is checked with one strictness on every host: an `ObjectChecker` with
   `setSafeForWindows(true)` and `setSafeForMacOS(true)`, whatever the platform
@@ -336,7 +342,9 @@ reference is <<GDR-CORE-5>>, which writes no reflog. The outcomes:
 * `NOT_FOUND`, nothing written, the detail naming the field (`parents` or `edits`). A parent is no full commit id or no
   commit of the repository, or an edit breaks a rule above: an invalid path (a put by the strict check, a delete by the
   default one), a repeated path, a path or directory spelled differently by two puts or by a put and the first parent's
-  tree, or an overlap other than a deleted directory of a put path.
+  tree, or an overlap other than a deleted directory of a put path. A `PutBlob` whose id is no full object id is
+  `edits: not a full blob id`, one naming no blob of the repository, a tree or a commit included, `edits: blob not
+  found`.
 * `FAILED` for an I/O or a signing failure, the detail naming the exception class.
 
 `FAILED` also covers three failures JGit raises unchecked, each named by its class only:
@@ -865,6 +873,12 @@ The members:
 `ObjectReader.open` inflates a loose blob below the streaming threshold whole (`UnpackedObject.open`). The size does not
 check the type (JGit 7.8.1 `WindowCursor` and `DfsReader`), so an object that is no blob is
 `IncorrectObjectTypeException` within the limit and empty above it
+|`openBlob(ObjectReader, AnyObjectId, long, int)` |A blob of at most a limit as a stream (`ObjectStream`), empty above
+it: the size is asked first, then the blob is opened with the reader's stream-file threshold lowered for that open
+only (<<GDR-CORE-16>>)
+|`findBlobSize(ObjectReader, AnyObjectId)` |The size of a blob without reading its content, empty for a missing object
+or one that is no blob; the type is checked by an open at threshold 0, which reads only the header of a loose or a
+whole packed object (<<GDR-CORE-16>>)
 |`findMode(ObjectReader, String, AnyObjectId)` |The canonical JGit `FileMode` of the entry at a path of a tree
 (`TreeWalk.getFileMode(0)`), empty when the tree holds nothing there
 |`findRawMode(ObjectReader, String, AnyObjectId)` |The raw mode of the entry at a path of a tree as the tree holds it
@@ -917,7 +931,9 @@ The other classes of `git-core` read through it:
 
 * `InCoreWriter.write` parses its parents through it and reads the first parent's tree (`DirCache.read`, which walks
   every subtree) under `read`, so a truncated subtree ends the write `FAILED` with the detail `CorruptObjectException`.
-  A `LargeObjectException` of a `GitTreeSource` stays a result of its own class.
+  A `LargeObjectException` of a `GitTreeSource` stays a result of its own class. It finds the size of the blob of
+  every `GitTreeEdit.PutBlob` through `findBlobSize`.
+* `BlobStreams.open` and `copy` open their blob through `openBlob` (<<GDR-CORE-16>>).
 * `ReferenceUpdater` parses the commit a reference points at through `parseAny`, so a compare-and-swap onto a
   reference that names a commit JGit cannot parse ends `FAILED` with the detail `CorruptObjectException`; so does a
   write of `GitNotes` onto such a notes reference.
@@ -1398,6 +1414,170 @@ again, and the log carries `GIT_CORE-4` without branch name or path), `noReserva
 `notARepository`, `bareRepositoryFails`, the release from a linked root (`fromLinkedRoot`) and of the named reservation
 only (`onlyNamedReservation`).
 
+[#GDR-CORE-16]
+== GDR-CORE-16: Bounded Blob Streams
+
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-16[GDR-CORE-16]. Decision:
+xref:../../doc/adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015].
+
+`BlobStreams` writes a blob from a caller's stream and reads one back as a stream, each bounded by the caller's limit,
+and `GitTreeEdit.PutBlob` puts such a blob into a tree by its id. No buffer of the blob's size is allocated on the way.
+
+`BlobStreams` is a public final class without state, one instance serving every repository and thread. It takes a JGit
+`Repository` or `ObjectReader`, as `InCoreWriter` and `RepositoryReader` do; the path-based `RepositoryOperations` is
+unchanged. The JGit statements of this section were read in the sources of JGit 7.8.1.202611041320-r.
+
+=== Write
+
+`write(Repository, InputStream, long declaredLength, long limit)` stores the content as a pack of one object and
+returns the full id of the blob. It checks the declared length before the first byte is read:
+
+* a negative length, one above the limit, or one above `BlobStreams.MAX_BLOB_BYTES` is refused;
+* `MAX_BLOB_BYTES` is `Integer.MAX_VALUE - 8`, the cap of `PackParser.checkIfTooLarge`, which refuses any larger object
+  in a pack even with no size limit set (link:{jgit-src}/transport/PackParser.java[`PackParser`]).
+
+A package-private generator, `BlobStreams.PackStream`, produces the pack on the fly from the caller's stream. No thread
+and no temporary file of its own are involved:
+
+. the pack header: signature, version 2, one object;
+. the type-and-size header of a blob of the declared length;
+. the content, deflated through one `Deflater` in 8 KiB steps;
+. the SHA-1 trailer over everything before it.
+
+The generator hands the pack to the public `ObjectInserter.newPackParser(InputStream)` and `PackParser.parse`, then
+flushes the inserter and takes the id from `getObject(0)`. `PackParser.whole` streams a whole blob through its digest
+in buffer-sized reads. The parser's defaults stay: no object checker, no thin pack, collision check on.
+
+[cols="1,3"]
+|===
+|Repository |Parser
+
+|On disk
+|`ObjectDirectoryPackParser` writes the stream into its own `objects/incoming_*.pack`, writes the index and moves both
+into `objects/pack`. Its `finally` deletes the temporary pack and index on every failure
+(link:{jgit-src}/internal/storage/file/ObjectDirectoryPackParser.java[`ObjectDirectoryPackParser`]).
+
+|In memory
+|`DfsPackParser` commits the pack in `parse` and rolls it back on a failure
+(link:{jgit-src}/internal/storage/dfs/DfsPackParser.java[`DfsPackParser`]). An in-memory repository holds its content
+in memory by its nature.
+|===
+
+The blob is thus packed whole and never a loose object. A push copies a whole packed object as it is
+(`Pack.copyAsIs`), while it would inflate a loose object below the process-wide stream-file threshold into a `byte[]`
+(`PackWriter.writeWholeObjectDeflate`, `UnpackedObject.open`).
+
+The generator counts the caller's bytes. A stream that ends before the declared length, or that yields one more byte
+when probed after it, ends the parse before the trailer is produced. The parser discards what it received, so nothing
+is written or referenced.
+
+The generator computes the blob id while it streams (JGit's `SHA1` with collision detection on). Before the trailer it
+asks the repository whether it holds that blob (`ObjectReader.has`, which reads no content). An existing blob ends the
+parse, and its id is returned without a second pack. This mirrors `ObjectDirectoryInserter.insert`, which skips an
+existing object by its id
+(link:{jgit-src}/internal/storage/file/ObjectDirectoryInserter.java[`ObjectDirectoryInserter`]).
+
+It also keeps the parser's collision check from running. That check opens the existing copy on the parser's own reader,
+whose threshold is the process-wide one, 50 MiB by default, and `Pack.load` returns a whole packed object below it as a
+`byte[]`. Two writes of the same content racing each other can both pass `has` and reach that check; the Javadoc of
+`BlobStreams` names this.
+
+[cols="1,3"]
+|===
+|Outcome |When
+
+|`OK` |The blob is in the object database, written now or found there; the value is its full id
+|`REFUSED_BY_POLICY` |`length: negative`, `length: larger than the limit`, `length: larger than a blob may be`, each
+before a byte is read; `stream: shorter than the declared length` or `stream: longer than the declared length`,
+nothing written
+|`FAILED` |An I/O failure of the caller's stream or the object database, or a SHA-1 collision JGit detects
+(`Sha1CollisionException`); the detail names the exception class only
+|===
+
+The caller's stream is read and never closed. A negative limit is an `IllegalArgumentException`, a `null` argument a
+`NullPointerException`.
+
+=== Read
+
+`open(ObjectReader, AnyObjectId, long limit)` returns a `BlobStreams.OpenBlob` with id, size and stream, which the caller
+closes; `copy(ObjectReader, AnyObjectId, long limit, OutputStream)` copies the blob into the caller's stream and returns
+the number of bytes copied. Both open the blob through `RepositoryReader.openBlob` (<<one-reader>>):
+
+* the size is asked first (`ObjectReader.getObjectSize`), and a blob above the limit is never opened;
+* the blob is opened with the stream-file threshold of the caller's reader lowered to
+  `BlobStreams.STREAM_FILE_THRESHOLD_BYTES`, 64 KiB, and restored before `openBlob` returns;
+* no process-wide setting, such as JGit's `WindowCacheConfig`, changes.
+
+The representation is chosen inside `ObjectReader.open` from the threshold of the reader it runs on:
+
+[cols="1,3"]
+|===
+|Object |Read
+
+|Loose, at least 64 KiB
+|Streamed (`UnpackedObject.open` returns a `LargeObject`)
+
+|Whole packed object, at least 64 KiB
+|Streamed (`Pack.load` and `DfsPackFile.load` return a `LargePackedWholeObject`)
+
+|Deltified packed object
+|Rebuilt in memory by `Pack.load`, whatever the threshold
+
+|Below 64 KiB
+|Held whole, at most 64 KiB
+|===
+
+An exception JGit raises while the caller reads the stream surfaces as an `IOException` of the stream, outside
+`RepositoryReader.read`. `copy` reports it as `FAILED`, with the bytes copied so far in the target, which it never
+closes.
+
+[cols="1,3"]
+|===
+|Outcome |When
+
+|`OK` |`open`: the open blob; `copy`: the number of bytes copied
+|`REFUSED_BY_POLICY` |`blob: larger than the limit`, not opened, nothing written into the target
+|`NOT_FOUND` |`blob: not found`: no object under the id, or one that is no blob
+|`FAILED` |An I/O failure, or an object JGit cannot open (`CorruptObjectException`, <<one-reader>>); the detail names the
+exception class only
+|===
+
+=== Put by id
+
+`InCoreWriter` writes a `GitTreeEdit.PutBlob` as a put whose content is the existing blob (<<GDR-CORE-4>>). Before any
+blob is inserted it finds the size of every such blob through `RepositoryReader.findBlobSize`, which opens the object at
+threshold 0 to check its type and reads only its header. The entry takes that size as its length. An id that names no
+blob refuses the whole write, nothing inserted.
+
+A blob stored as a pack delta is rebuilt in memory by JGit 7.8.1 `Pack.load` for that type check. A blob written by
+`BlobStreams` is packed whole, so this does not apply to it.
+
+=== Tests
+
+[cols="1,3"]
+|===
+|Test |Covers
+
+|`BlobStreamsTest`
+|A declared length over the limit, negative or above the cap refused unread (`refusedBeforeReading`); short and long
+streams refused with no pack, no temporary `incoming_*` file and no loose object left (`shortStreamRefused`,
+`longStreamRefused`); a failing caller's stream (`callerStreamFailure`); the exact stream as one pack
+(`exactStreamWrittenAsPack`); the same content twice as one blob (`existingBlobSkipped`); the same path on an in-memory
+repository (`inMemory`); open, refusal above the limit, copy and missing blob (nested group `Read`)
+
+|`InCoreWriterTest`, nested group `PutBlobWriting`
+|An existing blob referenced with its mode (`existingBlobReferenced`); a missing blob, a tree or a commit
+(`missingBlob`, `objectThatIsNoBlob`); an abbreviated id (`abbreviatedBlobId`); the path checks shared with a put
+(`pathChecksSharedWithPut`)
+
+|`RepositoryReaderTest`
+|The size asked before the open and the threshold restored (`openBlobStreamsAfterTheSize`); the size found unread
+(`blobSizeFound`); the conversion of a `LargeObjectException` (`openBlobConvertsAndChecks`)
+|===
+
+`BinaryStreamingTest` of `git-store` measures that upload, save with its push and download allocate no buffer of the
+content's size (xref:../../git-store/doc/design.adoc[`git-store` Design]).
+
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-core`
 
@@ -1471,6 +1651,8 @@ The unchecked exceptions below were read from the JGit 7.8.1 sources (tag `v7.8.
   malformed commit or tree, converted into `CorruptObjectException` by `RepositoryReader` (<<one-reader>>), the one
   place that catches them.
 * `UncheckedIOException` of the JDK stream `Files.list` for an I/O failure while the directory is read.
+* `Sha1CollisionException` of JGit's `SHA1` with collision detection on, which `BlobStreams.write` catches and returns as
+  `FAILED` (<<GDR-CORE-16>>).
 
 The checked exceptions are `IOException`, `GitAPIException` of a command, and JGit's `CheckoutConflictException`,
 `MissingObjectException` and `IncorrectObjectTypeException`. `CheckoutConflictException` is thrown by

@@ -1,7 +1,7 @@
 = `git-core`
 
-`git-core` is the JGit level of `git-document-repository`: hardened repositories, transport, reading, in-core writing
-and linked working trees. It reaches a repository through JGit, in process and without a `git` installation. Every
+`git-core` is the JGit level of `git-document-repository`: hardened repositories, transport, reading, in-core writing,
+bounded blob streams and linked working trees. It reaches a repository through JGit, in process and without a `git` installation. Every
 other module builds on it, except `git-testing`; it depends on no other module. Module name:
 `de.cuioss.git.document.core`.
 
@@ -37,7 +37,10 @@ Setup].
 |`GitResult`, `GitOutcome` |Result of an operation: outcome, value, detail; the closed list of outcomes
 |`GitIdentity` |Classifies and resolves reference names and commit ids
 |`InCoreWriter` |Writes a commit from tree edits, without a working tree
-|`GitTreeEdit` |One edit of a commit's tree: `Put` or `Delete` of a path
+|`GitTreeEdit` |One edit of a commit's tree: `Put` of content, `PutBlob` of a blob the repository holds, by its id, or
+`Delete` of a path
+|`BlobStreams` |Writes a blob from a stream of a declared length and opens or copies one as a stream, bounded by a
+limit; `BlobStreams.OpenBlob` is an open blob
 |`GitCommitMetadata` |Author, committer, message and optional signing of a commit
 |`GitCommitSigning` |The caller's JGit `Signer` with signing key and credentials
 |`ReferenceUpdater` |Moves or deletes a reference by compare-and-swap
@@ -57,7 +60,7 @@ commits, objects, blobs and paths of every module, which turns JGit 7.8.1's unch
 
 == Documentation
 
-* Requirements: xref:../doc/requirements/git-core.adoc[`git-core` Requirements] (`GDR-CORE-1` to `GDR-CORE-15`)
+* Requirements: xref:../doc/requirements/git-core.adoc[`git-core` Requirements] (`GDR-CORE-1` to `GDR-CORE-16`)
 * Design and behaviour: xref:doc/design.adoc[`git-core` Design], including the design shared by all modules (build
   checks, test approach)
 * Usage: xref:doc/usage.adoc[Using `git-core`]

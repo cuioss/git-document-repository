@@ -105,9 +105,16 @@ the design (remote policy, refusing file system, read limit) hold for the JGit i
   (xref:design.adoc#GDR-GEN-3[GDR-GEN-3]).
 * `RemotePolicy` is a value, not a strategy: it admits one HTTPS origin or local remotes only, and takes no predicate.
 * `JGitRepositoryOperations`, `JGitWorktreeOperations`, `InCoreWriter`, `ReferenceUpdater`, `InCoreMerger`,
-  `RepositoryReader` and `GitNotes` are final or offer no protected hook. Only their arguments change their behaviour.
-* The read limit `JGitRepositoryOperations.READ_FILE_LIMIT_BYTES` and the transport timeout
-  `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS` are compiled in.
+  `RepositoryReader`, `GitNotes` and `BlobStreams` are final or offer no protected hook. Only their arguments change
+  their behaviour.
+* `GitTreeEdit` is sealed: `Put`, `PutBlob` and `Delete` are its only edits.
+* The streams a caller passes to `BlobStreams` are data, not callbacks. `write` reads the caller's stream and never
+  closes it; an `IOException` of that stream ends the write `FAILED`, nothing kept. `copy` writes into the caller's
+  stream and never closes it.
+* The read limit `JGitRepositoryOperations.READ_FILE_LIMIT_BYTES`, the transport timeout
+  `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS`, the largest blob `BlobStreams.MAX_BLOB_BYTES` and the
+  stream-file threshold of a read `BlobStreams.STREAM_FILE_THRESHOLD_BYTES` are compiled in. The limit of a
+  `BlobStreams` call is an argument.
 
 == Known gaps
 

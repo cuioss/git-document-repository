@@ -1,0 +1,183 @@
+= ADR-0015: Binary content is streamed, never held in memory
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+// adr-metadata
+// summary: git-core writes a blob from a stream of a declared length as its own one-object pack through JGit's public pack parser and opens a blob as a stream after asking its size; GitTreeEdit.PutBlob references a stored blob by id. git-store uploads into the clone under a local-only refs/uploads/<ulid>, bounds every upload and open by store.binaries.max-size and copies binaries by id on save and finalize.
+// tags: storage, binaries, streaming, limits, jgit
+// affects: git-core, git-store
+// supersedes:
+// end-adr-metadata
+
+== Status
+
+Accepted
+
+== Decision
+
+Images, documents and attachments reach the store as binary content of up to many MiB. How does such content enter
+Git and come back out without one buffer of its size in memory?
+
+Until this decision every write of content was a `byte[]` (`GitTreeEdit.Put`) and every read was bounded but whole in
+memory (`readFile` and the store's blob reads, 16 MiB each). YAML data and generated text stay that way: they are
+parsed anyway.
+
+*The decision:* binary content streams from the caller's `InputStream` into the object database and back out as an
+`InputStream`, bounded by a limit checked before the first byte. The JGit facts below were read in the sources of JGit
+7.8.1.202611041320-r on 2026-12-16.
+
+=== Layering
+
+[cols="1,3"]
+|===
+|Module |Part
+
+|`git-core`
+|`BlobStreams` writes a blob from a stream of a declared length and opens or copies one after asking its size
+(xref:../requirements/git-core.adoc#GDR-CORE-16[GDR-CORE-16]). `GitTreeEdit.PutBlob` sets a path to a blob the
+repository already holds, by its id; `InCoreWriter` reads none of its bytes. `RepositoryReader.openBlob` is the one
+streaming open.
+
+|`git-store`
+|`StoreWriter.upload` returns a `BinaryRef`, `StoreWriter.open` a `BinaryContent`. Drafts and save steps take binaries
+by path, and every copy of a save or a finalize references a blob by id
+(xref:../requirements/git-store.adoc#GDR-STORE-27[GDR-STORE-27]).
+|===
+
+=== Upload is a pull with a declared length
+
+The store reads the caller's stream; the caller declares the length before the first byte.
+
+* A Git object header carries the length, so the object cannot be written before the length is known.
+* A length above the limit is refused before a byte is read.
+* The library counts the bytes itself: a stream that ends early or holds one byte more is refused, nothing written.
+* An upload of unknown length is refused. An application that must accept one spools it itself (owner's decision of
+  2026-12-08, Q15).
+
+=== Own one-object pack through the public pack parser
+
+`BlobStreams` stores each blob as a pack of one object that it generates on the fly from the caller's stream (owner's
+decision of 2026-12-16).
+
+* The generator emits the pack header, the object header, the content deflated in 8 KiB steps and the SHA-1 trailer.
+  It uses no thread and no temporary file of its own.
+* JGit's public `ObjectInserter.newPackParser` parses it. `PackParser.whole` streams a whole blob through its digest in
+  buffer-sized reads, and the parser discards what it received on every failure.
+* No `org.eclipse.jgit.internal` type is named.
+* A blob the repository already holds ends the parse before the trailer, and its id is returned. This mirrors
+  `ObjectDirectoryInserter.insert`, which skips an existing object by its id.
+* JGit's `PackParser.checkIfTooLarge` refuses any object above `Integer.MAX_VALUE - 8` bytes. `BlobStreams` refuses
+  such a declared length before reading (`BlobStreams.MAX_BLOB_BYTES`).
+
+The blob is packed whole, so the push of a save copies it as it is (`Pack.copyAsIs`) in window-sized pieces.
+
+=== Read: size first, threshold per reader
+
+A read asks the size of the blob first and refuses one above the limit unopened. It opens the blob with the
+stream-file threshold of the caller's reader lowered to 64 KiB for that open only
+(`BlobStreams.STREAM_FILE_THRESHOLD_BYTES`). A loose object or a whole packed object of at least that size is then a
+streaming loader. No process-wide setting such as `WindowCacheConfig` changes.
+
+=== Handle and upload references
+
+An upload is kept reachable until a draft or save consumes it:
+
+* `StoreWriter.upload` writes the blob and `refs/uploads/<ulid>` under the shared side of the clone's maintenance lock,
+  so no collection runs in between.
+* The reference lives in the clone only, like `refs/drafts/`
+  (xref:0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]): it is never pushed, fetched or
+  listed by a checkpoint. A lost clone loses unconsumed uploads, as it loses drafts
+  (xref:0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002]).
+* The handle `BinaryRef` names the writer that issued it. A handle of another writer and a raw blob id from the caller
+  are refused (owner's decision of 2026-12-08, Q16).
+* The draft or save that consumes a handle deletes its reference after its own commit references the blob. Draft
+  expiry deletes every upload reference made at or before its cutoff, then collects.
+
+=== Limits and transforms
+
+* `store.binaries.max-size` bounds every upload and every open, default 16 MiB, with no cap of its own below
+  `BlobStreams.MAX_BLOB_BYTES`. A kind of document or a use lowers it for one upload and never raises it (owner's
+  decision of 2026-12-08, Q17).
+* A use may check content while it streams (`BinaryCheck`), seeing every piece once.
+* A use may transform content only in memory and only within 1 MiB (owner's decision of 2026-12-08, Q18). Attachments
+  declare no transform.
+
+=== Delta search bounded per clone
+
+Every clone saves `core.bigFileThreshold` = 1 MiB in its own configuration. JGit reads it in the push
+(`Transport.getPackConfig`) and in the collection of the draft expiry (`GarbageCollectCommand`). A blob above 1 MiB is
+therefore never a delta candidate and never stored as a delta in the clone.
+
+== Alternatives rejected
+
+=== Upload as an `OutputStream`
+
+The library hands the caller an `OutputStream` to write the content into.
+
+*Rejected because* the pack parser pulls its input, so a push-style upload needs a pipe thread or a temporary file. A
+temporary file lies unencrypted outside Git and outside erasure (Q15).
+
+=== Loose objects through `ObjectInserter.insert`
+
+Each upload is written as a loose object, the default of JGit's inserter.
+
+*Rejected because* the push of a save then holds every such blob below 50 MiB in memory. JGit 7.8.1
+`PackWriter.writeWholeObjectDeflate` opens a loose object on a reader with the process-wide threshold, and
+`UnpackedObject.open` inflates it into a `byte[]` below it.
+
+=== A pack through an internal JGit type
+
+The upload uses JGit's `org.eclipse.jgit.internal.storage.file.PackInserter`.
+
+*Rejected because* an internal package carries no compatibility promise across JGit versions (owner's decision of
+2026-12-16, "Own pack, public API").
+
+=== A higher process-wide stream-file threshold
+
+The application lowers JGit's JVM-wide stream-file threshold, so every read streams.
+
+*Rejected because* it changes every JGit user of the JVM.
+
+== Consequences
+
+=== Properties of the design
+
+* Upload, save with its push and download allocate no buffer of the content's size. `BinaryStreamingTest` of
+  `git-store` records every allocation above a thread-local buffer through JDK Flight Recorder and asserts it per phase.
+* A declared length above the limit, a stream shorter or longer than declared, a foreign handle and a blob above the
+  limit at read time are results, not exceptions.
+* A save and a finalize copy binaries by id: neither reads a binary.
+* `git-core` gains no dependency and touches no process-wide JGit setting.
+
+=== Accepted costs
+
+* Every binary stays in every clone and in the remote's history. An erasure cannot remove it from history.
+* Each upload is one pack until the next collection of the draft expiry consolidates them.
+* JGit 7.8.1 `Pack.load` rebuilds a deltified packed object in memory whatever the threshold. A binary another writer's
+  clone or the server sends deltified is therefore held whole on download.
+* An object below the 64 KiB threshold of a read is held whole, at most that size.
+* Two uploads of the same content racing each other can both reach JGit's collision check. It opens the existing copy
+  on the parser's reader, which holds a duplicate below the process-wide threshold, 50 MiB by default, in memory.
+* A collection of the clone reads loose objects below the process-wide threshold whole while it repacks. Uploads are
+  packed, never loose.
+* Two reads of the store still hold every file whole, binaries included, bounded at 16 MiB: the index hands each file
+  of a document to its contributors (`StoreIndex`), and `git-forms` restores the earlier files of a transition
+  (`CloneReader`). With `store.binaries.max-size` above 16 MiB, a larger binary makes the index of its source stale and
+  such a restore `FAILED`. Both are open questions to the owner.
+
+=== When this is revisited
+
+When JGit streams deltified objects, or when the owner decides how the index and the restore of `git-forms` handle
+binaries.
+
+== Links
+
+* xref:../requirements/git-core.adoc#GDR-CORE-16[GDR-CORE-16] and
+  xref:../requirements/git-store.adoc#GDR-STORE-27[GDR-STORE-27]
+* xref:../../git-core/doc/design.adoc#GDR-CORE-16[`git-core` Design, GDR-CORE-16]
+* xref:../../git-store/doc/design.adoc#GDR-STORE-27[`git-store` Design, GDR-STORE-27]
+* xref:0002-Every_repository_has_a_remote_and_the_local_bare_clone_is_a_disposable_cache.adoc[ADR-0002] and
+  xref:0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]

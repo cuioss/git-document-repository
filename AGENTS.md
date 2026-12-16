@@ -61,7 +61,10 @@ reads `log` and `readFile` through it, `log` also the author and committer of ev
 asks the size before it opens a blob. Reads JGit makes inside an API the reader cannot wrap stay outside it; their
 catches of `LargeObjectException` are the other ones in main sources, result mappings in `git-core`: `GitNotes` (note
 map and note blob), `InCoreMerger` (`merge`, and `attempt`, which reads a tree too large for the merger as a refusal,
-and the walk of conflicting paths), `InCoreWriter` (a `GitTreeSource`) and `JGitWorktreeOperations` (`DirCacheCheckout`). Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
+and the walk of conflicting paths), `InCoreWriter` (a `GitTreeSource`) and `JGitWorktreeOperations` (`DirCacheCheckout`).
+`BlobStreams` writes a blob from a stream of a declared length as a one-object pack through JGit's public pack parser
+and opens or copies one as a stream after asking its size (`RepositoryReader.openBlob`, `findBlobSize`);
+`GitTreeEdit.PutBlob` puts a blob the repository holds by its id. Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
 with `JGitWorktreeOperations` and `WorktreeStatus`. The only `LogRecord` holder is `GitCoreLogMessages`. Details:
 [`git-core/README.adoc`](git-core/README.adoc).
 
@@ -87,7 +90,11 @@ writes refuses a write the directory answers differently for (`CONFLICT`, `Calle
 version commits are SSH-signed and carry an `Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI. A key of
 `signing.allowed-signers` may be restricted with `paths`; a commit outside them is `OUTSIDE_PATHS`, and the
 package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
-finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. Anchoring:
+finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. Binaries: `upload` streams
+content of a declared length into the clone under the clone-only `refs/uploads/<ulid>` and returns a `BinaryRef`,
+which a draft or save step consumes once; `open` returns a `BinaryContent` stream; both are bounded by
+`store.binaries.max-size` (default 16 MiB), a use may lower it and add a `BinaryCheck`; save and finalize copy every
+file by blob id. Anchoring:
 `anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. From the exception handling: every read of a commit, object, blob
 or path goes through `RepositoryReader` of `git-core`, which turns JGit's unchecked parse failures and its
 `LargeObjectException` into `CorruptObjectException`; the tree walks of `BranchHold` and the commit reads of
