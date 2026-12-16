@@ -56,6 +56,18 @@ link form is dropped unless the owner decides otherwise in deliverable 1.
    and `git-forms`.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
+6. BranchHold follow-up from PLAN-23's landing (two majors, 2026-12-15): bound the cost of a held branch and take the merge-restore rules from git-core
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
+
+## Inbound from PR #163's landing (2026-12-16)
+
+Re-read at `491e90ec`: the hypothesis that the in-memory index can answer which repository holds a document key across
+several sources is false. `StoreIndex` is the index of one repository (`StoreIndex.java:54`, one alias and one writer at
+`open`), its `sources()` are branches of that repository, and `DocumentKey` carries no alias. A lookup across
+repositories is new work, with one index per alias as the starting point; the outline decides its shape. PR #163 also
+moved every commit and tree read of `BranchHold` to `RepositoryReader`, so deliverable 6 starts from that code (the
+merge-restore copy and the merge-base walk, `BranchHold.java:875`, are still its own).
 
 ## Standing Constraints
 
@@ -96,18 +108,20 @@ link form is dropped unless the owner decides otherwise in deliverable 1.
 - A test moves an alias to a further repository from a date on: a new document lands there, an earlier document stays
   readable at the old repository, and one link resolves to both; the retention listing names the documents per
   repository.
-- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`; A test fetches repeatedly onto a branch that stays held and shows, by the number of commits verified or walked, that a later fetch does not verify the whole history again (at c4fcfe23 `BranchHold` line 619 restarts `decide` over the whole history on every fetch and save attempt while the hold lasts); a test shows a merge commit outside the restricted key's paths restored or kept held by the same rule as `InCoreMerger.merge` applies, from one shared implementation in `git-core`, so that `BranchHold.merged`, `threeWay`, `mergeBases` and `baseEntries` (lines 815-906 at c4fcfe23) no longer hold a copy of it, and the check of that merge writes no object into the clone (`BranchHold.refused` line 849 inserts the empty tree and the merged tree today); a test pins the merge rules for a file/directory clash and a mode-only change on both sides; the owner's repository-pattern rule (one shared reader or implementation in git-core) holds for the restore rules.
 
 ## Claim Labels
 
 - OBSERVED: a link is `<alias>:<kind>/<id>` or `<catalog>:<id>` (`TypedLink.java` 48, 51, 54; `doc/requirements/git-forms.adoc` 112; `doc/concepts/schema-driven-documents.adoc` 151 at `d48de1c`).
-  - verdict: corroborated | checked_at: d48de1c | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: TypedLink.java 48 51 54; git-forms.adoc 112; schema-driven-documents.adoc 151 carry the alias:kind/id and catalog:id forms
+  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: TypedLink.java:30-34,57 DocumentLink alias:kind/id[#fragment] and CatalogLink catalog:id
 - OBSERVED: the registry addresses a repository by one alias and answers `find(alias)` (`RepositoryRegistry.java` 33, 80, 130 at `d48de1c`).
-  - verdict: corroborated | checked_at: d48de1c | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: RepositoryRegistry.java 33 80 130: one alias per repository, find(alias)
+  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: RepositoryRegistry.java:33 one alias, find(String alias) at 130
 - OBSERVED: a kind names a repository alias of the registry (`KindConfiguration.java` 73 at `d48de1c`).
-  - verdict: corroborated | checked_at: d48de1c | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: KindConfiguration.java 73: an alias the registry does not know is refused, so a kind names a registry alias
+  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: Kind.java:32,40 repository is a registry alias; KindConfiguration.java:424 refuses an unknown alias
 - HYPOTHESIS: the registry entry has no path inside the repository — confirm or refute at the entry record of `RepositoryRegistry` and `StoreConfiguration` (verify-at-outline).
+  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: StoreRepository.java:41 record StoreRepository(alias, remote, confidentiality, retention): no path inside the repository
 - HYPOTHESIS: the in-memory index can answer which repository holds a document key across several sources — confirm or refute at `StoreIndex` and `DocumentKey` (verify-at-outline).
+  - verdict: contradicted | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: StoreIndex.java:54 is the index of one repository; DocumentKey.java:33 carries no alias; no cross-repository lookup exists; spec carries an inbound note of 2026-12-16
 - Verify-first clause: the line numbers Audit Notary cites in its message were read at `0f7c7f8` and have moved since PLAN-01's documents; Audit Notary's statements about its own repository are leads, not facts.
 
 ## Expected Surface
@@ -127,6 +141,10 @@ link form is dropped unless the owner decides otherwise in deliverable 1.
 - OBSERVED: `doc/concepts/schema-driven-documents.adoc`
 - OBSERVED: `doc/concepts/git-as-document-persistence.adoc`
 - OBSERVED: `AGENTS.md`
+- OBSERVED: `git-store/src/main/java/de/cuioss/git/document/store/BranchHold.java`
+- OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/BranchHoldTest.java`
+- OBSERVED: `git-core/src/main/java/de/cuioss/git/document/core/InCoreMerger.java`
+- OBSERVED: `git-core/src/test/java/de/cuioss/git/document/core/InCoreMergerTest.java`
 
 ## Dependencies and Sequencing
 

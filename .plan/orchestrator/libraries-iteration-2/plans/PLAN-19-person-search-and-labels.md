@@ -134,9 +134,9 @@ Read the requirements on `main` first; where this spec differs, they apply.
 ## Claim Labels
 
 - OBSERVED: `holders`, `unbound` and `unconfirmed` are called only inside `GitPersonDirectory` in main code (827, 884, 1407 at `a6d44c3`).
-  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: GitPersonDirectory.java 827, 884, 1407 are the only main-code callers
+  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: holders/unbound/unconfirmed called only in GitPersonDirectory.java:906,930,1519 (PersonIndex delegates); PersonSave has an unrelated private holders helper
 - OBSERVED: `Catalogs` offers `entry` and `resolve` only (386, 409 at `a6d44c3`).
-  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: Catalogs.java public resolve 386, entry 409; no listing method
+  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: Catalogs.java read methods resolve:446 and entry:469 only, no listing method
 
 ## Expected Surface
 

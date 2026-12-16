@@ -98,9 +98,9 @@ What someone inspecting by hand should get:
 
 - OBSERVED: no name field in the library, the kind only in `kinds.yaml`, `gdr-split` as annotation keyword and
   `VerifyOutput` as CI main class — `git-forms/doc/design.adoc` § GDR-FORMS-1, GDR-FORMS-3, GDR-FORMS-4 at `e7dfc32`.
-  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-forms design gdr-split 484-488, VerifyOutput present, kind in kinds.yaml (KindConfiguration.FILE)
+  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: Kind.java:40 has no name field, kinds.yaml KindConfiguration.java:102, gdr-split FormSchema.java:86, VerifyOutput the CI main class
 - HYPOTHESIS: PLAN-11 has landed the reserved block in the decided form `gdr: {state, completion}`.
-  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: forward claim on PLAN-11's landing; guaranteed by the dependency on PLAN-11
+  - verdict: unverifiable | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: forward claim on PLAN-11's landing; not landed at 491e90ec (no gdr: block in forms or store main code); guaranteed by the dependency on PLAN-11
 
 ## Expected Surface
 

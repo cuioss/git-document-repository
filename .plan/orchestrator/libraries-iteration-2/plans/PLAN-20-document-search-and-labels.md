@@ -51,6 +51,9 @@ are allowed before 1.0, without migration (owner, 2026-12-08, Q36).
 5. Audit Notary requirement R1 (D14): a link field restricted to named catalogs, checked on every save
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
+6. Draft search (GDR-STORE-25, which no plan carried; operator decision of 2026-12-16): a `DraftQuery` naming the user's pseudonym and a `Finder` over the user's drafts replace `StoreWriter.drafts`
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
+   - Persona: implementer
 
 ## Inbound from PLAN-18's landing (2026-12-10)
 
@@ -97,7 +100,7 @@ Read the requirements on `main` first (GDR-FORMS-10 to -12, ADR-0010); where thi
 - `Deadlines.Entry` and `Stages.Entry` no longer exist; the deadline and stage tests pass over the library entry.
 - A tag of a catalog that does not apply to documents, a second tag of a `one` catalog, an unknown tag and a newly
   assigned retired tag are results, not exceptions.
-- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`; A test shows a save refused with a field error naming the field path, never the value, when the target of a catalog reference belongs to none of the catalogs named in the schema, accepted when it belongs to one of them (one catalog or several), a retired target that was already held staying valid and a newly assigned retired target refused; the schema keyword is not settled by this spec, so the plan asks the owner through the question tool (Audit Notary uses `x-catalog` today) and documents the choice in the documents of deliverable 4.
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`; A test shows a save refused with a field error naming the field path, never the value, when the target of a catalog reference belongs to none of the catalogs named in the schema, accepted when it belongs to one of them (one catalog or several), a retired target that was already held staying valid and a newly assigned retired target refused; the schema keyword is not settled by this spec, so the plan asks the owner through the question tool (Audit Notary uses `x-catalog` today) and documents the choice in the documents of deliverable 4; A test shows that the drafts of one user are found through the `Finder` of PLAN-19 over a query record naming that user's pseudonym, in key order, that a stale or unreadable source answers `UNAVAILABLE`, and that no other user's draft is returned; `StoreWriter.drafts` no longer exists and its callers use the finder (at 491e90ec `StoreWriter.drafts` is still public); the `NOTE: Not met: design, implemented by PLAN-19` of GDR-STORE-25 names this plan and is removed when the finder exists (requirement text on the owner's word given on 2026-12-16 with the decision of GDR-STORE-25).
 
 ## Expected Surface
 
@@ -108,6 +111,10 @@ Read the requirements on `main` first (GDR-FORMS-10 to -12, ADR-0010); where thi
 - HYPOTHESIS: `git-directory/src/main/java/de/cuioss/git/document/directory/Catalogs.java`
 - HYPOTHESIS: `doc/resources/diagrams/`
 - OBSERVED: `AGENTS.md`
+- OBSERVED: `git-store/src/main/java/de/cuioss/git/document/store/StoreWriter.java`
+- OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/StoreWriterDraftTest.java`
+- OBSERVED: `doc/requirements/git-store.adoc`
+- OBSERVED: `git-store/doc/design.adoc`
 
 ## Dependencies and Sequencing
 
