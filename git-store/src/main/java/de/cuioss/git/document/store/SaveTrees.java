@@ -344,6 +344,11 @@ final class SaveTrees {
                             .filter(held -> formatter.idFor(Constants.OBJ_BLOB, put.content()).equals(held.objectId())
                                     && DocumentFinalization.mode(held.rawMode()) == put.mode())
                             .isPresent();
+                    // the blob id compared as it is, no content hashed
+                    case GitTreeEdit.PutBlob putBlob -> RepositoryReader.findEntry(objects, edit.path(), tree)
+                            .filter(held -> held.objectId().name().equalsIgnoreCase(putBlob.blobId())
+                                    && DocumentFinalization.mode(held.rawMode()) == putBlob.mode())
+                            .isPresent();
                 };
                 if (!same) {
                     return false;
@@ -360,6 +365,7 @@ final class SaveTrees {
     private static boolean isWritablePath(GitTreeEdit edit) {
         ObjectChecker checker = switch (edit) {
             case GitTreeEdit.Put put -> new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
+            case GitTreeEdit.PutBlob putBlob -> new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
             case GitTreeEdit.Delete delete -> new ObjectChecker();
         };
         try {

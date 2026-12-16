@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -76,6 +77,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
+import org.eclipse.jgit.lib.ObjectStream;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
@@ -752,6 +754,104 @@ class RepositoryReaderTest {
                         () -> assertArrayEquals(content, within.orElseThrow(), "a blob within the limit is read"),
                         () -> assertEquals(List.of(blob, blob), opened,
                                 "a blob within the limit is opened once per read"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-16: a blob is opened as a stream after its size, above the limit never, the threshold kept")
+        void openBlobStreamsAfterTheSize(@LocalRepository Repository repository) throws Exception {
+            String line = content();
+            // above the stream-file threshold whatever the length of the generated line
+            byte[] content = line.repeat(BlobStreams.STREAM_FILE_THRESHOLD_BYTES / line.length() + 2)
+                    .getBytes(StandardCharsets.UTF_8);
+            ObjectId blob;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                // a loose object, which JGit 7.8.1 UnpackedObject.open streams at or above the reader's threshold
+                blob = inserter.insert(Constants.OBJ_BLOB, content);
+                inserter.flush();
+            }
+            List<ObjectId> opened = new ArrayList<>();
+
+            try (ObjectReader plain = repository.newObjectReader();
+                 ObjectReader objects = recordingOpens(repository.newObjectReader(), opened)) {
+                int threshold = plain.getStreamFileThreshold();
+                Optional<ObjectStream> above = RepositoryReader.openBlob(objects, blob, content.length - 1L,
+                        BlobStreams.STREAM_FILE_THRESHOLD_BYTES);
+                try (ObjectStream stream = RepositoryReader.openBlob(plain, blob, content.length,
+                        BlobStreams.STREAM_FILE_THRESHOLD_BYTES).orElseThrow()) {
+                    assertAll(
+                            () -> assertEquals(Optional.empty(), above, "a blob above the limit is empty"),
+                            () -> assertEquals(List.of(), opened, "a blob above the limit is never opened"),
+                            () -> assertEquals(content.length, stream.getSize(), "the size of the blob"),
+                            () -> assertFalse(stream instanceof ObjectStream.SmallStream,
+                                    "a blob above the threshold is a stream, not held in memory"),
+                            () -> assertArrayEquals(content, stream.readAllBytes(), "the content"),
+                            () -> assertEquals(threshold, plain.getStreamFileThreshold(),
+                                    "the threshold of the reader is restored"));
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-16: the size of a blob is found unread, empty for a missing object or a tree")
+        void blobSizeFound(@InMemory Repository repository) throws Exception {
+            byte[] content = content().getBytes(StandardCharsets.UTF_8);
+            ObjectId blob;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                blob = inserter.insert(Constants.OBJ_BLOB, content);
+                inserter.flush();
+            }
+            var tree = MalformedObjects.emptyTree(repository);
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                int threshold = objects.getStreamFileThreshold();
+                assertAll(
+                        () -> assertEquals(OptionalLong.of(content.length), RepositoryReader.findBlobSize(objects, blob),
+                                "the size of the blob"),
+                        () -> assertEquals(OptionalLong.empty(),
+                                RepositoryReader.findBlobSize(objects, blobId(content())), "a missing blob"),
+                        () -> assertEquals(OptionalLong.empty(), RepositoryReader.findBlobSize(objects, tree),
+                                "a tree is no blob"),
+                        () -> assertEquals(threshold, objects.getStreamFileThreshold(),
+                                "the threshold of the reader is restored"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-16: a LargeObjectException of the open is converted, a negative bound is refused")
+        void openBlobConvertsAndChecks(@InMemory Repository repository) throws Exception {
+            byte[] content = content().getBytes(StandardCharsets.UTF_8);
+            ObjectId blob;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                blob = inserter.insert(Constants.OBJ_BLOB, content);
+                inserter.flush();
+            }
+            var large = new LargeObjectException(blob);
+
+            try (ObjectReader delegate = repository.newObjectReader();
+                 ObjectReader failing = new ObjectReader.Filter() {
+
+                     @Override
+                     protected ObjectReader delegate() {
+                         return delegate;
+                     }
+
+                     @Override
+                     public ObjectLoader open(AnyObjectId objectId, int typeHint) {
+                         throw large;
+                     }
+                 }) {
+                var converted = assertThrows(CorruptObjectException.class,
+                        () -> RepositoryReader.openBlob(failing, blob, content.length, 0), "converted");
+                assertAll(
+                        () -> assertSame(large, converted.getCause(), "the JGit exception is the cause"),
+                        () -> assertSame(large, assertThrows(CorruptObjectException.class,
+                                () -> RepositoryReader.findBlobSize(failing, blob)).getCause(),
+                                "the size lookup converts it too"),
+                        () -> assertThrows(IllegalArgumentException.class,
+                                () -> RepositoryReader.openBlob(delegate, blob, -1, 0), "a negative limit"),
+                        () -> assertThrows(IllegalArgumentException.class,
+                                () -> RepositoryReader.openBlob(delegate, blob, 0, -1), "a negative threshold"));
             }
         }
 

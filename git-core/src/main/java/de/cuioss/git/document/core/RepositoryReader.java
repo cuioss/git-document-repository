@@ -22,20 +22,24 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import org.eclipse.jgit.errors.CorruptObjectException;
+import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.InvalidObjectIdException;
 import org.eclipse.jgit.errors.LargeObjectException;
+import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
+import org.eclipse.jgit.lib.ObjectStream;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
@@ -68,7 +72,8 @@ import org.jspecify.annotations.Nullable;
  * <h2>The one reader of objects</h2>
  * The static members are the one read path of every module for a commit, an object, a blob and a path of a tree:
  * {@link #parseCommit}, {@link #parseAny}, {@link #parseRaw}, {@link #isMergedInto}, {@link #next},
- * {@link #author}, {@link #committer}, {@link #readBlob}, {@link #findMode}, {@link #findRawMode},
+ * {@link #author}, {@link #committer}, {@link #readBlob}, {@link #openBlob} (a blob as a stream),
+ * {@link #findBlobSize} (a blob's size, its content unread), {@link #findMode}, {@link #findRawMode},
  * {@link #findObjectId}, {@link #findEntry} (raw mode and object id in one walk) and, for any other
  * walk, {@link #read}. Each takes the caller's {@link RevWalk} or {@link ObjectReader}, or the parsed
  * {@link RevCommit} whose identity it reads, so a walk over a reader of the caller's own keeps reading through it.
@@ -106,6 +111,9 @@ public final class RepositoryReader {
 
     /** What a read of a tree names in the exception it converts. */
     private static final String TREE = "tree";
+
+    /** What a read of a blob names in the exception it converts. */
+    private static final String BLOB = "blob";
 
     /** The input field of the repository. */
     private static final String REPOSITORY = "repository";
@@ -465,13 +473,104 @@ public final class RepositoryReader {
         if (limit < 0) {
             throw new IllegalArgumentException("limit must not be negative");
         }
-        return read(blob, "blob", () -> {
+        return read(blob, BLOB, () -> {
             if (reader.getObjectSize(blob, Constants.OBJ_BLOB) > limit) {
                 return Optional.empty();
             }
             ObjectLoader loader = reader.open(blob, Constants.OBJ_BLOB);
             return Optional.of(loader.getBytes(limit));
         });
+    }
+
+    /**
+     * Opens a blob of at most a limit as a stream, for a read that must not hold the blob in memory (GDR-CORE-16).
+     * <p>
+     * The size is asked first, as {@link #readBlob(ObjectReader, AnyObjectId, int)} asks it, and a blob above the limit
+     * is never opened. Otherwise the blob is opened with the stream-file threshold of the caller's reader lowered to
+     * {@code streamFileThreshold} for that one open and restored before the method returns; no process-wide setting,
+     * such as JGit's {@code WindowCacheConfig}, is touched. Checked against JGit 7.8.1 (the sources of
+     * {@code org.eclipse.jgit} 7.8.1.202611041320-r): the representation is chosen inside {@code ObjectReader.open},
+     * from the threshold of the reader it is called on ({@code UnpackedObject.open} for a loose object,
+     * {@code Pack.load} and {@code DfsPackFile.load} for a packed one), so a loose object or a whole packed object of at
+     * least the threshold is a streaming loader ({@code LargeObject}, {@code LargePackedWholeObject}) and its stream
+     * reads the object piece by piece. A deltified packed object is rebuilt in memory by JGit 7.8.1 {@code Pack.load}
+     * whatever the threshold. An object below the threshold is held whole, at most the threshold in size.
+     * <p>
+     * The caller closes the returned stream. An exception JGit raises while the caller reads it surfaces as an
+     * {@link IOException} of the stream, outside {@link #read(AnyObjectId, String, ObjectRead)}.
+     *
+     * @param reader              the caller's reader
+     * @param blob                the blob
+     * @param limit               the largest blob opened, in bytes
+     * @param streamFileThreshold the stream-file threshold of the open, in bytes; a higher threshold the reader holds
+     *                            is lowered to it, a lower one is kept
+     * @return the open stream, whose {@code getSize()} is the size of the blob, or empty when the object is larger
+     *         than {@code limit} bytes
+     * @throws CorruptObjectException   if JGit cannot open the blob, with the {@link LargeObjectException} or the parse
+     *                                  failure as its cause
+     * @throws IOException              as {@code ObjectReader.getObjectSize} and {@code ObjectReader.open}: a missing
+     *                                  object ({@link org.eclipse.jgit.errors.MissingObjectException}), one within the
+     *                                  limit that is no blob ({@link org.eclipse.jgit.errors.IncorrectObjectTypeException})
+     *                                  or an I/O failure
+     * @throws IllegalArgumentException if {@code limit} or {@code streamFileThreshold} is negative
+     * @throws NullPointerException     if an argument is {@code null}
+     */
+    public static Optional<ObjectStream> openBlob(ObjectReader reader, AnyObjectId blob, long limit,
+            int streamFileThreshold) throws IOException {
+        Objects.requireNonNull(reader, "reader");
+        if (limit < 0) {
+            throw new IllegalArgumentException("limit must not be negative");
+        }
+        if (streamFileThreshold < 0) {
+            throw new IllegalArgumentException("streamFileThreshold must not be negative");
+        }
+        return read(blob, BLOB, () -> {
+            if (reader.getObjectSize(blob, Constants.OBJ_BLOB) > limit) {
+                return Optional.empty();
+            }
+            return Optional.of(withThreshold(reader, streamFileThreshold,
+                    () -> reader.open(blob, Constants.OBJ_BLOB).openStream()));
+        });
+    }
+
+    /**
+     * Finds the size of a blob without reading its content, for a tree entry that references the blob as it is.
+     * <p>
+     * The object is opened with the stream-file threshold of the caller's reader lowered to 0 for that one open, so
+     * JGit 7.8.1 reads only the header of a loose or a whole packed object to learn its type (see
+     * {@link #openBlob(ObjectReader, AnyObjectId, long, int)}); the threshold is restored before the method returns. A
+     * deltified packed object is rebuilt in memory by JGit 7.8.1 {@code Pack.load} for that check. The size is then
+     * asked through {@code ObjectReader.getObjectSize}.
+     *
+     * @param reader the caller's reader
+     * @param blob   the blob
+     * @return the size of the blob in bytes, or empty when the repository holds no object under the id or one that is
+     *         no blob
+     * @throws CorruptObjectException if JGit cannot open the object, with the JGit exception as its cause
+     * @throws IOException            as {@code ObjectReader.open}: an I/O failure
+     * @throws NullPointerException   if an argument is {@code null}
+     */
+    public static OptionalLong findBlobSize(ObjectReader reader, AnyObjectId blob) throws IOException {
+        Objects.requireNonNull(reader, "reader");
+        return read(blob, BLOB, () -> {
+            try {
+                withThreshold(reader, 0, () -> reader.open(blob, Constants.OBJ_BLOB));
+                return OptionalLong.of(reader.getObjectSize(blob, Constants.OBJ_BLOB));
+            } catch (MissingObjectException | IncorrectObjectTypeException e) {
+                return OptionalLong.empty();
+            }
+        });
+    }
+
+    /** Runs a read with the stream-file threshold of the reader lowered to at most a value, restored afterwards. */
+    private static <T> T withThreshold(ObjectReader reader, int threshold, ObjectRead<T> read) throws IOException {
+        int held = reader.getStreamFileThreshold();
+        reader.setStreamFileThreshold(Math.min(held, threshold));
+        try {
+            return read.read();
+        } finally {
+            reader.setStreamFileThreshold(held);
+        }
     }
 
     /**
