@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -1128,6 +1129,54 @@ class FinalizeVersionTest {
                     return walk.parseCommit(saved).getTree().copy();
                 }
             });
+        }
+
+        /**
+         * A numbered entry whose finalize merged v1 without its reference is repeated pinned to a commit of the clone
+         * whose root tree holds one directory with a tree cut off inside its one entry: the comparison of the pinned
+         * commit with v1 enters that directory, whose tree the {@code CanonicalTreeParser} of JGit 7.8.1 reads with
+         * {@link ArrayIndexOutOfBoundsException} and
+         * {@code RepositoryReader} converts. The repeat ends as the passed-on {@code FAILED}, and its receipt still holds
+         * the version commit it found on {@code main}, recorded before the comparison, and no version.
+         */
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(TreeCut.class)
+        @DisplayName("GDR-STORE-10: a numbered repair whose pin comparison fails records the version commit on main")
+        void numberedRepairWithAFailingComparisonRecordsTheVersionCommit(TreeCut shape, @Remote LocalRemote remote)
+                throws Exception {
+            var collection = collection(Kind.NUMBERED);
+            var key = entry(collection);
+            var path = collection.name() + "/" + key.id() + ".json";
+            var reference = StoreReferences.version(key, 1);
+            var base = files(word());
+            var start = commit(remote.repository(), StoreReferences.MAIN, base);
+            var saved = commit(remote.repository(), StoreReferences.target(key), merged(base, files(path)), start);
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                fixture.operations().failPushTo(reference, GitOutcome.UNREACHABLE);
+                var incomplete = fixture.finalizeVersion(author, key, saved);
+                var versionCommit = requiredTip(remote.repository(), StoreReferences.MAIN);
+                Repository clone = fixture.writer().repository();
+                // the directory sorts before the collection, so the walk enters it before it meets a path of the entry
+                var pin = MalformedObjects.commit(clone,
+                        MalformedObjects.truncatedDirectoryTree(clone, "a" + word(), word(), shape), word());
+                var receipt = new SaveReceipt();
+
+                var repeated = fixture.writer().finalizeVersion(fixture.caller(author), ATTESTATION, key, pin.name(),
+                        receipt);
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.INCOMPLETE, incomplete.outcome(), "first incomplete"),
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), repeated.outcome(), "failed"),
+                        () -> assertEquals(StoreReferences.target(key) + ": " + CorruptObjectException.class.getName(),
+                                repeated.detail(), "naming the converted class"),
+                        () -> assertEquals(Optional.of(versionCommit.name()), receipt.commitId(),
+                                "the receipt holds the version commit on main"),
+                        () -> assertEquals(versionCommit, tip(remote.repository(), StoreReferences.MAIN),
+                                "main unchanged by the repeat"),
+                        () -> assertEquals(Optional.empty(), receipt.version(), "no version"));
+            }
         }
 
         @Test

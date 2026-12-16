@@ -1251,10 +1251,13 @@ contributor or listener replaced the result (GDR-STORE-10).
   `Version` of a complete finalize and its commit, and the version commit pushed onto `main` of an `INCOMPLETE` one.
 * *Empty parts.* A save that conflicts or is not saved records no commit; a finalize that reached no version commit on
   `main` records neither commit nor version. A finalize that only creates and pushes the missing version reference of a
-  version commit already merged onto `main`, as the repeat of an `INCOMPLETE` finalize does, records that commit once
-  it found it on `main`, before it creates the local reference (`DocumentFinalization.referenceAndPush`), so it holds
-  the commit also when the local reference is not created, a locked reference for example, and the call is the
-  passed-on `REJECTED`, or when the reference push fails and the call is `INCOMPLETE` again, each with no version
+  version commit already merged onto `main`, as the repeat of an `INCOMPLETE` finalize does, records that commit as
+  soon as it found it on `main` (`DocumentFinalization.attempt`), before it compares the saved commit with the version
+  for `newerSaveExists` and before it creates the local reference. So it holds the commit also when that comparison
+  fails to read a tree and the call is the passed-on `FAILED`
+  (`FinalizeVersionTest.numberedRepairWithAFailingComparisonRecordsTheVersionCommit`), when the local reference is not
+  created, a locked reference for example, and the call is the passed-on `REJECTED`, or when the reference push fails
+  and the call is `INCOMPLETE` again, each with no version
   (`SaveReceiptTest.repeatRecordsTheVersionCommitBeforeCreatingTheReference`). A finalize that writes a new version
   commit records it only after the push of `main` was accepted.
 * *Emptied first.* Each of the four overloads empties the receipt (`SaveReceipt.clear`) before it checks its other

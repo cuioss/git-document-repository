@@ -401,11 +401,14 @@ final class DocumentFinalization {
             if (merged != null) {
                 LOGGER.debug("A version in %s is on %s without its reference; pushing the reference only",
                         clone.alias(), StoreReferences.MAIN);
+                // the version commit is on main already, so it is recorded in the receipt first: also when the
+                // comparison below fails or the reference is not created
+                request.receipt().recordCommit(merged.name());
                 // a pinned finalize asks whether its saved commit is newer than the version, not the branch tip
                 @Nullable ObjectId pinned = request.pinned();
                 ObjectId compared = pinned == null ? source : pinned;
-                return Optional.of(referenceAndPush(request, merged, reference, number,
-                        movedOn(repository, merged, request.key(), compared)));
+                boolean newerSaveExists = movedOn(repository, merged, request.key(), compared);
+                return Optional.of(referenceAndPush(request, merged, reference, number, newerSaveExists));
             }
             return checkedAndWritten(request,
                     new Attempt(main, source, versions.previous(), number, reference, message), lazySigning);
@@ -506,12 +509,11 @@ final class DocumentFinalization {
     }
 
     /**
-     * Creates the missing local reference of a merged version and pushes it. The version commit is on {@code main}
-     * already, so it is recorded in the receipt first, also when the reference is not created.
+     * Creates the missing local reference of a merged version and pushes it. The caller has recorded the version
+     * commit, which is on {@code main} already, in the receipt before it compared the saved commit with the version.
      */
     private StoreResult<Version> referenceAndPush(Request request, ObjectId commit, String reference, int number,
             boolean newerSaveExists) throws IOException {
-        request.receipt().recordCommit(commit.name());
         if (!createReference(clone.repository(), reference, commit)) {
             return passedOn(GitOutcome.REJECTED, reference + ": exists");
         }
