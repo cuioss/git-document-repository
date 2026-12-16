@@ -101,9 +101,9 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 
 - OBSERVED: the UI requirements cited in the Objective, Audit-Notary at `f40fd89`; `StoreWriter.release` optionally
   pinned to a commit id (`AGENTS.md` "Current state", `git-store`) at `e7dfc32`.
-  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: StoreWriter.java 380, 424 release pinned to the commit a save wrote; Audit-Notary at f40fd89
+  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: StoreWriter.java:580-618 finalizeVersion pinned to the commit a save wrote; release is now finalizeVersion/Version
 - HYPOTHESIS: PLAN-15 deliverable 4 (the `Transition` trailer) has landed.
-  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: forward claim on PLAN-15 deliverable 4; guaranteed by the dependency on PLAN-15
+  - verdict: unverifiable | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: forward claim on PLAN-15 deliverable 4; not landed at 491e90ec (reserved trailers are Actor, Identity-Verification, Source-Commit only); guaranteed by the dependency on PLAN-15
 
 ## Expected Surface
 

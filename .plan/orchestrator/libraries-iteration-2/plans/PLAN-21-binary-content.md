@@ -74,6 +74,20 @@ verified in the plan, against the same version, and stated in the design.
    - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-testing
    - Persona: module-tester
 
+## Inbound from PLAN-17's landing (2026-12-16)
+
+PLAN-17 shipped as PR #163 (`491e90ec`, delivered by the plan `callback-failure-policy-rework`); this plan's dependency is
+met. What it moved that this plan builds on, re-read at `491e90ec`: `ExplicitSave.BLOB_LIMIT` is still at
+`ExplicitSave.java:225` (16 MiB) and its `readBlob` reads through `RepositoryReader.readBlob(reader, blob, limit)`, which
+asks the size before it opens a blob; `ExplicitSave`'s tree work moved to the new `SaveTrees` (612 lines). The one
+shared reader in `git-core` (`RepositoryReader`: `read`, `readBlob`, `history`, `changes`, `isMergedInto`, `parseCommit`)
+converts JGit's unchecked parse failures and `LargeObjectException` into `CorruptObjectException`; a streaming read of
+this plan goes through it or extends it, never a per-module copy (the owner's repository pattern). `JGitRepositoryOperations.readFile`
+(`readFile` at 856, 16 MiB) reads through it. `TreeEdit` is `GitTreeEdit` (`GitTreeEdit.Put` at `GitTreeEdit.java:75`).
+Raw blob opens that ask the size after the open remain at `KindConfiguration.java:229` and `OutputCheck.java:387`
+(landings/PLAN-17.md L3-10); the list of reads that should stream (deliverable 2's PR-body list) includes them. The
+declared surface already names `git-store`'s source directory and `git-core`'s: no file surface is added.
+
 ## Standing Constraints
 
 - **Names since PLAN-22 (2026-12-11, `main` at `f1f090e`):** the `git-core` types naming a commit or a tree carry the
@@ -124,13 +138,13 @@ verified in the plan, against the same version, and stated in the design.
 
 - OBSERVED: the JGit 7.8.1 signatures named in the Objective (`javap` over the jar in the local Maven repository,
   2026-12-08).
-  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: pom.xml pins JGit 7.8.1.202611041320-r, the version javap read
+  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: pom.xml:46-48 pins JGit 7.8.1.202611041320-r; signatures not re-read by javap
 - OBSERVED: `TreeEdit.Put` carries `byte[] content` (`git-core`, `TreeEdit.java` 74 at `a6d44c3`).
-  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: TreeEdit.java 74 record Put(String path, byte[] content, Mode mode)
+  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: GitTreeEdit.java:75 record Put(String path, byte[] content, Mode mode)
 - HYPOTHESIS: the draft-expiry garbage collection prunes unreferenced loose objects of the clone.
-  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: DraftExpiry.java 59-64 Javadoc: GarbageCollectCommand with gc.pruneExpire now prunes unreferenced loose objects
+  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: DraftExpiry.java:299-303 sets gc.pruneExpire and calls git.gc(); Javadoc 63-85 states it prunes unreferenced loose objects
 - HYPOTHESIS: `openStream()` of a small object materialises it; to be verified.
-  - verdict: unverifiable | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: JGit internals; the plan verifies against the 7.8.1 source as stated
+  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: JGit 7.8.1 sources jar read: ObjectLoader.SmallObject.openStream wraps the held byte[]; UnpackedObject.open inflates loose objects below the stream threshold into byte[]; packed objects not read
 
 ## Expected Surface
 

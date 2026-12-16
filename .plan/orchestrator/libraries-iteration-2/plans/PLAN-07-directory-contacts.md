@@ -75,6 +75,9 @@ an optional image per person and assigns every person unique initials of 2 or 3 
    initials. Prefilled (unbound) entries get initials at creation and keep them when bound.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
+6. An unbound pair is refused until it has an entry (PLAN-03's question on `pseudonym()`, decided by the operator on 2026-12-16): the pseudonym a first `login` holds in memory is no longer answered to a write of any thread; `pseudonym()` of a pair without an entry is refused, and only the bind's own save keeps its thread-bound hold; and `pseudonym`, `login`, `bind` and `create` refuse in one order (PLAN-01's question 3, decided by the operator on 2026-12-16): an unavailable directory first, then malformed input, then state (at 491e90ec `create` checks the entered name and memberships and the pair before the directory is read)
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java:java-security
+   - Persona: implementer
 
 **Owner decisions (2026-12-08):** every question this spec raised is decided and written into deliverables 1, 4
 and 5 above.
@@ -94,6 +97,14 @@ already-unreadable catalog.
 `inbox/data-contracts-ingestion-2026-12-14-001.md` (operator, read at `ea18209`; line numbers there have moved) proposes one contract rule for the descriptors. A lead from a read-only analysis, spot-checked by the orchestrator (the unknown-key divergences in `git-forms`, `git-directory` and `git-store` hold). Not a deliverable of this plan unless the plan has room; the owner decides.
 
 - **D9**: PLAN-06 shipped `Catalogs.saveStep()`; expose the same check as a CI main so catalog commits made outside the library are checked too (this plan relies on it).
+
+## Inbound from PLAN-01's landing (2026-12-16, handle-open item 10)
+
+- **`GitPersonDirectory.java:98` (L3-1, minor).** The class Javadoc says a refused or failed save leaves the draft until
+  the draft expiry; the design says no draft exists before `saveDraft` and the store schedules no expiry. Deliverable 6
+  edits this file: correct the sentence there, and re-read it at `491e90ec` first (not re-read by the landing).
+- **`create` on a pseudonym collision keeps the held pseudonym and answers `NOT_BINDABLE` (kept, owner question 2).**
+  Deliverable 6 does not change it: the hold lasts until an entry binds the pair, and writes stay refused meanwhile.
 
 ## Standing Constraints
 
@@ -138,7 +149,7 @@ already-unreadable catalog.
 - An image is stored, read, replaced and removed by erasure through tests; a refused format, an oversized file and a forged
   header are results, not exceptions.
 - A test creates persons with colliding names and shows every current member has distinct initials (2 letters first, growing up to 6 when a length is used up) that do not change when later persons are added; a test exhausts the 2-letter combinations of one first letter and shows the fallback order.
-- No image byte is held by the person index (test: the entry carries only `{format, id}`).
+- No image byte is held by the person index (test: the entry carries only `{format, id}`); A test shows that, for a pair whose `login` answered `ENTRY_REQUIRED` and that has no entry, `pseudonym` answers a refusal on every thread, including a thread other than the one that logged in, and that a write by that pair through the writer is refused for that reason (at 491e90ec `GitPersonDirectory.java` 758-766 answers `heldInMemory.get(subjectHash)` to every thread); a test shows that `create` and `bind` of the pair still save under their own pseudonym and that the pair's next write after the save is authored under the entry's pseudonym; a test shows that a pair bound to a prefilled entry never has a write authored under a pseudonym that names no entry; GDR-DIR-3 states the refusal, and the usage guide tells an application to `create` or `bind` before the first write a test per call shows the one refusal order for a stale directory with a malformed input: `UNAVAILABLE` from `pseudonym`, `login`, `bind` and `create` alike, and the usage guide states it; (requirement text on the owner's word given on 2026-12-16).
 
 ## Expected Surface
 
@@ -152,6 +163,10 @@ already-unreadable catalog.
 - HYPOTHESIS: `doc/concepts/data-protection.adoc`
 - HYPOTHESIS: `doc/resources/diagrams/`
 - OBSERVED: `AGENTS.md`
+- OBSERVED: `git-directory/src/main/java/de/cuioss/git/document/directory/GitPersonDirectory.java`
+- OBSERVED: `git-directory/src/test/java/de/cuioss/git/document/directory/GitPersonDirectoryTest.java`
+- OBSERVED: `git-directory/doc/design.adoc`
+- OBSERVED: `git-directory/doc/usage.adoc`
 
 ## Dependencies and Sequencing
 

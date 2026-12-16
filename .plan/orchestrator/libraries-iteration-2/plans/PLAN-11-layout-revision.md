@@ -67,6 +67,23 @@ Target layout (per-document kind, numbered kind alike):
    PLAN-01 deliverable 6 drew); usage and extending guides.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
+6. A failed document is retried when its source moves, and its skip is seen (PLAN-17 landing L3-2 and L1-3, 2026-12-16): `StoreIndex.contributeRecorded` skips a document recorded as failed while its blob ids are unchanged, whatever new commits its source gets, and says nothing; a new commit of the source retries the document once, and a skipped one is logged
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java-cui:cui-logging
+   - Persona: implementer
+
+## Inbound from PLAN-01's landing (2026-12-16, handle-open item 10)
+
+- **The ULID sentence.** PLAN-01's landing asked that the layout documents state why the document directory is named by
+  the ULID. The documentation step of this plan (the `git-store` and `git-forms` layout text it rewrites) states it in
+  one sentence; the reason is read from ADR-0003 and the layout concept at outline, not from this note. Not a deliverable.
+
+## Inbound from PLAN-17's landing, the lock-order lead (2026-12-16, handle-open)
+
+- `ListenerDispatch.java:496` takes a subscription lock blocking inside `StoreEvents.emit`, while a listener holding it may
+  wait for the index lock, and a contributor that fetches holds the index lock and emits (landings/PLAN-17.md L3-3, read
+  by the orchestrator: the lines hold, the cycle is not shown). Deliverable 6 edits `StoreIndex`: when its test setup can
+  run the two orders against each other with a timeout, add that test and report the result either way; do not change
+  the locking without a shown cycle. Not a deliverable.
 
 ## Standing Constraints
 
@@ -102,16 +119,16 @@ Target layout (per-document kind, numbered kind alike):
 - A test per deliverable 1 to 4 fails on the old layout and passes on the new one.
 - ADR-0008 (or its successor) records the owner's answers to (1) and (3).
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19). The plan-marshall `quality-gate` command runs plain `verify` and omits the profile (owner 2026-12-13: the profile stays the gate): run `verify -Ppre-commit` explicitly as the last task of the plan, commit what it rewrites and record the run.
-- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`; A test shows that a document whose contributor threw is called again once its source has a new commit that leaves the document's blob ids as they were, and that a contributor which throws again records the document again at the cost of one operation, as before (at 491e90ec `contributeRecorded`, StoreIndex.java 765-770, returns the previous entry while the blob ids equal the record); a test shows that a refresh which skips a recorded document logs one WARN naming the alias, the source and the document key, and no other message names a skipped document; the Javadoc of IndexContributor and the failure-analysis section of git-store/doc/design.adoc state when a failed document is retried. No catch of a broad type is added, and the freeze of k operations for k new failing documents is unchanged (owner 2026-12-14: isolation is per document).
 
 ## Claim Labels
 
 - OBSERVED: the layout, the `document` refusal, `state` and `completion` in user data, the numbered entry file and its
   rename from `<ulid>.yaml` are described in `git-forms/doc/design.adoc` § GDR-FORMS-3, GDR-FORMS-5 (stages) and
   GDR-FORMS-9 at `e7dfc32`; `DocumentPaths` in `git-store/doc/design.adoc` at `e7dfc32`.
-  - verdict: corroborated | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: git-forms design GDR-FORMS-3 464, -5 630, -9 1216, <collection>/<ulid>.yaml 499; DocumentPaths in git-store design
+  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: GDR-FORMS-3 layout 574-614, state top-level (TransitionStep.java:106), completion in stage part (Stages.java:55), DocumentPaths in git-store design 284; all present at 491e90ec
 - HYPOTHESIS: no caller outside the numbered entry needs the file form `<collection>/<id>.<suffix>`.
-  - verdict: contradicted | checked_at: a6d44c3 | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: PersonSave stores persons/<pseudonym>.yaml in MAIN collection persons, read by StoreIndex via DocumentPaths; deliverable 4 keeps the file form
+  - verdict: contradicted | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: PersonSave.java:89-92,420,480 stores persons/<pseudonym>.yaml in the main collection, DocumentPaths.java:35-40 supports the file form; deliverable 4 keeps it
 
 ## Expected Surface
 
@@ -126,6 +143,10 @@ Target layout (per-document kind, numbered kind alike):
 - HYPOTHESIS: `doc/requirements/git-forms.adoc`
 - HYPOTHESIS: `doc/concepts/data-protection.adoc`
 - HYPOTHESIS: `AGENTS.md`
+- OBSERVED: `git-store/src/main/java/de/cuioss/git/document/store/StoreIndex.java`
+- OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/StoreIndexTest.java`
+- OBSERVED: `git-store/src/main/java/de/cuioss/git/document/store/IndexContributor.java`
+- OBSERVED: `git-store/src/main/java/de/cuioss/git/document/store/GitStoreLogMessages.java`
 
 ## Dependencies and Sequencing
 
