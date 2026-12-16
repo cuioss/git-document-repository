@@ -58,10 +58,12 @@ import org.jspecify.annotations.Nullable;
  * <b>Limits and checks.</b> Every upload and every open is bounded by the configured limit
  * ({@code store.binaries.max-size}, {@link StoreConfiguration.Binaries}); a caller's limit, such as that of a kind of
  * document or a use, lowers it for one upload and never raises it ({@link #effectiveLimit}). The declared length is
- * checked against the limit before a byte is read. A {@link BinaryCheck} sees every piece of the content as the write
- * reads it and decides once the blob is stored; a refusal creates no reference. A {@link BinaryCheck.Transform} works on
- * the whole content in memory, so an upload with a transform is bounded by {@link BinaryCheck#TRANSFORM_LIMIT_BYTES} as
- * well, for the content it reads and the content it stores.
+ * checked against the limit before a byte is read. A {@link BinaryCheck} sees every piece of the content as it is read.
+ * Without a transform the write reads the content, and the check decides once the blob is stored; a refusal creates no
+ * reference. A {@link BinaryCheck.Transform} works on the whole content in memory: the content is read whole, the check
+ * decides before the transform runs and before anything is stored, and a refusal writes nothing. An upload with a
+ * transform is therefore bounded by {@link BinaryCheck#TRANSFORM_LIMIT_BYTES} as well, for the content it reads and the
+ * content it stores.
  * <p>
  * A draft or save resolves the handles it is given by {@link #resolve}: a handle another writer issued, one another
  * running draft or save holds, or one whose reference is gone because a draft or save consumed it or the expiry deleted
@@ -129,6 +131,9 @@ final class Uploads {
 
     /** The detail of a handle another running draft or save holds. */
     static final String IN_USE = "binaries: the upload is used by another call";
+
+    /** The detail of a path a save step names both by an edit and by a binary. */
+    static final String PATH_TWICE = "binaries: a path is also named by an edit";
 
     /** The detail of a put by blob id among a caller's edits. */
     static final String RAW_BLOB = "edits: a put by blob id is not accepted";

@@ -2724,6 +2724,9 @@ step resolves each handle (`Uploads.resolve`):
 `binaries: the upload was consumed`
 |a `PutBlob` among the caller's own edits or a step's edits |`MALFORMED`, detail
 `edits: a put by blob id is not accepted`
+|a path a step names both by an edit and by a binary |`MALFORMED`, detail
+`binaries: a path is also named by an edit`; the save would otherwise keep only one of them, since a step's edit
+replaces the draft's edit of its path. In a draft the commit writer refuses such a path (`edits: duplicate path`)
 |===
 
 A draft or save holds the handles it resolved until it ends, a save over all its attempts (`Uploads.Claims`, in memory,
@@ -2735,8 +2738,12 @@ the draft expiry (<<GDR-STORE-7>>).
 
 *Open.* `StoreWriter.open(key, path, at)` reads under the shared side of the maintenance lock.
 
-* `at` is a full commit id, `StoreReferences.target(key)` for the tip or a version reference of the document. Any other
-  form is `MALFORMED`, detail `at: not a commit, the target branch or a version of the document`.
+* `at` is a full commit id, `StoreReferences.target(key)` for the tip or a version reference of the document, matched
+  whole by `StoreReferences.versionNumber`. Any other form is `MALFORMED`, detail
+  `at: not a commit, the target branch or a version of the document`, before a reference is read; so is a name below
+  `StoreReferences.versions(key)` with another last segment, a further segment or a `..` segment. JGit 7.8.1
+  `RefDirectory` reads a loose reference as a file below the git directory without refusing `..`, so a prefix match
+  let such a name reach another reference, such as another user's draft (`BinariesTest`).
 * A path that belongs to no file of the document (`DocumentPaths`) is `MALFORMED`, detail
   `path: not a file of the document`.
 * A missing commit, reference or file, or an entry that is no regular or executable file, is the passed-on `NOT_FOUND`,
@@ -2779,7 +2786,9 @@ remote and download, with no allocation of a quarter of its size or more in any 
 content's size
 |`BinaryStreamingTest.aboveLimitAtReadTimeIsRefused` |a blob above the limit of the reading writer is refused unopened
 |`BinariesTest` |round trip at tip, commit and version; the upload reference until consumed; length mismatch; the delta
-bound per clone; the refusals of open, of a foreign, consumed or raw handle, also from a step
+bound per clone; the refusals of open, a traversal below the versions and a further segment included, of a foreign,
+consumed or raw handle, also from a step, and of one path named by an edit and a binary, in a step and in a draft; a
+step's binary replacing the draft's edit of its path
 |`BinaryLimitsTest` |limits lowered and never raised; checks; transforms and their bound
 |`DraftExpiryTest`, nested class `UploadExpiry` |a stale upload is deleted and collected; a younger one is kept
 |`FinalizeVersionTest.oversizedBlobIsFinalizedById` |a file above 16 MiB is finalized by id

@@ -225,13 +225,17 @@ final class CloneWrites {
     /**
      * The commit or version an {@code at} of {@link #open} names: a full commit id, the target branch of the document
      * ({@link StoreReferences#target(DocumentKey)}) for its tip, or a version reference of the document
-     * ({@link StoreReferences#versions(DocumentKey)}).
+     * ({@link StoreReferences#version(DocumentKey, int)}), matched whole by
+     * {@link StoreReferences#versionNumber(DocumentKey, String)}. Anything else is {@link StoreOutcome#MALFORMED}
+     * before a reference is read, a name below the versions with another last segment, a further segment or a
+     * {@code ..} segment included: JGit 7.8.1 {@code RefDirectory} resolves a loose reference as a file below the git
+     * directory without refusing {@code ..}, so such a name could reach another reference.
      */
     private static StoreResult<ObjectId> start(Repository repository, DocumentKey key, String at) throws IOException {
         if (GitIdentity.isFullCommitId(at)) {
             return StoreResult.ok(ObjectId.fromString(at));
         }
-        if (!at.equals(StoreReferences.target(key)) && !at.startsWith(StoreReferences.versions(key))) {
+        if (!at.equals(StoreReferences.target(key)) && StoreReferences.versionNumber(key, at).isEmpty()) {
             return StoreResult.of(StoreOutcome.MALFORMED, OPEN_AT);
         }
         Ref ref = repository.exactRef(at);

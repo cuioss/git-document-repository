@@ -248,8 +248,10 @@ WARNING: Every binary stays in every clone and in the remote's history. An erasu
 |passed-on `REFUSED_BY_POLICY` |upload: a negative length, one above the limit, a stream shorter or longer than declared,
 a transformed content above the limit; open: a blob above the limit (`blob: larger than the limit`)
 |`MALFORMED` |a handle of another writer (`binaries: not an upload of this writer`), a consumed one
-(`binaries: the upload was consumed`), a `GitTreeEdit.PutBlob` among the edits, a refusing check
-(`content: refused by the check`), an `open` of a path outside the document or of another `at`
+(`binaries: the upload was consumed`), a `GitTreeEdit.PutBlob` among the edits, a path a save step names both by an
+edit and by a binary (`binaries: a path is also named by an edit`), a refusing check
+(`content: refused by the check`), an `open` of a path outside the document or of another `at`, a name below the
+versions that is not exactly `Version.reference()` included
 |passed-on `NOT_FOUND` |`open` of a missing commit, version or file (`open: no such file`)
 |===
 

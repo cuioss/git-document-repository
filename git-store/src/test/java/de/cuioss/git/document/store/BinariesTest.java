@@ -345,6 +345,47 @@ class BinariesTest {
                         () -> assertEquals(CloneWrites.OPEN_NOT_FOUND, missing.detail(), "no path in the detail"));
             }
         }
+
+        @Test
+        @DisplayName("GDR-STORE-27: open takes only the exact reference of a version, never one that leads elsewhere")
+        void openTakesOnlyAnExactVersionReference(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var path = pathOf(key);
+            var caller = persons.caller(pseudonym());
+            var otherPseudonym = pseudonym();
+            var other = persons.caller(otherPseudonym);
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(key.collection().name() + "/" + key.id()
+                        + ".json", word().getBytes(StandardCharsets.UTF_8))), word()));
+                assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key, Map.of(), word()),
+                        "the draft is saved");
+                var version = value(writer.finalizeVersion(caller, ATTESTATION, key));
+                // the other user's unpublished draft holds a file the version does not
+                value(writer.draft(other, key, List.of(), Map.of(path, upload(writer, binary())), word()));
+                String draftReference = value(StoreReferences.draft(otherPseudonym, key));
+                String traversal = StoreReferences.versions(key) + "../../../"
+                        + draftReference.substring("refs/".length());
+
+                var throughVersions = writer.open(key, path, traversal);
+                var trailing = writer.open(key, path, version.reference() + "/" + word());
+                var noNumber = writer.open(key, path, StoreReferences.versions(key) + word());
+
+                assertAll(
+                        () -> assertTrue(fixture.holdsDraft(otherPseudonym, key), "the other draft exists"),
+                        () -> assertEquals(StoreOutcome.MALFORMED, throughVersions.outcome(),
+                                "a traversal below the versions is no version"),
+                        () -> assertEquals(CloneWrites.OPEN_AT, throughVersions.detail(), "naming the field"),
+                        () -> assertEquals(StoreOutcome.MALFORMED, trailing.outcome(),
+                                "a segment after the version is no version"),
+                        () -> assertEquals(CloneWrites.OPEN_AT, trailing.detail(), "naming the field"),
+                        () -> assertEquals(StoreOutcome.MALFORMED, noNumber.outcome(),
+                                "a segment without a number is no version"),
+                        () -> assertEquals(CloneWrites.OPEN_AT, noNumber.detail(), "naming the field"));
+            }
+        }
     }
 
     @Nested
@@ -518,6 +559,90 @@ class BinariesTest {
                         () -> assertNull(remote.repository().exactRef(StoreReferences.target(key)),
                                 "nothing pushed"),
                         () -> assertTrue(fixture.holdsDraft(pseudonym, key), "the draft is kept"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a step that names one path by an edit and a binary ends the save as MALFORMED, "
+                + "nothing pushed")
+        void stepPathNamedTwiceIsRefused(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var path = pathOf(key);
+            var pseudonym = pseudonym();
+            var caller = persons.caller(pseudonym);
+            var marker = word();
+            List<GitTreeEdit> putAndDelete = List.of(new GitTreeEdit.Put(path,
+                    marker.getBytes(StandardCharsets.UTF_8)), new GitTreeEdit.Delete(path));
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(key.collection().name() + "/" + key.id()
+                        + ".json", word().getBytes(StandardCharsets.UTF_8))), word()));
+                var handle = upload(writer, binary());
+
+                for (GitTreeEdit edit : putAndDelete) {
+                    var result = writer.save(caller, ATTESTATION, key, Map.of(), word(),
+                            attempt -> new SaveStep.Edits(List.of(edit), Map.of(path, handle)));
+
+                    var notSaved = assertInstanceOf(SaveResult.NotSaved.class, result, "not saved");
+                    assertAll(
+                            () -> assertEquals(StoreOutcome.MALFORMED, notSaved.outcome(), "refused"),
+                            () -> assertEquals(Uploads.PATH_TWICE, notSaved.reason(), "naming the field"),
+                            () -> assertFalse(notSaved.reason().contains(path), "no path in the detail"),
+                            () -> assertNull(remote.repository().exactRef(StoreReferences.target(key)),
+                                    "nothing pushed"),
+                            () -> assertTrue(fixture.holdsDraft(pseudonym, key), "the draft is kept"),
+                            () -> assertEquals(1, fixture.uploadReferences().size(), "the upload is kept"));
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a step's binary at a path the draft changed replaces the draft's edit")
+        void stepBinaryReplacesADraftEdit(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var path = pathOf(key);
+            var content = binary();
+            var caller = persons.caller(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(path,
+                        word().getBytes(StandardCharsets.UTF_8))), word()));
+                var handle = upload(writer, content);
+
+                var saved = assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key, Map.of(),
+                        word(), attempt -> new SaveStep.Edits(List.of(), Map.of(path, handle))), "saved");
+
+                assertEquals(blobId(content), fixture.blobAt(saved.commitId(), path),
+                        "the step's binary replaces the draft's put");
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: draft and newDraft refuse one path named by an edit and a binary, nothing written")
+        void draftPathNamedTwiceIsRefused(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var path = pathOf(key);
+            var pseudonym = pseudonym();
+            var caller = persons.caller(pseudonym);
+            List<GitTreeEdit> put = List.of(new GitTreeEdit.Put(path, word().getBytes(StandardCharsets.UTF_8)));
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                var drafted = writer.draft(caller, key, put, Map.of(path, upload(writer, binary())), word());
+                var created = writer.newDraft(caller, key, put, Map.of(path, upload(writer, binary())), word());
+
+                assertAll(
+                        () -> assertFalse(drafted.isOk(), "refused by draft"),
+                        () -> assertFalse(created.isOk(), "refused by newDraft"),
+                        () -> assertEquals("edits: duplicate path", drafted.detail(), "the commit writer's detail"),
+                        () -> assertEquals("edits: duplicate path", created.detail(), "the commit writer's detail"),
+                        () -> assertFalse(fixture.holdsDraft(pseudonym, key), "no draft written"),
+                        () -> assertEquals(2, fixture.uploadReferences().size(), "both uploads are kept"));
             }
         }
 

@@ -610,12 +610,16 @@ final class ExplicitSave {
 
     /**
      * The edits of a step with its binaries: a put by blob id among its edits is {@link StoreOutcome#MALFORMED}
-     * ({@value Uploads#RAW_BLOB}), and every binary becomes a put by the id of its upload after the issuer check
-     * ({@link Uploads#resolve}); nothing is written.
+     * ({@value Uploads#RAW_BLOB}), and so is a path both an edit and a binary name ({@value Uploads#PATH_TWICE}),
+     * which {@link #merge} would otherwise reduce to the binary; every binary becomes a put by the id of its upload
+     * after the issuer check ({@link Uploads#resolve}); nothing is written.
      */
     private Stepped stepped(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries, Uploads.Claims claims) {
         if (Uploads.holdsRawBlob(edits)) {
             return new Stepped(null, new SaveResult.NotSaved(StoreOutcome.MALFORMED, Uploads.RAW_BLOB), List.of());
+        }
+        if (edits.stream().map(GitTreeEdit::path).anyMatch(binaries::containsKey)) {
+            return new Stepped(null, new SaveResult.NotSaved(StoreOutcome.MALFORMED, Uploads.PATH_TWICE), List.of());
         }
         var resolved = uploads.resolve(binaries, claims);
         if (!resolved.isOk()) {
@@ -629,7 +633,7 @@ final class ExplicitSave {
 
     /**
      * The edits of the save commit: the draft's edits, each replaced by the step's edit of the same path, followed by
-     * the step's edits of every other path.
+     * the step's edits of every other path. The step names each path once ({@link #stepped}).
      */
     private static List<GitTreeEdit> merge(List<GitTreeEdit> draftEdits, List<GitTreeEdit> stepEdits) {
         Map<String, GitTreeEdit> merged = new LinkedHashMap<>();

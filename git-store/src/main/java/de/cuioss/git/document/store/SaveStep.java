@@ -198,10 +198,10 @@ public interface SaveStep {
      * draft also changed replaces the draft's edit of that path.
      * <p>
      * The binaries put uploads of the writer ({@link StoreWriter#upload}) at paths, each as a regular file referencing
-     * the uploaded blob by its id; they are applied with the edits, and a path both name is refused by the commit
-     * writer. A {@link GitTreeEdit.PutBlob} among the edits, a handle of another writer and one whose upload a draft or
-     * save already consumed end the save as {@link StoreOutcome#MALFORMED} with a fixed detail naming the field, nothing
-     * pushed. The upload references of the binaries are deleted once the save is pushed.
+     * the uploaded blob by its id; they are applied with the edits, and like an edit a binary replaces the draft's edit
+     * of its path. A path both an edit and a binary name, a {@link GitTreeEdit.PutBlob} among the edits, a handle of
+     * another writer and one whose upload a draft or save already consumed end the save as
+     * {@link StoreOutcome#MALFORMED} with a fixed detail naming the field, nothing pushed. The upload references of the binaries are deleted once the save is pushed.
      *
      * @param edits    the edits, possibly none
      * @param binaries the upload per path, possibly none
