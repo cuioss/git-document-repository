@@ -2366,7 +2366,8 @@ the entry at a path of a tree goes through `RepositoryReader` of `git-core`
 (xref:../../git-core/doc/design.adoc#one-reader[`git-core`, The One Reader of Objects]), whose static members take the
 store's own `RevWalk` or `ObjectReader`: `parseCommit`, `parseAny`, `parseRaw`, `next`, `isMergedInto`, `committer`,
 `readBlob`, `findMode`, `findRawMode` (the numbered finalize compares the raw mode of a path, <<GDR-STORE-6>>),
-`findObjectId`, and `read` for any other tree or commit walk. It converts the unchecked parse
+`findObjectId`, `findEntry` (the edits of a save read the raw mode and the object id of each added or modified path of
+the draft in one walk, `SaveTreesTest`), and `read` for any other tree or commit walk. It converts the unchecked parse
 failures, `LargeObjectException` and the `DateTimeException` of a committer line beyond `Instant.MAX` included, into
 `CorruptObjectException`, an `IOException`, with the JGit exception as its cause and the object named
 (`RepositoryReaderTest` of `git-core`). `git-store` keeps no conversion of its own and no main source of it catches

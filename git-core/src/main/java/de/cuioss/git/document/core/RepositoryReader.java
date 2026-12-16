@@ -69,7 +69,7 @@ import org.jspecify.annotations.Nullable;
  * The static members are the one read path of every module for a commit, an object, a blob and a path of a tree:
  * {@link #parseCommit}, {@link #parseAny}, {@link #parseRaw}, {@link #isMergedInto}, {@link #next},
  * {@link #author}, {@link #committer}, {@link #readBlob}, {@link #findMode}, {@link #findRawMode},
- * {@link #findObjectId} and, for any other
+ * {@link #findObjectId}, {@link #findEntry} (raw mode and object id in one walk) and, for any other
  * walk, {@link #read}. Each takes the caller's {@link RevWalk} or {@link ObjectReader}, or the parsed
  * {@link RevCommit} whose identity it reads, so a walk over a reader of the caller's own keeps reading through it.
  * {@code JGitRepositoryOperations} reads its log, the two identities of every commit the log lists included, and
@@ -539,6 +539,52 @@ public final class RepositoryReader {
     public static Optional<ObjectId> findObjectId(ObjectReader reader, String path, AnyObjectId tree)
             throws IOException {
         return findAt(reader, path, tree, walk -> walk.getObjectId(0));
+    }
+
+    /**
+     * The entry at a path of a tree, read in one walk by {@link #findEntry(ObjectReader, String, AnyObjectId)}.
+     *
+     * @param rawMode  the raw mode of the entry, as {@code TreeWalk.getRawMode(0)} of JGit 7.8.1 gives it (compare it
+     *                 with the constants of {@link FileMode})
+     * @param objectId the id of the object the entry names (a blob, a tree or, for a gitlink, a commit of another
+     *                 repository)
+     * @since 0.1
+     */
+    public record PathEntry(int rawMode, ObjectId objectId) {
+
+        /**
+         * Checks the components.
+         *
+         * @param rawMode  the raw mode
+         * @param objectId the object id
+         * @throws NullPointerException if {@code objectId} is {@code null}
+         */
+        public PathEntry {
+            Objects.requireNonNull(objectId, "objectId");
+        }
+    }
+
+    /**
+     * Finds the raw mode and the object id of the entry at a path of a tree, through one JGit 7.8.1
+     * {@code TreeWalk.forPath}, which returns {@code null} for a path the tree does not hold; the walk is closed before
+     * the entry is returned. It is the lookup of {@link #findRawMode(ObjectReader, String, AnyObjectId)} and
+     * {@link #findObjectId(ObjectReader, String, AnyObjectId)} in one walk, for a caller that reads both of a path.
+     * <p>
+     * Unlike {@code findRawMode}, it reads the object id of every entry it finds, so an entry whose name and mode are
+     * whole and whose object id is cut off is a {@link CorruptObjectException}, as for {@code findObjectId}.
+     *
+     * @param reader the caller's reader
+     * @param path   the repository-relative path
+     * @param tree   the tree
+     * @return the raw mode and the object id of the entry, or empty when the tree holds nothing at the path
+     * @throws CorruptObjectException   if JGit cannot parse a tree on the way, with the JGit exception as its cause
+     * @throws IOException              as {@code TreeWalk.forPath}: a missing tree or an I/O failure
+     * @throws IllegalArgumentException as {@code TreeWalk.forPath}, for an empty path
+     * @throws NullPointerException     if an argument is {@code null}
+     */
+    public static Optional<PathEntry> findEntry(ObjectReader reader, String path, AnyObjectId tree)
+            throws IOException {
+        return findAt(reader, path, tree, walk -> new PathEntry(walk.getRawMode(0), walk.getObjectId(0)));
     }
 
     /**

@@ -282,36 +282,32 @@ final class SaveTrees {
      */
     static StoreResult<List<GitTreeEdit>> edits(Repository repository, List<PathChange> changed, RevTree draftTree)
             throws IOException {
-        for (PathChange change : changed) {
-            if (change.type() != ChangeType.DELETED
-                    && FileMode.GITLINK.equals(draftMode(repository, change, draftTree))) {
-                return StoreResult.of(StoreOutcome.MALFORMED, ExplicitSave.GITLINK);
+        // the first pass reads the raw mode and the object id of every added or modified path in one walk each and
+        // keeps them; a delete keeps none
+        List<RepositoryReader.@Nullable PathEntry> entries = new ArrayList<>(changed.size());
+        try (ObjectReader objects = repository.newObjectReader()) {
+            for (PathChange change : changed) {
+                RepositoryReader.@Nullable PathEntry entry = change.type() == ChangeType.DELETED ? null
+                        : RepositoryReader.findEntry(objects, change.path(), draftTree)
+                        .orElseThrow(() -> new IllegalStateException(CHANGED_PATH_ON_DRAFT));
+                if (entry != null && FileMode.GITLINK.equals(entry.rawMode())) {
+                    return StoreResult.of(StoreOutcome.MALFORMED, ExplicitSave.GITLINK);
+                }
+                entries.add(entry);
             }
         }
         List<GitTreeEdit> edits = new ArrayList<>(changed.size());
-        for (PathChange change : changed) {
-            if (change.type() == ChangeType.DELETED) {
-                edits.add(new GitTreeEdit.Delete(change.path()));
+        for (int index = 0; index < changed.size(); index++) {
+            String path = changed.get(index).path();
+            RepositoryReader.@Nullable PathEntry entry = entries.get(index);
+            if (entry == null) {
+                edits.add(new GitTreeEdit.Delete(path));
             } else {
-                ObjectId blob;
-                try (ObjectReader objects = repository.newObjectReader()) {
-                    blob = RepositoryReader.findObjectId(objects, change.path(), draftTree)
-                            .orElseThrow(() -> new IllegalStateException(CHANGED_PATH_ON_DRAFT));
-                }
-                byte[] content = ExplicitSave.readBlob(repository, blob);
-                edits.add(new GitTreeEdit.Put(change.path(), content,
-                        DocumentFinalization.mode(draftMode(repository, change, draftTree))));
+                byte[] content = ExplicitSave.readBlob(repository, entry.objectId());
+                edits.add(new GitTreeEdit.Put(path, content, DocumentFinalization.mode(entry.rawMode())));
             }
         }
         return StoreResult.ok(edits);
-    }
-
-    /** The raw mode of an added or modified path in the draft tree, read from the tree entry without its object. */
-    private static int draftMode(Repository repository, PathChange change, RevTree draftTree) throws IOException {
-        try (ObjectReader objects = repository.newObjectReader()) {
-            return RepositoryReader.findMode(objects, change.path(), draftTree).map(FileMode::getBits)
-                    .orElseThrow(() -> new IllegalStateException(CHANGED_PATH_ON_DRAFT));
-        }
     }
 
     /**
@@ -339,14 +335,15 @@ final class SaveTrees {
                 }
                 // the path lookups of the one reader: empty for a path the tree does not hold, and a tree that ends
                 // inside an entry is the CorruptObjectException that ends the save as the passed-on FAILED
-                Optional<FileMode> held = RepositoryReader.findMode(objects, edit.path(), tree);
                 boolean same = switch (edit) {
-                    case GitTreeEdit.Delete delete -> held.isEmpty() || isTree(held.get());
-                    // a directory or a gitlink never holds the id of a blob, so only a file reaches the mode
-                    case GitTreeEdit.Put put -> held.isPresent()
-                            && RepositoryReader.findObjectId(objects, edit.path(), tree)
-                            .filter(formatter.idFor(Constants.OBJ_BLOB, put.content())::equals).isPresent()
-                            && DocumentFinalization.mode(held.get().getBits()) == put.mode();
+                    case GitTreeEdit.Delete delete -> RepositoryReader.findMode(objects, edit.path(), tree)
+                            .map(SaveTrees::isTree).orElse(true);
+                    // the mode and the id in one walk; a directory or a gitlink never holds the id of a blob, so only
+                    // a file reaches the mode
+                    case GitTreeEdit.Put put -> RepositoryReader.findEntry(objects, edit.path(), tree)
+                            .filter(held -> formatter.idFor(Constants.OBJ_BLOB, put.content()).equals(held.objectId())
+                                    && DocumentFinalization.mode(held.rawMode()) == put.mode())
+                            .isPresent();
                 };
                 if (!same) {
                     return false;

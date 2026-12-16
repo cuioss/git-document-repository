@@ -255,7 +255,8 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 
 * The static members of `RepositoryReader` are the one read path of every module for a commit, an object, a blob and a
   path it reads itself: `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto`, `next`, `author`, `committer`,
-  `readBlob`, `findMode`, `findRawMode`, `findObjectId`, and `read` for any other walk. Each takes the caller's `RevWalk` or
+  `readBlob`, `findMode`, `findRawMode`, `findObjectId`, `findEntry`, and `read` for any other walk. Each takes the
+  caller's `RevWalk` or
   `ObjectReader`, `author` and `committer` the parsed `RevCommit`. `JGitRepositoryOperations.log` and `readFile` read
   through them too.
 * `log` reads the author and committer of every commit it lists through `author` and `committer`. A listed commit, the
@@ -272,10 +273,11 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 * `readBlob` asks the size (`ObjectReader.getObjectSize`) before it opens the blob, returns empty for a blob above the
   limit and never opens it. The size check does not check the type in JGit 7.8.1, so an object that is no blob is
   `IncorrectObjectTypeException` within the limit and empty above it. `findMode` gives the canonical JGit `FileMode`
-  of the entry at a path, `findRawMode` its raw mode as the tree holds it, and `findObjectId` the id of the object it
-  names; each returns empty for a path the tree does not hold. Compare two entries by `findRawMode`: the canonical mode
-  of a raw mode such as `100666` is a regular file, equal to `100644` (source:
-  `RepositoryReaderTest.OneReader#rawModeLookup`).
+  of the entry at a path, `findRawMode` its raw mode as the tree holds it, `findObjectId` the id of the object it
+  names, and `findEntry` the raw mode and the id together in one walk, as a `PathEntry`, for a caller that reads both
+  of a path (source: `RepositoryReaderTest.OneReader#entryLookup`); each returns empty for a path the tree does not
+  hold. Compare two entries by `findRawMode`: the canonical mode of a raw mode such as `100666` is a regular file, equal
+  to `100644` (source: `RepositoryReaderTest.OneReader#rawModeLookup`).
 * Details: xref:design.adoc#one-reader[Design, The One Reader of Objects].
 
 === Linked working trees

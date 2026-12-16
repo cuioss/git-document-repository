@@ -919,6 +919,78 @@ class RepositoryReaderTest {
         }
 
         @Test
+        @DisplayName("the entry lookup reads the raw mode and the object id of a file, a directory and a gitlink in one")
+        void entryLookup(@InMemory Repository repository) throws Exception {
+            var file = "a" + TestCommits.name();
+            var directory = "b" + TestCommits.name();
+            var gitlink = "c" + TestCommits.name();
+            var blob = blobId(content());
+            var linked = blobId(content());
+            ObjectId subtree;
+            ObjectId tree;
+            try (ObjectInserter inserter = repository.newObjectInserter()) {
+                var below = new TreeFormatter();
+                below.append(TestCommits.name(), FileMode.REGULAR_FILE, blob);
+                subtree = inserter.insert(below);
+                var formatter = new TreeFormatter();
+                formatter.append(file, FileMode.REGULAR_FILE, blob);
+                formatter.append(directory, FileMode.TREE, subtree);
+                formatter.append(gitlink, FileMode.GITLINK, linked);
+                tree = inserter.insert(formatter);
+                inserter.flush();
+            }
+            var rawTree = MalformedObjects.rawModeTree(repository, file, 0100666, blob);
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                assertAll(
+                        () -> assertEquals(Optional.of(new RepositoryReader.PathEntry(FileMode.REGULAR_FILE.getBits(),
+                                blob)), RepositoryReader.findEntry(objects, file, tree), "a file"),
+                        () -> assertEquals(Optional.of(new RepositoryReader.PathEntry(FileMode.TREE.getBits(),
+                                subtree)), RepositoryReader.findEntry(objects, directory, tree), "a directory"),
+                        () -> assertEquals(Optional.of(new RepositoryReader.PathEntry(FileMode.GITLINK.getBits(),
+                                linked)), RepositoryReader.findEntry(objects, gitlink, tree), "a gitlink"),
+                        () -> assertEquals(Optional.of(new RepositoryReader.PathEntry(0100666, blob)),
+                                RepositoryReader.findEntry(objects, file, rawTree),
+                                "the raw mode as the tree holds it, not canonicalised"),
+                        () -> assertEquals(Optional.empty(),
+                                RepositoryReader.findEntry(objects, "d" + TestCommits.name(), tree), "an absent path"),
+                        () -> assertEquals(Optional.empty(),
+                                RepositoryReader.findEntry(objects, file + "/" + TestCommits.name(), tree),
+                                "a path below a file"),
+                        () -> assertThrows(IllegalArgumentException.class,
+                                () -> RepositoryReader.findEntry(objects, "", tree), "an empty path"),
+                        () -> assertThrows(NullPointerException.class,
+                                () -> new RepositoryReader.PathEntry(0, null), "no object id"));
+            }
+        }
+
+        @ParameterizedTest
+        @EnumSource(TreeCut.class)
+        @DisplayName("the entry lookup converts every malformed tree, an entry cut in its id included, with the JGit cause")
+        void entryLookupOnMalformedTrees(TreeCut cut, @InMemory Repository repository) throws Exception {
+            var directory = TestCommits.name();
+            var name = TestCommits.name();
+            var cutRoot = MalformedObjects.truncatedTree(repository, name, cut);
+            var cutDirectory = MalformedObjects.truncatedDirectoryTree(repository, directory, name, cut);
+            var inDirectory = directory + "/" + name;
+            ObjectId blobAsTree;
+            try (RevWalk walk = new RevWalk(repository)) {
+                blobAsTree = walk.parseCommit(MalformedObjects.treeIsBlobCommit(repository)).getTree();
+            }
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                assertAll(
+                        () -> assertCorrupt(ArrayIndexOutOfBoundsException.class,
+                                () -> RepositoryReader.findEntry(objects, name, cutRoot), "entry in a root cut off"),
+                        () -> assertCorrupt(ArrayIndexOutOfBoundsException.class,
+                                () -> RepositoryReader.findEntry(objects, inDirectory, cutDirectory),
+                                "entry in a directory cut off"),
+                        () -> assertThrows(IncorrectObjectTypeException.class,
+                                () -> RepositoryReader.findEntry(objects, name, blobAsTree), "entry in a blob"));
+            }
+        }
+
+        @Test
         @DisplayName("each parse member converts each malformed commit into CorruptObjectException with the JGit cause")
         void parseMembersConvert(@InMemory Repository repository) throws Exception {
             var tree = MalformedObjects.emptyTree(repository);
