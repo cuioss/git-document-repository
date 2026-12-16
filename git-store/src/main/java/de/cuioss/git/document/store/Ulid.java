@@ -86,6 +86,19 @@ public final class Ulid {
     }
 
     /**
+     * Creates a ULID from a given time, such as the time of a writer's clock, and 80 random bits of a
+     * {@link SecureRandom}.
+     *
+     * @param time the creation time, from the Unix epoch to {@code 2^48 - 1} milliseconds after it
+     * @return a ULID of {@value #LENGTH} characters
+     * @throws NullPointerException     if {@code time} is {@code null}
+     * @throws IllegalArgumentException if {@code time} lies outside the range a ULID can encode
+     */
+    static String next(Instant time) {
+        return next(time, RANDOM);
+    }
+
+    /**
      * Creates a ULID from a given time and a given source of randomness, so that tests are deterministic.
      *
      * @param time   the creation time, from the Unix epoch to {@code 2^48 - 1} milliseconds after it
@@ -126,6 +139,25 @@ public final class Ulid {
             }
         }
         return true;
+    }
+
+    /**
+     * Reads the creation time a ULID carries in its first 10 characters (<a href="https://github.com/ulid/spec">ULID
+     * specification</a>, section <em>Encoding</em>).
+     *
+     * @param value a ULID in its canonical form ({@link #isValid(String)})
+     * @return the creation time, to the millisecond
+     * @throws IllegalArgumentException if {@code value} is no ULID
+     */
+    static Instant time(String value) {
+        if (!isValid(value)) {
+            throw new IllegalArgumentException("not a ULID");
+        }
+        long millis = 0;
+        for (int index = 0; index < TIME_LENGTH; index++) {
+            millis = (millis << BITS_PER_CHAR) | ALPHABET.indexOf(value.charAt(index));
+        }
+        return Instant.ofEpochMilli(millis);
     }
 
     /** Writes the lowest {@code count * 5} bits of a value as {@code count} characters, most significant first. */

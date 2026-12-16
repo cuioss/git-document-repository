@@ -1439,30 +1439,35 @@ class FinalizeVersionTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-6: a fetched blob above 16 MiB ends the finalize with a defined outcome; nothing pushed")
-        void oversizedBlobEndsTheFinalize(@Remote LocalRemote remote) {
+        @DisplayName("GDR-STORE-27: a fetched blob above 16 MiB is finalized by its id, never read into memory")
+        void oversizedBlobIsFinalizedById(@Remote LocalRemote remote) throws Exception {
             var key = document();
             var base = files(word());
             var start = commit(remote.repository(), StoreReferences.MAIN, base);
             var large = key.collection().name() + "/" + key.id() + ".json";
-            commit(remote.repository(), StoreReferences.target(key),
+            var working = commit(remote.repository(), StoreReferences.target(key),
                     merged(base, Map.of(large, "x".repeat(ExplicitSave.BLOB_LIMIT + 1))), start);
             var author = Author.of(pseudonym());
 
             try (var fixture = open(remote)) {
                 var result = fixture.finalizeVersion(author, key);
 
+                assertTrue(result.isOk(), () -> "finalized: " + result.detail());
+                var version = ObjectId.fromString(Objects.requireNonNull(result.value()).commitId());
                 assertAll(
-                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(),
-                                "the passed-on failure of an unreadable object"),
-                        () -> assertTrue(String.valueOf(result.detail()).contains(
-                                        ExplicitSave.BlobTooLargeException.class.getSimpleName()),
-                                () -> "the detail names the class of the failure: " + result.detail()),
-                        () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
-                        () -> assertEquals(start, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
-                        () -> assertNull(tip(fixture.writer().storeClone().repository(),
-                                StoreReferences.version(key, 1)), "no local version reference"),
-                        () -> assertNothingLeaks(result.detail(), List.of(large, author.pseudonym())));
+                        () -> assertEquals(version, tip(remote.repository(), StoreReferences.MAIN),
+                                "main holds the version commit"),
+                        () -> assertEquals(blobAt(remote.repository(), working, large),
+                                blobAt(remote.repository(), version, large),
+                                "the version references the blob of the working branch as it is"));
+            }
+        }
+
+        /** The blob id a commit holds at a path. */
+        private static ObjectId blobAt(Repository repository, ObjectId commit, String path) throws IOException {
+            try (TreeWalk walk = TreeWalk.forPath(repository, path, parse(repository, commit).getTree())) {
+                assertNotNull(walk, "the commit holds the path");
+                return walk.getObjectId(0);
             }
         }
 

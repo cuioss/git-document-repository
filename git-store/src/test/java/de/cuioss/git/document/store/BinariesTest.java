@@ -1,0 +1,513 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.store;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.Period;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.core.JGitRepositoryOperations;
+import de.cuioss.git.document.core.RemotePolicy;
+import de.cuioss.git.document.store.DocumentCollection.Kind;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.Generators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.lib.CommitBuilder;
+import org.eclipse.jgit.lib.ConfigConstants;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.RefUpdate;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
+import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
+import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.eclipse.jgit.treewalk.TreeWalk;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Binary content of GDR-STORE-27 against a {@code git-testing} local remote: an upload streamed into the clone and
+ * kept by a local-only reference {@code refs/uploads/<ulid>}, the handle consumed by a draft or a step of a save as a
+ * put by blob id, the reference deleted by the consumer, and the content opened as a stream at the tip of the target
+ * branch, at a commit and at a version. A put by blob id among a caller's edits, a handle of another writer and a
+ * consumed one are {@link StoreOutcome#MALFORMED}, nothing written.
+ * <p>
+ * Names, ids, pseudonyms, paths and contents are generated; the configuration keys, the reference prefixes and the
+ * details are the specified vocabulary and kept as literals. Every content is larger than the 64 KiB from which
+ * {@code git-core} opens a blob stored whole as a stream.
+ */
+@EnableGeneratorController
+@DisplayName("StoreWriter binaries (GDR-STORE-27)")
+class BinariesTest {
+
+    private static final Attestation ATTESTATION = Attestation.empty();
+
+    @TempDir
+    Path temp;
+
+    private final TestPersonDirectory persons = new TestPersonDirectory();
+
+    private static String word() {
+        return Generators.strings("abcdefghijklmnopqrstuvwxyz", 6, 16).next();
+    }
+
+    private static String pseudonym() {
+        return Generators.strings("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-", 8, 24).next();
+    }
+
+    /** A content above the 64 KiB stream-file threshold of a read. */
+    private static byte[] binary() {
+        return Generators.letterStrings(70_000, 90_000).next().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static <V> V value(StoreResult<V> result) {
+        assertTrue(result.isOk(), () -> "accepted: " + result.detail());
+        return Objects.requireNonNull(result.value(), "a success carries its value");
+    }
+
+    private static DocumentKey key() {
+        var collection = value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT));
+        return value(DocumentKey.of(collection, Ulid.next()));
+    }
+
+    /** A path of a file below the directory of the document. */
+    private static String pathOf(DocumentKey key) {
+        return key.collection().name() + "/" + key.id() + "/" + word() + ".bin";
+    }
+
+    private static StoreConfiguration configuration() {
+        Map<String, Object> tree = new LinkedHashMap<>();
+        tree.put("save", Map.of("max-attempts", Generators.integers(1, 10).next()));
+        tree.put("drafts", Map.of("expiry", Period.ofDays(Generators.integers(1, 90).next()).toString()));
+        tree.put("fetch", Map.of("interval", Duration.ofMinutes(Generators.integers(1, 60).next()).toString()));
+        tree.put("signing", Map.of("key", word()));
+        return value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
+    }
+
+    private static ObjectId blobId(byte[] content) {
+        try (ObjectInserter.Formatter formatter = new ObjectInserter.Formatter()) {
+            return formatter.idFor(Constants.OBJ_BLOB, content);
+        }
+    }
+
+    /** Writes a root commit with one generated file onto {@code main} of a repository. */
+    private static void startMain(Repository repository) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var tree = new TreeFormatter();
+            tree.append(word(), FileMode.REGULAR_FILE,
+                    inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8)));
+            var commit = new CommitBuilder();
+            var ident = new PersonIdent(pseudonym(), "");
+            commit.setTreeId(inserter.insert(tree));
+            commit.setAuthor(ident);
+            commit.setCommitter(ident);
+            commit.setMessage(word());
+            var id = inserter.insert(commit);
+            inserter.flush();
+            RefUpdate update = repository.updateRef(StoreReferences.MAIN);
+            update.setNewObjectId(id);
+            assertEquals(RefUpdate.Result.NEW, update.update(), "the fixture writes main");
+        }
+    }
+
+    /** The writer under test with its clone directory. */
+    private record Fixture(StoreWriter writer, Path gitDir) implements AutoCloseable {
+
+        Repository openClone() throws IOException {
+            return new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
+        }
+
+        List<String> uploadReferences() throws IOException {
+            try (Repository clone = openClone()) {
+                return clone.getRefDatabase().getRefsByPrefix(StoreReferences.UPLOADS).stream()
+                        .map(ref -> ref.getName()).toList();
+            }
+        }
+
+        boolean holdsDraft(String pseudonym, DocumentKey key) throws IOException {
+            try (Repository clone = openClone()) {
+                return clone.exactRef(value(StoreReferences.draft(pseudonym, key))) != null;
+            }
+        }
+
+        ObjectId blobAt(String commitId, String path) throws IOException {
+            try (Repository clone = openClone(); RevWalk walk = new RevWalk(clone);
+                 TreeWalk found = TreeWalk.forPath(clone, path,
+                         walk.parseCommit(ObjectId.fromString(commitId)).getTree())) {
+                return Objects.requireNonNull(found, "the path exists on the commit").getObjectId(0).copy();
+            }
+        }
+
+        @Override
+        public void close() {
+            writer.close();
+        }
+    }
+
+    private Fixture open(LocalRemote remote) {
+        var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
+        var gitDir = temp.resolve(word() + ".git");
+        var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
+        var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
+                new StoreProviders(TestKeys.ed25519().source(), persons, null),
+                new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(Instant.now(), ZoneOffset.UTC)));
+        return new Fixture(writer, gitDir);
+    }
+
+    private static BinaryRef upload(StoreWriter writer, byte[] content) {
+        return value(writer.upload(new ByteArrayInputStream(content), content.length));
+    }
+
+    private static byte[] read(StoreResult<BinaryContent> opened) throws IOException {
+        try (BinaryContent content = value(opened)) {
+            var target = new ByteArrayOutputStream();
+            content.transferTo(target);
+            return target.toByteArray();
+        }
+    }
+
+    @Nested
+    @DisplayName("Upload and open")
+    class UploadAndOpen {
+
+        @Test
+        @DisplayName("GDR-STORE-27: an upload saved through a draft is opened at the tip, the commit and the version")
+        void roundTripAtTipCommitAndVersion(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var path = pathOf(key);
+            var content = binary();
+            var caller = persons.caller(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                var handle = upload(writer, content);
+                value(writer.draft(caller, key, List.of(), Map.of(path, handle), word()));
+                var saved = assertInstanceOf(SaveResult.Saved.class,
+                        writer.save(caller, ATTESTATION, key, Map.of(), word()), "the draft is saved");
+                var version = value(writer.finalizeVersion(caller, ATTESTATION, key));
+
+                try (BinaryContent atTip = value(writer.open(key, path, StoreReferences.target(key)))) {
+                    assertAll(
+                            () -> assertEquals(content.length, handle.size(), "the handle carries the size"),
+                            () -> assertEquals(blobId(content).name(), atTip.id(), "the id is the blob id"),
+                            () -> assertEquals(content.length, atTip.size(), "the size of the blob"),
+                            () -> assertArrayEquals(content, atTip.stream().readAllBytes(), "the content at the tip"),
+                            () -> assertArrayEquals(content, read(writer.open(key, path, saved.commitId())),
+                                    "the content at the commit"),
+                            () -> assertArrayEquals(content, read(writer.open(key, path, version.reference())),
+                                    "the content at the version"),
+                            () -> assertEquals(blobId(content), fixture.blobAt(saved.commitId(), path),
+                                    "the save commit references the uploaded blob"));
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: an upload is kept by a local reference until the draft that consumes it is written")
+        void uploadReferenceLivesUntilConsumed(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var caller = persons.caller(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var handle = upload(fixture.writer(), binary());
+                List<String> afterUpload = fixture.uploadReferences();
+                value(fixture.writer().draft(caller, key, List.of(), Map.of(pathOf(key), handle), word()));
+                assertInstanceOf(SaveResult.Saved.class,
+                        fixture.writer().save(caller, ATTESTATION, key, Map.of(), word()), "the draft is saved");
+
+                assertAll(
+                        () -> assertEquals(1, afterUpload.size(), "one upload reference"),
+                        () -> assertTrue(afterUpload.getFirst().startsWith(StoreReferences.UPLOADS),
+                                "below refs/uploads/"),
+                        () -> assertTrue(Ulid.isValid(afterUpload.getFirst()
+                                .substring(StoreReferences.UPLOADS.length())), "named by a ULID"),
+                        () -> assertEquals(List.of(), fixture.uploadReferences(), "deleted by the draft"),
+                        () -> assertEquals(List.of(), remote.repository().getRefDatabase()
+                                .getRefsByPrefix(StoreReferences.UPLOADS), "never pushed"),
+                        () -> assertFalse(handle.toString().contains(afterUpload.getFirst()
+                                .substring(StoreReferences.UPLOADS.length())), "the handle renders no reference"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a stream that differs from its declared length is refused, nothing referenced")
+        void lengthMismatchIsRefused(@Remote LocalRemote remote) throws Exception {
+            var content = binary();
+
+            try (var fixture = open(remote)) {
+                var shorter = fixture.writer().upload(new ByteArrayInputStream(content), content.length + 1L);
+                var longer = fixture.writer().upload(new ByteArrayInputStream(content), content.length - 1L);
+                var negative = fixture.writer().upload(new ByteArrayInputStream(content), -1);
+
+                assertAll(
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.REFUSED_BY_POLICY), shorter.outcome(),
+                                "a shorter stream"),
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.REFUSED_BY_POLICY), longer.outcome(),
+                                "a longer stream"),
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.REFUSED_BY_POLICY), negative.outcome(),
+                                "a negative length"),
+                        () -> assertEquals(List.of(), fixture.uploadReferences(), "no upload reference"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: the clone bounds its delta search to 1 MiB in its own configuration")
+        void deltaSearchIsBoundedPerClone(@Remote LocalRemote remote) throws Exception {
+            try (var fixture = open(remote); Repository clone = fixture.openClone()) {
+                assertEquals(Uploads.DELTA_BOUND_BYTES, clone.getConfig().getInt(ConfigConstants.CONFIG_CORE_SECTION,
+                        ConfigConstants.CONFIG_KEY_BIGFILE_THRESHOLD, -1), "core.bigFileThreshold of the clone");
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: open refuses a path of another document, an unknown at and a missing file")
+        void openRefusals(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var other = key();
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                var foreignPath = writer.open(key, pathOf(other), StoreReferences.MAIN);
+                var unknownAt = writer.open(key, pathOf(key), StoreReferences.MAIN);
+                var missing = writer.open(key, pathOf(key), StoreReferences.target(key));
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.MALFORMED, foreignPath.outcome(), "a path of another document"),
+                        () -> assertEquals(CloneWrites.OPEN_PATH, foreignPath.detail(), "naming the field"),
+                        () -> assertEquals(StoreOutcome.MALFORMED, unknownAt.outcome(), "main is no at of open"),
+                        () -> assertEquals(CloneWrites.OPEN_AT, unknownAt.detail(), "naming the field"),
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), missing.outcome(),
+                                "no target branch"),
+                        () -> assertEquals(CloneWrites.OPEN_NOT_FOUND, missing.detail(), "no path in the detail"));
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Refused handles and edits")
+    class Refusals {
+
+        @Test
+        @DisplayName("GDR-STORE-27: a handle another writer issued is MALFORMED, nothing written")
+        void foreignHandleIsRefused(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var pseudonym = pseudonym();
+            var caller = persons.caller(pseudonym);
+
+            try (var fixture = open(remote); var other = open(remote)) {
+                var foreign = upload(other.writer(), binary());
+
+                var result = fixture.writer().draft(caller, key, List.of(), Map.of(pathOf(key), foreign), word());
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), "another writer's handle"),
+                        () -> assertEquals(Uploads.FOREIGN, result.detail(), "naming the field"),
+                        () -> assertFalse(fixture.holdsDraft(pseudonym, key), "no draft written"),
+                        () -> assertEquals(1, other.uploadReferences().size(), "the upload of the other is kept"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a consumed handle is MALFORMED, nothing written")
+        void consumedHandleIsRefused(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var second = key();
+            var pseudonym = pseudonym();
+            var caller = persons.caller(pseudonym);
+
+            try (var fixture = open(remote)) {
+                var handle = upload(fixture.writer(), binary());
+                value(fixture.writer().draft(caller, key, List.of(), Map.of(pathOf(key), handle), word()));
+
+                var again = fixture.writer().newDraft(caller, second, List.of(), Map.of(pathOf(second), handle),
+                        word());
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.MALFORMED, again.outcome(), "the handle was consumed"),
+                        () -> assertEquals(Uploads.CONSUMED, again.detail(), "naming the field"),
+                        () -> assertFalse(fixture.holdsDraft(pseudonym, second), "no draft written"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a put by blob id is refused by draft and newDraft, nothing written")
+        void rawPutBlobIsRefusedByDrafts(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var pseudonym = pseudonym();
+            var caller = persons.caller(pseudonym);
+            List<GitTreeEdit> raw = List.of(new GitTreeEdit.PutBlob(pathOf(key), blobId(binary()).name()));
+
+            try (var fixture = open(remote)) {
+                var drafted = fixture.writer().draft(caller, key, raw, word());
+                var created = fixture.writer().newDraft(caller, key, raw, word());
+
+                assertAll(
+                        () -> assertEquals(StoreOutcome.MALFORMED, drafted.outcome(), "refused by draft"),
+                        () -> assertEquals(Uploads.RAW_BLOB, drafted.detail(), "naming the field"),
+                        () -> assertEquals(StoreOutcome.MALFORMED, created.outcome(), "refused by newDraft"),
+                        () -> assertEquals(Uploads.RAW_BLOB, created.detail(), "naming the field"),
+                        () -> assertFalse(fixture.holdsDraft(pseudonym, key), "no draft written"));
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Binaries of a save step")
+    class StepBinaries {
+
+        @Test
+        @DisplayName("GDR-STORE-27: a step's binary is saved by its blob id and its upload reference deleted after "
+                + "the push")
+        void stepBinaryIsSaved(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var path = pathOf(key);
+            var content = binary();
+            var caller = persons.caller(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(key.collection().name() + "/" + key.id()
+                        + ".json", word().getBytes(StandardCharsets.UTF_8))), word()));
+                var handle = upload(writer, content);
+
+                var saved = assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key, Map.of(),
+                        word(), attempt -> new SaveStep.Edits(List.of(), Map.of(path, handle))), "saved");
+
+                assertAll(
+                        () -> assertEquals(blobId(content), fixture.blobAt(saved.commitId(), path),
+                                "the save commit references the uploaded blob"),
+                        () -> assertEquals(List.of(), fixture.uploadReferences(), "the upload reference is deleted"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a put by blob id among a step's edits ends the save as MALFORMED, nothing pushed")
+        void rawPutBlobOfAStepIsRefused(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var pseudonym = pseudonym();
+            var caller = persons.caller(pseudonym);
+            var raw = new GitTreeEdit.PutBlob(pathOf(key), blobId(binary()).name());
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(key.collection().name() + "/" + key.id()
+                        + ".json", word().getBytes(StandardCharsets.UTF_8))), word()));
+
+                var result = writer.save(caller, ATTESTATION, key, Map.of(), word(),
+                        attempt -> new SaveStep.Edits(List.of(raw)));
+
+                var notSaved = assertInstanceOf(SaveResult.NotSaved.class, result, "not saved");
+                assertAll(
+                        () -> assertEquals(StoreOutcome.MALFORMED, notSaved.outcome(), "refused"),
+                        () -> assertEquals(Uploads.RAW_BLOB, notSaved.reason(), "naming the field"),
+                        () -> assertNull(remote.repository().exactRef(StoreReferences.target(key)),
+                                "nothing pushed"),
+                        () -> assertTrue(fixture.holdsDraft(pseudonym, key), "the draft is kept"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a step's handle of another writer ends the save as MALFORMED, nothing pushed")
+        void foreignHandleOfAStepIsRefused(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var caller = persons.caller(pseudonym());
+
+            try (var fixture = open(remote); var other = open(remote)) {
+                var writer = fixture.writer();
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(key.collection().name() + "/" + key.id()
+                        + ".json", word().getBytes(StandardCharsets.UTF_8))), word()));
+                var foreign = upload(other.writer(), binary());
+
+                var result = writer.save(caller, ATTESTATION, key, Map.of(), word(),
+                        attempt -> new SaveStep.Edits(List.of(), Map.of(pathOf(key), foreign)));
+
+                var notSaved = assertInstanceOf(SaveResult.NotSaved.class, result, "not saved");
+                assertAll(
+                        () -> assertEquals(StoreOutcome.MALFORMED, notSaved.outcome(), "refused"),
+                        () -> assertEquals(Uploads.FOREIGN, notSaved.reason(), "naming the field"),
+                        () -> assertNull(remote.repository().exactRef(StoreReferences.target(key)),
+                                "nothing pushed"));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: a handle and an open content render no content")
+    void renderingsCarryNoContent(@Remote LocalRemote remote) throws Exception {
+        startMain(remote.repository());
+        var key = key();
+        var path = pathOf(key);
+        var marker = word() + word();
+        byte[] content = (marker + new String(binary(), StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
+        var caller = persons.caller(pseudonym());
+
+        try (var fixture = open(remote)) {
+            var handle = upload(fixture.writer(), content);
+            String renderedHandle = handle.toString();
+            value(fixture.writer().draft(caller, key, List.of(), Map.of(path, handle), word()));
+            assertInstanceOf(SaveResult.Saved.class,
+                    fixture.writer().save(caller, ATTESTATION, key, Map.of(), word()), "saved");
+
+            try (BinaryContent opened = value(fixture.writer().open(key, path, StoreReferences.target(key)))) {
+                String renderedContent = opened.toString();
+                assertAll(
+                        () -> assertFalse(renderedHandle.contains(marker), "the handle renders no content"),
+                        () -> assertFalse(renderedContent.contains(marker), "the content renders no content"),
+                        () -> assertFalse(renderedContent.contains(path), "nor the path"),
+                        () -> assertNotNull(opened.id(), "it renders its id"));
+            }
+        }
+    }
+}

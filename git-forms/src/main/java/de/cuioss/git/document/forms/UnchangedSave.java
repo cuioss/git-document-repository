@@ -85,8 +85,9 @@ final class UnchangedSave {
         try {
             // the tip and the produced tree are both the saved commit, so the merge takes its file whatever the base
             outcome = check.check(view);
-            if (outcome instanceof SaveStep.Edits(List<GitTreeEdit> edits)) {
-                stale = stale(view, edits);
+            // the step of a kind supplies no binaries, so its edits are all it adds
+            if (outcome instanceof SaveStep.Edits saved) {
+                stale = stale(view, saved.edits());
             }
         } catch (ReadFailure e) {
             return TransitionOutcomes.readFailed(e);

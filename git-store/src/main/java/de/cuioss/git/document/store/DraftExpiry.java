@@ -57,7 +57,10 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * ends at once as the passed-on {@link GitOutcome#CONFLICT} with the detail {@value RepositoryGuard#BUSY}, nothing
  * deleted and no garbage collected, and the caller retries later. Every applied-draft reference
  * ({@link StoreReferences#APPLIED}) whose draft no longer exists is deleted the same way, so it keeps no draft commit
- * alive.
+ * alive. Every upload reference ({@link StoreReferences#UPLOADS}) whose ULID time lies at or before the same cutoff is
+ * deleted expecting its blob ({@link Uploads#deleteStale}), so an upload no draft or save consumed is collected by the
+ * same collection; one that is younger is kept, so a collection between an upload and its save keeps the blob. The
+ * deleted upload references are not part of the returned list, which names drafts only.
  * <p>
  * Then, still under the exclusive side of that lock, so that no in-process write holds objects not yet referenced, a
  * garbage collection removes the objects reachable only from deleted references: {@code Git.wrap(repository).gc()}, JGit's
@@ -207,6 +210,12 @@ final class DraftExpiry {
         StoreResult<List<String>> orphans = deleteOrphanedApplied();
         if (!orphans.isOk()) {
             return orphans;
+        }
+        try {
+            int uploads = Uploads.deleteStale(repository, cutoff);
+            LOGGER.debug("Stale upload references deleted in %s: %s", alias, uploads);
+        } catch (IOException e) {
+            return StoreResult.passOn(DraftReferences.failure(alias, StoreReferences.UPLOADS, e));
         }
         StoreResult<List<String>> collected = collectGarbage();
         return collected.isOk() ? deleted : collected;

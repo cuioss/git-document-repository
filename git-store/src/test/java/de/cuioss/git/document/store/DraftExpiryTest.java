@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -851,6 +852,82 @@ class DraftExpiryTest {
                         GitStoreLogMessages.WARN.GARBAGE_COLLECTION_FAILED.resolveIdentifierString());
             } finally {
                 assertTrue(pack.setWritable(true), "the pack directory is writable again");
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Uploads (GDR-STORE-27)")
+    class UploadExpiry {
+
+        /** A content above the 64 KiB stream-file threshold of a read, unique among the contents of a test. */
+        private static byte[] binary() {
+            return Generators.letterStrings(70_000, 90_000).next().getBytes(StandardCharsets.UTF_8);
+        }
+
+        private static List<Ref> uploads(Repository clone) throws IOException {
+            return clone.getRefDatabase().getRefsByPrefix(StoreReferences.UPLOADS);
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: an upload never saved, older than the cutoff, is deleted and its blob pruned")
+        void staleUploadIsDeletedAndPruned(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN, content(), time());
+            var expiry = expiry();
+            var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
+            var gitDir = temp.resolve(word() + ".git");
+            var uploadAt = time();
+            var now = uploadAt.atOffset(ZoneOffset.UTC).plus(expiry).toInstant();
+            var content = binary();
+
+            try (var writer = open(storeRepository, gitDir, configuration(expiry), uploadAt)) {
+                value(writer.upload(new ByteArrayInputStream(content), content.length));
+                try (Repository clone = openRepository(gitDir)) {
+                    assertAll("the fixture before the expiry",
+                            () -> assertEquals(1, uploads(clone).size(), "one upload reference"),
+                            () -> assertTrue(has(clone, blobId(content)), "the uploaded blob exists"));
+                }
+
+                var deleted = value(writer.expireDrafts(now));
+
+                try (Repository clone = openRepository(gitDir)) {
+                    assertAll(
+                            () -> assertEquals(List.of(), deleted, "the list names drafts only"),
+                            () -> assertEquals(List.of(), uploads(clone), "the stale upload reference is deleted"),
+                            () -> assertFalse(has(clone, blobId(content)), "its blob is pruned"));
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a collection between an upload and its draft keeps the blob and the handle")
+        void collectionBeforeTheDraftKeepsTheUpload(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN, content(), time());
+            var expiry = expiry();
+            var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
+            var gitDir = temp.resolve(word() + ".git");
+            var uploadAt = time();
+            var content = binary();
+            var key = key(Kind.PER_DOCUMENT);
+            var path = key.collection().name() + "/" + key.id() + "/" + word() + ".bin";
+            var author = Author.of(pseudonym());
+
+            try (var writer = open(storeRepository, gitDir, configuration(expiry), uploadAt)) {
+                var handle = value(writer.upload(new ByteArrayInputStream(content), content.length));
+
+                value(writer.expireDrafts(uploadAt));
+                List<Ref> afterCollection;
+                boolean blobAfterCollection;
+                try (Repository clone = openRepository(gitDir)) {
+                    afterCollection = uploads(clone);
+                    blobAfterCollection = has(clone, blobId(content));
+                }
+                var drafted = writer.draft(persons.caller(author), key, List.of(), Map.of(path, handle), word());
+
+                assertAll(
+                        () -> assertEquals(1, afterCollection.size(), "the young upload reference is kept"),
+                        () -> assertTrue(blobAfterCollection, "its blob survives the collection"),
+                        () -> assertTrue(drafted.isOk(), () -> "the handle is still accepted: " + drafted.detail()));
             }
         }
     }

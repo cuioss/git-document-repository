@@ -105,31 +105,36 @@ final class AuthoredWrites {
     }
 
     /**
-     * Writes a draft; see {@link StoreWriter#draft(Caller, DocumentKey, List, String)}.
+     * Writes a draft; see {@link StoreWriter#draft(Caller, DocumentKey, List, Map, String)}.
      *
-     * @param caller  the caller
-     * @param key     the document or entry
-     * @param edits   the edits
-     * @param message the commit message
+     * @param caller   the caller
+     * @param key      the document or entry
+     * @param edits    the edits
+     * @param binaries the upload per path
+     * @param message  the commit message
      * @return the result of the draft, or the non-success of the directory
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
-    StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        return draft(caller, key, edits, message, false);
+    StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, Map<String, BinaryRef> binaries,
+            String message) {
+        return draft(caller, key, edits, binaries, message, false);
     }
 
     /**
-     * Writes a draft only where the caller holds none; see {@link StoreWriter#newDraft}.
+     * Writes a draft only where the caller holds none; see
+     * {@link StoreWriter#newDraft(Caller, DocumentKey, List, Map, String)}.
      *
-     * @param caller  the caller
-     * @param key     the document or entry
-     * @param edits   the edits
-     * @param message the commit message
+     * @param caller   the caller
+     * @param key      the document or entry
+     * @param edits    the edits
+     * @param binaries the upload per path
+     * @param message  the commit message
      * @return the result of the draft, or the non-success of the directory
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
-    StoreResult<String> newDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        return draft(caller, key, edits, message, true);
+    StoreResult<String> newDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
+            Map<String, BinaryRef> binaries, String message) {
+        return draft(caller, key, edits, binaries, message, true);
     }
 
     /**
@@ -142,18 +147,20 @@ final class AuthoredWrites {
         return writes.checkAttestation(Objects.requireNonNull(attestation, ATTESTATION));
     }
 
-    private StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message,
-            boolean onlyNew) {
+    private StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
+            Map<String, BinaryRef> binaries, String message, boolean onlyNew) {
         Objects.requireNonNull(caller, CALLER);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(edits, "edits");
+        Objects.requireNonNull(binaries, "binaries");
         Objects.requireNonNull(message, "message");
         StoreResult<Author> author = author(caller);
         if (!author.isOk()) {
             return new StoreResult<>(author.outcome(), null, author.detail());
         }
         Author resolved = Objects.requireNonNull(author.value());
-        return onlyNew ? writes.newDraft(resolved, key, edits, message) : writes.draft(resolved, key, edits, message);
+        return onlyNew ? writes.newDraft(resolved, key, edits, binaries, message)
+                : writes.draft(resolved, key, edits, binaries, message);
     }
 
     /**

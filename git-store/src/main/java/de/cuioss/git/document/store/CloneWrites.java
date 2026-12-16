@@ -15,13 +15,31 @@
  */
 package de.cuioss.git.document.store;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 
+import de.cuioss.git.document.core.BlobStreams;
+import de.cuioss.git.document.core.GitIdentity;
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.core.RepositoryReader;
+import org.eclipse.jgit.errors.IncorrectObjectTypeException;
+import org.eclipse.jgit.errors.MissingObjectException;
+import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectReader;
+import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -32,6 +50,15 @@ import org.jspecify.annotations.Nullable;
  * The locks and their order are those {@link StoreWriter} documents; this class adds none.
  */
 final class CloneWrites {
+
+    /** The detail of an {@code at} of {@code open} that is no commit id, target branch or version of the document. */
+    static final String OPEN_AT = "at: not a commit, the target branch or a version of the document";
+
+    /** The detail of an {@code open} whose commit, version or file does not exist. */
+    static final String OPEN_NOT_FOUND = "open: no such file";
+
+    /** The detail of an {@code open} of a path that belongs to no file of the document. */
+    static final String OPEN_PATH = "path: not a file of the document";
 
     private final ExplicitSave.Clone clone;
     private final Parts parts;
@@ -45,8 +72,10 @@ final class CloneWrites {
      * @param saves         the explicit save
      * @param finalizations the finalizing
      * @param expiry        the draft expiry
+     * @param uploads       the uploads
      */
-    record Parts(DraftReferences drafts, ExplicitSave saves, DocumentFinalization finalizations, DraftExpiry expiry) {
+    record Parts(DraftReferences drafts, ExplicitSave saves, DocumentFinalization finalizations, DraftExpiry expiry,
+    Uploads uploads) {
 
         /**
          * Checks the parts.
@@ -55,6 +84,7 @@ final class CloneWrites {
          * @param saves         the explicit save
          * @param finalizations the finalizing
          * @param expiry        the draft expiry
+         * @param uploads       the uploads
          * @throws NullPointerException if a part is {@code null}
          */
         Parts {
@@ -62,6 +92,7 @@ final class CloneWrites {
             Objects.requireNonNull(saves, "saves");
             Objects.requireNonNull(finalizations, "finalizations");
             Objects.requireNonNull(expiry, "expiry");
+            Objects.requireNonNull(uploads, "uploads");
         }
     }
 
@@ -84,18 +115,129 @@ final class CloneWrites {
 
     /**
      * Writes a draft of the author the writer resolved through the directory under the shared side of the maintenance
-     * lock; see {@link StoreWriter#draft}.
+     * lock; see {@link StoreWriter#draft(Caller, DocumentKey, List, Map, String)}. A put by blob id among the edits is
+     * {@link StoreOutcome#MALFORMED} ({@value Uploads#RAW_BLOB}); the binaries become puts by the ids of their uploads
+     * after the issuer check ({@link Uploads#resolve}), and once the draft commit is written their upload references
+     * are deleted ({@link Uploads#delete}). Nothing is written for a refused edit or binary.
      */
-    StoreResult<String> draft(Author author, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        return clone.guard().shared(() -> parts.drafts().write(author, key, edits, message));
+    StoreResult<String> draft(Author author, DocumentKey key, List<GitTreeEdit> edits, Map<String, BinaryRef> binaries,
+            String message) {
+        return draft(author, key, edits, binaries, message, false);
     }
 
     /**
      * Writes a draft only where the author holds none, under the shared side of the maintenance lock; see
-     * {@link StoreWriter#newDraft}.
+     * {@link StoreWriter#newDraft(Caller, DocumentKey, List, Map, String)}; the edits and binaries are checked and
+     * resolved as for {@link #draft}.
      */
-    StoreResult<String> newDraft(Author author, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        return clone.guard().shared(() -> parts.drafts().writeNew(author, key, edits, message));
+    StoreResult<String> newDraft(Author author, DocumentKey key, List<GitTreeEdit> edits,
+            Map<String, BinaryRef> binaries, String message) {
+        return draft(author, key, edits, binaries, message, true);
+    }
+
+    private StoreResult<String> draft(Author author, DocumentKey key, List<GitTreeEdit> edits,
+            Map<String, BinaryRef> binaries, String message, boolean onlyNew) {
+        List<GitTreeEdit> copy = List.copyOf(Objects.requireNonNull(edits, "edits"));
+        Map<String, BinaryRef> handles = Map.copyOf(Objects.requireNonNull(binaries, "binaries"));
+        if (Uploads.holdsRawBlob(copy)) {
+            return StoreResult.of(StoreOutcome.MALFORMED, Uploads.RAW_BLOB);
+        }
+        return clone.guard().shared(() -> {
+            var resolved = parts.uploads().resolve(handles);
+            if (!resolved.isOk()) {
+                return new StoreResult<String>(resolved.outcome(), null, resolved.detail());
+            }
+            Uploads.Resolved puts = Objects.requireNonNull(resolved.value());
+            List<GitTreeEdit> all = new ArrayList<>(copy);
+            all.addAll(puts.puts());
+            StoreResult<String> written = onlyNew ? parts.drafts().writeNew(author, key, all, message)
+                    : parts.drafts().write(author, key, all, message);
+            if (written.isOk()) {
+                parts.uploads().delete(puts.consumed());
+            }
+            return written;
+        });
+    }
+
+    /**
+     * Uploads content of a declared length under the shared side of the maintenance lock; see
+     * {@link StoreWriter#upload}.
+     */
+    StoreResult<BinaryRef> upload(InputStream content, long length) {
+        return parts.uploads().upload(content, length, Uploads.LIMIT_BYTES);
+    }
+
+    /**
+     * Opens the content of a file of a document at the tip of its target branch, a commit or one of its versions, under
+     * the shared side of the maintenance lock; see {@link StoreWriter#open}. The reader the content is opened on is
+     * handed to the content, which closes it; on every other path it is closed here.
+     */
+    StoreResult<BinaryContent> open(DocumentKey key, String path, String at) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(path, "path");
+        Objects.requireNonNull(at, "at");
+        if (!DocumentPaths.belongs(key, path)) {
+            return StoreResult.of(StoreOutcome.MALFORMED, OPEN_PATH);
+        }
+        return clone.guard().shared(() -> {
+            Repository repository = clone.repository();
+            ObjectReader reader = repository.newObjectReader();
+            boolean handedOver = false;
+            // a walk on the caller's reader leaves the reader open when it closes (JGit 7.8.1 RevWalk(ObjectReader))
+            try (RevWalk walk = new RevWalk(reader)) {
+                var start = start(repository, key, at);
+                if (!start.isOk()) {
+                    return new StoreResult<BinaryContent>(start.outcome(), null, start.detail());
+                }
+                RevCommit commit = RepositoryReader.parseCommit(walk, Objects.requireNonNull(start.value()));
+                Optional<RepositoryReader.PathEntry> entry = RepositoryReader.findEntry(reader, path, commit.getTree());
+                if (entry.isEmpty() || !isFile(entry.get().rawMode())) {
+                    return notFound();
+                }
+                GitResult<BlobStreams.OpenBlob> opened = new BlobStreams().open(reader, entry.get().objectId(),
+                        Uploads.LIMIT_BYTES);
+                if (!opened.isOk()) {
+                    return StoreResult.<BinaryContent>passOn(opened);
+                }
+                handedOver = true;
+                return StoreResult.ok(new BinaryContent(reader, Objects.requireNonNull(opened.value())));
+            } catch (MissingObjectException | IncorrectObjectTypeException e) {
+                return notFound();
+            } catch (IOException e) {
+                return StoreResult.<BinaryContent>passOn(GitResult.of(GitOutcome.FAILED,
+                        "open: " + e.getClass().getSimpleName()));
+            } finally {
+                if (!handedOver) {
+                    reader.close();
+                }
+            }
+        });
+    }
+
+    /** Whether a raw mode is that of a file: a regular or an executable one. */
+    private static boolean isFile(int rawMode) {
+        return FileMode.REGULAR_FILE.equals(rawMode) || FileMode.EXECUTABLE_FILE.equals(rawMode);
+    }
+
+    private static <V> StoreResult<V> notFound() {
+        return StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, OPEN_NOT_FOUND));
+    }
+
+    /**
+     * The commit or version an {@code at} of {@link #open} names: a full commit id, the target branch of the document
+     * ({@link StoreReferences#target(DocumentKey)}) for its tip, or a version reference of the document
+     * ({@link StoreReferences#versions(DocumentKey)}).
+     */
+    private static StoreResult<ObjectId> start(Repository repository, DocumentKey key, String at) throws IOException {
+        if (GitIdentity.isFullCommitId(at)) {
+            return StoreResult.ok(ObjectId.fromString(at));
+        }
+        if (!at.equals(StoreReferences.target(key)) && !at.startsWith(StoreReferences.versions(key))) {
+            return StoreResult.of(StoreOutcome.MALFORMED, OPEN_AT);
+        }
+        Ref ref = repository.exactRef(at);
+        @Nullable ObjectId id = ref == null ? null : ref.getObjectId();
+        return id == null ? notFound() : StoreResult.ok(id);
     }
 
     /** Checks an attestation as {@link #save} checks it; see {@link StoreWriter#checkAttestation}. */

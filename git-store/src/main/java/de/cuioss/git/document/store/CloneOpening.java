@@ -197,6 +197,14 @@ final class CloneOpening {
             return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.NOT_A_REPOSITORY), null,
                     storeRepository.alias() + ": " + StoreWriter.FOREIGN_CLONE);
         }
+        try {
+            // per clone, never process-wide: the push and the collection of this clone read it (Uploads)
+            Uploads.boundDeltaSearch(repository);
+        } catch (IOException e) {
+            repository.close();
+            return StoreResult.passOn(DraftReferences.<StoreClone>failure(storeRepository.alias(),
+                    storeRepository.alias(), e));
+        }
         var identities = new CommitIdentities(configuration.commit(), user);
         var updater = new ReferenceUpdater(new InCoreWriter());
         int attempts = configuration.save().maxAttempts();
@@ -223,13 +231,16 @@ final class CloneOpening {
                 events, new AnchorEngine(bareClone, new AnchorEngine.Selection(anchor, configuration.anchor()),
                         operations, user, committing, attempts, events, hold),
                 closed, hold);
+        var uploads = new Uploads(storeRepository.alias(), repository, guard, clock);
         var writes = new CloneWrites(bareClone, new CloneWrites.Parts(
                         new DraftReferences(storeRepository.alias(), repository, updater, identities, clock, attempts),
-                        new ExplicitSave(bareClone, operations, user, committing, attempts, pause, events, hold),
+                        new ExplicitSave(bareClone, operations, user, committing, attempts, pause, events, hold,
+                                uploads),
                         new DocumentFinalization(bareClone, operations, user, committing, attempts, pause, events,
                                 hold),
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),
-                                attempts)),
+                                attempts),
+                        uploads),
                 schedules::triggerDueCheck, configuration.commit().requiredTrailers());
         var authored = AuthoredWrites.over(writes, providers.persons());
         var opened = new StoreClone(bareClone, events, listeners,

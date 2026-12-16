@@ -174,10 +174,11 @@ import org.jspecify.annotations.Nullable;
  * commit as soon as {@code main} holds it, before the version reference is pushed, so also for an
  * {@link StoreOutcome#INCOMPLETE} finalize, and the {@link Version} of a complete finalize before the emission.
  * <p>
- * Every blob the finalize copies from the fetched working or collection branch is read bounded by
- * {@link ExplicitSave#BLOB_LIMIT}; a larger one ends the attempt like an unreadable object, as the passed-on
- * {@link GitOutcome#FAILED} naming the class of the exception. So does a fetched commit that JGit 7.8.1 cannot parse,
- * and a tree of one that ends inside an entry: every commit parse, commit walk and tree walk of an attempt, the in-core
+ * The finalize copies no blob through memory: every path it takes from the fetched working or collection branch is
+ * a {@link GitTreeEdit.PutBlob} by the blob id the source holds, so a binary of any size is finalized without its bytes
+ * being read (GDR-CORE-16). A fetched commit that JGit 7.8.1 cannot parse, and a tree of one that ends inside an
+ * entry, end the attempt as the passed-on {@link GitOutcome#FAILED} naming the class of the exception: every commit
+ * parse, commit walk and tree walk of an attempt, the in-core
  * merge of {@code git-core} included, goes through {@link RepositoryReader}, which turns JGit's unchecked parse failure
  * into a {@link org.eclipse.jgit.errors.CorruptObjectException} keeping it as the cause. The version commit is written
  * by {@link InCoreWriter#write}, whose {@code DirCache.read} of JGit 7.8.1 reads every subtree of the first parent
@@ -607,7 +608,7 @@ final class DocumentFinalization {
         MergeResult merge = RepositoryReader.read(state.source(), "commit",
                 () -> merger.merge(repository, main.name(), state.source().name()));
         return switch (merge) {
-            case MergeResult.Merged(String treeId) -> puts(repository,
+            case MergeResult.Merged(String treeId) -> puts(
                     changes(repository, commitTree(repository, main), ObjectId.fromString(treeId), null));
             case MergeResult.Conflicting(List<String> paths) -> passedOn(GitOutcome.CONFLICT,
                     request.source() + ": " + paths.size() + " conflicting paths");
@@ -658,7 +659,7 @@ final class DocumentFinalization {
         if (changedOnMain > 0) {
             return passedOn(GitOutcome.CONFLICT, request.source() + ": " + changedOnMain + CHANGED_ON_MAIN);
         }
-        return puts(repository, changes);
+        return puts(changes);
     }
 
     /** Whether a path has the same mode and object id in two trees, an absent tree or path counting as absent. */
@@ -692,7 +693,7 @@ final class DocumentFinalization {
     /**
      * The changed paths from one tree to another: a put of every file that differs or is new, a delete of every file
      * the second tree lacks; with a key, only the paths that belong to it. No blob is read: a put of a gitlink ends the
-     * changes as {@link StoreOutcome#MALFORMED} with {@value #GITLINK} before {@link #puts} reads any content.
+     * changes as {@link StoreOutcome#MALFORMED} with {@value #GITLINK} before {@link #puts} builds an edit.
      */
     private static StoreResult<List<Change>> changes(Repository repository, @Nullable ObjectId from, ObjectId to,
             @Nullable DocumentKey key) throws IOException {
@@ -747,9 +748,12 @@ final class DocumentFinalization {
         });
     }
 
-    /** Reads the content of every put among the changes, keeping its mode; a delete stays a delete. */
-    private static StoreResult<List<GitTreeEdit>> puts(Repository repository, StoreResult<List<Change>> changes)
-            throws IOException {
+    /**
+     * The edits of the changes: a {@link GitTreeEdit.PutBlob} of every put by the blob id the source tree holds, keeping
+     * its mode, and a delete as a delete. No blob is read: the version commit references the blobs the source holds,
+     * so a binary of any size is finalized without being held in memory (GDR-CORE-16).
+     */
+    private static StoreResult<List<GitTreeEdit>> puts(StoreResult<List<Change>> changes) {
         if (!changes.isOk()) {
             return new StoreResult<>(changes.outcome(), null, changes.detail());
         }
@@ -759,8 +763,7 @@ final class DocumentFinalization {
             if (blob == null) {
                 edits.add(new GitTreeEdit.Delete(change.path()));
             } else {
-                byte[] content = ExplicitSave.readBlob(repository, blob);
-                edits.add(new GitTreeEdit.Put(change.path(), content, mode(change.mode())));
+                edits.add(new GitTreeEdit.PutBlob(change.path(), blob.name(), mode(change.mode())));
             }
         }
         return StoreResult.ok(edits);

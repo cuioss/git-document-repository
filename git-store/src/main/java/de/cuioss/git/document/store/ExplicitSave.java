@@ -164,16 +164,21 @@ import org.jspecify.annotations.Nullable;
  * is read and the commit of a {@link SaveResult.Saved} before that emission, so an exception of an observer, which
  * replaces the result, leaves the caller the commit (GDR-STORE-10).
  * <p>
- * Every blob the save reads, of the draft and of the fetched base, is read bounded by {@link #BLOB_LIMIT}; a larger one
- * ends the attempt like an unreadable object, as the passed-on {@link GitOutcome#FAILED} naming the class of the
- * exception only. So does a commit of the draft or of the fetched history that JGit 7.8.1 cannot parse, and a tree of
- * the draft or of the fetched base that ends inside an entry where the save reads it: every commit parse and commit
- * walk of an attempt, and every read of those trees by the save itself, goes through {@link RepositoryReader}, which turns
- * JGit's unchecked parse failure into a {@link CorruptObjectException} keeping it as the cause. The save commit is
- * written by {@link InCoreWriter#write}, whose {@code DirCache.read} of JGit 7.8.1 reads every subtree of the fetched
- * base; it runs that read through {@link RepositoryReader} as well, so a truncated subtree of the base outside the
- * paths the save reads ends the save as the passed-on {@link GitOutcome#FAILED} with the same
- * {@link CorruptObjectException}.
+ * The save copies the draft's files into the save commit by their blob ids ({@link GitTreeEdit.PutBlob}), reading no
+ * blob of the draft, so a binary of any size is saved without being held in memory (GDR-STORE-27). A step's binaries,
+ * uploads of the writer ({@link SaveStep.Edits#binaries()}), become puts by blob id the same way; a
+ * {@link GitTreeEdit.PutBlob} among a step's edits, a handle of another writer and a consumed one end the save as
+ * {@link StoreOutcome#MALFORMED} ({@link Uploads}), and the upload references of the binaries are deleted once the
+ * push was accepted. Every blob the save does read, one the step reads through its view and one of the fetched
+ * history, is read bounded by {@link #BLOB_LIMIT}; a larger one ends the attempt like an unreadable object, as the
+ * passed-on {@link GitOutcome#FAILED} naming the class of the exception only. So does a commit of the draft or of the
+ * fetched history that JGit 7.8.1 cannot parse, and a tree of the draft or of the fetched base that ends inside an
+ * entry where the save reads it: every commit parse and commit walk of an attempt, and every read of those trees by the
+ * save itself, goes through {@link RepositoryReader}, which turns JGit's unchecked parse failure into a
+ * {@link CorruptObjectException} keeping it as the cause. The save commit is written by {@link InCoreWriter#write},
+ * whose {@code DirCache.read} of JGit 7.8.1 reads every subtree of the fetched base; it runs that read through
+ * {@link RepositoryReader} as well, so a truncated subtree of the base outside the paths the save reads ends the save
+ * as the passed-on {@link GitOutcome#FAILED} with the same {@link CorruptObjectException}.
  * <p>
  * The tree reads of an attempt, the changed paths, the conflict and overlap checks, the draft's edits, the check
  * whether the edits leave the target's tree as it is and the step's read-only view, are in the package-private
@@ -283,6 +288,7 @@ final class ExplicitSave {
     private final LeasePause pause;
     private final StoreEvents events;
     private final BranchHold hold;
+    private final Uploads uploads;
     private final InCoreWriter writer = new InCoreWriter();
     private final ReferenceUpdater updater = new ReferenceUpdater(writer);
 
@@ -362,14 +368,16 @@ final class ExplicitSave {
      * @param events     the notification seam of the writer, told of the moved references after the locks were
      *                   released
      * @param hold       the hold of the branches of the clone, through which every attempt fetches (GDR-STORE-26)
+     * @param uploads    the uploads of the clone, which resolve the binaries of a step
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if {@code attempts} is less than 1
      */
     // the seams of one save, each a part of the clone the opening builds once
     @SuppressWarnings("java:S107")
     ExplicitSave(Clone clone, RepositoryOperations operations, TechnicalUser user, Committing committing,
-            int attempts, LeasePause pause, StoreEvents events, BranchHold hold) {
+            int attempts, LeasePause pause, StoreEvents events, BranchHold hold, Uploads uploads) {
         this.hold = Objects.requireNonNull(hold, "hold");
+        this.uploads = Objects.requireNonNull(uploads, "uploads");
         this.clone = Objects.requireNonNull(clone, "clone");
         this.operations = Objects.requireNonNull(operations, "operations");
         this.user = Objects.requireNonNull(user, "user");
@@ -554,7 +562,7 @@ final class ExplicitSave {
                 List<GitTreeEdit> edits = Objects.requireNonNull(edited.value());
                 @Nullable SaveStep step = request.step();
                 if (step == null) {
-                    return apply(request, drafted, base, edits);
+                    return apply(request, drafted, base, edits, List.of());
                 }
                 var stepped = step(request, step, new SaveTrees.View(repository, baseCommit, edits));
                 SaveResult.@Nullable NotSaved ended = stepped.ended();
@@ -566,7 +574,7 @@ final class ExplicitSave {
                 if (!overlapping.isEmpty()) {
                     return Optional.of(new SaveResult.Conflicting(overlapping));
                 }
-                return apply(request, drafted, base, merged);
+                return apply(request, drafted, base, merged, stepped.consumed());
             }
         } catch (IOException e) {
             return Optional.of(failed(request, e));
@@ -589,13 +597,32 @@ final class ExplicitSave {
         } catch (UncheckedIOException e) {
             String type = e.getClass().getName();
             LOGGER.debug("The save step of a save in %s failed to read or write: %s", clone.alias(), type);
-            return new Stepped(null, notSaved(GitOutcome.FAILED, request.target() + STEP_FAILED + type));
+            return new Stepped(null, notSaved(GitOutcome.FAILED, request.target() + STEP_FAILED + type), List.of());
         }
         return switch (outcome) {
-            case SaveStep.Edits(List<GitTreeEdit> edits) -> new Stepped(edits, null);
+            case SaveStep.Edits(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries) -> stepped(edits, binaries);
             case SaveStep.Refusal(StoreOutcome refused) -> new Stepped(null,
-                    new SaveResult.NotSaved(refused, request.target() + STEP_REFUSED));
+                    new SaveResult.NotSaved(refused, request.target() + STEP_REFUSED), List.of());
         };
+    }
+
+    /**
+     * The edits of a step with its binaries: a put by blob id among its edits is {@link StoreOutcome#MALFORMED}
+     * ({@value Uploads#RAW_BLOB}), and every binary becomes a put by the id of its upload after the issuer check
+     * ({@link Uploads#resolve}); nothing is written.
+     */
+    private Stepped stepped(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries) {
+        if (Uploads.holdsRawBlob(edits)) {
+            return new Stepped(null, new SaveResult.NotSaved(StoreOutcome.MALFORMED, Uploads.RAW_BLOB), List.of());
+        }
+        var resolved = uploads.resolve(binaries);
+        if (!resolved.isOk()) {
+            return new Stepped(null, SaveResult.NotSaved.of(resolved), List.of());
+        }
+        Uploads.Resolved puts = Objects.requireNonNull(resolved.value());
+        List<GitTreeEdit> all = new ArrayList<>(edits);
+        all.addAll(puts.puts());
+        return new Stepped(all, null, puts.consumed());
     }
 
     /**
@@ -638,10 +665,11 @@ final class ExplicitSave {
      * branch and settles the draft. A write that failed because the signing key source did not sign ends the save with
      * the outcome of the source. A local branch that cannot be moved after the remote accepted the commit does not undo
      * the save: it is logged by the class of the error only, and the next fetch mirrors the remote branch into the
-     * clone.
+     * clone. Once the push was accepted, the upload references of the step's binaries are deleted
+     * ({@link Uploads#delete}); a save that writes no commit leaves them to the draft expiry.
      */
-    private Optional<SaveResult> apply(Request request, Drafted drafted, Base base, List<GitTreeEdit> edits)
-            throws IOException {
+    private Optional<SaveResult> apply(Request request, Drafted drafted, Base base, List<GitTreeEdit> edits,
+            List<Uploads.Consumed> consumed) throws IOException {
         if (leavesTargetAsItIs(clone.repository(), base, edits)) {
             return Optional.of(unchanged(request, drafted.draft(), base));
         }
@@ -705,6 +733,7 @@ final class ExplicitSave {
             LOGGER.warn(GitStoreLogMessages.WARN.LOCAL_BRANCH_NOT_MOVED, clone.alias(), request.target(), type);
         }
         settle(request.draft(), draft);
+        uploads.delete(consumed);
         return Optional.of(new SaveResult.Saved(commit));
     }
 
@@ -866,10 +895,12 @@ final class ExplicitSave {
     /**
      * What the per-attempt step decided: the edits to add, or the result that ends the save.
      *
-     * @param edits the step's edits; {@code null} when the save ended
-     * @param ended the result that ends the save; {@code null} when the step returned edits
+     * @param edits    the step's edits, its binaries as puts by blob id included; {@code null} when the save ended
+     * @param ended    the result that ends the save; {@code null} when the step returned edits
+     * @param consumed the uploads the step's binaries consume, deleted once the save is pushed
      */
-    private record Stepped(@Nullable List<GitTreeEdit> edits, SaveResult.@Nullable NotSaved ended) {
+    private record Stepped(@Nullable List<GitTreeEdit> edits, SaveResult.@Nullable NotSaved ended,
+    List<Uploads.Consumed> consumed) {
     }
 
     /**

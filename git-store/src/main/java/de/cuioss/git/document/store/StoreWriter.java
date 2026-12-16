@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.store;
 
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -228,12 +229,36 @@ public final class StoreWriter implements AutoCloseable {
      * @param edits   the edits, applied onto the draft's current tree
      * @param message the commit message
      * @return {@link StoreOutcome#OK} with the full id of the draft commit, the non-success of the directory,
-     *         {@link StoreOutcome#MALFORMED} for a pseudonym outside {@code [A-Za-z0-9-]+}, or the passed-on Git
-     *         outcome that prevented the write
+     *         {@link StoreOutcome#MALFORMED} for a pseudonym outside {@code [A-Za-z0-9-]+} or a
+     *         {@link GitTreeEdit.PutBlob} among the edits (detail {@code edits: a put by blob id is not accepted}), or
+     *         the passed-on Git outcome that prevented the write
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        return clone.authored().draft(caller, key, edits, message);
+        return clone.authored().draft(caller, key, edits, Map.of(), message);
+    }
+
+    /**
+     * Writes an intermediate save with binaries: {@link #draft(Caller, DocumentKey, List, String)}, with each upload of
+     * this writer ({@link #upload}) put at its path as a regular file that references the uploaded blob by its id, so
+     * the content is never read into memory (GDR-STORE-27). Once the draft commit is written, the upload references of
+     * the binaries are deleted: the draft keeps their blobs, and a handle cannot be used again.
+     *
+     * @param caller   the caller, whose pseudonym names the draft reference and the commit's author
+     * @param key      the document or entry
+     * @param edits    the edits, applied onto the draft's current tree
+     * @param binaries the upload per path, possibly none; a path both name is refused by the commit writer
+     * @param message  the commit message
+     * @return the results of {@link #draft(Caller, DocumentKey, List, String)}, and {@link StoreOutcome#MALFORMED} with
+     *         nothing written for a handle another writer issued (detail {@code binaries: not an upload of this writer})
+     *         or one whose upload a draft or save consumed or the expiry deleted (detail
+     *         {@code binaries: the upload was consumed})
+     * @throws NullPointerException if an argument, a path or a handle is {@code null}; an exception of the directory
+     *                              propagates unchanged
+     */
+    public StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
+            Map<String, BinaryRef> binaries, String message) {
+        return clone.authored().draft(caller, key, edits, binaries, message);
     }
 
     /**
@@ -251,7 +276,73 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<String> newDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        return clone.authored().newDraft(caller, key, edits, message);
+        return clone.authored().newDraft(caller, key, edits, Map.of(), message);
+    }
+
+    /**
+     * Writes the first intermediate save of a document with binaries: {@link #newDraft(Caller, DocumentKey, List,
+     * String)}, with the binaries put and their upload references deleted as by
+     * {@link #draft(Caller, DocumentKey, List, Map, String)}.
+     *
+     * @param caller   the caller, whose pseudonym names the draft reference and the commit's author
+     * @param key      the document or entry
+     * @param edits    the edits, applied onto the tip of the local target branch, else of {@code main}
+     * @param binaries the upload per path, possibly none
+     * @param message  the commit message
+     * @return the results of {@link #draft(Caller, DocumentKey, List, Map, String)}, or the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} when the caller holds a draft of the document
+     * @throws NullPointerException if an argument, a path or a handle is {@code null}; an exception of the directory
+     *                              propagates unchanged
+     */
+    public StoreResult<String> newDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
+            Map<String, BinaryRef> binaries, String message) {
+        return clone.authored().newDraft(caller, key, edits, binaries, message);
+    }
+
+    /**
+     * Uploads binary content of a declared length into the clone, streamed from the caller and never held whole in
+     * memory (GDR-STORE-27). The content is stored as one blob, packed whole by {@code git-core}
+     * ({@link de.cuioss.git.document.core.BlobStreams}), and kept by a reference {@code refs/uploads/<ulid>} of the
+     * clone, which is never pushed, until a draft or save consumes the returned handle. An upload no draft or save
+     * consumes is deleted by {@link #expireDrafts} once its time lies at or before the cutoff. The upload runs under
+     * the shared side of the maintenance lock, like a draft.
+     *
+     * @param content the content, read up to one byte past the declared length; the caller closes it
+     * @param length  the length of the content in bytes, declared before it is read; at most 16 MiB
+     * @return {@link StoreOutcome#OK} with the handle; the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#REFUSED_BY_POLICY} for a negative length or one above the
+     *         limit, refused before a byte is read, or a stream shorter or longer than declared, nothing referenced; the
+     *         passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} for an I/O failure, naming the class of
+     *         the exception only
+     * @throws NullPointerException     if {@code content} is {@code null}
+     * @throws IllegalArgumentException if the writer's clock lies outside the range of a ULID
+     */
+    public StoreResult<BinaryRef> upload(InputStream content, long length) {
+        return clone.writes().upload(content, length);
+    }
+
+    /**
+     * Opens the content of a file of a document as a stream (GDR-STORE-27): at the tip of its target branch, at a
+     * commit, or at one of its versions. The size of the blob is checked before it is opened, and a blob of at least
+     * 64 KiB stored whole is read piece by piece; JGit 7.8.1 rebuilds a blob stored as a delta in memory. The caller
+     * closes the returned content.
+     *
+     * @param key  the document or entry
+     * @param path the repository-relative path of a file of the document
+     * @param at   a full commit id, the target branch of the document ({@link StoreReferences#target(DocumentKey)})
+     *             for its tip, or a version reference of the document ({@link Version#reference()})
+     * @return {@link StoreOutcome#OK} with the open content; {@link StoreOutcome#MALFORMED} for a path that belongs to
+     *         no file of the document (detail {@code path: not a file of the document}) or an {@code at} of another
+     *         form (detail {@code at: not a commit, the target branch or a version of the document}); the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} (detail {@code open: no such file}) for a missing
+     *         commit, branch, version or file; the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#REFUSED_BY_POLICY} for a blob above 16 MiB, not opened;
+     *         the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} for an I/O failure or an object JGit
+     *         cannot read, naming the class of the exception only
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public StoreResult<BinaryContent> open(DocumentKey key, String path, String at) {
+        return clone.writes().open(key, path, at);
     }
 
     /**

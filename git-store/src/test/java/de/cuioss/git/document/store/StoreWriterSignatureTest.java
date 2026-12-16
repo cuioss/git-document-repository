@@ -99,13 +99,21 @@ class StoreWriterSignatureTest {
     }
 
     /**
+     * The reads of the writer that take a {@link DocumentKey}: they write nothing, so they name no author.
+     * {@link StoreWriter#open} reads the content of a file of a document (GDR-STORE-27).
+     */
+    private static final Set<String> KEYED_READS = Set.of("open");
+
+    /**
      * The public write entry points of the writer, found by their signature, not by name: a public method that takes a
-     * {@link DocumentKey} writes a document of the store and so resolves its author, whatever it is called. A write
-     * added later is found, and checked by the signature tests, without this class changing.
+     * {@link DocumentKey} writes a document of the store and so resolves its author, whatever it is called, unless it
+     * is one of the named {@link #KEYED_READS}. A write added later is found, and checked by the signature tests,
+     * without this class changing.
      */
     private static List<Method> writes() {
         return Arrays.stream(StoreWriter.class.getMethods())
                 .filter(method -> Arrays.asList(method.getParameterTypes()).contains(DocumentKey.class))
+                .filter(method -> !KEYED_READS.contains(method.getName()))
                 .toList();
     }
 

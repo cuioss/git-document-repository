@@ -196,20 +196,40 @@ public interface SaveStep {
     /**
      * Edits to add to the save commit of the attempt. They are applied after the draft's edits; an edit on a path the
      * draft also changed replaces the draft's edit of that path.
+     * <p>
+     * The binaries put uploads of the writer ({@link StoreWriter#upload}) at paths, each as a regular file referencing
+     * the uploaded blob by its id; they are applied with the edits, and a path both name is refused by the commit
+     * writer. A {@link GitTreeEdit.PutBlob} among the edits, a handle of another writer and one whose upload a draft or
+     * save already consumed end the save as {@link StoreOutcome#MALFORMED} with a fixed detail naming the field, nothing
+     * pushed. The upload references of the binaries are deleted once the save is pushed.
      *
-     * @param edits the edits, possibly none
+     * @param edits    the edits, possibly none
+     * @param binaries the upload per path, possibly none
      * @since 0.1
      */
-    record Edits(List<GitTreeEdit> edits) implements Outcome {
+    record Edits(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries) implements Outcome {
 
         /**
-         * Copies the edits.
+         * Copies the edits and the binaries.
          *
-         * @param edits the edits
-         * @throws NullPointerException if {@code edits} or one of its elements is {@code null}
+         * @param edits    the edits
+         * @param binaries the upload per path
+         * @throws NullPointerException if {@code edits}, {@code binaries} or one of their elements, keys or values is
+         *                              {@code null}
          */
         public Edits {
             edits = List.copyOf(Objects.requireNonNull(edits, "edits"));
+            binaries = Map.copyOf(Objects.requireNonNull(binaries, "binaries"));
+        }
+
+        /**
+         * Edits without binaries.
+         *
+         * @param edits the edits, possibly none
+         * @throws NullPointerException if {@code edits} or one of its elements is {@code null}
+         */
+        public Edits(List<GitTreeEdit> edits) {
+            this(edits, Map.of());
         }
     }
 
