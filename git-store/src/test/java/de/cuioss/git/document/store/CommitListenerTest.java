@@ -1158,13 +1158,15 @@ class CommitListenerTest {
         var y2 = commit(repository, SCRATCH, files(), y1);
         var dispatch = new ListenerDispatch(word(), repository);
         var bothInside = new CountDownLatch(2);
+        var xInside = new CountDownLatch(1);
+        var yInside = new CountDownLatch(1);
         var onX = new Recording();
         var onY = new Recording();
 
-        try (var xSubscription = dispatch.subscribe(xBranch,
-                     crossing(onX, bothInside, dispatch, new StoreEvents.Update(yBranch, y1.name(), y2.name())));
-             var ySubscription = dispatch.subscribe(yBranch,
-                     crossing(onY, bothInside, dispatch, new StoreEvents.Update(xBranch, x1.name(), x2.name())))) {
+        try (var xSubscription = dispatch.subscribe(xBranch, crossing(onX, xInside, bothInside, dispatch,
+                     new StoreEvents.Update(yBranch, y1.name(), y2.name())));
+             var ySubscription = dispatch.subscribe(yBranch, crossing(onY, yInside, bothInside, dispatch,
+                     new StoreEvents.Update(xBranch, x1.name(), x2.name())))) {
             point(repository, xBranch, x2);
             point(repository, yBranch, y2);
             var first = new Thread(() -> dispatch.moved(List.of(new StoreEvents.Update(xBranch, x0.name(),
@@ -1172,6 +1174,10 @@ class CommitListenerTest {
             var second = new Thread(() -> dispatch.moved(List.of(new StoreEvents.Update(yBranch, y0.name(),
                     y1.name()))));
             first.start();
+            // the second trigger starts once the first holds x inside its call: its catch-up of x, which takes a free
+            // subscription by tryLock, could otherwise call the listener of x on the second thread before the first
+            // thread took the lock, and both triggers would wait in x while y is never called
+            assertTrue(xInside.await(WAIT_SECONDS, TimeUnit.SECONDS), "the first trigger is inside the call of x");
             second.start();
             first.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
             second.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
@@ -1185,16 +1191,17 @@ class CommitListenerTest {
     }
 
     /**
-     * A listener that records its commits and, on its first call, waits until the other listener is inside its call
-     * too, then moves the other branch, as a save onto it from within the call would.
+     * A listener that records its commits and, on its first call, signals that it is inside, waits until the other
+     * listener is inside its call too, then moves the other branch, as a save onto it from within the call would.
      */
-    private static CommitListener crossing(Recording recording, CountDownLatch bothInside, ListenerDispatch dispatch,
-            StoreEvents.Update other) {
+    private static CommitListener crossing(Recording recording, CountDownLatch inside, CountDownLatch bothInside,
+            ListenerDispatch dispatch, StoreEvents.Update other) {
         boolean[] crossed = new boolean[1];
         return (branch, commitId) -> {
             recording.committed(branch, commitId);
             if (!crossed[0]) {
                 crossed[0] = true;
+                inside.countDown();
                 bothInside.countDown();
                 try {
                     assertTrue(bothInside.await(WAIT_SECONDS, TimeUnit.SECONDS), "both listeners are inside");
