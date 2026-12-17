@@ -134,9 +134,9 @@ Read the requirements on `main` first; where this spec differs, they apply.
 ## Claim Labels
 
 - OBSERVED: `holders`, `unbound` and `unconfirmed` are called only inside `GitPersonDirectory` in main code (827, 884, 1407 at `a6d44c3`).
-  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: holders/unbound/unconfirmed called only in GitPersonDirectory.java:906,930,1519 (PersonIndex delegates); PersonSave has an unrelated private holders helper
+  - verdict: corroborated | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: the diff of PLAN-21 (1719421e..e5e2b92c, 69 files) touches none of the files this claim names. Earlier evidence: holders/unbound/unconfirmed called only in GitPersonDirectory.java:906,930,1519 (PersonIndex delegates); PersonSave has an unrelated private holders helper
 - OBSERVED: `Catalogs` offers `entry` and `resolve` only (386, 409 at `a6d44c3`).
-  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: Catalogs.java read methods resolve:446 and entry:469 only, no listing method
+  - verdict: corroborated | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: the diff of PLAN-21 (1719421e..e5e2b92c, 69 files) touches none of the files this claim names. Earlier evidence: Catalogs.java read methods resolve:446 and entry:469 only, no listing method
 
 ## Expected Surface
 

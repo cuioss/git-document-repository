@@ -85,6 +85,16 @@ Target layout (per-document kind, numbered kind alike):
   run the two orders against each other with a timeout, add that test and report the result either way; do not change
   the locking without a shown cycle. Not a deliverable.
 
+## Inbound from PLAN-21's landing (2026-12-17)
+
+PLAN-21 shipped as PR #166 (`e5e2b92c`) and unblocks this plan. A kind's attachment limit (`attachments.max-size`) lowers
+`store.binaries.max-size` through the `lowerLimit` of `writer.binaries().upload(...)`; it never raises it. Save and
+finalize copy a document file by blob id and read none of it, so a file above 16 MiB can now be saved and finalized, but
+`StoreIndex.contents` (`StoreIndex.java:801`) and `git-forms`' `CloneReader` (`:413`) still read every file whole at 16 MiB:
+a document whose source is above that is unreadable to the index, and deliverable 6 of this plan (a recorded failed
+document is retried on a new commit) meets it. `SaveStep.Edits` gained the component `binaries`
+(`SaveStep.java:210`); `git-forms` `DraftStaging` and `UnchangedSave` were adapted. No file surface is added.
+
 ## Standing Constraints
 
 - **Names since PLAN-22 (2026-12-11, `main` at `f1f090e`):** the `git-core` types naming a commit or a tree carry the
@@ -126,9 +136,9 @@ Target layout (per-document kind, numbered kind alike):
 - OBSERVED: the layout, the `document` refusal, `state` and `completion` in user data, the numbered entry file and its
   rename from `<ulid>.yaml` are described in `git-forms/doc/design.adoc` § GDR-FORMS-3, GDR-FORMS-5 (stages) and
   GDR-FORMS-9 at `e7dfc32`; `DocumentPaths` in `git-store/doc/design.adoc` at `e7dfc32`.
-  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: GDR-FORMS-3 layout 574-614, state top-level (TransitionStep.java:106), completion in stage part (Stages.java:55), DocumentPaths in git-store design 284; all present at 491e90ec
+  - verdict: corroborated | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: the diff of PLAN-21 (1719421e..e5e2b92c, 69 files) touches none of the files this claim names. Earlier evidence: GDR-FORMS-3 layout 574-614, state top-level (TransitionStep.java:106), completion in stage part (Stages.java:55), DocumentPaths in git-store design 284; all present at 491e90ec
 - HYPOTHESIS: no caller outside the numbered entry needs the file form `<collection>/<id>.<suffix>`.
-  - verdict: contradicted | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: PersonSave.java:89-92,420,480 stores persons/<pseudonym>.yaml in the main collection, DocumentPaths.java:35-40 supports the file form; deliverable 4 keeps it
+  - verdict: contradicted | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: re-grounded at e5e2b92c: PersonSave.java:92 PERSONS in the main collection, 420 key, 479 persons/<pseudonym>.yaml; the switch at 456 only gained PutBlob. Earlier evidence: PersonSave.java:89-92,420,480 stores persons/<pseudonym>.yaml in the main collection, DocumentPaths.java:35-40 supports the file form; deliverable 4 keeps it
 
 ## Expected Surface
 

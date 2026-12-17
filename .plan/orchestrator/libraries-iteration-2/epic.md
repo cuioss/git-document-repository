@@ -46,7 +46,7 @@ Done when every staged plan has landed and nothing the first epic left open is u
 - **PLAN-11** — after PLAN-17 and PLAN-21 (same files of `git-store` and `git-forms`; attachments through PLAN-21).
 - **PLAN-26** — after PLAN-19 (same `Catalogs`, `GitPersonDirectory` and `DirectoryConfiguration` files); before or beside PLAN-20; never in parallel with PLAN-07 or PLAN-19.
 - **PLAN-21** — after PLAN-17 (same `git-store` files), before PLAN-07 and PLAN-11; never in parallel with another
-  `git-store` or `git-core` plan.
+  `git-store` or `git-core` plan. **Shipped 2026-12-17** (landings/PLAN-21.md): PLAN-07 and PLAN-11 are unblocked.
 - **PLAN-14** — after PLAN-11 (uses its reserved block). PLAN-12 and PLAN-13 are retired.
 - **PLAN-15, PLAN-16** — after PLAN-14, in that order (same files of `git-forms`: the chain is PLAN-04, 17, 11, 14, 15, 16). The Audit-Notary side of WS-06 is `handover-audit-notary.md`, for the operator to carry to that repository's
   orchestrator; nothing is written there from this epic.
@@ -361,6 +361,20 @@ Done when every staged plan has landed and nothing the first epic left open is u
   the plans: `AGENTS.md`, "No broad catch or throw", three lines (PR #164, `93e48158`, label `skip-bot-review`, landed
   through the merge queue; `build / conclusion` green, the bot checks skipped).
 
+- 2026-12-17 — **PLAN-21's three owner matters are decided** (operator, handle-open): the rewrite of GDR-STORE-21 is confirmed; the two stale `UNREACHABLE` sentences (`doc/requirements/git-store.adoc:47`, `git-store/doc/design.adoc:449`) are reworded by PR #167 (`b44142cf`, merged on the operator's word); ADR 0015's two open questions (the index and the `git-forms` restore read every file whole at 16 MiB, JGit 7.8.1 rebuilds delta-stored binaries in memory) are accepted as documented limits until a plan needs them.
+- 2026-12-17 — **PLAN-21 shipped** (`binary-content`, PR #166, `e5e2b92c`, delivered by the plan `binary-content-streaming`;
+  landings/PLAN-21.md). One read-only three-layer leaf, every `checked` point re-read at the line: no blocker, no major;
+  twelve minors stay in the record (`profile consolidating`): a re-read of an ended stream in the pack writer, an unchecked
+  JGit exception past `RepositoryReader` on a racing duplicate upload, a rebuild of a delta-stored blob before the size is
+  asked, an upload read under the maintenance lock, refused content stored until the next expiry, a persistent
+  `core.bigFileThreshold` write at every writer open, `NOT_FOUND` for a missing `PutBlob` blob, a test that covers
+  "a collection between upload and save keeps the blob" through a draft only. **Beyond the spec:** save and finalize copy
+  by blob id and the 16 MiB read bound of finalize is gone, which rewrites the requirement GDR-STORE-21; the operator
+  chose the `Binaries` facade (Sonar S6539) and the retirement of an upload handle after a `FAILED` or `UNREACHABLE`
+  push. Inbound notes: PLAN-07, PLAN-11, PLAN-25 (the next `GDR-CORE` number is 17). Candidate lessons: two promoted
+  (`2026-12-17-13-001`, `-002`), five owed to plan-marshall. Sonar re-read is undecidable for a merged pull request; the
+  lane's `0` is not re-verified.
+
 ## Open Defects
 
 - Closed (digest): none is open from the first epic; its findings are deliverables of the container plans — history.md:573-578.
@@ -382,6 +396,8 @@ Done when every staged plan has landed and nothing the first epic left open is u
   **PLAN-17 sent no landing** (`callback-failure-policy-rework-001.md`, kind `finding`: the plan ran outside the ledger from
   a handoff file); `review-gate` for #163 after the merge: 0 threads, 1 review-body finding (CodeRabbit, the
   `AnchorSchedule` Javadoc, true) not disposed, `merge_allowed: false`, and the pull request merged through the queue.
+  **Recurred with PLAN-21** (`binary-content-streaming-008.md`: the three review keys `unknown`; plus the operator closed the
+  functional review four times); `review-gate` for #166: 0 threads, 1 review-body finding not disposed, `merge_allowed: false`.
   [keep: open_item — recurs for every plan-marshall landing until the lane records them]
 
 - **The `quality-gate` command does not run the profile `CLAUDE.md` names** (PLAN-22 candidate 008, checked
@@ -549,5 +565,6 @@ Done when every staged plan has landed and nothing the first epic left open is u
   **Routed 2026-12-16 (orchestrator, second handle-open, confidence 60):** an inbound note in PLAN-11's spec: the plan that
   edits `StoreIndex` tries to show the cycle with a timed test and reports the result; no locking change without a shown cycle.
   [keep: open_item — retire when PLAN-11 ships and reports the result]
+
 
 <!-- condensed: history.md -->

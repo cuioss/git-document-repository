@@ -106,6 +106,16 @@ already-unreadable catalog.
 - **`create` on a pseudonym collision keeps the held pseudonym and answers `NOT_BINDABLE` (kept, owner question 2).**
   Deliverable 6 does not change it: the hold lasts until an entry binds the pair, and writes stay refused meanwhile.
 
+## Inbound from PLAN-21's landing (2026-12-17)
+
+PLAN-21 shipped as PR #166 (`e5e2b92c`) and unblocks this plan. What it changed here: `GitTreeEdit` gained `PutBlob`, so the
+exhaustive `switch` of `PersonSave` (`PersonSave.java:456`) refuses it; `CatalogCheck`'s Javadoc was reworded. The image
+of a person (the use of the `256 KiB` limit in the spec of PLAN-21) takes `writer.binaries()` of `git-store`:
+`upload(stream, length, lowerLimit, check)` with a `BinaryCheck` for format and size, and `store.binaries.max-size` as the
+ceiling a use may lower and never raise. `StoreIndex` and the person index read every file whole at 16 MiB; with the
+ceiling raised above that an uploaded image makes its document unreadable (landings/PLAN-21.md L1-1, ADR 0015:184-187):
+a use here keeps its limit at or below 16 MiB.
+
 ## Standing Constraints
 
 - **Names since PLAN-22 (2026-12-11, `main` at `f1f090e`):** the `git-core` types naming a commit or a tree carry the
