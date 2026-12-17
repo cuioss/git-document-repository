@@ -216,7 +216,7 @@ its declared length, puts the handle into a draft, and later streams the file ba
 BinaryRef handle = value(writer.binaries().upload(requestBody, declaredLength));
 value(writer.binaries().draft(caller, key, List.of(), Map.of(path, handle), message));
 if (!(writer.save(caller, attestation, key, Map.of(), message) instanceof SaveResult.Saved saved)) {
-    return; // Conflicting or NotSaved: nothing pushed, the application answers from the result
+    return; // Conflicting or NotSaved: answer from the result; a failed push may still be published
 }
 
 try (BinaryContent content = value(writer.binaries().open(key, path, saved.commitId()))) {
@@ -238,9 +238,10 @@ streams.
   consumed the upload lives in the clone only. The draft expiry deletes the reference of one left unused and collects
   its blob unless another reference reaches it.
 * *Handle after a failed push.* A save whose push ends as the passed-on `FAILED` may have reached the remote unseen. The
-  handles of its step are then `MALFORMED` (`binaries: the upload was consumed`) until the writer is opened again. The
-  application uploads the content anew. After `REJECTED`, a lost lease included, the handles stay usable
-  (`BinariesTest`).
+  handles of its step are then `MALFORMED` (`binaries: the upload was consumed`) on this writer. A reopened writer
+  refuses them as foreign, so reopening never restores them. The application keeps the result and tells this failure
+  from a confirmed refusal before it recovers. It uploads the content anew, which returns a new handle. After
+  `REJECTED`, a lost lease included, the handles stay usable (`BinariesTest`).
 * *Open.* `at` is the target branch for the tip, a commit id such as `saved.commitId()` of the matched `Saved`, or
   `Version.reference()`. The caller closes the content. `id()` is the blob id and changes exactly when the content
   changes.

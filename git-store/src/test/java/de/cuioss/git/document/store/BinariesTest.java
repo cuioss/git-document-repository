@@ -1110,6 +1110,89 @@ class BinariesTest {
         }
     }
 
+    @Nested
+    @DisplayName("The record of spent handles across the draft expiry")
+    class SpentAcrossExpiry {
+
+        /**
+         * A retired handle with the uploads that issued it and the time of its upload.
+         *
+         * @param uploads  the uploads of the clone
+         * @param handle   the retired handle
+         * @param uploaded the time of the upload, the time of its reference
+         */
+        private record Retired(Uploads uploads, BinaryRef handle, Instant uploaded) {
+        }
+
+        private Repository bareClone() throws IOException {
+            Repository repository = new FileRepositoryBuilder().setGitDir(temp.resolve(word() + ".git").toFile())
+                    .build();
+            repository.create(true);
+            return repository;
+        }
+
+        /** Uploads a content and retires its handle, as a save whose push may have been published does. */
+        private Retired retired(Repository repository) {
+            Instant uploaded = Instant.now();
+            var uploads = new Uploads(word(), repository, new RepositoryGuard(),
+                    Clock.fixed(uploaded, ZoneOffset.UTC), 1L << 24);
+            byte[] content = binary();
+            var handle = value(uploads.upload(new ByteArrayInputStream(content), content.length, 1L << 24,
+                    BinaryCheck.none()));
+            try (var claims = uploads.claims()) {
+                uploads.retire(value(uploads.resolve(Map.of(word() + ".bin", handle), claims)).consumed());
+            }
+            return new Retired(uploads, handle, uploaded);
+        }
+
+        private StoreResult<Uploads.Resolved> resolveAgain(Retired retired) {
+            try (var claims = retired.uploads().claims()) {
+                return retired.uploads().resolve(Map.of(word() + ".bin", retired.handle()), claims);
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: the expiry drops the record of a retired handle whose reference it deleted, and the "
+                + "handle stays refused")
+        void expiryDropsTheRecordOfADeletedReference() throws Exception {
+            try (Repository repository = bareClone()) {
+                var retired = retired(repository);
+                int recorded = retired.uploads().spentCount();
+
+                var stale = retired.uploads().deleteStale(retired.uploaded().plus(Duration.ofDays(1)));
+                var again = resolveAgain(retired);
+
+                assertAll(
+                        () -> assertEquals(1, recorded, "the retired handle was recorded"),
+                        () -> assertEquals(new Uploads.Stale(1, 0), stale, "its reference is deleted"),
+                        () -> assertEquals(0, retired.uploads().spentCount(), "its record is dropped"),
+                        () -> assertEquals(StoreOutcome.MALFORMED, again.outcome(), "the handle is refused"),
+                        () -> assertEquals(Uploads.CONSUMED, again.detail(), "as a consumed one"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: the record of a retired handle whose reference the expiry keeps stays and refuses "
+                + "the handle")
+        void recordOfAKeptReferenceStays() throws Exception {
+            try (Repository repository = bareClone()) {
+                var retired = retired(repository);
+
+                // the reference is younger than the cutoff, so the expiry keeps it
+                var stale = retired.uploads().deleteStale(retired.uploaded().minus(Duration.ofDays(1)));
+                var again = resolveAgain(retired);
+
+                assertAll(
+                        () -> assertEquals(new Uploads.Stale(0, 0), stale, "no reference is deleted"),
+                        () -> assertEquals(1, repository.getRefDatabase().getRefsByPrefix(StoreReferences.UPLOADS)
+                                .size(), "the reference is kept"),
+                        () -> assertEquals(1, retired.uploads().spentCount(), "its record stays"),
+                        () -> assertEquals(StoreOutcome.MALFORMED, again.outcome(), "the handle is refused"),
+                        () -> assertEquals(Uploads.CONSUMED, again.detail(), "as a consumed one"));
+            }
+        }
+    }
+
     @Test
     @DisplayName("GDR-NFR-3: a handle and an open content render no content")
     void renderingsCarryNoContent(@Remote LocalRemote remote) throws Exception {

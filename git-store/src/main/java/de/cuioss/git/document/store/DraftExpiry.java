@@ -59,7 +59,8 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * ({@link StoreReferences#APPLIED}) whose draft no longer exists is deleted the same way, so it keeps no draft commit
  * alive. Every upload reference ({@link StoreReferences#UPLOADS}) whose ULID time lies at or before the same cutoff is
  * deleted expecting its blob ({@link Uploads#deleteStale}), so an upload no draft or save consumed is collected by the
- * same collection; one that is younger is kept, so a collection between an upload and its save keeps the blob. The
+ * same collection, and its handle leaves the handles the uploads record as spent; one that is younger is kept, so a
+ * collection between an upload and its save keeps the blob. The
  * deleted upload references are not part of the returned list, which names drafts only. One that moved meanwhile is
  * skipped; one another process holds locked is tried once more and then left, and once the collection ran the expiry
  * ends as the passed-on {@link GitOutcome#CONFLICT} with the detail {@value #UPLOADS_LOCKED}, so the caller learns the
@@ -137,6 +138,7 @@ final class DraftExpiry {
     private final ReferenceUpdater updater;
     private final Period expiry;
     private final int attempts;
+    private final Uploads uploads;
 
     /**
      * Creates the expiry of a clone.
@@ -147,16 +149,18 @@ final class DraftExpiry {
      * @param updater    the compare-and-delete updater
      * @param expiry     the period after which an unchanged draft is deleted ({@code drafts.expiry})
      * @param attempts   the attempts of a compare-and-delete, at least 1
+     * @param uploads    the uploads of the same clone, whose stale references the expiry deletes
      * @throws NullPointerException if an argument is {@code null}
      */
     DraftExpiry(String alias, Repository repository, RepositoryGuard guard, ReferenceUpdater updater, Period expiry,
-            int attempts) {
+            int attempts, Uploads uploads) {
         this.alias = Objects.requireNonNull(alias, "alias");
         this.repository = Objects.requireNonNull(repository, "repository");
         this.guard = Objects.requireNonNull(guard, "guard");
         this.updater = Objects.requireNonNull(updater, "updater");
         this.expiry = Objects.requireNonNull(expiry, "expiry");
         this.attempts = attempts;
+        this.uploads = Objects.requireNonNull(uploads, "uploads");
     }
 
     /**
@@ -219,11 +223,11 @@ final class DraftExpiry {
         if (!orphans.isOk()) {
             return orphans;
         }
-        Uploads.Stale uploads;
+        Uploads.Stale stale;
         try {
-            uploads = Uploads.deleteStale(repository, cutoff);
-            LOGGER.debug("Stale upload references deleted in %s: %s, left locked: %s", alias, uploads.deleted(),
-                    uploads.locked());
+            stale = uploads.deleteStale(cutoff);
+            LOGGER.debug("Stale upload references deleted in %s: %s, left locked: %s", alias, stale.deleted(),
+                    stale.locked());
         } catch (IOException e) {
             return StoreResult.passOn(DraftReferences.failure(alias, StoreReferences.UPLOADS, e));
         }
@@ -231,7 +235,7 @@ final class DraftExpiry {
         if (!collected.isOk()) {
             return collected;
         }
-        if (uploads.locked() > 0) {
+        if (stale.locked() > 0) {
             // the collection ran; the locked references keep their blobs until a later expiry deletes them
             return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null, UPLOADS_LOCKED);
         }

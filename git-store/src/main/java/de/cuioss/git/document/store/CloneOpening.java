@@ -259,7 +259,7 @@ final class CloneOpening {
                         new DocumentFinalization(bareClone, operations, user, committing, attempts, pause, events,
                                 hold),
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),
-                                attempts),
+                                attempts, uploads),
                         uploads),
                 schedules::triggerDueCheck, configuration.commit().requiredTrailers());
         var authored = AuthoredWrites.over(writes, providers.persons());

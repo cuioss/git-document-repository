@@ -2752,9 +2752,10 @@ save only once its push is accepted. A failed delete is logged at DEBUG by the c
 the draft expiry (<<GDR-STORE-7>>).
 
 A push that ends as the passed-on `FAILED` is ambiguous: the remote may hold the save commit although its
-acknowledgment was lost. The save then retires the handles of its step (`Uploads.retire`). Until the writer is opened
-again, each is `MALFORMED` with `binaries: the upload was consumed`. Their references stay, so no blob is lost, and the
-draft expiry deletes them. `LEASE_REFUSED` and `REJECTED` published nothing and leave the handles usable
+acknowledgment was lost. The save then retires the handles of its step (`Uploads.retire`). On this writer each is
+`MALFORMED` with `binaries: the upload was consumed`. A reopened writer refuses it as foreign, so reopening never
+restores it; the application uploads the content anew. Their references stay, so no blob is lost, and the draft expiry
+deletes them. `LEASE_REFUSED` and `REJECTED` published nothing and leave the handles usable
 (`BinariesTest`).
 
 *Expiry and collection.* The draft expiry deletes every upload reference whose ULID time lies at or before its cutoff.

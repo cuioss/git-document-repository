@@ -18,6 +18,7 @@ package de.cuioss.git.document.store;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.Period;
 
@@ -52,7 +53,8 @@ class DraftExpiryReentryTest {
         try (Repository repository = new InMemoryRepository(new DfsRepositoryDescription(alias))) {
             var guard = RepositoryGuard.of(temp.resolve(alias));
             var expiry = new DraftExpiry(alias, repository, guard, new ReferenceUpdater(new InCoreWriter()),
-                    Period.ofDays(Generators.integers(1, 90).next()), 1);
+                    Period.ofDays(Generators.integers(1, 90).next()), 1,
+                    new Uploads(alias, repository, guard, Clock.systemUTC(), 1));
 
             // a callback of a save, a listener or a contributor runs under the shared side of the maintenance lock
             var result = guard.shared(() -> expiry.expire(Instant.MAX));

@@ -133,6 +133,11 @@ class DraftExpiryTest {
         return Generators.strings("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-", 8, 24).next();
     }
 
+    /** The uploads of a clone, as the writer creates them next to its expiry. */
+    private static Uploads uploads(Repository repository) {
+        return new Uploads(word(), repository, new RepositoryGuard(), Clock.systemUTC(), 1);
+    }
+
     /** A content long enough to be unique among the generated contents of a test. */
     private static byte[] content() {
         return Generators.letterStrings(32, 64).next().getBytes(StandardCharsets.UTF_8);
@@ -651,7 +656,7 @@ class DraftExpiryTest {
 
             try (var repository = new MovingRepository(gitDir.toFile(), draftRef, draftAt)) {
                 var expiryRun = new DraftExpiry(word(), repository, new RepositoryGuard(),
-                        new ReferenceUpdater(new InCoreWriter()), expiry, ATTEMPTS);
+                        new ReferenceUpdater(new InCoreWriter()), expiry, ATTEMPTS, uploads(repository));
 
                 var deleted = value(expiryRun.expire(now));
 
@@ -689,7 +694,7 @@ class DraftExpiryTest {
 
             try (Repository repository = openRepository(gitDir)) {
                 var deleted = value(new DraftExpiry(word(), repository, new RepositoryGuard(),
-                        new ReferenceUpdater(new InCoreWriter()), expiry, ATTEMPTS).expire(now));
+                        new ReferenceUpdater(new InCoreWriter()), expiry, ATTEMPTS, uploads(repository)).expire(now));
 
                 assertAll(
                         () -> assertEquals(List.of(), deleted, "no draft is stale"),
@@ -723,7 +728,7 @@ class DraftExpiryTest {
 
             try (Repository repository = openRepository(gitDir)) {
                 var deleted = value(new DraftExpiry(word(), repository, new RepositoryGuard(),
-                        new ReferenceUpdater(new InCoreWriter()), expiry, ATTEMPTS).expire(now));
+                        new ReferenceUpdater(new InCoreWriter()), expiry, ATTEMPTS, uploads(repository)).expire(now));
 
                 assertAll(
                         () -> assertEquals(List.of(staleRef), deleted, "the stale draft is deleted despite the blob"),
@@ -757,7 +762,7 @@ class DraftExpiryTest {
 
             try (Repository repository = openRepository(gitDir)) {
                 var expiryRun = new DraftExpiry(word(), repository, new RepositoryGuard(),
-                        new ReferenceUpdater(new InCoreWriter()), expiry(), ATTEMPTS);
+                        new ReferenceUpdater(new InCoreWriter()), expiry(), ATTEMPTS, uploads(repository));
 
                 var result = assertDoesNotThrow(() -> expiryRun.expire(time()), "the expiry throws nothing");
 
@@ -784,7 +789,7 @@ class DraftExpiryTest {
             StoreResult<List<String>> result;
             try (Repository repository = openRepository(gitDir)) {
                 result = new DraftExpiry(word(), repository, new RepositoryGuard(),
-                        new ReferenceUpdater(new InCoreWriter()), expiry(), ATTEMPTS).expire(now);
+                        new ReferenceUpdater(new InCoreWriter()), expiry(), ATTEMPTS, uploads(repository)).expire(now);
             }
 
             assertAll(
@@ -808,7 +813,7 @@ class DraftExpiryTest {
             boolean taken;
             try (var repository = new PidTakingRepository(gitDir.toFile())) {
                 result = new DraftExpiry(word(), repository, new RepositoryGuard(),
-                        new ReferenceUpdater(new InCoreWriter()), expiry(), ATTEMPTS).expire(now);
+                        new ReferenceUpdater(new InCoreWriter()), expiry(), ATTEMPTS, uploads(repository)).expire(now);
                 taken = repository.taken();
             }
 
@@ -838,7 +843,8 @@ class DraftExpiryTest {
                 StoreResult<List<String>> result;
                 try (Repository repository = openRepository(gitDir)) {
                     result = new DraftExpiry(alias, repository, new RepositoryGuard(),
-                            new ReferenceUpdater(new InCoreWriter()), expiry(), ATTEMPTS).expire(now);
+                            new ReferenceUpdater(new InCoreWriter()), expiry(), ATTEMPTS, uploads(repository))
+                            .expire(now);
                 }
 
                 var detail = Objects.requireNonNull(result.detail(), "a failure carries a detail");

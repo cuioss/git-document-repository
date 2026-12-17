@@ -546,7 +546,8 @@ final class Uploads {
      * Records uploads as spent without deleting their references, after a save whose push ended as the passed-on
      * {@link GitOutcome#FAILED}: the remote may hold the commit that references the blobs although the save reports no
      * commit. A later {@link #resolve} of such a handle on this instance is {@link StoreOutcome#MALFORMED} with
-     * {@value #CONSUMED}, as for a consumed one, until the writer is opened again. The references stay, so no blob is
+     * {@value #CONSUMED}, as for a consumed one; a reopened writer refuses it with {@value #FOREIGN}, so reopening
+     * never makes it usable again. The references stay, so no blob is
      * lost; the draft expiry deletes them by their ULID time ({@link #deleteStale}). The caller still holds the handles
      * in its {@link Claims}.
      *
@@ -555,6 +556,16 @@ final class Uploads {
      */
     void retire(List<Consumed> retired) {
         retired.forEach(upload -> spent.add(upload.id()));
+    }
+
+    /**
+     * Returns the count of the handles recorded as spent whose reference was not confirmed deleted: consumed handles
+     * whose delete failed and retired handles. The draft expiry lowers it for every reference it deletes.
+     *
+     * @return the count of the recorded handles
+     */
+    int spentCount() {
+        return spent.size();
     }
 
     /**
@@ -567,10 +578,15 @@ final class Uploads {
     }
 
     /**
-     * Deletes every upload reference whose ULID time lies at or before a cutoff, each expecting the blob it was read
-     * at; the caller holds the exclusive side of the maintenance lock, so no upload or consumer runs meanwhile. A
-     * reference below {@link StoreReferences#UPLOADS} whose name is no ULID was not written by this class and is left
+     * Deletes every upload reference of the clone whose ULID time lies at or before a cutoff, each expecting the blob it
+     * was read at; the caller holds the exclusive side of the maintenance lock, so no upload or consumer runs meanwhile.
+     * A reference below {@link StoreReferences#UPLOADS} whose name is no ULID was not written by this class and is left
      * as it is.
+     * <p>
+     * A handle whose reference is deleted here is dropped from the handles recorded as spent: its absent reference
+     * marks it consumed, so a later {@link #resolve} of it stays {@link StoreOutcome#MALFORMED} with
+     * {@value #CONSUMED}. A handle whose reference stays, younger than the cutoff, moved or locked, keeps its record,
+     * which refuses it before its reference is read.
      * <p>
      * JGit 7.8.1.202611041320-r {@code RefUpdate.delete} answers {@code LOCK_FAILURE} both for a reference that no
      * longer holds the expected blob and for one another process holds locked on the same clone. The reference is read
@@ -578,12 +594,14 @@ final class Uploads {
      * still holds the blob is tried once more and, still locked, counted in {@link Stale#locked()}, the rest of the
      * references deleted all the same. The caller reports a non-zero count as cleanup that is incomplete.
      *
-     * @param repository the bare clone
-     * @param cutoff     the cutoff
+     * @param cutoff the cutoff
      * @return the deleted references and those that stayed locked
-     * @throws IOException if the references cannot be listed or read, or one cannot be deleted for an I/O failure
+     * @throws NullPointerException if {@code cutoff} is {@code null}
+     * @throws IOException          if the references cannot be listed or read, or one cannot be deleted for an I/O
+     *                              failure
      */
-    static Stale deleteStale(Repository repository, Instant cutoff) throws IOException {
+    Stale deleteStale(Instant cutoff) throws IOException {
+        Objects.requireNonNull(cutoff, "cutoff");
         int deleted = 0;
         int locked = 0;
         for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.UPLOADS)) {
@@ -593,7 +611,10 @@ final class Uploads {
                 continue;
             }
             switch (deleteStaleOnce(repository, ref.getName(), blob)) {
-                case DELETED -> deleted++;
+                case DELETED -> {
+                    deleted++;
+                    spent.remove(id);
+                }
                 case LOCKED -> locked++;
                 case MOVED -> LOGGER.debug("A stale upload reference moved meanwhile and is left as it is");
             }

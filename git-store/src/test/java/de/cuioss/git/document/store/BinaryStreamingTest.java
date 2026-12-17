@@ -314,7 +314,10 @@ class BinaryStreamingTest {
             sink = new byte[CONTENT_BYTES];
             long largest = recorder.stop();
 
-            assertTrue(largest >= CONTENT_BYTES, () -> "the control allocation is seen, largest " + largest);
+            assertAll(
+                    () -> assertEquals(CONTENT_BYTES, sink.length, "the control allocation is kept"),
+                    () -> assertTrue(largest >= CONTENT_BYTES,
+                            () -> "the control allocation is seen, largest " + largest));
         } finally {
             sink = new byte[0];
         }
