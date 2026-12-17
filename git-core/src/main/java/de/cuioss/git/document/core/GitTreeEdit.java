@@ -22,18 +22,21 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One edit of a tree written in core (GDR-CORE-4): it sets a path to content or deletes it.
+ * One edit of a tree written in core (GDR-CORE-4): it sets a path to content, sets it to a blob the repository already
+ * holds, or deletes it.
  * <p>
  * The path is repository-relative, its segments separated by {@code /}, without a leading or trailing {@code /}. The
  * edit does not check it; {@link InCoreWriter} validates every path before it writes anything and reports an invalid
- * one as {@link GitOutcome#NOT_FOUND}: the path of a {@link Put}, the name it creates, against the rules of all three
- * platforms, Linux, Windows and macOS; the path of a {@link Delete} only against the rules JGit applies on every host.
- * There is no rename edit: a rename is a {@link Delete} of the old path with a {@link Put} of the new one, in one write
- * also when the two differ only in case or composition.
+ * one as {@link GitOutcome#NOT_FOUND}: the path of a {@link Put} or a {@link PutBlob}, the name it creates, against the
+ * rules of all three platforms, Linux, Windows and macOS; the path of a {@link Delete} only against the rules JGit
+ * applies on every host. A {@link PutBlob} creates a name exactly as a {@link Put} does and is checked the same way,
+ * against the other edits and against the first parent's tree; it differs only in where its content comes from. There
+ * is no rename edit: a rename is a {@link Delete} of the old path with a {@link Put} of the new one, in one write also
+ * when the two differ only in case or composition.
  *
  * @since 0.1
  */
-public sealed interface GitTreeEdit permits GitTreeEdit.Put, GitTreeEdit.Delete {
+public sealed interface GitTreeEdit permits GitTreeEdit.Put, GitTreeEdit.PutBlob, GitTreeEdit.Delete {
 
     /**
      * Returns the path the edit applies to.
@@ -43,7 +46,7 @@ public sealed interface GitTreeEdit permits GitTreeEdit.Put, GitTreeEdit.Delete 
     String path();
 
     /**
-     * The mode a {@link Put} writes its path with: one of the three modes of a Git tree entry that points at a blob.
+     * The mode a {@link Put} or a {@link PutBlob} writes its path with: one of the three modes of a Git tree entry that points at a blob.
      *
      * @since 0.1
      */
@@ -139,6 +142,52 @@ public sealed interface GitTreeEdit permits GitTreeEdit.Put, GitTreeEdit.Delete 
         @Override
         public String toString() {
             return "Put[path=" + path + ", length=" + content.length + ", mode=" + mode + "]";
+        }
+    }
+
+    /**
+     * Sets a path to a blob the repository already holds, by its id, with a mode ({@link Mode}); the two-component
+     * constructor writes a regular file (mode {@code 100644}). A file or a directory at the path is replaced.
+     * <p>
+     * The edit carries no content: {@link InCoreWriter} references the blob as it is and takes its length from the
+     * object database, so a blob stored whole, of any size, is written into a tree without being held in memory
+     * (GDR-CORE-16). A blob stored as a pack delta is rebuilt in memory by JGit 7.8.1 {@code Pack.load} for the type
+     * check of {@link RepositoryReader#findBlobSize}; one written through {@link BlobStreams} is packed whole. The blob
+     * is written beforehand, for a large one through {@link BlobStreams}. The id is a full,
+     * 40-digit hexadecimal object id, the syntax of {@link GitIdentity#isFullCommitId(String)}; the writer refuses any
+     * other spelling, and an id the repository holds
+     * no blob under, as {@link GitOutcome#NOT_FOUND}.
+     *
+     * @param path   the repository-relative path
+     * @param blobId the full id of the blob
+     * @param mode   the mode of the file
+     * @since 0.1
+     */
+    record PutBlob(String path, String blobId, Mode mode) implements GitTreeEdit {
+
+        /**
+         * Checks the components.
+         *
+         * @param path   the repository-relative path
+         * @param blobId the full id of the blob
+         * @param mode   the mode of the file
+         * @throws NullPointerException if a component is {@code null}
+         */
+        public PutBlob {
+            Objects.requireNonNull(path, "path");
+            Objects.requireNonNull(blobId, "blobId");
+            Objects.requireNonNull(mode, "mode");
+        }
+
+        /**
+         * Sets a path to a blob as a regular file (mode {@code 100644}).
+         *
+         * @param path   the repository-relative path
+         * @param blobId the full id of the blob
+         * @throws NullPointerException if an argument is {@code null}
+         */
+        public PutBlob(String path, String blobId) {
+            this(path, blobId, Mode.REGULAR_FILE);
         }
     }
 

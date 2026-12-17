@@ -391,7 +391,8 @@ class DebugRecordReferencesTest {
 
         try (var repository = new MovingRepository(gitDir.toFile(), draftRef, now)) {
             var expired = new DraftExpiry(alias, repository, RepositoryGuard.of(gitDir),
-                    new ReferenceUpdater(new InCoreWriter()), Period.ofDays(1), ATTEMPTS).expire(now);
+                    new ReferenceUpdater(new InCoreWriter()), Period.ofDays(1), ATTEMPTS,
+                    new Uploads(alias, repository, RepositoryGuard.of(gitDir), Clock.systemUTC(), 1)).expire(now);
 
             Ref kept = repository.exactRef(draftRef);
             assertAll(

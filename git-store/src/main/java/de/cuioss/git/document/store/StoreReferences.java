@@ -24,8 +24,8 @@ import java.util.regex.Pattern;
 
 /**
  * The reference layout of a repository of the store (GDR-STORE-2): the finalized state, the working and collection
- * branches, the versions, each stored as a Git tag (GDR-STORE-6), the drafts, the applied drafts, the push reference
- * specifications, and the clone-only fetched branches with the fetch reference specifications (GDR-STORE-26).
+ * branches, the versions, each stored as a Git tag (GDR-STORE-6), the drafts, the applied drafts, the uploads, the push
+ * reference specifications, and the clone-only fetched branches with the fetch reference specifications (GDR-STORE-26).
  * <p>
  * Every reference name is built from segments that contain no character git-check-ref-format(1) forbids, no dot and no
  * slash: the collection name ({@code [a-z0-9-]+}, {@link DocumentCollection}), the id ({@link DocumentKey}) and the
@@ -51,6 +51,16 @@ public final class StoreReferences {
      * never pushed, never fetched.
      */
     public static final String APPLIED = "refs/applied/";
+
+    /**
+     * The prefix of every upload reference, {@code refs/uploads/}. The reference {@code refs/uploads/<ulid>} points at
+     * the blob of one upload ({@link Binaries#upload}) and keeps it reachable, so no garbage collection prunes it,
+     * until the draft or save that consumes it references the blob from its commit and deletes the reference; the
+     * draft expiry deletes one whose ULID time lies at or before its cutoff. It lives in the clone only, like
+     * {@link #DRAFTS} and {@link #APPLIED}: outside {@link #PUSH_REF_SPECS} and the fetch reference specifications, so
+     * it is never pushed, fetched or pruned by a fetch, and never listed by a checkpoint.
+     */
+    public static final String UPLOADS = "refs/uploads/";
 
     /**
      * The push reference specifications of the bare clone: the branches, the Git tags and the notes, each to the same name

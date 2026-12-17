@@ -8,10 +8,11 @@ toc::[]
 
 == Overview
 
-`git-core` offers four groups of operations; xref:../README.adoc#_public_types[the README] lists every top-level public type.
+`git-core` offers five groups of operations; xref:../README.adoc#_public_types[the README] lists every top-level public type.
 
 * *Repository operations* (`JGitRepositoryOperations`): open, init, clone, log, fetch, push, cache repository.
 * *In-core writing*: `InCoreWriter`, `ReferenceUpdater` (compare-and-swap), `InCoreMerger`, `GitNotes`.
+* *Blob streams*: `BlobStreams` writes a blob from a stream and reads one as a stream, bounded by a limit.
 * *Reading*: `RepositoryReader` and `GitIdentity`.
 * *Working trees* (package `worktrees`): `JGitWorktreeOperations`.
 
@@ -79,8 +80,8 @@ Source: the Javadoc of `RefusingFS.systemReader`.
 . Build the operations on it: `new JGitRepositoryOperations(policy)`. Every repository they open is built on
   `RefusingFS`.
 . Build the in-core writing parts, none of which takes configuration: `new InCoreWriter()`, then
-  `new ReferenceUpdater(writer)`, then `new GitNotes(updater)`. `new InCoreMerger()` and `new RepositoryReader()`
-  stand alone.
+  `new ReferenceUpdater(writer)`, then `new GitNotes(updater)`. `new InCoreMerger()`, `new RepositoryReader()` and
+  `new BlobStreams()` stand alone.
 . For working trees, build `new JGitWorktreeOperations()`.
 
 The in-core parts take an open JGit `Repository` per call; the caller opens and closes it.
@@ -178,6 +179,48 @@ Source: `InCoreWriterTest.commitOnParent`, `metadata` and `put`.
 * `GitTreeEdit.Put` takes an optional mode (`Mode.EXECUTABLE_FILE`, `Mode.SYMLINK`); the default is a regular file.
 * A `GitCommitSigning` in place of `null` signs the commit with the caller's JGit `Signer`.
 
+=== Stream a blob in and out
+
+Write the content of a stream with the length declared up front, then open the blob as a stream:
+
+[source,java]
+----
+var streams = new BlobStreams();
+var written = streams.write(repository, new ByteArrayInputStream(content), content.length, content.length);
+var id = ObjectId.fromString(Objects.requireNonNull(written.value()));
+
+try (ObjectReader reader = repository.newObjectReader()) {
+    var result = streams.open(reader, id, content.length);
+    try (var open = Objects.requireNonNull(result.value(), "the blob is opened")) {
+        byte[] read = open.stream().readAllBytes();
+    }
+}
+----
+
+Source: `BlobStreamsTest`, helper `written` and `Read#openStreamsContent`, joined; the test asserts `open.size()` and
+the content read.
+
+* The fourth argument of `write` is the limit. A declared length above it is `REFUSED_BY_POLICY` before a byte is read,
+  and so is a stream shorter or longer than declared, nothing written.
+* The value of `write` is the full blob id. Content the repository already holds is not written again.
+* `open` and `copy` refuse a blob above their limit unopened, and also any other object above it. The caller closes
+  the `OpenBlob`, which closes its stream; `copy` writes into a stream the caller keeps open.
+* An `IOException` while the caller reads the stream is a failure of the read, not a result.
+
+Put the blob into a commit by its id; the writer reads none of the bytes of a blob stored whole. JGit rebuilds a blob
+stored as a pack delta in memory for the type check
+(xref:design.adoc#blob-put-by-id[GDR-CORE-16, Put by id]):
+
+[source,java]
+----
+var result = writer.write(repository, List.of(parent), metadata(), List.of(
+        new GitTreeEdit.PutBlob(regular, blob),
+        new GitTreeEdit.PutBlob(executable, blob.toUpperCase(Locale.ROOT), GitTreeEdit.Mode.EXECUTABLE_FILE)));
+----
+
+Source: `InCoreWriterTest.PutBlobWriting#existingBlobReferenced`. A `PutBlob` is checked as a put; an id that names no
+blob of the repository is `NOT_FOUND` with the detail `edits: blob not found`, nothing written.
+
 === Move a reference by compare-and-swap
 
 [source,java]
@@ -255,10 +298,9 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 
 * The static members of `RepositoryReader` are the one read path of every module for a commit, an object, a blob and a
   path it reads itself: `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto`, `next`, `author`, `committer`,
-  `readBlob`, `findMode`, `findRawMode`, `findObjectId`, `findEntry`, and `read` for any other walk. Each takes the
-  caller's `RevWalk` or
-  `ObjectReader`, `author` and `committer` the parsed `RevCommit`. `JGitRepositoryOperations.log` and `readFile` read
-  through them too.
+  `readBlob`, `openBlob`, `findBlobSize`, `findMode`, `findRawMode`, `findObjectId`, `findEntry`, and `read` for any
+  other walk. Each takes the caller's `RevWalk` or `ObjectReader`, `author` and `committer` the parsed `RevCommit`.
+  `JGitRepositoryOperations.log` and `readFile` read through them too.
 * `log` reads the author and committer of every commit it lists through `author` and `committer`. A listed commit, the
   start commit or a parent below it, without an author or committer line, with one that is no identity or with a time
   beyond the range of `Instant` ends `log` as `FAILED` with the detail `CorruptObjectException`; the shapes are
@@ -303,7 +345,8 @@ success that yields a value, `detail()` for every non-success.
 Not retried automatically.
 |`UNREACHABLE`, `CREDENTIALS_INVALID` |Transport failures: retry later, or renew the credentials.
 |`REFUSED_BY_POLICY` |A remote outside the policy, a hook or process start, an invalid reference name or a blob above
-the read limit. Not retryable with the same input.
+the read limit. For `BlobStreams.write` also a declared length above the limit or a stream of another length. Not
+retryable with the same input.
 |`NOT_FOUND`, `UNSERVED`, `AMBIGUOUS`, `IDENTITY_MISMATCH` |The input names nothing, or something other than meant;
 the detail names which.
 |`NOT_A_REPOSITORY` |The path holds no repository, or a cache that is not bare.
@@ -329,6 +372,9 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 * *Lost race of a leased push.* A remote reference that differs from the lease in the advertisement is always
   `LEASE_REFUSED`. A race the remote reports with a message is `LEASE_REFUSED` only for a wording
   `JGitRepositoryOperations` recognises, otherwise `REJECTED` (xref:design.adoc#GDR-CORE-7[Design, GDR-CORE-7]).
+* *Blob streams.* `BlobStreams.write` accepts at most `BlobStreams.MAX_BLOB_BYTES` (`Integer.MAX_VALUE - 8`), the cap
+  of the JGit 7.8.1 pack parser. A read holds a blob below `BlobStreams.STREAM_FILE_THRESHOLD_BYTES`, 64 KiB,
+  whole (xref:design.adoc#GDR-CORE-16[Design, GDR-CORE-16]).
 * *Transport timeout.* `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS` (60 seconds) bounds the connect and every
   read of fetch, push, clone and `fetchCommit`, not their total duration.
 * *Exclusive use of a working tree.* The caller of `worktreeRemove` and `releaseBranchReservation` guarantees that no
@@ -336,4 +382,11 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 
 == Known gaps
 
-None is known.
+* *Deltified blobs.* JGit 7.8.1 `Pack.load` rebuilds a blob stored as a pack delta in memory, whatever the threshold.
+  `BlobStreams.open` and `copy` therefore hold such a blob whole, and so does the type check of a
+  `GitTreeEdit.PutBlob`. A blob `BlobStreams.write` stored is packed whole; a blob another tool packed as a delta is
+  not.
+* *Racing duplicates.* Two writes of the same content at the same time can both reach JGit's collision check. That
+  check holds the existing copy in memory below the process-wide stream-file threshold, 50 MiB by default.
+
+Details: xref:design.adoc#GDR-CORE-16[Design, GDR-CORE-16].

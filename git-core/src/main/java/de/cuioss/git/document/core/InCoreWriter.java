@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 
 
@@ -58,8 +59,11 @@ import org.jspecify.annotations.Nullable;
  * The new tree is built from the first parent's tree, read into an in-core {@link DirCache} through
  * {@code DirCache.read(ObjectReader, AnyObjectId)} (an empty {@code DirCache.newInCore()} for a root commit). The edits
  * are applied through a {@link DirCacheEditor}: a {@link GitTreeEdit.Put} as a {@link PathEdit} that sets a file of its
- * {@link GitTreeEdit.Mode} (mode {@code 100644}, {@code 100755} or {@code 120000}), a {@link GitTreeEdit.Delete} as a
- * {@link DeletePath}. Blobs, the tree
+ * {@link GitTreeEdit.Mode} (mode {@code 100644}, {@code 100755} or {@code 120000}), a {@link GitTreeEdit.PutBlob} as
+ * the same {@link PathEdit} set to the existing blob, whose type is checked and whose length is taken from the object
+ * database through {@link RepositoryReader#findBlobSize}, a {@link GitTreeEdit.Delete} as a {@link DeletePath}. The
+ * content of a blob stored whole is not read; JGit 7.8.1 {@code Pack.load} rebuilds a blob stored as a pack delta in
+ * memory for that type check. Blobs, the tree
  * ({@code DirCache.writeTree(ObjectInserter)}) and the commit go through one {@link ObjectInserter}, which is flushed
  * once, after the commit was inserted. With a {@link GitCommitSigning}, the commit is signed through JGit's
  * {@code Signer.signObject(Repository, GpgConfig, ObjectBuilder, PersonIdent, String, CredentialsProvider)} before it
@@ -68,7 +72,8 @@ import org.jspecify.annotations.Nullable;
  * The writer creates objects only: it reads and writes no reference, so nothing outside the object database changes.
  * Moving a reference to the new commit is the caller's step (GDR-CORE-5).
  * <p>
- * The path a {@link GitTreeEdit.Put} creates is checked with one strictness on every host: a JGit {@link ObjectChecker}
+ * The path a {@link GitTreeEdit.Put} or a {@link GitTreeEdit.PutBlob} creates is checked with one strictness on every
+ * host, a {@code PutBlob} in every check below exactly as a {@code Put}: a JGit {@link ObjectChecker}
  * with {@code setSafeForWindows(true)} and {@code setSafeForMacOS(true)}, whatever the platform the library runs on, so
  * a tree written on Linux checks out on Windows and macOS too; JGit 7.8.1 {@code SystemReader.checkPath} would apply
  * the checks of the running platform only. A put that overwrites an existing entry whose name is invalid on one of the
@@ -129,7 +134,9 @@ public final class InCoreWriter {
      * a delete of the write names exactly left aside, or two puts that name one directory, or one path, in two spellings
      * ({@code edits: duplicate path}); or a path of which another edit's path is a directory, compared the same way,
      * unless the directory is a delete's path and the other a put's path ({@code edits: overlapping path}). The detail
-     * names the field ({@code parents} or {@code edits}) and the reason. Nothing is written;</li>
+     * names the field ({@code parents} or {@code edits}) and the reason. A {@link GitTreeEdit.PutBlob} whose id is no
+     * full, 40-digit hexadecimal object id is {@code edits: not a full blob id}, one whose id names no blob of the
+     * repository {@code edits: blob not found}. Nothing is written;</li>
      * <li>{@link GitOutcome#FAILED}: an I/O or a signing failure, a tree of the first parent holding a path JGit
      * refuses ({@code InvalidPathException}, e.g. {@code .GIT} or {@code git~1}), a parent commit or a tree of the
      * first parent JGit cannot parse, a subtree that ends inside an entry or a tree too large to be read in one piece
@@ -172,7 +179,11 @@ public final class InCoreWriter {
             if (collision.isPresent()) {
                 return GitResult.of(GitOutcome.NOT_FOUND, collision.get());
             }
-            applyEdits(tree, treeEdits, inserter);
+            Optional<Map<String, Long>> blobLengths = blobLengths(reader, treeEdits);
+            if (blobLengths.isEmpty()) {
+                return GitResult.of(GitOutcome.NOT_FOUND, EDITS + ": blob not found");
+            }
+            applyEdits(tree, treeEdits, blobLengths.get(), inserter);
             return GitResult.ok(tree.writeTree(inserter));
         });
     }
@@ -297,17 +308,10 @@ public final class InCoreWriter {
         Map<String, String> deletedByKey = new HashMap<>();
         Map<String, String> putByKey = new HashMap<>();
         for (GitTreeEdit edit : edits) {
-            boolean delete = edit instanceof GitTreeEdit.Delete;
-            try {
-                (delete ? plain : strict).checkPath(edit.path());
-            } catch (CorruptObjectException e) {
-                return Optional.of(EDITS + ": invalid path");
-            }
-            String key = comparisonKey(edit.path());
-            Map<String, String> same = delete ? deletedByKey : putByKey;
-            String other = (delete ? putByKey : deletedByKey).get(key);
-            if (same.putIfAbsent(key, edit.path()) != null || edit.path().equals(other)) {
-                return Optional.of(EDITS + ": duplicate path");
+            Optional<String> refusal = checkEdit(edit, edit instanceof GitTreeEdit.Delete ? plain : strict,
+                    deletedByKey, putByKey);
+            if (refusal.isPresent()) {
+                return refusal;
             }
         }
         if (overlaps(deletedByKey.keySet(), false, deletedByKey.keySet(), putByKey.keySet())
@@ -315,6 +319,37 @@ public final class InCoreWriter {
             return Optional.of(EDITS + ": overlapping path");
         }
         return checkSpellings(new HashMap<>(), edits);
+    }
+
+    /**
+     * Checks one edit of {@link #checkPaths(List)}: the blob id of a {@link GitTreeEdit.PutBlob}, the path with the
+     * checker for its kind, and the path against the edits before it, recording its comparison key in the map of its
+     * kind.
+     *
+     * @param edit         the edit
+     * @param checker      the strict checker for a put, the plain one for a delete
+     * @param deletedByKey the paths of the deletes so far, by comparison key
+     * @param putByKey     the paths of the puts so far, by comparison key
+     * @return the detail of the refusal, or empty when the edit passes
+     */
+    private static Optional<String> checkEdit(GitTreeEdit edit, ObjectChecker checker, Map<String, String> deletedByKey,
+            Map<String, String> putByKey) {
+        if (edit instanceof GitTreeEdit.PutBlob putBlob && !GitIdentity.isFullCommitId(putBlob.blobId())) {
+            return Optional.of(EDITS + ": not a full blob id");
+        }
+        try {
+            checker.checkPath(edit.path());
+        } catch (CorruptObjectException e) {
+            return Optional.of(EDITS + ": invalid path");
+        }
+        boolean delete = edit instanceof GitTreeEdit.Delete;
+        String key = comparisonKey(edit.path());
+        Map<String, String> same = delete ? deletedByKey : putByKey;
+        String other = (delete ? putByKey : deletedByKey).get(key);
+        if (same.putIfAbsent(key, edit.path()) != null || edit.path().equals(other)) {
+            return Optional.of(EDITS + ": duplicate path");
+        }
+        return Optional.empty();
     }
 
     /**
@@ -344,8 +379,8 @@ public final class InCoreWriter {
      */
     private static Optional<String> checkSpellings(Map<String, Set<String>> spellingsByKey, List<GitTreeEdit> edits) {
         for (GitTreeEdit edit : edits) {
-            if (edit instanceof GitTreeEdit.Put put) {
-                for (String name : prefixes(put.path())) {
+            if (!(edit instanceof GitTreeEdit.Delete)) {
+                for (String name : prefixes(edit.path())) {
                     Set<String> spellings = spellingsByKey.computeIfAbsent(comparisonKey(name),
                             key -> new HashSet<>());
                     spellings.add(name);
@@ -371,7 +406,7 @@ public final class InCoreWriter {
      * key refuses a put of either.
      */
     private static Optional<String> checkAgainstTree(DirCache tree, List<GitTreeEdit> edits) {
-        if (tree.getEntryCount() == 0 || edits.stream().noneMatch(GitTreeEdit.Put.class::isInstance)) {
+        if (tree.getEntryCount() == 0 || edits.stream().allMatch(GitTreeEdit.Delete.class::isInstance)) {
             return Optional.empty();
         }
         Set<ByteBuffer> deleted = new HashSet<>();
@@ -430,29 +465,58 @@ public final class InCoreWriter {
         return Normalizer.normalize(folded, Normalizer.Form.NFC);
     }
 
-    private static void applyEdits(DirCache tree, List<GitTreeEdit> edits, ObjectInserter inserter) throws IOException {
+    /**
+     * The length of the blob of every {@link GitTreeEdit.PutBlob}, by its id, read through
+     * {@link RepositoryReader#findBlobSize(ObjectReader, org.eclipse.jgit.lib.AnyObjectId)}, which reads no content of
+     * a blob stored whole; JGit 7.8.1 {@code Pack.load} rebuilds a blob stored as a pack delta in memory for its type
+     * check;
+     * empty when an id names no blob of the repository. It runs before any blob is inserted, so a refused write inserts
+     * nothing.
+     */
+    private static Optional<Map<String, Long>> blobLengths(ObjectReader reader, List<GitTreeEdit> edits)
+            throws IOException {
+        Map<String, Long> lengths = new HashMap<>();
+        for (GitTreeEdit edit : edits) {
+            if (edit instanceof GitTreeEdit.PutBlob putBlob && !lengths.containsKey(putBlob.blobId())) {
+                OptionalLong length = RepositoryReader.findBlobSize(reader, ObjectId.fromString(putBlob.blobId()));
+                if (length.isEmpty()) {
+                    return Optional.empty();
+                }
+                lengths.put(putBlob.blobId(), length.getAsLong());
+            }
+        }
+        return Optional.of(lengths);
+    }
+
+    private static void applyEdits(DirCache tree, List<GitTreeEdit> edits, Map<String, Long> blobLengths,
+            ObjectInserter inserter) throws IOException {
         DirCacheEditor editor = tree.editor();
         for (GitTreeEdit edit : edits) {
             switch (edit) {
-                case GitTreeEdit.Put(String path, byte[] content, GitTreeEdit.Mode mode) -> {
-                    ObjectId blob = inserter.insert(Constants.OBJ_BLOB, content);
-                    FileMode fileMode = fileMode(mode);
-                    editor.add(new PathEdit(path) {
-                        @Override
-                        public void apply(DirCacheEntry entry) {
-                            entry.setFileMode(fileMode);
-                            entry.setObjectId(blob);
-                            entry.setLength(content.length);
-                        }
-                    });
-                }
+                case GitTreeEdit.Put(String path, byte[] content, GitTreeEdit.Mode mode) -> editor.add(
+                        setFile(path, inserter.insert(Constants.OBJ_BLOB, content), content.length, mode));
+                case GitTreeEdit.PutBlob(String path, String blobId, GitTreeEdit.Mode mode) -> editor.add(setFile(
+                        path, ObjectId.fromString(blobId), Objects.requireNonNull(blobLengths.get(blobId)), mode));
                 case GitTreeEdit.Delete(String path) -> editor.add(new DeletePath(path));
             }
         }
         editor.finish();
     }
 
-    /** The JGit mode of a tree entry a {@link GitTreeEdit.Put} writes. */
+    /** The edit that sets a path to a blob of a length, as a file of a mode. */
+    private static PathEdit setFile(String path, ObjectId blob, long length, GitTreeEdit.Mode mode) {
+        FileMode fileMode = fileMode(mode);
+        return new PathEdit(path) {
+            @Override
+            public void apply(DirCacheEntry entry) {
+                entry.setFileMode(fileMode);
+                entry.setObjectId(blob);
+                entry.setLength(length);
+            }
+        };
+    }
+
+    /** The JGit mode of a tree entry a {@link GitTreeEdit.Put} or a {@link GitTreeEdit.PutBlob} writes. */
     private static FileMode fileMode(GitTreeEdit.Mode mode) {
         return switch (mode) {
             case REGULAR_FILE -> FileMode.REGULAR_FILE;

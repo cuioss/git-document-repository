@@ -320,6 +320,27 @@ class StageOperationsTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-27: complete with a caller's put by blob id of the part ends MALFORMED, nothing written")
+    void putByBlobIdOfThePartIsRefused(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = seed(remote, key, Map.of("relevant", true), null, null);
+        var put = new GitTreeEdit.PutBlob(directory(key) + "triage.yaml",
+                DocumentTransitionsTest.blobId(part("triage", Map.of("relevant", false))));
+        try (var fixture = open(remote)) {
+
+            var result = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "triage", change(List.of(put)));
+
+            assertAll(
+                    () -> assertEquals(new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                            DocumentTransitionsTest.RAW_BLOB), result, "the store's refusal of the put by blob id"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
+                            "no draft written"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: complete is refused for an unknown, a not applicable and a completed stage")
     void refusedStages(@Remote LocalRemote remote) {
         var key = document();

@@ -19,6 +19,7 @@ Implemented are:
 * *Write path of `StoreWriter`:* drafts (<<GDR-STORE-2>>), the save with its optional per-attempt step
   (<<GDR-STORE-3>>), conflicts (<<GDR-STORE-4>>), change detection (<<GDR-STORE-5>>), finalizing a
   version (<<GDR-STORE-6>>), draft expiry (<<GDR-STORE-7>>), author, committer and credentials (<<GDR-STORE-8>>).
+* *Binary content:* upload and open as streams, the handle, upload references and the limit (<<GDR-STORE-27>>).
 * *Read side:* the index with contributors, fetch and snapshots (<<GDR-STORE-9>>); per-branch listeners
   (<<GDR-STORE-10>>).
 * *Signing:* the signature with key source `file` (<<GDR-STORE-12>>), identity trailers (<<GDR-STORE-13>>),
@@ -242,6 +243,7 @@ image::../../doc/resources/diagrams/store-reference-layout.svg["Reference layout
 (<<anchoring-implementation>>) |*never*
 |`refs/fetched/heads/<branch>` |the remote branch as the last fetch wrote it, before the hold of <<GDR-STORE-26>>
 checked it |*never*
+|`refs/uploads/<ulid>` |an uploaded binary not yet consumed by a draft or save (<<GDR-STORE-27>>) |*never*
 |===
 
 * A collection is per-document or numbered, never both: JGit refuses a reference nested below an existing one or
@@ -263,8 +265,8 @@ checked it |*never*
 versions of <<GDR-STORE-6>>: `versions(key)` is `refs/tags/<collection>/<id>/` below `GIT_TAGS`, `version(key, n)` the
 reference `v<n>` below it, `versionNumber(key, ref)` parses `n` back and `isVersionReference(ref)` tells a version
 from any other Git tag. `PUSH_REF_SPECS` push `refs/heads/*`, `refs/tags/*` and
-`refs/notes/*` to the same names, never `refs/drafts/*`
-(xref:../../doc/adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]).
+`refs/notes/*` to the same names, never `refs/drafts/*` or an upload below `UPLOADS`,
+`refs/uploads/` (xref:../../doc/adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]).
 
 [cols="1,3"]
 |===
@@ -321,6 +323,10 @@ compare-and-swap (xref:../../doc/requirements/git-core.adoc#GDR-CORE-5[GDR-CORE-
   of only the new edits; the next attempt writes the first commit anew.
 * When all `save.max-attempts` attempts lost the draft or its publication, the write is the passed-on `CONFLICT`, which
   may be retried.
+
+`draft` and `newDraft` each have an overload that also takes binaries, a map of path to `BinaryRef`. Each binary is
+put by its blob id (<<GDR-STORE-27>>). A `GitTreeEdit.PutBlob` among the edits is `MALFORMED` with
+`edits: a put by blob id is not accepted`: only a handle of this writer names a blob.
 
 `drafts(pseudonym)` lists one user's drafts by reference name, each a `Draft`: collection, id, tip commit id, and the
 tip's committer time as the time of the last intermediate save.
@@ -408,9 +414,12 @@ descending from it takes only the paths changed since. So it does not overwrite 
 path saved already. The reference lives in the clone only and is deleted with the draft.
 
 *Commit and push.* `InCoreWriter` of `git-core` writes one commit, the base its only parent and the changes its edits,
-and pushes it with the base as lease; a new target against the zero-id lease. A lease refusal starts the next attempt
-from the fetch. After the last of `save.max-attempts` the save is `NotSaved`, passed-on `REJECTED`, detail
-`<target>: lease refused on every attempt (<n>)`.
+and pushes it with the base as lease; a new target against the zero-id lease. Every put of a draft's file is a
+`GitTreeEdit.PutBlob` of the blob id the draft holds. So the save reads no file of the draft and saves a binary of any
+size (<<GDR-STORE-27>>).
+
+A lease refusal starts the next attempt from the fetch. After the last of `save.max-attempts` the save is `NotSaved`,
+passed-on `REJECTED`, detail `<target>: lease refused on every attempt (<n>)`.
 
 *Pause.* The package-private `LeasePause` pauses between attempts, never after the last, with the attempt's transport
 lock released: a fetch or another operation on the clone runs meanwhile. The shared maintenance side and the draft
@@ -455,6 +464,9 @@ that is no full object id, finalize subject as message, a message line that star
 |the target is held before a commit outside the paths of its key (<<GDR-STORE-26>>) |`NotSaved`, `REFUSED`, detail
 `<target>: held before <commit id>` |one
 |step refuses |the outcome its `Refusal` carries, `REFUSED` by default, such as `MALFORMED` |one
+|step puts by blob id, or names a binary of another writer or a consumed one (<<GDR-STORE-27>>) |`MALFORMED`, detail
+`edits: a put by blob id is not accepted`, `binaries: not an upload of this writer` or
+`binaries: the upload was consumed` |one
 |signing key source refuses |`REFUSED` |one
 |signing key source unreachable |`UNAVAILABLE` |one
 |no draft, or no changes and no target branch |passed-on `NOT_FOUND` |none or one
@@ -547,6 +559,9 @@ The step returns the sealed `SaveStep.Outcome`:
   <<GDR-STORE-5>>, against the tip with every edited path counting as changed, and between two puts. A step put that
   replaces a tip directory holding a file no edit names, or turns a file into a directory, ends the save as
   `Conflicting` naming the step's path. A step edit disjoint from the tip's files, such as a counter, stays valid.
+  `Edits` also takes binaries, a map of path to `BinaryRef`, each joined as a put by its blob id after the checks of
+  <<GDR-STORE-27>>. Their upload references are deleted once the push is accepted. A `GitTreeEdit.PutBlob` among the
+  edits is `MALFORMED`.
 * `Refusal`, carrying a `StoreOutcome` and no caller text: `NotSaved` with that outcome, fixed detail
   `<target>: step: refused`. `new Refusal()` carries `REFUSED`; a step that checks the produced content refuses with
   `new Refusal(StoreOutcome.MALFORMED)`. The record accepts `REFUSED`, `UNAVAILABLE` and `MALFORMED`, the constants of
@@ -691,6 +706,8 @@ working or collection branch and the document's versions once. A missing branch 
   version is created.
 * *File modes.* Every put keeps the source mode (`GitTreeEdit.Mode`): an executable stays `100755`, a symbolic link
   `120000`, a mode change alone is an edit, every other file is regular.
+* *Copy by id.* Every put is a `GitTreeEdit.PutBlob` of the blob id the source tree holds. The finalize reads no file,
+  so a binary of any size is finalized (`FinalizeVersionTest.oversizedBlobIsFinalizedById`, <<GDR-STORE-27>>).
 * *Writing.* `InCoreWriter` writes the commit with the author and committer of <<GDR-STORE-8>>, signed
   (<<GDR-STORE-12>>), with the identity trailers (<<GDR-STORE-13>>); one method of `DocumentFinalization` builds the
   metadata.
@@ -826,6 +843,11 @@ Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]
 meanwhile gets `CONFLICT` and is kept. The result is `OK` with the sorted full names of the deleted drafts, possibly
 none; the run is logged as `GIT_STORE-4` with their number. Every `refs/applied/` reference (<<GDR-STORE-3>>) whose
 draft is gone is deleted the same way, so it keeps no draft commit from the garbage collection.
+
+Every upload reference `refs/uploads/<ulid>` whose ULID time lies at or before the same cutoff is deleted expecting its
+blob (`Uploads.deleteStale`). The collection below then removes an upload no draft or save consumed. A younger one is
+kept. A name below `refs/uploads/` that is no ULID was not written by the store and is left. The deleted upload
+references are not in the returned list, which names drafts only (`DraftExpiryTest`, nested class `UploadExpiry`).
 
 [cols="2,3"]
 |===
@@ -1812,12 +1834,14 @@ takes to set it (<<GDR-STORE-16>>): a due check run after the close does nothing
 *Structure.* `StoreWriter` delegates to the package-private `StoreClone` (the opened clone, its events, the listener
 subscription, the closed flag and `close()`). It holds `CloneWrites` (drafts, listing, save, finalize, expiry),
 `AuthoredWrites` (draft, save and finalize once the author was resolved through the active person directory,
-<<GDR-STORE-19>>) and `CloneSchedules` (fetch, periodic fetch, anchoring, the coalescing due-check trigger), so the
-writer holds the clone only. `CloneOpening` checks the
-arguments of `open`, builds the providers and the parts, and the `BranchHold` every fetching part shares
+<<GDR-STORE-19>>) and `CloneSchedules` (fetch, periodic fetch, anchoring, the coalescing due-check trigger). The
+writer holds its `Binaries` only, which holds the clone, so no signature of the writer names `StoreClone`.
+`CloneOpening` checks the arguments of `open`, builds the providers and the parts, and the `BranchHold` every fetching
+part shares
 (<<GDR-STORE-26>>), and builds the writer itself (`CloneOpening.writer`, also the seam through which the tests pass a
-pause that never sleeps). `ExplicitSave` runs a save, its requests, locks, attempts, signing, push and settling of the
-draft; the tree reads of an attempt are in the package-private `SaveTrees`: the changed paths, the conflict and overlap
+pause that never sleeps). `ExplicitSave` runs a save: its requests, locks, the attempts with their pause, the receipt
+and the emission. The package-private `SaveAttempt` runs one attempt: fetch, step, signing, push and settling of the
+draft. The tree reads of an attempt are in the package-private `SaveTrees`: the changed paths, the conflict and overlap
 checks, the draft's edits, the check whether the edits leave the target's tree as it is, and `SaveTrees.View`, the
 step's read-only view. The split keeps behaviour, locks and lock order, and
 aims to keep every class below the dependency threshold of Sonar's `java:S6539` without a suppression.
@@ -1960,11 +1984,14 @@ nothing is anchored
 |`anchor.signed.allowed-signers` |required for verifying `signed`; public anchor keys with validity periods
 |`anchor.signed.max-clock-skew` |ISO 8601 duration; default `PT5M`
 |`directory.persons.provider` |the active person directory; default `git`
+|`store.binaries.max-size` |positive integer of bytes; default 16 MiB, 16777216 bytes: the bound of every upload
+and every open of a binary (<<GDR-STORE-27>>). The key carries the prefix `store.`, as the owner decided.
 |===
 
 `StoreConfiguration.from(tree, policy)` returns a `StoreResult` of the record `StoreConfiguration`: nested records
-per section (`Save`, `Drafts`, `Fetch`, `Commit`, `Signing`, `Anchor` with `Anchor.Signed`, `Directory`) and the
-`RepositoryRegistry` (<<GDR-STORE-1>>), checked against the caller's one `RemotePolicy`.
+per section and the `RepositoryRegistry` (<<GDR-STORE-1>>), checked against the caller's one `RemotePolicy`. The
+sections are `Save`, `Drafts`, `Fetch`, `Commit`, `Signing`, `Anchor` with `Anchor.Signed`, `Directory` and
+`Binaries`.
 
 The input is an already-parsed tree of nested maps, as a YAML or JSON parser delivers it, so `git-store` needs no
 parser library; `anchor.signed.key` is the key `key` of the map `signed` of the map `anchor`. It is read through the
@@ -1972,9 +1999,9 @@ package-private `ConfigurationTree`, which looks up a dotted key and returns its
 when the key is omitted, or `MALFORMED` naming the key.
 
 * *Types.* Integers are integral `Byte`, `Short`, `Integer`, `Long`, `BigInteger` or `BigDecimal` values within
-  `int`, converted exactly: `BigDecimal` `3.00` reads as 3; `3.01` and a value beyond `int` are malformed. `Float`
-  and `Double` are malformed, since binary floating point represents no integer exactly. Booleans are `Boolean`,
-  other values non-blank strings.
+  `int`, `store.binaries.max-size` within `long`, converted exactly: `BigDecimal` `3.00` reads as 3; `3.01` and a
+  value beyond the range are malformed. `Float` and `Double` are malformed, since binary floating point represents no
+  integer exactly. Booleans are `Boolean`, other values non-blank strings.
 * *Absent keys.* Only an omitted key is absent; a key other than the required ones then takes the table's default,
   and one without a default (`signing.key`, the allowed-signers files) stays absent. A null value, as a leaf
   (`anchor.versions:`) or a section (`anchor:`), is malformed, named by its dotted key.
@@ -2006,12 +2033,19 @@ a file repository that reads the header only (JGit 7.8.1 `UnpackedObject.getSize
 inflates a loose object below JGit's stream threshold whole (`UnpackedObject.open`). The bounded
 `ObjectLoader.getBytes(int)` checks again.
 
-A fetched branch, Git tag or note controls every listed read except the draft files, bounded as well so one rule holds.
-A larger blob ends the operation as an unreadable object does: a save or finalize as the passed-on `FAILED` naming the
-exception class; an index refresh by keeping the source's previous entries (`GIT_STORE-113`); a due check as
-`INCOMPLETE`; the anchor verification as the passed-on `FAILED`. The signature verification lists a larger commit as
-`MALFORMED` (<<GDR-STORE-14>>); while a key is restricted, the hold treats it as offending (<<GDR-STORE-26>>), reading
-its header only.
+A save and a finalize copy the files of a document by blob id and read none of them (<<GDR-STORE-27>>). So a file
+above the bound is saved and finalized. A fetched branch, Git tag or note controls every listed read except the files
+of the draft a save step reads. Those are bounded as well, so one rule holds.
+
+A larger blob ends the operation as an unreadable object does:
+
+* a save whose step reads it as the passed-on `FAILED` naming the exception class;
+* an index refresh by keeping the source's previous entries (`GIT_STORE-113`);
+* a due check as `INCOMPLETE`;
+* the anchor verification as the passed-on `FAILED`.
+
+The signature verification lists a larger commit as `MALFORMED` (<<GDR-STORE-14>>). While a key is restricted, the
+hold treats it as offending (<<GDR-STORE-26>>), reading its header only.
 
 *Larger commits.* The signature verification reads commits and annotated tags through one reader whose stream
 threshold it sets, for that reader only, to one byte above the bound (`ObjectReader.setStreamFileThreshold`, checked in
@@ -2648,6 +2682,196 @@ finalize or fetch ends only that due check, logs no end, and the periodic anchor
 No log record is written for a throwing contributor or listener on the caller's thread: the exception reaches the
 caller. Only the end of a schedule, whose exception reaches no caller, is logged (`GIT_STORE-116`). The identifiers
 `GIT_STORE-108` and `GIT_STORE-109` are not assigned.
+
+[#GDR-STORE-27]
+== GDR-STORE-27: Binary Content
+
+Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-27[GDR-STORE-27]. Decision:
+xref:../../doc/adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015].
+
+Binary content enters the clone from the caller's stream and leaves it as a stream. No step holds a blob stored whole
+of at least 64 KiB in memory; a transform, a smaller blob and a blob stored as a delta are held whole
+(<<binary-known-limits>>). The streams are those of `BlobStreams` of `git-core`
+(xref:../../git-core/doc/design.adoc#GDR-CORE-16[`git-core` Design, GDR-CORE-16]).
+
+[cols="1,3"]
+|===
+|Step |How
+
+|upload |`Binaries.upload`, reached as `writer.binaries().upload(...)`, writes one blob as a pack of one object. It
+creates `refs/uploads/<ulid>` pointing at it and returns a `BinaryRef`.
+|draft |`Binaries.draft` or `Binaries.newDraft`, reached as `writer.binaries().draft(...)`, puts each handle at its
+path by blob id (`GitTreeEdit.PutBlob`). It then deletes the upload reference; the draft keeps the blob.
+`StoreWriter.draft` and `StoreWriter.newDraft` take edits only.
+|save |copies every file of the draft by blob id (<<GDR-STORE-3>>); a step's binaries join the same way. The push copies
+the packed blob as it is.
+|finalize |copies every file by blob id (<<GDR-STORE-6>>).
+|open |`Binaries.open`, reached as `writer.binaries().open(...)`, asks the size first. It returns a `BinaryContent`
+streaming the blob.
+|===
+
+*Upload.* The package-private `Uploads` holds the uploads of one opened clone. An upload runs under the shared side of
+the maintenance lock, so no draft expiry collects between the write of the blob and its reference.
+
+* The caller declares the length before the first byte. `BlobStreams.write` checks it against the limit, reads at most
+  one byte past it and refuses a shorter or longer stream. Each is the passed-on `REFUSED_BY_POLICY`, nothing
+  referenced.
+* The reference name is a ULID made from the writer's clock, so it carries the upload time. It is created by an update
+  that expects it absent and writes no reflog.
+* JGit 7.8.1 `RefUpdate.update` and `delete` open the old and new object (`RevWalk.parseAny`). Every update of an
+  upload reference therefore runs on a walk that looked the blob up first (`RevWalk.lookupBlob`). JGit then only asks
+  the object database whether it holds the blob.
+
+*Handle.* `BinaryRef` carries the size and names the `Uploads` instance that issued it; it gives no blob id. A draft or
+step resolves each handle (`Uploads.resolve`):
+
+[cols="2,3"]
+|===
+|Handle |Result
+
+|of this writer, reference present |a `PutBlob` of a regular file by the blob id
+|of another writer, also another writer of the same clone |`MALFORMED`, detail `binaries: not an upload of this writer`
+|held by another running draft or save |`MALFORMED`, detail `binaries: the upload is used by another call`
+|reference gone: consumed by a draft or save, or deleted by the expiry |`MALFORMED`, detail
+`binaries: the upload was consumed`
+|retired by a save whose push ended as `FAILED` or `UNREACHABLE`, reference kept |`MALFORMED`, detail
+`binaries: the upload was consumed`
+|a `PutBlob` among the caller's own edits or a step's edits |`MALFORMED`, detail
+`edits: a put by blob id is not accepted`
+|a path a step names both by an edit and by a binary |`MALFORMED`, detail
+`binaries: a path is also named by an edit`. Otherwise the save would keep only one of them, since a step's edit
+replaces the draft's edit of its path. In a draft the commit writer refuses such a path (`edits: duplicate path`)
+|===
+
+A draft or save holds the handles it resolved until it ends, a save over all its attempts. The claims are kept in
+memory (`Uploads.Claims`), complete because a handle is bound to its writer. So two concurrent calls never consume one
+handle.
+
+Nothing is written for a refusal. The consumer deletes the reference expecting the blob after its commit is written, a
+save only once its push is accepted. A failed delete is logged at DEBUG by the class only and leaves the reference to
+the draft expiry (<<GDR-STORE-7>>).
+
+A push that ends as the passed-on `FAILED` or `UNREACHABLE` is ambiguous: the remote may hold the save commit although
+its acknowledgment was lost. `git-core` reports a lost acknowledgment as `UNREACHABLE`, like a connection that failed
+before any command was sent, and cannot tell the two apart. The save then retires the handles of its step
+(`Uploads.retire`). `LEASE_REFUSED` and `REJECTED` published nothing and leave the handles usable (`BinariesTest`).
+
+On this writer a retired handle is `MALFORMED` with `binaries: the upload was consumed`. A reopened writer refuses it
+as foreign, so reopening never restores it. After a failed push or a connection failure the application uploads the
+content anew. The references stay, so no blob is lost, and the draft expiry deletes them. It then drops the record of
+each handle whose reference it deleted, which stays refused as consumed.
+
+*Expiry and collection.* The draft expiry deletes every upload reference whose ULID time lies at or before its cutoff.
+Its collection is reachability-based, so it removes a blob only when no other reference reaches it.
+`BlobStreams.write` returns the existing blob when the same bytes are in a draft or commit already. A refused or
+expired upload therefore never removes a blob another reference needs.
+
+A stale reference another process holds locked is tried once more and then left. The expiry still deletes the drafts
+and collects, then ends as the passed-on `CONFLICT`, detail `refs/uploads/: locked, cleanup incomplete`. The caller
+retries later.
+
+*Open.* `Binaries.open(key, path, at)` reads under the shared side of the maintenance lock.
+
+* `at` is a full commit id, `StoreReferences.target(key)` for the tip or a version reference of the document, matched
+  whole by `StoreReferences.versionNumber`. Any other form is `MALFORMED`, detail
+  `at: not a commit, the target branch or a version of the document`, before a reference is read. The same holds for a
+  name below `StoreReferences.versions(key)` with another last segment, a further segment or a `..` segment. JGit
+  7.8.1 `RefDirectory` reads a loose reference as a file below the git directory without refusing `..`. A prefix match
+  let such a name reach another reference, such as another user's draft (`BinariesTest`).
+* A path that belongs to no file of the document (`DocumentPaths`) is `MALFORMED`, detail
+  `path: not a file of the document`.
+* A missing commit, reference or file, or an entry that is no regular or executable file, is the passed-on `NOT_FOUND`,
+  detail `open: no such file`.
+* A blob above `store.binaries.max-size` is the passed-on `REFUSED_BY_POLICY`, detail `blob: larger than the limit`,
+  unopened (`BlobStreams.open`).
+
+`BinaryContent` holds the open stream and the object reader it was opened on; closing it releases both. Its `id()` is
+the blob id, usable as an entity tag. The lock is released when `open` returns, so a download never keeps the draft
+expiry from running.
+
+The expiry's collection may then close and delete the pack the stream reads from (JGit 7.8.1.202611041320-r
+`GC.deleteOldPacks`). The next read of the stream then fails with an `IOException` (`FileNotFoundException` of the
+pack file, observed in `BinariesTest`). The content reopens the blob by its id on a new object reader, under the shared
+side of the lock for the reopen only. It skips the bytes read so far by reading them again piece by piece. A blob is
+identified by its content, so the read goes on with the same bytes.
+
+This covers `stream()` and `transferTo`; `size()` and `id()` stay those of the first open. A blob no reference reaches
+any more, such as one of a draft the expiry deleted, is collected. The reopen does not find it, and the read fails with
+the original `IOException`, never with wrong or short bytes. One read reopens at most three times.
+
+*Limits.* `store.binaries.max-size` (<<GDR-STORE-20>>) bounds every upload and open. The overloads of
+`Binaries.upload` take a use's limit, which lowers it for that upload (`Math.min`) and never raises it. A negative one
+is an `IllegalArgumentException`. Below the configuration, `BlobStreams.MAX_BLOB_BYTES` caps any blob.
+
+*Check and transform.* `BinaryCheck.update` sees every piece in stream order before it is written, and `accepted()`
+decides once the blob is stored. A refusal is `MALFORMED`, detail `content: refused by the check`, no reference
+created; the next collection removes the blob unless another reference reaches it. A `BinaryCheck.Transform` changes
+the whole content in memory; `accepted()` then decides before the transform, and a refusal stores nothing. Its upload
+is bounded by `BinaryCheck.TRANSFORM_LIMIT_BYTES` (1 MiB) for the content read and the content returned:
+
+* a declared length above it is `length: larger than the limit`, unread;
+* a transformed content above it is `content: transformed larger than the limit`;
+* both are the passed-on `REFUSED_BY_POLICY`, nothing written.
+
+An exception of a check or transform propagates unchanged, nothing referenced.
+
+*Delta search bounded per clone.* `StoreWriter.open` saves `core.bigFileThreshold` = 1 MiB
+(`Uploads.DELTA_BOUND_BYTES`) in the clone's own configuration. JGit 7.8.1 reads it in the push, through
+`Transport.getPackConfig`, and in the collection of the expiry (`GarbageCollectCommand`). So a blob above 1 MiB is never
+a candidate of a new delta this clone searches there.
+
+The bound does not promise whole-blob storage. JGit 7.8.1 `PackWriter` reuses an existing delta, as
+`PackConfig.isReuseDeltas` is on by default. A fetched blob stored as a delta can stay one after a repack
+(<<binary-known-limits>>).
+
+*Tests.*
+
+[cols="1,2"]
+|===
+|Test |Shows
+
+|`BinaryStreamingTest.streamsThroughUploadSaveAndDownload` |a 40 MiB binary through upload, save with push to a local
+remote and download. No phase allocates a quarter of its size or more
+|`BinaryStreamingTest.recorderSeesAContentSizedAllocation` |the control: the recorder sees an allocation of the
+content's size
+|`BinaryStreamingTest.aboveLimitAtReadTimeIsRefused` |a blob above the limit of the reading writer is refused unopened
+|`BinariesTest`
+a|* round trip at tip, commit and version
+* the upload reference until consumed
+* length mismatch
+* the delta bound per clone
+* the refusals of open, a traversal below the versions and a further segment included
+* the refusals of a foreign, consumed or raw handle, also from a step
+* the refusal of one path named by an edit and a binary, in a step and in a draft
+* a step's binary replacing the draft's edit of its path
+* an open content read whole across the repack of the draft expiry, by `stream()` and by `transferTo`
+* an open content whose blob the expiry collected, failing with an `IOException`
+|`BinaryLimitsTest` |limits lowered and never raised; checks; transforms and their bound
+|`DraftExpiryTest`, nested class `UploadExpiry` |a stale upload is deleted and collected; a younger one is kept
+|`FinalizeVersionTest.oversizedBlobIsFinalizedById` |a file above 16 MiB is finalized by id
+|===
+
+`BinaryStreamingTest` records the events `jdk.ObjectAllocationOutsideTLAB` and `jdk.ObjectAllocationInNewTLAB` of
+every thread through a JDK Flight Recorder `RecordingStream`. An allocation either fits the current thread-local
+buffer or raises one of them with its size. The test compiles against the JDK module `jdk.jfr`, which `git-store/pom.xml`
+adds to the test compilation only (`--add-modules jdk.jfr`, `--add-reads`); it is no Maven dependency.
+
+[[binary-known-limits]]
+*Known limits.*
+
+* A blob below 64 KiB is held whole on download (`BlobStreams.STREAM_FILE_THRESHOLD_BYTES`). A
+  `BinaryCheck.Transform` holds its content whole, bounded at 1 MiB.
+* JGit 7.8.1 `Pack.load` rebuilds a deltified object in memory. A binary another clone or the server sends deltified
+  is held whole on download and by each save and finalize that copies it. Their type check of the blob id opens it
+  (`RepositoryReader.findBlobSize`).
+* The index hands each file of a document whole to its contributors, bounded at 16 MiB (<<GDR-STORE-21>>). With
+  `store.binaries.max-size` above 16 MiB, a larger binary leaves the index of its source stale (`GIT_STORE-113`), and
+  every smaller binary is loaded on each refresh.
+* `git-forms` restores the earlier files of a transition through `CloneReader`, whole and bounded at 16 MiB. A larger
+  binary ends such a restore as `FAILED` (xref:../../git-forms/doc/design.adoc[`git-forms` Design]).
+* Every binary stays in every clone and in the remote's history; an erasure cannot remove it.
+
+ADR-0015 records the index and the restore as open questions to the owner.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-store`

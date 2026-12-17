@@ -294,7 +294,7 @@ public final class StoreIndex<E> implements AutoCloseable {
     public static <E> StoreResult<StoreIndex<E>> open(StoreWriter writer,
             Map<DocumentCollection, ? extends IndexContributor<? extends E>> contributors) {
         Objects.requireNonNull(writer, "writer");
-        StoreClone opened = writer.storeClone();
+        StoreClone opened = writer.binaries().storeClone();
         return open(opened.alias(), opened.repository(), opened.events(), contributors);
     }
 

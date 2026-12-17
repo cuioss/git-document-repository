@@ -1554,6 +1554,144 @@ class InCoreWriterTest {
         };
     }
 
+    /** Inserts content as a blob and flushes it, as an upload through {@link BlobStreams} leaves it. */
+    private static String insertBlob(Repository repository, String content) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            ObjectId id = inserter.insert(Constants.OBJ_BLOB, content.getBytes(UTF_8));
+            inserter.flush();
+            return id.name();
+        }
+    }
+
+    @Nested
+    @DisplayName("a put of an existing blob by its id")
+    class PutBlobWriting {
+
+        @Test
+        @DisplayName("GDR-CORE-16: a put of a blob by id references the existing blob with its length and its mode")
+        void existingBlobReferenced(@InMemory Repository repository) throws Exception {
+            var parent = writeRoot(repository, Map.of(TestCommits.name(), content()));
+            var regular = TestCommits.name();
+            var executable = TestCommits.name();
+            var content = distinctContent();
+            var blob = insertBlob(repository, content);
+
+            var result = writer.write(repository, List.of(parent), metadata(), List.of(
+                    new GitTreeEdit.PutBlob(regular, blob),
+                    new GitTreeEdit.PutBlob(executable, blob.toUpperCase(Locale.ROOT),
+                            GitTreeEdit.Mode.EXECUTABLE_FILE)));
+
+            var commit = parse(repository, Objects.requireNonNull(result.value(), "the commit is written"));
+            Map<String, FileMode> modes = new TreeMap<>();
+            Map<String, ObjectId> ids = new TreeMap<>();
+            try (TreeWalk walk = new TreeWalk(repository)) {
+                walk.addTree(commit.getTree());
+                while (walk.next()) {
+                    modes.put(walk.getPathString(), walk.getFileMode(0));
+                    ids.put(walk.getPathString(), walk.getObjectId(0));
+                }
+            }
+            assertAll(
+                    () -> assertEquals(GitOutcome.OK, result.outcome(), "the commit is written"),
+                    () -> assertEquals(ObjectId.fromString(blob), ids.get(regular), "the existing blob is referenced"),
+                    () -> assertEquals(ObjectId.fromString(blob), ids.get(executable),
+                            "an id in upper case names the same blob"),
+                    () -> assertEquals(FileMode.REGULAR_FILE, modes.get(regular), "a regular file by default"),
+                    () -> assertEquals(FileMode.EXECUTABLE_FILE, modes.get(executable), "the mode as passed"),
+                    () -> assertEquals(content, new String(repository.open(ids.get(regular)).getBytes(), UTF_8),
+                            "the file reads the blob's content"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-16: a put of a blob the repository does not hold is not found, nothing is written")
+        void missingBlob(@InMemory Repository repository) {
+            var parent = writeRoot(repository, Map.of(TestCommits.name(), content()));
+            var putContent = distinctContent();
+
+            var result = writer.write(repository, List.of(parent), metadata(), List.of(
+                    put(TestCommits.name(), putContent),
+                    new GitTreeEdit.PutBlob(TestCommits.name(), blobId(distinctContent()).name())));
+
+            NotFound.assertNothingWritten(repository, result, "edits: blob not found", putContent);
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-16: a put by the id of a tree or a commit is not found, nothing is written")
+        void objectThatIsNoBlob(@InMemory Repository repository) throws Exception {
+            var parent = writeRoot(repository, Map.of(TestCommits.name(), content()));
+            var treeId = parse(repository, parent).getTree().name();
+            var putContent = distinctContent();
+
+            var byTree = writer.write(repository, List.of(parent), metadata(), List.of(
+                    put(TestCommits.name(), putContent), new GitTreeEdit.PutBlob(TestCommits.name(), treeId)));
+            var byCommit = writer.write(repository, List.of(parent), metadata(), List.of(
+                    put(TestCommits.name(), putContent), new GitTreeEdit.PutBlob(TestCommits.name(), parent)));
+
+            assertAll(
+                    () -> NotFound.assertNothingWritten(repository, byTree, "edits: blob not found", putContent),
+                    () -> NotFound.assertNothingWritten(repository, byCommit, "edits: blob not found", putContent));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-16: a blob id that is no full object id is refused before anything is read")
+        void abbreviatedBlobId(@InMemory Repository repository) throws Exception {
+            var blob = insertBlob(repository, distinctContent());
+            var putContent = distinctContent();
+
+            var result = writer.write(repository, List.of(), metadata(), List.of(
+                    put(TestCommits.name(), putContent),
+                    new GitTreeEdit.PutBlob(TestCommits.name(), blob.substring(0, 12))));
+
+            NotFound.assertNothingWritten(repository, result, "edits: not a full blob id", putContent);
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-16: a put of a blob by id is checked as a put: invalid path, duplicate, onto the parent")
+        void pathChecksSharedWithPut(@InMemory Repository repository) throws Exception {
+            var existing = TestCommits.name();
+            var parent = writeRoot(repository, Map.of(existing, content()));
+            var blob = insertBlob(repository, distinctContent());
+            var path = TestCommits.name();
+            var putContent = distinctContent();
+
+            var invalid = writer.write(repository, List.of(parent), metadata(),
+                    List.of(put(TestCommits.name(), putContent), new GitTreeEdit.PutBlob("aux.txt", blob)));
+            var duplicate = writer.write(repository, List.of(parent), metadata(), List.of(
+                    put(path, putContent), new GitTreeEdit.PutBlob(path.toUpperCase(Locale.ROOT), blob)));
+            var ontoParent = writer.write(repository, List.of(parent), metadata(), List.of(
+                    put(TestCommits.name(), putContent),
+                    new GitTreeEdit.PutBlob(existing.toUpperCase(Locale.ROOT), blob)));
+            var overlapping = writer.write(repository, List.of(parent), metadata(), List.of(
+                    put(path, putContent), new GitTreeEdit.PutBlob(path + "/" + TestCommits.name(), blob)));
+
+            assertAll(
+                    () -> NotFound.assertNothingWritten(repository, invalid, "edits: invalid path", putContent),
+                    () -> NotFound.assertNothingWritten(repository, duplicate, "edits: duplicate path", putContent),
+                    () -> NotFound.assertNothingWritten(repository, ontoParent, "edits: duplicate path", putContent),
+                    () -> NotFound.assertNothingWritten(repository, overlapping, "edits: overlapping path",
+                            putContent));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-16: a put of a blob by id is rendered with its path, id and mode and checks its components")
+        void recordContract() {
+            var path = TestCommits.name();
+            var blob = blobId(content()).name();
+            var putBlob = new GitTreeEdit.PutBlob(path, blob);
+            String noText = nullValue();
+            GitTreeEdit.Mode noMode = nullValue();
+
+            assertAll(
+                    () -> assertEquals(GitTreeEdit.Mode.REGULAR_FILE, putBlob.mode(), "a regular file by default"),
+                    () -> assertEquals(new GitTreeEdit.PutBlob(path, blob, GitTreeEdit.Mode.REGULAR_FILE), putBlob,
+                            "equal by value"),
+                    () -> assertTrue(putBlob.toString().contains(blob), "the id is rendered"),
+                    () -> assertThrows(NullPointerException.class, () -> new GitTreeEdit.PutBlob(noText, blob)),
+                    () -> assertThrows(NullPointerException.class, () -> new GitTreeEdit.PutBlob(path, noText)),
+                    () -> assertThrows(NullPointerException.class, () -> new GitTreeEdit.PutBlob(path, blob, noMode)));
+        }
+    }
+
     /** Passes {@code null} where the signature forbids it, to exercise the null checks. */
     private static <T> T nullValue() {
         return nonNull(null);

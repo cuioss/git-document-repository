@@ -15,6 +15,9 @@ The module provides:
 
 * the repository registry and the typed configuration;
 * drafts, the explicit save with lease, the finalize into a version and the draft expiry;
+* binary content uploaded and opened as streams through `writer.binaries()`, a blob stored whole of at least 64 KiB
+  never held whole in memory; the limits are in xref:doc/design.adoc#binary-known-limits[design, Known limits]
+  (xref:doc/usage.adoc#_upload_and_download_a_binary[usage]);
 * the signature and the identity trailers of every save and version commit, with their verification;
 * signing keys restricted to paths, with the hold of a branch before a commit outside the paths of its key
   (xref:doc/design.adoc#GDR-STORE-26[design], xref:doc/usage.adoc#_restrict_a_signing_key_to_paths[usage]);
@@ -39,7 +42,8 @@ xref:doc/usage.adoc#_setup[Using `git-store`, Setup].
 |Type |What it is
 
 2+|*`de.cuioss.git.document.store`*
-|`StoreConfiguration` |The typed configuration, read from a parsed configuration tree
+|`StoreConfiguration` |The typed configuration, read from a parsed configuration tree; `StoreConfiguration.Binaries`
+holds `store.binaries.max-size`
 |`RepositoryRegistry` |The repositories the store manages, addressed by alias
 |`StoreRepository` |One repository of the registry: alias, remote, confidentiality class, retention
 |`StoreProviders` |Selects the signing key source, the person directory and the anchor provider
@@ -51,9 +55,11 @@ xref:doc/usage.adoc#_setup[Using `git-store`, Setup].
 has no write
 |`PersonEntry` |The entry of a pseudonym: `Member` or `FormerMember`
 |`Membership` |A pair of team and role of a person entry
-|`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners,
-`repository()`, the bare clone it opened, and `heldBranches()` with its record `StoreWriter.HeldBranch`; its periodic
-fetch and due check are reached through `schedules()`
+|`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners. Its
+binary content is reached through `binaries()`. Also `repository()`, the bare clone it opened, and `heldBranches()` with
+its record `StoreWriter.HeldBranch`; its periodic fetch and due check are reached through `schedules()`
+|`Binaries` |The binary content of one writer: `upload` of content of a declared length, `draft` and `newDraft` with
+binaries, and `open` of a file as a stream
 |`StoreSchedules` |The periodic work of a writer on the caller's executor: `fetchPeriodically` and `anchorPeriodically`
 |`DocumentCollection` |A collection and the way its documents are kept on branches
 |`DocumentKey` |A collection and the id of a document or entry within it
@@ -68,6 +74,10 @@ the author pseudonym through the person directory
 view `SaveStep.Attempt` gives the contents, modes and paths of the attempt and, by `tipBlobIds` and `blobIds`, the blob
 ids of a directory on the tip and in the produced tree, by `tipModes` and `modes` their modes
 |`SaveResult` |The result of a save: `Saved`, `Conflicting` or `NotSaved`
+|`BinaryRef` |The handle of one upload, accepted once by the writer that issued it, in a draft of `Binaries` or a save
+step
+|`BinaryContent` |A file of a document opened as a stream, with its size and blob id
+|`BinaryCheck` |A use's check of an upload while it streams, with the in-memory `BinaryCheck.Transform` of at most 1 MiB
 |`Version` |A version created by a finalize: reference, commit id, number, `newerSaveExists`
 |`SaveReceipt` |What one save or finalize wrote, its key, commit and version, filled before the indexes and listeners
 are called, so the caller reads it also when one of them throws
@@ -78,7 +88,7 @@ ended it
 |`IndexContributor` |The consumer's code that turns one document into the value the index keeps
 |`CommitListener` |A listener of the new commits of one branch
 |`Codec` |Converts a value to the content of a file and back; implemented above `git-store`
-|`StoreReferences` |The reference layout: branches, drafts, versions and checkpoint tags, notes
+|`StoreReferences` |The reference layout: branches, drafts, uploads, versions and checkpoint tags, notes
 |`StoreResult`, `StoreOutcome` |The result of an operation; the closed list of outcomes
 |`AllowedSigners` |The keys a signature verification trusts, each optionally restricted to paths
 |`SignatureVerification` |Lists the commits without a signature valid at their committer time
@@ -89,7 +99,7 @@ ended it
 
 == Documentation
 
-* Requirements: xref:../doc/requirements/git-store.adoc[`git-store` Requirements] (`GDR-STORE-1` to `GDR-STORE-26`)
+* Requirements: xref:../doc/requirements/git-store.adoc[`git-store` Requirements] (`GDR-STORE-1` to `GDR-STORE-27`)
 * Design and behaviour: xref:doc/design.adoc[`git-store` Design]
 * Usage: xref:doc/usage.adoc[Using `git-store`]
 * Extending: xref:doc/extending.adoc[Extending `git-store`]

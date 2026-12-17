@@ -100,13 +100,49 @@ class StoreWriterSignatureTest {
 
     /**
      * The public write entry points of the writer, found by their signature, not by name: a public method that takes a
-     * {@link DocumentKey} writes a document of the store and so resolves its author, whatever it is called. A write
+     * {@link DocumentKey} writes a document of the store and so resolves its author, whatever it is called. The
+     * writer has no keyed read of its own: the open of a file of a document is a method of {@link Binaries}. A write
      * added later is found, and checked by the signature tests, without this class changing.
      */
     private static List<Method> writes() {
         return Arrays.stream(StoreWriter.class.getMethods())
                 .filter(method -> Arrays.asList(method.getParameterTypes()).contains(DocumentKey.class))
                 .toList();
+    }
+
+    /**
+     * The public methods {@link Binaries}, the binary content of a writer (GDR-STORE-27), declares itself, without
+     * those of {@link Object}; the reflected set is asserted not empty where it is used.
+     */
+    private static List<Method> binaryMethods() {
+        return Arrays.stream(Binaries.class.getMethods())
+                .filter(method -> method.getDeclaringClass() == Binaries.class)
+                .toList();
+    }
+
+    /**
+     * The one property that tells a write of {@link Binaries} from its other methods: a write takes binaries by path,
+     * a {@link Map}, and puts them into a document, so it resolves its author like a draft. The other methods, the
+     * uploads and the open of a file, take no {@link Map} and name no author.
+     */
+    private static boolean takesBinariesByPath(Method method) {
+        return Arrays.asList(method.getParameterTypes()).contains(Map.class);
+    }
+
+    /** The writes of {@link Binaries}, derived by {@link #takesBinariesByPath}. */
+    private static List<Method> binaryWrites() {
+        return binaryMethods().stream().filter(StoreWriterSignatureTest::takesBinariesByPath).toList();
+    }
+
+    /** The methods of {@link Binaries} that write no document, derived by {@link #takesBinariesByPath}. */
+    private static List<Method> binaryUnauthored() {
+        return binaryMethods().stream().filter(method -> !takesBinariesByPath(method)).toList();
+    }
+
+    /** Whether two methods have the same name and the same parameter types. */
+    private static boolean sameSignature(Method one, Method other) {
+        return one.getName().equals(other.getName())
+                && Arrays.equals(one.getParameterTypes(), other.getParameterTypes());
     }
 
     @Nested
@@ -132,6 +168,47 @@ class StoreWriterSignatureTest {
                             "no parameter is an Author"),
                     () -> assertNotEquals(String.class, method.getParameterTypes()[0],
                             "no pseudonym comes first"))));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: the writer reaches its binary content through binaries(), which names no author")
+        void binaryContentIsASubFacade() throws Exception {
+            Method accessor = StoreWriter.class.getMethod("binaries");
+            var writerMethods = Arrays.asList(StoreWriter.class.getMethods());
+            var binaryMethods = binaryMethods();
+            var unauthored = binaryUnauthored();
+
+            // the derivation below must not pass on an empty reflection
+            assertFalse(binaryMethods.isEmpty(), "Binaries declares public methods");
+            assertFalse(unauthored.isEmpty(), "Binaries declares methods that write no document");
+            assertAll(
+                    () -> assertEquals(Binaries.class, accessor.getReturnType(), "binaries() returns Binaries"),
+                    () -> assertEquals(0, accessor.getParameterCount(), "binaries() takes nothing"),
+                    () -> assertTrue(Modifier.isPublic(Binaries.class.getModifiers()), "Binaries is public"),
+                    () -> assertTrue(Modifier.isFinal(Binaries.class.getModifiers()), "Binaries is final"),
+                    () -> assertEquals(0, Binaries.class.getConstructors().length,
+                            "Binaries has no public constructor"),
+                    () -> assertAll(binaryMethods.stream().map(binary -> () -> assertFalse(
+                            writerMethods.stream().anyMatch(method -> sameSignature(method, binary)),
+                            () -> "the writer has no " + binary + " of its own"))),
+                    () -> assertAll(unauthored.stream().map(method -> () -> assertAll(method.toString(),
+                            () -> assertFalse(Arrays.asList(method.getParameterTypes()).contains(Caller.class),
+                                    "names no caller"),
+                            () -> assertFalse(Arrays.asList(method.getParameterTypes()).contains(Author.class),
+                                    "names no author")))));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-19: a draft with binaries takes the Caller first and no Author")
+        void binaryDraftsTakeTheCallerFirst() {
+            var drafts = binaryWrites();
+
+            // the derivation must not pass on an empty group
+            assertFalse(drafts.isEmpty(), "Binaries declares writes that take binaries by path");
+            assertAll(drafts.stream().map(method -> () -> assertAll(method.toString(),
+                    () -> assertEquals(Caller.class, method.getParameterTypes()[0], "the caller comes first"),
+                    () -> assertFalse(Arrays.asList(method.getParameterTypes()).contains(Author.class),
+                            "no parameter is an Author"))));
         }
 
         @Test

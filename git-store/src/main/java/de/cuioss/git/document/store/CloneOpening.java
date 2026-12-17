@@ -121,6 +121,19 @@ final class CloneOpening {
             return new Arguments(storeRepository, gitDir, user, configuration, collections, operations, clock,
                     LeasePause.backoff());
         }
+
+        /**
+         * Opens the write path of a repository with these arguments and the providers selected at start, as
+         * {@link CloneOpening#writer(Arguments, StoreProviders)} does, so the public {@link StoreWriter#open} names
+         * these arguments only.
+         *
+         * @param providers the selected providers
+         * @return the results of {@link StoreWriter#open}, with the writer as the value
+         * @throws NullPointerException if an argument or a collection is {@code null}
+         */
+        StoreResult<StoreWriter> writer(StoreProviders providers) {
+            return CloneOpening.writer(this, providers);
+        }
     }
 
     /**
@@ -138,7 +151,7 @@ final class CloneOpening {
         if (!opened.isOk()) {
             return new StoreResult<>(opened.outcome(), null, opened.detail());
         }
-        return StoreResult.ok(new StoreWriter(Objects.requireNonNull(opened.value())));
+        return StoreResult.ok(new StoreWriter(new Binaries(Objects.requireNonNull(opened.value()))));
     }
 
     /**
@@ -197,6 +210,20 @@ final class CloneOpening {
             return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.NOT_A_REPOSITORY), null,
                     storeRepository.alias() + ": " + StoreWriter.FOREIGN_CLONE);
         }
+        boolean bounded = false;
+        try {
+            // per clone, never process-wide: the push and the collection of this clone read it (Uploads); an
+            // unparsable old value is replaced there, and whatever still escapes leaves the repository closed
+            Uploads.boundDeltaSearch(repository);
+            bounded = true;
+        } catch (IOException e) {
+            return StoreResult.passOn(DraftReferences.<StoreClone>failure(storeRepository.alias(),
+                    storeRepository.alias(), e));
+        } finally {
+            if (!bounded) {
+                repository.close();
+            }
+        }
         var identities = new CommitIdentities(configuration.commit(), user);
         var updater = new ReferenceUpdater(new InCoreWriter());
         int attempts = configuration.save().maxAttempts();
@@ -223,13 +250,17 @@ final class CloneOpening {
                 events, new AnchorEngine(bareClone, new AnchorEngine.Selection(anchor, configuration.anchor()),
                         operations, user, committing, attempts, events, hold),
                 closed, hold);
+        var uploads = new Uploads(storeRepository.alias(), repository, guard, clock,
+                configuration.binaries().maxSize());
         var writes = new CloneWrites(bareClone, new CloneWrites.Parts(
                         new DraftReferences(storeRepository.alias(), repository, updater, identities, clock, attempts),
-                        new ExplicitSave(bareClone, operations, user, committing, attempts, pause, events, hold),
+                        new ExplicitSave(bareClone, new SaveAttempt(bareClone, operations, user, committing, attempts,
+                                hold), pause, events, new SaveBinaries(uploads)),
                         new DocumentFinalization(bareClone, operations, user, committing, attempts, pause, events,
                                 hold),
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),
-                                attempts)),
+                                attempts, uploads),
+                        uploads),
                 schedules::triggerDueCheck, configuration.commit().requiredTrailers());
         var authored = AuthoredWrites.over(writes, providers.persons());
         var opened = new StoreClone(bareClone, events, listeners,

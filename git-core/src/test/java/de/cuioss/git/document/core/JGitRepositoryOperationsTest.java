@@ -1996,6 +1996,63 @@ class JGitRepositoryOperationsTest {
         }
     }
 
+    @Nested
+    @DisplayName("an identity lookup that cannot read the repository")
+    class FailedLookup {
+
+        /** The detail of {@link GitIdentity#lookup} for an unreadable reference database: the part and the class. */
+        private static final String UNREADABLE = "repository not readable: IOException";
+
+        /**
+         * Damages the reference database on disk: a {@code packed-refs} line without the space between id and name,
+         * which JGit 7.8.1 {@code RefDirectory.parsePackedRefs} reads as an {@link java.io.IOException}
+         * ({@code packedRefsCorruptionDetected}) on every read of all references. Opening the repository reads no
+         * reference, so the damage strikes first at the lookup.
+         *
+         * @return the line written, so a test can check it never reaches a result
+         */
+        private String damageReferences(Repository repository) throws IOException {
+            var line = distinctTexts.next();
+            Files.writeString(dir(repository).resolve(Constants.PACKED_REFS), line + "\n");
+            return line;
+        }
+
+        @Test
+        @DisplayName("GDR-GEN-3: a push whose local reference cannot be looked up is FAILED and sends nothing")
+        void push(@Remote LocalRemote remote, @LocalRepository Repository client) throws Exception {
+            TestCommits.addRemote(client, ORIGIN, remote.uri().toString());
+            var ref = branchRef();
+            TestCommits.commitOn(client, ref);
+            var line = damageReferences(client);
+
+            var result = operations.push(PushInput.builder().root(dir(client)).remote(ORIGIN).localRef(ref)
+                    .remoteRef(ref).build());
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED, UNREADABLE), result,
+                            "the lookup failure is the result, with its own detail"),
+                    () -> assertFalse(Objects.requireNonNull(result.detail()).contains(line),
+                            "the detail carries nothing of the damaged file"),
+                    () -> assertNull(remote.repository().exactRef(ref), "the remote receives nothing"));
+        }
+
+        @Test
+        @DisplayName("GDR-GEN-3: a log whose revision cannot be looked up is FAILED (resolveRevision)")
+        void log(@LocalRepository Repository repository) throws Exception {
+            var ref = branchRef();
+            TestCommits.commitOn(repository, ref);
+            var line = damageReferences(repository);
+
+            var result = operations.log(dir(repository), ref, 1);
+
+            assertAll(
+                    () -> assertEquals(GitResult.of(GitOutcome.FAILED, UNREADABLE), result,
+                            "the lookup failure is the result, with its own detail"),
+                    () -> assertFalse(Objects.requireNonNull(result.detail()).contains(line),
+                            "the detail carries nothing of the damaged file"));
+        }
+    }
+
     /**
      * An HTTP connection factory for tests that connects nowhere: each connection records every request header as
      * {@code name: value} and fails as soon as the request would be sent.

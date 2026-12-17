@@ -453,6 +453,8 @@ final class PersonSave {
                 // the mode is not compared: an unchanged content keeps the file
                 case GitTreeEdit.Put(String path, byte[] content, GitTreeEdit.Mode mode) -> tip.has(path)
                         && tip.content(path).map(held -> Arrays.equals(held, content)).orElse(false);
+                // the directory writes no blob by id; read as a put whose content is not compared, it counts as a change
+                case GitTreeEdit.PutBlob putBlob -> false;
                 case GitTreeEdit.Delete(String path) -> !tip.has(path);
             };
             if (!unchanged) {

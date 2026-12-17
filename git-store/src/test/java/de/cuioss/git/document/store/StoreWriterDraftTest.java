@@ -724,7 +724,7 @@ class StoreWriterDraftTest {
 
                 var draftRef = repository.exactRef(value(StoreReferences.draft(pseudonym, key)));
                 assertAll(
-                        () -> assertSame(fixture.writer().storeClone().repository(), repository,
+                        () -> assertSame(fixture.writer().binaries().storeClone().repository(), repository,
                                 "the accessor returns the repository of the opened clone"),
                         () -> assertSame(repository, fixture.writer().repository(), "every call returns that one"),
                         () -> assertTrue(repository.isBare(), "the clone is bare"),

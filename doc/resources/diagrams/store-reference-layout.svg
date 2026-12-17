@@ -10,7 +10,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">Reference layout of git-store</title>
-  <desc  id="desc">Left, the references kept only in the store's bare clone, never pushed and never fetched: drafts refs/drafts/pseudonym/collection/id holding a user's intermediate saves; applied-draft references refs/applied/pseudonym/collection/id pointing at the draft commit a save last applied while a newer draft was kept; and the anchoring's retained results, refs/anchoring/provider/proofs/commit for a proof whose note was not pushed yet and refs/anchoring/checkpoints/n for a checkpoint commit whose tag was not pushed yet. Right, the references the push and fetch carry, refs/heads/*, refs/tags/* and refs/notes/*: a working branch refs/heads/collection/id per document of a per-document collection, named by its ULID; a collection branch refs/heads/collection holding every entry and the counter file of a numbered collection; refs/heads/main, the finalized state, onto which content without versions is saved directly; versions, stored as Git tags refs/tags/collection/id/vn on the version commit; checkpoint tags refs/tags/checkpoints/n, never moved or deleted; and the anchor proofs as notes under refs/notes/anchors/provider. A save applies a draft onto a working branch, a collection branch or main; a finalize merges a working or collection branch into main and then creates the version. The next due check pushes the retained proofs and checkpoints.</desc>
+  <desc  id="desc">Left, the references kept only in the store's bare clone, never pushed and never fetched: drafts refs/drafts/pseudonym/collection/id holding a user's intermediate saves; applied-draft references refs/applied/pseudonym/collection/id pointing at the draft commit a save last applied while a newer draft was kept; uploads refs/uploads/ulid holding binary content no draft or save has consumed yet; and the anchoring's retained results, refs/anchoring/provider/proofs/commit for a proof whose note was not pushed yet and refs/anchoring/checkpoints/n for a checkpoint commit whose tag was not pushed yet. Right, the references the push and fetch carry, refs/heads/*, refs/tags/* and refs/notes/*: a working branch refs/heads/collection/id per document of a per-document collection, named by its ULID; a collection branch refs/heads/collection holding every entry and the counter file of a numbered collection; refs/heads/main, the finalized state, onto which content without versions is saved directly; versions, stored as Git tags refs/tags/collection/id/vn on the version commit; checkpoint tags refs/tags/checkpoints/n, never moved or deleted; and the anchor proofs as notes under refs/notes/anchors/provider. A save applies a draft onto a working branch, a collection branch or main; a finalize merges a working or collection branch into main and then creates the version. The next due check pushes the retained proofs and checkpoints.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
             markerWidth="9" markerHeight="9" orient="auto">
@@ -42,6 +42,10 @@
   <rect class="stroke" x="32" y="154" width="352" height="54" rx="6"/>
   <text x="44" y="176" class="ref">refs/applied/&lt;pseudonym&gt;/&lt;collection&gt;/&lt;id&gt;</text>
   <text x="44" y="196" class="ref-note">draft commit last applied while a newer draft was kept</text>
+
+  <rect class="stroke" x="32" y="224" width="352" height="54" rx="6"/>
+  <text x="44" y="246" class="ref">refs/uploads/&lt;ulid&gt;</text>
+  <text x="44" y="266" class="ref-note">upload no draft or save has consumed yet</text>
 
   <rect class="stroke" x="32" y="384" width="352" height="54" rx="6"/>
   <text x="44" y="406" class="ref">refs/anchoring/&lt;provider&gt;/proofs/&lt;commit&gt;</text>

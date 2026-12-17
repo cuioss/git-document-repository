@@ -66,11 +66,12 @@ import org.jspecify.annotations.Nullable;
  * {@link UncheckedIOException} of the view propagates, as the {@link SaveStep} contract says; every other exception of
  * the reader, for example of the schema validation of an application entry, propagates unchanged as well.
  * <p>
- * Limit: a catalog file above 16 MiB, the bound of the reads of {@code git-store}, reaches {@code main} only through a
- * commit outside the libraries. The view does not read it, so a save in which the check has to read that file ends
- * with the passed-on {@code FAILED}, not {@code MALFORMED}, and is not logged by the check: a save whose draft leaves
- * the file unchanged, and, while the catalogs are unattached, every save, the repairing one included. Such a file is
- * repaired by a commit outside the libraries.
+ * Limit: a catalog file above 16 MiB, the bound of the reads of {@code git-store}, reaches {@code main} through a
+ * commit outside the libraries or through a save without this check, which copies a draft's files by blob id and
+ * reads none of them. The view does not read such a file, so a save in which the check has to read it ends with the
+ * passed-on {@code FAILED}, not {@code MALFORMED}, and is not logged by the check: a save whose draft leaves the file
+ * unchanged, and, while the catalogs are unattached, every save, the repairing one included. Such a file is repaired
+ * by a commit outside the libraries or by a save without this check.
  */
 final class CatalogCheck implements SaveStep {
 

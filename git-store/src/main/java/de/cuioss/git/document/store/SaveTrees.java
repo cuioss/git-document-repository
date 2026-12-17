@@ -59,8 +59,10 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Every commit parse and commit walk, and every read of a tree of the draft or of the base, goes through
  * {@link RepositoryReader}, which turns JGit's unchecked parse failure into a {@link CorruptObjectException} keeping it
- * as the cause; every blob is read bounded by {@link ExplicitSave#BLOB_LIMIT} ({@link ExplicitSave#readBlob}). The
- * split from {@link ExplicitSave} keeps its behaviour; the save decides, these methods read.
+ * as the cause. The edits of the draft reference its blobs by id ({@link GitTreeEdit.PutBlob}), so no blob is read to
+ * save it; a blob is read only for the step's {@link View}, bounded by {@link ExplicitSave#BLOB_LIMIT}
+ * ({@link ExplicitSave#readBlob}). The split from {@link ExplicitSave} keeps its behaviour; the save decides, these
+ * methods read.
  */
 final class SaveTrees {
 
@@ -217,7 +219,7 @@ final class SaveTrees {
         Set<String> puts = new HashSet<>();
         for (GitTreeEdit edit : edits) {
             paths.add(edit.path());
-            if (edit instanceof GitTreeEdit.Put) {
+            if (isPut(edit)) {
                 puts.add(edit.path());
             }
         }
@@ -239,6 +241,18 @@ final class SaveTrees {
         }
         String prefix = path + "/";
         return puts.stream().anyMatch(other -> other.startsWith(prefix));
+    }
+
+    /**
+     * Whether an edit creates a name: a {@link GitTreeEdit.Put} and a {@link GitTreeEdit.PutBlob} alike, which differ
+     * only in where the content comes from; a delete creates none.
+     */
+    static boolean isPut(GitTreeEdit edit) {
+        return switch (edit) {
+            case GitTreeEdit.Put put -> true;
+            case GitTreeEdit.PutBlob putBlob -> true;
+            case GitTreeEdit.Delete delete -> false;
+        };
     }
 
     /** Whether the commit holds a file, anything but a directory, at the path. */
@@ -265,46 +279,43 @@ final class SaveTrees {
     }
 
     /**
-     * The edits of the save: the content of every added or modified path of the draft with the mode the draft holds it
-     * in, so an executable file or a symbolic link stays one ({@link DocumentFinalization#mode}), and a delete of every
-     * other. A gitlink among the added or modified paths (mode {@code 160000}, a submodule entry a foreign tool wrote
-     * into the draft) names a commit of another repository, not a blob, and {@link GitTreeEdit.Mode} carries no gitlink: it
-     * ends the save as {@link StoreOutcome#MALFORMED} with the detail {@value ExplicitSave#GITLINK}, which names the
-     * class of the path, never the path, before any blob of the draft is read.
+     * The edits of the save: a {@link GitTreeEdit.PutBlob} of every added or modified path of the draft, by the blob
+     * id the draft holds and with the mode the draft holds it in, so an executable file or a symbolic link stays one
+     * ({@link DocumentFinalization#mode}), and a delete of every other. No blob is read here: the save commit references
+     * the draft's blobs as they are, so a binary stored whole of any size is saved without being held in memory; JGit
+     * 7.8.1 {@code Pack.load} rebuilds one stored as a pack delta for the type check of the commit writer
+     * ({@code RepositoryReader.findBlobSize}). A blob above
+     * {@link ExplicitSave#BLOB_LIMIT} fails only a step that reads its content ({@link View#content}). A gitlink among
+     * the added or modified paths (mode {@code 160000}, a submodule entry a foreign tool wrote into the draft) names a
+     * commit of another repository, not a blob, and {@link GitTreeEdit.Mode} carries no gitlink: it ends the save as
+     * {@link StoreOutcome#MALFORMED} with the detail {@value ExplicitSave#GITLINK}, which names the class of the path,
+     * never the path.
      *
      * @param repository the clone
      * @param changed    the paths the draft changed
      * @param draftTree  the tree of the draft commit
      * @return {@link StoreOutcome#OK} with the edits, or {@link StoreOutcome#MALFORMED} with
      *         {@value ExplicitSave#GITLINK}
-     * @throws IOException if a tree or a blob of the draft cannot be read, a blob above
-     *                     {@link ExplicitSave#BLOB_LIMIT} included
+     * @throws IOException if a tree of the draft cannot be read
      */
     static StoreResult<List<GitTreeEdit>> edits(Repository repository, List<PathChange> changed, RevTree draftTree)
             throws IOException {
-        // the first pass reads the raw mode and the object id of every added or modified path in one walk each and
-        // keeps them; a delete keeps none
-        List<RepositoryReader.@Nullable PathEntry> entries = new ArrayList<>(changed.size());
+        List<GitTreeEdit> edits = new ArrayList<>(changed.size());
         try (ObjectReader objects = repository.newObjectReader()) {
             for (PathChange change : changed) {
-                RepositoryReader.@Nullable PathEntry entry = change.type() == ChangeType.DELETED ? null
-                        : RepositoryReader.findEntry(objects, change.path(), draftTree)
+                String path = change.path();
+                if (change.type() == ChangeType.DELETED) {
+                    edits.add(new GitTreeEdit.Delete(path));
+                    continue;
+                }
+                // the raw mode and the object id in one walk of the one reader; no blob is opened
+                RepositoryReader.PathEntry entry = RepositoryReader.findEntry(objects, path, draftTree)
                         .orElseThrow(() -> new IllegalStateException(CHANGED_PATH_ON_DRAFT));
-                if (entry != null && FileMode.GITLINK.equals(entry.rawMode())) {
+                if (FileMode.GITLINK.equals(entry.rawMode())) {
                     return StoreResult.of(StoreOutcome.MALFORMED, ExplicitSave.GITLINK);
                 }
-                entries.add(entry);
-            }
-        }
-        List<GitTreeEdit> edits = new ArrayList<>(changed.size());
-        for (int index = 0; index < changed.size(); index++) {
-            String path = changed.get(index).path();
-            RepositoryReader.@Nullable PathEntry entry = entries.get(index);
-            if (entry == null) {
-                edits.add(new GitTreeEdit.Delete(path));
-            } else {
-                byte[] content = ExplicitSave.readBlob(repository, entry.objectId());
-                edits.add(new GitTreeEdit.Put(path, content, DocumentFinalization.mode(entry.rawMode())));
+                edits.add(new GitTreeEdit.PutBlob(path, entry.objectId().name(),
+                        DocumentFinalization.mode(entry.rawMode())));
             }
         }
         return StoreResult.ok(edits);
@@ -344,6 +355,11 @@ final class SaveTrees {
                             .filter(held -> formatter.idFor(Constants.OBJ_BLOB, put.content()).equals(held.objectId())
                                     && DocumentFinalization.mode(held.rawMode()) == put.mode())
                             .isPresent();
+                    // the blob id compared as it is, no content hashed
+                    case GitTreeEdit.PutBlob putBlob -> RepositoryReader.findEntry(objects, edit.path(), tree)
+                            .filter(held -> held.objectId().name().equalsIgnoreCase(putBlob.blobId())
+                                    && DocumentFinalization.mode(held.rawMode()) == putBlob.mode())
+                            .isPresent();
                 };
                 if (!same) {
                     return false;
@@ -360,6 +376,7 @@ final class SaveTrees {
     private static boolean isWritablePath(GitTreeEdit edit) {
         ObjectChecker checker = switch (edit) {
             case GitTreeEdit.Put put -> new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
+            case GitTreeEdit.PutBlob putBlob -> new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
             case GitTreeEdit.Delete delete -> new ObjectChecker();
         };
         try {
@@ -372,10 +389,12 @@ final class SaveTrees {
 
     /**
      * The read-only view of one attempt given to the per-attempt step: the base tree overlaid with the draft's edits,
-     * read on demand, writing no object. The blob ids of a directory come from one walk of the base tree, overlaid
-     * with the ids of the draft's puts, computed by {@link ObjectInserter.Formatter} without writing an object, and its
-     * modes from one walk overlaid with the modes of those puts; no blob is read for them. A read failure surfaces as
-     * an {@link UncheckedIOException}, which ends the save with the passed-on
+     * read on demand, writing no object. A {@link GitTreeEdit.PutBlob} counts as a put everywhere; its content is read,
+     * bounded by {@link ExplicitSave#BLOB_LIMIT}, only when the step asks for it ({@link #content}). The blob ids of a
+     * directory come from one walk of the base tree, overlaid with the ids of the draft's puts, the id a put by id
+     * carries or, for a put of content, the id computed by {@link ObjectInserter.Formatter} without writing an object,
+     * and its modes from one walk overlaid with the modes of those puts; no blob is read for them. A read failure
+     * surfaces as an {@link UncheckedIOException}, which ends the save with the passed-on
      * {@link de.cuioss.git.document.core.GitOutcome#FAILED}. That includes a tree of the base that ends inside an entry,
      * for which the {@code CanonicalTreeParser} of JGit 7.8.1 raises {@link ArrayIndexOutOfBoundsException}.
      */
@@ -423,6 +442,14 @@ final class SaveTrees {
             if (edit instanceof GitTreeEdit.Put put) {
                 return Optional.of(put.content());
             }
+            if (edit instanceof GitTreeEdit.PutBlob putBlob) {
+                // the step asked for the content: the blob is read, bounded as every blob the store reads
+                try {
+                    return Optional.of(ExplicitSave.readBlob(repository, ObjectId.fromString(putBlob.blobId())));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
             if (edit != null || replaced(path) || becameDirectory(path)) {
                 return Optional.empty();
             }
@@ -433,8 +460,8 @@ final class SaveTrees {
         public Optional<GitTreeEdit.Mode> mode(String path) {
             Objects.requireNonNull(path, "path");
             GitTreeEdit edit = edits.get(path);
-            if (edit instanceof GitTreeEdit.Put put) {
-                return Optional.of(put.mode());
+            if (edit != null && isPut(edit)) {
+                return Optional.of(putMode(edit));
             }
             if (edit != null || replaced(path) || becameDirectory(path) || base == null || path.isEmpty()) {
                 return Optional.empty();
@@ -478,7 +505,7 @@ final class SaveTrees {
                     throw new UncheckedIOException(e);
                 }
             }
-            edits.values().stream().filter(GitTreeEdit.Put.class::isInstance).map(GitTreeEdit::path)
+            edits.values().stream().filter(SaveTrees::isPut).map(GitTreeEdit::path)
                     .filter(path -> path.startsWith(prefix)).forEach(paths::add);
             return List.copyOf(paths);
         }
@@ -497,8 +524,18 @@ final class SaveTrees {
             // JGit 7.8.1 ObjectInserter.Formatter computes the id a blob of the content would have, writing nothing
             try (var formatter = new ObjectInserter.Formatter()) {
                 for (GitTreeEdit edit : edits.values()) {
-                    if (edit instanceof GitTreeEdit.Put put && put.path().startsWith(prefix)) {
-                        ids.put(put.path(), formatter.idFor(Constants.OBJ_BLOB, put.content()).name());
+                    if (!edit.path().startsWith(prefix)) {
+                        continue;
+                    }
+                    // the id of a put's content is computed; a put by id carries it, lower-cased as JGit names ids
+                    switch (edit) {
+                        case GitTreeEdit.Put put -> ids.put(put.path(),
+                                formatter.idFor(Constants.OBJ_BLOB, put.content()).name());
+                        case GitTreeEdit.PutBlob putBlob -> ids.put(putBlob.path(),
+                                ObjectId.fromString(putBlob.blobId()).name());
+                        case GitTreeEdit.Delete delete -> {
+                            // a delete leaves no file
+                        }
                     }
                 }
             }
@@ -517,11 +554,20 @@ final class SaveTrees {
             String prefix = directory.isEmpty() ? "" : directory + "/";
             Map<String, GitTreeEdit.Mode> modes = baseFiles(directory, true, View::fileMode);
             for (GitTreeEdit edit : edits.values()) {
-                if (edit instanceof GitTreeEdit.Put put && put.path().startsWith(prefix)) {
-                    modes.put(put.path(), put.mode());
+                if (isPut(edit) && edit.path().startsWith(prefix)) {
+                    modes.put(edit.path(), putMode(edit));
                 }
             }
             return Collections.unmodifiableMap(modes);
+        }
+
+        /** The mode a put or a put by id writes its path with; only a put of either kind reaches it. */
+        private static GitTreeEdit.Mode putMode(GitTreeEdit edit) {
+            return switch (edit) {
+                case GitTreeEdit.Put put -> put.mode();
+                case GitTreeEdit.PutBlob putBlob -> putBlob.mode();
+                case GitTreeEdit.Delete delete -> throw new IllegalArgumentException("a delete has no mode");
+            };
         }
 
         /** The mode of the file the walk stands on, which is no directory and no gitlink. */
@@ -579,7 +625,8 @@ final class SaveTrees {
         /** Whether a put of the draft at one of the path's parents replaced the directory holding the path. */
         private boolean replaced(String path) {
             for (int slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) {
-                if (edits.get(path.substring(0, slash)) instanceof GitTreeEdit.Put) {
+                GitTreeEdit parent = edits.get(path.substring(0, slash));
+                if (parent != null && isPut(parent)) {
                     return true;
                 }
             }
@@ -589,8 +636,7 @@ final class SaveTrees {
         /** Whether a put of the draft below the path turned a file of the base at the path into a directory. */
         private boolean becameDirectory(String path) {
             String prefix = path + "/";
-            return edits.values().stream()
-                    .anyMatch(edit -> edit instanceof GitTreeEdit.Put && edit.path().startsWith(prefix));
+            return edits.values().stream().anyMatch(edit -> isPut(edit) && edit.path().startsWith(prefix));
         }
 
         private Optional<byte[]> baseContent(String path) throws IOException {

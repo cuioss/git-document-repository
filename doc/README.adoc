@@ -229,6 +229,9 @@ clients
 
 |xref:adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[0014]
 |Messaging is a sending API with a channel SPI and a local inbox kept per recipient in Git
+
+|xref:adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[0015]
+|Binary content is streamed, never held in memory
 |===
 
 [[_requirements]]
@@ -267,7 +270,7 @@ module `git-messaging-inbox` does not exist yet (xref:concepts/messaging.adoc[Me
 |xref:requirements/git-core.adoc[git-core]
 |Hardened repositories, remote policy, bare clone, in-core writing, compare-and-swap, merge, transport, cache
 repository, reading, notes, identity, linked working trees, commit from a working tree, working-tree status, release
-of a branch reservation
+of a branch reservation, bounded blob streams
 |xref:requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1] is met with one limit: JGit's JVM-wide process start is closed only when the application
 installs `RefusingFS.systemReader`, the recommended setup.
 
@@ -279,8 +282,12 @@ installs `RefusingFS.systemReader`, the recommended setup.
 |Registry, outcome list, the write path (drafts, explicit save, conflicts, draft expiry), finalize into a version,
 identity,
 index with contributors and snapshots, post-commit listeners, codecs, signature, verification, anchoring, own
-timestamp, person directory interface, configuration, search contract, tag criteria, person search, draft search
-a|* xref:requirements/git-store.adoc#GDR-STORE-22[GDR-STORE-22] to
+timestamp, person directory interface, configuration, search contract, tag criteria, person search, draft search,
+binary content
+a|* xref:requirements/git-store.adoc#GDR-STORE-27[GDR-STORE-27]: met in part. JGit 7.8.1 holds a binary sent
+deltified whole on download and in each save and finalize that copies it. The index and the restore of `git-forms`
+read binaries whole, bounded at 16 MiB.
+* xref:requirements/git-store.adoc#GDR-STORE-22[GDR-STORE-22] to
 xref:requirements/git-store.adoc#GDR-STORE-25[GDR-STORE-25]: design, implemented by PLAN-19.
 * xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21]: met in part. JGit 7.8.1.202611041320-r loads an object whole when a pack stores it
 as a delta, also for a blob or commit within the bound. The owner accepted this for commits and recorded it for blobs

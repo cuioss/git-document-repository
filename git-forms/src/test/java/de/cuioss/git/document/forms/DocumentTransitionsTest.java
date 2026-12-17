@@ -942,6 +942,72 @@ class DocumentTransitionsTest {
         }
     }
 
+    /** The detail of the store's refusal of a put by blob id among a caller's edits (GDR-STORE-27). */
+    static final String RAW_BLOB = "edits: a put by blob id is not accepted";
+
+    /** The id of a blob of the given content, computed without writing it. */
+    static String blobId(byte[] content) {
+        return new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, content).name();
+    }
+
+    /**
+     * Performs {@code rework} (a save that checks no {@code required}) and {@code approve} (a finalize) from
+     * {@code review} with a caller's put by blob id at the file of the document or entry, and asserts that each ends as
+     * the store's refusal with nothing written: no draft, the working branch and {@code main} unchanged.
+     */
+    private static void assertPutByBlobIdRefused(Fixture fixture, LocalRemote remote, DocumentKey key, String file,
+            ObjectId working, ObjectId main) {
+        var author = TestPersons.caller("p-author");
+        List<GitTreeEdit> edits = List.of(new GitTreeEdit.PutBlob(file, blobId(data("Other", "owner", null))));
+        for (String transition : List.of("rework", "approve")) {
+            var result = fixture.perform(author, ATTESTATION, key, transition, edits);
+
+            assertAll(transition,
+                    () -> assertEquals(new DocumentTransitions.Result.NotPerformed(
+                                    new FormsResult.PassedOn(StoreOutcome.MALFORMED), RAW_BLOB), result,
+                            "the store's refusal of the put by blob id"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
+                            "no draft written"),
+                    () -> assertEquals(working, tip(remote.repository(), StoreReferences.target(key)),
+                            "the working branch unchanged"),
+                    () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "nothing finalized"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-27: a caller's put by blob id at the document file ends a save or finalize MALFORMED, nothing"
+            + " written")
+    void putByBlobIdAtTheDocumentFileIsRefused(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = document();
+        var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        var working = commit(remote.repository(), StoreReferences.target(key),
+                Map.of(document, data("First", "owner", "review")), main);
+        try (var fixture = open(remote)) {
+            value(fixture.writer().fetch());
+
+            assertPutByBlobIdRefused(fixture, remote, key, document, working, main);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-27: a caller's put by blob id at the entry file ends a save or finalize MALFORMED, nothing"
+            + " written")
+    void putByBlobIdAtTheEntryFileIsRefused(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var collection = value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.NUMBERED));
+        var key = new DocumentKey(collection, "R-001");
+        var entry = COLLECTION + "/R-001.yaml";
+        var working = commit(remote.repository(), StoreReferences.target(key),
+                Map.of(entry, data("First", "owner", "review")), main);
+        var definition = defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
+        try (var fixture = open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE))) {
+            value(fixture.writer().fetch());
+
+            assertPutByBlobIdRefused(fixture, remote, key, entry, working, main);
+        }
+    }
+
     /** The schema of the item with the split part {@code details} (GDR-FORMS-3). */
     static final String SPLIT_SCHEMA = """
             {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
