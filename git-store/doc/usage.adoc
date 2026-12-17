@@ -237,10 +237,11 @@ streams.
   a save step's `SaveStep.Edits`. A second call that passes it while the first one runs is `MALFORMED`. Until it is
   consumed the upload lives in the clone only. The draft expiry deletes the reference of one left unused and collects
   its blob unless another reference reaches it.
-* *Handle after a failed push.* A save whose push ends as the passed-on `FAILED` may have reached the remote unseen. The
-  handles of its step are then `MALFORMED` (`binaries: the upload was consumed`) on this writer. A reopened writer
-  refuses them as foreign, so reopening never restores them. The application keeps the result and tells this failure
-  from a confirmed refusal before it recovers. It uploads the content anew, which returns a new handle. After
+* *Handle after a failed push.* A save whose push ends as the passed-on `FAILED` or `UNREACHABLE` may have reached the
+  remote unseen. A lost acknowledgment looks like a failed connection. The handles of its step are then `MALFORMED`
+  (`binaries: the upload was consumed`) on this writer. A reopened writer refuses them as foreign, so reopening never
+  restores them. The application keeps the result and tells this failure from a confirmed refusal before it recovers.
+  After a failed push or a connection failure it uploads the content anew, which returns a new handle. After
   `REJECTED`, a lost lease included, the handles stay usable (`BinariesTest`).
 * *Open.* `at` is the target branch for the tip, a commit id such as `saved.commitId()` of the matched `Saved`, or
   `Version.reference()`. The caller closes the content. `id()` is the blob id and changes exactly when the content
@@ -263,7 +264,8 @@ WARNING: Every binary stays in every clone and in the remote's history. An erasu
 declared, a transformed content above the limit. On open: a blob above the limit (`blob: larger than the limit`)
 |`MALFORMED`
 a|* a handle of another writer (`binaries: not an upload of this writer`)
-* a consumed handle, or one of a save whose push ended as `FAILED` (`binaries: the upload was consumed`)
+* a consumed handle, or one of a save whose push ended as `FAILED` or `UNREACHABLE`
+  (`binaries: the upload was consumed`)
 * a `GitTreeEdit.PutBlob` among the edits
 * a path a save step names both by an edit and by a binary (`binaries: a path is also named by an edit`)
 * a refusing check (`content: refused by the check`)

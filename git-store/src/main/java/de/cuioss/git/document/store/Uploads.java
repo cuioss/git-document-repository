@@ -75,8 +75,9 @@ import org.jspecify.annotations.Nullable;
  * {@link #delete}, expecting the blob, and records the handle as consumed in this instance before its claim is
  * released, so the handle is spent whether or not the reference goes; a delete that fails leaves the reference to the
  * draft expiry, which deletes every upload reference whose ULID time lies at or before its cutoff
- * ({@link #deleteStale}). A save whose push ended as the passed-on {@link GitOutcome#FAILED} may have been published
- * without an acknowledgment: it records its handles as spent too, but keeps their references ({@link #retire}). A push
+ * ({@link #deleteStale}). A save whose push ended as the passed-on {@link GitOutcome#FAILED} or
+ * {@link GitOutcome#UNREACHABLE} may have been published without an acknowledgment: it records its handles as spent
+ * too, but keeps their references ({@link #retire}). A push
  * refused with {@link GitOutcome#LEASE_REFUSED} or {@link GitOutcome#REJECTED} published nothing and leaves its
  * handles usable.
  * <p>
@@ -544,8 +545,8 @@ final class Uploads {
 
     /**
      * Records uploads as spent without deleting their references, after a save whose push ended as the passed-on
-     * {@link GitOutcome#FAILED}: the remote may hold the commit that references the blobs although the save reports no
-     * commit. A later {@link #resolve} of such a handle on this instance is {@link StoreOutcome#MALFORMED} with
+     * {@link GitOutcome#FAILED} or {@link GitOutcome#UNREACHABLE}: the remote may hold the commit that references the
+     * blobs although the save reports no commit. A later {@link #resolve} of such a handle on this instance is {@link StoreOutcome#MALFORMED} with
      * {@value #CONSUMED}, as for a consumed one; a reopened writer refuses it with {@value #FOREIGN}, so reopening
      * never makes it usable again. The references stay, so no blob is
      * lost; the draft expiry deletes them by their ULID time ({@link #deleteStale}). The caller still holds the handles

@@ -880,6 +880,55 @@ class BinariesTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-27: a step's handle is refused after a push that ended UNREACHABLE, its reference is "
+                + "kept")
+        void handleIsRetiredAfterAnUnreachablePush(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var second = key();
+            var caller = persons.caller(pseudonym());
+            Path remoteDir = remote.repository().getDirectory().toPath();
+            Path away = remoteDir.resolveSibling(remoteDir.getFileName() + "-" + word());
+            // the remote is gone right before the real push of git-core, so its connection fails as a lost one would
+            var operations = new ScriptedRepositoryOperations().beforeNextPush(() -> {
+                try {
+                    Files.move(remoteDir, away);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+
+            try (var fixture = open(remote, temp.resolve(word() + ".git"), TestKeys.ed25519().source(), 1,
+                         operations)) {
+                var writer = fixture.writer();
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(jsonOf(key),
+                        word().getBytes(StandardCharsets.UTF_8))), word()));
+                var handle = upload(writer, binary());
+                SaveResult saved;
+                try {
+                    saved = writer.save(caller, ATTESTATION, key, Map.of(), word(),
+                            attempt -> new SaveStep.Edits(List.of(), Map.of(pathOf(key), handle)));
+                } finally {
+                    if (Files.exists(away)) {
+                        Files.move(away, remoteDir);
+                    }
+                }
+                var references = fixture.uploadReferences();
+                var again = writer.binaries().draft(caller, second, List.of(), Map.of(pathOf(second), handle),
+                        word());
+
+                var notSaved = assertInstanceOf(SaveResult.NotSaved.class, saved, "not saved");
+                assertAll(
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.UNREACHABLE), notSaved.outcome(),
+                                "the push could not reach the remote"),
+                        () -> assertEquals(1, operations.pushes().size(), "the push was tried once"),
+                        () -> assertEquals(1, references.size(), "the upload reference is kept"),
+                        () -> assertEquals(StoreOutcome.MALFORMED, again.outcome(), "the handle is refused"),
+                        () -> assertEquals(Uploads.CONSUMED, again.detail(), "as a consumed one"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-27: a step's handle stays usable after a push whose lease was refused")
         void handleStaysUsableAfterALostLease(@Remote LocalRemote remote) throws Exception {
             var ended = saveWithPushEnding(remote, GitOutcome.LEASE_REFUSED);

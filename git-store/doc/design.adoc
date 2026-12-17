@@ -2734,7 +2734,7 @@ step resolves each handle (`Uploads.resolve`):
 |held by another running draft or save |`MALFORMED`, detail `binaries: the upload is used by another call`
 |reference gone: consumed by a draft or save, or deleted by the expiry |`MALFORMED`, detail
 `binaries: the upload was consumed`
-|retired by a save whose push ended as `FAILED`, reference kept |`MALFORMED`, detail
+|retired by a save whose push ended as `FAILED` or `UNREACHABLE`, reference kept |`MALFORMED`, detail
 `binaries: the upload was consumed`
 |a `PutBlob` among the caller's own edits or a step's edits |`MALFORMED`, detail
 `edits: a put by blob id is not accepted`
@@ -2751,12 +2751,15 @@ Nothing is written for a refusal. The consumer deletes the reference expecting t
 save only once its push is accepted. A failed delete is logged at DEBUG by the class only and leaves the reference to
 the draft expiry (<<GDR-STORE-7>>).
 
-A push that ends as the passed-on `FAILED` is ambiguous: the remote may hold the save commit although its
-acknowledgment was lost. The save then retires the handles of its step (`Uploads.retire`). On this writer each is
-`MALFORMED` with `binaries: the upload was consumed`. A reopened writer refuses it as foreign, so reopening never
-restores it; the application uploads the content anew. Their references stay, so no blob is lost, and the draft expiry
-deletes them. `LEASE_REFUSED` and `REJECTED` published nothing and leave the handles usable
-(`BinariesTest`).
+A push that ends as the passed-on `FAILED` or `UNREACHABLE` is ambiguous: the remote may hold the save commit although
+its acknowledgment was lost. `git-core` reports a lost acknowledgment as `UNREACHABLE`, like a connection that failed
+before any command was sent, and cannot tell the two apart. The save then retires the handles of its step
+(`Uploads.retire`). `LEASE_REFUSED` and `REJECTED` published nothing and leave the handles usable (`BinariesTest`).
+
+On this writer a retired handle is `MALFORMED` with `binaries: the upload was consumed`. A reopened writer refuses it
+as foreign, so reopening never restores it. After a failed push or a connection failure the application uploads the
+content anew. The references stay, so no blob is lost, and the draft expiry deletes them. It then drops the record of
+each handle whose reference it deleted, which stays refused as consumed.
 
 *Expiry and collection.* The draft expiry deletes every upload reference whose ULID time lies at or before its cutoff.
 Its collection is reachability-based, so it removes a blob only when no other reference reaches it.

@@ -96,9 +96,9 @@ An upload is kept reachable until a draft or save consumes it:
   are refused (owner's decision of 2026-12-08, Q16).
 * The draft or save that consumes a handle deletes its reference after its own commit references the blob. Draft
   expiry deletes every upload reference made at or before its cutoff, then collects.
-* A save whose push ends as `FAILED` may have been published without an acknowledgment. Its handles are refused on
-  this writer, and a reopened writer refuses them as foreign. Their references stay for the draft expiry. A lost lease
-  or a rejected push leaves them usable.
+* A save whose push ends as `FAILED` or `UNREACHABLE` may have been published without an acknowledgment. Its handles
+  are refused on this writer, and a reopened writer refuses them as foreign. Their references stay for the draft
+  expiry. A lost lease or a rejected push leaves them usable.
 * The collection is reachability-based. An upload of bytes the clone holds already returns the existing blob, so the
   collection never removes a blob another reference needs.
 

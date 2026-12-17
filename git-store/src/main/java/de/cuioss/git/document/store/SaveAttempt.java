@@ -252,9 +252,10 @@ final class SaveAttempt {
      * the outcome of the source. A local branch that cannot be moved after the remote accepted the commit does not undo
      * the save: it is logged by the class of the error only, and the next fetch mirrors the remote branch into the
      * clone. Once the push was accepted, the step's binaries are consumed and their upload references deleted
-     * ({@link SaveBinaries.Session#consume}). A push that ended as the passed-on {@link GitOutcome#FAILED} may have
-     * been published without an acknowledgment, so the step's binaries are retired: their handles are refused, their
-     * references kept ({@link SaveBinaries.Session#retire}); a lost lease or a rejection leaves them usable. Edits
+     * ({@link SaveBinaries.Session#consume}). A push that ended as the passed-on {@link GitOutcome#FAILED} or
+     * {@link GitOutcome#UNREACHABLE} may have been published without an acknowledgment ({@link #publishedUnseen}), so
+     * the step's binaries are retired: their handles are refused, their references kept
+     * ({@link SaveBinaries.Session#retire}); a lost lease or a rejection leaves them usable. Edits
      * that leave the target as it is settle the draft without a commit;
      * when that result is {@link SaveResult.Saved}, the step's binaries are consumed the same way, and a
      * {@link SaveResult.NotSaved} leaves them usable.
@@ -309,9 +310,11 @@ final class SaveAttempt {
             return Optional.empty();
         }
         if (!pushed.isOk()) {
-            // a FAILED push may have reached the remote although its acknowledgment did not: the step's handles are
-            // refused from now on, and their references stay for the draft expiry. A REJECTED push published nothing.
-            if (pushed.outcome() == GitOutcome.FAILED) {
+            // a FAILED or UNREACHABLE push may have reached the remote although its acknowledgment did not; git-core
+            // reports a lost acknowledgment like a connection that failed before any command was sent. The step's
+            // handles are refused from now on, and their references stay for the draft expiry. A REJECTED push
+            // published nothing.
+            if (publishedUnseen(pushed.outcome())) {
                 request.session().retire(puts);
             }
             return Optional.of(passedOn(pushed));
@@ -335,6 +338,20 @@ final class SaveAttempt {
         settle(request.draft(), draft);
         request.session().consume(puts);
         return Optional.of(new SaveResult.Saved(commit));
+    }
+
+    /**
+     * Whether a push that did not succeed may still have been published: {@link GitOutcome#FAILED}, and
+     * {@link GitOutcome#UNREACHABLE}, which {@code git-core} reports for every transport failure that is no refused
+     * authentication, a lost acknowledgment after the remote took the update included (GDR-CORE-7). A refusal of the
+     * remote, {@link GitOutcome#LEASE_REFUSED} or {@link GitOutcome#REJECTED}, published nothing; every other outcome
+     * keeps the handles usable as well.
+     *
+     * @param outcome the outcome of the push
+     * @return {@code true} if the remote may hold the pushed commit unseen, so the step's handles are retired
+     */
+    private static boolean publishedUnseen(GitOutcome outcome) {
+        return outcome == GitOutcome.FAILED || outcome == GitOutcome.UNREACHABLE;
     }
 
     /**

@@ -27,7 +27,8 @@ import de.cuioss.git.document.core.GitTreeEdit;
  * The binaries of the per-attempt steps of the saves of one clone (GDR-STORE-27), over its {@link Uploads}: a save
  * opens a {@link Session}, whose claims hold the handles of its steps' binaries over all attempts, resolves the edits
  * and binaries of each attempt's step into puts by blob id, and consumes the resolved uploads once the save is saved.
- * A save whose push ended as the passed-on {@code FAILED} may have been published unacknowledged: it retires the
+ * A save whose push ended as the passed-on {@code FAILED} or {@code UNREACHABLE} may have been published
+ * unacknowledged: it retires the
  * resolved uploads instead, which keeps their references and refuses their handles. Nothing here writes a commit or
  * moves a branch.
  */
