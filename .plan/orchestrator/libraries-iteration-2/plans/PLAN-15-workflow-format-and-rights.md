@@ -131,9 +131,9 @@ workflow format (deliverable 1) is where the format name is named once.
   (`web-app/src/lib/api/types.ts:434`) in Audit-Notary at `f40fd89`; `Workflow`'s public API
   (`git-forms/src/main/java/de/cuioss/git/document/forms/Workflow.java`) and the caller-supplied commit message
   (`TransitionSave.java:76`) at `e7dfc32`.
-  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: Workflow.java:74 public API; TransitionSave.java:89 and 133 pass call.change().message() (moved from 76/81)
+  - verdict: corroborated | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: the diff of PLAN-21 (1719421e..e5e2b92c, 69 files) touches none of the files this claim names. Earlier evidence: Workflow.java:74 public API; TransitionSave.java:89 and 133 pass call.change().message() (moved from 76/81)
 - HYPOTHESIS: PLAN-11 deliverable 3 placed `state` in the reserved `gdr:` block.
-  - verdict: unverifiable | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: forward claim on PLAN-11 deliverable 3; not landed at 491e90ec (state is top-level, TransitionStep.java:106); guaranteed by the chain PLAN-14 then PLAN-11
+  - verdict: unverifiable | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: the diff of PLAN-21 (1719421e..e5e2b92c, 69 files) touches none of the files this claim names. Earlier evidence: forward claim on PLAN-11 deliverable 3; not landed at 491e90ec (state is top-level, TransitionStep.java:106); guaranteed by the chain PLAN-14 then PLAN-11
 
 ## Expected Surface
 

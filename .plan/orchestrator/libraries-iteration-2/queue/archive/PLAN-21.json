@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-21",
+  "slug": "binary-content",
+  "workstream": "WS-02",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "binary-content-streaming",
+  "pr": "#166",
+  "landing": "landings/PLAN-21.md",
+  "seq": 21
+}

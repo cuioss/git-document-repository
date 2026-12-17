@@ -85,6 +85,16 @@ PR #163 (`491e90ec`, the PLAN-17 rework) put every read of a commit, object, blo
 merge-base read replaces all three, so the three modules take the one shared implementation. `RepositoryReader` is still
 without a merge-base read, a blame and a path prefix on `snapshot`; re-read it at `main` before outline.
 
+## Inbound from PLAN-21's landing (2026-12-17)
+
+PLAN-21 shipped as PR #166 (`e5e2b92c`, the plan `binary-content-streaming`); the overlap named below is gone and this plan
+is the only one on `git-core`. Re-read at `e5e2b92c`: new `BlobStreams` (write of a declared length as a one-object pack,
+open, copy), `GitTreeEdit.PutBlob(path, blobId, mode)` (the sealed type, so every exhaustive `switch` over it changed),
+`RepositoryReader.openBlob` and `findBlobSize` (which opens at threshold 0 before it asks the size, landings/PLAN-21.md L3-3).
+`GDR-CORE-16` is taken: this plan's requirements start at `GDR-CORE-17`. `BlobStreams.write` catches `IOException` and
+`Sha1CollisionException` only (L3-2); a streaming read of this plan goes through `RepositoryReader`, as the owner's
+repository pattern says. At `e5e2b92c` the merge-base walk of `SaveTrees` is at line 128 and `RepositoryReader.snapshot` at 731. No file surface is added.
+
 ## Standing Constraints
 
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
@@ -129,17 +139,17 @@ without a merge-base read, a blame and a path prefix on `snapshot`; re-read it a
 ## Claim Labels
 
 - OBSERVED: `git-core` has no merge-base read and no blame; the only use of `RevFilter.MERGE_BASE` is inside `InCoreMerger` (`InCoreMerger.java` 27, 51 at `9f9acab`).
-  - verdict: contradicted | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: git-core has no merge-base read or blame, but RevFilter.MERGE_BASE is used outside InCoreMerger (Javadoc only): CloneReader.java:366, BranchHold.java:875, SaveTrees.java:126; spec carries an inbound note of 2026-12-16
+  - verdict: contradicted | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: re-grounded at e5e2b92c: SaveTrees merge-base walk now at SaveTrees.java:128 (was 126); CloneReader.java:366 and BranchHold.java:875 unchanged; still outside InCoreMerger. Earlier evidence: git-core has no merge-base read or blame, but RevFilter.MERGE_BASE is used outside InCoreMerger (Javadoc only): CloneReader.java:366, BranchHold.java:875, SaveTrees.java:126; spec carries an inbound note of 2026-12-16
 - OBSERVED: `WorktreeOperations.worktreeStatus` reports three sets and no ignored path (`WorktreeOperations.java` 150-151, 194-197 at `9f9acab`).
-  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: WorktreeOperations.java:203 WorktreeStatus(changed, untracked, deleted); ignored not reported (151)
+  - verdict: corroborated | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: the diff of PLAN-21 (1719421e..e5e2b92c, 69 files) touches none of the files this claim names. Earlier evidence: WorktreeOperations.java:203 WorktreeStatus(changed, untracked, deleted); ignored not reported (151)
 - OBSERVED: `GitCommitInput(root, message, author, committer)` carries no path set (`WorktreeOperations.java` 301 at `9f9acab`).
-  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: WorktreeOperations.java:301 GitCommitInput(root, message, author, committer), no path set
+  - verdict: corroborated | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: the diff of PLAN-21 (1719421e..e5e2b92c, 69 files) touches none of the files this claim names. Earlier evidence: WorktreeOperations.java:301 GitCommitInput(root, message, author, committer), no path set
 - OBSERVED: `RepositoryReader.FileKind` has `REGULAR` and `EXECUTABLE` only, and `snapshot(Repository, String)` takes no path prefix (`RepositoryReader.java` 85-91, 202 at `9f9acab`).
-  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: RepositoryReader.java:135-142 FileKind REGULAR and EXECUTABLE; snapshot(Repository, String) at 629 has no path prefix; PR #163 added history and changes only
+  - verdict: corroborated | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: RepositoryReader.snapshot(Repository, String) now at 731 (was 629); FileKind REGULAR and EXECUTABLE at 146-152; still no path prefix. Earlier evidence: RepositoryReader.java:135-142 FileKind REGULAR and EXECUTABLE; snapshot(Repository, String) at 629 has no path prefix; PR #163 added history and changes only
 - OBSERVED: `readFile` answers `NOT_A_REPOSITORY` for a git directory that is not bare (`JGitRepositoryOperations.java` 536-540 at `9f9acab`).
-  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: JGitRepositoryOperations.readFile 856-865 answers NOT_A_REPOSITORY for a non-bare cache
+  - verdict: corroborated | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: the diff of PLAN-21 (1719421e..e5e2b92c, 69 files) touches none of the files this claim names. Earlier evidence: JGitRepositoryOperations.readFile 856-865 answers NOT_A_REPOSITORY for a non-bare cache
 - OBSERVED: `GitOutcome` names none of `NO_COMMON_ANCESTOR`, `BINARY_FILE`, `RANGE_REFUSED`, `PATH_NOT_FOUND`, `UNAVAILABLE` (`GitOutcome.java` at `9f9acab`).
-  - verdict: corroborated | checked_at: 93e48158 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: unchanged since 491e90ec: the one tree difference to 93e48158 is AGENTS.md (a bullet on test-method throws); no claim rests on it. Earlier evidence: GitOutcome constants: none of NO_COMMON_ANCESTOR, BINARY_FILE, RANGE_REFUSED, PATH_NOT_FOUND, UNAVAILABLE
+  - verdict: corroborated | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: the diff of PLAN-21 (1719421e..e5e2b92c, 69 files) touches none of the files this claim names. Earlier evidence: GitOutcome constants: none of NO_COMMON_ANCESTOR, BINARY_FILE, RANGE_REFUSED, PATH_NOT_FOUND, UNAVAILABLE
 - HYPOTHESIS: a `switch` over `GitOutcome` in `git-store`, `git-forms` or `git-directory` has no default branch and needs one arm per new constant — confirm or refute at `StoreResult.java` 114 and the mapping sites (verify-at-outline).
 - HYPOTHESIS: the JGit version in `pom.xml` offers `BlameCommand` with rename following and `RevFilter.MERGE_BASE` with a stable order for a criss-cross history — confirm or refute against the JGit source of that version (verify-at-outline).
 - Verify-first clause: the client's statements about `pm-provider-git` (its tie-break, its refusal rules, its tests and ADRs) are leads, not facts; the plan reads the behaviour it is asked for from the requests and from the tests it writes.
