@@ -43,8 +43,8 @@ repository already holds, by its id; `InCoreWriter` reads none of the bytes of o
 
 |`git-store`
 |`Binaries`, reached through `StoreWriter.binaries()`, uploads with `upload`, which returns a `BinaryRef`, and opens
-with `open`, which returns a `BinaryContent`. Drafts and save steps take binaries by path, and every copy of a save or a
-finalize references a blob by id
+with `open`, which returns a `BinaryContent`. Its `draft` and `newDraft` and a save step take binaries by path, and
+every copy of a save or a finalize references a blob by id
 (xref:../requirements/git-store.adoc#GDR-STORE-27[GDR-STORE-27]).
 |===
 
@@ -96,6 +96,9 @@ An upload is kept reachable until a draft or save consumes it:
   are refused (owner's decision of 2026-12-08, Q16).
 * The draft or save that consumes a handle deletes its reference after its own commit references the blob. Draft
   expiry deletes every upload reference made at or before its cutoff, then collects.
+* A save whose push ends as `FAILED` may have been published without an acknowledgment. Its handles are refused until
+  the writer is opened again, and their references stay for the draft expiry. A lost lease or a rejected push leaves
+  them usable.
 * The collection is reachability-based. An upload of bytes the clone holds already returns the existing blob, so the
   collection never removes a blob another reference needs.
 

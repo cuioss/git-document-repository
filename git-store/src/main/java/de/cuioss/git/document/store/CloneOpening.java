@@ -151,7 +151,7 @@ final class CloneOpening {
         if (!opened.isOk()) {
             return new StoreResult<>(opened.outcome(), null, opened.detail());
         }
-        return StoreResult.ok(new StoreWriter(Objects.requireNonNull(opened.value())));
+        return StoreResult.ok(new StoreWriter(new Binaries(Objects.requireNonNull(opened.value()))));
     }
 
     /**
@@ -254,8 +254,8 @@ final class CloneOpening {
                 configuration.binaries().maxSize());
         var writes = new CloneWrites(bareClone, new CloneWrites.Parts(
                         new DraftReferences(storeRepository.alias(), repository, updater, identities, clock, attempts),
-                        new ExplicitSave(bareClone, operations, user, committing, attempts, pause, events, hold,
-                                new SaveBinaries(uploads)),
+                        new ExplicitSave(bareClone, new SaveAttempt(bareClone, operations, user, committing, attempts,
+                                hold), pause, events, new SaveBinaries(uploads)),
                         new DocumentFinalization(bareClone, operations, user, committing, attempts, pause, events,
                                 hold),
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),

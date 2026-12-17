@@ -39,6 +39,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -99,10 +100,13 @@ class StoreWriterSignatureTest {
     }
 
     /**
-     * The public methods of {@link Binaries}, the binary content of a writer (GDR-STORE-27): the uploads and the open
-     * of a file of a document, which reads and so names no author.
+     * The public methods of {@link Binaries}, the binary content of a writer (GDR-STORE-27), that name no author: the
+     * uploads and the open of a file of a document, which reads.
      */
-    private static final Set<String> BINARY_METHODS = Set.of("upload", "open");
+    private static final Set<String> BINARY_UNAUTHORED = Set.of("upload", "open");
+
+    /** The public writes of {@link Binaries}: the drafts with binaries, which resolve their author like a draft. */
+    private static final Set<String> BINARY_WRITES = Set.of("draft", "newDraft");
 
     /**
      * The public write entry points of the writer, found by their signature, not by name: a public method that takes a
@@ -164,13 +168,31 @@ class StoreWriterSignatureTest {
                     () -> assertEquals(0, Binaries.class.getConstructors().length,
                             "Binaries has no public constructor"),
                     () -> assertFalse(writerMethods.contains("upload"), "the writer has no upload of its own"),
-                    () -> assertEquals(BINARY_METHODS,
+                    () -> assertFalse(writes().stream().anyMatch(method -> BINARY_WRITES.contains(method.getName())
+                                    && Arrays.asList(method.getParameterTypes()).contains(Map.class)),
+                            "the writer has no draft with binaries of its own"),
+                    () -> assertEquals(Stream.concat(BINARY_UNAUTHORED.stream(), BINARY_WRITES.stream())
+                                    .collect(Collectors.toSet()),
                             binaryMethods.stream().map(Method::getName).collect(Collectors.toSet()),
-                            "Binaries declares the uploads and the open"),
-                    () -> assertEquals(4, binaryMethods.size(), "three upload overloads and one open"),
-                    () -> assertAll(binaryMethods.stream().map(method -> () -> assertFalse(
-                            Arrays.asList(method.getParameterTypes()).contains(Caller.class),
-                            () -> method + " names no caller"))));
+                            "Binaries declares the uploads, the open and the drafts with binaries"),
+                    () -> assertEquals(6, binaryMethods.size(),
+                            "three upload overloads, one open and the two drafts with binaries"),
+                    () -> assertAll(binaryMethods.stream().filter(method -> BINARY_UNAUTHORED.contains(method.getName()))
+                            .map(method -> () -> assertFalse(
+                                    Arrays.asList(method.getParameterTypes()).contains(Caller.class),
+                                    () -> method + " names no caller"))));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-19: a draft with binaries takes the Caller first and no Author")
+        void binaryDraftsTakeTheCallerFirst() {
+            var drafts = binaryMethods().stream().filter(method -> BINARY_WRITES.contains(method.getName())).toList();
+
+            assertAll(drafts.stream().map(method -> () -> assertAll(method.toString(),
+                    () -> assertEquals(Caller.class, method.getParameterTypes()[0], "the caller comes first"),
+                    () -> assertFalse(Arrays.asList(method.getParameterTypes()).contains(Author.class),
+                            "no parameter is an Author"))));
+            assertEquals(2, drafts.size(), "draft and newDraft with binaries");
         }
 
         @Test

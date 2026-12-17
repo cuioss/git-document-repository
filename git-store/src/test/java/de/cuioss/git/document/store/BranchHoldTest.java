@@ -903,7 +903,7 @@ class BranchHoldTest {
         var observer = new Recording(false);
 
         try (var writer = value(open(remote, keys, file, gitDir))) {
-            writer.storeClone().events().register(observer);
+            writer.binaries().storeClone().events().register(observer);
             Files.writeString(file, String.join("\n", keys.lines(paths)) + "\n");
             // a lock file of main makes its move fail after the move of the side branch
             var lock = writer.repository().getDirectory().toPath().resolve(StoreReferences.MAIN + ".lock");
@@ -938,8 +938,8 @@ class BranchHoldTest {
 
         try (var one = value(open(remote, keys, file, gitDir));
              var two = value(open(remote, keys, file, gitDir))) {
-            one.storeClone().events().register(first);
-            two.storeClone().events().register(second);
+            one.binaries().storeClone().events().register(first);
+            two.binaries().storeClone().events().register(second);
             Files.writeString(file, String.join("\n", keys.lines(paths)) + "\n");
             assertThrows(IllegalStateException.class, () -> open(remote, keys, file, gitDir),
                     "an observer's exception reaches the caller of the open");

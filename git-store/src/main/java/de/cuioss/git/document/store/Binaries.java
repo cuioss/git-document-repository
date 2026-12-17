@@ -16,13 +16,19 @@
 package de.cuioss.git.document.store;
 
 import java.io.InputStream;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+
+
+import de.cuioss.git.document.core.GitTreeEdit;
 
 /**
  * The binary content of one {@link StoreWriter} (GDR-STORE-27): the upload of content of a declared length into the
- * clone, which returns the {@link BinaryRef} a draft or a save step consumes, and the open of the content of a file of a
- * document as a stream. The writer returns the one instance it holds ({@link StoreWriter#binaries()}); it works on the
- * writer's clone, under the writer's locks, and keeps no state of its own. Every call ends as the writer's calls do: an
+ * clone, which returns the {@link BinaryRef} a draft with binaries ({@link #draft}, {@link #newDraft}) or a save step
+ * consumes, and the open of the content of a file of a document as a stream. The writer returns the one instance it
+ * holds ({@link StoreWriter#binaries()}); it works on the writer's clone, under the writer's locks, and keeps no state
+ * of its own. Every call ends as the writer's calls do: an
  * expected non-success is a {@link StoreResult}, and the writer's {@link StoreWriter#close()} releases the clone it
  * works on.
  *
@@ -30,17 +36,77 @@ import java.util.Objects;
  */
 public final class Binaries {
 
-    /** The writes of the writer's clone, which run every upload and open. */
-    private final CloneWrites writes;
+    /**
+     * The opened clone of the writer with the parts that work on it: its writes run every upload and open, its writes
+     * that name an author every draft with binaries, and the writer reaches the clone through this instance.
+     */
+    private final StoreClone clone;
 
     /**
-     * Creates the binary content of a writer; only {@link StoreWriter} calls it, once per writer.
+     * Creates the binary content of a writer over its opened clone; only {@link CloneOpening#writer} calls it, once per
+     * writer.
      *
-     * @param writes the writes of the writer's clone
-     * @throws NullPointerException if {@code writes} is {@code null}
+     * @param clone the opened clone of the writer
+     * @throws NullPointerException if {@code clone} is {@code null}
      */
-    Binaries(CloneWrites writes) {
-        this.writes = Objects.requireNonNull(writes, "writes");
+    Binaries(StoreClone clone) {
+        this.clone = Objects.requireNonNull(clone, "clone");
+    }
+
+    /**
+     * Writes an intermediate save with binaries: {@link StoreWriter#draft(Caller, DocumentKey, List, String)}, with each
+     * upload of this writer ({@link #upload}) put at its path as a regular file that references the uploaded blob by
+     * its id, so the content of a blob stored whole is never read into memory (GDR-STORE-27). Once the draft commit is
+     * written, the upload references of the binaries are deleted: the draft keeps their blobs, and a handle cannot be
+     * used again.
+     *
+     * @param caller   the caller, whose pseudonym names the draft reference and the commit's author
+     * @param key      the document or entry
+     * @param edits    the edits, applied onto the draft's current tree
+     * @param binaries the upload per path, possibly none; a path both name is refused by the commit writer
+     * @param message  the commit message
+     * @return the results of {@link StoreWriter#draft(Caller, DocumentKey, List, String)}, and
+     *         {@link StoreOutcome#MALFORMED} with nothing written for a handle another writer issued (detail
+     *         {@code binaries: not an upload of this writer}), one another running draft or save holds (detail
+     *         {@code binaries: the upload is used by another call}) or one whose upload a draft or save consumed or the
+     *         expiry deleted (detail {@code binaries: the upload was consumed})
+     * @throws NullPointerException if an argument, a path or a handle is {@code null}; an exception of the directory
+     *                              propagates unchanged
+     */
+    public StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
+            Map<String, BinaryRef> binaries, String message) {
+        return clone.authored().draft(caller, key, edits, binaries, message);
+    }
+
+    /**
+     * Writes the first intermediate save of a document with binaries:
+     * {@link StoreWriter#newDraft(Caller, DocumentKey, List, String)}, with the binaries put and their upload
+     * references deleted as by {@link #draft(Caller, DocumentKey, List, Map, String)}.
+     *
+     * @param caller   the caller, whose pseudonym names the draft reference and the commit's author
+     * @param key      the document or entry
+     * @param edits    the edits, applied onto the tip of the local target branch, else of {@code main}
+     * @param binaries the upload per path, possibly none
+     * @param message  the commit message
+     * @return the results of {@link #draft(Caller, DocumentKey, List, Map, String)}, or the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} when the caller holds a draft of the document
+     * @throws NullPointerException if an argument, a path or a handle is {@code null}; an exception of the directory
+     *                              propagates unchanged
+     */
+    public StoreResult<String> newDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
+            Map<String, BinaryRef> binaries, String message) {
+        return clone.authored().newDraft(caller, key, edits, binaries, message);
+    }
+
+    /**
+     * Returns the opened clone of the writer with its repository, its notification seam and the parts that work on
+     * it, for the writer and the index over it. The accessor is not named {@code clone()}, which would override
+     * {@link Object#clone()} with weaker access.
+     *
+     * @return the clone
+     */
+    StoreClone storeClone() {
+        return clone;
     }
 
     /**
@@ -67,7 +133,7 @@ public final class Binaries {
      * @throws IllegalArgumentException if the writer's clock lies outside the range of a ULID
      */
     public StoreResult<BinaryRef> upload(InputStream content, long length) {
-        return writes.upload(content, length, Long.MAX_VALUE, BinaryCheck.none());
+        return clone.writes().upload(content, length, Long.MAX_VALUE, BinaryCheck.none());
     }
 
     /**
@@ -94,7 +160,7 @@ public final class Binaries {
      *                                  ULID; an exception of the check propagates unchanged, nothing referenced
      */
     public StoreResult<BinaryRef> upload(InputStream content, long length, long limit, BinaryCheck check) {
-        return writes.upload(content, length, limit, check);
+        return clone.writes().upload(content, length, limit, check);
     }
 
     /**
@@ -130,7 +196,7 @@ public final class Binaries {
      */
     public StoreResult<BinaryRef> upload(InputStream content, long length, long limit, BinaryCheck check,
             BinaryCheck.Transform transform) {
-        return writes.upload(content, length, limit, check, transform);
+        return clone.writes().upload(content, length, limit, check, transform);
     }
 
     /**
@@ -155,6 +221,6 @@ public final class Binaries {
      * @throws NullPointerException if an argument is {@code null}
      */
     public StoreResult<BinaryContent> open(DocumentKey key, String path, String at) {
-        return writes.open(key, path, at);
+        return clone.writes().open(key, path, at);
     }
 }

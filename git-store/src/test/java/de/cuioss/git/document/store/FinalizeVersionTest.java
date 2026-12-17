@@ -1200,7 +1200,7 @@ class FinalizeVersionTest {
                                 "main is unchanged"),
                         () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)),
                                 "no version reference on the remote"),
-                        () -> assertNull(tip(fixture.writer().storeClone().repository(),
+                        () -> assertNull(tip(fixture.writer().binaries().storeClone().repository(),
                                 StoreReferences.version(key, 1)), "the local v1 of the attempt is deleted again"),
                         () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                                 GitStoreLogMessages.WARN.FINALIZE_NOT_COMPLETED.resolveIdentifierString()));
@@ -1220,7 +1220,7 @@ class FinalizeVersionTest {
 
                 var result = fixture.finalizeVersion(author, key);
 
-                var clone = fixture.writer().storeClone().repository();
+                var clone = fixture.writer().binaries().storeClone().repository();
                 try (var index = value(StoreIndex.<String>open(fixture.writer(), Map.of()))) {
                     var snapshot = index.snapshot(reference);
                     assertAll(
@@ -1339,7 +1339,7 @@ class FinalizeVersionTest {
                         () -> assertEquals(new Version(reference, commit.name(), 1, false), version, "complete, v1"),
                         () -> assertEquals(commit, tip(remote.repository(), StoreReferences.MAIN), "main pushed"),
                         () -> assertEquals(commit, tip(remote.repository(), reference), "the reference the remote holds"),
-                        () -> assertEquals(commit, tip(fixture.writer().storeClone().repository(), reference),
+                        () -> assertEquals(commit, tip(fixture.writer().binaries().storeClone().repository(), reference),
                                 "the local version reference"),
                         () -> assertTrue(logTexts().stream().noneMatch(text -> text.contains(
                                         GitStoreLogMessages.WARN.FINALIZE_INCOMPLETE.resolveIdentifierString())),
@@ -1396,7 +1396,7 @@ class FinalizeVersionTest {
                                 "the specified detail"),
                         () -> assertEquals(List.of(), fixture.operations().pushes(), "nothing is pushed"),
                         () -> assertEquals(start, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
-                        () -> assertNull(tip(fixture.writer().storeClone().repository(), StoreReferences.version(key, 1)),
+                        () -> assertNull(tip(fixture.writer().binaries().storeClone().repository(), StoreReferences.version(key, 1)),
                                 "no local version reference"),
                         () -> assertNothingLeaks(result.detail(), List.of(link, author.pseudonym())));
             }
@@ -1428,9 +1428,9 @@ class FinalizeVersionTest {
                         () -> assertNull(tip(remote.repository(), StoreReferences.MAIN), "no main is pushed"),
                         () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)),
                                 "no version reference on the remote"),
-                        () -> assertNull(tip(fixture.writer().storeClone().repository(),
+                        () -> assertNull(tip(fixture.writer().binaries().storeClone().repository(),
                                 StoreReferences.version(key, 1)), "no local version reference"),
-                        () -> assertNull(tip(fixture.writer().storeClone().repository(), StoreReferences.MAIN),
+                        () -> assertNull(tip(fixture.writer().binaries().storeClone().repository(), StoreReferences.MAIN),
                                 "no local main"),
                         () -> assertEquals(workingTip, tip(remote.repository(), target),
                                 "the working branch is unchanged"),
@@ -1830,7 +1830,7 @@ class FinalizeVersionTest {
                         () -> assertEquals(forked.main(), tip(remote.repository(), StoreReferences.MAIN),
                                 "main is unchanged"),
                         () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no v1"),
-                        () -> assertNull(tip(fixture.writer().storeClone().repository(),
+                        () -> assertNull(tip(fixture.writer().binaries().storeClone().repository(),
                                 StoreReferences.version(key, 1)), "no local version reference"),
                         () -> assertNothingLeaks(result.detail(), List.of(author.pseudonym())));
             }
@@ -1904,7 +1904,7 @@ class FinalizeVersionTest {
 
                 var mainAfterCompletion = tip(remote.repository(), StoreReferences.MAIN);
                 var secondReferenceAfterCompletion = tip(remote.repository(), secondReference);
-                var localSecondReferenceAfterCompletion = tip(fixture.writer().storeClone().repository(),
+                var localSecondReferenceAfterCompletion = tip(fixture.writer().binaries().storeClone().repository(),
                         secondReference);
                 long mainPushesAfterCompletion = fixture.operations().pushes().stream()
                         .filter(push -> StoreReferences.MAIN.equals(push.remoteRef())).count();

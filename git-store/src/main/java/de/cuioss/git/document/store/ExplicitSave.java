@@ -21,7 +21,6 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,16 +28,11 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 
-import de.cuioss.git.document.core.GitCommitMetadata;
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.InCoreWriter;
 import de.cuioss.git.document.core.ReferenceUpdater;
-import de.cuioss.git.document.core.RepositoryOperations;
-import de.cuioss.git.document.core.RepositoryOperations.PushInput;
 import de.cuioss.git.document.core.RepositoryReader;
-import de.cuioss.git.document.core.RepositoryReader.PathChange;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.LargeObjectException;
@@ -49,8 +43,6 @@ import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.revwalk.RevCommit;
-import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -171,7 +163,9 @@ import org.jspecify.annotations.Nullable;
  * uploads of the writer ({@link SaveStep.Edits#binaries()}), become puts by blob id the same way; a
  * {@link GitTreeEdit.PutBlob} among a step's edits, a handle of another writer and a consumed one end the save as
  * {@link StoreOutcome#MALFORMED} ({@link Uploads}), and the upload references of the binaries are deleted once the
- * push was accepted. Every blob the save does read, one the step reads through its view and one of the fetched
+ * push was accepted. A push that ends as the passed-on {@link GitOutcome#FAILED} may have been published
+ * unacknowledged: the handles of the step's binaries are refused from then on, their references kept for the draft
+ * expiry. Every blob the save does read, one the step reads through its view and one of the fetched
  * history, is read bounded by {@link #BLOB_LIMIT}; a larger one ends the attempt like an unreadable object, as the
  * passed-on {@link GitOutcome#FAILED} naming the class of the exception only. So does a commit of the draft or of the
  * fetched history that JGit 7.8.1 cannot parse, and a tree of the draft or of the fetched base that ends inside an
@@ -184,7 +178,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The tree reads of an attempt, the changed paths, the conflict and overlap checks, the draft's edits, the check
  * whether the edits leave the target's tree as it is and the step's read-only view, are in the package-private
- * {@link SaveTrees}; this class runs the save: requests, locks, attempts, signing, push and settling of the draft.
+ * {@link SaveTrees}. One attempt, its fetch, step, signing, push and settling of the draft, is the package-private
+ * {@link SaveAttempt}; this class runs the save: requests, locks, the attempts with their pause, receipt and emission.
  * <p>
  * A detail names a reference or a field, never a path, a content, a pseudonym or an address (GDR-NFR-3).
  */
@@ -198,20 +193,11 @@ final class ExplicitSave {
     /** The detail of an expected blob id that is no full object id. */
     private static final String INVALID_EXPECTED_BLOB_ID = "expectedBlobIds: not a full object id";
 
-    /** The detail of a draft without changes in a repository without its target branch. */
-    private static final String NOTHING_TO_SAVE = "draft: no changes and no target branch";
-
     /** The detail of a save whose message carries the subject of a finalize of its document. */
     static final String FINALIZE_SUBJECT = SaveMessage.FINALIZE_SUBJECT;
 
     /** The detail of a save of a draft that holds a gitlink; it names the class of the path, never the path. */
     static final String GITLINK = "draft: a gitlink path cannot be saved";
-
-    /** The detail of a save whose per-attempt step refused, after the target. */
-    private static final String STEP_REFUSED = ": step: refused";
-
-    /** The detail of a save whose per-attempt step threw, after the target and before the class of the exception. */
-    private static final String STEP_FAILED = ": step: ";
 
     /**
      * The detail of a save or finalize whose pause after a lost lease was interrupted, after the reference whose lease
@@ -283,16 +269,10 @@ final class ExplicitSave {
     }
 
     private final Clone clone;
-    private final RepositoryOperations operations;
-    private final TechnicalUser user;
-    private final Committing committing;
-    private final int attempts;
+    private final SaveAttempt attempt;
     private final LeasePause pause;
     private final StoreEvents events;
-    private final BranchHold hold;
     private final SaveBinaries binaries;
-    private final InCoreWriter writer = new InCoreWriter();
-    private final ReferenceUpdater updater = new ReferenceUpdater(writer);
 
     /**
      * The bare clone a save writes to.
@@ -361,35 +341,21 @@ final class ExplicitSave {
     /**
      * Creates the explicit save of a clone.
      *
-     * @param clone      the bare clone
-     * @param operations the repository operations of {@code git-core}, for fetch and push
-     * @param user       the technical user, holder of the credentials of every fetch and push
-     * @param committing the identities, the signing seam and the clock of the save commits
-     * @param attempts   the attempts of a save ({@code save.max-attempts}), at least 1
-     * @param pause      the pause between two attempts after a lost lease
-     * @param events     the notification seam of the writer, told of the moved references after the locks were
-     *                   released
-     * @param hold       the hold of the branches of the clone, through which every attempt fetches (GDR-STORE-26)
-     * @param binaries   the binaries of the clone's saves, which resolve the binaries of a step
-     * @throws NullPointerException     if an argument is {@code null}
-     * @throws IllegalArgumentException if {@code attempts} is less than 1
+     * @param clone    the bare clone
+     * @param attempt  the attempt of a save on the clone, with the repository operations, the technical user, the
+     *                 identities, the signing seam, the clock, the attempts and the hold of the branches
+     * @param pause    the pause between two attempts after a lost lease
+     * @param events   the notification seam of the writer, told of the moved references after the locks were
+     *                 released
+     * @param binaries the binaries of the clone's saves, which resolve the binaries of a step
+     * @throws NullPointerException if an argument is {@code null}
      */
-    // the seams of one save, each a part of the clone the opening builds once
-    @SuppressWarnings("java:S107")
-    ExplicitSave(Clone clone, RepositoryOperations operations, TechnicalUser user, Committing committing,
-            int attempts, LeasePause pause, StoreEvents events, BranchHold hold, SaveBinaries binaries) {
-        this.hold = Objects.requireNonNull(hold, "hold");
-        this.binaries = Objects.requireNonNull(binaries, "binaries");
+    ExplicitSave(Clone clone, SaveAttempt attempt, LeasePause pause, StoreEvents events, SaveBinaries binaries) {
         this.clone = Objects.requireNonNull(clone, "clone");
-        this.operations = Objects.requireNonNull(operations, "operations");
-        this.user = Objects.requireNonNull(user, "user");
-        this.committing = Objects.requireNonNull(committing, "committing");
-        if (attempts < 1) {
-            throw new IllegalArgumentException("attempts must be at least 1, was " + attempts);
-        }
-        this.attempts = attempts;
+        this.attempt = Objects.requireNonNull(attempt, "attempt");
         this.pause = Objects.requireNonNull(pause, "pause");
         this.events = Objects.requireNonNull(events, "events");
+        this.binaries = Objects.requireNonNull(binaries, "binaries");
     }
 
     /**
@@ -414,8 +380,8 @@ final class ExplicitSave {
      *         {@code ---} (detail {@value IdentityTrailers#MESSAGE_DIVIDER}, never the message), or a draft that holds
      *         a gitlink among its changed paths (detail {@value #GITLINK}),
      *         the outcome a refusal of the step carries ({@link StoreOutcome#REFUSED} by default, detail
-     *         {@code <target>}{@value #STEP_REFUSED}), {@link StoreOutcome#REFUSED} for a refusal of the signing key
-     *         source, for a target branch held before a commit outside the paths of its key (detail
+     *         {@code <target>}{@value SaveAttempt#STEP_REFUSED}), {@link StoreOutcome#REFUSED} for a refusal of the
+     *         signing key source, for a target branch held before a commit outside the paths of its key (detail
      *         {@code <target>}{@value BranchHold#HELD_BEFORE}{@code <commit id>}) and for a save commit outside the
      *         paths of the store's own key (detail {@code <target>}{@value BranchHold#OUTSIDE_OWN_PATHS}),
      *         {@link StoreOutcome#UNAVAILABLE} for a signing key source that
@@ -454,7 +420,7 @@ final class ExplicitSave {
             return report(target, SaveResult.NotSaved.of(composed));
         }
         var session = binaries.open();
-        var request = new Request(author, target, Objects.requireNonNull(draftRef.value()), expected,
+        var request = new SaveRequest(author, target, Objects.requireNonNull(draftRef.value()), expected,
                 Objects.requireNonNull(composed.value()), step, new ArrayList<>(), session);
         RepositoryGuard guard = clone.guard();
         // the moves the fetch of an attempt made reach the observers also when the step or the signing key source
@@ -476,7 +442,7 @@ final class ExplicitSave {
      * of the draft, so the draft and its applied-draft reference are read after every earlier save of the draft has
      * settled.
      */
-    private SaveResult saveDraft(Request request) {
+    private SaveResult saveDraft(SaveRequest request) {
         Repository repository = clone.repository();
         Ref draftTip;
         Ref appliedTip;
@@ -484,337 +450,34 @@ final class ExplicitSave {
             draftTip = repository.exactRef(request.draft());
             appliedTip = repository.exactRef(StoreReferences.applied(request.draft()));
         } catch (IOException e) {
-            return failed(request, e);
+            return attempt.failed(request, e);
         }
         @Nullable ObjectId draft = draftTip == null ? null : draftTip.getObjectId();
         if (draft == null) {
-            return notSaved(GitOutcome.NOT_FOUND, DRAFT_NOT_FOUND);
+            return SaveAttempt.notSaved(GitOutcome.NOT_FOUND, DRAFT_NOT_FOUND);
         }
-        var drafted = new Drafted(draft, appliedTip == null ? null : appliedTip.getObjectId(),
-                committing.signatures().lazy(request.target()));
-        for (int attempt = 1; attempt <= attempts; attempt++) {
-            Optional<SaveResult> done = clone.guard().transport(() -> attempt(request, drafted));
+        SaveAttempt.Drafted drafted = attempt.drafted(draft, appliedTip == null ? null : appliedTip.getObjectId(),
+                request.target());
+        int attempts = attempt.attempts();
+        for (int number = 1; number <= attempts; number++) {
+            Optional<SaveResult> done = clone.guard().transport(() -> attempt.run(request, drafted));
             if (done.isPresent()) {
                 return done.get();
             }
-            LOGGER.debug("A save in %s lost its lease, attempt %s of %s", clone.alias(), attempt, attempts);
+            LOGGER.debug("A save in %s lost its lease, attempt %s of %s", clone.alias(), number, attempts);
             // the pause runs after the transport lock was released and never after the last attempt
-            if (attempt < attempts) {
-                if (!pause.pause(attempt)) {
-                    return notSaved(GitOutcome.REJECTED, request.target() + RETRY_INTERRUPTED);
+            if (number < attempts) {
+                if (!pause.pause(number)) {
+                    return SaveAttempt.notSaved(GitOutcome.REJECTED, request.target() + RETRY_INTERRUPTED);
                 }
                 // a close during the pause released the repository: the next attempt would touch it
                 if (clone.isClosed()) {
-                    return notSaved(GitOutcome.REJECTED, request.target() + RETRY_CLOSED);
+                    return SaveAttempt.notSaved(GitOutcome.REJECTED, request.target() + RETRY_CLOSED);
                 }
             }
         }
-        return notSaved(GitOutcome.REJECTED,
+        return SaveAttempt.notSaved(GitOutcome.REJECTED,
                 request.target() + ": lease refused on every attempt (" + attempts + ")");
-    }
-
-    /**
-     * Runs one attempt on the draft commit the save started with: fetches, pruning the mirrored references the remote
-     * deleted, and applies the draft's changes onto the fetched base.
-     *
-     * @return the result of the save, or empty when the push lost its lease and the next attempt starts from the
-     *         fetch
-     */
-    private Optional<SaveResult> attempt(Request request, Drafted drafted) {
-        Repository repository = clone.repository();
-        try {
-            var fetched = hold.fetch(request.updates());
-            if (!fetched.isOk()) {
-                return Optional.of(SaveResult.NotSaved.of(fetched));
-            }
-            Optional<String> held = hold.held(request.target()).map(BranchHold::refusal);
-            if (held.isPresent()) {
-                return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED, held.get()));
-            }
-            Base base = base(repository, request.target());
-            try (RevWalk walk = new RevWalk(repository)) {
-                RevCommit draftCommit = RepositoryReader.parseCommit(walk, drafted.draft());
-                @Nullable ObjectId baseId = base.commit();
-                @Nullable RevCommit baseCommit = baseId == null ? null : RepositoryReader.parseCommit(walk, baseId);
-                var changes = SaveTrees.changes(repository, draftCommit, baseCommit, drafted.applied());
-                if (!changes.isOk()) {
-                    return Optional.of(passedOn(changes));
-                }
-                List<PathChange> changed = Objects.requireNonNull(changes.value());
-                if (changed.isEmpty()) {
-                    return Optional.of(unchanged(request, drafted.draft(), base));
-                }
-                List<String> conflicts = SaveTrees.conflicts(repository, changed, request.expected(), baseCommit);
-                if (!conflicts.isEmpty()) {
-                    return Optional.of(new SaveResult.Conflicting(conflicts));
-                }
-                var edited = SaveTrees.edits(repository, changed, draftCommit.getTree());
-                if (!edited.isOk()) {
-                    return Optional.of(SaveResult.NotSaved.of(edited));
-                }
-                List<GitTreeEdit> edits = Objects.requireNonNull(edited.value());
-                @Nullable SaveStep step = request.step();
-                if (step == null) {
-                    return apply(request, drafted, base, edits, SaveBinaries.Puts.NONE);
-                }
-                var stepped = step(request, step, new SaveTrees.View(repository, baseCommit, edits));
-                SaveResult.@Nullable NotSaved ended = stepped.ended();
-                if (ended != null) {
-                    return Optional.of(ended);
-                }
-                List<GitTreeEdit> merged = merge(edits, Objects.requireNonNull(stepped.edits()));
-                List<String> overlapping = SaveTrees.overlapping(repository, merged, baseCommit);
-                if (!overlapping.isEmpty()) {
-                    return Optional.of(new SaveResult.Conflicting(overlapping));
-                }
-                return apply(request, drafted, base, merged, stepped.puts());
-            }
-        } catch (IOException e) {
-            return Optional.of(failed(request, e));
-        }
-    }
-
-    /**
-     * Calls the per-attempt step. A refusal ends the save with the outcome it carries, {@link StoreOutcome#REFUSED} by
-     * default, and the fixed detail {@code <target>}{@value #STEP_REFUSED}; an
-     * {@link UncheckedIOException}, thrown by the store's own {@link SaveTrees.View} for a blob of the attempt it
-     * cannot read or by the step for its own I/O failure, with the passed-on {@link GitOutcome#FAILED}, naming its class
-     * by {@link Class#getName()} only and attaching no throwable to a log record. Every other exception of the step, a
-     * {@link NullPointerException} for a step that returned no outcome included, propagates unchanged to the caller of
-     * the save before anything was pushed; the locks of the save are released by their {@code finally} paths.
-     */
-    private Stepped step(Request request, SaveStep step, SaveTrees.View view) {
-        SaveStep.Outcome outcome;
-        try {
-            outcome = Objects.requireNonNull(step.apply(view), "the step returned no outcome");
-        } catch (UncheckedIOException e) {
-            String type = e.getClass().getName();
-            LOGGER.debug("The save step of a save in %s failed to read or write: %s", clone.alias(), type);
-            return new Stepped(null, notSaved(GitOutcome.FAILED, request.target() + STEP_FAILED + type),
-                    SaveBinaries.Puts.NONE);
-        }
-        return switch (outcome) {
-            case SaveStep.Edits(var edits, var stepBinaries) -> stepped(request.session().resolve(edits, stepBinaries));
-            case SaveStep.Refusal(StoreOutcome refused) -> new Stepped(null,
-                    new SaveResult.NotSaved(refused, request.target() + STEP_REFUSED), SaveBinaries.Puts.NONE);
-        };
-    }
-
-    /**
-     * The step's edits with its binaries resolved by the save's session ({@link SaveBinaries.Session#resolve}): the
-     * edits followed by a put by blob id per binary, or the refusal that ends the save; nothing is written.
-     */
-    private static Stepped stepped(StoreResult<SaveBinaries.Puts> resolved) {
-        if (!resolved.isOk()) {
-            return new Stepped(null, SaveResult.NotSaved.of(resolved), SaveBinaries.Puts.NONE);
-        }
-        SaveBinaries.Puts puts = Objects.requireNonNull(resolved.value());
-        return new Stepped(puts.edits(), null, puts);
-    }
-
-    /**
-     * The edits of the save commit: the draft's edits, each replaced by the step's edit of the same path, followed by
-     * the step's edits of every other path. The step names each path once ({@link #stepped}).
-     */
-    private static List<GitTreeEdit> merge(List<GitTreeEdit> draftEdits, List<GitTreeEdit> stepEdits) {
-        Map<String, GitTreeEdit> merged = new LinkedHashMap<>();
-        draftEdits.forEach(edit -> merged.put(edit.path(), edit));
-        stepEdits.forEach(edit -> merged.put(edit.path(), edit));
-        return List.copyOf(merged.values());
-    }
-
-    /** The failure of an I/O error: the target and the class of the error, never its message. */
-    private SaveResult failed(Request request, IOException e) {
-        LOGGER.debug("I/O failure of a save in %s: %s", clone.alias(), e.getClass().getSimpleName());
-        return notSaved(GitOutcome.FAILED, request.target() + ": " + e.getClass().getSimpleName());
-    }
-
-    /**
-     * Writes the signed, trailer-carrying save commit, pushes it with the lease and, once accepted, moves the local
-     * branch and settles the draft. A write that failed because the signing key source did not sign ends the save with
-     * the outcome of the source. A local branch that cannot be moved after the remote accepted the commit does not undo
-     * the save: it is logged by the class of the error only, and the next fetch mirrors the remote branch into the
-     * clone. Once the push was accepted, the step's binaries are consumed and their upload references deleted
-     * ({@link SaveBinaries.Session#consume}). Edits that leave the target as it is settle the draft without a commit; when that
-     * result is {@link SaveResult.Saved}, the step's binaries are consumed the same way, and a
-     * {@link SaveResult.NotSaved} leaves them usable.
-     */
-    private Optional<SaveResult> apply(Request request, Drafted drafted, Base base, List<GitTreeEdit> edits,
-            SaveBinaries.Puts puts) throws IOException {
-        if (leavesTargetAsItIs(clone.repository(), base, edits)) {
-            SaveResult same = unchanged(request, drafted.draft(), base);
-            if (same instanceof SaveResult.Saved) {
-                request.session().consume(puts);
-            }
-            return Optional.of(same);
-        }
-        var prepared = drafted.signing().get();
-        if (!prepared.isOk()) {
-            return Optional.of(SaveResult.NotSaved.of(prepared));
-        }
-        CommitSignatures.Prepared signing = Objects.requireNonNull(prepared.value());
-        var now = committing.clock().instant();
-        CommitIdentities identities = committing.identities();
-        var metadata = new GitCommitMetadata(identities.author(request.author(), now), identities.committer(now),
-                request.message(), signing.signing());
-        @Nullable ObjectId parent = base.commit();
-        List<String> parents = parent == null ? List.of() : List.of(parent.name());
-        GitResult<String> written = writer.write(clone.repository(), parents, metadata, edits);
-        if (!written.isOk()) {
-            Optional<StoreResult<Void>> unsigned = committing.signatures().outcomeOf(written, signing,
-                    request.target());
-            return Optional.of(unsigned.<SaveResult>map(SaveResult.NotSaved::of).orElseGet(() -> passedOn(written)));
-        }
-        ObjectId draft = drafted.draft();
-        String commit = Objects.requireNonNull(written.value());
-        // a commit the hold of every other instance would hold the target before is never published
-        var checked = hold.beforePush(request.target(), ObjectId.fromString(commit));
-        if (!checked.isOk()) {
-            return Optional.of(SaveResult.NotSaved.of(checked));
-        }
-        Optional<String> refusal = Objects.requireNonNull(checked.value());
-        if (refusal.isPresent()) {
-            LOGGER.debug("A save in %s is refused: its commit or its history would be held", clone.alias());
-            return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED, refusal.get()));
-        }
-        var pushed = operations.push(PushInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
-                .localRef(commit).remoteRef(request.target()).expectedRemoteHead(base.lease().name())
-                .credentials(user.credentials()).build());
-        // git-core reports a leased push that lost a race on the remote reference as LEASE_REFUSED. That is an
-        // advertisement that already shows another head, or a refusal worded as one of the lost-race messages of
-        // JGitRepositoryOperations. A stale lock or a permanent failure worded "failed to update ref" is LEASE_REFUSED
-        // too and retried until the attempts run out (git-core design GDR-CORE-7). Any other REJECTED ends the save at
-        // once.
-        if (pushed.outcome() == GitOutcome.LEASE_REFUSED) {
-            return Optional.empty();
-        }
-        if (!pushed.isOk()) {
-            return Optional.of(passedOn(pushed));
-        }
-        request.updates().add(StoreEvents.Update.pushed(request.target(), base.lease().name(), commit));
-        try {
-            hold.pushed(request.target(), ObjectId.fromString(commit));
-        } catch (IOException e) {
-            // the accepted push stays: the branch moves on below, the next fetch writes the fetched reference from
-            // the remote, and an open before it records the branch's tip as fetched (BranchHold.open)
-            LOGGER.debug("The fetched reference of a branch in %s was not moved: %s", clone.alias(),
-                    e.getClass().getSimpleName());
-        }
-        try {
-            moveLocal(request.target(), base.localExpected(), ObjectId.fromString(commit));
-        } catch (IOException e) {
-            String type = e.getClass().getSimpleName();
-            LOGGER.debug("A local branch in %s was not moved after the accepted save: %s", clone.alias(), type);
-            LOGGER.warn(GitStoreLogMessages.WARN.LOCAL_BRANCH_NOT_MOVED, clone.alias(), request.target(), type);
-        }
-        settle(request.draft(), draft);
-        request.session().consume(puts);
-        return Optional.of(new SaveResult.Saved(commit));
-    }
-
-    /**
-     * Whether the commit of the edits would hold the tree the target branch already holds: the branch exists and the
-     * edits leave the tree of its tip as it is ({@link SaveTrees#leavesTreeAsItIs}). Without the target branch the save
-     * commit creates it, so it is written whatever its tree.
-     */
-    private static boolean leavesTargetAsItIs(Repository repository, Base base, List<GitTreeEdit> edits)
-            throws IOException {
-        @Nullable ObjectId tip = base.commit();
-        if (tip == null || ObjectId.zeroId().equals(base.lease())) {
-            return false;
-        }
-        return SaveTrees.leavesTreeAsItIs(repository, tip, edits);
-    }
-
-    /**
-     * A save that changes nothing: a draft without changes, or edits that leave the tree of the target branch as it is.
-     * On an existing target branch it is saved as the branch tip itself, with no commit and no push, and the draft is
-     * settled; without the target branch, which only a draft without changes reaches, nothing is saved and the draft
-     * is kept, because no branch exists that a {@link SaveResult.Saved} could name.
-     */
-    private SaveResult unchanged(Request request, ObjectId draft, Base base) {
-        @Nullable ObjectId tip = base.commit();
-        if (tip == null || ObjectId.zeroId().equals(base.lease())) {
-            return notSaved(GitOutcome.NOT_FOUND, NOTHING_TO_SAVE);
-        }
-        settle(request.draft(), draft);
-        return new SaveResult.Saved(tip.name());
-    }
-
-    /**
-     * The base of an attempt: the local tip of the target branch, else of {@code main} with the zero-id lease, else
-     * nothing with the zero-id lease. The fetch before has pruned a target branch the remote deleted.
-     */
-    private static Base base(Repository repository, String target) throws IOException {
-        Ref targetRef = repository.exactRef(target);
-        @Nullable ObjectId tip = targetRef == null ? null : targetRef.getObjectId();
-        if (tip != null) {
-            return new Base(tip, tip, tip);
-        }
-        Ref main = repository.exactRef(StoreReferences.MAIN);
-        @Nullable ObjectId start = main == null ? null : main.getObjectId();
-        return new Base(start, ObjectId.zeroId(), ObjectId.zeroId());
-    }
-
-    /**
-     * Moves the local target branch to the accepted commit, expecting the base. A failed move changes nothing the
-     * remote holds; the next fetch mirrors the remote branch into the clone.
-     */
-    private void moveLocal(String target, ObjectId expected, ObjectId commit) throws IOException {
-        RefUpdate update = clone.repository().updateRef(target);
-        update.setExpectedOldObjectId(expected);
-        update.setNewObjectId(commit);
-        update.disableRefLog();
-        RefUpdate.Result result = update.update();
-        if (result != RefUpdate.Result.NEW && result != RefUpdate.Result.FAST_FORWARD) {
-            LOGGER.debug("A local branch in %s was not moved after the accepted save: %s", clone.alias(), result);
-        }
-    }
-
-    /**
-     * Settles the draft after a save: deletes it by compare-and-delete, expecting the applied draft commit, together
-     * with its applied-draft reference. A draft that moved meanwhile is kept, and its applied-draft reference is set to
-     * the applied commit, so its next save applies only what it changed since.
-     */
-    private void settle(String draftRef, ObjectId applied) {
-        String appliedRef = StoreReferences.applied(draftRef);
-        var deleted = updater.compareAndDelete(clone.repository(), draftRef, applied.name(), attempts);
-        if (deleted.isOk()) {
-            setApplied(appliedRef, null);
-        } else if (deleted.outcome() == GitOutcome.CONFLICT) {
-            LOGGER.debug("The draft moved during the save and is kept");
-            setApplied(appliedRef, applied);
-        } else {
-            LOGGER.debug("The draft was kept after the save: %s", deleted.outcome());
-        }
-    }
-
-    /**
-     * Points the applied-draft reference at the commit, or deletes it for {@code null}; without a reflog. Only a save
-     * under the draft and transport locks and the expiry under the exclusive lock write it, so the update is forced. A
-     * failure is logged by the class of the error only: the next save then applies the draft's changes since its merge
-     * base.
-     */
-    private void setApplied(String appliedRef, @Nullable ObjectId commit) {
-        Repository repository = clone.repository();
-        try {
-            if (commit == null && repository.exactRef(appliedRef) == null) {
-                return;
-            }
-            RefUpdate update = repository.updateRef(appliedRef);
-            update.setForceUpdate(true);
-            update.disableRefLog();
-            RefUpdate.Result result;
-            if (commit == null) {
-                result = update.delete();
-            } else {
-                update.setNewObjectId(commit);
-                result = update.update();
-            }
-            LOGGER.debug("The applied-draft reference was written: %s", result);
-        } catch (IOException e) {
-            LOGGER.debug("The applied-draft reference was not written: %s", e.getClass().getSimpleName());
-        }
     }
 
     /** Logs the result of a save and returns it. */
@@ -828,64 +491,5 @@ final class ExplicitSave {
                     clone.alias(), target, StoreResult.name(notSaved.outcome()));
         }
         return result;
-    }
-
-    private static SaveResult.NotSaved notSaved(GitOutcome outcome, String detail) {
-        return new SaveResult.NotSaved(new StoreResult.PassedOn(outcome), detail);
-    }
-
-    private static SaveResult.NotSaved passedOn(GitResult<?> result) {
-        GitOutcome outcome = result.outcome();
-        @Nullable String detail = result.detail();
-        String shown = detail == null ? outcome.name() : detail;
-        return new SaveResult.NotSaved(new StoreResult.PassedOn(outcome), shown);
-    }
-
-    /**
-     * The draft a save works on and its signing, both read once at its start.
-     *
-     * @param draft   the draft commit every attempt applies
-     * @param applied the draft commit a former save applied while a newer draft was kept; {@code null} when none
-     * @param signing the signing, prepared by the first attempt that writes a commit and re-used by the later ones
-     */
-    private record Drafted(ObjectId draft, @Nullable ObjectId applied, CommitSignatures.Lazy signing) {
-    }
-
-    /**
-     * The input of a save.
-     *
-     * @param author   the author
-     * @param target   the target branch
-     * @param draft    the draft reference
-     * @param expected the expected blob id per path
-     * @param message  the commit message with its identity trailers
-     * @param step     the per-attempt step; {@code null} for none
-     * @param updates  the references the save moved, in the clone by its fetches and on the remote by its push,
-     *                 collected on the saving thread and emitted after the locks were released
-     * @param session  the binaries of the save, whose claims hold the step's handles over all attempts
-     */
-    private record Request(Author author, String target, String draft, Map<String, ObjectId> expected,
-    String message, @Nullable SaveStep step, List<StoreEvents.Update> updates, SaveBinaries.Session session) {
-    }
-
-    /**
-     * What the per-attempt step decided: the edits to add, or the result that ends the save.
-     *
-     * @param edits    the step's edits, its binaries as puts by blob id included; {@code null} when the save ended
-     * @param ended    the result that ends the save; {@code null} when the step returned edits
-     * @param puts     the step's resolved binaries, consumed once the save is saved
-     */
-    private record Stepped(@Nullable List<GitTreeEdit> edits, SaveResult.@Nullable NotSaved ended,
-    SaveBinaries.Puts puts) {
-    }
-
-    /**
-     * The base of an attempt.
-     *
-     * @param commit        the parent of the save commit; {@code null} for a root commit
-     * @param lease         the id the remote target branch is expected at, the zero id for an absent branch
-     * @param localExpected the id the local target branch is expected at when it moves, the zero id for an absent one
-     */
-    private record Base(@Nullable ObjectId commit, ObjectId lease, ObjectId localExpected) {
     }
 }

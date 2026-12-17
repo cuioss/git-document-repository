@@ -27,7 +27,9 @@ import de.cuioss.git.document.core.GitTreeEdit;
  * The binaries of the per-attempt steps of the saves of one clone (GDR-STORE-27), over its {@link Uploads}: a save
  * opens a {@link Session}, whose claims hold the handles of its steps' binaries over all attempts, resolves the edits
  * and binaries of each attempt's step into puts by blob id, and consumes the resolved uploads once the save is saved.
- * Nothing here writes a commit or moves a branch.
+ * A save whose push ended as the passed-on {@code FAILED} may have been published unacknowledged: it retires the
+ * resolved uploads instead, which keeps their references and refuses their handles. Nothing here writes a commit or
+ * moves a branch.
  */
 final class SaveBinaries {
 
@@ -124,6 +126,18 @@ final class SaveBinaries {
          */
         void consume(Puts puts) {
             uploads.delete(puts.consumed());
+        }
+
+        /**
+         * Retires the uploads of resolved puts after a push that may have been published without an acknowledgment
+         * ({@link Uploads#retire}): their handles are refused by every later save or draft of this writer, and their
+         * references stay for the draft expiry. The claims still hold the handles, so the retirement is recorded before
+         * they are released.
+         *
+         * @param puts the puts whose uploads are retired
+         */
+        void retire(Puts puts) {
+            uploads.retire(puts.consumed());
         }
 
         /** Releases the handles the session holds. */

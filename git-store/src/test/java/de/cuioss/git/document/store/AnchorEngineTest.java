@@ -361,7 +361,7 @@ class AnchorEngineTest {
     /** Registers a recording observer on the events of the writer's clone. */
     private static RecordingObserver observe(StoreWriter writer) {
         var observer = new RecordingObserver();
-        writer.storeClone().events().register(observer);
+        writer.binaries().storeClone().events().register(observer);
         return observer;
     }
 
@@ -844,7 +844,7 @@ class AnchorEngineTest {
             var executor = new FastExecutor();
 
             try (var fixture = open(remote)) {
-                Repository clone = fixture.writer().storeClone().repository();
+                Repository clone = fixture.writer().binaries().storeClone().repository();
                 String kept = StoreReferences.retainedCheckpoints() + 1;
                 malformedBehind(clone, kept, shape);
 
@@ -886,7 +886,7 @@ class AnchorEngineTest {
             var main = commit(remote.repository(), StoreReferences.MAIN);
 
             try (var fixture = open(remote)) {
-                Repository clone = fixture.writer().storeClone().repository();
+                Repository clone = fixture.writer().binaries().storeClone().repository();
                 FixtureRefs.truncatedTreeCommit(clone, StoreReferences.anchorNotes(fixture.anchors().id()), main,
                         shape);
                 fixture.operations().unchangedFetches(1);
@@ -912,7 +912,7 @@ class AnchorEngineTest {
             commit(remote.repository(), StoreReferences.MAIN);
 
             try (var fixture = open(remote)) {
-                Repository clone = fixture.writer().storeClone().repository();
+                Repository clone = fixture.writer().binaries().storeClone().repository();
                 FixtureRefs.truncatedTreeCommit(clone, StoreReferences.checkpoint(1), Checkpoints.REFS_FILE,
                         Checkpoints.MESSAGE + 1, shape);
                 fixture.operations().unchangedFetches(1);
@@ -1192,7 +1192,7 @@ class AnchorEngineTest {
                 fixture.operations().failPushTo(notesRef, GitOutcome.UNREACHABLE);
                 fixture.anchor();
                 var subject = checkpoint(remote.repository(), 1).name();
-                Repository clone = fixture.writer().storeClone().repository();
+                Repository clone = fixture.writer().binaries().storeClone().repository();
                 var kept = refs(clone, StoreReferences.ANCHORING).keySet().stream()
                         .filter(name -> name.endsWith(subject)).toList();
                 assertEquals(1, kept.size(), "the proof whose push failed is kept");
@@ -1259,7 +1259,7 @@ class AnchorEngineTest {
                 var writer = fixture.writer();
                 var inStep = new AtomicBoolean();
                 var calledInStep = new AtomicInteger();
-                writer.storeClone().events().register(new StoreEvents.Observer() {
+                writer.binaries().storeClone().events().register(new StoreEvents.Observer() {
 
                     @Override
                     public void moved(List<StoreEvents.Update> updates) {

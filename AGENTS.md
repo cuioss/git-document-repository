@@ -92,7 +92,7 @@ version commits are SSH-signed and carry an `Attestation`'s trailers, a version 
 package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
 finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. Binaries, reached through
 `writer.binaries()` (`Binaries`): `upload` streams content of a declared length into the clone under the clone-only
-`refs/uploads/<ulid>` and returns a `BinaryRef`, which a draft or save step consumes once; `open` returns a
+`refs/uploads/<ulid>` and returns a `BinaryRef`, which its `draft` or `newDraft` or a save step consumes once; `open` returns a
 `BinaryContent` stream; both are bounded by
 `store.binaries.max-size` (default 16 MiB), a use may lower it and add a `BinaryCheck`; save and finalize copy every
 file by blob id. Anchoring:

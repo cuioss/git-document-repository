@@ -208,12 +208,13 @@ An application that answers a change as saved without calling `save` checks the 
 Images, documents and attachments go through the store as streams, through `writer.binaries()`. A blob stored whole of
 at least 64 KiB is never held whole in memory; the exceptions are in
 xref:design.adoc#binary-known-limits[GDR-STORE-27, Known limits]. A web request handler uploads the request body with
-its declared length, puts the handle into a draft, and later streams the file back:
+its declared length, puts the handle into a draft, and later streams the file back. The draft with binaries is
+`writer.binaries().draft`; `writer.draft` takes edits only:
 
 [source,java]
 ----
 BinaryRef handle = value(writer.binaries().upload(requestBody, declaredLength));
-value(writer.draft(caller, key, List.of(), Map.of(path, handle), message));
+value(writer.binaries().draft(caller, key, List.of(), Map.of(path, handle), message));
 if (!(writer.save(caller, attestation, key, Map.of(), message) instanceof SaveResult.Saved saved)) {
     return; // Conflicting or NotSaved: nothing pushed, the application answers from the result
 }
@@ -232,10 +233,14 @@ streams.
 
 * *Upload.* The length is declared before the first byte. A length above `store.binaries.max-size` is refused unread;
   a stream shorter or longer than declared is refused. The caller closes its stream.
-* *Handle.* A `BinaryRef` is accepted once, by the writer that issued it, in `draft`, `newDraft` or a save step's
-  `SaveStep.Edits`. A second call that passes it while the first one runs is `MALFORMED`. Until it is consumed the
-  upload lives in the clone only. The draft expiry deletes the reference of one left unused and collects its blob
-  unless another reference reaches it.
+* *Handle.* A `BinaryRef` is accepted once, by the writer that issued it, in `Binaries.draft`, `Binaries.newDraft` or
+  a save step's `SaveStep.Edits`. A second call that passes it while the first one runs is `MALFORMED`. Until it is
+  consumed the upload lives in the clone only. The draft expiry deletes the reference of one left unused and collects
+  its blob unless another reference reaches it.
+* *Handle after a failed push.* A save whose push ends as the passed-on `FAILED` may have reached the remote unseen. The
+  handles of its step are then `MALFORMED` (`binaries: the upload was consumed`) until the writer is opened again. The
+  application uploads the content anew. After `REJECTED`, a lost lease included, the handles stay usable
+  (`BinariesTest`).
 * *Open.* `at` is the target branch for the tip, a commit id such as `saved.commitId()` of the matched `Saved`, or
   `Version.reference()`. The caller closes the content. `id()` is the blob id and changes exactly when the content
   changes.
@@ -257,7 +262,7 @@ WARNING: Every binary stays in every clone and in the remote's history. An erasu
 declared, a transformed content above the limit. On open: a blob above the limit (`blob: larger than the limit`)
 |`MALFORMED`
 a|* a handle of another writer (`binaries: not an upload of this writer`)
-* a consumed handle (`binaries: the upload was consumed`)
+* a consumed handle, or one of a save whose push ended as `FAILED` (`binaries: the upload was consumed`)
 * a `GitTreeEdit.PutBlob` among the edits
 * a path a save step names both by an edit and by a binary (`binaries: a path is also named by an edit`)
 * a refusing check (`content: refused by the check`)

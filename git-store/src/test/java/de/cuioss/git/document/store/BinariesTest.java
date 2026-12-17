@@ -51,6 +51,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
+import de.cuioss.git.document.core.RepositoryOperations;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -220,11 +221,15 @@ class BinariesTest {
     }
 
     private Fixture open(LocalRemote remote, Path gitDir, SigningKeySource source, int maxAttempts) {
+        return open(remote, gitDir, source, maxAttempts, new JGitRepositoryOperations(RemotePolicy.localOnly()));
+    }
+
+    private Fixture open(LocalRemote remote, Path gitDir, SigningKeySource source, int maxAttempts,
+            RepositoryOperations operations) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(maxAttempts), List.of(),
-                new StoreProviders(source, persons, null),
-                new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(Instant.now(), ZoneOffset.UTC)));
+                new StoreProviders(source, persons, null), operations, Clock.fixed(Instant.now(), ZoneOffset.UTC)));
         return new Fixture(writer, gitDir);
     }
 
@@ -320,7 +325,7 @@ class BinariesTest {
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
                 var handle = upload(writer, content);
-                value(writer.draft(caller, key, List.of(), Map.of(path, handle), word()));
+                value(writer.binaries().draft(caller, key, List.of(), Map.of(path, handle), word()));
                 var saved = assertInstanceOf(SaveResult.Saved.class,
                         writer.save(caller, ATTESTATION, key, Map.of(), word()), "the draft is saved");
                 var version = value(writer.finalizeVersion(caller, ATTESTATION, key));
@@ -352,7 +357,7 @@ class BinariesTest {
 
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
-                String draftCommit = value(writer.draft(caller, key,
+                String draftCommit = value(writer.binaries().draft(caller, key,
                         List.of(new GitTreeEdit.Put(held, word().getBytes(StandardCharsets.UTF_8))),
                         Map.of(streamed, upload(writer, binary())), word()));
 
@@ -380,7 +385,7 @@ class BinariesTest {
             try (var fixture = open(remote)) {
                 var handle = upload(fixture.writer(), binary());
                 List<String> afterUpload = fixture.uploadReferences();
-                value(fixture.writer().draft(caller, key, List.of(), Map.of(pathOf(key), handle), word()));
+                value(fixture.writer().binaries().draft(caller, key, List.of(), Map.of(pathOf(key), handle), word()));
                 assertInstanceOf(SaveResult.Saved.class,
                         fixture.writer().save(caller, ATTESTATION, key, Map.of(), word()), "the draft is saved");
 
@@ -471,7 +476,7 @@ class BinariesTest {
                         "the draft is saved");
                 var version = value(writer.finalizeVersion(caller, ATTESTATION, key));
                 // the other user's unpublished draft holds a file the version does not
-                value(writer.draft(other, key, List.of(), Map.of(path, upload(writer, binary())), word()));
+                value(writer.binaries().draft(other, key, List.of(), Map.of(path, upload(writer, binary())), word()));
                 String draftReference = value(StoreReferences.draft(otherPseudonym, key));
                 String traversal = StoreReferences.versions(key) + "../../../"
                         + draftReference.substring("refs/".length());
@@ -510,7 +515,7 @@ class BinariesTest {
             try (var fixture = open(remote); var other = open(remote)) {
                 var foreign = upload(other.writer(), binary());
 
-                var result = fixture.writer().draft(caller, key, List.of(), Map.of(pathOf(key), foreign), word());
+                var result = fixture.writer().binaries().draft(caller, key, List.of(), Map.of(pathOf(key), foreign), word());
 
                 assertAll(
                         () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), "another writer's handle"),
@@ -531,9 +536,9 @@ class BinariesTest {
 
             try (var fixture = open(remote)) {
                 var handle = upload(fixture.writer(), binary());
-                value(fixture.writer().draft(caller, key, List.of(), Map.of(pathOf(key), handle), word()));
+                value(fixture.writer().binaries().draft(caller, key, List.of(), Map.of(pathOf(key), handle), word()));
 
-                var again = fixture.writer().newDraft(caller, second, List.of(), Map.of(pathOf(second), handle),
+                var again = fixture.writer().binaries().newDraft(caller, second, List.of(), Map.of(pathOf(second), handle),
                         word());
 
                 assertAll(
@@ -623,13 +628,13 @@ class BinariesTest {
                                 createBranch(remote.repository(), StoreReferences.target(key));
                             } else {
                                 // the save holds the handle since its first attempt
-                                concurrent.add(writer.draft(other, second, List.of(), Map.of(pathOf(second), handle),
-                                        word()));
+                                concurrent.add(writer.binaries().draft(other, second, List.of(),
+                                        Map.of(pathOf(second), handle), word()));
                             }
                             return new SaveStep.Edits(List.of(), Map.of(path, handle));
                         }), "saved");
 
-                var after = writer.draft(other, second, List.of(), Map.of(pathOf(second), handle), word());
+                var after = writer.binaries().draft(other, second, List.of(), Map.of(pathOf(second), handle), word());
 
                 assertAll(
                         () -> assertEquals(1, concurrent.size(), "the second attempt tried the handle"),
@@ -740,8 +745,8 @@ class BinariesTest {
 
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
-                var drafted = writer.draft(caller, key, put, Map.of(path, upload(writer, binary())), word());
-                var created = writer.newDraft(caller, key, put, Map.of(path, upload(writer, binary())), word());
+                var drafted = writer.binaries().draft(caller, key, put, Map.of(path, upload(writer, binary())), word());
+                var created = writer.binaries().newDraft(caller, key, put, Map.of(path, upload(writer, binary())), word());
 
                 assertAll(
                         () -> assertFalse(drafted.isOk(), "refused by draft"),
@@ -819,6 +824,87 @@ class BinariesTest {
             }
         }
 
+        /**
+         * Saves a draft whose step names one uploaded binary, with the push of the save scripted to the outcome, then
+         * names the same handle in a draft of another document.
+         *
+         * @return the result of the save, the upload references after it, and the result of the later draft
+         */
+        private PushEnded saveWithPushEnding(LocalRemote remote, GitOutcome outcome) throws IOException {
+            startMain(remote.repository());
+            var key = key();
+            var second = key();
+            var caller = persons.caller(pseudonym());
+            var operations = new ScriptedRepositoryOperations().failPush(outcome);
+
+            try (var fixture = open(remote, temp.resolve(word() + ".git"), TestKeys.ed25519().source(), 1,
+                         operations)) {
+                var writer = fixture.writer();
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(jsonOf(key),
+                        word().getBytes(StandardCharsets.UTF_8))), word()));
+                var handle = upload(writer, binary());
+
+                var saved = writer.save(caller, ATTESTATION, key, Map.of(), word(),
+                        attempt -> new SaveStep.Edits(List.of(), Map.of(pathOf(key), handle)));
+                var references = fixture.uploadReferences();
+                var again = writer.binaries().draft(caller, second, List.of(), Map.of(pathOf(second), handle),
+                        word());
+                return new PushEnded(saved, references, again, operations.pushes().size());
+            }
+        }
+
+        /**
+         * What a save with a scripted push left.
+         *
+         * @param saved      the result of the save
+         * @param references the upload references after the save
+         * @param again      the later draft that names the same handle
+         * @param pushes     the pushes the save made
+         */
+        private record PushEnded(SaveResult saved, List<String> references, StoreResult<String> again, int pushes) {
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a step's handle is refused after a push that FAILED, its reference is kept")
+        void handleIsRetiredAfterAnAmbiguousPush(@Remote LocalRemote remote) throws Exception {
+            var ended = saveWithPushEnding(remote, GitOutcome.FAILED);
+
+            var notSaved = assertInstanceOf(SaveResult.NotSaved.class, ended.saved(), "not saved");
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), notSaved.outcome(),
+                            "the push failed"),
+                    () -> assertEquals(1, ended.pushes(), "the push was tried once"),
+                    () -> assertEquals(1, ended.references().size(), "the upload reference is kept"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, ended.again().outcome(), "the handle is refused"),
+                    () -> assertEquals(Uploads.CONSUMED, ended.again().detail(), "as a consumed one"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a step's handle stays usable after a push whose lease was refused")
+        void handleStaysUsableAfterALostLease(@Remote LocalRemote remote) throws Exception {
+            var ended = saveWithPushEnding(remote, GitOutcome.LEASE_REFUSED);
+
+            var notSaved = assertInstanceOf(SaveResult.NotSaved.class, ended.saved(), "not saved");
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.REJECTED), notSaved.outcome(),
+                            "the only attempt lost its lease"),
+                    () -> assertEquals(1, ended.references().size(), "the upload reference is kept"),
+                    () -> assertTrue(ended.again().isOk(), () -> "the handle is usable: " + ended.again().detail()));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a step's handle stays usable after a push that was REJECTED")
+        void handleStaysUsableAfterARejectedPush(@Remote LocalRemote remote) throws Exception {
+            var ended = saveWithPushEnding(remote, GitOutcome.REJECTED);
+
+            var notSaved = assertInstanceOf(SaveResult.NotSaved.class, ended.saved(), "not saved");
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.REJECTED), notSaved.outcome(),
+                            "the push was rejected"),
+                    () -> assertEquals(1, ended.references().size(), "the upload reference is kept"),
+                    () -> assertTrue(ended.again().isOk(), () -> "the handle is usable: " + ended.again().detail()));
+        }
+
         @Test
         @DisplayName("GDR-STORE-27: a handle a draft consumed stays consumed when its upload reference cannot be "
                 + "deleted")
@@ -834,8 +920,8 @@ class BinariesTest {
                 var reference = fixture.uploadReferences().getFirst();
                 lockReference(fixture.gitDir(), reference);
 
-                value(writer.draft(caller, key, List.of(), Map.of(pathOf(key), handle), word()));
-                var again = writer.draft(caller, second, List.of(), Map.of(pathOf(second), handle), word());
+                value(writer.binaries().draft(caller, key, List.of(), Map.of(pathOf(key), handle), word()));
+                var again = writer.binaries().draft(caller, second, List.of(), Map.of(pathOf(second), handle), word());
 
                 assertAll(
                         () -> assertEquals(List.of(reference), fixture.uploadReferences(), "the reference is kept"),
@@ -863,7 +949,7 @@ class BinariesTest {
 
                 assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key, Map.of(), word(),
                         attempt -> new SaveStep.Edits(List.of(), Map.of(pathOf(key), handle))), "saved");
-                var again = writer.draft(caller, second, List.of(), Map.of(pathOf(second), handle), word());
+                var again = writer.binaries().draft(caller, second, List.of(), Map.of(pathOf(second), handle), word());
 
                 assertAll(
                         () -> assertEquals(List.of(reference), fixture.uploadReferences(), "the reference is kept"),
@@ -884,7 +970,7 @@ class BinariesTest {
 
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
-                value(writer.draft(caller, key, List.of(), Map.of(path, upload(writer, content)), word()));
+                value(writer.binaries().draft(caller, key, List.of(), Map.of(path, upload(writer, content)), word()));
                 var first = assertInstanceOf(SaveResult.Saved.class,
                         writer.save(caller, ATTESTATION, key, Map.of(), word()), "the first save");
                 // the draft changes the path, the step's binary puts back what the target holds
@@ -895,7 +981,7 @@ class BinariesTest {
                 var unchanged = assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key,
                                 Map.of(), word(), attempt -> new SaveStep.Edits(List.of(), Map.of(path, same))),
                         "saved as it is");
-                var again = writer.draft(caller, second, List.of(), Map.of(pathOf(second), same), word());
+                var again = writer.binaries().draft(caller, second, List.of(), Map.of(pathOf(second), same), word());
 
                 assertAll(
                         () -> assertEquals(first.commitId(), unchanged.commitId(), "no commit written"),
@@ -968,7 +1054,7 @@ class BinariesTest {
 
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
-                value(writer.draft(caller, key, List.of(), Map.of(path, upload(writer, content)), word()));
+                value(writer.binaries().draft(caller, key, List.of(), Map.of(path, upload(writer, content)), word()));
                 assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key, Map.of(), word()),
                         "the draft is saved");
 
@@ -1004,7 +1090,7 @@ class BinariesTest {
 
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
-                String draftCommit = value(writer.draft(caller, key, List.of(), Map.of(path,
+                String draftCommit = value(writer.binaries().draft(caller, key, List.of(), Map.of(path,
                         upload(writer, content)), word()));
 
                 try (BinaryContent opened = value(writer.binaries().open(key, path, draftCommit))) {
@@ -1037,7 +1123,7 @@ class BinariesTest {
         try (var fixture = open(remote)) {
             var handle = upload(fixture.writer(), content);
             String renderedHandle = handle.toString();
-            value(fixture.writer().draft(caller, key, List.of(), Map.of(path, handle), word()));
+            value(fixture.writer().binaries().draft(caller, key, List.of(), Map.of(path, handle), word()));
             assertInstanceOf(SaveResult.Saved.class,
                     fixture.writer().save(caller, ATTESTATION, key, Map.of(), word()), "saved");
 

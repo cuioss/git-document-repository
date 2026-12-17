@@ -922,7 +922,7 @@ class DraftExpiryTest {
                     afterCollection = uploads(clone);
                     blobAfterCollection = has(clone, blobId(content));
                 }
-                var drafted = writer.draft(persons.caller(author), key, List.of(), Map.of(path, handle), word());
+                var drafted = writer.binaries().draft(persons.caller(author), key, List.of(), Map.of(path, handle), word());
 
                 assertAll(
                         () -> assertEquals(1, afterCollection.size(), "the young upload reference is kept"),

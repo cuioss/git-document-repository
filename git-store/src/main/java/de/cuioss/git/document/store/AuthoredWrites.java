@@ -105,7 +105,7 @@ final class AuthoredWrites {
     }
 
     /**
-     * Writes a draft; see {@link StoreWriter#draft(Caller, DocumentKey, List, Map, String)}.
+     * Writes a draft; see {@link Binaries#draft(Caller, DocumentKey, List, Map, String)}.
      *
      * @param caller   the caller
      * @param key      the document or entry
@@ -122,7 +122,7 @@ final class AuthoredWrites {
 
     /**
      * Writes a draft only where the caller holds none; see
-     * {@link StoreWriter#newDraft(Caller, DocumentKey, List, Map, String)}.
+     * {@link Binaries#newDraft(Caller, DocumentKey, List, Map, String)}.
      *
      * @param caller   the caller
      * @param key      the document or entry

@@ -128,22 +128,18 @@ public final class StoreWriter implements AutoCloseable {
     private static final String RECEIPT = "receipt";
 
     /**
-     * The opened clone and the parts that work on it, the writes that name an author among them; every operation
-     * delegates to it.
+     * The binary content of the writer, created once over its opened clone ({@link #binaries()}); it holds the clone
+     * and the parts that work on it, and every operation of the writer delegates to that clone through it.
      */
-    private final StoreClone clone;
-
-    /** The binary content of the writer, created once over the writes of its clone ({@link #binaries()}). */
     private final Binaries binaries;
 
     /**
-     * Creates the writer over an opened clone; only {@link CloneOpening#writer} calls it.
+     * Creates the writer over the binary content of an opened clone; only {@link CloneOpening#writer} calls it.
      *
-     * @param clone the opened clone
+     * @param binaries the binary content, which holds the opened clone
      */
-    StoreWriter(StoreClone clone) {
-        this.clone = clone;
-        this.binaries = new Binaries(clone.writes());
+    StoreWriter(Binaries binaries) {
+        this.binaries = binaries;
     }
 
     /**
@@ -195,7 +191,7 @@ public final class StoreWriter implements AutoCloseable {
      * @return the alias
      */
     public String alias() {
-        return clone.alias();
+        return binaries.storeClone().alias();
     }
 
     /**
@@ -216,7 +212,7 @@ public final class StoreWriter implements AutoCloseable {
      *                              unchanged
      */
     public StoreResult<String> pseudonym(Caller caller) {
-        return clone.authored().pseudonym(caller);
+        return binaries.storeClone().authored().pseudonym(caller);
     }
 
     /**
@@ -238,32 +234,7 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        return clone.authored().draft(caller, key, edits, Map.of(), message);
-    }
-
-    /**
-     * Writes an intermediate save with binaries: {@link #draft(Caller, DocumentKey, List, String)}, with each upload of
-     * this writer ({@link Binaries#upload}) put at its path as a regular file that references the uploaded blob by its
-     * id, so the content of a blob stored whole is never read into memory (GDR-STORE-27). Once the draft commit is
-     * written, the upload references of the binaries are deleted: the draft keeps their blobs, and a handle cannot be
-     * used again.
-     *
-     * @param caller   the caller, whose pseudonym names the draft reference and the commit's author
-     * @param key      the document or entry
-     * @param edits    the edits, applied onto the draft's current tree
-     * @param binaries the upload per path, possibly none; a path both name is refused by the commit writer
-     * @param message  the commit message
-     * @return the results of {@link #draft(Caller, DocumentKey, List, String)}, and {@link StoreOutcome#MALFORMED} with
-     *         nothing written for a handle another writer issued (detail {@code binaries: not an upload of this writer}),
-     *         one another running draft or save holds (detail {@code binaries: the upload is used by another call}) or
-     *         one whose upload a draft or save consumed or the expiry deleted (detail
-     *         {@code binaries: the upload was consumed})
-     * @throws NullPointerException if an argument, a path or a handle is {@code null}; an exception of the directory
-     *                              propagates unchanged
-     */
-    public StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
-            Map<String, BinaryRef> binaries, String message) {
-        return clone.authored().draft(caller, key, edits, binaries, message);
+        return binaries.storeClone().authored().draft(caller, key, edits, Map.of(), message);
     }
 
     /**
@@ -281,33 +252,13 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<String> newDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        return clone.authored().newDraft(caller, key, edits, Map.of(), message);
-    }
-
-    /**
-     * Writes the first intermediate save of a document with binaries: {@link #newDraft(Caller, DocumentKey, List,
-     * String)}, with the binaries put and their upload references deleted as by
-     * {@link #draft(Caller, DocumentKey, List, Map, String)}.
-     *
-     * @param caller   the caller, whose pseudonym names the draft reference and the commit's author
-     * @param key      the document or entry
-     * @param edits    the edits, applied onto the tip of the local target branch, else of {@code main}
-     * @param binaries the upload per path, possibly none
-     * @param message  the commit message
-     * @return the results of {@link #draft(Caller, DocumentKey, List, Map, String)}, or the passed-on
-     *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} when the caller holds a draft of the document
-     * @throws NullPointerException if an argument, a path or a handle is {@code null}; an exception of the directory
-     *                              propagates unchanged
-     */
-    public StoreResult<String> newDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
-            Map<String, BinaryRef> binaries, String message) {
-        return clone.authored().newDraft(caller, key, edits, binaries, message);
+        return binaries.storeClone().authored().newDraft(caller, key, edits, Map.of(), message);
     }
 
     /**
      * Returns the binary content of this writer (GDR-STORE-27): the upload of content of a declared length into the
-     * clone, whose handle a draft with binaries or a save step consumes, and the open of the content of a file of a
-     * document as a stream. The writer creates it once and returns the same instance on every call; it works on this
+     * clone, the draft with binaries that consumes its handles ({@link Binaries#draft}, {@link Binaries#newDraft}), a
+     * handle a save step consumes as well, and the open of the content of a file of a document as a stream. The writer creates it once and returns the same instance on every call; it works on this
      * writer's clone and is released with it by {@link #close()}.
      *
      * @return the binary content of this writer
@@ -328,7 +279,7 @@ public final class StoreWriter implements AutoCloseable {
      *                              {@link Attestation#trailers()} propagates unchanged
      */
     public StoreResult<Void> checkAttestation(Attestation attestation) {
-        return clone.authored().checkAttestation(attestation);
+        return binaries.storeClone().authored().checkAttestation(attestation);
     }
 
     /**
@@ -341,7 +292,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public StoreResult<List<Draft>> drafts(String pseudonym) {
         Objects.requireNonNull(pseudonym, "pseudonym");
-        return clone.writes().drafts(pseudonym);
+        return binaries.storeClone().writes().drafts(pseudonym);
     }
 
     /**
@@ -417,7 +368,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message) {
-        return clone.authored().save(caller, attestation, key, expectedBlobIds, message, null, new SaveReceipt());
+        return binaries.storeClone().authored().save(caller, attestation, key, expectedBlobIds, message, null, new SaveReceipt());
     }
 
     /**
@@ -446,7 +397,7 @@ public final class StoreWriter implements AutoCloseable {
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
-        return clone.authored().save(caller, attestation, key, expectedBlobIds, message, null, receipt);
+        return binaries.storeClone().authored().save(caller, attestation, key, expectedBlobIds, message, null, receipt);
     }
 
     /**
@@ -491,7 +442,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveStep step) {
-        return clone.authored().save(caller, attestation, key, expectedBlobIds, message,
+        return binaries.storeClone().authored().save(caller, attestation, key, expectedBlobIds, message,
                 Objects.requireNonNull(step, STEP), new SaveReceipt());
     }
 
@@ -518,7 +469,7 @@ public final class StoreWriter implements AutoCloseable {
     public SaveResult save(Caller caller, Attestation attestation, DocumentKey key,
             Map<String, String> expectedBlobIds, String message, SaveStep step, SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
-        return clone.authored().save(caller, attestation, key, expectedBlobIds, message,
+        return binaries.storeClone().authored().save(caller, attestation, key, expectedBlobIds, message,
                 Objects.requireNonNull(step, STEP), receipt);
     }
 
@@ -612,7 +563,7 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key) {
-        return clone.authored().finalizeVersion(caller, attestation, key, null, new SaveReceipt());
+        return binaries.storeClone().authored().finalizeVersion(caller, attestation, key, null, new SaveReceipt());
     }
 
     /**
@@ -635,7 +586,7 @@ public final class StoreWriter implements AutoCloseable {
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
-        return clone.authored().finalizeVersion(caller, attestation, key, null, receipt);
+        return binaries.storeClone().authored().finalizeVersion(caller, attestation, key, null, receipt);
     }
 
     /**
@@ -677,7 +628,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             String expectedCommitId) {
-        return clone.authored().finalizeVersion(caller, attestation, key,
+        return binaries.storeClone().authored().finalizeVersion(caller, attestation, key,
                 Objects.requireNonNull(expectedCommitId, EXPECTED_COMMIT_ID), new SaveReceipt());
     }
 
@@ -703,7 +654,7 @@ public final class StoreWriter implements AutoCloseable {
     public StoreResult<Version> finalizeVersion(Caller caller, Attestation attestation, DocumentKey key,
             String expectedCommitId, SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
-        return clone.authored().finalizeVersion(caller, attestation, key,
+        return binaries.storeClone().authored().finalizeVersion(caller, attestation, key,
                 Objects.requireNonNull(expectedCommitId, EXPECTED_COMMIT_ID), receipt);
     }
 
@@ -745,7 +696,7 @@ public final class StoreWriter implements AutoCloseable {
      * @throws NullPointerException if {@code now} is {@code null}
      */
     public StoreResult<List<String>> expireDrafts(Instant now) {
-        return clone.writes().expireDrafts(now);
+        return binaries.storeClone().writes().expireDrafts(now);
     }
 
     /**
@@ -773,7 +724,7 @@ public final class StoreWriter implements AutoCloseable {
      *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone the hold cannot read
      */
     public StoreResult<List<String>> fetch() {
-        return clone.schedules().fetch();
+        return binaries.storeClone().schedules().fetch();
     }
 
     /**
@@ -785,7 +736,7 @@ public final class StoreWriter implements AutoCloseable {
      * @return the periodic work
      */
     public StoreSchedules schedules() {
-        return new StoreSchedules(clone.schedules());
+        return new StoreSchedules(binaries.storeClone().schedules());
     }
 
     /**
@@ -820,7 +771,7 @@ public final class StoreWriter implements AutoCloseable {
      *         thread that holds a lock of the clone
      */
     public StoreResult<Anchoring> anchor() {
-        return clone.schedules().anchor();
+        return binaries.storeClone().schedules().anchor();
     }
 
     /**
@@ -889,7 +840,7 @@ public final class StoreWriter implements AutoCloseable {
     public CommitListener.Subscription subscribe(String branch, CommitListener listener) {
         Objects.requireNonNull(branch, "branch");
         Objects.requireNonNull(listener, "listener");
-        return clone.subscribe(branch, listener);
+        return binaries.storeClone().subscribe(branch, listener);
     }
 
     /**
@@ -911,7 +862,7 @@ public final class StoreWriter implements AutoCloseable {
      * @return the opened bare clone
      */
     public Repository repository() {
-        return clone.repository();
+        return binaries.storeClone().repository();
     }
 
     /**
@@ -931,7 +882,7 @@ public final class StoreWriter implements AutoCloseable {
      * @return the held branches, possibly none
      */
     public List<HeldBranch> heldBranches() {
-        return clone.heldBranches();
+        return binaries.storeClone().heldBranches();
     }
 
     /**
@@ -963,16 +914,6 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
-     * Returns the opened clone with its repository and its notification seam, for the index over this writer. The
-     * accessor is not named {@code clone()}, which would override {@link Object#clone()} with weaker access.
-     *
-     * @return the clone
-     */
-    StoreClone storeClone() {
-        return clone;
-    }
-
-    /**
      * Releases the opened clone: sets its closed flag under the anchoring lock, so a due check handed to the caller's
      * executor and run after the close does nothing, and one running waits until it ended. A second call releases
      * nothing.
@@ -995,7 +936,7 @@ public final class StoreWriter implements AutoCloseable {
      */
     @Override
     public void close() {
-        clone.close();
+        binaries.storeClone().close();
     }
 
     /**

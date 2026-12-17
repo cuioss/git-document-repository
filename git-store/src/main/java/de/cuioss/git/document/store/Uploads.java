@@ -75,7 +75,10 @@ import org.jspecify.annotations.Nullable;
  * {@link #delete}, expecting the blob, and records the handle as consumed in this instance before its claim is
  * released, so the handle is spent whether or not the reference goes; a delete that fails leaves the reference to the
  * draft expiry, which deletes every upload reference whose ULID time lies at or before its cutoff
- * ({@link #deleteStale}).
+ * ({@link #deleteStale}). A save whose push ended as the passed-on {@link GitOutcome#FAILED} may have been published
+ * without an acknowledgment: it records its handles as spent too, but keeps their references ({@link #retire}). A push
+ * refused with {@link GitOutcome#LEASE_REFUSED} or {@link GitOutcome#REJECTED} published nothing and leaves its
+ * handles usable.
  * <p>
  * <b>Reference updates without reading the blob.</b> JGit 7.8.1 {@code RefUpdate.update} and {@code RefUpdate.delete}
  * parse the old and the new object with {@code RevWalk.parseAny} ({@code safeParseOld}, {@code safeParseNew}), which
@@ -148,7 +151,10 @@ final class Uploads {
     private final Clock clock;
     private final long limit;
     private final Set<String> claimed = ConcurrentHashMap.newKeySet();
-    /** The handles a draft or save consumed whose upload reference was not confirmed deleted. */
+    /**
+     * The handles a draft or save consumed whose upload reference was not confirmed deleted, and those of a save whose
+     * push may have been published without being acknowledged ({@link #retire}).
+     */
     private final Set<String> spent = ConcurrentHashMap.newKeySet();
 
     /**
@@ -534,6 +540,21 @@ final class Uploads {
                         e.getClass().getSimpleName());
             }
         }
+    }
+
+    /**
+     * Records uploads as spent without deleting their references, after a save whose push ended as the passed-on
+     * {@link GitOutcome#FAILED}: the remote may hold the commit that references the blobs although the save reports no
+     * commit. A later {@link #resolve} of such a handle on this instance is {@link StoreOutcome#MALFORMED} with
+     * {@value #CONSUMED}, as for a consumed one, until the writer is opened again. The references stay, so no blob is
+     * lost; the draft expiry deletes them by their ULID time ({@link #deleteStale}). The caller still holds the handles
+     * in its {@link Claims}.
+     *
+     * @param retired the uploads of the save
+     * @throws NullPointerException if {@code retired} or an element is {@code null}
+     */
+    void retire(List<Consumed> retired) {
+        retired.forEach(upload -> spent.add(upload.id()));
     }
 
     /**

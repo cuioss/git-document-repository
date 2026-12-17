@@ -484,7 +484,7 @@ the remote policy and the refusing file system, hold for the JGit implementation
   `git-directory` do.
 * The reference layout of `StoreReferences` is fixed: working and collection branches, drafts, versions and checkpoint
   tags, notes, uploads. The push reference specifications never carry `refs/drafts/*` or `refs/uploads/*`.
-* A draft or save step names a binary by a `BinaryRef` of its own writer only. A `GitTreeEdit.PutBlob` of the caller,
+* A draft of `Binaries` or a save step names a binary by a `BinaryRef` of its own writer only. A `GitTreeEdit.PutBlob` of the caller,
   which would name any object of the clone, is refused as `MALFORMED`.
 * `store.binaries.max-size` is the one configurable bound of binaries. The transform bound of 1 MiB, the delta bound
   per clone and the read threshold of `git-core` are compiled in.

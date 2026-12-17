@@ -1834,12 +1834,14 @@ takes to set it (<<GDR-STORE-16>>): a due check run after the close does nothing
 *Structure.* `StoreWriter` delegates to the package-private `StoreClone` (the opened clone, its events, the listener
 subscription, the closed flag and `close()`). It holds `CloneWrites` (drafts, listing, save, finalize, expiry),
 `AuthoredWrites` (draft, save and finalize once the author was resolved through the active person directory,
-<<GDR-STORE-19>>) and `CloneSchedules` (fetch, periodic fetch, anchoring, the coalescing due-check trigger), so the
-writer holds the clone only. `CloneOpening` checks the
-arguments of `open`, builds the providers and the parts, and the `BranchHold` every fetching part shares
+<<GDR-STORE-19>>) and `CloneSchedules` (fetch, periodic fetch, anchoring, the coalescing due-check trigger). The
+writer holds its `Binaries` only, which holds the clone, so no signature of the writer names `StoreClone`.
+`CloneOpening` checks the arguments of `open`, builds the providers and the parts, and the `BranchHold` every fetching
+part shares
 (<<GDR-STORE-26>>), and builds the writer itself (`CloneOpening.writer`, also the seam through which the tests pass a
-pause that never sleeps). `ExplicitSave` runs a save, its requests, locks, attempts, signing, push and settling of the
-draft; the tree reads of an attempt are in the package-private `SaveTrees`: the changed paths, the conflict and overlap
+pause that never sleeps). `ExplicitSave` runs a save: its requests, locks, the attempts with their pause, the receipt
+and the emission. The package-private `SaveAttempt` runs one attempt: fetch, step, signing, push and settling of the
+draft. The tree reads of an attempt are in the package-private `SaveTrees`: the changed paths, the conflict and overlap
 checks, the draft's edits, the check whether the edits leave the target's tree as it is, and `SaveTrees.View`, the
 step's read-only view. The split keeps behaviour, locks and lock order, and
 aims to keep every class below the dependency threshold of Sonar's `java:S6539` without a suppression.
@@ -2698,8 +2700,9 @@ of at least 64 KiB in memory; a transform, a smaller blob and a blob stored as a
 
 |upload |`Binaries.upload`, reached as `writer.binaries().upload(...)`, writes one blob as a pack of one object. It
 creates `refs/uploads/<ulid>` pointing at it and returns a `BinaryRef`.
-|draft |`draft` or `newDraft` with binaries puts each handle at its path by blob id (`GitTreeEdit.PutBlob`). It
-then deletes the upload reference; the draft keeps the blob.
+|draft |`Binaries.draft` or `Binaries.newDraft`, reached as `writer.binaries().draft(...)`, puts each handle at its
+path by blob id (`GitTreeEdit.PutBlob`). It then deletes the upload reference; the draft keeps the blob.
+`StoreWriter.draft` and `StoreWriter.newDraft` take edits only.
 |save |copies every file of the draft by blob id (<<GDR-STORE-3>>); a step's binaries join the same way. The push copies
 the packed blob as it is.
 |finalize |copies every file by blob id (<<GDR-STORE-6>>).
@@ -2731,6 +2734,8 @@ step resolves each handle (`Uploads.resolve`):
 |held by another running draft or save |`MALFORMED`, detail `binaries: the upload is used by another call`
 |reference gone: consumed by a draft or save, or deleted by the expiry |`MALFORMED`, detail
 `binaries: the upload was consumed`
+|retired by a save whose push ended as `FAILED`, reference kept |`MALFORMED`, detail
+`binaries: the upload was consumed`
 |a `PutBlob` among the caller's own edits or a step's edits |`MALFORMED`, detail
 `edits: a put by blob id is not accepted`
 |a path a step names both by an edit and by a binary |`MALFORMED`, detail
@@ -2745,6 +2750,12 @@ handle.
 Nothing is written for a refusal. The consumer deletes the reference expecting the blob after its commit is written, a
 save only once its push is accepted. A failed delete is logged at DEBUG by the class only and leaves the reference to
 the draft expiry (<<GDR-STORE-7>>).
+
+A push that ends as the passed-on `FAILED` is ambiguous: the remote may hold the save commit although its
+acknowledgment was lost. The save then retires the handles of its step (`Uploads.retire`). Until the writer is opened
+again, each is `MALFORMED` with `binaries: the upload was consumed`. Their references stay, so no blob is lost, and the
+draft expiry deletes them. `LEASE_REFUSED` and `REJECTED` published nothing and leave the handles usable
+(`BinariesTest`).
 
 *Expiry and collection.* The draft expiry deletes every upload reference whose ULID time lies at or before its cutoff.
 Its collection is reachability-based, so it removes a blob only when no other reference reaches it.

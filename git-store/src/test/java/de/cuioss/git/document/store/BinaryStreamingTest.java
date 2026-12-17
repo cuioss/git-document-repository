@@ -334,7 +334,7 @@ class BinaryStreamingTest {
             var handle = recorded("the upload",
                     () -> value(writer.binaries().upload(new Generated(seed, CONTENT_BYTES), CONTENT_BYTES)));
             var saved = recorded("the save", () -> {
-                value(writer.draft(caller, key, List.of(), Map.of(path, handle), word()));
+                value(writer.binaries().draft(caller, key, List.of(), Map.of(path, handle), word()));
                 return writer.save(caller, ATTESTATION, key, Map.of(), word());
             });
             var target = new Hashing(CONTENT_BYTES);
@@ -371,7 +371,7 @@ class BinaryStreamingTest {
         SaveResult.Saved saved;
         try (var writer = open(remote, length)) {
             var handle = value(writer.binaries().upload(new Generated(seed, length), length));
-            value(writer.draft(caller, key, List.of(), Map.of(path, handle), word()));
+            value(writer.binaries().draft(caller, key, List.of(), Map.of(path, handle), word()));
             saved = assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key, Map.of(), word()),
                     "the save is pushed");
         }

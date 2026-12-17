@@ -115,11 +115,11 @@ final class CloneWrites {
 
     /**
      * Writes a draft of the author the writer resolved through the directory under the shared side of the maintenance
-     * lock; see {@link StoreWriter#draft(Caller, DocumentKey, List, Map, String)}. A put by blob id among the edits is
+     * lock; see {@link Binaries#draft(Caller, DocumentKey, List, Map, String)}. A put by blob id among the edits is
      * {@link StoreOutcome#MALFORMED} ({@value Uploads#RAW_BLOB}); the binaries become puts by the ids of their uploads
      * after the issuer check ({@link Uploads#resolve}), and once the draft commit is written their upload references
      * are deleted ({@link Uploads#delete}). Nothing is written for a refused edit or binary. With {@code onlyNew}, the
-     * draft is written only where the author holds none ({@link StoreWriter#newDraft(Caller, DocumentKey, List, Map,
+     * draft is written only where the author holds none ({@link Binaries#newDraft(Caller, DocumentKey, List, Map,
      * String)}).
      */
     StoreResult<String> draft(Author author, DocumentKey key, List<GitTreeEdit> edits, Map<String, BinaryRef> binaries,
