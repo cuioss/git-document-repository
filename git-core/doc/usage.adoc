@@ -203,11 +203,13 @@ the content read.
 * The fourth argument of `write` is the limit. A declared length above it is `REFUSED_BY_POLICY` before a byte is read,
   and so is a stream shorter or longer than declared, nothing written.
 * The value of `write` is the full blob id. Content the repository already holds is not written again.
-* `open` and `copy` refuse a blob above their limit unopened. The caller closes the `OpenBlob`, which closes its stream;
-  `copy` writes into a stream the caller keeps open.
+* `open` and `copy` refuse a blob above their limit unopened, and also any other object above it. The caller closes
+  the `OpenBlob`, which closes its stream; `copy` writes into a stream the caller keeps open.
 * An `IOException` while the caller reads the stream is a failure of the read, not a result.
 
-Put the blob into a commit by its id; the writer reads none of its bytes:
+Put the blob into a commit by its id; the writer reads none of the bytes of a blob stored whole. JGit rebuilds a blob
+stored as a pack delta in memory for the type check
+(xref:design.adoc#blob-put-by-id[GDR-CORE-16, Put by id]):
 
 [source,java]
 ----

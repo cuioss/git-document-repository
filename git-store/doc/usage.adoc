@@ -205,16 +205,18 @@ An application that answers a change as saved without calling `save` checks the 
 [[_upload_and_download_a_binary]]
 === Upload and download a binary
 
-Images, documents and attachments go through the store as streams, never whole in memory. A web request handler
-uploads the request body with its declared length, puts the handle into a draft, and later streams the file back:
+Images, documents and attachments go through the store as streams, through `writer.binaries()`. A blob stored whole of
+at least 64 KiB is never held whole in memory; the exceptions are in
+xref:design.adoc#binary-known-limits[GDR-STORE-27, Known limits]. A web request handler uploads the request body with
+its declared length, puts the handle into a draft, and later streams the file back:
 
 [source,java]
 ----
-BinaryRef handle = value(writer.upload(requestBody, declaredLength));
+BinaryRef handle = value(writer.binaries().upload(requestBody, declaredLength));
 value(writer.draft(caller, key, List.of(), Map.of(path, handle), message));
 SaveResult saved = writer.save(caller, attestation, key, Map.of(), message);
 
-try (BinaryContent content = value(writer.open(key, path, StoreReferences.target(key)))) {
+try (BinaryContent content = value(writer.binaries().open(key, path, StoreReferences.target(key)))) {
     content.transferTo(responseBody);
     String entityTag = content.id();
 }
@@ -228,13 +230,14 @@ streams.
   a stream shorter or longer than declared is refused. The caller closes its stream.
 * *Handle.* A `BinaryRef` is accepted once, by the writer that issued it, in `draft`, `newDraft` or a save step's
   `SaveStep.Edits`. A second call that passes it while the first one runs is `MALFORMED`. Until it is consumed the
-  upload lives in the clone only; the draft expiry deletes one left unused.
+  upload lives in the clone only. The draft expiry deletes the reference of one left unused and collects its blob
+  unless another reference reaches it.
 * *Open.* `at` is the target branch for the tip, a commit id such as `saved.commitId()`, or `Version.reference()`. The
   caller closes the content. `id()` is the blob id and changes exactly when the content changes.
-* *A use's limit and check.* `writer.upload(content, length, limit, check)` lowers the limit for one upload and never
-  raises it. It lets a `BinaryCheck` see the content as it streams (xref:extending.adoc#_binarycheck[Extending
-  `git-store`, `BinaryCheck`]). A use that changes the content, such as scaling an image, adds a transform and is
-  bounded at 1 MiB (`BinaryLimitsTest`).
+* *A use's limit and check.* `writer.binaries().upload(content, length, limit, check)` lowers the limit for one upload
+  and never raises it. It lets a `BinaryCheck` see the content as it streams
+  (xref:extending.adoc#_binarycheck[Extending `git-store`, `BinaryCheck`]). A use that changes the content, such as
+  scaling an image, adds a transform, holds it whole and is bounded at 1 MiB (`BinaryLimitsTest`).
 
 A save and a finalize copy binaries by blob id (xref:design.adoc#GDR-STORE-27[GDR-STORE-27]). They read no content of
 a binary stored whole; for a deltified one see the known limits below.

@@ -2687,22 +2687,24 @@ caller. Only the end of a schedule, whose exception reaches no caller, is logged
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-27[GDR-STORE-27]. Decision:
 xref:../../doc/adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015].
 
-Binary content enters the clone from the caller's stream and leaves it as a stream; no step holds it whole. The streams
-are those of `BlobStreams` of `git-core`
+Binary content enters the clone from the caller's stream and leaves it as a stream. No step holds a blob stored whole
+of at least 64 KiB in memory; a transform, a smaller blob and a blob stored as a delta are held whole
+(<<binary-known-limits>>). The streams are those of `BlobStreams` of `git-core`
 (xref:../../git-core/doc/design.adoc#GDR-CORE-16[`git-core` Design, GDR-CORE-16]).
 
 [cols="1,3"]
 |===
 |Step |How
 
-|upload |`StoreWriter.upload` writes one blob as a pack of one object and creates `refs/uploads/<ulid>` pointing at it.
-It returns a `BinaryRef`.
+|upload |`Binaries.upload`, reached as `writer.binaries().upload(...)`, writes one blob as a pack of one object. It
+creates `refs/uploads/<ulid>` pointing at it and returns a `BinaryRef`.
 |draft |`draft` or `newDraft` with binaries puts each handle at its path by blob id (`GitTreeEdit.PutBlob`). It
 then deletes the upload reference; the draft keeps the blob.
 |save |copies every file of the draft by blob id (<<GDR-STORE-3>>); a step's binaries join the same way. The push copies
 the packed blob as it is.
 |finalize |copies every file by blob id (<<GDR-STORE-6>>).
-|open |`StoreWriter.open` asks the size first and returns a `BinaryContent` streaming the blob.
+|open |`Binaries.open`, reached as `writer.binaries().open(...)`, asks the size first. It returns a `BinaryContent`
+streaming the blob.
 |===
 
 *Upload.* The package-private `Uploads` holds the uploads of one opened clone. An upload runs under the shared side of
@@ -2744,7 +2746,16 @@ Nothing is written for a refusal. The consumer deletes the reference expecting t
 save only once its push is accepted. A failed delete is logged at DEBUG by the class only and leaves the reference to
 the draft expiry (<<GDR-STORE-7>>).
 
-*Open.* `StoreWriter.open(key, path, at)` reads under the shared side of the maintenance lock.
+*Expiry and collection.* The draft expiry deletes every upload reference whose ULID time lies at or before its cutoff.
+Its collection is reachability-based, so it removes a blob only when no other reference reaches it.
+`BlobStreams.write` returns the existing blob when the same bytes are in a draft or commit already. A refused or
+expired upload therefore never removes a blob another reference needs.
+
+A stale reference another process holds locked is tried once more and then left. The expiry still deletes the drafts
+and collects, then ends as the passed-on `CONFLICT`, detail `refs/uploads/: locked, cleanup incomplete`. The caller
+retries later.
+
+*Open.* `Binaries.open(key, path, at)` reads under the shared side of the maintenance lock.
 
 * `at` is a full commit id, `StoreReferences.target(key)` for the tip or a version reference of the document, matched
   whole by `StoreReferences.versionNumber`. Any other form is `MALFORMED`, detail
@@ -2773,15 +2784,15 @@ This covers `stream()` and `transferTo`; `size()` and `id()` stay those of the f
 any more, such as one of a draft the expiry deleted, is collected. The reopen does not find it, and the read fails with
 the original `IOException`, never with wrong or short bytes. One read reopens at most three times.
 
-*Limits.* `store.binaries.max-size` (<<GDR-STORE-20>>) bounds every upload and open. The overloads of `upload` take a
-use's limit, which lowers it for that upload (`Math.min`) and never raises it; a negative one is an
-`IllegalArgumentException`. Below the configuration, `BlobStreams.MAX_BLOB_BYTES` caps any blob.
+*Limits.* `store.binaries.max-size` (<<GDR-STORE-20>>) bounds every upload and open. The overloads of
+`Binaries.upload` take a use's limit, which lowers it for that upload (`Math.min`) and never raises it. A negative one
+is an `IllegalArgumentException`. Below the configuration, `BlobStreams.MAX_BLOB_BYTES` caps any blob.
 
 *Check and transform.* `BinaryCheck.update` sees every piece in stream order before it is written, and `accepted()`
 decides once the blob is stored. A refusal is `MALFORMED`, detail `content: refused by the check`, no reference
-created; the blob goes with the next collection. A `BinaryCheck.Transform` changes the whole content in memory;
-`accepted()` then decides before the transform, and a refusal stores nothing. Its upload is bounded by
-`BinaryCheck.TRANSFORM_LIMIT_BYTES` (1 MiB) for the content read and the content returned:
+created; the next collection removes the blob unless another reference reaches it. A `BinaryCheck.Transform` changes
+the whole content in memory; `accepted()` then decides before the transform, and a refusal stores nothing. Its upload
+is bounded by `BinaryCheck.TRANSFORM_LIMIT_BYTES` (1 MiB) for the content read and the content returned:
 
 * a declared length above it is `length: larger than the limit`, unread;
 * a transformed content above it is `content: transformed larger than the limit`;
@@ -2792,7 +2803,11 @@ An exception of a check or transform propagates unchanged, nothing referenced.
 *Delta search bounded per clone.* `StoreWriter.open` saves `core.bigFileThreshold` = 1 MiB
 (`Uploads.DELTA_BOUND_BYTES`) in the clone's own configuration. JGit 7.8.1 reads it in the push, through
 `Transport.getPackConfig`, and in the collection of the expiry (`GarbageCollectCommand`). So a blob above 1 MiB is never
-a delta candidate there.
+a candidate of a new delta this clone searches there.
+
+The bound does not promise whole-blob storage. JGit 7.8.1 `PackWriter` reuses an existing delta, as
+`PackConfig.isReuseDeltas` is on by default. A fetched blob stored as a delta can stay one after a repack
+(<<binary-known-limits>>).
 
 *Tests.*
 
@@ -2826,8 +2841,11 @@ every thread through a JDK Flight Recorder `RecordingStream`. An allocation eith
 buffer or raises one of them with its size. The test compiles against the JDK module `jdk.jfr`, which `git-store/pom.xml`
 adds to the test compilation only (`--add-modules jdk.jfr`, `--add-reads`); it is no Maven dependency.
 
+[[binary-known-limits]]
 *Known limits.*
 
+* A blob below 64 KiB is held whole on download (`BlobStreams.STREAM_FILE_THRESHOLD_BYTES`). A
+  `BinaryCheck.Transform` holds its content whole, bounded at 1 MiB.
 * JGit 7.8.1 `Pack.load` rebuilds a deltified object in memory. A binary another clone or the server sends deltified
   is held whole on download and by each save and finalize that copies it. Their type check of the blob id opens it
   (`RepositoryReader.findBlobSize`).

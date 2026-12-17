@@ -121,6 +121,19 @@ final class CloneOpening {
             return new Arguments(storeRepository, gitDir, user, configuration, collections, operations, clock,
                     LeasePause.backoff());
         }
+
+        /**
+         * Opens the write path of a repository with these arguments and the providers selected at start, as
+         * {@link CloneOpening#writer(Arguments, StoreProviders)} does, so the public {@link StoreWriter#open} names
+         * these arguments only.
+         *
+         * @param providers the selected providers
+         * @return the results of {@link StoreWriter#open}, with the writer as the value
+         * @throws NullPointerException if an argument or a collection is {@code null}
+         */
+        StoreResult<StoreWriter> writer(StoreProviders providers) {
+            return CloneOpening.writer(this, providers);
+        }
     }
 
     /**

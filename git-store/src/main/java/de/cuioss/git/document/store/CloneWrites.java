@@ -151,7 +151,7 @@ final class CloneWrites {
     /**
      * Uploads content of a declared length under the shared side of the maintenance lock, bounded by the configured
      * limit lowered by the caller's and streamed through the check; see
-     * {@link StoreWriter#upload(InputStream, long, long, BinaryCheck)}.
+     * {@link Binaries#upload(InputStream, long, long, BinaryCheck)}.
      */
     StoreResult<BinaryRef> upload(InputStream content, long length, long lowerLimit, BinaryCheck check) {
         return parts.uploads().upload(content, length, lowerLimit, check);
@@ -159,7 +159,7 @@ final class CloneWrites {
 
     /**
      * Uploads content of a declared length changed by a transform; see
-     * {@link StoreWriter#upload(InputStream, long, long, BinaryCheck, BinaryCheck.Transform)}.
+     * {@link Binaries#upload(InputStream, long, long, BinaryCheck, BinaryCheck.Transform)}.
      */
     StoreResult<BinaryRef> upload(InputStream content, long length, long lowerLimit, BinaryCheck check,
             BinaryCheck.Transform transform) {
@@ -168,7 +168,7 @@ final class CloneWrites {
 
     /**
      * Opens the content of a file of a document at the tip of its target branch, a commit or one of its versions, under
-     * the shared side of the maintenance lock, which is released when this call returns; see {@link StoreWriter#open}.
+     * the shared side of the maintenance lock, which is released when this call returns; see {@link Binaries#open}.
      * The reader the content is opened on is handed to the content, which closes it; on every other path it is closed
      * here. The content takes the clone, the guard and the limit along, so it can reopen its blob after a repack.
      */

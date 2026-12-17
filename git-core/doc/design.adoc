@@ -1421,7 +1421,9 @@ Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-16[GDR-CORE-16].
 xref:../../doc/adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015].
 
 `BlobStreams` writes a blob from a caller's stream and reads one back as a stream, each bounded by the caller's limit.
-`GitTreeEdit.PutBlob` puts such a blob into a tree by its id. No buffer of the blob's size is allocated on the way.
+`GitTreeEdit.PutBlob` puts such a blob into a tree by its id. For a blob stored whole of at least 64 KiB, no buffer
+of its size is allocated on the way. A smaller blob is held whole, and JGit rebuilds a blob stored as a pack delta in
+memory (<<blob-stream-read>>, <<blob-put-by-id>>).
 
 `BlobStreams` is a public final class without state, one instance serving every repository and thread. It takes a JGit
 `Repository` or `ObjectReader`, as `InCoreWriter` and `RepositoryReader` do; the path-based `RepositoryOperations` is
@@ -1497,6 +1499,7 @@ nothing written
 The caller's stream is read and never closed. A negative limit is an `IllegalArgumentException`, a `null` argument a
 `NullPointerException`.
 
+[[blob-stream-read]]
 === Read
 
 `open(ObjectReader, AnyObjectId, long limit)` returns a `BlobStreams.OpenBlob` with id, size and stream, which the caller
@@ -1536,12 +1539,15 @@ closes.
 |Outcome |When
 
 |`OK` |`open`: the open blob; `copy`: the number of bytes copied
-|`REFUSED_BY_POLICY` |`blob: larger than the limit`, not opened, nothing written into the target
-|`NOT_FOUND` |`blob: not found`: no object under the id, or one that is no blob
+|`REFUSED_BY_POLICY` |`blob: larger than the limit`, not opened, nothing written into the target. This holds for any
+object above the limit, also one that is no blob, such as a non-empty tree with limit 0. The size is asked before the
+type is checked, and JGit 7.8.1 `WindowCursor.getObjectSize` and `DfsReader.getObjectSize` ignore the type hint
+|`NOT_FOUND` |`blob: not found`: no object under the id, or one within the limit that is no blob
 |`FAILED` |An I/O failure, or an object JGit cannot open (`CorruptObjectException`, <<one-reader>>); the detail names the
 exception class only
 |===
 
+[[blob-put-by-id]]
 === Put by id
 
 `InCoreWriter` writes a `GitTreeEdit.PutBlob` as a put whose content is the existing blob (<<GDR-CORE-4>>). Before any

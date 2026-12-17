@@ -174,9 +174,10 @@ import org.jspecify.annotations.Nullable;
  * commit as soon as {@code main} holds it, before the version reference is pushed, so also for an
  * {@link StoreOutcome#INCOMPLETE} finalize, and the {@link Version} of a complete finalize before the emission.
  * <p>
- * The finalize copies no blob through memory: every path it takes from the fetched working or collection branch is
- * a {@link GitTreeEdit.PutBlob} by the blob id the source holds, so a binary of any size is finalized without its bytes
- * being read (GDR-CORE-16). A fetched commit that JGit 7.8.1 cannot parse, and a tree of one that ends inside an
+ * The finalize copies no blob stored whole through memory: every path it takes from the fetched working or collection
+ * branch is a {@link GitTreeEdit.PutBlob} by the blob id the source holds, so such a binary of any size is finalized
+ * without its bytes being read (GDR-CORE-16). A blob stored as a pack delta is rebuilt in memory by JGit 7.8.1
+ * {@code Pack.load} for the type check of {@link RepositoryReader#findBlobSize} (GDR-STORE-27). A fetched commit that JGit 7.8.1 cannot parse, and a tree of one that ends inside an
  * entry, end the attempt as the passed-on {@link GitOutcome#FAILED} naming the class of the exception: every commit
  * parse, commit walk and tree walk of an attempt, the in-core
  * merge of {@code git-core} included, goes through {@link RepositoryReader}, which turns JGit's unchecked parse failure

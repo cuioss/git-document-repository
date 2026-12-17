@@ -281,8 +281,10 @@ final class SaveTrees {
     /**
      * The edits of the save: a {@link GitTreeEdit.PutBlob} of every added or modified path of the draft, by the blob
      * id the draft holds and with the mode the draft holds it in, so an executable file or a symbolic link stays one
-     * ({@link DocumentFinalization#mode}), and a delete of every other. No blob is read: the save commit references the
-     * draft's blobs as they are, so a binary of any size is saved without being held in memory, and a blob above
+     * ({@link DocumentFinalization#mode}), and a delete of every other. No blob is read here: the save commit references
+     * the draft's blobs as they are, so a binary stored whole of any size is saved without being held in memory; JGit
+     * 7.8.1 {@code Pack.load} rebuilds one stored as a pack delta for the type check of the commit writer
+     * ({@code RepositoryReader.findBlobSize}). A blob above
      * {@link ExplicitSave#BLOB_LIMIT} fails only a step that reads its content ({@link View#content}). A gitlink among
      * the added or modified paths (mode {@code 160000}, a submodule entry a foreign tool wrote into the draft) names a
      * commit of another repository, not a blob, and {@link GitTreeEdit.Mode} carries no gitlink: it ends the save as

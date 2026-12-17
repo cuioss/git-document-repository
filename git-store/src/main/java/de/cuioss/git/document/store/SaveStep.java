@@ -197,7 +197,7 @@ public interface SaveStep {
      * Edits to add to the save commit of the attempt. They are applied after the draft's edits; an edit on a path the
      * draft also changed replaces the draft's edit of that path.
      * <p>
-     * The binaries put uploads of the writer ({@link StoreWriter#upload}) at paths, each as a regular file referencing
+     * The binaries put uploads of the writer ({@link Binaries#upload}) at paths, each as a regular file referencing
      * the uploaded blob by its id; they are applied with the edits, and like an edit a binary replaces the draft's edit
      * of its path. A path both an edit and a binary name, a {@link GitTreeEdit.PutBlob} among the edits, a handle of
      * another writer and one whose upload a draft or save already consumed end the save as

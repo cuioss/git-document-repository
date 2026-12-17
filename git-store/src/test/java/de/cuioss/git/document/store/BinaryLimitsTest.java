@@ -34,6 +34,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -194,7 +195,7 @@ class BinaryLimitsTest {
 
             try (var fixture = open(remote, maxSize)) {
                 var stream = new Untouched();
-                var result = fixture.writer().upload(stream, maxSize + 1);
+                var result = fixture.writer().binaries().upload(stream, maxSize + 1);
 
                 assertAll(
                         () -> assertEquals(REFUSED_BY_POLICY, result.outcome(), "above the configured limit"),
@@ -211,7 +212,7 @@ class BinaryLimitsTest {
 
             try (var fixture = open(remote, lower * 2)) {
                 var stream = new Untouched();
-                var result = fixture.writer().upload(stream, lower + 1, lower, BinaryCheck.none());
+                var result = fixture.writer().binaries().upload(stream, lower + 1, lower, BinaryCheck.none());
 
                 assertAll(
                         () -> assertEquals(REFUSED_BY_POLICY, result.outcome(), "above the use's limit"),
@@ -227,7 +228,7 @@ class BinaryLimitsTest {
 
             try (var fixture = open(remote, maxSize)) {
                 var stream = new Untouched();
-                var result = fixture.writer().upload(stream, maxSize + 1,
+                var result = fixture.writer().binaries().upload(stream, maxSize + 1,
                         maxSize + Generators.longs(2, Long.MAX_VALUE - maxSize).next(), BinaryCheck.none());
 
                 assertAll(
@@ -243,7 +244,7 @@ class BinaryLimitsTest {
             var content = content(Generators.integers(1, 4096).next());
 
             try (var fixture = open(remote, content.length * 2L)) {
-                var handle = value(fixture.writer().upload(new ByteArrayInputStream(content), content.length,
+                var handle = value(fixture.writer().binaries().upload(new ByteArrayInputStream(content), content.length,
                         content.length, BinaryCheck.none()));
 
                 assertAll(
@@ -258,10 +259,10 @@ class BinaryLimitsTest {
             long negative = -Generators.longs(1, Long.MAX_VALUE).next();
 
             try (var fixture = open(remote, BinaryCheck.TRANSFORM_LIMIT_BYTES)) {
-                var writer = fixture.writer();
+                var binaries = fixture.writer().binaries();
                 var stream = new Untouched();
                 var check = BinaryCheck.none();
-                assertThrows(IllegalArgumentException.class, () -> writer.upload(stream, 0, negative, check),
+                assertThrows(IllegalArgumentException.class, () -> binaries.upload(stream, 0, negative, check),
                         "a negative limit");
             }
         }
@@ -278,7 +279,7 @@ class BinaryLimitsTest {
             var check = new Recording(true);
 
             try (var fixture = open(remote, StoreConfiguration.Binaries.DEFAULT_MAX_SIZE)) {
-                var handle = value(fixture.writer().upload(new ByteArrayInputStream(content), content.length,
+                var handle = value(fixture.writer().binaries().upload(new ByteArrayInputStream(content), content.length,
                         content.length, check));
 
                 assertAll(
@@ -296,7 +297,7 @@ class BinaryLimitsTest {
             var check = new Recording(false);
 
             try (var fixture = open(remote, StoreConfiguration.Binaries.DEFAULT_MAX_SIZE)) {
-                var result = fixture.writer().upload(new ByteArrayInputStream(content), content.length,
+                var result = fixture.writer().binaries().upload(new ByteArrayInputStream(content), content.length,
                         StoreConfiguration.Binaries.DEFAULT_MAX_SIZE, check);
 
                 assertAll(
@@ -319,7 +320,7 @@ class BinaryLimitsTest {
 
             try (var fixture = open(remote, StoreConfiguration.Binaries.DEFAULT_MAX_SIZE)) {
                 var stream = new Untouched();
-                var result = fixture.writer().upload(stream, length, StoreConfiguration.Binaries.DEFAULT_MAX_SIZE,
+                var result = fixture.writer().binaries().upload(stream, length, StoreConfiguration.Binaries.DEFAULT_MAX_SIZE,
                         BinaryCheck.none(), bytes -> bytes);
 
                 assertAll(
@@ -337,7 +338,7 @@ class BinaryLimitsTest {
             var grown = new byte[BinaryCheck.TRANSFORM_LIMIT_BYTES + Generators.integers(1, 4096).next()];
 
             try (var fixture = open(remote, StoreConfiguration.Binaries.DEFAULT_MAX_SIZE)) {
-                var result = fixture.writer().upload(new ByteArrayInputStream(content), content.length,
+                var result = fixture.writer().binaries().upload(new ByteArrayInputStream(content), content.length,
                         StoreConfiguration.Binaries.DEFAULT_MAX_SIZE, BinaryCheck.none(), bytes -> grown);
 
                 assertAll(
@@ -357,12 +358,12 @@ class BinaryLimitsTest {
             var check = new Recording(true);
 
             try (var fixture = open(remote, StoreConfiguration.Binaries.DEFAULT_MAX_SIZE)) {
-                var handle = value(fixture.writer().upload(new ByteArrayInputStream(content), content.length,
+                var handle = value(fixture.writer().binaries().upload(new ByteArrayInputStream(content), content.length,
                         StoreConfiguration.Binaries.DEFAULT_MAX_SIZE, check, bytes -> transformed));
 
                 assertAll(
                         () -> assertEquals(content.length, transformed.length, "equal lengths"),
-                        () -> assertFalse(java.util.Arrays.equals(content, transformed), "distinct contents"),
+                        () -> assertFalse(Arrays.equals(content, transformed), "distinct contents"),
                         () -> assertEquals(transformed.length, handle.size(), "the size of the transformed content"),
                         () -> assertArrayEquals(content, check.seen.toByteArray(), "the check saw the upload"),
                         () -> assertArrayEquals(transformed, fixture.uploadedContent(),
@@ -376,7 +377,7 @@ class BinaryLimitsTest {
             var content = content(Generators.integers(1, 4096).next());
 
             try (var fixture = open(remote, StoreConfiguration.Binaries.DEFAULT_MAX_SIZE)) {
-                var result = fixture.writer().upload(new ByteArrayInputStream(content), content.length,
+                var result = fixture.writer().binaries().upload(new ByteArrayInputStream(content), content.length,
                         StoreConfiguration.Binaries.DEFAULT_MAX_SIZE, new Recording(false), bytes -> fail("no transform after a refusal"));
 
                 assertAll(
@@ -392,11 +393,11 @@ class BinaryLimitsTest {
 
             try (var fixture = open(remote, StoreConfiguration.Binaries.DEFAULT_MAX_SIZE)) {
                 var writer = fixture.writer();
-                var shorter = writer.upload(new ByteArrayInputStream(content), content.length + 1L,
+                var shorter = writer.binaries().upload(new ByteArrayInputStream(content), content.length + 1L,
                         StoreConfiguration.Binaries.DEFAULT_MAX_SIZE, BinaryCheck.none(), bytes -> bytes);
-                var longer = writer.upload(new ByteArrayInputStream(content), content.length - 1L,
+                var longer = writer.binaries().upload(new ByteArrayInputStream(content), content.length - 1L,
                         StoreConfiguration.Binaries.DEFAULT_MAX_SIZE, BinaryCheck.none(), bytes -> bytes);
-                var negative = writer.upload(new ByteArrayInputStream(content), -1,
+                var negative = writer.binaries().upload(new ByteArrayInputStream(content), -1,
                         StoreConfiguration.Binaries.DEFAULT_MAX_SIZE, BinaryCheck.none(), bytes -> bytes);
 
                 assertAll(

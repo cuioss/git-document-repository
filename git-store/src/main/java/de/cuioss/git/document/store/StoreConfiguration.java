@@ -729,12 +729,13 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
      * {@code store.}, unlike the other keys of the store, as the owner decided.
      * <p>
      * {@code store.binaries.max-size} bounds every upload, checked against the declared length before a byte is read,
-     * and every open of a file as a stream ({@link StoreWriter#upload}, {@link StoreWriter#open}). The configuration
-     * sets no upper bound of its own; the bound below it is that of {@code git-core}:
-     * {@link de.cuioss.git.document.core.BlobStreams} refuses a declared length above
-     * {@link de.cuioss.git.document.core.BlobStreams#MAX_BLOB_BYTES} ({@code Integer.MAX_VALUE - 8}, the cap of the JGit
-     * 7.8.1 pack parser), whatever the configured size. A kind of document or a use lowers the limit for its own uploads
-     * and never raises it ({@link StoreWriter#upload(java.io.InputStream, long, long, BinaryCheck)}).
+     * and every open of a file as a stream ({@link de.cuioss.git.document.store.Binaries#upload},
+     * {@link de.cuioss.git.document.store.Binaries#open}). The configuration sets no upper bound of its own; the bound
+     * below it is that of {@code git-core}: {@link de.cuioss.git.document.core.BlobStreams} refuses a declared length
+     * above {@link de.cuioss.git.document.core.BlobStreams#MAX_BLOB_BYTES} ({@code Integer.MAX_VALUE - 8}, the cap of
+     * the JGit 7.8.1 pack parser), whatever the configured size. A kind of document or a use lowers the limit for its own
+     * uploads and never raises it
+     * ({@link de.cuioss.git.document.store.Binaries#upload(java.io.InputStream, long, long, BinaryCheck)}).
      *
      * @param maxSize the largest binary in bytes ({@code store.binaries.max-size}), default
      *                {@value #DEFAULT_MAX_SIZE} (16 MiB); positive

@@ -433,16 +433,16 @@ final class Recording implements BinaryCheck {
 Source: `BinaryLimitsTest.Recording`, shortened; the test keeps every byte only because its contents are small. A
 check of a large binary keeps only what it decides on.
 
-*Registration.* None; an argument of `StoreWriter.upload(content, length, limit, check)` or, with a transform, of
-`upload(content, length, limit, check, transform)`. A use with large binaries, such as attachments, declares no
+*Registration.* None; an argument of `writer.binaries().upload(content, length, limit, check)` or, with a transform,
+of `writer.binaries().upload(content, length, limit, check, transform)`. A use with large binaries, such as attachments, declares no
 transform.
 
 *Failure behaviour.* A check runs on the thread of the upload, once per upload; an instance is not reused unless it
 resets itself.
 
 * `accepted()` returning `false` ends the upload as `MALFORMED`, detail `content: refused by the check`. No upload
-  reference is created. A blob already stored goes with the next collection of the draft expiry, and an upload with a
-  transform stores nothing.
+  reference is created. The next collection of the draft expiry removes a blob already stored unless another
+  reference reaches it. An upload with a transform stores nothing.
 * A transformed content above 1 MiB or the use's limit ends the upload as the passed-on `REFUSED_BY_POLICY`, detail
   `content: transformed larger than the limit`, nothing written. A transform returning `null` is a
   `NullPointerException`.

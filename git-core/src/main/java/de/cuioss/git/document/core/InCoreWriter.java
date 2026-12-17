@@ -60,9 +60,10 @@ import org.jspecify.annotations.Nullable;
  * {@code DirCache.read(ObjectReader, AnyObjectId)} (an empty {@code DirCache.newInCore()} for a root commit). The edits
  * are applied through a {@link DirCacheEditor}: a {@link GitTreeEdit.Put} as a {@link PathEdit} that sets a file of its
  * {@link GitTreeEdit.Mode} (mode {@code 100644}, {@code 100755} or {@code 120000}), a {@link GitTreeEdit.PutBlob} as
- * the same {@link PathEdit} set to the existing blob, whose content is not read (its type is checked and its length
- * taken from the object database through {@link RepositoryReader#findBlobSize}), a {@link GitTreeEdit.Delete} as a
- * {@link DeletePath}. Blobs, the tree
+ * the same {@link PathEdit} set to the existing blob, whose type is checked and whose length is taken from the object
+ * database through {@link RepositoryReader#findBlobSize}, a {@link GitTreeEdit.Delete} as a {@link DeletePath}. The
+ * content of a blob stored whole is not read; JGit 7.8.1 {@code Pack.load} rebuilds a blob stored as a pack delta in
+ * memory for that type check. Blobs, the tree
  * ({@code DirCache.writeTree(ObjectInserter)}) and the commit go through one {@link ObjectInserter}, which is flushed
  * once, after the commit was inserted. With a {@link GitCommitSigning}, the commit is signed through JGit's
  * {@code Signer.signObject(Repository, GpgConfig, ObjectBuilder, PersonIdent, String, CredentialsProvider)} before it
@@ -466,7 +467,9 @@ public final class InCoreWriter {
 
     /**
      * The length of the blob of every {@link GitTreeEdit.PutBlob}, by its id, read through
-     * {@link RepositoryReader#findBlobSize(ObjectReader, org.eclipse.jgit.lib.AnyObjectId)}, which reads no content;
+     * {@link RepositoryReader#findBlobSize(ObjectReader, org.eclipse.jgit.lib.AnyObjectId)}, which reads no content of
+     * a blob stored whole; JGit 7.8.1 {@code Pack.load} rebuilds a blob stored as a pack delta in memory for its type
+     * check;
      * empty when an id names no blob of the repository. It runs before any blob is inserted, so a refused write inserts
      * nothing.
      */

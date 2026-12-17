@@ -38,12 +38,13 @@ sources of JGit 7.8.1.202611041320-r on 2026-12-16.
 |`git-core`
 |`BlobStreams` writes a blob from a stream of a declared length and opens or copies one after asking its size
 (xref:../requirements/git-core.adoc#GDR-CORE-16[GDR-CORE-16]). `GitTreeEdit.PutBlob` sets a path to a blob the
-repository already holds, by its id; `InCoreWriter` reads none of its bytes. `RepositoryReader.openBlob` is the one
-streaming open.
+repository already holds, by its id; `InCoreWriter` reads none of the bytes of one stored whole.
+`RepositoryReader.openBlob` is the one streaming open.
 
 |`git-store`
-|`StoreWriter.upload` returns a `BinaryRef`, `StoreWriter.open` a `BinaryContent`. Drafts and save steps take binaries
-by path, and every copy of a save or a finalize references a blob by id
+|`Binaries`, reached through `StoreWriter.binaries()`, uploads with `upload`, which returns a `BinaryRef`, and opens
+with `open`, which returns a `BinaryContent`. Drafts and save steps take binaries by path, and every copy of a save or a
+finalize references a blob by id
 (xref:../requirements/git-store.adoc#GDR-STORE-27[GDR-STORE-27]).
 |===
 
@@ -85,8 +86,8 @@ streaming loader. No process-wide setting such as `WindowCacheConfig` changes.
 
 An upload is kept reachable until a draft or save consumes it:
 
-* `StoreWriter.upload` writes the blob and `refs/uploads/<ulid>` under the shared side of the clone's maintenance lock,
-  so no collection runs in between.
+* `writer.binaries().upload(...)` writes the blob and `refs/uploads/<ulid>` under the shared side of the clone's
+  maintenance lock, so no collection runs in between.
 * The reference lives in the clone only, like `refs/drafts/`
   (xref:0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]): it is never pushed, fetched or
   listed by a checkpoint. A lost clone loses unconsumed uploads, as it loses drafts
@@ -95,6 +96,8 @@ An upload is kept reachable until a draft or save consumes it:
   are refused (owner's decision of 2026-12-08, Q16).
 * The draft or save that consumes a handle deletes its reference after its own commit references the blob. Draft
   expiry deletes every upload reference made at or before its cutoff, then collects.
+* The collection is reachability-based. An upload of bytes the clone holds already returns the existing blob, so the
+  collection never removes a blob another reference needs.
 
 === Limits and transforms
 
@@ -147,8 +150,10 @@ The application lowers JGit's JVM-wide stream-file threshold, so every read stre
 
 === Properties of the design
 
-* Upload, save with its push and download allocate no buffer of the content's size. `BinaryStreamingTest` of
-  `git-store` records every allocation above a thread-local buffer through JDK Flight Recorder and asserts it per phase.
+* Upload, save with its push and download allocate no buffer of the size of a blob stored whole of at least 64 KiB.
+  A transform holds its content whole, within 1 MiB (<<_limits_and_transforms>>). A smaller blob and a blob stored as
+  a delta are held whole (<<_accepted_costs>>). `BinaryStreamingTest` of `git-store` records every allocation above a
+  thread-local buffer through JDK Flight Recorder and asserts it per phase.
 * Each of these is a result, not an exception:
 ** a declared length above the limit;
 ** a stream shorter or longer than declared;

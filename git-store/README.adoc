@@ -15,8 +15,9 @@ The module provides:
 
 * the repository registry and the typed configuration;
 * drafts, the explicit save with lease, the finalize into a version and the draft expiry;
-* binary content uploaded and opened as streams, never held whole in memory
-  (xref:doc/design.adoc#GDR-STORE-27[design], xref:doc/usage.adoc#_upload_and_download_a_binary[usage]);
+* binary content uploaded and opened as streams through `writer.binaries()`, a blob stored whole of at least 64 KiB
+  never held whole in memory; the limits are in xref:doc/design.adoc#binary-known-limits[design, Known limits]
+  (xref:doc/usage.adoc#_upload_and_download_a_binary[usage]);
 * the signature and the identity trailers of every save and version commit, with their verification;
 * signing keys restricted to paths, with the hold of a branch before a commit outside the paths of its key
   (xref:doc/design.adoc#GDR-STORE-26[design], xref:doc/usage.adoc#_restrict_a_signing_key_to_paths[usage]);
@@ -54,9 +55,11 @@ holds `store.binaries.max-size`
 has no write
 |`PersonEntry` |The entry of a pseudonym: `Member` or `FormerMember`
 |`Membership` |A pair of team and role of a person entry
-|`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners, `upload`
-and `open` of binary content. Also `repository()`, the bare clone it opened, and `heldBranches()` with its record
-`StoreWriter.HeldBranch`; its periodic fetch and due check are reached through `schedules()`
+|`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners. Its
+binary content is reached through `binaries()`. Also `repository()`, the bare clone it opened, and `heldBranches()` with
+its record `StoreWriter.HeldBranch`; its periodic fetch and due check are reached through `schedules()`
+|`Binaries` |The binary content of one writer: `upload` of content of a declared length and `open` of a file as a
+stream
 |`StoreSchedules` |The periodic work of a writer on the caller's executor: `fetchPeriodically` and `anchorPeriodically`
 |`DocumentCollection` |A collection and the way its documents are kept on branches
 |`DocumentKey` |A collection and the id of a document or entry within it

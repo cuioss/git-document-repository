@@ -91,7 +91,9 @@ import org.jspecify.annotations.Nullable;
  * ({@code BasePackPushConnection.writePack}), and the collection of the draft expiry with the {@code PackConfig} that
  * {@code GarbageCollectCommand} creates from the repository ({@code new PackConfig(repo)}, passed to
  * {@code GC.setPackConfig}); {@code PackConfig.fromConfig} reads {@code core.bigFileThreshold}. A blob above it is
- * never a delta candidate, so neither the push nor the collection loads it for a delta search or stores it as a delta.
+ * never a candidate of a new delta this clone searches, so neither the push nor the collection loads it for a delta
+ * search. The bound does not promise whole-blob storage: JGit 7.8.1 {@code PackWriter} reuses an existing delta
+ * ({@code PackConfig.isReuseDeltas}, on by default), so a fetched blob stored as a delta can stay one after a repack.
  * The push of {@code git-core} opens its own repository on the git directory, which reads the saved file, and a
  * {@code FileRepository} reloads its configuration when the file changed, so both see the bound.
  * <p>
@@ -103,7 +105,7 @@ final class Uploads {
 
     /**
      * The largest blob the delta search of the clone considers, 1 MiB, the transform bound of a binary: a larger blob is
-     * never a delta candidate in a push or a collection of the clone.
+     * never a candidate of a new delta in a push or a collection of the clone; an existing delta may be reused.
      */
     static final int DELTA_BOUND_BYTES = BinaryCheck.TRANSFORM_LIMIT_BYTES;
 

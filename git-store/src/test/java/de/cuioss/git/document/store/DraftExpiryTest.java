@@ -881,7 +881,7 @@ class DraftExpiryTest {
             var content = binary();
 
             try (var writer = open(storeRepository, gitDir, configuration(expiry), uploadAt)) {
-                value(writer.upload(new ByteArrayInputStream(content), content.length));
+                value(writer.binaries().upload(new ByteArrayInputStream(content), content.length));
                 try (Repository clone = openRepository(gitDir)) {
                     assertAll("the fixture before the expiry",
                             () -> assertEquals(1, uploads(clone).size(), "one upload reference"),
@@ -913,7 +913,7 @@ class DraftExpiryTest {
             var author = Author.of(pseudonym());
 
             try (var writer = open(storeRepository, gitDir, configuration(expiry), uploadAt)) {
-                var handle = value(writer.upload(new ByteArrayInputStream(content), content.length));
+                var handle = value(writer.binaries().upload(new ByteArrayInputStream(content), content.length));
 
                 value(writer.expireDrafts(uploadAt));
                 List<Ref> afterCollection;
@@ -945,12 +945,12 @@ class DraftExpiryTest {
             var freeContent = binary();
 
             try (var writer = open(storeRepository, gitDir, configuration(expiry), uploadAt)) {
-                value(writer.upload(new ByteArrayInputStream(lockedContent), lockedContent.length));
+                value(writer.binaries().upload(new ByteArrayInputStream(lockedContent), lockedContent.length));
                 String locked;
                 try (Repository clone = openRepository(gitDir)) {
                     locked = uploads(clone).getFirst().getName();
                 }
-                value(writer.upload(new ByteArrayInputStream(freeContent), freeContent.length));
+                value(writer.binaries().upload(new ByteArrayInputStream(freeContent), freeContent.length));
                 // the lock file JGit's RefDirectory takes for an update, as another process holding the reference
                 Files.writeString(gitDir.resolve(locked + ".lock"), "");
 

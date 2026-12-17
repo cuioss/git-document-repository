@@ -165,7 +165,9 @@ import org.jspecify.annotations.Nullable;
  * replaces the result, leaves the caller the commit (GDR-STORE-10).
  * <p>
  * The save copies the draft's files into the save commit by their blob ids ({@link GitTreeEdit.PutBlob}), reading no
- * blob of the draft, so a binary of any size is saved without being held in memory (GDR-STORE-27). A step's binaries,
+ * content of a blob of the draft stored whole, so such a binary of any size is saved without being held in memory
+ * (GDR-STORE-27). A blob stored as a pack delta is rebuilt in memory by JGit 7.8.1 {@code Pack.load} for the type
+ * check of {@link RepositoryReader#findBlobSize}. A step's binaries,
  * uploads of the writer ({@link SaveStep.Edits#binaries()}), become puts by blob id the same way; a
  * {@link GitTreeEdit.PutBlob} among a step's edits, a handle of another writer and a consumed one end the save as
  * {@link StoreOutcome#MALFORMED} ({@link Uploads}), and the upload references of the binaries are deleted once the

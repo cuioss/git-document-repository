@@ -293,7 +293,7 @@ class BinariesTest {
     }
 
     private static BinaryRef upload(StoreWriter writer, byte[] content) {
-        return value(writer.upload(new ByteArrayInputStream(content), content.length));
+        return value(writer.binaries().upload(new ByteArrayInputStream(content), content.length));
     }
 
     private static byte[] read(StoreResult<BinaryContent> opened) throws IOException {
@@ -325,15 +325,15 @@ class BinariesTest {
                         writer.save(caller, ATTESTATION, key, Map.of(), word()), "the draft is saved");
                 var version = value(writer.finalizeVersion(caller, ATTESTATION, key));
 
-                try (BinaryContent atTip = value(writer.open(key, path, StoreReferences.target(key)))) {
+                try (BinaryContent atTip = value(writer.binaries().open(key, path, StoreReferences.target(key)))) {
                     assertAll(
                             () -> assertEquals(content.length, handle.size(), "the handle carries the size"),
                             () -> assertEquals(blobId(content).name(), atTip.id(), "the id is the blob id"),
                             () -> assertEquals(content.length, atTip.size(), "the size of the blob"),
                             () -> assertArrayEquals(content, atTip.stream().readAllBytes(), "the content at the tip"),
-                            () -> assertArrayEquals(content, read(writer.open(key, path, saved.commitId())),
+                            () -> assertArrayEquals(content, read(writer.binaries().open(key, path, saved.commitId())),
                                     "the content at the commit"),
-                            () -> assertArrayEquals(content, read(writer.open(key, path, version.reference())),
+                            () -> assertArrayEquals(content, read(writer.binaries().open(key, path, version.reference())),
                                     "the content at the version"),
                             () -> assertEquals(blobId(content), fixture.blobAt(saved.commitId(), path),
                                     "the save commit references the uploaded blob"));
@@ -357,7 +357,7 @@ class BinariesTest {
                         Map.of(streamed, upload(writer, binary())), word()));
 
                 for (String path : List.of(streamed, held)) {
-                    BinaryContent content = value(writer.open(key, path, draftCommit));
+                    BinaryContent content = value(writer.binaries().open(key, path, draftCommit));
                     content.stream().readNBytes(1);
                     content.close();
 
@@ -404,9 +404,10 @@ class BinariesTest {
             var content = binary();
 
             try (var fixture = open(remote)) {
-                var shorter = fixture.writer().upload(new ByteArrayInputStream(content), content.length + 1L);
-                var longer = fixture.writer().upload(new ByteArrayInputStream(content), content.length - 1L);
-                var negative = fixture.writer().upload(new ByteArrayInputStream(content), -1);
+                var binaries = fixture.writer().binaries();
+                var shorter = binaries.upload(new ByteArrayInputStream(content), content.length + 1L);
+                var longer = binaries.upload(new ByteArrayInputStream(content), content.length - 1L);
+                var negative = binaries.upload(new ByteArrayInputStream(content), -1);
 
                 assertAll(
                         () -> assertEquals(new StoreResult.PassedOn(GitOutcome.REFUSED_BY_POLICY), shorter.outcome(),
@@ -437,9 +438,9 @@ class BinariesTest {
 
             try (var fixture = open(remote)) {
                 var writer = fixture.writer();
-                var foreignPath = writer.open(key, pathOf(other), StoreReferences.MAIN);
-                var unknownAt = writer.open(key, pathOf(key), StoreReferences.MAIN);
-                var missing = writer.open(key, pathOf(key), StoreReferences.target(key));
+                var foreignPath = writer.binaries().open(key, pathOf(other), StoreReferences.MAIN);
+                var unknownAt = writer.binaries().open(key, pathOf(key), StoreReferences.MAIN);
+                var missing = writer.binaries().open(key, pathOf(key), StoreReferences.target(key));
 
                 assertAll(
                         () -> assertEquals(StoreOutcome.MALFORMED, foreignPath.outcome(), "a path of another document"),
@@ -475,9 +476,9 @@ class BinariesTest {
                 String traversal = StoreReferences.versions(key) + "../../../"
                         + draftReference.substring("refs/".length());
 
-                var throughVersions = writer.open(key, path, traversal);
-                var trailing = writer.open(key, path, version.reference() + "/" + word());
-                var noNumber = writer.open(key, path, StoreReferences.versions(key) + word());
+                var throughVersions = writer.binaries().open(key, path, traversal);
+                var trailing = writer.binaries().open(key, path, version.reference() + "/" + word());
+                var noNumber = writer.binaries().open(key, path, StoreReferences.versions(key) + word());
 
                 assertAll(
                         () -> assertTrue(fixture.holdsDraft(otherPseudonym, key), "the other draft exists"),
@@ -798,7 +799,7 @@ class BinariesTest {
 
             try (var fixture = open(remote, gitDir, TestKeys.ed25519().source(), 1)) {
                 assertEquals(Uploads.DELTA_BOUND_BYTES, ownConfiguration(fixture.gitDir()).getInt(
-                        ConfigConstants.CONFIG_CORE_SECTION, ConfigConstants.CONFIG_KEY_BIGFILE_THRESHOLD, -1),
+                                ConfigConstants.CONFIG_CORE_SECTION, ConfigConstants.CONFIG_KEY_BIGFILE_THRESHOLD, -1),
                         "the bound is written again");
             }
         }
@@ -892,7 +893,7 @@ class BinariesTest {
                 var same = upload(writer, content);
 
                 var unchanged = assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key,
-                        Map.of(), word(), attempt -> new SaveStep.Edits(List.of(), Map.of(path, same))),
+                                Map.of(), word(), attempt -> new SaveStep.Edits(List.of(), Map.of(path, same))),
                         "saved as it is");
                 var again = writer.draft(caller, second, List.of(), Map.of(pathOf(second), same), word());
 
@@ -928,7 +929,7 @@ class BinariesTest {
                 assertAll(
                         () -> assertInstanceOf(SaveResult.NotSaved.class, refused, "the source refused to sign"),
                         () -> assertEquals(blobId(content), fixture.blobAt(
-                                assertInstanceOf(SaveResult.Saved.class, saved, "saved").commitId(), path),
+                                        assertInstanceOf(SaveResult.Saved.class, saved, "saved").commitId(), path),
                                 "the handle was usable for the next save"));
             }
         }
@@ -971,8 +972,8 @@ class BinariesTest {
                 assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key, Map.of(), word()),
                         "the draft is saved");
 
-                try (BinaryContent byStream = value(writer.open(key, path, StoreReferences.target(key)));
-                     BinaryContent byTransfer = value(writer.open(key, path, StoreReferences.target(key)))) {
+                try (BinaryContent byStream = value(writer.binaries().open(key, path, StoreReferences.target(key)));
+                     BinaryContent byTransfer = value(writer.binaries().open(key, path, StoreReferences.target(key)))) {
                     byte[] streamed = firstPart(byStream);
                     byte[] transferred = firstPart(byTransfer);
                     value(writer.expireDrafts(Instant.now()));
@@ -1006,7 +1007,7 @@ class BinariesTest {
                 String draftCommit = value(writer.draft(caller, key, List.of(), Map.of(path,
                         upload(writer, content)), word()));
 
-                try (BinaryContent opened = value(writer.open(key, path, draftCommit))) {
+                try (BinaryContent opened = value(writer.binaries().open(key, path, draftCommit))) {
                     byte[] first = firstPart(opened);
                     // every draft is older than this cutoff, so the draft and its blob are collected
                     value(writer.expireDrafts(Instant.now().plus(Duration.ofDays(400))));
@@ -1040,7 +1041,8 @@ class BinariesTest {
             assertInstanceOf(SaveResult.Saved.class,
                     fixture.writer().save(caller, ATTESTATION, key, Map.of(), word()), "saved");
 
-            try (BinaryContent opened = value(fixture.writer().open(key, path, StoreReferences.target(key)))) {
+            try (BinaryContent opened = value(fixture.writer().binaries().open(key, path,
+                         StoreReferences.target(key)))) {
                 String renderedContent = opened.toString();
                 assertAll(
                         () -> assertFalse(renderedHandle.contains(marker), "the handle renders no content"),

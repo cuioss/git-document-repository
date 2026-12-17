@@ -54,7 +54,7 @@ public final class StoreReferences {
 
     /**
      * The prefix of every upload reference, {@code refs/uploads/}. The reference {@code refs/uploads/<ulid>} points at
-     * the blob of one upload ({@link StoreWriter#upload}) and keeps it reachable, so no garbage collection prunes it,
+     * the blob of one upload ({@link Binaries#upload}) and keeps it reachable, so no garbage collection prunes it,
      * until the draft or save that consumes it references the blob from its commit and deletes the reference; the
      * draft expiry deletes one whose ULID time lies at or before its cutoff. It lives in the clone only, like
      * {@link #DRAFTS} and {@link #APPLIED}: outside {@link #PUSH_REF_SPECS} and the fetch reference specifications, so

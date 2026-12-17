@@ -99,21 +99,27 @@ class StoreWriterSignatureTest {
     }
 
     /**
-     * The reads of the writer that take a {@link DocumentKey}: they write nothing, so they name no author.
-     * {@link StoreWriter#open} reads the content of a file of a document (GDR-STORE-27).
+     * The public methods of {@link Binaries}, the binary content of a writer (GDR-STORE-27): the uploads and the open
+     * of a file of a document, which reads and so names no author.
      */
-    private static final Set<String> KEYED_READS = Set.of("open");
+    private static final Set<String> BINARY_METHODS = Set.of("upload", "open");
 
     /**
      * The public write entry points of the writer, found by their signature, not by name: a public method that takes a
-     * {@link DocumentKey} writes a document of the store and so resolves its author, whatever it is called, unless it
-     * is one of the named {@link #KEYED_READS}. A write added later is found, and checked by the signature tests,
-     * without this class changing.
+     * {@link DocumentKey} writes a document of the store and so resolves its author, whatever it is called. The
+     * writer has no keyed read of its own: the open of a file of a document is a method of {@link Binaries}. A write
+     * added later is found, and checked by the signature tests, without this class changing.
      */
     private static List<Method> writes() {
         return Arrays.stream(StoreWriter.class.getMethods())
                 .filter(method -> Arrays.asList(method.getParameterTypes()).contains(DocumentKey.class))
-                .filter(method -> !KEYED_READS.contains(method.getName()))
+                .toList();
+    }
+
+    /** The public methods {@link Binaries} declares itself, without those of {@link Object}. */
+    private static List<Method> binaryMethods() {
+        return Arrays.stream(Binaries.class.getMethods())
+                .filter(method -> method.getDeclaringClass() == Binaries.class)
                 .toList();
     }
 
@@ -140,6 +146,31 @@ class StoreWriterSignatureTest {
                             "no parameter is an Author"),
                     () -> assertNotEquals(String.class, method.getParameterTypes()[0],
                             "no pseudonym comes first"))));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: the writer reaches its binary content through binaries(), which names no author")
+        void binaryContentIsASubFacade() throws Exception {
+            Method accessor = StoreWriter.class.getMethod("binaries");
+            var writerMethods = Arrays.stream(StoreWriter.class.getMethods()).map(Method::getName)
+                    .collect(Collectors.toSet());
+            var binaryMethods = binaryMethods();
+
+            assertAll(
+                    () -> assertEquals(Binaries.class, accessor.getReturnType(), "binaries() returns Binaries"),
+                    () -> assertEquals(0, accessor.getParameterCount(), "binaries() takes nothing"),
+                    () -> assertTrue(Modifier.isPublic(Binaries.class.getModifiers()), "Binaries is public"),
+                    () -> assertTrue(Modifier.isFinal(Binaries.class.getModifiers()), "Binaries is final"),
+                    () -> assertEquals(0, Binaries.class.getConstructors().length,
+                            "Binaries has no public constructor"),
+                    () -> assertFalse(writerMethods.contains("upload"), "the writer has no upload of its own"),
+                    () -> assertEquals(BINARY_METHODS,
+                            binaryMethods.stream().map(Method::getName).collect(Collectors.toSet()),
+                            "Binaries declares the uploads and the open"),
+                    () -> assertEquals(4, binaryMethods.size(), "three upload overloads and one open"),
+                    () -> assertAll(binaryMethods.stream().map(method -> () -> assertFalse(
+                            Arrays.asList(method.getParameterTypes()).contains(Caller.class),
+                            () -> method + " names no caller"))));
         }
 
         @Test

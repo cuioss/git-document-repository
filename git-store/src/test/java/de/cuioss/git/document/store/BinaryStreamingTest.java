@@ -332,14 +332,14 @@ class BinaryStreamingTest {
 
         try (var writer = open(remote, LIMIT_BYTES)) {
             var handle = recorded("the upload",
-                    () -> value(writer.upload(new Generated(seed, CONTENT_BYTES), CONTENT_BYTES)));
+                    () -> value(writer.binaries().upload(new Generated(seed, CONTENT_BYTES), CONTENT_BYTES)));
             var saved = recorded("the save", () -> {
                 value(writer.draft(caller, key, List.of(), Map.of(path, handle), word()));
                 return writer.save(caller, ATTESTATION, key, Map.of(), word());
             });
             var target = new Hashing(CONTENT_BYTES);
             var downloaded = recorded("the download", () -> {
-                try (BinaryContent content = value(writer.open(key, path, StoreReferences.target(key)))) {
+                try (BinaryContent content = value(writer.binaries().open(key, path, StoreReferences.target(key)))) {
                     content.transferTo(target);
                     return content.id();
                 } catch (IOException e) {
@@ -370,13 +370,13 @@ class BinaryStreamingTest {
 
         SaveResult.Saved saved;
         try (var writer = open(remote, length)) {
-            var handle = value(writer.upload(new Generated(seed, length), length));
+            var handle = value(writer.binaries().upload(new Generated(seed, length), length));
             value(writer.draft(caller, key, List.of(), Map.of(path, handle), word()));
             saved = assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key, Map.of(), word()),
                     "the save is pushed");
         }
         try (var reader = open(remote, length - 1L)) {
-            var opened = reader.open(key, path, saved.commitId());
+            var opened = reader.binaries().open(key, path, saved.commitId());
 
             assertAll(
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.REFUSED_BY_POLICY), opened.outcome(),

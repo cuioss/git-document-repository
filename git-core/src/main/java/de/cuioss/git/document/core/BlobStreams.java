@@ -41,8 +41,10 @@ import org.eclipse.jgit.util.sha1.SHA1;
 import org.eclipse.jgit.util.sha1.Sha1CollisionException;
 
 /**
- * Writes a blob from a stream and reads one back as a stream, bounded by a limit and never holding the blob whole in
- * memory (GDR-CORE-16; checked against JGit 7.8.1.202611041320-r).
+ * Writes a blob from a stream and reads one back as a stream, bounded by a limit (GDR-CORE-16; checked against JGit
+ * 7.8.1.202611041320-r). A blob stored whole is never held whole in memory, unless it is smaller than
+ * {@link #STREAM_FILE_THRESHOLD_BYTES}; a blob stored as a pack delta is rebuilt in memory on a read (see
+ * <b>Read</b>).
  * <p>
  * <b>Write.</b> {@link #write(Repository, InputStream, long, long)} takes the caller's stream with the length the
  * caller declares for it. A negative length, one above the limit, or one above {@link #MAX_BLOB_BYTES} is
@@ -221,10 +223,12 @@ public final class BlobStreams {
      * The outcomes:
      * <ul>
      * <li>{@link GitOutcome#OK}: the value is the open blob, which the caller closes;</li>
-     * <li>{@link GitOutcome#REFUSED_BY_POLICY} with detail {@code blob: larger than the limit}: the blob is larger than
-     * the limit and was not opened;</li>
+     * <li>{@link GitOutcome#REFUSED_BY_POLICY} with detail {@code blob: larger than the limit}: the object under the id
+     * is larger than the limit and was not opened, also when it is no blob, such as a non-empty tree with limit 0,
+     * because the size is asked before the type is checked (JGit 7.8.1 {@code WindowCursor.getObjectSize} and
+     * {@code DfsReader.getObjectSize} ignore the type hint);</li>
      * <li>{@link GitOutcome#NOT_FOUND} with detail {@code blob: not found}: the reader's repository holds no object
-     * under the id, or one that is no blob;</li>
+     * under the id, or one within the limit that is no blob;</li>
      * <li>{@link GitOutcome#FAILED}: an I/O failure, or an object JGit cannot open ({@code CorruptObjectException});
      * the detail names the exception class.</li>
      * </ul>
@@ -258,7 +262,8 @@ public final class BlobStreams {
      * Copies a blob of at most a limit into a stream, piece by piece, as {@link #open(ObjectReader, AnyObjectId, long)}
      * opens it.
      * <p>
-     * The outcomes are those of {@code open}, with the number of bytes copied as the value of {@link GitOutcome#OK}; an
+     * The outcomes are those of {@code open}, with the number of bytes copied as the value of {@link GitOutcome#OK}, an
+     * object above the limit that is no blob included, which is {@link GitOutcome#REFUSED_BY_POLICY} as there; an
      * I/O failure of the target or of the blob's stream while copying is {@link GitOutcome#FAILED}, naming the
      * exception class, with the bytes copied so far in the target. The target is written, never closed.
      *

@@ -19,12 +19,13 @@ package de.cuioss.git.document.store;
  * The check a use of binary content applies to an upload (GDR-STORE-27): it sees the bytes while they stream into the
  * clone, such as for sniffing the format or counting, and decides at the end whether the upload is kept.
  * <p>
- * {@link StoreWriter#upload(java.io.InputStream, long, long, BinaryCheck)} hands every piece of the content to
+ * {@link Binaries#upload(java.io.InputStream, long, long, BinaryCheck)} hands every piece of the content to
  * {@link #update(byte[], int, int)} in stream order, as it is read and before it is written, and asks
  * {@link #accepted()} once the whole content was read and stored. A check that does not accept ends the upload as
  * {@link StoreOutcome#MALFORMED} with the detail {@code content: refused by the check}, and no upload reference is
- * created, so the stored blob is collected by the next draft expiry. An upload with a transform instead asks
- * {@link #accepted()} once the whole content was read, before the transform, and a refusal stores nothing. A check never
+ * created, so the next draft expiry collects the stored blob unless another reference reaches it. An upload with a
+ * transform instead asks {@link #accepted()} once the whole content was read, before the transform, and a refusal
+ * stores nothing. A check never
  * holds the content: it receives the pieces one by one, in a buffer the upload reuses, and keeps what it needs of
  * them.
  * <p>
@@ -32,7 +33,7 @@ package de.cuioss.git.document.store;
  * resets itself. An exception it throws propagates unchanged to the caller of the upload, no upload reference created.
  * <p>
  * A use that must change the content, such as scaling an image, passes a {@link Transform} instead
- * ({@link StoreWriter#upload(java.io.InputStream, long, long, BinaryCheck, Transform)}): a transform works in memory,
+ * ({@link Binaries#upload(java.io.InputStream, long, long, BinaryCheck, Transform)}): a transform works in memory,
  * so the store bounds it to {@link #TRANSFORM_LIMIT_BYTES} for the content it reads and the content it returns. A use
  * whose binaries may be large, such as an attachment, declares no transform.
  *

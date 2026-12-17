@@ -30,7 +30,7 @@ import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The open content of one file of a document, read as a stream (GDR-STORE-27): what {@link StoreWriter#open} returns.
+ * The open content of one file of a document, read as a stream (GDR-STORE-27): what {@link Binaries#open} returns.
  * <p>
  * The content is read piece by piece from the clone's object database through {@link BlobStreams#open} of
  * {@code git-core}, never held whole in memory for a blob of at least {@link BlobStreams#STREAM_FILE_THRESHOLD_BYTES}

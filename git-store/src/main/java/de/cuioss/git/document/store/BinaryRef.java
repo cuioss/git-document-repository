@@ -18,7 +18,7 @@ package de.cuioss.git.document.store;
 import java.util.Objects;
 
 /**
- * The handle of one upload of a {@link StoreWriter} (GDR-STORE-27): what {@link StoreWriter#upload} returns and a
+ * The handle of one upload of a {@link StoreWriter} (GDR-STORE-27): what {@link Binaries#upload} returns and a
  * draft or a save step takes to put the uploaded content at a path ({@link StoreWriter#draft(Caller, DocumentKey,
  * java.util.List, java.util.Map, String)}, {@link SaveStep.Edits#binaries()}).
  * <p>
