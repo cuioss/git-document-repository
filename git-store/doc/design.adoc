@@ -446,7 +446,8 @@ cannot tell from a live one included.
 Any other refusal is `REJECTED`: a protected branch, a refusing hook, a push that is no fast-forward. It ends the save
 at once with `git-core`'s detail, draft kept. An accepted, documented limit: a remote that words a lost race otherwise
 makes the save `REJECTED` without retry, and the caller saves again. An unreachable remote or invalid credentials end
-the save at once as the passed-on `UNREACHABLE` or `CREDENTIALS_INVALID`, nothing changed.
+the save at once as the passed-on `UNREACHABLE` or `CREDENTIALS_INVALID`; the draft keeps the work, and an `UNREACHABLE`
+push retires the upload handles of the save's step, because it may have reached the remote unseen (<<GDR-STORE-27>>).
 
 [cols="2,1,2"]
 |===
