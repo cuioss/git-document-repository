@@ -307,20 +307,10 @@ public final class InCoreWriter {
         Map<String, String> deletedByKey = new HashMap<>();
         Map<String, String> putByKey = new HashMap<>();
         for (GitTreeEdit edit : edits) {
-            if (edit instanceof GitTreeEdit.PutBlob putBlob && !GitIdentity.isFullCommitId(putBlob.blobId())) {
-                return Optional.of(EDITS + ": not a full blob id");
-            }
-            boolean delete = edit instanceof GitTreeEdit.Delete;
-            try {
-                (delete ? plain : strict).checkPath(edit.path());
-            } catch (CorruptObjectException e) {
-                return Optional.of(EDITS + ": invalid path");
-            }
-            String key = comparisonKey(edit.path());
-            Map<String, String> same = delete ? deletedByKey : putByKey;
-            String other = (delete ? putByKey : deletedByKey).get(key);
-            if (same.putIfAbsent(key, edit.path()) != null || edit.path().equals(other)) {
-                return Optional.of(EDITS + ": duplicate path");
+            Optional<String> refusal = checkEdit(edit, edit instanceof GitTreeEdit.Delete ? plain : strict,
+                    deletedByKey, putByKey);
+            if (refusal.isPresent()) {
+                return refusal;
             }
         }
         if (overlaps(deletedByKey.keySet(), false, deletedByKey.keySet(), putByKey.keySet())
@@ -328,6 +318,37 @@ public final class InCoreWriter {
             return Optional.of(EDITS + ": overlapping path");
         }
         return checkSpellings(new HashMap<>(), edits);
+    }
+
+    /**
+     * Checks one edit of {@link #checkPaths(List)}: the blob id of a {@link GitTreeEdit.PutBlob}, the path with the
+     * checker for its kind, and the path against the edits before it, recording its comparison key in the map of its
+     * kind.
+     *
+     * @param edit         the edit
+     * @param checker      the strict checker for a put, the plain one for a delete
+     * @param deletedByKey the paths of the deletes so far, by comparison key
+     * @param putByKey     the paths of the puts so far, by comparison key
+     * @return the detail of the refusal, or empty when the edit passes
+     */
+    private static Optional<String> checkEdit(GitTreeEdit edit, ObjectChecker checker, Map<String, String> deletedByKey,
+            Map<String, String> putByKey) {
+        if (edit instanceof GitTreeEdit.PutBlob putBlob && !GitIdentity.isFullCommitId(putBlob.blobId())) {
+            return Optional.of(EDITS + ": not a full blob id");
+        }
+        try {
+            checker.checkPath(edit.path());
+        } catch (CorruptObjectException e) {
+            return Optional.of(EDITS + ": invalid path");
+        }
+        boolean delete = edit instanceof GitTreeEdit.Delete;
+        String key = comparisonKey(edit.path());
+        Map<String, String> same = delete ? deletedByKey : putByKey;
+        String other = (delete ? putByKey : deletedByKey).get(key);
+        if (same.putIfAbsent(key, edit.path()) != null || edit.path().equals(other)) {
+            return Optional.of(EDITS + ": duplicate path");
+        }
+        return Optional.empty();
     }
 
     /**

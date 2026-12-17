@@ -130,6 +130,9 @@ public final class RepositoryReader {
     /** The input field of the newer commit of a comparison. */
     private static final String TO = "to";
 
+    /** The input field of the caller's object reader. */
+    private static final String READER = "reader";
+
     /** Creates the reader. It holds no state, so one instance may serve every repository and thread. */
     public RepositoryReader() {
         // stateless
@@ -469,7 +472,7 @@ public final class RepositoryReader {
      * @throws NullPointerException     if an argument is {@code null}
      */
     public static Optional<byte[]> readBlob(ObjectReader reader, AnyObjectId blob, int limit) throws IOException {
-        Objects.requireNonNull(reader, "reader");
+        Objects.requireNonNull(reader, READER);
         if (limit < 0) {
             throw new IllegalArgumentException("limit must not be negative");
         }
@@ -517,7 +520,7 @@ public final class RepositoryReader {
      */
     public static Optional<ObjectStream> openBlob(ObjectReader reader, AnyObjectId blob, long limit,
             int streamFileThreshold) throws IOException {
-        Objects.requireNonNull(reader, "reader");
+        Objects.requireNonNull(reader, READER);
         if (limit < 0) {
             throw new IllegalArgumentException("limit must not be negative");
         }
@@ -551,7 +554,7 @@ public final class RepositoryReader {
      * @throws NullPointerException   if an argument is {@code null}
      */
     public static OptionalLong findBlobSize(ObjectReader reader, AnyObjectId blob) throws IOException {
-        Objects.requireNonNull(reader, "reader");
+        Objects.requireNonNull(reader, READER);
         return read(blob, BLOB, () -> {
             try {
                 withThreshold(reader, 0, () -> reader.open(blob, Constants.OBJ_BLOB));
@@ -692,7 +695,7 @@ public final class RepositoryReader {
      */
     private static <T> Optional<T> findAt(ObjectReader reader, String path, AnyObjectId tree,
             Function<TreeWalk, T> value) throws IOException {
-        Objects.requireNonNull(reader, "reader");
+        Objects.requireNonNull(reader, READER);
         Objects.requireNonNull(path, PATH);
         Objects.requireNonNull(tree, TREE);
         return read(tree, TREE, () -> {

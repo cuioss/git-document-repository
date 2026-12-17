@@ -20,7 +20,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Serial;
-import java.security.MessageDigest;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.zip.Deflater;
@@ -63,7 +62,7 @@ import org.eclipse.jgit.util.sha1.Sha1CollisionException;
  * ends the write before the pack trailer is produced, as {@link GitOutcome#REFUSED_BY_POLICY}, and the parser discards
  * what it received, so nothing is written or referenced. The generator computes the blob id while it streams
  * ({@code org.eclipse.jgit.util.sha1.SHA1}, collision detection on) and, before the trailer, asks the repository
- * whether it holds the blob ({@code ObjectReader.has}, which reads no content); an existing blob ends the parse and its
+ * whether it holds the blob ({@code ObjectReader.has(AnyObjectId)}, which reads no content); an existing blob ends the parse and its
  * id is returned, no second copy written. This mirrors JGit 7.8.1 {@code ObjectDirectoryInserter.insert}, which skips
  * an existing object by its id, and keeps the parser's collision check from opening the existing copy, which it would
  * do on the parser's own reader with the process-wide stream-file threshold (50 MiB by default) and so hold a duplicate
@@ -302,7 +301,8 @@ public final class BlobStreams {
         private final InputStream source;
         private final ObjectReader existing;
         private final SHA1 blobDigest = SHA1.newInstance().setDetectCollision(true);
-        private final MessageDigest packDigest = Constants.newMessageDigest();
+        /** The pack checksum, the plain SHA-1 of the pack bytes before it, as {@code PackParser} computes it. */
+        private final SHA1 packDigest = SHA1.newInstance().setDetectCollision(false);
         private final Deflater deflater = new Deflater(Deflater.DEFAULT_COMPRESSION);
         private final byte[] input = new byte[STEP];
         private final byte[] pending = new byte[STEP];
@@ -423,10 +423,16 @@ public final class BlobStreams {
             }
         }
 
-        /** Ends the parse for a blob the repository holds, or emits the pack checksum. */
+        /**
+         * Ends the parse for a blob the repository holds, or emits the pack checksum. The lookup is the existence-only
+         * {@code ObjectReader.has(AnyObjectId)}: JGit 7.8.1.202611041320-r {@code WindowCursor} and {@code DfsReader}
+         * override it to look the id up in the indexes, while {@code has(AnyObjectId, int)} opens the object and would
+         * load a whole packed duplicate below the stream-file threshold. The id is that of a blob header, so an object
+         * under it is the blob; a colliding content is caught by the collision detection of the blob digest.
+         */
         private void trailer() throws IOException {
             ObjectId blobId = blobDigest.toObjectId();
-            if (existing.has(blobId, Constants.OBJ_BLOB)) {
+            if (existing.has(blobId)) {
                 throw new AlreadyPresentException(blobId);
             }
             byte[] checksum = packDigest.digest();
