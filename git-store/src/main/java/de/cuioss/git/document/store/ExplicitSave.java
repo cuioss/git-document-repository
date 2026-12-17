@@ -137,9 +137,10 @@ import org.jspecify.annotations.Nullable;
  * slept ends the save the same way, as {@link GitOutcome#REJECTED} with the detail {@code <target>}{@value #RETRY_CLOSED},
  * before the next attempt touches the released repository. A
  * permanent rejection of the push, for
- * example by a protected branch or a hook, ends the save at once as {@link GitOutcome#REJECTED}, and an unreachable
- * remote or invalid credentials end the save at once with nothing changed. Only after the remote accepted the commit
- * the local target branch moves by a {@link RefUpdate} expecting the base, with the reflog disabled (an I/O failure
+ * example by a protected branch or a hook, ends the save at once as {@link GitOutcome#REJECTED}, and invalid
+ * credentials end the save at once with nothing changed; an unreachable remote ends it as
+ * {@link GitOutcome#UNREACHABLE}, where the push may still have reached the remote. Only after the remote accepted the
+ * commit the local target branch moves by a {@link RefUpdate} expecting the base, with the reflog disabled (an I/O failure
  * there is logged and the save stays {@link SaveResult.Saved}), and the draft is deleted by
  * {@link ReferenceUpdater#compareAndDelete} expecting the applied draft commit, so a newer draft is kept; for a kept
  * draft the applied-draft reference records the applied commit, otherwise it is deleted with the draft. A draft
@@ -163,11 +164,12 @@ import org.jspecify.annotations.Nullable;
  * uploads of the writer ({@link SaveStep.Edits#binaries()}), become puts by blob id the same way; a
  * {@link GitTreeEdit.PutBlob} among a step's edits, a handle of another writer and a consumed one end the save as
  * {@link StoreOutcome#MALFORMED} ({@link Uploads}), and the upload references of the binaries are deleted once the
- * push was accepted. A push that ends as the passed-on {@link GitOutcome#FAILED} may have been published
- * unacknowledged: the handles of the step's binaries are refused from then on, their references kept for the draft
- * expiry. Every blob the save does read, one the step reads through its view and one of the fetched
- * history, is read bounded by {@link #BLOB_LIMIT}; a larger one ends the attempt like an unreadable object, as the
- * passed-on {@link GitOutcome#FAILED} naming the class of the exception only. So does a commit of the draft or of the
+ * push was accepted. A push that ends as the passed-on {@link GitOutcome#FAILED} or as
+ * {@link GitOutcome#UNREACHABLE} may have been published unacknowledged: the handles of the step's binaries are
+ * refused from then on, their references kept for the draft expiry. Every blob the save does read, one the step reads
+ * through its view and one of the fetched history, is read bounded by {@link #BLOB_LIMIT}; a larger one ends the
+ * attempt like an unreadable object, as the passed-on {@link GitOutcome#FAILED} naming the class of the exception
+ * only. So does a commit of the draft or of the
  * fetched history that JGit 7.8.1 cannot parse, and a tree of the draft or of the fetched base that ends inside an
  * entry where the save reads it: every commit parse and commit walk of an attempt, and every read of those trees by the
  * save itself, goes through {@link RepositoryReader}, which turns JGit's unchecked parse failure into a
