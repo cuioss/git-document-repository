@@ -44,7 +44,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2].
 * A caller's optional per-attempt step must be called on every attempt, after the conflict check, with a read-only
   view of the tip and the tree the draft produces on it. Its edits must become part of the save commit;
   its refusal or failure must end the save with nothing pushed, draft and working branch unchanged.
-* An unreachable remote must end the save as unreachable, changing nothing; the draft keeps the work.
+* An unreachable remote must end the save as unreachable; the draft keeps the work. The upload handles of the save's
+  step are retired, because the push may have reached the remote unseen (<<GDR-STORE-27>>).
 * After a successful save the draft reference must be deleted only if it still points to the applied draft commit;
   a newer one must be kept.
 * The result must report one of: saved, conflict, malformed, refused, unavailable, not found, failed, rejected,
