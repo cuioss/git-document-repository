@@ -214,16 +214,20 @@ its declared length, puts the handle into a draft, and later streams the file ba
 ----
 BinaryRef handle = value(writer.binaries().upload(requestBody, declaredLength));
 value(writer.draft(caller, key, List.of(), Map.of(path, handle), message));
-SaveResult saved = writer.save(caller, attestation, key, Map.of(), message);
+if (!(writer.save(caller, attestation, key, Map.of(), message) instanceof SaveResult.Saved saved)) {
+    return; // Conflicting or NotSaved: nothing pushed, the application answers from the result
+}
 
-try (BinaryContent content = value(writer.binaries().open(key, path, StoreReferences.target(key)))) {
+try (BinaryContent content = value(writer.binaries().open(key, path, saved.commitId()))) {
     content.transferTo(responseBody);
     String entityTag = content.id();
 }
 ----
 
 Source: `BinaryStreamingTest.streamsThroughUploadSaveAndDownload`, which uploads a generated stream of 40 MiB, saves it
-with a push and downloads it into a hashing stream; `requestBody` and `responseBody` stand for the application's
+with a push, asserts the `Saved` and downloads it at the tip of the target branch, `StoreReferences.target(key)`, into
+a hashing stream. The example opens the commit of the `Saved` instead, as
+`BinaryStreamingTest.aboveLimitAtReadTimeIsRefused` does. `requestBody` and `responseBody` stand for the application's
 streams.
 
 * *Upload.* The length is declared before the first byte. A length above `store.binaries.max-size` is refused unread;
@@ -232,8 +236,9 @@ streams.
   `SaveStep.Edits`. A second call that passes it while the first one runs is `MALFORMED`. Until it is consumed the
   upload lives in the clone only. The draft expiry deletes the reference of one left unused and collects its blob
   unless another reference reaches it.
-* *Open.* `at` is the target branch for the tip, a commit id such as `saved.commitId()`, or `Version.reference()`. The
-  caller closes the content. `id()` is the blob id and changes exactly when the content changes.
+* *Open.* `at` is the target branch for the tip, a commit id such as `saved.commitId()` of the matched `Saved`, or
+  `Version.reference()`. The caller closes the content. `id()` is the blob id and changes exactly when the content
+  changes.
 * *A use's limit and check.* `writer.binaries().upload(content, length, limit, check)` lowers the limit for one upload
   and never raises it. It lets a `BinaryCheck` see the content as it streams
   (xref:extending.adoc#_binarycheck[Extending `git-store`, `BinaryCheck`]). A use that changes the content, such as

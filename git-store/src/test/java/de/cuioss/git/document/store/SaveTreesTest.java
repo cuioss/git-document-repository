@@ -107,7 +107,7 @@ class SaveTreesTest {
      * tree of its own.
      */
     private static RevCommit commit(Repository repository, Map<String, ObjectId> files) throws IOException {
-        ObjectId commitId;
+        ObjectId tree;
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
             DirCacheBuilder builder = index.builder();
@@ -118,8 +118,35 @@ class SaveTreesTest {
                 builder.add(entry);
             });
             builder.finish();
+            tree = index.writeTree(inserter);
+            inserter.flush();
+        }
+        return commitOf(repository, tree);
+    }
+
+    /**
+     * Writes a root commit of a tree with one regular file at the root through a {@link TreeFormatter}, and parses
+     * it. Unlike the {@link DirCacheEntry} of {@link #commit}, which JGit 7.8.1 checks with the path checker of the
+     * host ({@code SystemReader.checkPath}, safe for Windows on a Windows host), the formatter checks no name, so a
+     * name the host refuses can be written on every host.
+     */
+    private static RevCommit commitUnchecked(Repository repository, String path, ObjectId blob) throws IOException {
+        ObjectId tree;
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var formatter = new TreeFormatter();
+            formatter.append(path, FileMode.REGULAR_FILE, blob);
+            tree = inserter.insert(formatter);
+            inserter.flush();
+        }
+        return commitOf(repository, tree);
+    }
+
+    /** Writes a root commit of a tree and parses it. */
+    private static RevCommit commitOf(Repository repository, ObjectId tree) throws IOException {
+        ObjectId commitId;
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
             var commit = new CommitBuilder();
-            commit.setTreeId(index.writeTree(inserter));
+            commit.setTreeId(tree);
             var ident = new PersonIdent(name("a"), name("b") + "@example.org");
             commit.setAuthor(ident);
             commit.setCommitter(ident);
@@ -248,10 +275,11 @@ class SaveTreesTest {
         @Test
         @DisplayName("a put by id whose path the commit writer refuses on Windows is never taken as unchanged")
         void unwritablePathIsNeverUnchanged(@InMemory Repository repository) throws Exception {
-            // a name JGit 7.8.1 ObjectChecker refuses with setSafeForWindows(true): a reserved device name
+            // a name JGit 7.8.1 ObjectChecker refuses with setSafeForWindows(true): a reserved device name; the tip is
+            // written without the host's path check, so the refusal is reached on every host
             var path = "aux";
             ObjectId blob = insertBlob(repository, content());
-            var tip = commit(repository, Map.of(path, blob));
+            var tip = commitUnchecked(repository, path, blob);
 
             assertFalse(SaveTrees.leavesTreeAsItIs(repository, tip,
                     List.of(new GitTreeEdit.PutBlob(path, blob.name()))), "the writer refuses the path");
