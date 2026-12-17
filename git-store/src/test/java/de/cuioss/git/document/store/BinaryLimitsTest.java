@@ -48,6 +48,7 @@ import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
@@ -110,7 +111,17 @@ class BinaryLimitsTest {
             try (Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
                          .build()) {
                 return clone.getRefDatabase().getRefsByPrefix(StoreReferences.UPLOADS).stream()
-                        .map(ref -> ref.getName()).toList();
+                        .map(Ref::getName).toList();
+            }
+        }
+
+        /** The content of the blob the one upload reference of the clone points at. */
+        byte[] uploadedContent() throws IOException {
+            try (Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
+                         .build()) {
+                List<Ref> uploads = clone.getRefDatabase().getRefsByPrefix(StoreReferences.UPLOADS);
+                assertEquals(1, uploads.size(), "one upload reference");
+                return clone.open(Objects.requireNonNull(uploads.getFirst().getObjectId())).getBytes();
             }
         }
 
@@ -178,7 +189,7 @@ class BinaryLimitsTest {
 
         @Test
         @DisplayName("GDR-STORE-27: a declared length above the configured limit is refused unread, nothing referenced")
-        void aboveConfiguredLimitIsRefusedUnread(@Remote LocalRemote remote) throws Exception {
+        void aboveConfiguredLimitIsRefusedUnread(@Remote LocalRemote remote) {
             long maxSize = Generators.longs(1, 1_000_000).next();
 
             try (var fixture = open(remote, maxSize)) {
@@ -195,7 +206,7 @@ class BinaryLimitsTest {
 
         @Test
         @DisplayName("GDR-STORE-27: a use's limit lowers the configured one, a length above it refused unread")
-        void lowerLimitRefusesUnread(@Remote LocalRemote remote) throws Exception {
+        void lowerLimitRefusesUnread(@Remote LocalRemote remote) {
             long lower = Generators.longs(1, 100_000).next();
 
             try (var fixture = open(remote, lower * 2)) {
@@ -211,7 +222,7 @@ class BinaryLimitsTest {
 
         @Test
         @DisplayName("GDR-STORE-27: a use's limit above the configured one never raises it")
-        void higherLimitNeverRaises(@Remote LocalRemote remote) throws Exception {
+        void higherLimitNeverRaises(@Remote LocalRemote remote) {
             long maxSize = Generators.longs(1, 100_000).next();
 
             try (var fixture = open(remote, maxSize)) {
@@ -228,7 +239,7 @@ class BinaryLimitsTest {
 
         @Test
         @DisplayName("GDR-STORE-27: a content of exactly the lowered limit is uploaded")
-        void exactlyTheLoweredLimitIsUploaded(@Remote LocalRemote remote) throws Exception {
+        void exactlyTheLoweredLimitIsUploaded(@Remote LocalRemote remote) {
             var content = content(Generators.integers(1, 4096).next());
 
             try (var fixture = open(remote, content.length * 2L)) {
@@ -262,7 +273,7 @@ class BinaryLimitsTest {
 
         @Test
         @DisplayName("GDR-STORE-27: a check sees the whole content while it streams and keeps the upload it accepts")
-        void acceptedCheckSeesTheContent(@Remote LocalRemote remote) throws Exception {
+        void acceptedCheckSeesTheContent(@Remote LocalRemote remote) {
             var content = content(Generators.integers(70_000, 140_000).next());
             var check = new Recording(true);
 
@@ -280,7 +291,7 @@ class BinaryLimitsTest {
 
         @Test
         @DisplayName("GDR-STORE-27: a refusing check ends the upload as MALFORMED, nothing referenced")
-        void refusingCheckIsAResult(@Remote LocalRemote remote) throws Exception {
+        void refusingCheckIsAResult(@Remote LocalRemote remote) {
             var content = content(Generators.integers(1, 8192).next());
             var check = new Recording(false);
 
@@ -303,7 +314,7 @@ class BinaryLimitsTest {
 
         @Test
         @DisplayName("GDR-STORE-27: a declared length above 1 MiB is refused unread for a transform")
-        void transformAboveOneMebibyteIsRefusedUnread(@Remote LocalRemote remote) throws Exception {
+        void transformAboveOneMebibyteIsRefusedUnread(@Remote LocalRemote remote) {
             long length = BinaryCheck.TRANSFORM_LIMIT_BYTES + Generators.longs(1, 1_000_000).next();
 
             try (var fixture = open(remote, StoreConfiguration.Binaries.DEFAULT_MAX_SIZE)) {
@@ -321,7 +332,7 @@ class BinaryLimitsTest {
 
         @Test
         @DisplayName("GDR-STORE-27: a transformed content above 1 MiB is refused, nothing written or referenced")
-        void transformedAboveOneMebibyteIsRefused(@Remote LocalRemote remote) throws Exception {
+        void transformedAboveOneMebibyteIsRefused(@Remote LocalRemote remote) {
             var content = content(Generators.integers(1, 4096).next());
             var grown = new byte[BinaryCheck.TRANSFORM_LIMIT_BYTES + Generators.integers(1, 4096).next()];
 
@@ -338,9 +349,11 @@ class BinaryLimitsTest {
 
         @Test
         @DisplayName("GDR-STORE-27: a transform stores the content it returns, the check seeing the content uploaded")
-        void transformStoresItsResult(@Remote LocalRemote remote) throws Exception {
-            var content = word().getBytes(StandardCharsets.UTF_8);
-            var transformed = word().toUpperCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
+        void transformStoresItsResult(@Remote LocalRemote remote) {
+            // lower-case letters and their upper case: distinct contents of equal length
+            String letters = word();
+            var content = letters.getBytes(StandardCharsets.UTF_8);
+            var transformed = letters.toUpperCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
             var check = new Recording(true);
 
             try (var fixture = open(remote, StoreConfiguration.Binaries.DEFAULT_MAX_SIZE)) {
@@ -348,15 +361,18 @@ class BinaryLimitsTest {
                         StoreConfiguration.Binaries.DEFAULT_MAX_SIZE, check, bytes -> transformed));
 
                 assertAll(
+                        () -> assertEquals(content.length, transformed.length, "equal lengths"),
+                        () -> assertFalse(java.util.Arrays.equals(content, transformed), "distinct contents"),
                         () -> assertEquals(transformed.length, handle.size(), "the size of the transformed content"),
                         () -> assertArrayEquals(content, check.seen.toByteArray(), "the check saw the upload"),
-                        () -> assertEquals(1, fixture.uploadReferences().size(), "one upload reference"));
+                        () -> assertArrayEquals(transformed, fixture.uploadedContent(),
+                                "the stored blob is the transformed content"));
             }
         }
 
         @Test
         @DisplayName("GDR-STORE-27: a check refusing before a transform writes nothing")
-        void refusingCheckBeforeTransform(@Remote LocalRemote remote) throws Exception {
+        void refusingCheckBeforeTransform(@Remote LocalRemote remote) {
             var content = content(Generators.integers(1, 4096).next());
 
             try (var fixture = open(remote, StoreConfiguration.Binaries.DEFAULT_MAX_SIZE)) {
@@ -371,7 +387,7 @@ class BinaryLimitsTest {
 
         @Test
         @DisplayName("GDR-STORE-27: a stream that differs from its declared length is refused for a transform")
-        void lengthMismatchForTransform(@Remote LocalRemote remote) throws Exception {
+        void lengthMismatchForTransform(@Remote LocalRemote remote) {
             var content = content(Generators.integers(2, 4096).next());
 
             try (var fixture = open(remote, StoreConfiguration.Binaries.DEFAULT_MAX_SIZE)) {

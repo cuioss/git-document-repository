@@ -200,7 +200,7 @@ final class ExplicitSave {
     private static final String NOTHING_TO_SAVE = "draft: no changes and no target branch";
 
     /** The detail of a save whose message carries the subject of a finalize of its document. */
-    static final String FINALIZE_SUBJECT = "message: finalize subject";
+    static final String FINALIZE_SUBJECT = SaveMessage.FINALIZE_SUBJECT;
 
     /** The detail of a save of a draft that holds a gitlink; it names the class of the path, never the path. */
     static final String GITLINK = "draft: a gitlink path cannot be saved";
@@ -288,7 +288,7 @@ final class ExplicitSave {
     private final LeasePause pause;
     private final StoreEvents events;
     private final BranchHold hold;
-    private final Uploads uploads;
+    private final SaveBinaries binaries;
     private final InCoreWriter writer = new InCoreWriter();
     private final ReferenceUpdater updater = new ReferenceUpdater(writer);
 
@@ -368,16 +368,16 @@ final class ExplicitSave {
      * @param events     the notification seam of the writer, told of the moved references after the locks were
      *                   released
      * @param hold       the hold of the branches of the clone, through which every attempt fetches (GDR-STORE-26)
-     * @param uploads    the uploads of the clone, which resolve the binaries of a step
+     * @param binaries   the binaries of the clone's saves, which resolve the binaries of a step
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if {@code attempts} is less than 1
      */
     // the seams of one save, each a part of the clone the opening builds once
     @SuppressWarnings("java:S107")
     ExplicitSave(Clone clone, RepositoryOperations operations, TechnicalUser user, Committing committing,
-            int attempts, LeasePause pause, StoreEvents events, BranchHold hold, Uploads uploads) {
+            int attempts, LeasePause pause, StoreEvents events, BranchHold hold, SaveBinaries binaries) {
         this.hold = Objects.requireNonNull(hold, "hold");
-        this.uploads = Objects.requireNonNull(uploads, "uploads");
+        this.binaries = Objects.requireNonNull(binaries, "binaries");
         this.clone = Objects.requireNonNull(clone, "clone");
         this.operations = Objects.requireNonNull(operations, "operations");
         this.user = Objects.requireNonNull(user, "user");
@@ -394,12 +394,11 @@ final class ExplicitSave {
      * Saves the draft of the author for the document onto its target branch.
      *
      * @param author          the author, whose pseudonym names the draft reference
-     * @param identity        the checked trailers of the caller's attestation, written after {@code Actor}, and
-     *                        whether it was marked as verified
+     * @param message         the commit message, before the trailers, with the checked trailers of the caller's
+     *                        attestation, written after {@code Actor}; a blank message is replaced by
+     *                        {@link SaveMessage#defaultSubject}
      * @param key             the document or entry
      * @param expectedBlobIds the blob id the caller loaded per path; the zero id expects the path to be absent
-     * @param message         the commit message, before the trailers; a blank one is replaced by
-     *                        {@link #defaultSubject}
      * @param step            the per-attempt step; {@code null} for none
      * @param receipt         the receipt of the call: the key is recorded before anything is read from the clone,
      *                        after the caller resolved the pseudonym and checked the trailers, the commit of a
@@ -427,13 +426,12 @@ final class ExplicitSave {
      *         {@link GitOutcome#UNREACHABLE} or {@link GitOutcome#CREDENTIALS_INVALID}
      * @throws NullPointerException if an argument but {@code step}, a path or an expected blob id is {@code null}
      */
-    SaveResult save(Author author, IdentityTrailers.Checked identity, DocumentKey key,
-            Map<String, String> expectedBlobIds, String message, @Nullable SaveStep step, SaveReceipt receipt) {
+    SaveResult save(Author author, SaveMessage message, DocumentKey key, Map<String, String> expectedBlobIds,
+            @Nullable SaveStep step, SaveReceipt receipt) {
         Objects.requireNonNull(author, "author");
-        Objects.requireNonNull(identity, "identity");
+        Objects.requireNonNull(message, "message");
         Objects.requireNonNull(key, "key");
         Map<String, String> expectations = Map.copyOf(Objects.requireNonNull(expectedBlobIds, "expectedBlobIds"));
-        Objects.requireNonNull(message, "message");
         Objects.requireNonNull(receipt, "receipt");
         // recorded first, so a step that allocates another key for the write replaces it
         receipt.recordKey(key);
@@ -449,25 +447,17 @@ final class ExplicitSave {
         if (!draftRef.isOk()) {
             return report(target, SaveResult.NotSaved.of(draftRef));
         }
-        var checkedMessage = IdentityTrailers.checkMessage(message);
-        if (!checkedMessage.isOk()) {
-            return report(target, SaveResult.NotSaved.of(checkedMessage));
-        }
-        String subject = message.isBlank() ? defaultSubject(key) : message;
-        if (isReservedSubject(target, key, subject)) {
-            return report(target, new SaveResult.NotSaved(StoreOutcome.MALFORMED, FINALIZE_SUBJECT));
-        }
-        var composed = IdentityTrailers.append(subject, author.pseudonym(), identity.trailers(), identity.verified());
+        var composed = message.compose(author.pseudonym(), key, target);
         if (!composed.isOk()) {
             return report(target, SaveResult.NotSaved.of(composed));
         }
-        var claims = uploads.claims();
+        var session = binaries.open();
         var request = new Request(author, target, Objects.requireNonNull(draftRef.value()), expected,
-                Objects.requireNonNull(composed.value()), step, new ArrayList<>(), claims);
+                Objects.requireNonNull(composed.value()), step, new ArrayList<>(), session);
         RepositoryGuard guard = clone.guard();
         // the moves the fetch of an attempt made reach the observers also when the step or the signing key source
-        // throws; the claims close first, so an observer finds the handles of the save released
-        try (var emission = events.emission(request.updates()); claims) {
+        // throws; the session closes first, so an observer finds the handles of the save released
+        try (var emission = events.emission(request.updates()); session) {
             SaveResult result = report(target, guard.shared(() -> guard.draft(request.draft(),
                     () -> saveDraft(request))));
             // recorded before the emission closes, so the caller holds the commit when an observer throws there
@@ -563,7 +553,7 @@ final class ExplicitSave {
                 List<GitTreeEdit> edits = Objects.requireNonNull(edited.value());
                 @Nullable SaveStep step = request.step();
                 if (step == null) {
-                    return apply(request, drafted, base, edits, List.of());
+                    return apply(request, drafted, base, edits, SaveBinaries.Puts.NONE);
                 }
                 var stepped = step(request, step, new SaveTrees.View(repository, baseCommit, edits));
                 SaveResult.@Nullable NotSaved ended = stepped.ended();
@@ -575,7 +565,7 @@ final class ExplicitSave {
                 if (!overlapping.isEmpty()) {
                     return Optional.of(new SaveResult.Conflicting(overlapping));
                 }
-                return apply(request, drafted, base, merged, stepped.consumed());
+                return apply(request, drafted, base, merged, stepped.puts());
             }
         } catch (IOException e) {
             return Optional.of(failed(request, e));
@@ -598,37 +588,26 @@ final class ExplicitSave {
         } catch (UncheckedIOException e) {
             String type = e.getClass().getName();
             LOGGER.debug("The save step of a save in %s failed to read or write: %s", clone.alias(), type);
-            return new Stepped(null, notSaved(GitOutcome.FAILED, request.target() + STEP_FAILED + type), List.of());
+            return new Stepped(null, notSaved(GitOutcome.FAILED, request.target() + STEP_FAILED + type),
+                    SaveBinaries.Puts.NONE);
         }
         return switch (outcome) {
-            case SaveStep.Edits(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries) ->
-                stepped(edits, binaries, request.claims());
+            case SaveStep.Edits(var edits, var stepBinaries) -> stepped(request.session().resolve(edits, stepBinaries));
             case SaveStep.Refusal(StoreOutcome refused) -> new Stepped(null,
-                    new SaveResult.NotSaved(refused, request.target() + STEP_REFUSED), List.of());
+                    new SaveResult.NotSaved(refused, request.target() + STEP_REFUSED), SaveBinaries.Puts.NONE);
         };
     }
 
     /**
-     * The edits of a step with its binaries: a put by blob id among its edits is {@link StoreOutcome#MALFORMED}
-     * ({@value Uploads#RAW_BLOB}), and so is a path both an edit and a binary name ({@value Uploads#PATH_TWICE}),
-     * which {@link #merge} would otherwise reduce to the binary; every binary becomes a put by the id of its upload
-     * after the issuer check ({@link Uploads#resolve}); nothing is written.
+     * The step's edits with its binaries resolved by the save's session ({@link SaveBinaries.Session#resolve}): the
+     * edits followed by a put by blob id per binary, or the refusal that ends the save; nothing is written.
      */
-    private Stepped stepped(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries, Uploads.Claims claims) {
-        if (Uploads.holdsRawBlob(edits)) {
-            return new Stepped(null, new SaveResult.NotSaved(StoreOutcome.MALFORMED, Uploads.RAW_BLOB), List.of());
-        }
-        if (edits.stream().map(GitTreeEdit::path).anyMatch(binaries::containsKey)) {
-            return new Stepped(null, new SaveResult.NotSaved(StoreOutcome.MALFORMED, Uploads.PATH_TWICE), List.of());
-        }
-        var resolved = uploads.resolve(binaries, claims);
+    private static Stepped stepped(StoreResult<SaveBinaries.Puts> resolved) {
         if (!resolved.isOk()) {
-            return new Stepped(null, SaveResult.NotSaved.of(resolved), List.of());
+            return new Stepped(null, SaveResult.NotSaved.of(resolved), SaveBinaries.Puts.NONE);
         }
-        Uploads.Resolved puts = Objects.requireNonNull(resolved.value());
-        List<GitTreeEdit> all = new ArrayList<>(edits);
-        all.addAll(puts.puts());
-        return new Stepped(all, null, puts.consumed());
+        SaveBinaries.Puts puts = Objects.requireNonNull(resolved.value());
+        return new Stepped(puts.edits(), null, puts);
     }
 
     /**
@@ -642,24 +621,6 @@ final class ExplicitSave {
         return List.copyOf(merged.values());
     }
 
-    /**
-     * Whether a save message is reserved for a finalize: onto {@code main}, where every version commit lands, a first
-     * paragraph with the form of a finalize subject of any document; onto another branch, a finalize subject of the
-     * save's own document.
-     */
-    private static boolean isReservedSubject(String target, DocumentKey key, String message) {
-        return StoreReferences.MAIN.equals(target) ? DocumentFinalization.isAnyFinalizeSubject(message)
-                : DocumentFinalization.isFinalizeSubject(key, message);
-    }
-
-    /**
-     * The subject of a save whose caller gave a blank message, {@code Save <collection>/<id>}, so the identity trailers
-     * stay the last paragraph and never become the subject.
-     */
-    static String defaultSubject(DocumentKey key) {
-        return "Save " + key.collection().name() + "/" + key.id();
-    }
-
     /** The failure of an I/O error: the target and the class of the error, never its message. */
     private SaveResult failed(Request request, IOException e) {
         LOGGER.debug("I/O failure of a save in %s: %s", clone.alias(), e.getClass().getSimpleName());
@@ -671,13 +632,19 @@ final class ExplicitSave {
      * branch and settles the draft. A write that failed because the signing key source did not sign ends the save with
      * the outcome of the source. A local branch that cannot be moved after the remote accepted the commit does not undo
      * the save: it is logged by the class of the error only, and the next fetch mirrors the remote branch into the
-     * clone. Once the push was accepted, the upload references of the step's binaries are deleted
-     * ({@link Uploads#delete}); a save that writes no commit leaves them to the draft expiry.
+     * clone. Once the push was accepted, the step's binaries are consumed and their upload references deleted
+     * ({@link SaveBinaries.Session#consume}). Edits that leave the target as it is settle the draft without a commit; when that
+     * result is {@link SaveResult.Saved}, the step's binaries are consumed the same way, and a
+     * {@link SaveResult.NotSaved} leaves them usable.
      */
     private Optional<SaveResult> apply(Request request, Drafted drafted, Base base, List<GitTreeEdit> edits,
-            List<Uploads.Consumed> consumed) throws IOException {
+            SaveBinaries.Puts puts) throws IOException {
         if (leavesTargetAsItIs(clone.repository(), base, edits)) {
-            return Optional.of(unchanged(request, drafted.draft(), base));
+            SaveResult same = unchanged(request, drafted.draft(), base);
+            if (same instanceof SaveResult.Saved) {
+                request.session().consume(puts);
+            }
+            return Optional.of(same);
         }
         var prepared = drafted.signing().get();
         if (!prepared.isOk()) {
@@ -739,7 +706,7 @@ final class ExplicitSave {
             LOGGER.warn(GitStoreLogMessages.WARN.LOCAL_BRANCH_NOT_MOVED, clone.alias(), request.target(), type);
         }
         settle(request.draft(), draft);
-        uploads.delete(consumed);
+        request.session().consume(puts);
         return Optional.of(new SaveResult.Saved(commit));
     }
 
@@ -893,10 +860,10 @@ final class ExplicitSave {
      * @param step     the per-attempt step; {@code null} for none
      * @param updates  the references the save moved, in the clone by its fetches and on the remote by its push,
      *                 collected on the saving thread and emitted after the locks were released
-     * @param claims   the upload handles the step's binaries hold over all attempts
+     * @param session  the binaries of the save, whose claims hold the step's handles over all attempts
      */
     private record Request(Author author, String target, String draft, Map<String, ObjectId> expected,
-    String message, @Nullable SaveStep step, List<StoreEvents.Update> updates, Uploads.Claims claims) {
+    String message, @Nullable SaveStep step, List<StoreEvents.Update> updates, SaveBinaries.Session session) {
     }
 
     /**
@@ -904,10 +871,10 @@ final class ExplicitSave {
      *
      * @param edits    the step's edits, its binaries as puts by blob id included; {@code null} when the save ended
      * @param ended    the result that ends the save; {@code null} when the step returned edits
-     * @param consumed the uploads the step's binaries consume, deleted once the save is pushed
+     * @param puts     the step's resolved binaries, consumed once the save is saved
      */
     private record Stepped(@Nullable List<GitTreeEdit> edits, SaveResult.@Nullable NotSaved ended,
-    List<Uploads.Consumed> consumed) {
+    SaveBinaries.Puts puts) {
     }
 
     /**

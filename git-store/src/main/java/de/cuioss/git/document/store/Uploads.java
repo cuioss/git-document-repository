@@ -72,8 +72,10 @@ import org.jspecify.annotations.Nullable;
  * ends, so two concurrent calls never consume one handle. Each resolved handle becomes a
  * {@link GitTreeEdit.PutBlob} of a regular file by the blob id, so the commit references the uploaded blob without
  * reading it. After the commit that references the blob is written, the consumer deletes the reference by
- * {@link #delete}, expecting the blob; a delete that fails leaves the reference to the draft expiry, which deletes every
- * upload reference whose ULID time lies at or before its cutoff ({@link #deleteStale}).
+ * {@link #delete}, expecting the blob, and records the handle as consumed in this instance before its claim is
+ * released, so the handle is spent whether or not the reference goes; a delete that fails leaves the reference to the
+ * draft expiry, which deletes every upload reference whose ULID time lies at or before its cutoff
+ * ({@link #deleteStale}).
  * <p>
  * <b>Reference updates without reading the blob.</b> JGit 7.8.1 {@code RefUpdate.update} and {@code RefUpdate.delete}
  * parse the old and the new object with {@code RevWalk.parseAny} ({@code safeParseOld}, {@code safeParseNew}), which
@@ -144,6 +146,8 @@ final class Uploads {
     private final Clock clock;
     private final long limit;
     private final Set<String> claimed = ConcurrentHashMap.newKeySet();
+    /** The handles a draft or save consumed whose upload reference was not confirmed deleted. */
+    private final Set<String> spent = ConcurrentHashMap.newKeySet();
 
     /**
      * Creates the uploads of a clone.
@@ -208,6 +212,15 @@ final class Uploads {
         Consumed {
             Objects.requireNonNull(refName, "refName");
             Objects.requireNonNull(blob, "blob");
+        }
+
+        /**
+         * Returns the id of the handle, the ULID of the upload reference.
+         *
+         * @return the id
+         */
+        String id() {
+            return refName.substring(StoreReferences.UPLOADS.length());
         }
     }
 
@@ -460,6 +473,10 @@ final class Uploads {
             if (!claims.claim(handle.id())) {
                 return StoreResult.of(StoreOutcome.MALFORMED, IN_USE);
             }
+            // consumed by an earlier call, whether or not its reference could be deleted
+            if (spent.contains(handle.id())) {
+                return StoreResult.of(StoreOutcome.MALFORMED, CONSUMED);
+            }
             String refName = StoreReferences.UPLOADS + handle.id();
             Ref ref;
             try {
@@ -489,18 +506,25 @@ final class Uploads {
     }
 
     /**
-     * Deletes the references of consumed uploads, each expecting its blob, after the commit that references the blob
-     * was written. A reference that moved or is gone is left as it is; a failure is logged by its class only and leaves
-     * the reference to the draft expiry.
+     * Records uploads as consumed and deletes their references, each expecting its blob, after the commit that
+     * references the blob was written, or a save settled without one. The caller still holds the handles in its
+     * {@link Claims}. The consumption is recorded in this instance first, independently of the references: a later
+     * {@link #resolve} of such a handle is {@link StoreOutcome#MALFORMED} with {@value #CONSUMED} even when its
+     * reference survives. A reference that moved or is gone is left as it is; a failure is logged by its class only and
+     * leaves the reference to the draft expiry. A handle whose reference was deleted is dropped from the record, as its
+     * absent reference marks it consumed.
      *
      * @param consumed the consumed uploads
      * @throws NullPointerException if {@code consumed} or an element is {@code null}
      */
     void delete(List<Consumed> consumed) {
+        consumed.forEach(upload -> spent.add(upload.id()));
         for (Consumed upload : consumed) {
             try {
                 RefUpdate.Result result = delete(repository, upload.refName(), upload.blob());
-                if (result != RefUpdate.Result.FORCED) {
+                if (result == RefUpdate.Result.FORCED) {
+                    spent.remove(upload.id());
+                } else {
                     LOGGER.debug("A consumed upload reference in %s was not deleted: %s", alias, result);
                 }
             } catch (IOException e) {
@@ -511,50 +535,117 @@ final class Uploads {
     }
 
     /**
+     * The count of the stale upload references a draft expiry deleted, and of those it left because they stayed locked.
+     *
+     * @param deleted the deleted references
+     * @param locked  the references that still pointed at their blob but stayed locked by another process
+     */
+    record Stale(int deleted, int locked) {
+    }
+
+    /**
      * Deletes every upload reference whose ULID time lies at or before a cutoff, each expecting the blob it was read
      * at; the caller holds the exclusive side of the maintenance lock, so no upload or consumer runs meanwhile. A
      * reference below {@link StoreReferences#UPLOADS} whose name is no ULID was not written by this class and is left
      * as it is.
+     * <p>
+     * JGit 7.8.1.202611041320-r {@code RefUpdate.delete} answers {@code LOCK_FAILURE} both for a reference that no
+     * longer holds the expected blob and for one another process holds locked on the same clone. The reference is read
+     * again to tell them apart: one that moved or is gone is skipped, as the consumer that moved it owns it; one that
+     * still holds the blob is tried once more and, still locked, counted in {@link Stale#locked()}, the rest of the
+     * references deleted all the same. The caller reports a non-zero count as cleanup that is incomplete.
      *
      * @param repository the bare clone
      * @param cutoff     the cutoff
-     * @return the number of deleted references
-     * @throws IOException if the references cannot be listed or one cannot be deleted
+     * @return the deleted references and those that stayed locked
+     * @throws IOException if the references cannot be listed or read, or one cannot be deleted for an I/O failure
      */
-    static int deleteStale(Repository repository, Instant cutoff) throws IOException {
+    static Stale deleteStale(Repository repository, Instant cutoff) throws IOException {
         int deleted = 0;
+        int locked = 0;
         for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.UPLOADS)) {
             String id = ref.getName().substring(StoreReferences.UPLOADS.length());
             @Nullable ObjectId blob = ref.getObjectId();
             if (blob == null || !Ulid.isValid(id) || Ulid.time(id).isAfter(cutoff)) {
                 continue;
             }
-            RefUpdate.Result result = delete(repository, ref.getName(), blob);
-            if (result == RefUpdate.Result.FORCED) {
-                deleted++;
-            } else if (result == RefUpdate.Result.IO_FAILURE) {
-                throw new IOException("upload reference: " + result);
+            switch (deleteStaleOnce(repository, ref.getName(), blob)) {
+                case DELETED -> deleted++;
+                case LOCKED -> locked++;
+                case MOVED -> LOGGER.debug("A stale upload reference moved meanwhile and is left as it is");
             }
         }
-        return deleted;
+        return new Stale(deleted, locked);
+    }
+
+    /** What became of a stale upload reference. */
+    private enum StaleDelete {
+        DELETED, MOVED, LOCKED
+    }
+
+    /**
+     * Deletes a stale upload reference expecting its blob, trying once more when it still holds the blob after a
+     * {@code LOCK_FAILURE}.
+     */
+    private static StaleDelete deleteStaleOnce(Repository repository, String refName, ObjectId blob)
+            throws IOException {
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            RefUpdate.Result result = delete(repository, refName, blob);
+            if (result == RefUpdate.Result.FORCED) {
+                return StaleDelete.DELETED;
+            }
+            if (result == RefUpdate.Result.IO_FAILURE) {
+                throw new IOException("upload reference: " + result);
+            }
+            Ref now = repository.exactRef(refName);
+            if (now == null || !blob.equals(now.getObjectId())) {
+                return StaleDelete.MOVED;
+            }
+        }
+        return StaleDelete.LOCKED;
     }
 
     /**
      * Sets {@code core.bigFileThreshold} of the clone to {@value #DELTA_BOUND_BYTES} and saves it in the clone's
-     * configuration file, unless it holds that value already; see the class description for where JGit 7.8.1 reads it.
+     * configuration file, unless the clone's own configuration holds that value already; see the class description for
+     * where JGit 7.8.1 reads it.
+     * <p>
+     * Only the clone's own configuration counts (checked against JGit 7.8.1.202611041320-r: {@code Config.getNames}
+     * with {@code recursive} false lists the names of the file itself, not those of the user or system configuration it
+     * inherits). An equal value inherited from a base configuration is therefore pinned in the clone, so a later change
+     * of the base does not change the clone. A value of the clone that {@code Config.getInt} cannot parse, such as
+     * {@code oops} or one beyond an {@code int}, raises an {@link IllegalArgumentException} there and is replaced like
+     * any other value.
      *
      * @param repository the bare clone
      * @throws IOException if the configuration cannot be saved
      */
     static void boundDeltaSearch(Repository repository) throws IOException {
         StoredConfig config = repository.getConfig();
-        if (config.getInt(ConfigConstants.CONFIG_CORE_SECTION, ConfigConstants.CONFIG_KEY_BIGFILE_THRESHOLD, -1)
-                == DELTA_BOUND_BYTES) {
+        if (ownsDeltaBound(config)) {
             return;
         }
         config.setInt(ConfigConstants.CONFIG_CORE_SECTION, null, ConfigConstants.CONFIG_KEY_BIGFILE_THRESHOLD,
                 DELTA_BOUND_BYTES);
         config.save();
+    }
+
+    /**
+     * Whether the clone's own configuration sets {@code core.bigFileThreshold} to {@value #DELTA_BOUND_BYTES}: not when
+     * it sets none, inherits one, or sets one that is no valid number.
+     */
+    private static boolean ownsDeltaBound(StoredConfig config) {
+        if (!config.getNames(ConfigConstants.CONFIG_CORE_SECTION, null, false)
+                .contains(ConfigConstants.CONFIG_KEY_BIGFILE_THRESHOLD)) {
+            return false;
+        }
+        try {
+            // the clone's own value overrides an inherited one, so the effective value is the clone's
+            return config.getInt(ConfigConstants.CONFIG_CORE_SECTION, ConfigConstants.CONFIG_KEY_BIGFILE_THRESHOLD,
+                    -1) == DELTA_BOUND_BYTES;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     /** Creates a reference to a blob, expecting it absent, on a walk that reads no blob content. */

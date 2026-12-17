@@ -28,6 +28,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.SequenceInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -160,7 +161,7 @@ class BlobStreamsTest {
 
         @Test
         @DisplayName("GDR-CORE-16: a declared length over the limit, negative or above the pack cap is refused unread")
-        void refusedBeforeReading(@LocalRepository Repository repository) throws Exception {
+        void refusedBeforeReading(@LocalRepository Repository repository) {
             long limit = Generators.integers(0, 1 << 20).next();
 
             var overLimit = streams.write(repository, unreadable(), limit + 1, limit);
@@ -180,7 +181,7 @@ class BlobStreamsTest {
 
         @Test
         @DisplayName("GDR-CORE-16: a stream shorter than declared is refused, nothing is left in the object database")
-        void shortStreamRefused(@LocalRepository Repository repository) throws Exception {
+        void shortStreamRefused(@LocalRepository Repository repository) {
             var content = largeContent();
 
             var result = streams.write(repository, new ByteArrayInputStream(content), content.length + 1L,
@@ -199,7 +200,7 @@ class BlobStreamsTest {
 
         @Test
         @DisplayName("GDR-CORE-16: a stream longer than declared is refused, nothing is left in the object database")
-        void longStreamRefused(@LocalRepository Repository repository) throws Exception {
+        void longStreamRefused(@LocalRepository Repository repository) {
             var content = largeContent();
             var declared = Arrays.copyOf(content, content.length - 1);
 
@@ -218,7 +219,7 @@ class BlobStreamsTest {
 
         @Test
         @DisplayName("GDR-CORE-16: a failure of the caller's stream is FAILED naming the class, nothing is kept")
-        void callerStreamFailure(@LocalRepository Repository repository) throws Exception {
+        void callerStreamFailure(@LocalRepository Repository repository) {
             var content = largeContent();
 
             var result = streams.write(repository, failingAfter(content), content.length + 10L, content.length + 10L);
@@ -232,7 +233,7 @@ class BlobStreamsTest {
 
         @Test
         @DisplayName("GDR-CORE-16: an exact stream is written as one pack, no loose object, and reads back whole")
-        void exactStreamWrittenAsPack(@LocalRepository Repository repository) throws Exception {
+        void exactStreamWrittenAsPack(@LocalRepository Repository repository) {
             var content = largeContent();
 
             var result = streams.write(repository, new ByteArrayInputStream(content), content.length,
@@ -252,7 +253,7 @@ class BlobStreamsTest {
 
         @Test
         @DisplayName("GDR-CORE-16: empty content is written as the empty blob")
-        void emptyContent(@LocalRepository Repository repository) throws Exception {
+        void emptyContent(@LocalRepository Repository repository) {
             var result = streams.write(repository, new ByteArrayInputStream(new byte[0]), 0, 0);
 
             assertAll(
@@ -262,7 +263,7 @@ class BlobStreamsTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-16: the same content twice is one blob, the second write adds no pack")
+        @DisplayName("GDR-CORE-16: the same content above 64 KiB twice is one blob, the second write stores nothing")
         void existingBlobSkipped(@LocalRepository Repository repository) throws Exception {
             var content = largeContent();
             var first = written(repository, content);
@@ -271,14 +272,16 @@ class BlobStreamsTest {
             var second = written(repository, content);
 
             assertAll(
+                    () -> assertTrue(content.length > BlobStreams.STREAM_FILE_THRESHOLD_BYTES, "above 64 KiB"),
                     () -> assertEquals(first, second, "the same id"),
                     () -> assertEquals(packsBefore, packs(repository), "no second pack"),
+                    () -> assertTrue(looseObjects(repository).isEmpty(), "no loose object is written"),
                     () -> assertTrue(objectFiles(repository, INCOMING).isEmpty(), "no temporary pack is left"));
         }
 
         @Test
         @DisplayName("GDR-CORE-16: an in-memory repository takes the same path, written, refused and skipped alike")
-        void inMemory(@InMemory Repository repository) throws Exception {
+        void inMemory(@InMemory Repository repository) {
             var content = largeContent();
 
             var first = written(repository, content);
@@ -304,11 +307,13 @@ class BlobStreamsTest {
         @DisplayName("GDR-CORE-16: a negative limit and null arguments are programming errors")
         void argumentChecks(@InMemory Repository repository) {
             var content = new ByteArrayInputStream(new byte[0]);
+            Repository noRepository = nullValue();
+            InputStream noContent = nullValue();
 
             assertAll(
                     () -> assertThrows(IllegalArgumentException.class, () -> streams.write(repository, content, 0, -1)),
-                    () -> assertThrows(NullPointerException.class, () -> streams.write(nullValue(), content, 0, 0)),
-                    () -> assertThrows(NullPointerException.class, () -> streams.write(repository, nullValue(), 0, 0)));
+                    () -> assertThrows(NullPointerException.class, () -> streams.write(noRepository, content, 0, 0)),
+                    () -> assertThrows(NullPointerException.class, () -> streams.write(repository, noContent, 0, 0)));
         }
     }
 
@@ -342,7 +347,7 @@ class BlobStreamsTest {
 
         @Test
         @DisplayName("GDR-CORE-16: a blob over the limit is refused unopened, the same on an in-memory repository")
-        void overLimitRefused(@LocalRepository Repository repository, @InMemory Repository memory) throws Exception {
+        void overLimitRefused(@LocalRepository Repository repository, @InMemory Repository memory) {
             var content = largeContent();
             var onDisk = ObjectId.fromString(written(repository, content));
             var inMemory = ObjectId.fromString(written(memory, content));
@@ -363,7 +368,7 @@ class BlobStreamsTest {
 
         @Test
         @DisplayName("GDR-CORE-16: a blob is copied into a stream with the count of the bytes copied")
-        void copyIntoStream(@InMemory Repository repository) throws Exception {
+        void copyIntoStream(@InMemory Repository repository) {
             var content = largeContent();
             var id = ObjectId.fromString(written(repository, content));
             var target = new ByteArrayOutputStream();
@@ -380,7 +385,7 @@ class BlobStreamsTest {
 
         @Test
         @DisplayName("GDR-CORE-16: a copy of a blob over the limit writes nothing into the target")
-        void copyOverLimitRefused(@InMemory Repository repository) throws Exception {
+        void copyOverLimitRefused(@InMemory Repository repository) {
             var content = smallContent();
             var id = ObjectId.fromString(written(repository, content));
             var target = new ByteArrayOutputStream();
@@ -421,14 +426,16 @@ class BlobStreamsTest {
         @DisplayName("GDR-CORE-16: a negative limit and null arguments are programming errors")
         void argumentChecks(@InMemory Repository repository) {
             var id = blobId(smallContent());
+            ObjectReader noReader = nullValue();
+            ObjectId noBlob = nullValue();
+            OutputStream noTarget = nullValue();
 
             try (ObjectReader reader = repository.newObjectReader()) {
                 assertAll(
                         () -> assertThrows(IllegalArgumentException.class, () -> streams.open(reader, id, -1)),
-                        () -> assertThrows(NullPointerException.class, () -> streams.open(nullValue(), id, 0)),
-                        () -> assertThrows(NullPointerException.class, () -> streams.open(reader, nullValue(), 0)),
-                        () -> assertThrows(NullPointerException.class,
-                                () -> streams.copy(reader, id, 0, nullValue())));
+                        () -> assertThrows(NullPointerException.class, () -> streams.open(noReader, id, 0)),
+                        () -> assertThrows(NullPointerException.class, () -> streams.open(reader, noBlob, 0)),
+                        () -> assertThrows(NullPointerException.class, () -> streams.copy(reader, id, 0, noTarget)));
             }
         }
     }

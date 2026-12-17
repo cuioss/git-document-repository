@@ -197,13 +197,19 @@ final class CloneOpening {
             return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.NOT_A_REPOSITORY), null,
                     storeRepository.alias() + ": " + StoreWriter.FOREIGN_CLONE);
         }
+        boolean bounded = false;
         try {
-            // per clone, never process-wide: the push and the collection of this clone read it (Uploads)
+            // per clone, never process-wide: the push and the collection of this clone read it (Uploads); an
+            // unparsable old value is replaced there, and whatever still escapes leaves the repository closed
             Uploads.boundDeltaSearch(repository);
+            bounded = true;
         } catch (IOException e) {
-            repository.close();
             return StoreResult.passOn(DraftReferences.<StoreClone>failure(storeRepository.alias(),
                     storeRepository.alias(), e));
+        } finally {
+            if (!bounded) {
+                repository.close();
+            }
         }
         var identities = new CommitIdentities(configuration.commit(), user);
         var updater = new ReferenceUpdater(new InCoreWriter());
@@ -236,7 +242,7 @@ final class CloneOpening {
         var writes = new CloneWrites(bareClone, new CloneWrites.Parts(
                         new DraftReferences(storeRepository.alias(), repository, updater, identities, clock, attempts),
                         new ExplicitSave(bareClone, operations, user, committing, attempts, pause, events, hold,
-                                uploads),
+                                new SaveBinaries(uploads)),
                         new DocumentFinalization(bareClone, operations, user, committing, attempts, pause, events,
                                 hold),
                         new DraftExpiry(storeRepository.alias(), repository, guard, updater, configuration.drafts().expiry(),

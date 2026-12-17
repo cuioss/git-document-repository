@@ -26,8 +26,6 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -63,6 +61,7 @@ import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.eclipse.jgit.util.sha1.SHA1;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -219,8 +218,8 @@ class BinaryStreamingTest {
     }
 
     /** The blob id of a generated content, computed by streaming it once through SHA-1. */
-    private static String blobId(long seed, long length) throws IOException, NoSuchAlgorithmException {
-        MessageDigest digest = MessageDigest.getInstance("SHA-1");
+    private static String blobId(long seed, long length) throws IOException {
+        SHA1 digest = SHA1.newInstance().setDetectCollision(false);
         digest.update(("blob " + length + "\0").getBytes(StandardCharsets.US_ASCII));
         try (var content = new Generated(seed, length)) {
             byte[] buffer = new byte[8192];
@@ -235,11 +234,10 @@ class BinaryStreamingTest {
     /** An output that hashes what it receives as the content of a blob and keeps none of it. */
     private static final class Hashing extends OutputStream {
 
-        private final MessageDigest digest;
+        private final SHA1 digest = SHA1.newInstance().setDetectCollision(false);
         private long count;
 
-        private Hashing(long length) throws NoSuchAlgorithmException {
-            digest = MessageDigest.getInstance("SHA-1");
+        private Hashing(long length) {
             digest.update(("blob " + length + "\0").getBytes(StandardCharsets.US_ASCII));
         }
 
@@ -273,12 +271,12 @@ class BinaryStreamingTest {
         private LargestAllocation() {
             stream.enable(OUTSIDE_TLAB);
             stream.enable(IN_NEW_TLAB);
-            stream.onEvent(OUTSIDE_TLAB, this::record);
-            stream.onEvent(IN_NEW_TLAB, this::record);
+            stream.onEvent(OUTSIDE_TLAB, this::onAllocation);
+            stream.onEvent(IN_NEW_TLAB, this::onAllocation);
             stream.startAsync();
         }
 
-        private void record(RecordedEvent event) {
+        private void onAllocation(RecordedEvent event) {
             long size = event.getLong("allocationSize");
             if (largest.accumulateAndGet(size, Math::max) == size) {
                 largestType.set(event.getClass("objectClass").getName() + " on " + event.getThread().getJavaName());

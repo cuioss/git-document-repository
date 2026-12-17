@@ -27,9 +27,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -54,20 +56,26 @@ import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.errors.ConfigInvalidException;
 import org.eclipse.jgit.lib.CommitBuilder;
+import org.eclipse.jgit.lib.Config;
 import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.storage.file.FileBasedConfig;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.eclipse.jgit.treewalk.TreeWalk;
+import org.eclipse.jgit.util.FS;
+import org.eclipse.jgit.util.SystemReader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -179,7 +187,7 @@ class BinariesTest {
         List<String> uploadReferences() throws IOException {
             try (Repository clone = openClone()) {
                 return clone.getRefDatabase().getRefsByPrefix(StoreReferences.UPLOADS).stream()
-                        .map(ref -> ref.getName()).toList();
+                        .map(Ref::getName).toList();
             }
         }
 
@@ -208,13 +216,80 @@ class BinariesTest {
     }
 
     private Fixture open(LocalRemote remote, int maxAttempts) {
+        return open(remote, temp.resolve(word() + ".git"), TestKeys.ed25519().source(), maxAttempts);
+    }
+
+    private Fixture open(LocalRemote remote, Path gitDir, SigningKeySource source, int maxAttempts) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
-        var gitDir = temp.resolve(word() + ".git");
         var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(maxAttempts), List.of(),
-                new StoreProviders(TestKeys.ed25519().source(), persons, null),
+                new StoreProviders(source, persons, null),
                 new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(Instant.now(), ZoneOffset.UTC)));
         return new Fixture(writer, gitDir);
+    }
+
+    /** Takes the lock file JGit's {@code RefDirectory} takes to update a loose reference, as another process would. */
+    private static void lockReference(Path gitDir, String refName) throws IOException {
+        Files.writeString(gitDir.resolve(refName + ".lock"), "");
+    }
+
+    /** The core configuration a clone holds in its own file, without the user or system configuration. */
+    private static FileBasedConfig ownConfiguration(Path gitDir) throws IOException, ConfigInvalidException {
+        var config = new FileBasedConfig(gitDir.resolve(Constants.CONFIG).toFile(), FS.DETECTED);
+        config.load();
+        return config;
+    }
+
+    /** A signing key source that refuses every call while it is told to and otherwise signs with a test key. */
+    private static final class Refusing implements SigningKeySource {
+
+        private final SigningKeySource signing = TestKeys.ed25519().source();
+        private volatile boolean refusing;
+
+        @Override
+        public String id() {
+            return signing.id();
+        }
+
+        @Override
+        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
+            return refusing ? StoreResult.of(StoreOutcome.UNAVAILABLE, word()) : signing.sign(keyReference, data);
+        }
+
+        @Override
+        public StoreResult<String> publicKey(String keyReference) {
+            return refusing ? StoreResult.of(StoreOutcome.UNAVAILABLE, word())
+                    : signing.publicKey(keyReference);
+        }
+    }
+
+    /** A user configuration read from a file, installed as JGit's system reader for one test. */
+    private static final class UserConfiguration extends SystemReader.Delegate implements AutoCloseable {
+
+        private final SystemReader previous;
+        private final File file;
+
+        private UserConfiguration(SystemReader previous, File file) {
+            super(previous);
+            this.previous = previous;
+            this.file = file;
+        }
+
+        static UserConfiguration install(File file) {
+            var reader = new UserConfiguration(SystemReader.getInstance(), file);
+            SystemReader.setInstance(reader);
+            return reader;
+        }
+
+        @Override
+        public FileBasedConfig openUserConfig(Config parent, FS fs) {
+            return new FileBasedConfig(parent, file, fs);
+        }
+
+        @Override
+        public void close() {
+            SystemReader.setInstance(previous);
+        }
     }
 
     private static BinaryRef upload(StoreWriter writer, byte[] content) {
@@ -325,7 +400,7 @@ class BinariesTest {
 
         @Test
         @DisplayName("GDR-STORE-27: a stream that differs from its declared length is refused, nothing referenced")
-        void lengthMismatchIsRefused(@Remote LocalRemote remote) throws Exception {
+        void lengthMismatchIsRefused(@Remote LocalRemote remote) {
             var content = binary();
 
             try (var fixture = open(remote)) {
@@ -699,6 +774,162 @@ class BinariesTest {
                         () -> assertEquals(Uploads.FOREIGN, notSaved.reason(), "naming the field"),
                         () -> assertNull(remote.repository().exactRef(StoreReferences.target(key)),
                                 "nothing pushed"));
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Consumption and the clone's delta bound")
+    class ConsumptionAndBound {
+
+        private String jsonOf(DocumentKey key) {
+            return key.collection().name() + "/" + key.id() + ".json";
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a clone whose core.bigFileThreshold cannot be parsed opens and is repaired")
+        void unparsableThresholdIsRepaired(@Remote LocalRemote remote) throws Exception {
+            var gitDir = temp.resolve(word() + ".git");
+            open(remote, gitDir, TestKeys.ed25519().source(), 1).close();
+            var config = ownConfiguration(gitDir);
+            config.setString(ConfigConstants.CONFIG_CORE_SECTION, null, ConfigConstants.CONFIG_KEY_BIGFILE_THRESHOLD,
+                    word());
+            config.save();
+
+            try (var fixture = open(remote, gitDir, TestKeys.ed25519().source(), 1)) {
+                assertEquals(Uploads.DELTA_BOUND_BYTES, ownConfiguration(fixture.gitDir()).getInt(
+                        ConfigConstants.CONFIG_CORE_SECTION, ConfigConstants.CONFIG_KEY_BIGFILE_THRESHOLD, -1),
+                        "the bound is written again");
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a delta bound the clone only inherits is pinned in its own configuration")
+        void inheritedBoundIsPinned(@Remote LocalRemote remote) throws Exception {
+            var userFile = temp.resolve(word() + ".gitconfig");
+            Files.writeString(userFile, "[core]\n\tbigFileThreshold = " + Uploads.DELTA_BOUND_BYTES + "\n");
+            var gitDir = temp.resolve(word() + ".git");
+
+            try (var user = UserConfiguration.install(userFile.toFile());
+                 var fixture = open(remote, gitDir, TestKeys.ed25519().source(), 1)) {
+                assertTrue(ownConfiguration(fixture.gitDir())
+                        .getNames(ConfigConstants.CONFIG_CORE_SECTION, null, false)
+                        .contains(ConfigConstants.CONFIG_KEY_BIGFILE_THRESHOLD), "the clone holds the bound itself");
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a handle a draft consumed stays consumed when its upload reference cannot be "
+                + "deleted")
+        void draftConsumesALockedUpload(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var second = key();
+            var caller = persons.caller(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                var handle = upload(writer, binary());
+                var reference = fixture.uploadReferences().getFirst();
+                lockReference(fixture.gitDir(), reference);
+
+                value(writer.draft(caller, key, List.of(), Map.of(pathOf(key), handle), word()));
+                var again = writer.draft(caller, second, List.of(), Map.of(pathOf(second), handle), word());
+
+                assertAll(
+                        () -> assertEquals(List.of(reference), fixture.uploadReferences(), "the reference is kept"),
+                        () -> assertEquals(StoreOutcome.MALFORMED, again.outcome(), "the handle was consumed"),
+                        () -> assertEquals(Uploads.CONSUMED, again.detail(), "naming the field"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a handle a save consumed stays consumed when its upload reference cannot be "
+                + "deleted")
+        void saveConsumesALockedUpload(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var second = key();
+            var caller = persons.caller(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(jsonOf(key),
+                        word().getBytes(StandardCharsets.UTF_8))), word()));
+                var handle = upload(writer, binary());
+                var reference = fixture.uploadReferences().getFirst();
+                lockReference(fixture.gitDir(), reference);
+
+                assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key, Map.of(), word(),
+                        attempt -> new SaveStep.Edits(List.of(), Map.of(pathOf(key), handle))), "saved");
+                var again = writer.draft(caller, second, List.of(), Map.of(pathOf(second), handle), word());
+
+                assertAll(
+                        () -> assertEquals(List.of(reference), fixture.uploadReferences(), "the reference is kept"),
+                        () -> assertEquals(StoreOutcome.MALFORMED, again.outcome(), "the handle was consumed"),
+                        () -> assertEquals(Uploads.CONSUMED, again.detail(), "naming the field"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a handle of a save that leaves the target as it is is consumed")
+        void unchangedSaveConsumesTheHandle(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var second = key();
+            var path = pathOf(key);
+            var content = binary();
+            var caller = persons.caller(pseudonym());
+
+            try (var fixture = open(remote)) {
+                var writer = fixture.writer();
+                value(writer.draft(caller, key, List.of(), Map.of(path, upload(writer, content)), word()));
+                var first = assertInstanceOf(SaveResult.Saved.class,
+                        writer.save(caller, ATTESTATION, key, Map.of(), word()), "the first save");
+                // the draft changes the path, the step's binary puts back what the target holds
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(path,
+                        word().getBytes(StandardCharsets.UTF_8))), word()));
+                var same = upload(writer, content);
+
+                var unchanged = assertInstanceOf(SaveResult.Saved.class, writer.save(caller, ATTESTATION, key,
+                        Map.of(), word(), attempt -> new SaveStep.Edits(List.of(), Map.of(path, same))),
+                        "saved as it is");
+                var again = writer.draft(caller, second, List.of(), Map.of(pathOf(second), same), word());
+
+                assertAll(
+                        () -> assertEquals(first.commitId(), unchanged.commitId(), "no commit written"),
+                        () -> assertEquals(Uploads.CONSUMED, again.detail(), "the handle was consumed"),
+                        () -> assertEquals(List.of(), fixture.uploadReferences(), "its reference is deleted"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a handle of a save that ends NotSaved after its binaries were resolved stays usable")
+        void notSavedLeavesTheHandleUsable(@Remote LocalRemote remote) throws Exception {
+            startMain(remote.repository());
+            var key = key();
+            var path = pathOf(key);
+            var content = binary();
+            var caller = persons.caller(pseudonym());
+            var source = new Refusing();
+
+            try (var fixture = open(remote, temp.resolve(word() + ".git"), source, 1)) {
+                var writer = fixture.writer();
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(jsonOf(key),
+                        word().getBytes(StandardCharsets.UTF_8))), word()));
+                var handle = upload(writer, content);
+                SaveStep step = attempt -> new SaveStep.Edits(List.of(), Map.of(path, handle));
+
+                source.refusing = true;
+                var refused = writer.save(caller, ATTESTATION, key, Map.of(), word(), step);
+                source.refusing = false;
+                var saved = writer.save(caller, ATTESTATION, key, Map.of(), word(), step);
+
+                assertAll(
+                        () -> assertInstanceOf(SaveResult.NotSaved.class, refused, "the source refused to sign"),
+                        () -> assertEquals(blobId(content), fixture.blobAt(
+                                assertInstanceOf(SaveResult.Saved.class, saved, "saved").commitId(), path),
+                                "the handle was usable for the next save"));
             }
         }
     }

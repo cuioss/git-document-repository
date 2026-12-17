@@ -930,6 +930,44 @@ class DraftExpiryTest {
                         () -> assertTrue(drafted.isOk(), () -> "the handle is still accepted: " + drafted.detail()));
             }
         }
+
+        @Test
+        @DisplayName("GDR-STORE-27: a stale upload reference another process holds locked is reported as CONFLICT, "
+                + "the others deleted")
+        void lockedStaleUploadIsReported(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN, content(), time());
+            var expiry = expiry();
+            var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
+            var gitDir = temp.resolve(word() + ".git");
+            var uploadAt = time();
+            var now = uploadAt.atOffset(ZoneOffset.UTC).plus(expiry).toInstant();
+            var lockedContent = binary();
+            var freeContent = binary();
+
+            try (var writer = open(storeRepository, gitDir, configuration(expiry), uploadAt)) {
+                value(writer.upload(new ByteArrayInputStream(lockedContent), lockedContent.length));
+                String locked;
+                try (Repository clone = openRepository(gitDir)) {
+                    locked = uploads(clone).getFirst().getName();
+                }
+                value(writer.upload(new ByteArrayInputStream(freeContent), freeContent.length));
+                // the lock file JGit's RefDirectory takes for an update, as another process holding the reference
+                Files.writeString(gitDir.resolve(locked + ".lock"), "");
+
+                var result = writer.expireDrafts(now);
+
+                try (Repository clone = openRepository(gitDir)) {
+                    List<String> left = uploads(clone).stream().map(Ref::getName).toList();
+                    assertAll(
+                            () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), result.outcome(),
+                                    "the cleanup is incomplete"),
+                            () -> assertEquals(DraftExpiry.UPLOADS_LOCKED, result.detail(), "naming the prefix only"),
+                            () -> assertEquals(List.of(locked), left, "only the locked reference is left"),
+                            () -> assertTrue(has(clone, blobId(lockedContent)), "the locked upload keeps its blob"),
+                            () -> assertFalse(has(clone, blobId(freeContent)), "the other upload's blob is pruned"));
+                }
+            }
+        }
     }
 
     private static boolean has(Repository repository, ObjectId id) {

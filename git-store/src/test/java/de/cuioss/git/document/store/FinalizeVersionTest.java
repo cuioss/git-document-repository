@@ -1440,7 +1440,7 @@ class FinalizeVersionTest {
 
         @Test
         @DisplayName("GDR-STORE-27: a fetched blob above 16 MiB is finalized by its id, never read into memory")
-        void oversizedBlobIsFinalizedById(@Remote LocalRemote remote) throws Exception {
+        void oversizedBlobIsFinalizedById(@Remote LocalRemote remote) {
             var key = document();
             var base = files(word());
             var start = commit(remote.repository(), StoreReferences.MAIN, base);

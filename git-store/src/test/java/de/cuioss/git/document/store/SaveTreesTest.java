@@ -39,6 +39,9 @@ import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.dircache.DirCache;
+import org.eclipse.jgit.dircache.DirCacheBuilder;
+import org.eclipse.jgit.dircache.DirCacheEntry;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
@@ -98,15 +101,25 @@ class SaveTreesTest {
         }
     }
 
-    /** Writes a root commit of a tree with one file per entry, each a regular file, and parses it. */
+    /**
+     * Writes a root commit of a tree with one file per entry, each a regular file, and parses it. A path with a slash
+     * is a file in a subtree: the tree is built through an in-core {@link DirCache}, which writes every directory as a
+     * tree of its own.
+     */
     private static RevCommit commit(Repository repository, Map<String, ObjectId> files) throws IOException {
         ObjectId commitId;
         try (ObjectInserter inserter = repository.newObjectInserter()) {
-            var formatter = new TreeFormatter();
-            files.entrySet().stream().sorted(Map.Entry.comparingByKey())
-                    .forEach(file -> formatter.append(file.getKey(), FileMode.REGULAR_FILE, file.getValue()));
+            DirCache index = DirCache.newInCore();
+            DirCacheBuilder builder = index.builder();
+            files.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(file -> {
+                var entry = new DirCacheEntry(file.getKey());
+                entry.setFileMode(FileMode.REGULAR_FILE);
+                entry.setObjectId(file.getValue());
+                builder.add(entry);
+            });
+            builder.finish();
             var commit = new CommitBuilder();
-            commit.setTreeId(inserter.insert(formatter));
+            commit.setTreeId(index.writeTree(inserter));
             var ident = new PersonIdent(name("a"), name("b") + "@example.org");
             commit.setAuthor(ident);
             commit.setCommitter(ident);
@@ -310,7 +323,7 @@ class SaveTreesTest {
 
         @Test
         @DisplayName("a put by id of a blob the clone does not hold surfaces as an UncheckedIOException when read")
-        void missingBlobIsUnchecked(@InMemory Repository repository) throws Exception {
+        void missingBlobIsUnchecked(@InMemory Repository repository) {
             var path = name("a");
             var view = new SaveTrees.View(repository, null,
                     List.of(new GitTreeEdit.PutBlob(path, idOf(content()).name())));

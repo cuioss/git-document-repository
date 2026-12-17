@@ -1678,16 +1678,17 @@ class InCoreWriterTest {
             var path = TestCommits.name();
             var blob = blobId(content()).name();
             var putBlob = new GitTreeEdit.PutBlob(path, blob);
+            String noText = nullValue();
+            GitTreeEdit.Mode noMode = nullValue();
 
             assertAll(
                     () -> assertEquals(GitTreeEdit.Mode.REGULAR_FILE, putBlob.mode(), "a regular file by default"),
                     () -> assertEquals(new GitTreeEdit.PutBlob(path, blob, GitTreeEdit.Mode.REGULAR_FILE), putBlob,
                             "equal by value"),
                     () -> assertTrue(putBlob.toString().contains(blob), "the id is rendered"),
-                    () -> assertThrows(NullPointerException.class, () -> new GitTreeEdit.PutBlob(nullValue(), blob)),
-                    () -> assertThrows(NullPointerException.class, () -> new GitTreeEdit.PutBlob(path, nullValue())),
-                    () -> assertThrows(NullPointerException.class,
-                            () -> new GitTreeEdit.PutBlob(path, blob, nullValue())));
+                    () -> assertThrows(NullPointerException.class, () -> new GitTreeEdit.PutBlob(noText, blob)),
+                    () -> assertThrows(NullPointerException.class, () -> new GitTreeEdit.PutBlob(path, noText)),
+                    () -> assertThrows(NullPointerException.class, () -> new GitTreeEdit.PutBlob(path, blob, noMode)));
         }
     }
 

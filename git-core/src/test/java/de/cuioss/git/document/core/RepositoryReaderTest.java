@@ -802,6 +802,8 @@ class RepositoryReaderTest {
                 inserter.flush();
             }
             var tree = MalformedObjects.emptyTree(repository);
+            // distinct from every letters-only content, so it cannot be the stored blob
+            var missing = blobId(InCoreWriterTest.distinctContent());
 
             try (ObjectReader objects = repository.newObjectReader()) {
                 int threshold = objects.getStreamFileThreshold();
@@ -809,7 +811,7 @@ class RepositoryReaderTest {
                         () -> assertEquals(OptionalLong.of(content.length), RepositoryReader.findBlobSize(objects, blob),
                                 "the size of the blob"),
                         () -> assertEquals(OptionalLong.empty(),
-                                RepositoryReader.findBlobSize(objects, blobId(content())), "a missing blob"),
+                                RepositoryReader.findBlobSize(objects, missing), "a missing blob"),
                         () -> assertEquals(OptionalLong.empty(), RepositoryReader.findBlobSize(objects, tree),
                                 "a tree is no blob"),
                         () -> assertEquals(threshold, objects.getStreamFileThreshold(),

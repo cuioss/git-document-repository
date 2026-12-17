@@ -60,7 +60,10 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * alive. Every upload reference ({@link StoreReferences#UPLOADS}) whose ULID time lies at or before the same cutoff is
  * deleted expecting its blob ({@link Uploads#deleteStale}), so an upload no draft or save consumed is collected by the
  * same collection; one that is younger is kept, so a collection between an upload and its save keeps the blob. The
- * deleted upload references are not part of the returned list, which names drafts only.
+ * deleted upload references are not part of the returned list, which names drafts only. One that moved meanwhile is
+ * skipped; one another process holds locked is tried once more and then left, and once the collection ran the expiry
+ * ends as the passed-on {@link GitOutcome#CONFLICT} with the detail {@value #UPLOADS_LOCKED}, so the caller learns the
+ * cleanup is incomplete and retries later.
  * <p>
  * Then, still under the exclusive side of that lock, so that no in-process write holds objects not yet referenced, a
  * garbage collection removes the objects reachable only from deleted references: {@code Git.wrap(repository).gc()}, JGit's
@@ -125,6 +128,9 @@ final class DraftExpiry {
     /** The detail of an expiry whose cutoff cannot be computed; it names the argument, never its value. */
     static final String OUT_OF_RANGE = "now: out of range for drafts.expiry";
 
+    /** The detail of an expiry that left stale upload references because another process held them locked. */
+    static final String UPLOADS_LOCKED = StoreReferences.UPLOADS + ": locked, cleanup incomplete";
+
     private final String alias;
     private final Repository repository;
     private final RepositoryGuard guard;
@@ -165,7 +171,9 @@ final class DraftExpiry {
      *         operation of the clone holds the maintenance lock, nothing deleted and no garbage collected, so the caller
      *         retries later; {@link StoreOutcome#REFUSED} with the detail {@value RepositoryGuard#REENTERED} for a call
      *         from a callback that holds the shared side; the passed-on
-     *         {@link GitOutcome#CONFLICT} when another garbage collection holds {@value #GC_PID}; or the passed-on
+     *         {@link GitOutcome#CONFLICT} when another garbage collection holds {@value #GC_PID}; the passed-on
+     *         {@link GitOutcome#CONFLICT} with the detail {@value #UPLOADS_LOCKED} when a stale upload reference stayed
+     *         locked by another process, the drafts deleted and the garbage collected all the same; or the passed-on
      *         {@link GitOutcome#FAILED} of a failed read, delete or garbage collection, the detail naming the
      *         exception class or the reference only
      * @throws NullPointerException if {@code now} is {@code null}
@@ -211,14 +219,23 @@ final class DraftExpiry {
         if (!orphans.isOk()) {
             return orphans;
         }
+        Uploads.Stale uploads;
         try {
-            int uploads = Uploads.deleteStale(repository, cutoff);
-            LOGGER.debug("Stale upload references deleted in %s: %s", alias, uploads);
+            uploads = Uploads.deleteStale(repository, cutoff);
+            LOGGER.debug("Stale upload references deleted in %s: %s, left locked: %s", alias, uploads.deleted(),
+                    uploads.locked());
         } catch (IOException e) {
             return StoreResult.passOn(DraftReferences.failure(alias, StoreReferences.UPLOADS, e));
         }
         StoreResult<List<String>> collected = collectGarbage();
-        return collected.isOk() ? deleted : collected;
+        if (!collected.isOk()) {
+            return collected;
+        }
+        if (uploads.locked() > 0) {
+            // the collection ran; the locked references keep their blobs until a later expiry deletes them
+            return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.CONFLICT), null, UPLOADS_LOCKED);
+        }
+        return deleted;
     }
 
     /**

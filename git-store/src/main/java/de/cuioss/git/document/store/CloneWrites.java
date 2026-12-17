@@ -275,8 +275,8 @@ final class CloneWrites {
         if (!checked.isOk()) {
             return SaveResult.NotSaved.of(checked);
         }
-        SaveResult result = parts.saves().save(author, Objects.requireNonNull(checked.value()), key, expectedBlobIds,
-                message, step, receipt);
+        SaveResult result = parts.saves().save(author, new SaveMessage(Objects.requireNonNull(checked.value()), message),
+                key, expectedBlobIds, step, receipt);
         if (result instanceof SaveResult.Saved) {
             dueCheck.run();
         }
