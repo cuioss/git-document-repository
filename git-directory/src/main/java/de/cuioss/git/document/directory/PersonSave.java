@@ -25,9 +25,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.ToLongFunction;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 
@@ -175,7 +177,14 @@ final class PersonSave {
          * The pseudonym of the author names no bound entry on the tip, so the author is neither the pair of the entry
          * written nor a bound administrator.
          */
-        AUTHOR_NOT_BOUND
+        AUTHOR_NOT_BOUND,
+
+        /**
+         * The initials a write chose for an entry are held by another current member on the tip of the attempt, so two
+         * concurrent writes never end with the same initials (GDR-DIR-18); an assignment the write makes itself is
+         * made anew on the tip instead and never refused for this reason.
+         */
+        INITIALS_TAKEN
     }
 
     /**
@@ -943,6 +952,22 @@ final class PersonSave {
         }
 
         /**
+         * Returns the initials the entries on the tip hold, other than the entry of a pseudonym (GDR-DIR-18): the
+         * values an assignment and a chosen value must not take on this tip. Each entry is read as
+         * {@link #entry(String)} reads it, so a file whose blob id the published index parsed is neither read nor
+         * sized; an entry the reading leaves out holds none.
+         *
+         * @param excluded the pseudonym whose entry is not counted
+         * @return the initials, possibly none
+         */
+        Set<String> initialsOtherThan(String excluded) {
+            return entriesOtherThan(excluded)
+                    .map(found -> found.member().initials())
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toUnmodifiableSet());
+        }
+
+        /**
          * The entries in path order on the tip, other than that of a pseudonym, that hold a subject hash, each as
          * {@link #entry(String)} returns it: a file whose blob id the published index parsed is neither read nor sized,
          * and of every other candidate the size is asked before its content is read, so a file larger than
@@ -950,13 +975,20 @@ final class PersonSave {
          * limit of the store never fails the check.
          */
         private Stream<PersonIndex.Entry> holders(String subjectHash, @Nullable String excluded) {
+            return entriesOtherThan(excluded).filter(found -> subjectHash.equals(found.subjectHash()));
+        }
+
+        /**
+         * The entries in path order on the tip other than that of a pseudonym, each as {@link #entry(String)} returns
+         * it; an entry file whose name is no pseudonym or that the reading leaves out is skipped.
+         */
+        private Stream<PersonIndex.Entry> entriesOtherThan(@Nullable String excluded) {
             return listing.apply(COLLECTION).stream()
                     .filter(PersonIndex::isEntryFile)
                     .map(path -> path.substring(PersonIndex.PERSONS.length(), path.length() - ".yaml".length()))
                     .filter(pseudonym -> !pseudonym.equals(excluded) && Pseudonyms.isValid(pseudonym))
                     .map(this::entry)
-                    .flatMap(Optional::stream)
-                    .filter(found -> subjectHash.equals(found.subjectHash()));
+                    .flatMap(Optional::stream);
         }
 
         /**

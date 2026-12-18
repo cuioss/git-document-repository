@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -52,7 +53,10 @@ import org.jspecify.annotations.Nullable;
  * boolean {@code preferred}, in their order), the optional {@code initials} (2 to 6 letters A-Z), the optional
  * {@code image} (a mapping with {@code format} and {@code id}, the 40 lowercase hex digits of the image blob; the index
  * holds this reference only, never the bytes) and {@code since} (an ISO 8601 calendar date); an entry without
- * {@code contacts}, {@code initials} or {@code image} reads with none. Further keys are ignored, since the operator may
+ * {@code contacts}, {@code initials} or {@code image} reads with none. The index keeps the initials of the current
+ * members, the values {@link Initials} must not assign and a chosen value must not take (GDR-DIR-18); the reading does
+ * not refuse an entry for initials another entry holds as well, which only a hand-written file can give it. Further
+ * keys are ignored, since the operator may
  * extend the schema. An entry that breaks a
  * rule, whose file name is no pseudonym or whose file is larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes is left
  * out and logged as {@code GIT_DIRECTORY-100} with its path and the rule, or with {@value #UNNAMED_ENTRY} in place of
@@ -163,9 +167,6 @@ final class PersonIndex {
     /** The blob id of the profile image. */
     static final String ID = "id";
 
-    /** The form of the initials an entry holds: 2 to 6 letters A to Z. */
-    static final Pattern INITIALS_FORM = Pattern.compile("[A-Z]{2,6}");
-
     /** The form of the format of a profile image. */
     private static final Pattern FORMAT_FORM = Pattern.compile("[a-z0-9]+");
 
@@ -180,6 +181,9 @@ final class PersonIndex {
     private final Map<String, Entry> members;
     private final Map<String, PersonEntry.FormerMember> formerMembers;
     private final Map<Membership, List<String>> holders;
+
+    /** The initials the current members hold, by their holder; former members hold none. */
+    private final Map<String, String> initialsByHolder;
 
     /** What the read made of every entry file, by path; what a later read reuses. */
     private final Map<String, Parsed> parsed;
@@ -197,11 +201,17 @@ final class PersonIndex {
         this.parsed = Map.copyOf(parsed);
         this.erasuresBlobId = erasuresBlobId;
         Map<Membership, Set<String>> byMembership = new HashMap<>();
+        Map<String, String> initials = new HashMap<>();
         for (Entry entry : members.values()) {
             for (Membership membership : entry.member().memberships()) {
                 byMembership.computeIfAbsent(membership, key -> new TreeSet<>()).add(entry.member().pseudonym());
             }
+            String held = entry.member().initials();
+            if (held != null) {
+                initials.put(entry.member().pseudonym(), held);
+            }
         }
+        this.initialsByHolder = Map.copyOf(initials);
         Map<Membership, List<String>> sorted = new HashMap<>();
         byMembership.forEach((membership, pseudonyms) -> sorted.put(membership, List.copyOf(pseudonyms)));
         this.holders = Collections.unmodifiableMap(sorted);
@@ -398,7 +408,7 @@ final class PersonIndex {
 
     /** Checks the initials: 2 to 6 letters A to Z. */
     private static String initials(@Nullable Object value) {
-        if (!(value instanceof String initials) || !INITIALS_FORM.matcher(initials).matches()) {
+        if (!(value instanceof String initials) || !Initials.isValid(initials)) {
             throw new Refused(INITIALS + ": not 2 to 6 letters A-Z");
         }
         return initials;
@@ -677,6 +687,24 @@ final class PersonIndex {
      */
     List<String> holders(Membership membership) {
         return holders.getOrDefault(membership, List.of());
+    }
+
+    /**
+     * Returns the initials the current members hold, bound and unbound, other than those of one entry (GDR-DIR-18): the
+     * values an assignment and a chosen value must not take. Former members hold none, so an erasure frees the initials
+     * of the erased entry.
+     *
+     * @param excluded the pseudonym of the entry whose own initials are not counted
+     * @return the initials, possibly none
+     */
+    Set<String> initialsOtherThan(String excluded) {
+        Set<String> taken = new HashSet<>(initialsByHolder.size());
+        initialsByHolder.forEach((holder, held) -> {
+            if (!holder.equals(excluded)) {
+                taken.add(held);
+            }
+        });
+        return Collections.unmodifiableSet(taken);
     }
 
     /**

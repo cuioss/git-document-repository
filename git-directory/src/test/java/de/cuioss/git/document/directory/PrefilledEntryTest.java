@@ -45,6 +45,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -99,6 +100,20 @@ class PrefilledEntryTest {
 
     private static String path(String pseudonym) {
         return PersonIndex.PERSONS + pseudonym + ".yaml";
+    }
+
+    /**
+     * The initials assigned to an entry whose name is one generated word of lower-case letters, when no other entry
+     * holds them (GDR-DIR-18): its first and its last letter, in upper case.
+     */
+    private static String firstAndLast(String name) {
+        return (name.substring(0, 1) + name.substring(name.length() - 1)).toUpperCase(Locale.ROOT);
+    }
+
+    /** A member with a pseudonym, a name, memberships and initials, and no contacts or image. */
+    private static PersonEntry.Member initialled(String pseudonym, String name, Set<Membership> memberships,
+            String initials) {
+        return new PersonEntry.Member(pseudonym, name, memberships, List.of(), initials, null);
     }
 
     /**
@@ -180,7 +195,9 @@ class PrefilledEntryTest {
                     () -> assertFalse(file.contains("subject-hash"), "no subject hash"),
                     () -> assertFalse(file.contains("confirmed"), "no confirmed"),
                     () -> assertTrue(file.contains("since: \"" + TODAY + "\""), "since today"),
-                    () -> assertEquals(member(pseudonym, name, MEMBERSHIPS),
+                    () -> assertTrue(file.contains("initials: \"" + firstAndLast(name) + "\""),
+                            "initials assigned at creation"),
+                    () -> assertEquals(initialled(pseudonym, name, MEMBERSHIPS, firstAndLast(name)),
                             value(persons.entry(pseudonym)), "resolves like a bound entry"),
                     () -> assertEquals(List.of(pseudonym), value(persons.holders(TEAM, ROLE)), "holds its role"),
                     () -> assertEquals(List.of(pseudonym), value(persons.unbound(MEMBERSHIPS)).stream()
@@ -220,6 +237,42 @@ class PrefilledEntryTest {
                     () -> assertEquals(pseudonym, value(persons.pseudonym(AUTHORITY, subject)), "the pair is bound"));
             assertNotDisclosed(remote.repository(), contacts.stream().map(PersonEntry.Contact::value)
                     .toArray(String[]::new));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-7, GDR-DIR-18: a prefilled entry gets initials at creation and keeps them when a first login binds it under another name")
+    void shouldKeepInitialsOfPrefilledEntryWhenBound(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String prefilledName = word();
+        String enteredName = word();
+        String subject = word();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var administrator = administrator(persons);
+            String pseudonym = value(recorded(persons.saveUnbound(administrator, attestation(), prefilledName,
+                    MEMBERSHIPS, List.of())));
+            String prefilledInitials = assertInstanceOf(PersonEntry.Member.class, value(persons.entry(pseudonym)))
+                    .initials();
+            persons.login(AUTHORITY, subject);
+            String bound = value(recorded(persons.bind(pseudonym, AUTHORITY, subject, enteredName, MEMBERSHIPS,
+                    List.of(), attestation())));
+            var afterBinding = assertInstanceOf(PersonEntry.Member.class, value(persons.entry(bound)));
+            String file = fileOnMain(remote.repository(), path(pseudonym)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(firstAndLast(prefilledName), prefilledInitials,
+                            "the prefilled entry holds the initials of its name from its creation"),
+                    () -> assertEquals(pseudonym, bound, "the prefilled entry is bound"),
+                    () -> assertEquals(enteredName, afterBinding.name(), "the bound entry holds the entered name"),
+                    () -> assertEquals(prefilledInitials, afterBinding.initials(),
+                            "and keeps the initials of the prefilled entry"),
+                    () -> assertTrue(file.contains("initials: \"" + firstAndLast(prefilledName) + "\""),
+                            "the entry file keeps them"),
+                    () -> assertTrue(file.contains("subject-hash"), "the entry is bound"));
+            assertNotDisclosed(remote.repository(), prefilledName, enteredName, subject);
         }
     }
 
@@ -397,18 +450,21 @@ class PrefilledEntryTest {
         Set<Membership> changedWithHash = Set.of(new Membership("Team #1", "C#"), new Membership("Team #2", "F# 'x'"));
         String changedName = word() + " #" + word();
 
+        String prefilled = word();
+
         try (var ignored = attached(remote, alias, persons)) {
             var administrator = administrator(persons);
-            String pseudonym = value(recorded(persons.saveUnbound(administrator, attestation(), word(), withHash,
+            String pseudonym = value(recorded(persons.saveUnbound(administrator, attestation(), prefilled, withHash,
                     List.of())));
             var saved = recorded(persons.save(administrator, attestation(),
                     member(pseudonym, changedName, changedWithHash)));
+            // the initials assigned at creation stay when the name changes
+            var expected = initialled(pseudonym, changedName, changedWithHash, firstAndLast(prefilled));
 
             assertAll(
-                    () -> assertEquals(member(pseudonym, changedName, changedWithHash), value(saved),
-                            () -> "the save succeeds: " + saved.detail()),
-                    () -> assertEquals(member(pseudonym, changedName, changedWithHash),
-                            value(persons.entry(pseudonym)), "the entry reads back with those values"));
+                    () -> assertEquals(expected, value(saved), () -> "the save succeeds: " + saved.detail()),
+                    () -> assertEquals(expected, value(persons.entry(pseudonym)),
+                            "the entry reads back with those values"));
         }
     }
 
@@ -430,8 +486,9 @@ class PrefilledEntryTest {
 
             assertAll(
                     () -> assertEquals(CHANGED, value(saved).memberships(), "saved with the new memberships"),
-                    () -> assertEquals(member(pseudonym, name, CHANGED),
-                            value(persons.entry(pseudonym)), "the saved entry resolves with the new memberships"));
+                    () -> assertEquals(initialled(pseudonym, name, CHANGED, firstAndLast(name)),
+                            value(persons.entry(pseudonym)),
+                            "the saved entry resolves with the new memberships and the initials the save assigns"));
             assertNotDisclosed(remote.repository(), name);
         }
     }
@@ -466,7 +523,7 @@ class PrefilledEntryTest {
 
             assertAll(
                     () -> assertTrue(lastSlot.isOk(), () -> "the last entry file is admitted: " + lastSlot.detail()),
-                    () -> assertEquals(member(value(lastSlot), lastName, MEMBERSHIPS),
+                    () -> assertEquals(initialled(value(lastSlot), lastName, MEMBERSHIPS, firstAndLast(lastName)),
                             value(persons.entry(value(lastSlot))), "and the directory reads it"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
                             "the new entry is refused"),
@@ -513,7 +570,7 @@ class PrefilledEntryTest {
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
                     () -> assertEquals(before, fileOnMain(remote.repository(), path(pseudonym)).orElse(""),
                             "the entry is unchanged"),
-                    () -> assertEquals(member(pseudonym, prefilled, MEMBERSHIPS),
+                    () -> assertEquals(initialled(pseudonym, prefilled, MEMBERSHIPS, firstAndLast(prefilled)),
                             value(persons.entry(pseudonym)), "and stays readable"));
             assertNotDisclosed(remote.repository(), prefilled, oversizedName);
         }
@@ -547,9 +604,9 @@ class PrefilledEntryTest {
             String file = fileOnMain(remote.repository(), path(pseudonym)).orElse("");
 
             assertAll(
-                    () -> assertEquals(member(pseudonym, changed, CHANGED), value(change),
-                            "the change is saved"),
-                    () -> assertEquals(member(pseudonym, changed, CHANGED), afterChange,
+                    () -> assertEquals(initialled(pseudonym, changed, CHANGED, firstAndLast(prefilled)), value(change),
+                            "the change is saved, keeping the initials of the creation"),
+                    () -> assertEquals(initialled(pseudonym, changed, CHANGED, firstAndLast(prefilled)), afterChange,
                             "and resolves at once"),
                     () -> assertEquals(pseudonym, value(bound), "a first login binds it"),
                     () -> assertEquals(pseudonym, value(login), "the user logs in under its pseudonym"),
@@ -581,14 +638,17 @@ class PrefilledEntryTest {
                     member(pseudonym, changed, CHANGED)));
             String file = fileOnMain(remote.repository(), path(pseudonym)).orElse("");
 
+            // the hand-written entry holds no initials, so the change assigns them from the changed name
+            String initials = firstAndLast(changed);
             assertAll(
-                    () -> assertEquals(member(pseudonym, changed, CHANGED), value(change),
+                    () -> assertEquals(initialled(pseudonym, changed, CHANGED, initials), value(change),
                             "the change is saved"),
                     () -> assertEquals("# kept by the operator\nname: \"" + changed + "\"\nmemberships:\n"
                             + "  - team: \"team:payments\"\n    role: \"role:reviewer\"\n"
-                            + "  - team: \"team:platform\"\n    role: \"" + ROLE + "\"\n" + keptTail, file,
-                            "name and memberships are written, every other line is kept as written"),
-                    () -> assertEquals(member(pseudonym, changed, CHANGED),
+                            + "  - team: \"team:platform\"\n    role: \"" + ROLE + "\"\ninitials: \"" + initials
+                            + "\"\n" + keptTail, file,
+                            "name, memberships and the assigned initials are written, every other line is kept"),
+                    () -> assertEquals(initialled(pseudonym, changed, CHANGED, initials),
                             value(persons.entry(pseudonym)), "and resolves at once"));
             assertNotDisclosed(remote.repository(), prefilled, changed);
         }
@@ -676,7 +736,7 @@ class PrefilledEntryTest {
                     member(pseudonym, name, MEMBERSHIPS)));
 
             assertAll(
-                    () -> assertEquals(member(pseudonym, name, MEMBERSHIPS), value(unchanged),
+                    () -> assertEquals(initialled(pseudonym, name, MEMBERSHIPS, firstAndLast(name)), value(unchanged),
                             "the unchanged entry"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.INFO, PERSON_SAVED));

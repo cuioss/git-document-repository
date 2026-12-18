@@ -48,6 +48,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -124,6 +125,20 @@ class FirstLoginTest {
 
     private static String hash(String subject) {
         return value(SubjectHash.of(AUTHORITY, subject));
+    }
+
+    /**
+     * The initials assigned to an entry whose name is one generated word of lower-case letters, when no other entry
+     * holds them (GDR-DIR-18): its first and its last letter, in upper case.
+     */
+    private static String firstAndLast(String name) {
+        return (name.substring(0, 1) + name.substring(name.length() - 1)).toUpperCase(Locale.ROOT);
+    }
+
+    /** A member with a pseudonym, a name, memberships and initials, and no contacts or image. */
+    private static PersonEntry.Member initialled(String pseudonym, String name, Set<Membership> memberships,
+            String initials) {
+        return new PersonEntry.Member(pseudonym, name, memberships, List.of(), initials, null);
     }
 
     /** The content of an unbound entry holding the membership of the test. */
@@ -462,8 +477,9 @@ class FirstLoginTest {
 
             assertAll(
                     () -> assertEquals(held, value(created), "the held pseudonym"),
-                    () -> assertEquals(member(held, name, MEMBERSHIPS), value(entry),
-                            "the next entry returns it"),
+                    () -> assertEquals(initialled(held, name, MEMBERSHIPS, firstAndLast(name)), value(entry),
+                            "the next entry returns it with the initials assigned at creation"),
+                    () -> assertTrue(file.contains("initials: \"" + firstAndLast(name) + "\""), "the initials"),
                     () -> assertEquals(held, value(login), "the next login is OK"),
                     () -> assertEquals(held, commit.getAuthorIdent().getName(), "the author is the pseudonym"),
                     () -> assertEquals("", commit.getAuthorIdent().getEmailAddress(), "without an address"),
@@ -485,8 +501,10 @@ class FirstLoginTest {
         String subject = word();
         String name = word();
 
+        String prefilledName = word();
+
         try (var ignored = attached(remote, alias, persons)) {
-            String prefilled = value(persons.saveUnbound(loggedIn(persons, AUTHORITY), attestation(), word(),
+            String prefilled = value(persons.saveUnbound(loggedIn(persons, AUTHORITY), attestation(), prefilledName,
                     withHash, List.of()));
 
             var bound = recorded(persons.bind(prefilled, AUTHORITY, subject, name, withHash, List.of(), attestation()));
@@ -495,8 +513,9 @@ class FirstLoginTest {
             assertAll(
                     () -> assertEquals(prefilled, value(bound), () -> "the bind succeeds: " + bound.detail()),
                     () -> assertEquals(prefilled, value(login), "the next login is OK"),
-                    () -> assertEquals(member(prefilled, name, withHash),
-                            value(persons.entry(prefilled)), "the entry reads back with those values"));
+                    () -> assertEquals(initialled(prefilled, name, withHash, firstAndLast(prefilledName)),
+                            value(persons.entry(prefilled)),
+                            "the entry reads back with those values and the initials of the prefilled entry"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
         }
     }
@@ -812,8 +831,8 @@ class FirstLoginTest {
                     () -> assertEquals(List.of(chosen), candidates.stream().map(PersonEntry.Member::pseudonym)
                             .toList(), "the unbound entry is a candidate"),
                     () -> assertEquals(chosen, value(bound), "bound to the chosen pseudonym"),
-                    () -> assertEquals(member(chosen, name, MEMBERSHIPS), value(entry),
-                            "the next entry returns it with the entered name"),
+                    () -> assertEquals(initialled(chosen, name, MEMBERSHIPS, firstAndLast(name)), value(entry),
+                            "the next entry returns it with the entered name and the initials the bind assigns"),
                     () -> assertEquals(chosen, value(login), "the next login is OK"),
                     () -> assertEquals(chosen, heldAfter, "the pair resolves to the bound entry"),
                     () -> assertNotEquals(held, chosen, "a pseudonym was held before"),
@@ -947,8 +966,8 @@ class FirstLoginTest {
 
             assertAll(
                     () -> assertEquals(chosen, value(bound), "bound to the chosen pseudonym"),
-                    () -> assertEquals(member(chosen, name, MEMBERSHIPS), value(persons.entry(chosen)),
-                            "the bound entry resolves"));
+                    () -> assertEquals(initialled(chosen, name, MEMBERSHIPS, firstAndLast(name)),
+                            value(persons.entry(chosen)), "the bound entry resolves with the initials the bind assigns"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
         }
     }
@@ -972,11 +991,11 @@ class FirstLoginTest {
                     () -> assertEquals(chosen, value(bound), "bound to the chosen pseudonym"),
                     () -> assertEquals("# kept by the operator\nsubject-hash: \"" + hash(subject) + "\"\nconfirmed: \""
                             + TODAY + "\"\nname: \"" + name + "\"\nmemberships:\n  - team: \"" + TEAM
-                            + "\"\n    role: \"" + ROLE + "\"\nsince: " + SINCE
-                            + "\ncost-centre: \"4711\"\nnotes:\n  - first\n", file,
-                            "the owned keys are written, every other line is kept as written"),
-                    () -> assertEquals(member(chosen, name, MEMBERSHIPS), value(persons.entry(chosen)),
-                            "the bound entry resolves"),
+                            + "\"\n    role: \"" + ROLE + "\"\ninitials: \"" + firstAndLast(name) + "\"\nsince: "
+                            + SINCE + "\ncost-centre: \"4711\"\nnotes:\n  - first\n", file,
+                            "the owned keys and the assigned initials are written, every other line is kept"),
+                    () -> assertEquals(initialled(chosen, name, MEMBERSHIPS, firstAndLast(name)),
+                            value(persons.entry(chosen)), "the bound entry resolves"),
                     () -> assertEquals(chosen, value(persons.login(AUTHORITY, subject)), "the next login is OK"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
         }

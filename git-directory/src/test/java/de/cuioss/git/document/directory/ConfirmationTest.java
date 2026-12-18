@@ -41,6 +41,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -91,6 +92,14 @@ class ConfirmationTest {
 
     private static String path(String pseudonym) {
         return PersonIndex.PERSONS + pseudonym + ".yaml";
+    }
+
+    /**
+     * The initials a write assigns to a hand-written entry without them whose name is one generated word of lower-case
+     * letters, when no other entry holds them (GDR-DIR-18): its first and its last letter, in upper case.
+     */
+    private static String firstAndLast(String name) {
+        return (name.substring(0, 1) + name.substring(name.length() - 1)).toUpperCase(Locale.ROOT);
     }
 
     /** The content of a bound entry confirmed on the date, with a further key the operator added. */
@@ -332,8 +341,10 @@ class ConfirmationTest {
             assertAll(
                     () -> assertEquals(inPlace, value(inPlaceConfirmed),
                             () -> "edited in place: " + inPlaceConfirmed.detail()),
-                    () -> assertEquals(block.replace("confirmed: \"2020-01-01\"", "confirmed: \"" + TODAY + "\""),
-                            fileOnMain(remote.repository(), path(inPlace)).orElse(""), "every other line unchanged"),
+                    () -> assertEquals(block.replace("confirmed: \"2020-01-01\"", "confirmed: \"" + TODAY + "\"")
+                                    .replace("\nsince:", "\ninitials: \"" + firstAndLast(name) + "\"\nsince:"),
+                            fileOnMain(remote.repository(), path(inPlace)).orElse(""),
+                            "every other line unchanged, the initials the confirmation assigns added"),
                     () -> assertEquals(flow, value(flowConfirmed), () -> "rewritten: " + flowConfirmed.detail()),
                     () -> assertEquals(Set.of(hashed), value(persons.entry(flow)).memberships(),
                             "the memberships read back"),
@@ -349,9 +360,12 @@ class ConfirmationTest {
         String due = new Pseudonyms().next();
         String subject = word();
         String head = "subject-hash: " + value(SubjectHash.of(AUTHORITY, subject)) + "\n";
-        String tail = "name: " + word() + "\nmemberships: []\nsince: 2020-01-01\nnote: kept\n";
+        String name = word();
+        String tail = "name: " + name + "\nmemberships: []\nsince: 2020-01-01\nnote: kept\n";
         commitOnMain(remote.repository(), Map.of(path(due), head + "confirmed: 2020-01-01 # verified by payroll\n"
                 + tail));
+        String confirmedTail = "name: " + name + "\nmemberships: []\ninitials: \"" + firstAndLast(name)
+                + "\"\nsince: 2020-01-01\nnote: kept\n";
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
@@ -363,8 +377,8 @@ class ConfirmationTest {
 
             assertAll(
                     () -> assertEquals(due, value(confirmed), "confirmed"),
-                    () -> assertEquals(head + "confirmed: \"" + TODAY + "\" # verified by payroll\n" + tail, file,
-                            "the new date with the comment, every other line unchanged"));
+                    () -> assertEquals(head + "confirmed: \"" + TODAY + "\" # verified by payroll\n" + confirmedTail,
+                            file, "the new date with the comment, the assigned initials, every other line unchanged"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }
