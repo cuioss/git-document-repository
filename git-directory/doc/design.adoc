@@ -24,8 +24,10 @@ result `DirectoryResult` (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR
 its attested methods, which take the application's attestation
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]) and, for the administrator writes and the
 confirmation, the `Caller` of `git-store` whose pseudonym the writer resolves through this directory as the author.
-The `PersonDirectory` interface of `git-store` only reads (`id`, `pseudonym`, `entry`, `holders`), so writing needs the
-concrete `GitPersonDirectory`; `unbound(memberships)` is one of its own public methods (<<GDR-DIR-3>>).
+The `PersonDirectory` interface of `git-store` only reads (`id`, `pseudonym`, `entry`, `holders`, `image`), so
+writing needs the concrete `GitPersonDirectory`; `unbound(memberships)` is one of its own public methods
+(<<GDR-DIR-3>>). <<GDR-DIR-16>> to <<GDR-DIR-18>> are implemented: contacts with the catalog `communication-type`, the
+profile image and the initials.
 
 [#configuration]
 == Configuration
@@ -47,10 +49,10 @@ The module reads the section `directory` of the nested configuration map an appl
 
 |`directory.catalogs`
 |none
-|The application catalogs, a list; each item holds `name` (the prefix of its references, `[a-z0-9-]+`, neither `role`
-nor `team`, unique), exactly one of `file` (a list file) and `directory` (one file `<id>.yaml` per entry), and
-`schema` (a JSON Schema of Draft 2020-12); no further key. Every path is relative to the root of the directory's
-repository: no leading `/`, no empty, `.` or `..` segment, no backslash, no control character.
+|The application catalogs, a list; each item holds `name` (the prefix of its references, `[a-z0-9-]+`, none of
+`role`, `team` and `communication-type`, unique), exactly one of `file` (a list file) and `directory` (one file
+`<id>.yaml` per entry), and `schema` (a JSON Schema of Draft 2020-12); no further key. Every path is relative to the
+root of the directory's repository: no leading `/`, no empty, `.` or `..` segment, no backslash, no control character.
 
 |`directory.confirmation-interval`
 |none
@@ -74,10 +76,13 @@ detached by closing their subscription.
 
 *Attaching.* `Catalogs.from` and `GitPersonDirectory.from` build both from the configuration map. The application
 passes the provider to `StoreProviders.select` as a candidate, where `directory.persons.provider = git` selects it,
-and opens the writers. It attaches each with `attach(StoreWriter, Repository)` to the writer of its repository
+and opens the writers. It attaches the catalogs with `Catalogs.attach(StoreWriter, Repository)` and the provider with
+`GitPersonDirectory.attach(StoreWriter, Repository, Catalogs)`, each to the writer of its repository
 (`directory.repository` for the catalogs, `directory.persons.repository` for the persons) and that writer's bare
-clone, which `StoreWriter.repository()` returns; a writer of another alias is refused. The signature of `attach` keeps
-both arguments, and the public `attach` checks that the clone is the very instance `writer.repository()` returns: any
+clone, which `StoreWriter.repository()` returns; a writer of another alias is refused. The provider also takes the
+catalogs of the directory's repository, attached or not, as the source of the communication types its contact checks
+read (<<GDR-DIR-16>>); a write that sets no contacts never reads them. The signature of `attach` keeps the writer and
+the clone, and the public `attach` checks that the clone is the very instance `writer.repository()` returns: any
 other repository, a second clone of the same alias included, is `MALFORMED` with `directory: not the writer's clone`,
 refused before anything is reserved or subscribed. The package-private `attach` taking the subscription as a function
 (see _A failed attach_ below) does not check it, so the tests can pass a failing clone.
@@ -154,6 +159,7 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-1[GDR-DIR-1]
 
 |roles |`catalog/roles.yaml` (list)
 |teams |`catalog/teams.yaml` (list; optional `parent`)
+|communication types |`catalog/communication-types.yaml` (list; required `pattern`, <<GDR-DIR-16>>)
 |declared by the application |as configured, a list file or one file per entry
 |===
 
@@ -169,6 +175,7 @@ The file layout is the module's own, since the data layout of `git-forms` reads 
   naming the bound and no file.
 * `id` matches `[A-Za-z0-9_-]+` and is unique in its catalog; `name` is a non-blank string, `description` a string,
   `retired` a boolean.
+* A communication type holds the required `pattern` and no further key (<<GDR-DIR-16>>).
 * A role holds no further key. A team holds at most `parent`, the reference `team:<id>` of another team. A team naming
   itself, a parent naming no entry of the file and a cycle of teams make the team catalog unreadable, the rule naming
   the team's position (`[2].parent: a cycle of teams`).
@@ -185,7 +192,8 @@ YAML reads an unquoted `id: 007` as `7` and `id: 0x7B` as `123`, so a parent `te
 team catalog unreadable. Such an id or name is written quoted (`id: '123'`). Any other violation of `id` or `name`, a
 string outside the id form included, refuses the file.
 
-*Unreadable files.* A missing `catalog/roles.yaml`, `catalog/teams.yaml` or catalog directory is an empty catalog. A
+*Unreadable files.* A missing `catalog/roles.yaml`, `catalog/teams.yaml`, `catalog/communication-types.yaml` or catalog
+directory is an empty catalog. A
 file that breaks a rule, a duplicate id or an entry violating its schema included, makes its catalog unreadable, and a
 resolution in it returns `MALFORMED`. The file is logged with its path and the rule, never a value
 (`GIT_DIRECTORY-101`). When an entry's file name is no id, the log shows the directory and a fixed text, since such a
@@ -336,10 +344,21 @@ The read takes every file `persons/<pseudonym>.yaml` directly below `persons/` w
 |`confirmed` |an ISO 8601 calendar date |bound entry only
 |`name` |a non-blank string |always
 |`memberships` |a sequence of mappings with the non-blank strings `team` and `role`, kept verbatim |always
+|`contacts` |a sequence of mappings with the strings `type` and `value` and the optional boolean `preferred`
+(<<GDR-DIR-16>>) |optional
+|`initials` |2 to 6 letters `A`-`Z` (<<GDR-DIR-18>>) |optional on read; every write assigns them
+|`image` |a mapping of `format`, `[a-z0-9]+`, and `id`, 40 lowercase hex digits, the blob id of the image file
+(<<GDR-DIR-17>>) |optional
 |`since` |an ISO 8601 calendar date |always
 |===
 
-`subject-hash` and `confirmed` are present together or absent together; further keys are ignored.
+`subject-hash` and `confirmed` are present together or absent together; further keys are ignored. The module writes
+the keys in this order: `subject-hash`, `confirmed`, `name`, `memberships`, `contacts`, `initials`, `image`, `since`.
+A missing `contacts` reads as none, a missing `initials` or `image` as `null`, so an entry written by hand without them
+stays readable (`PersonYamlTest`). `PersonEntry.Member` carries all three.
+
+The read takes only the files `*.yaml`: an image file `persons/<pseudonym>.<format>` is neither read, nor held, nor
+counted towards the 10000 entry files, so the index holds no image byte (`ProfileImageWritesTest`).
 
 * An entry that breaks a rule is left out and logged with its path and the rule (`GIT_DIRECTORY-100`). A file name
   that is no pseudonym is logged as a fixed text, since it may be a person's name or e-mail address.
@@ -359,7 +378,8 @@ bounded by its scope, and a tip beyond a bound still reads as beyond it.
 
 * The persons' scope (`PersonIndex.SCOPE`): the entry files directly below `persons/`, bound 10000, and
   `erasures.yaml`. The read of a tip with more than 10000 stays the failed read above.
-* The catalogs' scope (`CatalogSnapshot.scope`): `catalog/roles.yaml`, `catalog/teams.yaml`, the list file or the
+* The catalogs' scope (`CatalogSnapshot.scope`): `catalog/roles.yaml`, `catalog/teams.yaml`,
+  `catalog/communication-types.yaml`, the list file or the
   directory of every application catalog, bound 10000 per directory, since a directory catalog reads only its direct
   entry files (<<GDR-DIR-1>>), and the file of every schema.
 
@@ -371,7 +391,8 @@ repository cost nothing. A clone without `main` reads as an empty tip, and a fai
 === Pseudonyms
 
 A pseudonym is random, carries nothing of the person, and is held in memory from a first login until a save writes it,
-the application drops it or a `create` is refused because the pseudonym is erased. Sources: `Pseudonyms`, `SubjectHash`, `GitPersonDirectory`,
+the application drops it or a `create` is refused because the pseudonym is erased. A held pseudonym authors nothing
+but the save of that `create`. Sources: `Pseudonyms`, `SubjectHash`, `GitPersonDirectory`,
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] and
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3].
 
@@ -390,18 +411,27 @@ repository.
 *Lifecycle.*
 
 . *Drawn.* For a pair without a bound entry, `login(authority, subject)` draws one and holds it by subject hash; it is
-  the only place a pseudonym for a pair is drawn. `pseudonym(authority, subject)` only looks up: the bound entry's
-  pseudonym, else the held one, else `REFUSED` with `pseudonym: no entry and no login in progress`
-  (`FirstLoginTest#shouldRefuseUnknownPairWithoutLogin`). Every call with the pair returns the held one until it is
-  written or released (below). So the store, which asks `pseudonym` for the author of every write
-  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]), never creates a pseudonym by writing.
+  the only place a pseudonym for a pair is drawn. Every `login` of the pair returns `ENTRY_REQUIRED` and keeps the held
+  one until it is written or released (below).
+. *Never answered.* `pseudonym(authority, subject)` answers only the pseudonym of the pair's entry. A pair without an
+  entry is `REFUSED` with `pseudonym: the pair has no entry`, on every thread, also while its first login holds a
+  pseudonym (operator's decision of 2026-12-16). So the store, which asks `pseudonym` for the author of every write
+  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]), refuses every write of such a pair with
+  nothing written, and never creates a pseudonym by writing
+  (`FirstLoginTest#shouldRefuseUnboundPairUntilItHasAnEntry`: refused on the login's thread and on another one, a write
+  of the pair the passed-on `REFUSED` with that detail and nothing pushed, the next write after the `create` authored
+  under the entry's pseudonym). The one exception is the thread-bound hold of a running `create` or `bind` (below),
+  which lets the writer resolve the author of that one save. Before this decision the held
+  pseudonym was answered to a write of any thread, so a write of the pair could be authored under a pseudonym that
+  names no entry and, after a restart, never would.
 . *Bounded.* At most `MAX_HELD_IN_MEMORY`, 10000, are held. Beyond that `login` holds nothing and answers the
   passed-on `REFUSED` with `pseudonym: too many held in memory`.
-. *Written or dropped.* `create` writes the held pseudonym as a new entry. `bind` writes into the chosen entry and
-  keeps that entry's pseudonym: while its save runs it holds the chosen pseudonym for the pair on its own thread only,
-  so the writer resolves it as the author of that save, and the pair answers it once the save bound it
-  (`FirstLoginTest#shouldKeepHeldPseudonymStableUntilBound`). Meanwhile a resolution of the pair on any other thread
-  gets what it would get without the bind (`FirstLoginTest#shouldConfineBindHoldToTheBindsThread`). A successful save of either releases the held one, as
+. *Written or dropped.* `create` writes the held pseudonym as a new entry; it reads the hold directly, never through
+  `pseudonym`. `bind` writes into the chosen entry and keeps that entry's pseudonym. While its save runs, each holds
+  the pseudonym it writes for the pair on its own thread only, so the writer resolves it as the author of that save,
+  and the pair answers it once the save bound it (`FirstLoginTest#shouldKeepHeldPseudonymStableUntilBound`). Meanwhile
+  a resolution of the pair on any other thread gets what it would get without the call, the refusal of a pair without
+  an entry (`FirstLoginTest#shouldConfineBindHoldToTheBindsThread`). A successful save of either releases the held one, as
   do every read of `main` that finds the subject hash in an entry and a `create` refused because `erasures.yaml`
   records the held pseudonym (see below).
 . *Released.* `drop(authority, subject)` releases it when the application ends a first login without an entry. After a
@@ -418,9 +448,9 @@ An erased pseudonym has no file under `persons/`, but `erasures.yaml` lists it. 
 also reads `erasures.yaml` of the tip of every attempt: when an item, a broken one included, records the held
 pseudonym, `create` is `REFUSED` with `pseudonym: erased` and writes nothing. This covers a held pseudonym erased
 meanwhile by another instance, so an erased pseudonym never names a member again. The refusal also drops the held
-pseudonym (`remove(key, value)`, so only that one goes): the pair is no longer answered the erased pseudonym, which
-would author a write of the person under a former member; `pseudonym` refuses the pair until its next `login` draws a
-new pseudonym, which nothing links to the erased one, and a `create` after that login saves under it
+pseudonym (`remove(key, value)`, so only that one goes): no later `create` tries the erased pseudonym, which would
+author the person's entry under a former member. The pair's next `login` draws a new pseudonym, which nothing links to
+the erased one, and a `create` after that login saves under it
 (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6],
 `FirstLoginTest#shouldDropErasedPseudonymAfterRefusedCreate`). Every other refusal of `create` keeps the held
 pseudonym.
@@ -452,27 +482,47 @@ ends: the module learns of no session and keeps no session state. The binding re
 |===
 |Attested method of `GitPersonDirectory` |Writes |Keeps
 
-|`create(authority, subject, name, memberships, attestation)`
-|the new file `persons/<pseudonym>.yaml` under the held pseudonym: the subject hash, the entered name and memberships,
-`since` and `confirmed` today
+|`create(authority, subject, name, memberships, contacts, attestation)`
+|the new file `persons/<pseudonym>.yaml` under the held pseudonym: the subject hash, the entered name, memberships and
+contacts, initials assigned (<<GDR-DIR-18>>), `since` and `confirmed` today
 |nothing to keep
 
-|`bind(pseudonym, authority, subject, name, memberships, attestation)`
-|into the chosen entry: the subject hash, the name, the memberships and `confirmed` today
-|its pseudonym, `since` and every other line of the file, so an operator's keys and comments stay
+|`bind(pseudonym, authority, subject, name, memberships, contacts, attestation)`
+|into the chosen entry: the subject hash, the name, the memberships, the entered contacts in place of those the entry
+held, and `confirmed` today
+|its pseudonym, `since`, its initials, its image and every other line of the file, so an operator's keys and comments
+stay; an entry written by hand without initials gets them in the same commit
 |===
 
-`create` needs a first login in progress: without a pseudonym held by `login` it is the passed-on `REFUSED` with
-`pseudonym: no entry and no login in progress`, nothing written (`FirstLoginTest#shouldRefuseUnknownPairWithoutLogin`).
-`bind` and `create` hold the chosen pseudonym for the pair while their save runs, so the store, which resolves the
-author of the draft and of the save through this directory, writes the chosen pseudonym, never one a `login` held, also
-when another thread ends the login of the pair with `drop` and starts a new one meanwhile
-(`IdentityScopeTest#createKeepsItsPseudonymWhenTheHoldIsReplaced`). The hold answers only on the thread that
-runs the bind: `StoreWriter.save` resolves the author on the thread that calls it, before the save starts. A
-concurrent write of the pair on another thread therefore resolves the bound entry or the pseudonym a `login` holds, or
-is refused, as without the bind; it is never authored under the chosen pseudonym, which may stay unbound when the bind
-fails (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: no save before its binding commit). No
-public save signature takes a pseudonym.
+`create` needs a first login in progress: it reads the pseudonym `login` holds directly, and without one it is the
+passed-on `REFUSED` with `pseudonym: no entry and no login in progress`, nothing written
+(`FirstLoginTest#shouldRefuseUnknownPairWithoutLogin`). `bind` and `create` hold the pseudonym they write for the pair
+while their save runs, so the store, which resolves the author of the draft and of the save through this directory,
+writes that pseudonym, never one a later `login` held, also when another thread ends the login of the pair with `drop`
+and starts a new one meanwhile (`IdentityScopeTest#createKeepsItsPseudonymWhenTheHoldIsReplaced`). The hold answers
+only on the thread that runs the call: `StoreWriter.save` resolves the author on the thread that calls it, before the
+save starts. A concurrent write of the pair on another thread therefore resolves the bound entry or is refused, as
+without the call; it is never authored under the chosen pseudonym, which may stay unbound when the bind fails
+(xref:../../doc/requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: no save before its binding commit;
+`PrefilledEntryTest#shouldRefuseLoginHoldingUnboundPseudonymAsAuthor`). No public save signature takes a pseudonym.
+
+*One refusal order.* `pseudonym`, `login`, `bind` and `create` refuse in one order (operator's decision of
+2026-12-16):
+
+. an unavailable directory, not attached or stale: `UNAVAILABLE`, before any check of the input;
+. malformed input: the subject hash (an authority with a line feed, an unpaired surrogate), the form of a pseudonym,
+  the name, the memberships, the contacts: `MALFORMED`;
+. the state of the directory: an entry required, too many held, no login in progress, not bindable, a missing entry.
+
+Before the decision `create` checked the entered name and memberships and the pair before it read the directory, so a
+stale directory answered a malformed input as `MALFORMED`. `GitPersonDirectoryTest` pins the order per call with a
+stale directory and a malformed input, `UNAVAILABLE` from each of the four
+(`shouldAnswerUnavailableBeforeMalformedPseudonym`, `...Login`, `...Bind`, `...Create`).
+
+*Contacts in the order.* `bind` checks the contact rules that need no entry before it looks the entry up, every
+entered contact counting as kept, so a malformed contact is `MALFORMED` before the state of the chosen entry is read.
+The rule on a retired type, which allows a contact the entry already holds, is checked against the chosen entry after
+it is found, before the save and on the tip of every attempt (<<GDR-DIR-16>>).
 
 The draft and the save of one first-login write run as one operation of the store: the pseudonym the directory
 answers for the pair is resolved once and expected on both, so a binding another instance published between them,
@@ -608,9 +658,12 @@ entry holds `confirmed`, which a first login sets (<<GDR-DIR-2>>).
 
 `confirm(pseudonym, caller, attestation)` sets `confirmed` of a bound entry to today in one commit on `main`, authored
 by the person who confirms or an administrator, whose `Caller` the writer resolves through this directory, and keeps
-every other line of the file. Its save step checks the tip
+every other line of the file. `confirm(pseudonym, caller, attestation, contacts)` confirms the contacts with it: the
+same commit sets `confirmed` and replaces the entry's contacts with the given ones, checked as every write of contacts
+is (<<GDR-DIR-16>>); the confirmation without contacts keeps those the entry holds. Its save step checks the tip
 of every attempt. Refused, nothing written:
 
+* a contact the communication types refuse: `MALFORMED` (`ConfirmationTest`);
 * a missing entry: `NOT_FOUND`;
 * an unbound entry: `REFUSED`;
 * a confirmed file larger than the 1 MiB the reading reads: `MALFORMED`;
@@ -649,7 +702,10 @@ attestation the application passes (xref:../../doc/requirements/git-store.adoc#G
 history keeps the earlier versions of the entry; see
 xref:../../doc/concepts/data-protection.adoc#_erasing_a_person[Data Protection, Erasing a Person].
 
-`erase(pseudonym, administrator, attestation)` erases a bound or an unbound entry. Its save step reads `erasures.yaml`
+`erase(pseudonym, administrator, attestation)` erases a bound or an unbound entry. Its commit deletes the entry file,
+and with it the contacts, and the image file `persons/<pseudonym>.<format>` of every accepted format the tip holds
+(<<GDR-DIR-17>>); the initials of the entry are free from the next read on, since only current members hold them
+(<<GDR-DIR-18>>). Its save step reads `erasures.yaml`
 of the tip on every attempt and appends the item to its bytes, keeping earlier items byte for byte. Two erasures saved
 one after the other, a concurrent one re-applied included, never overwrite each other. Refused, nothing written:
 
@@ -664,26 +720,35 @@ one after the other, a concurrent one re-applied included, never overwrite each 
 
 Erasing a person erases every entry that holds the person's subject hash. Two entries of one person can exist after
 a manual edit, a merge or a restore (<<GDR-DIR-2>>). When further entries on the tip of the attempt hold the subject
-hash of the bound entry, the same commit deletes their files and appends an item for each, after the named entry's
+hash of the bound entry, the same commit deletes their files and image files and appends an item for each, after the
+named entry's
 item and in path order. The step decides this on every attempt; the bounds above apply to all items together.
 
 `erase` answers `OK` with the pseudonym it was called with. Each erased pseudonym then resolves to its own former
 member; no detail, log or commit message names a name, a subject or a subject hash. The pair of a bound entry gets a
 new pseudonym at its next login that nothing links to the erased one (<<pseudonyms>>).
 
-`ErasureTest` covers the erasure.
+An erased image stays in the history like the erased entry
+(xref:../../doc/concepts/data-protection.adoc#_erasing_a_person[Data Protection, Erasing a Person]).
+
+`ErasureTest` covers the erasure, the removal of the contacts from the current record and the deletion of the image
+files of every entry of the subject hash; `InitialsAssignmentTest` shows the initials freed for the next assignment
+and for a chosen value.
 
 [#GDR-DIR-7]
 == GDR-DIR-7: Prefilled Entries
 
 Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7].
 
-`saveUnbound(administrator, attestation, name, memberships)` saves a new unbound entry under a new pseudonym
-(<<pseudonyms>>) with `since` today. `save(administrator, attestation, entry)` changes the name and the memberships of
-an unbound entry, keeping its pseudonym, `since` and every other line of the file. Both commit on `main`, authored by
-the administrator: `administrator` is a `Caller`, and the writer resolves its pseudonym through this directory, so an
-administrator with neither an entry nor a first login in progress is refused with the directory's outcome, nothing
-written.
+`saveUnbound(administrator, attestation, name, memberships, contacts)` saves a new unbound entry under a new pseudonym
+(<<pseudonyms>>) with `since` today and initials assigned (<<GDR-DIR-18>>). `save(administrator, attestation, entry)`
+changes the name, the memberships and the contacts of an unbound entry to those of the given `PersonEntry.Member`,
+keeping its pseudonym, `since`, initials, image and every other line of the file, and returns the entry as written on
+the tip, with initials assigned when the file held none. Both commit on `main`, authored by the administrator:
+`administrator` is a `Caller`, and the writer resolves its pseudonym through this directory, so an administrator
+without an entry is refused with the directory's outcome, the passed-on `REFUSED` with `pseudonym: the pair has no
+entry`, nothing
+written (`PrefilledEntryTest`).
 
 * A blank name, no membership or a blank membership is `MALFORMED`, as is an entry file larger than the 1 MiB the
   reading reads, the kept lines included.
@@ -696,7 +761,8 @@ written.
   `erase` included, since that pseudonym authors no save before its binding.
 
 A `#` inside a quoted team, role or name is no comment, so an entry `saveUnbound` wrote stays editable by `save` and
-bindable by a first login.
+bindable by a first login. A bind keeps the initials and the image of the prefilled entry and replaces its contacts
+with those the user entered (<<GDR-DIR-3>>).
 
 [source,yaml]
 ----
@@ -709,6 +775,210 @@ since: 2026-11-17
 ----
 
 `PrefilledEntryTest` covers the prefilled entries.
+
+[#GDR-DIR-16]
+== GDR-DIR-16: Communication Types and Contacts
+
+Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-16[GDR-DIR-16].
+
+*The catalog.* `communication-type` is a built-in catalog like roles and teams, read from the list file
+`catalog/communication-types.yaml` of the directory's repository (<<GDR-DIR-1>>). An entry holds the common fields and
+the required `pattern`, a string that compiles as a `java.util.regex.Pattern`
+(link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/regex/Pattern.html[Pattern, Java 21]).
+A missing pattern, one that is no string, one that does not compile and any further key make the catalog unreadable;
+the logged rule is `.pattern: missing key`, `.pattern: not a string` or `.pattern: not a Java regular expression that
+compiles` with the entry's position, never the pattern (`CatalogsTest`). The module ships no type and gives no id a
+meaning, `internal` included. The catalog check of <<catalog-check>> covers it: a deleted type is refused, a type in
+use is retired (`CatalogCheckTest`).
+
+*A contact.* `PersonEntry.Contact(type, value, preferred)` of `git-store`; `toString` renders the type only. The check
+`Contacts.check`, against the published snapshot of the catalogs, refuses as `MALFORMED` with the detail
+`contacts[<index>].<rule>`, positions counted from 0, never a type or a value:
+
+[cols="2,3"]
+|===
+|Rule |Detail after `contacts[<index>].`
+
+|the type is no entry of the catalog |`type: no communication type of the catalog`
+|the type is retired and the contact new |`type: a retired communication type`
+|the value is blank |`value: blank`
+|the value holds a line feed or a carriage return |`value: holds a line break`
+|the value holds an unpaired surrogate |`value: holds an unpaired surrogate`
+|the value is longer than 320 characters |`value: longer than 320 characters`
+|the pattern of the type does not match the value whole (`Matcher.matches`) |`value: does not match the pattern of
+its type`
+|a second contact of one type is preferred |`preferred: a second preferred contact of its type`
+|===
+
+An unreadable catalog `communication-type` refuses every contact with `contacts: catalog: unreadable`. A contact the
+entry already holds, the same type and value, is kept even when its type was retired since. An empty list passes
+without reading the catalogs.
+
+*Decisions.*
+
+* *Length cap, 320 characters.* The owner named no number (2026-12-18). The cap is the total length of an e-mail
+  address RFC 3696 gives in section 3, 64 characters of local part, the `@` and 255 of domain; its verified erratum
+  1690 keeps that total and names 254 as the upper limit of an address usable in SMTP
+  (link:https://www.rfc-editor.org/errata/eid1690[RFC 3696, erratum 1690], checked on 2026-12-18). So every usable
+  address fits.
+* *Java regular expressions.* The dialect is that of `java.util.regex.Pattern`, the one the module runs, so no
+  further library is needed; the catalog read compiles every pattern, so one that does not compile never reaches a
+  check. The pattern must match the whole value, so `[0-9]+` does not admit `12a`.
+* *No line break.* A contact value is one line of text; the module refuses a line break rather than give it a
+  meaning.
+
+*Writes.* Every attested write that takes contacts checks them before the save against the published snapshot and on
+the tip of every attempt against the snapshot the catalogs publish then, so a type retired meanwhile is refused at the
+attempt that sees it (`ContactWritesTest`). On the tip the detail is fixed: `contacts: refused by the communication
+types at the save`, `MALFORMED`, or, while the catalogs are detached or stale, `contacts: the communication types are
+not available at the save`, `UNAVAILABLE`. A write with contacts while the catalogs are detached or stale is
+`UNAVAILABLE` before the save; one without contacts proceeds.
+
+[cols="2,3"]
+|===
+|Attested method |Contacts
+
+|`create`, `bind` |the contacts the user entered; `bind` replaces those of the prefilled entry
+|`saveUnbound`, `save` |the contacts of a prefilled entry
+|`confirm(pseudonym, author, attestation, contacts)` |replaces them with the confirmation (<<GDR-DIR-5>>)
+|`saveContacts(author, attestation, pseudonym, contacts)` |replaces the contacts of a bound entry, writing only the key
+`contacts`
+|===
+
+`saveContacts` takes a bound entry only, else `REFUSED` with `entry: not bound`. The author, the person or an
+administrator, must name a bound entry, else `REFUSED` with `author: names no bound entry`; both checks run on the tip
+of every attempt as well. The name and the memberships of a bound entry change by no write: `save` of a bound entry
+stays `REFUSED` (<<GDR-DIR-7>>).
+
+*Tests.* `ContactsTest` (every rule, the cap at 320 and 321 characters, kept contacts on a retired type, the unreadable
+catalog), `ContactWritesTest` (every write, the retirement between the check and the attempt, detached catalogs),
+`ConfirmationTest`, `CatalogsTest`, `CatalogCheckTest`, `DirectorySecretsTest` (no contact value in a detail, log or
+commit) and `PersonEntryTest` of `git-store` (contacts copied in order, `toString` without values).
+
+[#GDR-DIR-17]
+== GDR-DIR-17: Profile Image
+
+Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17].
+
+*Storage.* The image is the file `persons/<pseudonym>.<format>` beside the entry, `format` one of `png`, `jpeg` and
+`webp`. The entry holds only `image: {format, id}`, the format and the 40 hex digits of the file's blob id;
+`PersonEntry.Image(format, id)` of `git-store` carries them. The index reads only `*.yaml`, so no image byte is held
+(<<GDR-DIR-2>>, `ProfileImageWritesTest`). A person is no `git-forms` document directory, so the file slot of
+`git-forms` does not apply (owner, 2026-12-08).
+
+*The check.* `ProfileImage` is the module's own reader, without an image library, decoding and re-encoding nothing:
+
+* The format is told by its signature: PNG `89 50 4E 47 0D 0A 1A 0A`, JPEG `FF D8 FF`, WebP `RIFF`, a size, `WEBP`.
+  Every other content is `image: not PNG, JPEG or WebP`, SVG among it, which can carry script
+  (link:https://www.w3.org/TR/SVG2/interact.html#ScriptElement[SVG 2, the `script` element]).
+* More than 262144 bytes (256 KiB) is `image: larger than 262144 bytes`.
+* A width or height above 4096 pixels, read from the PNG chunk `IHDR`, the JPEG frame header `SOFn` or the WebP chunk
+  `VP8`, `VP8L` or `VP8X`, is `image: width or height above 4096 pixels` (owner, 2026-12-18).
+* A structure the reader cannot follow, a forged header or a truncated file, is `image: header not readable`.
+
+Every refusal is `MALFORMED`, a result, never an exception (`ProfileImageTest`: every truncation, forged headers).
+
+*Stripping, lossless.* Whole segments and chunks are dropped, nothing else changed:
+
+* JPEG: every `APPn` segment, the markers `FFE0` to `FFEF`
+  (link:https://www.w3.org/Graphics/JPEG/itu-t81.pdf[ITU-T T.81], Table B.1), except the JFIF `APP0`, so the `APP1`
+  segments of Exif and XMP go;
+* PNG: the chunks `tEXt`, `zTXt`, `iTXt` and `eXIf`
+  (link:https://www.w3.org/TR/png-3/[PNG, Third Edition], 11.3.3 and 11.3.4.5, checked on 2026-12-18); bytes after
+  `IEND` are dropped;
+* WebP: the chunks `EXIF` and `XMP `, the `RIFF` size and the metadata flags of `VP8X` fixed
+  (link:https://www.rfc-editor.org/rfc/rfc9649[RFC 9649, WebP Image Format], 2.7, checked on 2026-12-18).
+
+*Writes.* `saveImage(author, attestation, pseudonym, content, length)` returns the `PersonEntry.Image` the entry holds
+now. It reads the stream before it takes the write lock, at most one byte past the declared length, checks and strips
+it in memory and computes the blob id of the stripped bytes. For each draft the save writes, it uploads them through
+`writer.binaries().upload(content, length, 262144, check)` of `git-store`, with a check of the format's signature, and
+puts the blob by id (`GitTreeEdit.PutBlob`) at the image path; the same commit sets `image` in the entry, keeping every
+other line, and deletes the image file of every other format. `removeImage(author, attestation, pseudonym)` removes
+`image` and every image file; without an image it writes nothing. The author, the person or an administrator, must
+name a bound entry; the entry may be bound or unbound. Further details: `image: the declared length is negative`,
+`image: the stream is shorter than the declared length`, `image: the stream is longer than the declared length`.
+
+*Reading.* `image(pseudonym)` of the `PersonDirectory` interface opens the file through `writer.binaries().open` at
+the commit of the published index and returns a `BinaryContent`:
+
+[cols="2,3"]
+|===
+|Case |Answer
+
+|a pseudonym without an entry |the passed-on `NOT_FOUND`, `pseudonym: no entry`; a former member has no image
+|an entry without an image, or of a format the module does not accept |the passed-on `NOT_FOUND`, `image: none`
+|a file larger than 262144 bytes, replaced by hand |the passed-on `REFUSED_BY_POLICY`, `image: the file is larger than
+262144 bytes`, not opened
+|a file whose blob id differs from the reference |`MALFORMED`, `image: the file does not hold the referenced image`
+|no pseudonym form |`MALFORMED`
+|not attached or stale |`UNAVAILABLE`
+|===
+
+*Decisions.*
+
+* *Stripping before the upload, not as a transform.* The image is read whole into memory anyway, at most 256 KiB, so
+  it is checked and stripped there and only its stripped bytes are uploaded; `BinaryCheck.Transform` of `git-store`
+  is not needed. The check of the upload sees the bytes once more for their signature.
+* *An upload per draft.* A draft consumes its upload (xref:../../git-store/doc/design.adoc#GDR-STORE-27[`git-store`,
+  GDR-STORE-27]). When `PersonSave.save` runs a second time, after a concurrent write left a draft the store found
+  unchanged (<<GDR-DIR-3>>, _Drafts_), it uploads again rather than reuse the consumed upload, so a lost race does not
+  end as `MALFORMED` (`ProfileImageWritesTest`). An upload no draft consumes, the draft refused, stays in the writer's
+  clone until `StoreWriter.expireDrafts` deletes it.
+* *`PutBlob` compared by blob id.* `PersonSave.changesNothing` treats a `PutBlob` whose blob id the tip holds at that
+  path as no change, so the same image put again, also with other metadata stripped to the same bytes, writes no
+  commit and leaves no upload (`ProfileImageWritesTest`, `PersonSaveTest`). Before, every `PutBlob` counted as a
+  change and an unchanged image ended as `CONFLICT`.
+* *A bound of 256 KiB below the store's 16 MiB.* The upload lowers `store.binaries.max-size` to 262144 bytes, so an
+  image never reaches the 16 MiB read bound of the index (xref:../../doc/adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015]).
+
+*Tests.* `ProfileImageTest` (formats, stripping per format, SVG, 256 KiB and one byte more, 4096 and 4097 pixels per
+format, truncations, forged headers), `ProfileImageWritesTest` (store, read, replace by another format, remove; the
+same image again; only the reference in the entry; a bound administrator; refusals; `NOT_FOUND` and `MALFORMED` of the
+read; the second run after a concurrent write) and `ErasureTest` (the image files of every entry of the subject hash
+deleted, the history keeping them).
+
+[#GDR-DIR-18]
+== GDR-DIR-18: Unique Initials
+
+Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-18[GDR-DIR-18].
+
+*The letters of a name.* `Initials` splits the name at whitespace. Each part is decomposed by Unicode NFD
+(`java.text.Normalizer.Form.NFD`), its marks (`\p{M}`) dropped; the letters NFD does not decompose are folded: `Ł`,
+`Ø`, `Đ`, `Ð` and `Ħ` to one letter, `Æ`, `Œ` and `Þ` to two (`AE`, `OE`, `TH`), the dotless `ı` to `I`. The result
+is put in upper case with `Locale.ROOT`, so `ß` becomes `SS`, and every character outside `A`-`Z` is dropped, a part
+left without a letter as well. A name without a letter takes the letters of its pseudonym after `p-` as one part.
+
+*The candidates*, in the order the owner set on 2026-12-18; the first one no current member holds wins:
+
+. the first letters of the first and of the last part; of a name of one part, its first and last letter;
+. the first, the middle and the last letter of all parts together, the middle at index `(n - 1) / 2` of `n` letters;
+. any 2 letters, those starting with the first letter of the name first, each group in A-Z order;
+. the lengths 3 to 6 in turn: the letters at the indices `k * (n - 1) / (length - 1)` for `k` from 0 to `length - 1`,
+  which for 3 letters is candidate 2, then any letters of that length, those starting with the first letter first,
+  each group in A-Z order.
+
+A candidate that needs more letters than the name holds is skipped; candidates are generated as they are asked for.
+The index holds at most 10000 entries, fewer than the 17576 combinations of 3 letters, so an assignment among current
+members never fails and never needs more than 3 letters; the lengths 4 to 6 are reached only by a larger set of taken
+values, which `InitialsTest` supplies.
+
+*Assignment.* `create` and `saveUnbound` assign initials against the published index before the save and anew on the
+tip of an attempt that finds them taken meanwhile, so two instances saving colliding names end with distinct initials
+(`InitialsAssignmentTest`). A bind keeps those of the prefilled entry. Every other attested write of an entry that holds
+none, a file written by hand, assigns them on the tip of its attempt, writing the key `initials` with its own. The
+reading refuses no duplicate initials: only a hand-written file can hold them. A former member holds none, so an
+erasure frees them.
+
+*A chosen value.* `saveInitials(author, attestation, pseudonym, initials)` sets the initials of a bound or unbound
+entry. A value outside `[A-Z]{2,6}` is `MALFORMED` with `initials: not 2 to 6 letters A-Z`; one another current member
+holds is `REFUSED` with `initials: taken`, checked before the save and on the tip of every attempt; the value the
+entry holds already writes no commit. The author, the person or an administrator, must name a bound entry.
+
+*Tests.* `InitialsTest` (every rule, the letters of a name, names of one part and without letters, the form) and
+`InitialsAssignmentTest` (colliding names with distinct initials that stay when later persons are added, two instances
+at once, the fallback order when the 2 letters of one first letter are used up, growth up to 6 letters, a taken or
+malformed choice, the erasure, a hand-written entry without initials).
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-directory`
@@ -858,7 +1128,7 @@ reads and the clearing by the next commit.
 |`GitPersonDirectory.refresh`
 |As for the first read.
 |As for `Catalogs.refresh`: a failed result and an unchecked exception alike mark the directory stale, and `pseudonym`,
-`entry` and `holders` answer `UNAVAILABLE` until the next commit of `main` is read
+`entry`, `holders` and `image` answer `UNAVAILABLE` until the next commit of `main` is read
 (`GitPersonDirectoryTest.shouldPropagateUncheckedExceptionOfRefresh`). The store, which asks the directory for the
 author of every draft, save and finalize, then passes that `UNAVAILABLE` on with nothing written.
 

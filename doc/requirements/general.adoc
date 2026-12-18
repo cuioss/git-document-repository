@@ -264,6 +264,10 @@ Design: xref:../../git-store/doc/design.adoc#GDR-NFR-2[`git-store`, GDR-NFR-2].
 * No token, password, private or secret key material, subject of a person, e-mail address or person name may appear
   in a result detail, an exception message, a log message or the metadata of a commit the libraries compose (author,
   committer, message). The person entry of the `git` directory is the only file that holds a name.
+* No contact value of a person entry and no byte of a profile image may appear in a result detail, an exception
+  message, a log message or the metadata of a commit the libraries compose; a detail names the contact by its index
+  and the rule it breaks (xref:git-directory.adoc#GDR-DIR-16[GDR-DIR-16]). The person entry is the only file that
+  holds a contact value, its image file the only one that holds the image.
 * Exception: the e-mail fields of author and committer may carry an address only when the operator sets
   `commit.email` to `true` (xref:git-store.adoc#GDR-STORE-20[`git-store`, Configuration]); by default they stay
   empty. An address never appears in a result detail, exception message, log message or commit message.
@@ -285,6 +289,8 @@ the application's configuration for the call; never stored, logged, committed or
 |subject of a person, e-mail address, person name |the subject only as the subject hash of the person entry; the name
 only in the person entry; never in a document, a log or the metadata of a commit the libraries compose (author,
 committer, message), except an address under `commit.email` as stated above
+|contact values and profile images of a person |only in the person entry and the image file beside it; never in a
+detail, exception message, log, `toString` or the metadata of a commit the libraries compose
 |the trailers of an attestation |written verbatim into the save and version commits; their content is the
 application's duty; never in a detail, exception message or log
 |===
@@ -350,7 +356,8 @@ owner's decisions D10, D11, D12 and D15 of 2026-12-08 and 2026-12-09.
 
 * The documented default installation must have two repositories:
 ** `content`, holding the configuration, the catalogs and the documents;
-** `persons`, holding the person entries, `erasures.yaml` and the inbox.
+** `persons`, holding the person entries, the profile images beside them
+   (xref:git-directory.adoc#GDR-DIR-17[GDR-DIR-17]), `erasures.yaml` and the inbox.
 * The catalogs must stay in `content`, never in `persons`.
 * An installation must be able to add repositories through the registry
   (xref:git-store.adoc#GDR-STORE-1[GDR-STORE-1]).

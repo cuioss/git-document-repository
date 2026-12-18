@@ -30,7 +30,7 @@ by `directory.persons.provider` |the application; `StoreProviders` by its `id()`
 
 *Contract.* A catalog of the application has:
 
-* a `name`: the prefix of its references, `[a-z0-9-]+`, neither `role` nor `team`, unique;
+* a `name`: the prefix of its references, `[a-z0-9-]+`, none of `role`, `team` and `communication-type`, unique;
 * exactly one of `file` (one list file of entries) and `directory` (one file `<id>.yaml` per entry);
 * a `schema`: a JSON Schema of Draft 2020-12 every entry is validated against.
 
@@ -79,18 +79,23 @@ extension point: its rules cannot be replaced or extended.
 === A further `PersonDirectory`
 
 *Contract.* The SPI is that of `git-store`
-(xref:../../git-store/doc/extending.adoc#_persondirectory[Extending `git-store`, `PersonDirectory`]): `id()` and the
-resolution (`pseudonym`, `entry`, `holders`). The interface has no write: the writes, `unbound`, the first login and
-the binding are methods of the concrete `GitPersonDirectory`. The provider `git` shows what a provider must do beyond
-the interface:
+(xref:../../git-store/doc/extending.adoc#_persondirectory[Extending `git-store`, `PersonDirectory`]): `id()`, the
+resolution (`pseudonym`, `entry`, `holders`) and the image read `image(pseudonym)`. The entry a provider returns is a
+`PersonEntry.Member` with its contacts, initials and image reference, or a `FormerMember`; a provider that keeps none
+of these answers an empty list and `null`, and for `image` the passed-on `NOT_FOUND` for every pseudonym. The interface
+has no write: the writes, `unbound`, the first login and the binding are methods of the concrete `GitPersonDirectory`.
+The provider `git` shows what a provider must do beyond the interface:
 
 * *Keep a pseudonym stable* for the same authority and subject while its entry exists, and give a new one, linked to
   nothing, after an erasure (xref:../../doc/requirements/git-store.adoc#GDR-STORE-19[GDR-STORE-19]).
-* *Create no pseudonym in `pseudonym`.* The store calls `pseudonym(authority, subject)` for the author of every draft,
-  save and finalize, so it only looks up; a pair the provider does not know is a non-success, which the store passes on
-  with nothing written. `git` creates a pseudonym for a pair only in its first login `login` (its `saveUnbound` creates
-  one for a prefilled entry, which has no pair yet), and its `bind` holds the chosen pseudonym while the save runs, on
-  the bind's own thread only, so that save is authored by it and a write of the pair on another thread is not.
+* *Create no pseudonym in `pseudonym`, and answer no pair without an entry.* The store calls
+  `pseudonym(authority, subject)` for the author of every draft, save and finalize, so it only looks up; a pair
+  without an entry is a non-success, also while its first login is in progress, which the store passes on with
+  nothing written. `git` answers `REFUSED` with `pseudonym: the pair has no entry` on every thread. It creates a
+  pseudonym for a pair only in its first login `login` and holds it in memory without answering it (its `saveUnbound`
+  creates one for a prefilled entry, which has no pair yet). Its `create` and `bind` hold the pseudonym they write
+  while the save runs, on their own thread only, so that save is authored by it and a write of the pair on another
+  thread is refused.
 * *Resolve an erased pseudonym as a former member*, with the memberships it still knows.
 * *Keep person data out of every detail, log message and `toString`*
   (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]): `git` renders its id, the alias of the persons'
@@ -128,17 +133,32 @@ Source: `git-directory/src/main/java/module-info.java`. For the class path the f
 *Registration.* `directory.persons.provider` names the id; exactly one provider must carry it. The instance
 `ServiceLoader` creates is unconfigured: reads are `UNAVAILABLE`, `attach` is `REFUSED` (`directory: not
 configured`). Pass a configured instance, built from the shared configuration map as `GitPersonDirectory.from(tree)`
-is, to `StoreProviders.select` as a candidate to replace it.
+is, to `StoreProviders.select` as a candidate to replace it. `git` is then attached with the writer, its clone and the
+catalogs it reads the communication types from:
+
+[source,java]
+----
+value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
+----
+
+Source: `FirstLoginTest.attached`, where `catalogs(opened)` of `DirectoryFixtures` builds the `Catalogs` of the same
+repository unattached; a test that writes contacts passes `attachedCatalogs(opened)` instead, and an application the
+`Catalogs` it attached to the writer of `directory.repository`
+(xref:usage.adoc#_wiring_order[Using `git-directory`, Wiring order]).
 
 *Failure behaviour.* That of the store (xref:../../git-store/doc/extending.adoc[Extending `git-store`]). An
 application that replaces `git` loses the operations of `GitPersonDirectory` outside the interface: the first login
-`login`, `unbound`, `create` and `bind`, the confirmation, the erasure and the other attested writes.
+`login`, `unbound`, `create` and `bind`, the confirmation, the erasure and the other attested writes, those of the
+contacts, the profile image and the initials included.
 
 == What is not an extension point
 
-* *The built-in catalogs.* `role` and `team`, in `catalog/roles.yaml` and `catalog/teams.yaml`.
-* *The layout of the persons' repository.* Entries in `persons/<pseudonym>.yaml` with fixed keys, former members in
-  `erasures.yaml`.
+* *The built-in catalogs.* `role`, `team` and `communication-type`, in `catalog/roles.yaml`, `catalog/teams.yaml` and
+  `catalog/communication-types.yaml`. The application fills the communication types; their keys are fixed.
+* *The layout of the persons' repository.* Entries in `persons/<pseudonym>.yaml` with fixed keys, profile images in
+  `persons/<pseudonym>.<format>`, former members in `erasures.yaml`.
+* *The rules of contacts, images and initials.* The 320-character cap of a contact value, the accepted image formats
+  with their bounds and metadata stripping, and the order of the initials candidates are the module's own.
 * *The pseudonym and the subject hash.* The generator and the hash cannot be substituted
   (xref:design.adoc#pseudonyms[`git-directory` Design, Pseudonyms]).
 * *The YAML reader.* The module's bounded reader on `snakeyaml-engine` reads lists and `erasures.yaml`.

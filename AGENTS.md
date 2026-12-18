@@ -31,7 +31,7 @@ released together and consumed separately.
 | `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection; write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, finalize into a version, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
 | `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
-| `git-directory` | Catalogs of roles, teams and application entries, the person directory `git` with first login, periodic confirmation, erasure and prefilled entries, reference resolution (optional) | `git-forms` |
+| `git-directory` | Catalogs of roles, teams, communication types and application entries, the person directory `git` with first login, contacts, profile image, unique initials, periodic confirmation, erasure and prefilled entries, reference resolution (optional) | `git-forms` |
 | `git-messaging` (planned) | Message model, the call `send`, channel SPI, mapping of communication types to channels | `git-store` (proposed) |
 | `git-messaging-inbox` (planned) | The channel `INTERNAL`: inbox per recipient in `persons`, done, retention, erase operation, tasks and due notifications of a workflow | `git-messaging`, `git-forms` (proposed) |
 
@@ -85,7 +85,9 @@ Package `de.cuioss.git.document.store`. Foundation: `StoreOutcome`, `StoreResult
 and `PersonDirectory`, selected by `StoreProviders`. Paths: `StoreWriter` (drafts, save, finalize, expiry, fetch,
 listeners, `repository()` for its bare clone) and `StoreIndex` with `IndexContributor`. Every draft, save and finalize
 takes a `Caller` (authority, subject); the writer resolves the author pseudonym through the active `PersonDirectory`,
-which creates none, and `Author` is package-private. With `Caller.expecting` a pseudonym, an operation of several
+which creates none and answers no pair without an entry, and `Author` is package-private. `PersonDirectory` reads
+pseudonyms, entries, holders and `image(pseudonym)` (a `BinaryContent`); a `PersonEntry.Member` carries contacts,
+initials and an image reference. With `Caller.expecting` a pseudonym, an operation of several
 writes refuses a write the directory answers differently for (`CONFLICT`, `Caller.IDENTITY_CHANGED`). Save and
 version commits are SSH-signed and carry an `Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI. A key of
 `signing.allowed-signers` may be restricted with `paths`; a commit outside them is `OUTSIDE_PATHS`, and the
@@ -146,9 +148,13 @@ Package `de.cuioss.git.document.directory`. Results: `DirectoryOutcome`, `Direct
 `GitDirectoryLogMessages`. `Catalogs` with `CatalogEntry` is the `CatalogResolver` of `git-forms`; `Catalogs.saveStep()`
 is the `SaveStep` that refuses a catalog save as `MALFORMED` when the read would refuse or leave out an entry or an
 entry is deleted.
-`GitPersonDirectory` is the default `PersonDirectory` of `git-store`: first login, prefilled entries, periodic
-confirmation and erasure, each write taking an `Attestation`. Both are built by `from` from the shared configuration
-(read by the package-private `DirectoryConfiguration`) and attached to a writer. They answer from memory and reread
+`GitPersonDirectory` is the default `PersonDirectory` of `git-store`: first login, prefilled entries, contacts checked
+against the catalog `communication-type`, a profile image (PNG, JPEG or WebP, metadata stripped, 256 KiB) beside the
+entry, initials unique among the members, periodic confirmation and erasure, each write taking an `Attestation`. Its
+`pseudonym` refuses a pair without an entry on every thread, also during its first login, so a new user writes
+nothing before `create` or `bind`. Both are built by `from` from the shared configuration (read by the package-private
+`DirectoryConfiguration`) and attached to a writer, the person directory with the `Catalogs` it reads the
+communication types from. They answer from memory and reread
 on every new commit of `main`. A reread that fails, as a result or by an unchecked exception, marks them stale (fail
 closed): every read answers `UNAVAILABLE` until the next commit of `main` is read. Every read of a commit, tree or
 blob goes through `RepositoryReader` of `git-core`; the module keeps no conversion of its own. An entry holds the

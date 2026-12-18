@@ -71,7 +71,7 @@ configuration names each provider. `SigningKeySource` and `PersonDirectory` have
 KMS or HSM sources supplied by the application
 |`AnchorProvider` |Obtains and verifies a proof that an object existed at a time (<<GDR-STORE-15>>) |`signed` in
 `git-store`, `rfc3161` in xref:../../git-timestamp/doc/design.adoc[`git-timestamp`]
-|`PersonDirectory` |Reads pseudonyms, person entries and holders of a role (<<GDR-STORE-19>>) |`git` in
+|`PersonDirectory` |Reads pseudonyms, person entries, holders of a role and profile images (<<GDR-STORE-19>>) |`git` in
 xref:../../git-directory/doc/design.adoc[`git-directory`], or a provider for the operator's own source
 |===
 
@@ -99,13 +99,19 @@ Each interface has `String id()`, the value configuration names the provider by.
 ** A provider whose `id()` lies outside the alphabet can never be selected; the start stops with
    `AnchorProvider: no provider with the id of anchor.provider`.
 * `PersonDirectory`:
-** `pseudonym(authority, subject)` and `holders(team, role)`.
-** `entry(pseudonym)` returns a `PersonEntry`: a `Member` (pseudonym, name, memberships) or a `FormerMember`
-   (pseudonym, the memberships still known, possibly none).
+** `pseudonym(authority, subject)` and `holders(team, role)`. `pseudonym` answers only the pseudonym of the pair's
+   entry; a pair without an entry is a non-success, also while its first login is in progress (<<GDR-STORE-19>>).
+** `entry(pseudonym)` returns a `PersonEntry`: a `Member` (pseudonym, name, memberships, contacts, initials, image) or a
+   `FormerMember` (pseudonym, the memberships still known, possibly none).
+** `image(pseudonym)` returns the profile image as a `BinaryContent` (<<GDR-STORE-27>>). A provider without images
+   answers the passed-on `NOT_FOUND` for every pseudonym.
 ** The interface only reads. Writing entries, binding and erasure are operations of a concrete provider, such as
    `GitPersonDirectory` of `git-directory`.
-** A `Membership` is team and role, neither blank. Memberships are copied immutably; `Member.toString()` renders no
-   name (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+** A `Membership` is team and role, neither blank. A `PersonEntry.Contact` is a communication type, a value and the
+   flag `preferred`; a `PersonEntry.Image` the format and the blob id of the image file. Memberships and contacts are
+   copied immutably, contacts in their order; `initials` and `image` may be `null`. `Member.toString()` renders no name
+   and no contact value, `Contact.toString()` its type only
+   (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3], `PersonEntryTest`).
 
 `ServiceLoader` finds a module provider through the `provides` directive of its module declaration, for an application
 module that declares `uses`. It finds a class-path JAR provider through a file in `META-INF/services` named by the
@@ -1927,7 +1933,7 @@ A detail never carries a name, a subject or an e-mail address
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 A provider for the operator's own source of persons, such as a directory service, reads names and memberships there
-and keeps its own mapping to pseudonyms. It implements the four reads of the interface and answers no write, because
+and keeps its own mapping to pseudonyms. It implements the five reads of the interface and answers no write, because
 the operator writes and erases there. The writes of the provider `git`, its first login, binding and erasure, are
 methods of `GitPersonDirectory`, not of the interface. Rationale:
 xref:../../doc/concepts/data-protection.adoc#_the_person_directory[Data Protection, The Person Directory].
@@ -1945,10 +1951,20 @@ No public signature of `draft`, `save` or `finalizeVersion` takes a pseudonym or
 (`StoreWriterSignatureTest`, which also shows a directory's non-success passed on with no reference moved and nothing
 pushed). An exception of the directory propagates unchanged.
 
-*Contract of `pseudonym`.* It returns the pseudonym of the pair's entry, or one the provider holds for a first login of
-the pair in progress, and assigns none. A pair with neither has no pseudonym: the provider answers a non-success, which
-the store passes on. A provider that assigns pseudonyms assigns one to a pair in its own first login, outside the
-interface; for the provider `git` that is `login` (xref:../../git-directory/doc/design.adoc[`git-directory` Design]).
+*Contract of `pseudonym`.* It returns the pseudonym of the pair's entry and assigns none. A pair without an entry has
+no pseudonym, also while its first login is in progress: the provider answers a non-success, which the store passes
+on, so no write is authored under a pseudonym that names no entry (operator's decision of 2026-12-16). The one
+exception is the provider's own save that writes the pair's entry, at the end of its first login, which may resolve
+its author to the pseudonym it writes. A provider that assigns pseudonyms assigns one to a pair in its own first login,
+outside the interface; for the provider `git` that is `login`, whose pseudonym is held for `create` and never answered
+by `pseudonym` (xref:../../git-directory/doc/design.adoc#pseudonyms[`git-directory` Design, Pseudonyms]).
+
+*Contract of `entry` and `image`.* A `Member` carries its contacts, possibly none, its initials and the reference of
+its image, each `null` when the provider keeps none; a former member has no image. `image(pseudonym)` opens the image
+as a stream of `BinaryContent`, which the caller closes. A provider without images, such as the test double
+`TestPersonDirectory`, answers the passed-on `GitOutcome.NOT_FOUND` for every pseudonym, also for one without an
+entry. The provider `git` reads the image file beside the entry
+(xref:../../git-directory/doc/design.adoc#GDR-DIR-17[`git-directory` Design, GDR-DIR-17]).
 
 [#GDR-STORE-20]
 == GDR-STORE-20: Configuration

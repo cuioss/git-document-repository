@@ -16,7 +16,8 @@ The module has two entry types, each built from the shared configuration map and
 * `Catalogs` resolves a reference `<catalog>:<id>` of the directory's repository to a `CatalogEntry`; it is the
   `CatalogResolver` of `git-forms`. Its `saveStep()` checks a catalog save before the commit.
 * `GitPersonDirectory`, the person directory `git`, resolves persons and writes the first login, the prefilled
-  entries, the confirmation and the erasure onto `main` of the persons' repository.
+  entries, the contacts, the profile image, the initials, the confirmation and the erasure onto `main` of the persons'
+  repository.
 
 Both read the tip of `main` when attached and on every new commit of `main` the store delivers, and answer every
 resolution from memory. Every expected outcome is a result: `DirectoryResult` for the operations of the module,
@@ -44,7 +45,7 @@ the application hands to `StoreConfiguration.from`:
 |`directory.persons.repository` |no |The alias of the persons' repository, which holds `persons/` and
 `erasures.yaml`; defaults to `directory.repository`.
 |`directory.catalogs` |no |The application catalogs, each with `name` (the prefix of its references, `[a-z0-9-]+`,
-neither `role` nor `team`, unique), exactly one of `file` (a list file) and `directory` (one file `<id>.yaml` per
+none of `role`, `team` and `communication-type`, unique), exactly one of `file` (a list file) and `directory` (one file `<id>.yaml` per
 entry), and `schema` (the JSON Schema of Draft 2020-12 every entry is validated against). Every path is relative to
 the root of the directory's repository.
 |`directory.confirmation-interval` |no |The confirmation interval of the bound entries, an ISO 8601 period as
@@ -95,18 +96,20 @@ Source: `DirectoryFixtures.openPersons`, where the collection is the package-pri
 The writer resolves the author of every save through the person directory it holds, the directory `git` included.
 
 . *Attach* each instance to the writer of its repository and that writer's own bare clone, which
-  `StoreWriter.repository()` returns: the person directory to `directory.persons.repository`, the catalogs to
-  `directory.repository`. `attach` returns the subscription. The example uses one repository, so one writer:
+  `StoreWriter.repository()` returns: the catalogs to `directory.repository`, the person directory to
+  `directory.persons.repository`, together with the catalogs, from which it reads the communication types of contacts.
+  `attach` returns the subscription. The example uses one repository, so one writer:
 +
 [source,java]
 ----
-value(persons.attach(writer, writer.repository()));
 value(catalogs.attach(writer, writer.repository()));
+value(persons.attach(writer, writer.repository(), catalogs));
 ----
 +
-Source: `FirstLoginTest.attached` and `CatalogsTest#shouldResolveReferencesToEntries`, which pass the writer and the
-clone of their fixture. The tests drop the returned subscriptions; an application keeps each and closes it
-(<<_limits>>).
+Source: `DirectoryFixtures.attachedCatalogs` and `ContactWritesTest`, which pass the writer and the clone of their
+fixture. The tests drop the returned subscriptions; an application keeps each and closes it (<<_limits>>). The person
+directory reads the catalogs only for a write that sets contacts; while they are detached or stale such a write is
+`UNAVAILABLE`, and every other write proceeds.
 
 . *Pass the catalogs to `git-forms`* as the third argument of `new LinkTargets(kinds, indexes, catalogs)`, so the
   catalog links of a document are checked on every save.
@@ -135,7 +138,33 @@ Source: `CatalogsTest#shouldResolveReferencesToEntries`. `billing.fields()` hold
 An unknown reference is the passed-on `NOT_FOUND`, a malformed one `MALFORMED`. `Catalogs.resolve(catalog, id)`, the
 check of `CatalogResolver`, answers `OK` with `true` for an existing entry, a retired one included.
 
-The built-in catalogs are `catalog/roles.yaml` and `catalog/teams.yaml`; ids match `[A-Za-z0-9_-]+`.
+The built-in catalogs are `catalog/roles.yaml`, `catalog/teams.yaml` and `catalog/communication-types.yaml`; ids match
+`[A-Za-z0-9_-]+`.
+
+=== Declare the communication types
+
+The catalog `communication-type` names the types of contact a person may hold. The module ships none; the
+application writes the list file `catalog/communication-types.yaml`, each entry with `id`, `name` and the required
+`pattern`, a Java regular expression the whole value of a contact must match:
+
+[source,yaml]
+----
+- id: email
+  name: E-mail
+  pattern: '[^@\s]+@[^@\s]+'
+- id: phone
+  name: Phone
+  pattern: '\+?[0-9 ]+'
+- id: fax
+  name: Fax
+  pattern: '\+?[0-9 ]+'
+  retired: true
+----
+
+Source: `DirectoryFixtures.COMMUNICATION_TYPES`. A type without a pattern, with one that does not compile or with a
+further key makes the catalog unreadable, and every contact is then refused. Retire a type in use, never delete it:
+the catalog check refuses a deletion (<<_check_catalog_saves>>). `internal` needs no type: every person is reachable
+internally by pseudonym.
 
 === Check catalog saves
 
@@ -174,47 +203,60 @@ the step to the save; a save without it, and a commit made outside the libraries
 
 === Resolve persons
 
-* `pseudonym(authority, subject)` returns the pseudonym of the pair: that of the bound entry with its subject hash,
-  otherwise the one a `login` holds in memory for the pair until the first login saves an entry. It creates none: a
-  pair with neither is `REFUSED` with `pseudonym: no entry and no login in progress`
-  (`FirstLoginTest#shouldRefuseUnknownPairWithoutLogin`). The store calls it for the author of every write, so a user
-  writes only after a `login`. The pair reaches the repository only as the subject hash, the SHA-256 over authority, a
-  line feed and subject (xref:design.adoc#pseudonyms[Design, Pseudonyms]).
-* `entry(pseudonym)` returns a `PersonEntry`: a member with name and memberships or, for a pseudonym listed in
-  `erasures.yaml`, a former member with the memberships recorded there. A pseudonym without an entry is the passed-on
-  `NOT_FOUND`.
+* `pseudonym(authority, subject)` returns the pseudonym of the bound entry with the pair's subject hash. It creates
+  none and answers no pseudonym a `login` holds: a pair without an entry is `REFUSED` with
+  `pseudonym: the pair has no entry`, on every thread, also while its first login is in progress
+  (`FirstLoginTest#shouldRefuseUnboundPairUntilItHasAnEntry`). The store calls it for the author of every write, so a
+  user writes only once `create` or `bind` gave the pair an entry. The pair reaches the repository only as the subject
+  hash, the SHA-256 over authority, a line feed and subject (xref:design.adoc#pseudonyms[Design, Pseudonyms]).
+* `entry(pseudonym)` returns a `PersonEntry`: a member with name, memberships, contacts, initials and the reference
+  of its image, or, for a pseudonym listed in `erasures.yaml`, a former member with the memberships recorded there. A
+  pseudonym without an entry is the passed-on `NOT_FOUND`.
 * `holders(team, role)` returns the pseudonyms holding a role in a team.
+* `image(pseudonym)` returns the profile image as a `BinaryContent` stream (<<_set_the_profile_image>>).
+
+`pseudonym`, `login`, `bind` and `create` refuse in one order: a directory that is not attached or stale answers
+`UNAVAILABLE` before any check of the input, then malformed input is `MALFORMED`, then the state of the directory
+decides (`GitPersonDirectoryTest#shouldAnswerUnavailableBeforeMalformedCreate` and its siblings for the other three).
 
 === First login
 
 . Call `login(authority, subject)`. It answers `OK` with the pseudonym for a bound pair and `ENTRY_REQUIRED`
-  otherwise; then it holds a new pseudonym for the pair in memory, the only place one is created for a pair.
-. On `ENTRY_REQUIRED`, create a bound entry or bind a prefilled one found among `unbound(memberships)`. A create:
+  otherwise; then it holds a new pseudonym for the pair in memory, the only place one is created for a pair. The held
+  pseudonym is not returned and authors nothing but the `create` that ends this first login.
+. On `ENTRY_REQUIRED`, create a bound entry or bind a prefilled one found among `unbound(memberships)`, *before the
+  first write of the pair*: until then the directory refuses the pair, and so the store refuses every draft, save and
+  finalize of it with `pseudonym: the pair has no entry`, nothing written. A create:
 +
 [source,java]
 ----
-recorded(persons.login(AUTHORITY, subject));
-String held = value(persons.pseudonym(AUTHORITY, subject));
-var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+String held = heldAfterLogin(persons, subject);
+var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
+var entry = persons.entry(held);
 var login = recorded(persons.login(AUTHORITY, subject));
 ----
 +
 Source: `FirstLoginTest#shouldCreateBoundEntry`, with `AUTHORITY = "https://idp.example"` and memberships of
-`team:payments` and `role:security-champion`. The created entry carries the pseudonym held before.
+`team:payments` and `role:security-champion`. `heldAfterLogin` is the test's helper that calls `login` and reads the
+pseudonym the directory drew from the test's own source, since the directory answers none; an application does
+not need it, since `create` returns the pseudonym. The fifth argument is the list of contacts the user entered
+(<<_set_contacts>>), here none. The created entry carries the held pseudonym and the initials assigned at creation, and
+the next `login` is `OK`.
 +
-`bind(pseudonym, authority, subject, name, memberships, attestation)` binds a prefilled entry instead. While its save
-runs it holds the chosen pseudonym for the pair on its own thread, so the save is authored by the chosen pseudonym and
-the pair resolves to it once bound, never to the one a `login` held
-(`FirstLoginTest#shouldKeepHeldPseudonymStableUntilBound`). A write of the pair on another thread while the bind runs
-is not authored under the chosen pseudonym (`FirstLoginTest#shouldConfineBindHoldToTheBindsThread`). An
-entry that is bound or holds none of the entered memberships is `NOT_BINDABLE` (`pseudonym: not bindable`).
+`bind(pseudonym, authority, subject, name, memberships, contacts, attestation)` binds a prefilled entry instead. It
+writes the entered contacts in place of those the entry held and keeps its initials and image. While its save runs it
+holds the chosen pseudonym for the pair on its own thread, so the save is authored by the chosen pseudonym and the pair
+resolves to it once bound, never to the one a `login` held (`FirstLoginTest#shouldKeepHeldPseudonymStableUntilBound`).
+A write of the pair on another thread while the bind runs is refused as without the bind
+(`FirstLoginTest#shouldConfineBindHoldToTheBindsThread`). An entry that is bound or holds none of the entered
+memberships is `NOT_BINDABLE` (`pseudonym: not bindable`).
 . If the first login ends without an entry, call `drop(authority, subject)` to release the held pseudonym.
 
 When another instance saved an entry for the same subject hash meanwhile, `create` and `bind` answer `OK` with the
 pseudonym of that entry. When an erasure of the pseudonym `create` would write was published meanwhile, `create` is
 `REFUSED` with `pseudonym: erased` and writes nothing, so an erased pseudonym never gets an entry again. That refusal
-also drops the held pseudonym: until the next `login` of the pair, `pseudonym(authority, subject)` is `REFUSED` with
-`pseudonym: no entry and no login in progress`, so no write of the person is authored under the erased pseudonym. To
+also drops the held pseudonym: until the next `login` of the pair, `create` is `REFUSED` with
+`pseudonym: no entry and no login in progress`, so no entry of the person is written under the erased pseudonym. To
 continue the first login, call `login` again, which holds a new pseudonym that nothing links to the erased one, and
 then `create` or `bind` (`FirstLoginTest#shouldDropErasedPseudonymAfterRefusedCreate`); no `drop` is needed. Every
 other refusal of `create` keeps the held pseudonym.
@@ -227,33 +269,35 @@ another root, or is YAML the reader of the directory refuses: not well-formed, o
 tag or a second document, for example. `bind` and `saveUnbound` do not check the file. A file without content, or with
 comments only, records no erasure.
 
-While a first login holds a pseudonym, `pseudonym(authority, subject)` answers it on every thread, so a write the
-application makes for that person meanwhile is authored under a pseudonym that has no entry yet. A `create` gives that
-pseudonym its entry. If the person binds another, prefilled entry instead, or `create` and `bind` answer the pseudonym
-of an entry another instance saved meanwhile, those writes stay under the held pseudonym: they are orphaned, linked to
-no entry. The module keeps this behaviour (owner's decision of 2026-12-08); an application that needs every write
-linked to an entry makes no write for a person before the first login has ended with an entry.
+A write the application makes for that person while the first login is in progress is refused, on every thread, with
+nothing written (operator's decision of 2026-12-16). So no write is ever authored under a pseudonym that names no
+entry, also when the person binds a prefilled entry instead or `create` and `bind` answer the pseudonym of an entry
+another instance saved meanwhile. Until 2026-12-16 the held pseudonym was answered to such a write, which then stayed
+orphaned; an application that made writes before the first login ended now calls `create` or `bind` first.
 
 === Prefilled entries
 
 An administrator prepares entries for a first login to bind:
 
-* `saveUnbound(administrator, attestation, name, memberships)` saves an unbound entry and returns its new pseudonym.
-* `save(administrator, attestation, member)` changes the name and the memberships of an entry that is still unbound.
-  A bound entry is `REFUSED` with `entry: bound`: the module offers no edit of a bound entry.
+* `saveUnbound(administrator, attestation, name, memberships, contacts)` saves an unbound entry with initials
+  assigned and returns its new pseudonym.
+* `save(administrator, attestation, member)` changes the name, the memberships and the contacts of an entry that is
+  still unbound and returns the entry as written. A bound entry is `REFUSED` with `entry: bound`: its name and
+  memberships stay fixed; its contacts, initials and image change by their own writes (<<_set_contacts>>).
 
 [source,java]
 ----
-String prefilled = value(persons.saveUnbound(administrator, attestation(), word(), withHash));
-var bound = recorded(persons.bind(prefilled, AUTHORITY, subject, name, withHash, attestation()));
+var administrator = boundAdministrator(persons, AUTHORITY, wordStartingOtherThan(prefilledName));
+String prefilled = value(persons.saveUnbound(administrator, attestation(), prefilledName, withHash, List.of()));
+var bound = recorded(persons.bind(prefilled, AUTHORITY, subject, name, withHash, List.of(), attestation()));
 ----
 
-Source: `FirstLoginTest#shouldBindPrefilledEntryWithHashInQuotedMembership`, where `administrator` is
-`DirectoryFixtures.loggedIn(persons, AUTHORITY)`: a `Caller` whose first login is in progress. The administrator
-argument is the `Caller` the application authenticated; the writer resolves its pseudonym through the directory, so an
-administrator without an entry or a login in progress is refused with the directory's outcome, nothing written. An
+Source: `FirstLoginTest#shouldBindPrefilledEntryWithHashInQuotedMembership`, where `boundAdministrator` of
+`DirectoryFixtures` logs a new pair in and creates its entry, so the administrator is a `Caller` bound to an entry.
+The administrator argument is the `Caller` the application authenticated; the writer resolves its pseudonym through
+the directory, so an administrator without an entry is refused with the directory's outcome, nothing written. An
 application passes the caller of the administrator's own entry, which must be bound (else `REFUSED`,
-`author: names an unbound entry`).
+`author: names an unbound entry`). The bound entry keeps the initials of the prefilled one.
 
 === Periodic confirmation
 
@@ -271,6 +315,9 @@ var confirmed = persons.confirm(due, caller(subject), attestation());
 Source: `ConfirmationTest#shouldConfirmEntry`, whose `caller(subject)` is `Caller.of(AUTHORITY, subject)`, the pair
 bound to `due`.
 
+`confirm(pseudonym, caller, attestation, contacts)` confirms the contacts as well: the same commit sets `confirmed` and
+replaces the contacts with those given, checked as in <<_set_contacts>> (`ContactWritesTest`, `ConfirmationTest`).
+
 A confirmation on the day the entry was last confirmed changes no file, also for an entry file an operator extended,
 and writes no commit. Its attestation is checked all the same: one without a required trailer is `MALFORMED`.
 
@@ -279,8 +326,9 @@ list and how to ask.
 
 === Erasure
 
-`erase(pseudonym, administrator, attestation)` deletes the entry and appends the pseudonym with its memberships to
-`erasures.yaml` in one commit; the pseudonym then resolves as a former member:
+`erase(pseudonym, administrator, attestation)` deletes the entry with its contacts and its profile image and appends
+the pseudonym with its memberships to `erasures.yaml` in one commit; the pseudonym then resolves as a former member,
+and its initials are free for others:
 
 [source,java]
 ----
@@ -288,15 +336,87 @@ var result = persons.erase(erased, administrator, attestation());
 ----
 
 Source: `ErasureTest#shouldEraseInOneCommit`; `administrator` is a `Caller` as for the prefilled entries. A later login with the same authority and subject is `ENTRY_REQUIRED`
-and receives a new pseudonym (`ErasureTest#shouldGiveNewPseudonymAfterErasure`).
+and receives a new pseudonym (`ErasureTest#shouldGiveNewPseudonymAfterErasure`). The erased contacts and image stay
+in the history of the persons' repository, as the erased entry does
+(xref:../../doc/concepts/data-protection.adoc#_erasing_a_person[Data Protection, Erasing a Person]).
+
+[[_set_contacts]]
+=== Set contacts
+
+A contact is a `PersonEntry.Contact(type, value, preferred)`, `type` an id of the catalog `communication-type`.
+`create`, `bind`, `saveUnbound`, `save` and `confirm` with contacts take them as an argument; the contacts of a bound
+entry change at any time with `saveContacts`, by the person or an administrator:
+
+[source,java]
+----
+value(recorded(persons.saveContacts(pair, attestation(), pseudonym, byPair)));
+----
+
+Source: `ContactWritesTest#shouldChangeContactsOfBoundEntry`, where `pair` is the `Caller` of the entry and `byPair`
+a phone contact and a preferred e-mail contact. The given list replaces the entry's contacts; the rest of the entry
+stays. An unbound entry is `REFUSED` with `entry: not bound`, use `save` for it; an author whose pseudonym names no
+bound entry is `REFUSED` with `author: names no bound entry`.
+
+A person may hold several contacts of one type, at most one `preferred`. Every write checks the contacts before the
+save and on the tip of every attempt; a refusal before the save is `MALFORMED` with `contacts[<index>].<rule>`, such
+as `contacts[1].value: does not match the pattern of its type`, never the value
+(xref:design.adoc#GDR-DIR-16[Design, GDR-DIR-16] lists every rule). A value is at most 320 characters. A type retired
+since is refused for a new contact and kept for one the entry already holds unchanged. On the tip of an attempt the
+detail is fixed: `contacts: refused by the communication types at the save`.
+
+[[_set_the_profile_image]]
+=== Set the profile image
+
+`saveImage(author, attestation, pseudonym, content, length)` stores a PNG, JPEG or WebP image of at most 256 KiB and
+at most 4096 pixels wide and high, given as a stream of the declared length, for a bound or an unbound entry. The
+module removes its metadata before storing, replaces an image of another format and returns the reference
+`PersonEntry.Image(format, id)`; the same image again writes no commit. `removeImage(author, attestation, pseudonym)`
+removes it. `image(pseudonym)` opens it as a `BinaryContent`, which the caller closes:
+
+[source,java]
+----
+var stored = value(saveImage(persons, pair, pseudonym, png));
+byte[] readBack = read(persons, pseudonym);
+var replaced = value(saveImage(persons, pair, pseudonym, jpeg));
+String removed = value(persons.removeImage(pair, attestation(), pseudonym));
+----
+
+Source: `ProfileImageWritesTest#shouldStoreReadReplaceAndRemove`, whose helper `saveImage` passes a
+`ByteArrayInputStream` and the array length, and whose `read` copies `persons.image(pseudonym).value().stream()`. The
+author, the person or an administrator, must name a bound entry.
+
+A refusal is a result, nothing uploaded or written: `MALFORMED` with `image: not PNG, JPEG or WebP` (SVG included),
+`image: larger than 262144 bytes`, `image: width or height above 4096 pixels`, `image: header not readable` (a forged
+or truncated file), or a stream that is longer or shorter than declared. `image(pseudonym)` answers the passed-on
+`NOT_FOUND` for an entry without an image (`image: none`) and for a pseudonym without an entry. The module renders
+nothing: how an application shows, crops or replaces a missing image is its own matter.
+
+=== Change the initials
+
+Every entry holds initials, 2 to 6 letters `A`-`Z`, unique among the current members and assigned when it is created
+(xref:design.adoc#GDR-DIR-18[Design, GDR-DIR-18]). They do not change when other persons join. The person or an
+administrator changes them with `saveInitials`:
+
+[source,java]
+----
+var takenByAda = persons.saveInitials(administrator, attestation(), grace, adaInitials);
+var malformed = persons.saveInitials(administrator, attestation(), grace, "gh");
+----
+
+Source: `InitialsAssignmentTest#shouldRefuseChangeToTakenInitials`, where `grace` and `ada` are prefilled entries. The
+first
+call is `REFUSED` with `initials: taken`, the second `MALFORMED` with `initials: not 2 to 6 letters A-Z`; neither
+writes a commit. A free value is saved; the value the entry holds already writes no commit. An entry written by hand
+without initials gets them with its next attested write.
 
 === The writes go through the concrete class
 
 Every write takes the application's `Attestation` and saves onto `main` of the persons' repository, the trailer
-`Actor` naming the author: for `create` and `bind` the pair's own pseudonym, for the administrator writes and
-`confirm` the pseudonym the writer resolves for the `Caller` passed. Hold the instance as `GitPersonDirectory` to write
-and to list the binding candidates (`unbound`): the `PersonDirectory` interface of `git-store` only reads (`id`,
-`pseudonym`, `entry`, `holders`) and declares no write.
+`Actor` naming the author: for `create` and `bind` the pair's own pseudonym, for the administrator writes, `confirm`,
+`saveContacts`, `saveImage`, `removeImage` and `saveInitials` the pseudonym the writer resolves for the `Caller`
+passed. Hold the instance as `GitPersonDirectory` to write and to list the binding candidates (`unbound`): the
+`PersonDirectory` interface of `git-store` only reads (`id`, `pseudonym`, `entry`, `holders`, `image`) and declares no
+write.
 
 == Outcomes
 
@@ -311,11 +431,15 @@ names a person's name, a subject or a subject hash.
 |`ENTRY_REQUIRED` |`login`: the pair has no bound entry; create or bind one.
 |`NOT_BINDABLE` |`bind`: the chosen entry cannot be bound to the pair. `create`: the drawn pseudonym names an existing
 entry file (xref:design.adoc#pseudonyms[Design, Pseudonyms]).
-|passed-on `UNAVAILABLE` |Not attached, not configured, or stale after a failed read of `main`.
-|passed-on `REFUSED` |A refusal of the module, such as a ceiling reached or the edit of a bound entry
-(`entry: bound`); the detail names the rule.
-|passed-on `MALFORMED` |Malformed input or data; the detail names the field and the rule.
-|passed-on `NOT_FOUND` |A missing entry or catalog entry.
+|passed-on `UNAVAILABLE` |Not attached, not configured, or stale after a failed read of `main`; answered before any
+check of the input. Also a write with contacts while the catalogs are detached or stale.
+|passed-on `REFUSED` |A refusal of the module, such as a ceiling reached, the edit of a bound entry
+(`entry: bound`), taken initials (`initials: taken`) or a pair without an entry
+(`pseudonym: the pair has no entry`); the detail names the rule.
+|passed-on `MALFORMED` |Malformed input or data, such as a contact its communication type refuses or an image that is
+not PNG, JPEG or WebP; the detail names the field and the rule, never the value.
+|passed-on `NOT_FOUND` |A missing entry or catalog entry, or no image (`image: none`).
+|passed-on `REFUSED_BY_POLICY` |`image`: an image file above 262144 bytes, put there by hand, is not opened.
 |any other passed-on store outcome |The save of a write ended with it, for example `CONFLICT` or `UNREACHABLE`.
 |===
 
@@ -335,8 +459,9 @@ exception of a read propagates unchanged:
 === `UNAVAILABLE` after a failed read, and when it clears
 
 After a read of a new commit of `main` failed, as a result or by an exception, the instance fails closed: it serves no
-value of the former tip as current. Every read answers the passed-on `UNAVAILABLE`, `pseudonym`, `entry` and `holders`
-of the person directory and `resolve` and `entry` of the catalogs alike:
+value of the former tip as current. Every read answers the passed-on `UNAVAILABLE`, `pseudonym`, `entry`, `holders`
+and `image` of the person directory and `resolve` and `entry` of the catalogs alike, and so do `login`, `bind` and
+`create`, before they check their input:
 
 [source,java]
 ----
@@ -368,11 +493,19 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
   exception propagates unlogged. Every read then answers `UNAVAILABLE` with `directory: stale, the last read of main
   failed` until a later commit of `main` is read successfully (<<_unavailable_after_a_failed_read>>).
 * A rewind or deletion of `main` delivers no commit and leaves the last published state.
+* A contact value is at most 320 characters; a profile image at most 262144 bytes and 4096 pixels wide and high;
+  initials 2 to 6 letters `A`-`Z`.
+* An image upload a refused save did not consume stays in the writer's clone until the application runs
+  `StoreWriter.expireDrafts`.
 
 What the application owes:
 
+* *Create or bind before the first write of a new user*: the directory refuses a pair without an entry, so every
+  draft, save and finalize of it is refused.
 * *Drop held pseudonyms* of first logins it ends, so the ceiling of 10000 is not reached; beyond it a `login` that
   would hold a new one is `REFUSED` (`pseudonym: too many held in memory`).
+* *Declare the communication types* in `catalog/communication-types.yaml` before it writes contacts, and attach the
+  catalogs the person directory takes.
 * *Close the subscription* `attach` returned when the instance is no longer used; this ends the store's calls.
 * *Initialise `erasures.yaml` as a block sequence or as the empty flow sequence `[]`* when creating it. A file that
   holds `[]` on a line of its own is appended to as an empty sequence; any other flow sequence refuses every erasure

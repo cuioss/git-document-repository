@@ -12,8 +12,9 @@ xref:../../git-directory/doc/design.adoc[`git-directory` Design].
 [#GDR-DIR-1]
 == GDR-DIR-1: Catalogs
 
-* The module must keep role (`role:`) and team (`team:`) catalogs with stable ids. Applications must be able
-  to add catalogs by configuration (file, id prefix, schema).
+* The module must keep role (`role:`), team (`team:`) and communication-type (`communication-type:`,
+  <<GDR-DIR-16>>) catalogs with stable ids. Applications must be able to add catalogs by configuration (file, id
+  prefix, schema).
 * An entry must be retired (`retired: true`), never deleted.
 * Whoever assigns a catalog id must not choose a person's name or e-mail address.
 
@@ -26,8 +27,11 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-1[GDR-DIR-1].
 * A person entry must be the file `persons/<pseudonym>.yaml` in the repository aliased by
   `directory.persons.repository`, by default the directory's.
 * A bound entry must hold the subject hash, name, memberships, `since` and the last confirmation date `confirmed`.
-  A membership is a pair of team and role. The entry may hold `tags` (<<GDR-DIR-12>>), and no other field unless the
+  A membership is a pair of team and role. The entry may hold `contacts` (<<GDR-DIR-16>>), `initials`
+  (<<GDR-DIR-18>>), an `image` reference (<<GDR-DIR-17>>) and `tags` (<<GDR-DIR-12>>), and no other field unless the
   operator extends the schema. An unbound entry (<<GDR-DIR-7>>) lacks subject hash and `confirmed`.
+* The name and memberships of a bound entry must stay fixed. Its contacts, initials and image must change by attested
+  writes of their own, by that person or an administrator, at any time (owner's answer of 2026-12-18).
 * The subject hash must be the lowercase-hex SHA-256 over the UTF-8 bytes of authority, a line feed and subject.
 * Two kinds of input must be refused as `MALFORMED`, the detail naming the field and the rule but no value:
 ** an authority containing a line feed, so distinct pairs never give the same input; a subject may contain one;
@@ -48,14 +52,20 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-2[GDR-DIR-2].
 * The application authenticates users and calls the module when one acts.
 * `login(authority, subject)` must return `OK` with the pseudonym when a bound entry holds the pair's subject hash,
   else `ENTRY_REQUIRED` with a fixed detail.
-* Without a bound entry, the module must create a pseudonym held in memory only, returned by
-  `pseudonym(authority, subject)`. The application keeps its own prefill (name, memberships, as known) and
-  passes the user's input on save.
+* Without a bound entry, the module must create a pseudonym held in memory only, for the create of that first login.
+  The application keeps its own prefill (name, memberships, contacts, as known) and passes the user's input on save.
+* `pseudonym(authority, subject)` must answer only the pseudonym of the pair's entry. A pair without an entry must be
+  refused, on every thread, also while its first login is in progress; so a write of that pair through the store is
+  refused (operator's decision of 2026-12-16). Only the save that writes the pair's entry, a create or a bind, may
+  resolve its own author to the pseudonym it writes, on its own thread.
 * `unbound(memberships)` must list the binding candidates: unbound entries (<<GDR-DIR-7>>) holding an entered
   membership.
 * Saving the first entry must follow the caller's choice: *create* a new entry under the in-memory pseudonym, or
-  *bind* a named candidate. A bind must write the subject hash, entered name and memberships and `confirmed` into the
-  candidate in one commit, keeping its pseudonym; the in-memory one is dropped.
+  *bind* a named candidate. A bind must write the subject hash, entered name, memberships and contacts and
+  `confirmed` into the candidate in one commit, keeping its pseudonym, initials and image; the in-memory one is
+  dropped.
+* `pseudonym`, `login`, `bind` and `create` must refuse in one order: an unavailable directory first, then malformed
+  input, then the state of the directory (operator's decision of 2026-12-16).
 * A bind to an entry that is bound or holds no entered membership must be refused as not bindable.
 * The save must be on `main` of the persons' repository, without review or finalize, and take effect at once: the
   pseudonym's next resolution returns it.
@@ -92,6 +102,7 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-4[GDR-DIR-4].
 * The interval `directory.confirmation-interval`, an ISO 8601 period, must be configurable; absent disables it.
 * The module must list bound entries whose `confirmed` date, else `since`, is older than the interval;
   confirming sets `confirmed` to today.
+* The confirmation must cover the contacts (<<GDR-DIR-16>>): a confirmation may replace them in the same commit.
 
 NOTE: xref:git-store.adoc#GDR-STORE-24[GDR-STORE-24] moves this list to the person search. The method
 `unconfirmed()` stays until PLAN-19 implements that search.
@@ -106,6 +117,8 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-5[GDR-DIR-5].
 ** `pseudonym`;
 ** `date`: ISO 8601 calendar date;
 ** `memberships`: the entry's team and role pairs, empty when none.
+* The same commit must delete the profile image of the entry (<<GDR-DIR-17>>), so contacts and image leave the
+  current record with the entry, and must free its initials (<<GDR-DIR-18>>).
 * The pseudonym must then resolve to a former member with those memberships.
 * Erasure must never rewrite history.
 
@@ -232,7 +245,7 @@ and ADR-0013, owner's decision D3 of 2026-12-08 and operator's requirements D14 
 * A membership must match its named team only. With the option `includeSubTeams` it must also match every team whose
   `parent` chain reaches the named one.
 
-NOTE: Not met: design, implemented by PLAN-19. The initials are those PLAN-07 adds to a person entry, also design.
+NOTE: Not met: design, implemented by PLAN-19. The initials are those of <<GDR-DIR-18>>.
 
 [#GDR-DIR-14]
 == GDR-DIR-14: Catalog Search
@@ -268,3 +281,60 @@ Source: ADR-0013, owner's decisions of 2026-12-09 and 2026-12-10.
 * A search naming such a tag must answer as xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23] states.
 
 NOTE: Not met: design, implemented by PLAN-19.
+
+[#GDR-DIR-16]
+== GDR-DIR-16: Communication Types and Contacts
+
+Source: the owner's request of 2026-12-07, the owner's decisions of 2026-12-08 and the owner's answer of 2026-12-18.
+
+* The catalog `communication-type` must be the list file `catalog/communication-types.yaml` of the directory
+  repository, edited by the application like any other catalog (<<GDR-DIR-1>>).
+* Each communication type must carry a pattern, a regular expression that must match a contact value whole.
+* The module must ship no communication type. `internal` is no contact value: every person is reachable internally by
+  pseudonym.
+* A person entry, bound or unbound, may hold `contacts`: each names a type of that catalog, a value and optionally
+  `preferred: true`.
+* A person may hold several contacts of one type, at most one of them preferred.
+* A write must refuse a contact whose type is unknown or retired, or whose value is blank, holds a line break, exceeds
+  the length cap the design sets, or does not match the pattern of its type. A contact the entry already holds, of the
+  same type and value, may be kept when its type was retired.
+* A refusal must be a result whose detail names the position and the rule, never the value.
+* The contacts must be readable through the interface `PersonDirectory`
+  (xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]), so a module above `git-store` reads an address without depending on
+  `git-directory`.
+
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-16[GDR-DIR-16].
+
+[#GDR-DIR-17]
+== GDR-DIR-17: Profile Image
+
+Source: the owner's request of 2026-12-07, the owner's decisions of 2026-12-08 and the owner's answer of 2026-12-18.
+
+* The module must store at most one image per person, given by the person or an administrator through an attested
+  write, and must replace and remove it the same way.
+* An image must be PNG, JPEG or WebP, never SVG, at most 256 KiB, its width and height at most 4096 pixels each, read
+  from its header. The module must neither decode nor re-encode it.
+* Before storing, the module must remove the image's metadata (location, camera) losslessly in its own code.
+* The image must be the file `persons/<pseudonym>.<format>` beside the entry, versioned and signed like it; the entry
+  holds only its reference, format and blob id. The person index must hold no image byte.
+* `image(pseudonym)` of `PersonDirectory` must return the image as a stream, read bounded.
+* A refused format, an oversized image and an unreadable or forged header must be results, not exceptions.
+
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-17[GDR-DIR-17].
+
+[#GDR-DIR-18]
+== GDR-DIR-18: Unique Initials
+
+Source: the owner's request of 2026-12-07, the owner's decisions of 2026-12-08 and the owner's answer of 2026-12-18.
+
+* Every current member must hold initials, unique among the current members, of 2 to 6 letters `A`-`Z`, taken from
+  the name after removing diacritics (Unicode NFD). A name without letters must take them from its pseudonym.
+* The candidates must be tried in this order: the first letters of the first and the last name part; the first, a
+  middle and the last letter of the name; any free two letters, those starting with the first letter first; then
+  longer lengths up to 6 by the same rules. A create must never be refused for want of initials.
+* Initials must be stored in the entry when it is created, a prefilled entry included, and kept when it is bound.
+  They must not change when another person joins.
+* A person or an administrator may change them through an attested write, refused when they are taken.
+* An erasure must free them.
+
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-18[GDR-DIR-18].
