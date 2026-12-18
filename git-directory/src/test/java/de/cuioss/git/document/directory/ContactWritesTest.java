@@ -341,8 +341,8 @@ class ContactWritesTest {
                     () -> assertEquals(GitPersonDirectory.NOT_BOUND_DETAIL, ofUnbound.detail(), "the detail"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), byUnboundAuthor.outcome(),
                             "an author without an entry"),
-                    () -> assertEquals(GitPersonDirectory.AUTHOR_NOT_BOUND_DETAIL, byUnboundAuthor.detail(),
-                            "the detail"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, byUnboundAuthor.detail(),
+                            "refused by the resolution of the author, which answers no pair without an entry"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
                     () -> assertEquals(List.of(), contactsOf(persons, bound), "the bound entry holds none"));
             assertNoContactValue(remote.repository(), contacts);
@@ -375,6 +375,9 @@ class ContactWritesTest {
                     new PersonEntry.Member(unbound, word(), MEMBERSHIPS, List.of(retired), null, null)));
             var bind = recorded(persons.bind(unbound, AUTHORITY, word(), word(), MEMBERSHIPS, secondPreferred,
                     attestation()));
+            // an entry that is bound already is not bindable: the malformed contact is refused before that state
+            var bindNotBindable = recorded(persons.bind(bound, AUTHORITY, word(), word(), MEMBERSHIPS,
+                    List.of(noMatch), attestation()));
             var confirm = recorded(persons.confirm(bound, pair, attestation(), List.of(noMatch)));
             var saveContacts = recorded(persons.saveContacts(pair, attestation(), bound, List.of(retired)));
 
@@ -389,6 +392,9 @@ class ContactWritesTest {
                     () -> assertEquals("contacts[0]." + Contacts.RETIRED_TYPE, save.detail(), "save's rule"),
                     () -> assertEquals(malformed, bind.outcome(), "bind"),
                     () -> assertEquals("contacts[1]." + Contacts.SECOND_PREFERRED, bind.detail(), "bind's rule"),
+                    () -> assertEquals(malformed, bindNotBindable.outcome(), "bind, malformed before the state"),
+                    () -> assertEquals("contacts[0]." + Contacts.NO_MATCH, bindNotBindable.detail(),
+                            "bind's rule before the state"),
                     () -> assertEquals(malformed, confirm.outcome(), "confirm"),
                     () -> assertEquals(malformed, saveContacts.outcome(), "saveContacts"),
                     () -> assertEquals("contacts[0]." + Contacts.RETIRED_TYPE, saveContacts.detail(),

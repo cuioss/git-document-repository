@@ -22,7 +22,6 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.email;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
-import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.phone;
@@ -582,14 +581,16 @@ class ConfirmationTest {
     @DisplayName("GDR-DIR-5: confirming an unbound entry is REFUSED, a missing one NOT_FOUND, and nothing is written")
     void shouldRefuseConfirmationOfUnboundOrMissingEntry(@Remote LocalRemote remote) throws Exception {
         String unbound = new Pseudonyms().next();
-        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(unbound), "name: " + word()
-                + "\nmemberships: []\nsince: 2020-01-01\n"));
+        // the administrator's bound entry is committed with the files: a pair without an entry authors no write
+        var seeded = DirectoryFixtures.SeededAdministrator.of(AUTHORITY);
+        ObjectId tip = commitOnMain(remote.repository(), seeded.with(Map.of(path(unbound), "name: " + word()
+                + "\nmemberships: []\nsince: 2020-01-01\n")));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
         try {
             var persons = attached(remote, alias, INTERVAL, opened);
-            var administrator = loggedIn(persons, AUTHORITY);
+            var administrator = seeded.caller();
 
             var ofUnbound = persons.confirm(unbound, administrator, attestation());
             var ofMissing = persons.confirm(new Pseudonyms().next(), administrator, attestation());

@@ -18,11 +18,9 @@ package de.cuioss.git.document.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.COMMUNICATION_TYPES;
 import static de.cuioss.git.document.directory.DirectoryFixtures.attachedCatalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
-import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.email;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
-import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.member;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
@@ -52,10 +50,13 @@ import java.util.function.Supplier;
 import java.util.logging.LogRecord;
 
 
+import de.cuioss.git.document.store.BinaryContent;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -116,12 +117,26 @@ class PrefilledEntryTest {
         return new PersonEntry.Member(pseudonym, name, memberships, List.of(), initials, null);
     }
 
+    /** The administrator of the test, whose bound entry every commit of the test carries. */
+    private final DirectoryFixtures.SeededAdministrator seeded = DirectoryFixtures.SeededAdministrator.of(AUTHORITY);
+
     /**
-     * An administrator whose pair no entry holds; its login makes the attached directory hold a pseudonym for it, which
-     * names no entry, so the writer can author the administrator's writes.
+     * Commits the files onto {@code main} of a repository together with the administrator's bound entry; it takes the
+     * place of {@link DirectoryFixtures#commitOnMain} in this class. The entry holds no initials and no membership, so
+     * the initials and the holders and candidates the tests expect stay as without it.
      */
-    private static Caller administrator(GitPersonDirectory persons) {
-        return loggedIn(persons, AUTHORITY);
+    private ObjectId commitOnMain(Repository repository, Map<String, String> files) throws IOException {
+        return DirectoryFixtures.commitOnMain(repository, seeded.with(files));
+    }
+
+    /**
+     * The administrator authoring the saves: a pair the directory resolves through its bound entry, since a pair without
+     * an entry authors no write.
+     */
+    private Caller administrator(GitPersonDirectory persons) {
+        assertTrue(persons.pseudonym(seeded.authority(), seeded.subject()).isOk(),
+                "the control: the administrator resolves through its entry");
+        return seeded.caller();
     }
 
     /** The directory of the persons' repository of the alias, unattached, today being {@link #TODAY}. */
@@ -502,7 +517,8 @@ class PrefilledEntryTest {
         String entry = "name: " + word() + "\nmemberships:\n  - team: " + TEAM + "\n    role: " + ROLE
                 + "\nsince: 2026-11-17\n";
         files.put(path(existing), entry);
-        while (files.size() < PersonIndex.MAX_ENTRY_FILES - 1) {
+        // the administrator's entry, which commitOnMain adds, takes one of the entry files the reading takes
+        while (files.size() < PersonIndex.MAX_ENTRY_FILES - 2) {
             files.put(path(pseudonyms.next()), entry);
         }
         commitOnMain(remote.repository(), files);
@@ -745,18 +761,55 @@ class PrefilledEntryTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-7: a pair whose login holds the pseudonym of an unbound entry is refused by the resolution and authors no save")
+    void shouldRefuseLoginHoldingUnboundPseudonymAsAuthor(@Remote LocalRemote remote) throws Exception {
+        String pseudonym = new Pseudonyms().next();
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(pseudonym), "name: " + word()
+                + "\nmemberships:\n  - team: " + TEAM + "\n    role: " + ROLE + "\nsince: 2026-11-17\n"));
+        var alias = word();
+        // the source draws the unbound entry's pseudonym for the login of the pair
+        var persons = directoryOf(alias, () -> pseudonym);
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var pair = Caller.of(AUTHORITY, word());
+            var login = persons.login(pair.authority(), pair.subject());
+            var resolved = persons.pseudonym(pair.authority(), pair.subject());
+
+            var newEntry = recorded(persons.saveUnbound(pair, attestation(), word(), MEMBERSHIPS, List.of()));
+            var change = recorded(persons.save(pair, attestation(), member(pseudonym, word(), MEMBERSHIPS)));
+
+            assertAll(
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, login.outcome(), "the login holds it"),
+                    () -> assertEquals(StoreOutcome.REFUSED, resolved.outcome(), "the pair resolves to no pseudonym"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, resolved.detail(), "the fixed detail"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), newEntry.outcome(),
+                            "no new entry"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, newEntry.detail(), "for that reason"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), change.outcome(),
+                            "no change"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, change.detail(),
+                            "the detail of the change"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"));
+        }
+    }
+
+    @Test
+    // the directory itself resolves no pair to an unbound entry, so the person directory of the writer is a double that
+    // resolves every pair to the unbound entry's pseudonym and delegates the rest to the directory under test
     @DisplayName("GDR-DIR-7: the pseudonym of an unbound entry authors no directory save before its binding")
     void shouldRefuseUnboundPseudonymAsAuthor(@Remote LocalRemote remote) throws Exception {
         String pseudonym = new Pseudonyms().next();
         ObjectId tip = commitOnMain(remote.repository(), Map.of(path(pseudonym), "name: " + word()
                 + "\nmemberships:\n  - team: " + TEAM + "\n    role: " + ROLE + "\nsince: 2026-11-17\n"));
         var alias = word();
-        // the source holds the unbound entry's pseudonym for the author's pair, so the store resolves it as the author
-        var persons = directoryOf(alias, () -> pseudonym);
+        var persons = directoryOf(alias);
+        var resolving = new ResolvingTo(persons, pseudonym);
+        var opened = openPersons(remote, alias, tree(directory(alias), ResolvingTo.ID), temp, resolving);
 
-        try (var ignored = attached(remote, alias, persons)) {
-            var unboundAuthor = administrator(persons);
-            String resolved = value(persons.pseudonym(unboundAuthor.authority(), unboundAuthor.subject()));
+        try (opened) {
+            value(persons.attach(opened.writer(), opened.repository(), attachedCatalogs(opened)));
+            var unboundAuthor = Caller.of(AUTHORITY, word());
+            String resolved = value(opened.writer().pseudonym(unboundAuthor));
 
             var newEntry = recorded(persons.saveUnbound(unboundAuthor, attestation(), word(), MEMBERSHIPS,
                     List.of()));
@@ -773,6 +826,45 @@ class PrefilledEntryTest {
                     () -> assertEquals(GitPersonDirectory.AUTHOR_UNBOUND_DETAIL, change.detail(),
                             "the detail of the change"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"));
+        }
+    }
+
+    /**
+     * The person directory of a writer that resolves every pair to one pseudonym and delegates every other call to the
+     * directory under test. It stays written by hand: it delegates to a real directory, which an EasyMock mock would
+     * have to re-implement as that delegation.
+     *
+     * @param directory the directory under test
+     * @param pseudonym the pseudonym every pair resolves to
+     */
+    private record ResolvingTo(PersonDirectory directory, String pseudonym) implements PersonDirectory {
+
+        /** The id of the double, the value of {@code directory.persons.provider} that selects it. */
+        static final String ID = "resolving-to";
+
+        @Override
+        public String id() {
+            return ID;
+        }
+
+        @Override
+        public StoreResult<String> pseudonym(String authority, String subject) {
+            return StoreResult.ok(pseudonym);
+        }
+
+        @Override
+        public StoreResult<PersonEntry> entry(String pseudonym) {
+            return directory.entry(pseudonym);
+        }
+
+        @Override
+        public StoreResult<List<String>> holders(String team, String role) {
+            return directory.holders(team, role);
+        }
+
+        @Override
+        public StoreResult<BinaryContent> image(String pseudonym) {
+            return directory.image(pseudonym);
         }
     }
 }

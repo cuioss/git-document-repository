@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.directory;
 
+import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
@@ -43,6 +44,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -120,6 +122,16 @@ class GitPersonDirectoryTest {
         return value(GitPersonDirectory.from(tree(section, GitPersonDirectory.PROVIDER_ID)));
     }
 
+    /** The directory built from the section, unattached, adding every pseudonym it draws to the given list. */
+    private static GitPersonDirectory directoryOf(Map<String, Object> section, List<String> drawn) {
+        var pseudonyms = new Pseudonyms();
+        return value(GitPersonDirectory.from(tree(section, GitPersonDirectory.PROVIDER_ID), () -> {
+            String next = pseudonyms.next();
+            drawn.add(next);
+            return next;
+        }));
+    }
+
     /** Opens the writer of the alias, with the directory as the selected person directory. */
     private DirectoryFixtures.Opened opened(LocalRemote remote, String alias, Map<String, Object> section,
             GitPersonDirectory persons) {
@@ -179,11 +191,12 @@ class GitPersonDirectoryTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-2: an unknown pair is REFUSED until its login holds a new valid pseudonym in memory, stable across calls")
+    @DisplayName("GDR-DIR-2: a pair without an entry is REFUSED before and after its login, which holds one new valid pseudonym per pair in memory")
     void shouldHoldNewPseudonymInMemory(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
-        var persons = directoryOf(directory(alias));
+        List<String> drawn = new CopyOnWriteArrayList<>();
+        var persons = directoryOf(directory(alias), drawn);
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
             value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
@@ -191,20 +204,106 @@ class GitPersonDirectoryTest {
             String otherSubject = word();
 
             var beforeLogin = persons.pseudonym(AUTHORITY, subject);
-            persons.login(AUTHORITY, subject);
-            persons.login(AUTHORITY, otherSubject);
-            String first = value(persons.pseudonym(AUTHORITY, subject));
-            String second = value(persons.pseudonym(AUTHORITY, subject));
-            String other = value(persons.pseudonym(AUTHORITY, otherSubject));
+            var firstLogin = persons.login(AUTHORITY, subject);
+            var secondLogin = persons.login(AUTHORITY, subject);
+            var otherLogin = persons.login(AUTHORITY, otherSubject);
+            var afterLogin = persons.pseudonym(AUTHORITY, subject);
 
             assertAll(
                     () -> assertEquals(StoreOutcome.REFUSED, beforeLogin.outcome(), "no pseudonym before the login"),
-                    () -> assertEquals(GitPersonDirectory.NO_LOGIN, beforeLogin.detail(), "the fixed detail"),
-                    () -> assertTrue(Pseudonyms.isValid(first), "a valid pseudonym"),
-                    () -> assertEquals(first, second, "stable across calls"),
-                    () -> assertNotEquals(first, other, "another pair, another pseudonym"),
-                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), persons.entry(first).outcome(),
-                            "no entry is written"));
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, beforeLogin.detail(), "the fixed detail"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, firstLogin.outcome(), "the first login"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, secondLogin.outcome(), "a further login"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, otherLogin.outcome(), "another pair"),
+                    () -> assertEquals(2, drawn.size(), "one pseudonym per pair, a further login draws none"),
+                    () -> assertTrue(drawn.stream().allMatch(Pseudonyms::isValid), "valid pseudonyms"),
+                    () -> assertNotEquals(drawn.getFirst(), drawn.getLast(), "another pair, another pseudonym"),
+                    () -> assertEquals(StoreOutcome.REFUSED, afterLogin.outcome(),
+                            "the held pseudonym is never answered"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, afterLogin.detail(), "the same detail"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND),
+                            persons.entry(drawn.getFirst()).outcome(), "no entry is written"));
+        }
+    }
+
+    /**
+     * Attaches the directory to a writer over a fresh remote and makes it stale: the tip of the clone it reads through
+     * the package-private seam {@code refresh()} names a blob the clone does not hold.
+     */
+    private DirectoryFixtures.Opened staleDirectory(LocalRemote remote, String alias, GitPersonDirectory persons)
+            throws IOException {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var opened = opened(remote, alias, directory(alias), persons);
+        value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
+        commitMissingBlobOnMain(opened.repository(), path(new Pseudonyms().next()));
+        persons.refresh();
+        assertEquals(GitPersonDirectory.STALE, persons.pseudonym(AUTHORITY, word()).detail(),
+                "the control: the directory is stale");
+        return opened;
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-2: pseudonym of a stale directory is UNAVAILABLE before its pair is checked as malformed")
+    void shouldAnswerUnavailableBeforeMalformedPseudonym(@Remote LocalRemote remote) throws Exception {
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var ignored = staleDirectory(remote, alias, persons)) {
+            var resolved = persons.pseudonym(AUTHORITY + "\n", word() + "\uD800");
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, resolved.outcome(), "the unavailable directory first"),
+                    () -> assertEquals(GitPersonDirectory.STALE, resolved.detail(), "the detail"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: login of a stale directory is UNAVAILABLE before its pair is checked as malformed")
+    void shouldAnswerUnavailableBeforeMalformedLogin(@Remote LocalRemote remote) throws Exception {
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var ignored = staleDirectory(remote, alias, persons)) {
+            var login = persons.login(AUTHORITY + "\n", word() + "\uD800");
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), login.outcome(),
+                            "the unavailable directory first"),
+                    () -> assertEquals(GitPersonDirectory.STALE, login.detail(), "the detail"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: bind of a stale directory is UNAVAILABLE before its pair, pseudonym, name and memberships are checked")
+    void shouldAnswerUnavailableBeforeMalformedBind(@Remote LocalRemote remote) throws Exception {
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var ignored = staleDirectory(remote, alias, persons)) {
+            var bound = persons.bind(word(), AUTHORITY + "\n", word() + "\uD800", " ", Set.of(), List.of(),
+                    attestation());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), bound.outcome(),
+                            "the unavailable directory first"),
+                    () -> assertEquals(GitPersonDirectory.STALE, bound.detail(), "the detail"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: create of a stale directory is UNAVAILABLE before its pair, name and memberships are checked")
+    void shouldAnswerUnavailableBeforeMalformedCreate(@Remote LocalRemote remote) throws Exception {
+        var alias = word();
+        var persons = directoryOf(directory(alias));
+
+        try (var ignored = staleDirectory(remote, alias, persons)) {
+            var created = persons.create(AUTHORITY + "\n", word() + "\uD800", " ", Set.of(), List.of(),
+                    attestation());
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), created.outcome(),
+                            "the unavailable directory first"),
+                    () -> assertEquals(GitPersonDirectory.STALE, created.detail(), "the detail"));
         }
     }
 
@@ -241,13 +340,14 @@ class GitPersonDirectoryTest {
     void shouldRefreshAfterFetch(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
-        var persons = directoryOf(directory(alias));
+        List<String> drawn = new CopyOnWriteArrayList<>();
+        var persons = directoryOf(directory(alias), drawn);
         String subject = word();
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
             value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             persons.login(AUTHORITY, subject);
-            String held = value(persons.pseudonym(AUTHORITY, subject));
+            String held = drawn.getLast();
             String bound = new Pseudonyms().next();
             commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
             var beforeFetch = persons.entry(bound).outcome();
@@ -884,7 +984,8 @@ class GitPersonDirectoryTest {
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), beyond.outcome(),
                             "one more is refused"),
                     () -> assertEquals(GitPersonDirectory.TOO_MANY_HELD, beyond.detail(), "the detail"),
-                    () -> assertEquals(GitPersonDirectory.NO_LOGIN, beyondPseudonym.detail(), "nothing is held"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, beyondPseudonym.detail(),
+                            "the pair has no entry"),
                     () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, heldAgain.outcome(),
                             "a login whose pseudonym is held already still succeeds"),
                     () -> assertTrue(value(dropped), "drop releases the held pseudonym"),

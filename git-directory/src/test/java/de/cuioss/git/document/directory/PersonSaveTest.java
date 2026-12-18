@@ -20,7 +20,6 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
-import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
@@ -90,6 +89,17 @@ class PersonSaveTest {
     @TempDir
     Path temp;
 
+    /**
+     * The caller of the saves: a pair whose bound entry every commit of a test carries, since a pair without an entry
+     * authors no write.
+     */
+    private final DirectoryFixtures.SeededAdministrator seeded = DirectoryFixtures.SeededAdministrator.of(AUTHORITY);
+
+    /** Commits the files and the caller's entry onto {@code main} of the remote. */
+    private ObjectId commit(LocalRemote remote, Map<String, String> files) throws IOException {
+        return commitOnMain(remote.repository(), seeded.with(files));
+    }
+
     private static List<GitTreeEdit> put(String path, String content) {
         return List.of(new GitTreeEdit.Put(path, content.getBytes(StandardCharsets.UTF_8)));
     }
@@ -115,7 +125,7 @@ class PersonSaveTest {
         }));
         var opened = openPersons(remote, alias, tree, temp, persons);
         value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
-        return new Persons(opened, loggedIn(persons, AUTHORITY));
+        return new Persons(opened, seeded.caller());
     }
 
     @Test
@@ -125,12 +135,12 @@ class PersonSaveTest {
         String former = "name: " + word() + "\n";
         String refused = "name: " + word() + word() + "\n";
         String other = "name: " + word() + word() + word() + "\n";
-        commitOnMain(remote.repository(), Map.of(path(entry), former));
+        commit(remote, Map.of(path(entry), former));
 
         try (var persons = attached(remote)) {
             var first = persons.save(entry, refused,
                     tip -> new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null));
-            commitOnMain(remote.repository(), Map.of(path(entry), other));
+            commit(remote, Map.of(path(entry), other));
 
             var again = persons.save(entry, former, tip -> new PersonSave.Proceed(List.of()));
 
@@ -152,11 +162,11 @@ class PersonSaveTest {
         String refused = "name: " + word() + word() + "\n";
         String other = "name: " + word() + word() + word() + "\n";
         String concurrent = "name: " + word() + word() + word() + word() + "\n";
-        commitOnMain(remote.repository(), Map.of(path(entry), former));
+        commit(remote, Map.of(path(entry), former));
 
         try (var persons = attached(remote)) {
             persons.save(entry, refused, tip -> new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null));
-            commitOnMain(remote.repository(), Map.of(path(entry), other));
+            commit(remote, Map.of(path(entry), other));
             var writer = persons.opened().writer();
             var key = new DocumentKey(PersonSave.PERSONS, entry);
             var checks = new AtomicInteger();
@@ -189,7 +199,7 @@ class PersonSaveTest {
         String imagePath = ProfileImage.path(entry, ProfileImage.Format.PNG);
         byte[] image = ProfileImages.Sample.PNG.build();
         String blobId = new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, image).name();
-        commitOnMain(remote.repository(), Map.of(path(entry), "name: " + word() + "\n"));
+        commit(remote, Map.of(path(entry), "name: " + word() + "\n"));
 
         try (var persons = attached(remote)) {
             var uploads = new AtomicInteger();
@@ -346,7 +356,7 @@ class PersonSaveTest {
     void shouldWriteNoDraftForAnUnchangedSave(@Remote LocalRemote remote) throws Exception {
         String entry = new Pseudonyms().next();
         String held = "name: " + word() + "\n";
-        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(entry), held));
+        ObjectId tip = commit(remote, Map.of(path(entry), held));
 
         try (var persons = attached(remote)) {
             var author = value(persons.opened().writer().pseudonym(persons.caller()));

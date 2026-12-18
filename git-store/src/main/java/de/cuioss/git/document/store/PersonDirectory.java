@@ -54,14 +54,16 @@ public interface PersonDirectory {
     String id();
 
     /**
-     * Returns the pseudonym of an authority and a subject: that of the pair's entry, or one the provider holds for a
-     * first login of the pair in progress. It assigns none. A pair with neither has no pseudonym: the provider answers a
-     * non-success, which the store passes on with nothing written.
+     * Returns the pseudonym of an authority and a subject: that of the pair's entry only. It assigns none. A pair
+     * without an entry has no pseudonym, also while a first login of the pair is in progress: the provider answers a
+     * non-success, which the store passes on with nothing written, so no save is authored under a pseudonym that names
+     * no entry. The one exception is the provider's own save that writes the pair's entry, the end of its first login,
+     * whose author the provider may resolve to the pseudonym that save writes.
      *
      * @param authority the authority the subject belongs to
      * @param subject   the subject within that authority
-     * @return {@link StoreOutcome#OK} with the pseudonym, or a non-success, among them that of a pair with neither an
-     * entry nor a first login in progress
+     * @return {@link StoreOutcome#OK} with the pseudonym of the pair's entry, or a non-success, among them that of a
+     * pair without an entry
      */
     StoreResult<String> pseudonym(String authority, String subject);
 

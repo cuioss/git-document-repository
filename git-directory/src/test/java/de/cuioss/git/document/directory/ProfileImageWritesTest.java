@@ -293,7 +293,8 @@ class ProfileImageWritesTest {
                     () -> assertEquals(ofUnbound, referenceOf(persons, unbound), "the unbound entry"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
                             "an author without an entry"),
-                    () -> assertEquals(GitPersonDirectory.AUTHOR_NOT_BOUND_DETAIL, refused.detail(), "the detail"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, refused.detail(),
+                            "refused by the resolution of the author, which answers no pair without an entry"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
                     () -> assertEquals(ofBound, referenceOf(persons, bound), "the image is kept"));
         }

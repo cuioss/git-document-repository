@@ -16,18 +16,19 @@
 package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.boundAdministrator;
 import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.hookedSigning;
-import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.member;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static de.cuioss.git.document.directory.DirectoryFixtures.wordStartingOtherThan;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -52,6 +53,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -66,6 +68,7 @@ import java.util.logging.LogRecord;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.BinaryContent;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
@@ -119,6 +122,31 @@ class FirstLoginTest {
     /** Every detail the code produced. */
     private final List<String> details = new ArrayList<>();
 
+    /** The source of the pseudonyms the directories of a test draw. */
+    private final Pseudonyms pseudonymSource = new Pseudonyms();
+
+    /** Every pseudonym the directories of a test drew, in the order they drew them. */
+    private final List<String> drawn = new CopyOnWriteArrayList<>();
+
+    /** Draws a new pseudonym and records it, the source of the directories of a test. */
+    private String draw() {
+        String next = pseudonymSource.next();
+        drawn.add(next);
+        return next;
+    }
+
+    /**
+     * Starts the first login of a pair without an entry and returns the pseudonym the login holds for it: the one the
+     * directory drew last, since {@link GitPersonDirectory#pseudonym} never answers a held pseudonym.
+     */
+    private String heldAfterLogin(GitPersonDirectory persons, String subject) {
+        int before = drawn.size();
+        var login = recorded(persons.login(AUTHORITY, subject));
+        assertEquals(DirectoryOutcome.ENTRY_REQUIRED, login.outcome(), () -> "an entry is required: " + login.detail());
+        assertEquals(before + 1, drawn.size(), "the first login of the pair draws one pseudonym");
+        return drawn.getLast();
+    }
+
     private static String path(String pseudonym) {
         return PersonIndex.PERSONS + pseudonym + ".yaml";
     }
@@ -152,10 +180,13 @@ class FirstLoginTest {
         return "subject-hash: " + subjectHash + "\nconfirmed: 2026-11-18\n" + unbound(name);
     }
 
-    /** The directory of the persons' repository of the alias, unattached, today being {@link #TODAY}. */
-    private static GitPersonDirectory directoryOf(String alias) {
+    /**
+     * The directory of the persons' repository of the alias, unattached, today being {@link #TODAY}, drawing its
+     * pseudonyms through {@link #draw()}.
+     */
+    private GitPersonDirectory directoryOf(String alias) {
         return value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID),
-                new Pseudonyms()::next, () -> {
+                this::draw, () -> {
                 }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));
     }
 
@@ -289,7 +320,7 @@ class FirstLoginTest {
 
             assertAll(
                     () -> assertEquals(StoreOutcome.REFUSED, resolved.outcome(), "no pseudonym is assigned"),
-                    () -> assertEquals(GitPersonDirectory.NO_LOGIN, resolved.detail(), "the fixed detail"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, resolved.detail(), "the fixed detail"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), created.outcome(),
                             "create without a login"),
                     () -> assertEquals(GitPersonDirectory.NO_LOGIN, created.detail(), "the detail of create"),
@@ -312,8 +343,7 @@ class FirstLoginTest {
         String name = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            recorded(persons.login(AUTHORITY, subject));
-            String held = value(persons.pseudonym(AUTHORITY, subject));
+            String held = heldAfterLogin(persons, subject);
             ObjectId tip = commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES,
                     "- pseudonym: " + held + "\n  date: 2026-11-30\n  memberships: []\n"));
 
@@ -343,8 +373,7 @@ class FirstLoginTest {
                 : erasures;
 
         try (var ignored = attached(remote, alias, persons)) {
-            recorded(persons.login(AUTHORITY, subject));
-            String held = value(persons.pseudonym(AUTHORITY, subject));
+            String held = heldAfterLogin(persons, subject);
             ObjectId tip = commitOnMain(remote.repository(),
                     Map.of("README.md", word(), PersonIndex.ERASURES, content));
 
@@ -356,8 +385,7 @@ class FirstLoginTest {
                     () -> assertEquals(GitPersonDirectory.ERASURES_UNREADABLE_DETAIL, created.detail(),
                             "the fixed detail"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
-                    () -> assertTrue(entryFiles(remote.repository()).isEmpty(), "no entry file"),
-                    () -> assertEquals(held, value(persons.pseudonym(AUTHORITY, subject)), "the pseudonym is kept"));
+                    () -> assertTrue(entryFiles(remote.repository()).isEmpty(), "no entry file"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
 
             commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES, "[]\n"));
@@ -365,7 +393,8 @@ class FirstLoginTest {
 
             assertAll(
                     () -> assertEquals(held, value(repaired),
-                            () -> "the repaired file admits the create: " + repaired.detail()),
+                            () -> "the repaired file admits the create under the kept pseudonym: "
+                                    + repaired.detail()),
                     () -> assertEquals(List.of(path(held)), entryFiles(remote.repository()),
                             "main holds the entry of the held pseudonym"));
         }
@@ -401,24 +430,21 @@ class FirstLoginTest {
         String name = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            recorded(persons.login(AUTHORITY, subject));
-            String erased = value(persons.pseudonym(AUTHORITY, subject));
+            String erased = heldAfterLogin(persons, subject);
             commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES,
                     "- pseudonym: " + erased + "\n  date: 2026-11-30\n  memberships: []\n"));
             var refused = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
 
-            var afterRefusal = persons.pseudonym(AUTHORITY, subject);
-            details.add(String.valueOf(afterRefusal.detail()));
-            var login = recorded(persons.login(AUTHORITY, subject));
-            String fresh = value(persons.pseudonym(AUTHORITY, subject));
+            var afterRefusal = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(),
+                    attestation()));
+            String fresh = heldAfterLogin(persons, subject);
             var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
 
             assertAll(
                     () -> assertEquals(GitPersonDirectory.ERASED_DETAIL, refused.detail(), "the create is refused"),
-                    () -> assertEquals(StoreOutcome.REFUSED, afterRefusal.outcome(),
-                            "the pair is no longer answered the erased pseudonym"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), afterRefusal.outcome(),
+                            "the erased pseudonym is no longer held for the pair"),
                     () -> assertEquals(GitPersonDirectory.NO_LOGIN, afterRefusal.detail(), "no login in progress"),
-                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, login.outcome(), "the next login"),
                     () -> assertNotEquals(erased, fresh, "the next login holds a new pseudonym"),
                     () -> assertEquals(fresh, value(created),
                             () -> "the next create saves under the new pseudonym: " + created.detail()),
@@ -429,30 +455,82 @@ class FirstLoginTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-3: after a login the pseudonym of the pair is stable, for every resolution and every further login, until bound")
+    @DisplayName("GDR-DIR-3: after a login the held pseudonym of the pair is stable for every further login, never answered, and the create saves under it")
     void shouldKeepHeldPseudonymStableUntilBound(@Remote LocalRemote remote) throws Exception {
-        String chosen = new Pseudonyms().next();
-        commitOnMain(remote.repository(), Map.of(path(chosen), unbound(word())));
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
         var persons = directoryOf(alias);
         String subject = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            var firstLogin = recorded(persons.login(AUTHORITY, subject));
-            String held = value(persons.pseudonym(AUTHORITY, subject));
+            String held = heldAfterLogin(persons, subject);
+            int drawnAfterFirst = drawn.size();
             var secondLogin = recorded(persons.login(AUTHORITY, subject));
-            String again = value(persons.pseudonym(AUTHORITY, subject));
+            var resolved = persons.pseudonym(AUTHORITY, subject);
+            details.add(String.valueOf(resolved.detail()));
 
-            recorded(persons.bind(chosen, AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation()));
-            String afterBind = value(persons.pseudonym(AUTHORITY, subject));
+            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation()));
+            String afterCreate = value(persons.pseudonym(AUTHORITY, subject));
 
             assertAll(
-                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, firstLogin.outcome(), "the first login"),
                     () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, secondLogin.outcome(), "a further login"),
-                    () -> assertEquals(held, again, "the same pseudonym after a further login"),
-                    () -> assertNotEquals(held, chosen, "the held pseudonym is not the chosen one"),
-                    () -> assertEquals(chosen, afterBind, "once bound, the pair resolves to its entry"));
+                    () -> assertEquals(drawnAfterFirst, drawn.size(), "a further login draws no new pseudonym"),
+                    () -> assertEquals(StoreOutcome.REFUSED, resolved.outcome(),
+                            "the held pseudonym is not answered"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, resolved.detail(), "the fixed detail"),
+                    () -> assertEquals(held, value(created), "the create saves under the held pseudonym"),
+                    () -> assertEquals(held, afterCreate, "once bound, the pair resolves to its entry"));
             assertNotDisclosed(remote.repository(), subject, hash(subject));
+        }
+    }
+
+    @Test
+    // the other thread is a single-thread executor; the write through the writer is saveUnbound with the pair as its
+    // caller, whose author the writer resolves through the directory
+    @DisplayName("GDR-DIR-3, GDR-DIR-7: a pair without an entry is REFUSED on every thread, its write is refused for that reason, and its next write after the create is authored under the entry")
+    void shouldRefuseUnboundPairUntilItHasAnEntry(@Remote LocalRemote remote) throws Exception {
+        ObjectId tip = commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        var caller = Caller.of(AUTHORITY, subject);
+        ExecutorService other = Executors.newSingleThreadExecutor();
+
+        try (var opened = attached(remote, alias, persons)) {
+            String held = heldAfterLogin(persons, subject);
+            var onThisThread = persons.pseudonym(AUTHORITY, subject);
+            var onOtherThread = resolvedOn(other, () -> persons.pseudonym(AUTHORITY, subject));
+            var throughWriter = opened.writer().pseudonym(caller);
+            var write = recorded(persons.saveUnbound(caller, attestation(), word(), MEMBERSHIPS, List.of()));
+            ObjectId afterRefusedWrite = mainCommit(remote.repository()).getId();
+
+            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation()));
+            RevCommit createCommit = mainCommit(remote.repository());
+            var nextWrite = recorded(persons.saveInitials(caller, attestation(), held, "QZX"));
+            RevCommit nextCommit = mainCommit(remote.repository());
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.REFUSED, onThisThread.outcome(), "the login's thread"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, onThisThread.detail(), "the fixed detail"),
+                    () -> assertEquals(StoreOutcome.REFUSED, onOtherThread.outcome(), "another thread"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, onOtherThread.detail(),
+                            "the same detail on another thread"),
+                    () -> assertEquals(StoreOutcome.REFUSED, throughWriter.outcome(),
+                            "the writer resolves no author for the pair"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), write.outcome(),
+                            "a write of the pair is refused"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, write.detail(), "for that reason"),
+                    () -> assertEquals(tip, afterRefusedWrite, "nothing pushed"),
+                    () -> assertEquals(held, value(created), "the create saves under its own pseudonym"),
+                    () -> assertEquals(held, createCommit.getAuthorIdent().getName(), "and authors it"),
+                    () -> assertEquals(held, value(nextWrite), () -> "the next write lands: " + nextWrite.detail()),
+                    () -> assertNotEquals(createCommit.getId(), nextCommit.getId(), "the next write is a commit"),
+                    () -> assertEquals(held, nextCommit.getAuthorIdent().getName(),
+                            "authored under the entry's pseudonym"),
+                    () -> assertEquals(List.of(held), nextCommit.getFooterLines("Actor"), "the Actor"));
+            assertNotDisclosed(remote.repository(), subject, hash(subject));
+        } finally {
+            other.shutdownNow();
         }
     }
 
@@ -466,8 +544,7 @@ class FirstLoginTest {
         String name = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            recorded(persons.login(AUTHORITY, subject));
-            String held = value(persons.pseudonym(AUTHORITY, subject));
+            String held = heldAfterLogin(persons, subject);
 
             var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
             var entry = persons.entry(held);
@@ -504,8 +581,9 @@ class FirstLoginTest {
         String prefilledName = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            String prefilled = value(persons.saveUnbound(loggedIn(persons, AUTHORITY), attestation(), prefilledName,
-                    withHash, List.of()));
+            var administrator = boundAdministrator(persons, AUTHORITY, wordStartingOtherThan(prefilledName));
+            String prefilled = value(persons.saveUnbound(administrator, attestation(), prefilledName, withHash,
+                    List.of()));
 
             var bound = recorded(persons.bind(prefilled, AUTHORITY, subject, name, withHash, List.of(), attestation()));
             var login = recorded(persons.login(AUTHORITY, subject));
@@ -532,13 +610,12 @@ class FirstLoginTest {
         AtomicReference<Runnable> meanwhile = new AtomicReference<>(() -> {
         });
         var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID),
-                new Pseudonyms()::next, () -> {
+                this::draw, () -> {
                 }, new HookedClock(meanwhile)));
         AtomicReference<ObjectId> boundCommit = new AtomicReference<>();
 
         try (var opened = attached(remote, alias, persons)) {
-            recorded(persons.login(AUTHORITY, subject));
-            String held = value(persons.pseudonym(AUTHORITY, subject));
+            String held = heldAfterLogin(persons, subject);
             meanwhile.set(() -> {
                 try {
                     boundCommit.set(commitOnMain(remote.repository(), Map.of(path(bound),
@@ -577,8 +654,7 @@ class FirstLoginTest {
 
         try (opened; var ignored = attached(remote, alias, other)) {
             value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
-            recorded(persons.login(AUTHORITY, subject));
-            String held = value(persons.pseudonym(AUTHORITY, subject));
+            String held = heldAfterLogin(persons, subject);
             resolving.beforeLookup(3, () -> {
                 recorded(other.login(AUTHORITY, subject));
                 boundByOther.set(value(recorded(other.create(AUTHORITY, subject, word(), MEMBERSHIPS,
@@ -816,8 +892,7 @@ class FirstLoginTest {
         String name = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            recorded(persons.login(AUTHORITY, subject));
-            String held = value(persons.pseudonym(AUTHORITY, subject));
+            String held = heldAfterLogin(persons, subject);
             var candidates = value(persons.unbound(MEMBERSHIPS));
 
             var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
@@ -851,7 +926,7 @@ class FirstLoginTest {
     @Test
     // the bind's save is reached through the signing key source, which the store calls on the thread of the save after
     // it resolved the author and before the push; the hook resolves the pair there and on another thread
-    @DisplayName("GDR-DIR-7: while a bind's save runs only the bind's own thread resolves the chosen pseudonym, another thread gets what it would get without the bind")
+    @DisplayName("GDR-DIR-7: while a bind's save runs only the bind's own thread resolves the chosen pseudonym, another thread is REFUSED as without the bind")
     void shouldConfineBindHoldToTheBindsThread(@Remote LocalRemote remote) throws Exception {
         String chosen = new Pseudonyms().next();
         commitOnMain(remote.repository(), Map.of(path(chosen), unbound(word())));
@@ -869,8 +944,7 @@ class FirstLoginTest {
 
         try (opened) {
             value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
-            recorded(persons.login(AUTHORITY, subject));
-            String held = value(persons.pseudonym(AUTHORITY, subject));
+            String held = heldAfterLogin(persons, subject);
             beforeSign.set(() -> {
                 onBindThread.set(persons.pseudonym(AUTHORITY, subject));
                 onOtherThread.set(resolvedOn(other, () -> persons.pseudonym(AUTHORITY, subject)));
@@ -886,8 +960,10 @@ class FirstLoginTest {
                     () -> assertEquals(chosen, value(onBindThread.get()),
                             "the bind's thread resolves the chosen pseudonym while the save runs"),
                     () -> assertNotEquals(held, chosen, "a pseudonym was held before"),
-                    () -> assertEquals(held, value(onOtherThread.get()),
-                            "another thread gets the held pseudonym, as without the bind, never the chosen one"));
+                    () -> assertEquals(StoreOutcome.REFUSED, onOtherThread.get().outcome(),
+                            "another thread is refused, as without the bind, never answered the chosen one"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, onOtherThread.get().detail(),
+                            "the pair has no entry for it"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
         } finally {
             other.shutdownNow();
@@ -1261,19 +1337,19 @@ class FirstLoginTest {
         String subject = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            var login = recorded(persons.login(AUTHORITY, subject));
-            String held = value(persons.pseudonym(AUTHORITY, subject));
+            String held = heldAfterLogin(persons, subject);
 
             boolean dropped = value(persons.drop(AUTHORITY, subject));
-            var afterDrop = persons.pseudonym(AUTHORITY, subject);
-            recorded(persons.login(AUTHORITY, subject));
-            String next = value(persons.pseudonym(AUTHORITY, subject));
+            var afterDrop = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(),
+                    attestation()));
+            ObjectId afterRefusedCreate = mainCommit(remote.repository()).getId();
+            String next = heldAfterLogin(persons, subject);
 
             assertAll(
-                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, login.outcome(), "an entry is required"),
-                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit on the remote"),
+                    () -> assertEquals(tip, afterRefusedCreate, "no commit on the remote"),
                     () -> assertTrue(dropped, "the held pseudonym is dropped"),
-                    () -> assertEquals(StoreOutcome.REFUSED, afterDrop.outcome(), "no pseudonym without a login"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), afterDrop.outcome(),
+                            "no create without a login"),
                     () -> assertEquals(GitPersonDirectory.NO_LOGIN, afterDrop.detail(), "the fixed detail"),
                     () -> assertNotEquals(held, next, "a new pseudonym after the next login"),
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), persons.entry(held).outcome(),

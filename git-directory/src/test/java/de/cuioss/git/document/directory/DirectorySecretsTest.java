@@ -232,6 +232,12 @@ class DirectorySecretsTest {
             assertEquals(DirectoryOutcome.ENTRY_REQUIRED, administratorLogin.outcome(),
                     "the administrator's first login holds its pseudonym");
             detail(administratorLogin.detail());
+            // a pair without an entry authors no write, so the administrator completes its first login
+            var administratorCreated = persons.create(administrator.authority(), administrator.subject(),
+                    secrets.next(), memberships, contacts(), attestation());
+            value(administratorCreated);
+            detail(administratorCreated.detail());
+            rendering(administratorCreated);
             var prefilled = persons.saveUnbound(administrator, attestation(), secrets.next(), memberships, contacts());
             String unbound = value(prefilled);
             detail(prefilled.detail());

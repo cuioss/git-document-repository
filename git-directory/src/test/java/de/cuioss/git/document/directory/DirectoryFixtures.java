@@ -135,6 +135,60 @@ final class DirectoryFixtures {
     }
 
     /**
+     * An administrator whose bound entry a test commits onto {@code main} with its other files, so the pair authors its
+     * writes from the first read on: the directory resolves no pair without an entry, and seeding the entry adds no
+     * commit of its own and assigns no initials, so tips and expected initials of the test stay as without it.
+     *
+     * @param authority the authority of the pair
+     * @param subject   the subject of the pair, a generated word
+     * @param pseudonym the pseudonym of the entry
+     * @param name      the name of the entry, a generated word
+     */
+    record SeededAdministrator(String authority, String subject, String pseudonym, String name) {
+
+        /** The confirmation date of the entry, within the period of every test's fixed today. */
+        static final String CONFIRMED = "2026-11-18";
+
+        /**
+         * A new administrator of the authority with a generated subject, pseudonym and name.
+         *
+         * @param authority the authority of the pair
+         * @return the administrator
+         */
+        static SeededAdministrator of(String authority) {
+            return new SeededAdministrator(authority, word(), new Pseudonyms().next(), word());
+        }
+
+        /** The caller of the pair. */
+        Caller caller() {
+            return Caller.of(authority, subject);
+        }
+
+        /** The path of the entry file. */
+        String path() {
+            return PersonIndex.PERSONS + pseudonym + ".yaml";
+        }
+
+        /** The content of the bound entry, without memberships, contacts, initials or image. */
+        String content() {
+            return "subject-hash: " + value(SubjectHash.of(authority, subject)) + "\nconfirmed: " + CONFIRMED
+                    + "\nname: " + name + "\nmemberships: []\nsince: 2026-11-17\n";
+        }
+
+        /**
+         * The files of a test with the entry of the administrator added.
+         *
+         * @param files the files of the test
+         * @return a new sorted map holding them and the entry
+         */
+        Map<String, String> with(Map<String, String> files) {
+            Map<String, String> all = new TreeMap<>(files);
+            all.put(path(), content());
+            return all;
+        }
+    }
+
+    /**
      * A member with a pseudonym, a name and memberships and no contacts, initials or image, as an entry written without
      * them reads.
      */
@@ -457,8 +511,10 @@ final class DirectoryFixtures {
     }
 
     /**
-     * Starts the first login of a new pair without an entry, an administrator for example, so that the directory holds
-     * a pseudonym for it and a writer whose directory it is can author the pair's writes.
+     * Starts the first login of a new pair without an entry, so that the directory holds a pseudonym for it in memory:
+     * the unbound state a {@link GitPersonDirectory#create} or a {@link GitPersonDirectory#bind} completes. The pair
+     * authors no write of its own, since the directory resolves no pseudonym for a pair without an entry; a test that
+     * needs an author of writes takes {@link #boundAdministrator(GitPersonDirectory, String)}.
      *
      * @param persons   the attached directory
      * @param authority the authority of the pair
@@ -482,10 +538,44 @@ final class DirectoryFixtures {
      * @return the caller of the pair, whose subject is a generated word
      */
     static Caller boundAdministrator(GitPersonDirectory persons, String authority) {
+        return boundAdministrator(persons, authority, word());
+    }
+
+    /**
+     * Makes an administrator bound to an entry of the given name, as {@link #boundAdministrator(GitPersonDirectory,
+     * String)} does; a test that expects the initials other entries are assigned names the administrator with
+     * {@link #wordStartingOtherThan(String...)}, so the administrator's own initials, which begin with the first letter
+     * of its name, never take the expected ones.
+     *
+     * @param persons   the attached directory
+     * @param authority the authority of the pair
+     * @param name      the name of the administrator's entry
+     * @return the caller of the pair, whose subject is a generated word
+     */
+    static Caller boundAdministrator(GitPersonDirectory persons, String authority, String name) {
         var caller = loggedIn(persons, authority);
-        value(persons.create(caller.authority(), caller.subject(), word(), Set.of(new Membership(word(), word())),
+        value(persons.create(caller.authority(), caller.subject(), name, Set.of(new Membership(word(), word())),
                 List.of(), attestation()));
         return caller;
+    }
+
+    /**
+     * A generated word whose first letter is that of none of the given words, so the initials of an entry of that name
+     * never equal those assigned to an entry of one of the given names when no other entry holds them.
+     *
+     * @param others the names to keep apart from, generated words of lower-case letters
+     * @return the word
+     */
+    static String wordStartingOtherThan(String... others) {
+        String candidate = word();
+        while (startsLikeAny(candidate, others)) {
+            candidate = word();
+        }
+        return candidate;
+    }
+
+    private static boolean startsLikeAny(String candidate, String... others) {
+        return Arrays.stream(others).anyMatch(other -> other.charAt(0) == candidate.charAt(0));
     }
 
     /**

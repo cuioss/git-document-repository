@@ -20,7 +20,6 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
-import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
@@ -116,12 +115,22 @@ class ErasureTest {
                 + "  - team: " + TEAM + "\n    role: " + ROLE + "\nsince: 2026-11-17\n";
     }
 
+    /** The administrator of the test, whose bound entry every test commits with its files. */
+    private final DirectoryFixtures.SeededAdministrator seeded = DirectoryFixtures.SeededAdministrator.of(AUTHORITY);
+
     /**
-     * An administrator whose pair no entry holds; its login makes the directory hold a pseudonym for it, which names no
-     * entry, so the writer can author the administrator's writes.
+     * The administrator authoring the erasures: a pair the directory resolves through its bound entry, which every
+     * test commits through {@link #withAdministrator}, since a pair without an entry authors no write.
      */
-    private static Caller administrator(GitPersonDirectory persons) {
-        return loggedIn(persons, AUTHORITY);
+    private Caller administrator(GitPersonDirectory persons) {
+        assertTrue(persons.pseudonym(seeded.authority(), seeded.subject()).isOk(),
+                "the control: the administrator resolves through its entry");
+        return seeded.caller();
+    }
+
+    /** The files of a test with the administrator's entry added. */
+    private Map<String, String> withAdministrator(Map<String, String> files) {
+        return seeded.with(files);
     }
 
     /** Opens a clone of the persons' repository and attaches a directory to it, today being {@link #TODAY}. */
@@ -172,7 +181,7 @@ class ErasureTest {
         Map<String, String> files = new TreeMap<>();
         files.put(path(erased), bound(subject, name));
         files.put(PersonIndex.ERASURES, EARLIER_ITEMS);
-        ObjectId before = commitOnMain(remote.repository(), files);
+        ObjectId before = commitOnMain(remote.repository(), withAdministrator(files));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
@@ -226,8 +235,8 @@ class ErasureTest {
         var email = DirectoryFixtures.email(true);
         var phone = DirectoryFixtures.phone();
         var member = new PersonEntry.Member(erased, word(), MEMBERSHIPS, List.of(email, phone), null, null);
-        commitOnMain(remote.repository(), Map.of(path(erased), new String(PersonYaml.entry(hash(subject),
-                TODAY.minusDays(1), member, TODAY.minusYears(1)), UTF_8)));
+        commitOnMain(remote.repository(), withAdministrator(Map.of(path(erased), new String(PersonYaml.entry(
+                hash(subject), TODAY.minusDays(1), member, TODAY.minusYears(1)), UTF_8))));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
@@ -282,6 +291,7 @@ class ErasureTest {
         files.put(strayImage, ProfileImages.Sample.JPEG.build());
         files.put(path(duplicate), bound(subject, word()).getBytes(UTF_8));
         files.put(duplicateImage, webp);
+        files.put(seeded.path(), seeded.content().getBytes(UTF_8));
         ObjectId tip = DirectoryFixtures.commitBytesOnMain(remote.repository(), files);
         ObjectId imageBlob = blobOf(remote.repository(), tip, erasedImage);
         var alias = word();
@@ -335,7 +345,7 @@ class ErasureTest {
     void shouldGiveNewPseudonymAfterErasure(@Remote LocalRemote remote) throws Exception {
         String erased = new Pseudonyms().next();
         String subject = word();
-        commitOnMain(remote.repository(), Map.of(path(erased), bound(subject, word())));
+        commitOnMain(remote.repository(), withAdministrator(Map.of(path(erased), bound(subject, word()))));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
@@ -346,19 +356,24 @@ class ErasureTest {
             value(persons.erase(erased, administrator(persons), attestation()));
             var beforeLogin = persons.pseudonym(AUTHORITY, subject);
             var loginAfter = persons.login(AUTHORITY, subject);
-            String next = value(persons.pseudonym(AUTHORITY, subject));
+            var afterLogin = persons.pseudonym(AUTHORITY, subject);
+            String next = value(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation()));
 
             assertAll(
                     () -> assertEquals(erased, value(loginBefore), "bound before"),
                     () -> assertEquals(StoreOutcome.REFUSED, beforeLogin.outcome(),
-                            "no pseudonym after the erasure until a login"),
-                    () -> assertEquals(GitPersonDirectory.NO_LOGIN, beforeLogin.detail(), "the fixed detail"),
+                            "no pseudonym after the erasure"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, beforeLogin.detail(), "the fixed detail"),
                     () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, loginAfter.outcome(),
                             "an entry is required again"),
-                    () -> assertNotEquals(erased, next, "a new pseudonym"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, afterLogin.detail(),
+                            "and the pair has no pseudonym until it has one"),
+                    () -> assertNotEquals(erased, next, "the create saves under a new pseudonym"),
                     () -> assertTrue(Pseudonyms.isValid(next), "of the form"),
-                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), persons.entry(next).outcome(),
-                            "nothing links it to the erased entry"));
+                    () -> assertEquals(next, value(persons.pseudonym(AUTHORITY, subject)),
+                            "the pair resolves to its new entry"),
+                    () -> assertEquals(new PersonEntry.FormerMember(erased, MEMBERSHIPS), value(persons.entry(erased)),
+                            "the erased pseudonym stays a former member, unlinked to the new one"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }
@@ -376,7 +391,7 @@ class ErasureTest {
         Map<String, String> files = new TreeMap<>();
         files.put(path(first), bound(word(), word()));
         files.put(path(second), bound(word(), word()));
-        ObjectId start = commitOnMain(remote.repository(), files);
+        ObjectId start = commitOnMain(remote.repository(), withAdministrator(files));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
         AtomicReference<Runnable> beforeSign = new AtomicReference<>(() -> {
@@ -431,7 +446,7 @@ class ErasureTest {
         Map<String, String> files = new TreeMap<>();
         files.put(path(first), bound(subject, name));
         files.put(path(second), bound(subject, otherName));
-        ObjectId tip = commitOnMain(remote.repository(), files);
+        ObjectId tip = commitOnMain(remote.repository(), withAdministrator(files));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
@@ -481,7 +496,7 @@ class ErasureTest {
         Map<String, String> files = new TreeMap<>();
         files.put(path(entry), bound(word(), word()));
         files.put(PersonIndex.ERASURES, oversized);
-        ObjectId tip = commitOnMain(remote.repository(), files);
+        ObjectId tip = commitOnMain(remote.repository(), withAdministrator(files));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
@@ -513,7 +528,7 @@ class ErasureTest {
         files.put(path(erased), bound(subject, name));
         // one comment line larger than the 16 MiB the store reads of a blob, under a name of a valid pseudonym
         files.put(path(stray), "#" + "x".repeat(16 * 1024 * 1024 + 1) + "\n");
-        ObjectId tip = commitOnMain(remote.repository(), files);
+        ObjectId tip = commitOnMain(remote.repository(), withAdministrator(files));
         ObjectId strayBlob = blobOf(remote.repository(), tip, path(stray));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
@@ -552,7 +567,7 @@ class ErasureTest {
         Map<String, String> files = new TreeMap<>();
         files.put(path(entry), bound(word(), word()));
         files.put(PersonIndex.ERASURES, flowItems);
-        ObjectId tip = commitOnMain(remote.repository(), files);
+        ObjectId tip = commitOnMain(remote.repository(), withAdministrator(files));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
@@ -584,7 +599,7 @@ class ErasureTest {
         Map<String, String> files = new TreeMap<>();
         files.put(path(erased), bound(word(), word()));
         files.put(PersonIndex.ERASURES, "# erased persons\n[] # none yet\n");
-        ObjectId tip = commitOnMain(remote.repository(), files);
+        ObjectId tip = commitOnMain(remote.repository(), withAdministrator(files));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
@@ -612,7 +627,7 @@ class ErasureTest {
     @DisplayName("GDR-DIR-6: erasing an already erased entry is NOT_FOUND and writes nothing")
     void shouldRefuseErasureOfErasedEntry(@Remote LocalRemote remote) throws Exception {
         String erased = new Pseudonyms().next();
-        commitOnMain(remote.repository(), Map.of(path(erased), bound(word(), word())));
+        commitOnMain(remote.repository(), withAdministrator(Map.of(path(erased), bound(word(), word()))));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
@@ -647,7 +662,7 @@ class ErasureTest {
         Map<String, String> files = new TreeMap<>();
         files.put(path(entry), bound(word(), word()));
         files.put(PersonIndex.ERASURES, ended);
-        ObjectId tip = commitOnMain(remote.repository(), files);
+        ObjectId tip = commitOnMain(remote.repository(), withAdministrator(files));
         byte[] item = PersonYaml.erasureItem(entry, TODAY, MEMBERSHIPS);
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
@@ -688,7 +703,7 @@ class ErasureTest {
         Map<String, String> files = new TreeMap<>();
         files.put(path(entry), bound(subject, name));
         files.put(PersonIndex.ERASURES, erasures);
-        ObjectId tip = commitOnMain(remote.repository(), files);
+        ObjectId tip = commitOnMain(remote.repository(), withAdministrator(files));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 

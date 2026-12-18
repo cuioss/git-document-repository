@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -103,7 +104,14 @@ class IdentityScopeTest {
     void createKeepsItsPseudonymWhenTheHoldIsReplaced(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
-        var persons = directoryOf(alias);
+        List<String> drawn = new CopyOnWriteArrayList<>();
+        var pseudonyms = new Pseudonyms();
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID), () -> {
+            String next = pseudonyms.next();
+            drawn.add(next);
+            return next;
+        }, () -> {
+        }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));
         String subject = word();
         AtomicReference<Runnable> beforeSign = new AtomicReference<>(() -> {
         });
@@ -113,16 +121,18 @@ class IdentityScopeTest {
         try (opened) {
             value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             persons.login(AUTHORITY, subject);
-            String held = value(persons.pseudonym(AUTHORITY, subject));
+            // the pseudonym the login holds is never answered by pseudonym, so it is read from the source
+            String held = drawn.getLast();
             AtomicReference<String> seenByCreate = new AtomicReference<>();
-            AtomicReference<String> seenByOthers = new AtomicReference<>();
+            AtomicReference<String> replacing = new AtomicReference<>();
+            AtomicReference<StoreResult<String>> seenByOthers = new AtomicReference<>();
             beforeSign.set(() -> {
                 // another thread of the application ends the first login of the pair and starts a new one
                 value(persons.drop(AUTHORITY, subject));
                 persons.login(AUTHORITY, subject);
+                replacing.set(drawn.getLast());
                 seenByCreate.set(value(persons.pseudonym(AUTHORITY, subject)));
-                seenByOthers.set(value(CompletableFuture.supplyAsync(() -> persons.pseudonym(AUTHORITY, subject))
-                        .join()));
+                seenByOthers.set(CompletableFuture.supplyAsync(() -> persons.pseudonym(AUTHORITY, subject)).join());
             });
 
             var created = persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation());
@@ -130,7 +140,11 @@ class IdentityScopeTest {
             assertAll(
                     () -> assertEquals(held, value(created), "the entry is created under the pseudonym of the create"),
                     () -> assertEquals(held, seenByCreate.get(), "the writes of the create resolve that pseudonym"),
-                    () -> assertNotEquals(held, seenByOthers.get(), "while the replaced hold names another one"),
+                    () -> assertNotEquals(held, replacing.get(), "while the replaced hold names another one"),
+                    () -> assertEquals(StoreOutcome.REFUSED, seenByOthers.get().outcome(),
+                            "which no other thread is answered"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, seenByOthers.get().detail(),
+                            "the pair has no entry for it"),
                     () -> assertEquals(held, value(persons.pseudonym(AUTHORITY, subject)), "afterwards it is bound"),
                     () -> assertTrue(
                             DirectoryFixtures.fileOnMain(remote.repository(), path(held)).isPresent(),
