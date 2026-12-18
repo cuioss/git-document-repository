@@ -37,6 +37,7 @@ import java.util.regex.Pattern;
 
 
 import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreResult;
 import org.jspecify.annotations.Nullable;
 
@@ -47,7 +48,8 @@ import org.jspecify.annotations.Nullable;
  * double-quoted YAML scalar, escaped so that {@link DirectoryYaml} reads back exactly the value written; the
  * memberships are written in ascending order of team and role, so one entry has one form. The field names are the
  * constants of {@link PersonIndex}, which reads them, defined once: {@code subject-hash} and {@code confirmed} for a
- * bound entry only, then {@code name}, {@code memberships} and {@code since}.
+ * bound entry only, then {@code name}, {@code memberships}, {@code contacts} (in their given order),
+ * {@code initials} and {@code image} when the entry holds them, and {@code since}.
  */
 final class PersonYaml {
 
@@ -82,24 +84,30 @@ final class PersonYaml {
     }
 
     /**
-     * Emits a person entry.
+     * Emits a person entry: {@code contacts}, {@code initials} and {@code image} only when the member holds them.
      *
      * @param subjectHash the subject hash of a bound entry, or {@code null} for an unbound one
      * @param confirmed   the date of the last confirmation of a bound entry, or {@code null} for an unbound one
-     * @param name        the name of the person, non-blank and free of unpaired surrogates
-     * @param memberships the memberships
+     * @param member      the member: its name non-blank and free of unpaired surrogates, its memberships, contacts,
+     *                    initials and image reference; its pseudonym names the file and is not written
      * @param since       the date the entry was created
      * @return the content of the entry file, in UTF-8
      */
-    static byte[] entry(@Nullable String subjectHash, @Nullable LocalDate confirmed, String name,
-            Set<Membership> memberships, LocalDate since) {
+    static byte[] entry(@Nullable String subjectHash, @Nullable LocalDate confirmed, PersonEntry.Member member,
+            LocalDate since) {
         var text = new StringBuilder();
         if (subjectHash != null && confirmed != null) {
             appendScalar(text, Key.SUBJECT_HASH, subjectHash);
             appendScalar(text, Key.CONFIRMED, confirmed.toString());
         }
-        appendScalar(text, Key.NAME, name);
-        appendMemberships(text, memberships, "");
+        appendScalar(text, Key.NAME, member.name());
+        appendMemberships(text, member.memberships(), "");
+        appendContacts(text, member.contacts());
+        String initials = member.initials();
+        if (initials != null) {
+            appendScalar(text, Key.INITIALS, initials);
+        }
+        appendImage(text, member.image());
         appendScalar(text, Key.SINCE, since.toString());
         return text.toString().getBytes(UTF_8);
     }
@@ -133,8 +141,7 @@ final class PersonYaml {
                 || readsBack(content, edited, entry, owned))) {
             return edited;
         }
-        byte[] canonical = entry(entry.subjectHash(), entry.confirmed(), entry.member().name(),
-                entry.member().memberships(), entry.since());
+        byte[] canonical = entry(entry.subjectHash(), entry.confirmed(), entry.member(), entry.since());
         return canonical.length > DirectoryYaml.MAX_FILE_BYTES || canonicalKeepsAll(content, canonical, entry, owned)
                 ? canonical : null;
     }
@@ -363,6 +370,10 @@ final class PersonYaml {
         if (comment < 0) {
             return replacement;
         }
+        if (replacement.isEmpty()) {
+            // the key is removed: its trailing comment stays on a line of its own
+            return line.substring(comment) + "\n";
+        }
         while (comment > 0 && isSpace(line.charAt(comment - 1))) {
             comment--;
         }
@@ -546,14 +557,26 @@ final class PersonYaml {
         }
     }
 
-    /** The block of an owned key with the value the entry holds. */
+    /**
+     * The block of an owned key with the value the entry holds; empty for {@code contacts}, {@code initials} or
+     * {@code image} the entry does not hold, so the key is removed.
+     */
     private static String block(Key key, PersonIndex.Entry entry) {
         var text = new StringBuilder();
+        PersonEntry.Member member = entry.member();
         switch (key) {
             case SUBJECT_HASH -> appendScalar(text, key, Objects.requireNonNull(entry.subjectHash()));
             case CONFIRMED -> appendScalar(text, key, Objects.requireNonNull(entry.confirmed()).toString());
-            case NAME -> appendScalar(text, key, entry.member().name());
-            case MEMBERSHIPS -> appendMemberships(text, entry.member().memberships(), "");
+            case NAME -> appendScalar(text, key, member.name());
+            case MEMBERSHIPS -> appendMemberships(text, member.memberships(), "");
+            case CONTACTS -> appendContacts(text, member.contacts());
+            case INITIALS -> {
+                String initials = member.initials();
+                if (initials != null) {
+                    appendScalar(text, key, initials);
+                }
+            }
+            case IMAGE -> appendImage(text, member.image());
             case SINCE -> appendScalar(text, key, entry.since().toString());
         }
         return text.toString();
@@ -562,6 +585,31 @@ final class PersonYaml {
     /** Appends a top-level key with a double-quoted scalar. */
     private static void appendScalar(StringBuilder text, Key key, String value) {
         text.append(key.yamlName).append(": ").append(quoted(value)).append('\n');
+    }
+
+    /** Appends the key {@code contacts} with its sequence in the given order, nothing for no contact. */
+    private static void appendContacts(StringBuilder text, List<PersonEntry.Contact> contacts) {
+        if (contacts.isEmpty()) {
+            return;
+        }
+        text.append(PersonIndex.CONTACTS).append(":\n");
+        for (PersonEntry.Contact contact : contacts) {
+            text.append("  - ").append(PersonIndex.TYPE).append(": ").append(quoted(contact.type())).append('\n');
+            text.append("    ").append(PersonIndex.VALUE).append(": ").append(quoted(contact.value())).append('\n');
+            if (contact.preferred()) {
+                text.append("    ").append(PersonIndex.PREFERRED).append(": true\n");
+            }
+        }
+    }
+
+    /** Appends the key {@code image} with its format and blob id, nothing for no image. */
+    private static void appendImage(StringBuilder text, PersonEntry.@Nullable Image image) {
+        if (image == null) {
+            return;
+        }
+        text.append(PersonIndex.IMAGE).append(":\n");
+        text.append("  ").append(PersonIndex.FORMAT).append(": ").append(quoted(image.format())).append('\n');
+        text.append("  ").append(PersonIndex.ID).append(": ").append(quoted(image.id())).append('\n');
     }
 
     /** The keys of an entry file, in the canonical order of {@link #entry}. */
@@ -578,6 +626,15 @@ final class PersonYaml {
 
         /** {@value PersonIndex#MEMBERSHIPS}. */
         MEMBERSHIPS(PersonIndex.MEMBERSHIPS),
+
+        /** {@value PersonIndex#CONTACTS}, absent for an entry without contacts. */
+        CONTACTS(PersonIndex.CONTACTS),
+
+        /** {@value PersonIndex#INITIALS}, absent for an entry without initials. */
+        INITIALS(PersonIndex.INITIALS),
+
+        /** {@value PersonIndex#IMAGE}, absent for an entry without an image. */
+        IMAGE(PersonIndex.IMAGE),
 
         /** {@value PersonIndex#SINCE}. */
         SINCE(PersonIndex.SINCE);

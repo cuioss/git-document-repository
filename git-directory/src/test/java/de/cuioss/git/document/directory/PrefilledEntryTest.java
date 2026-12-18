@@ -16,6 +16,7 @@
 package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.member;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
@@ -174,7 +175,7 @@ class PrefilledEntryTest {
                     () -> assertFalse(file.contains("subject-hash"), "no subject hash"),
                     () -> assertFalse(file.contains("confirmed"), "no confirmed"),
                     () -> assertTrue(file.contains("since: \"" + TODAY + "\""), "since today"),
-                    () -> assertEquals(new PersonEntry.Member(pseudonym, name, MEMBERSHIPS),
+                    () -> assertEquals(member(pseudonym, name, MEMBERSHIPS),
                             value(persons.entry(pseudonym)), "resolves like a bound entry"),
                     () -> assertEquals(List.of(pseudonym), value(persons.holders(TEAM, ROLE)), "holds its role"),
                     () -> assertEquals(List.of(pseudonym), value(persons.unbound(MEMBERSHIPS)).stream()
@@ -224,7 +225,7 @@ class PrefilledEntryTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             var refused = recorded(persons.save(administrator(persons), attestation(),
-                    new PersonEntry.Member(pseudonym, name, CHANGED)));
+                    member(pseudonym, name, CHANGED)));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
@@ -253,7 +254,7 @@ class PrefilledEntryTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             var refused = recorded(persons.save(administrator(persons), attestation(),
-                    new PersonEntry.Member(pseudonym, name, CHANGED)));
+                    member(pseudonym, name, CHANGED)));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
@@ -280,7 +281,7 @@ class PrefilledEntryTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             var refused = recorded(persons.save(administrator(persons), attestation(),
-                    new PersonEntry.Member(pseudonym, name, CHANGED)));
+                    member(pseudonym, name, CHANGED)));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
@@ -308,7 +309,7 @@ class PrefilledEntryTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             var refused = recorded(persons.save(administrator(persons), attestation(),
-                    new PersonEntry.Member(pseudonym, name, CHANGED)));
+                    member(pseudonym, name, CHANGED)));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
@@ -336,7 +337,7 @@ class PrefilledEntryTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             var refused = recorded(persons.save(administrator(persons), attestation(),
-                    new PersonEntry.Member(pseudonym, name, CHANGED)));
+                    member(pseudonym, name, CHANGED)));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
@@ -364,12 +365,12 @@ class PrefilledEntryTest {
             var administrator = administrator(persons);
             String pseudonym = value(recorded(persons.saveUnbound(administrator, attestation(), word(), withHash)));
             var saved = recorded(persons.save(administrator, attestation(),
-                    new PersonEntry.Member(pseudonym, changedName, changedWithHash)));
+                    member(pseudonym, changedName, changedWithHash)));
 
             assertAll(
-                    () -> assertEquals(new PersonEntry.Member(pseudonym, changedName, changedWithHash), value(saved),
+                    () -> assertEquals(member(pseudonym, changedName, changedWithHash), value(saved),
                             () -> "the save succeeds: " + saved.detail()),
-                    () -> assertEquals(new PersonEntry.Member(pseudonym, changedName, changedWithHash),
+                    () -> assertEquals(member(pseudonym, changedName, changedWithHash),
                             value(persons.entry(pseudonym)), "the entry reads back with those values"));
         }
     }
@@ -388,11 +389,11 @@ class PrefilledEntryTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             var saved = recorded(persons.save(administrator(persons), attestation(),
-                    new PersonEntry.Member(pseudonym, name, CHANGED)));
+                    member(pseudonym, name, CHANGED)));
 
             assertAll(
                     () -> assertEquals(CHANGED, value(saved).memberships(), "saved with the new memberships"),
-                    () -> assertEquals(new PersonEntry.Member(pseudonym, name, CHANGED),
+                    () -> assertEquals(member(pseudonym, name, CHANGED),
                             value(persons.entry(pseudonym)), "the saved entry resolves with the new memberships"));
             assertNotDisclosed(remote.repository(), name);
         }
@@ -423,11 +424,11 @@ class PrefilledEntryTest {
             var refused = recorded(persons.saveUnbound(administrator, attestation(), name, MEMBERSHIPS));
             var notSaved = mainCommit(remote.repository()).getId();
             var changed = recorded(persons.save(administrator, attestation(),
-                    new PersonEntry.Member(existing, word(), CHANGED)));
+                    member(existing, word(), CHANGED)));
 
             assertAll(
                     () -> assertTrue(lastSlot.isOk(), () -> "the last entry file is admitted: " + lastSlot.detail()),
-                    () -> assertEquals(new PersonEntry.Member(value(lastSlot), lastName, MEMBERSHIPS),
+                    () -> assertEquals(member(value(lastSlot), lastName, MEMBERSHIPS),
                             value(persons.entry(value(lastSlot))), "and the directory reads it"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
                             "the new entry is refused"),
@@ -460,7 +461,7 @@ class PrefilledEntryTest {
 
             var newEntry = recorded(persons.saveUnbound(administrator, attestation(), oversizedName, MEMBERSHIPS));
             var change = recorded(persons.save(administrator, attestation(),
-                    new PersonEntry.Member(pseudonym, prefilled, oversizedMemberships)));
+                    member(pseudonym, prefilled, oversizedMemberships)));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), newEntry.outcome(),
@@ -472,7 +473,7 @@ class PrefilledEntryTest {
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
                     () -> assertEquals(before, fileOnMain(remote.repository(), path(pseudonym)).orElse(""),
                             "the entry is unchanged"),
-                    () -> assertEquals(new PersonEntry.Member(pseudonym, prefilled, MEMBERSHIPS),
+                    () -> assertEquals(member(pseudonym, prefilled, MEMBERSHIPS),
                             value(persons.entry(pseudonym)), "and stays readable"));
             assertNotDisclosed(remote.repository(), prefilled, oversizedName);
         }
@@ -494,19 +495,19 @@ class PrefilledEntryTest {
             String pseudonym = value(persons.saveUnbound(administrator, attestation(), prefilled, MEMBERSHIPS));
 
             var change = recorded(persons.save(administrator, attestation(),
-                    new PersonEntry.Member(pseudonym, changed, CHANGED)));
+                    member(pseudonym, changed, CHANGED)));
             var afterChange = value(persons.entry(pseudonym));
             var bound = recorded(persons.bind(pseudonym, AUTHORITY, subject, entered, CHANGED, attestation()));
             var login = recorded(persons.login(AUTHORITY, subject));
             ObjectId boundTip = mainCommit(remote.repository()).getId();
             var afterBinding = recorded(persons.save(administrator, attestation(),
-                    new PersonEntry.Member(pseudonym, word(), MEMBERSHIPS)));
+                    member(pseudonym, word(), MEMBERSHIPS)));
             String file = fileOnMain(remote.repository(), path(pseudonym)).orElse("");
 
             assertAll(
-                    () -> assertEquals(new PersonEntry.Member(pseudonym, changed, CHANGED), value(change),
+                    () -> assertEquals(member(pseudonym, changed, CHANGED), value(change),
                             "the change is saved"),
-                    () -> assertEquals(new PersonEntry.Member(pseudonym, changed, CHANGED), afterChange,
+                    () -> assertEquals(member(pseudonym, changed, CHANGED), afterChange,
                             "and resolves at once"),
                     () -> assertEquals(pseudonym, value(bound), "a first login binds it"),
                     () -> assertEquals(pseudonym, value(login), "the user logs in under its pseudonym"),
@@ -535,17 +536,17 @@ class PrefilledEntryTest {
         try (var ignored = attached(remote, alias, persons)) {
             var administrator = administrator(persons);
             var change = recorded(persons.save(administrator, attestation(),
-                    new PersonEntry.Member(pseudonym, changed, CHANGED)));
+                    member(pseudonym, changed, CHANGED)));
             String file = fileOnMain(remote.repository(), path(pseudonym)).orElse("");
 
             assertAll(
-                    () -> assertEquals(new PersonEntry.Member(pseudonym, changed, CHANGED), value(change),
+                    () -> assertEquals(member(pseudonym, changed, CHANGED), value(change),
                             "the change is saved"),
                     () -> assertEquals("# kept by the operator\nname: \"" + changed + "\"\nmemberships:\n"
                             + "  - team: \"team:payments\"\n    role: \"role:reviewer\"\n"
                             + "  - team: \"team:platform\"\n    role: \"" + ROLE + "\"\n" + keptTail, file,
                             "name and memberships are written, every other line is kept as written"),
-                    () -> assertEquals(new PersonEntry.Member(pseudonym, changed, CHANGED),
+                    () -> assertEquals(member(pseudonym, changed, CHANGED),
                             value(persons.entry(pseudonym)), "and resolves at once"));
             assertNotDisclosed(remote.repository(), prefilled, changed);
         }
@@ -567,7 +568,7 @@ class PrefilledEntryTest {
             ObjectId boundTip = mainCommit(remote.repository()).getId();
 
             var stale = recorded(administering.save(administrator, attestation(),
-                    new PersonEntry.Member(pseudonym, word(), MEMBERSHIPS)));
+                    member(pseudonym, word(), MEMBERSHIPS)));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), stale.outcome(),
@@ -597,7 +598,7 @@ class PrefilledEntryTest {
             TestLoggerFactory.getTestHandler().clearRecords();
 
             var unchanged = recorded(administering.save(administrator, attestation(),
-                    new PersonEntry.Member(pseudonym, name, MEMBERSHIPS)));
+                    member(pseudonym, name, MEMBERSHIPS)));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), unchanged.outcome(),
@@ -627,10 +628,10 @@ class PrefilledEntryTest {
             TestLoggerFactory.getTestHandler().clearRecords();
 
             var unchanged = recorded(persons.save(administrator, attestation(),
-                    new PersonEntry.Member(pseudonym, name, MEMBERSHIPS)));
+                    member(pseudonym, name, MEMBERSHIPS)));
 
             assertAll(
-                    () -> assertEquals(new PersonEntry.Member(pseudonym, name, MEMBERSHIPS), value(unchanged),
+                    () -> assertEquals(member(pseudonym, name, MEMBERSHIPS), value(unchanged),
                             "the unchanged entry"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.INFO, PERSON_SAVED));
@@ -654,7 +655,7 @@ class PrefilledEntryTest {
 
             var newEntry = recorded(persons.saveUnbound(unboundAuthor, attestation(), word(), MEMBERSHIPS));
             var change = recorded(persons.save(unboundAuthor, attestation(),
-                    new PersonEntry.Member(pseudonym, word(), MEMBERSHIPS)));
+                    member(pseudonym, word(), MEMBERSHIPS)));
 
             assertAll(
                     () -> assertEquals(pseudonym, resolved, "the author resolves to the unbound entry's pseudonym"),

@@ -30,6 +30,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -50,13 +51,17 @@ import org.jspecify.annotations.Nullable;
  * id or the fact that it is unreadable. The value is immutable, so {@link Catalogs} publishes it whole and a resolution
  * reads it without a lock.
  * <p>
- * The catalogs are {@code role} from {@value #ROLES}, {@code team} from {@value #TEAMS} and every application catalog of
- * the configuration, read from its list file or from its directory of one file {@code <id>.yaml} per entry. A list file
+ * The catalogs are {@code role} from {@value #ROLES}, {@code team} from {@value #TEAMS}, {@code communication-type} from
+ * {@value #COMMUNICATION_TYPES} and every application catalog of the configuration, read from its list file or from its
+ * directory of one file {@code <id>.yaml} per entry. A list file
  * holds a sequence of entries at its root, an entry file one entry, an entry a mapping with the common fields
  * {@code id} (required, {@code [A-Za-z0-9_-]+}, unique in the catalog), {@code name} (required, a non-blank string),
  * {@code description} (optional string) and {@code retired} (optional boolean, default {@code false}); a team may carry
  * {@code parent}, the reference {@code team:<id>} of another team of the catalog, and no chain of parents may return to
- * the team it started from. Roles and teams hold no other key; an application entry may hold further fields, and every
+ * the team it started from. A communication type requires {@value #PATTERN_KEY}, a Java regular expression
+ * ({@link Pattern}) that must compile and that a contact value must match whole; the library ships no communication
+ * type, and {@code internal} is an id like any other. Roles, teams and communication types hold no other key; an
+ * application entry may hold further fields, and every
  * application entry is validated against the schema of its catalog with {@link SchemaValidator} of {@code git-forms},
  * the keyword {@code required} included; the id of an entry file must be its file name. A missing file or directory is
  * an empty catalog; a directory holds at most {@value #MAX_ENTRY_FILES} entry files. A file that breaks a rule, a
@@ -87,6 +92,12 @@ final class CatalogSnapshot {
 
     /** The list file of the catalog {@code team}. */
     static final String TEAMS = "catalog/teams.yaml";
+
+    /** The list file of the catalog {@code communication-type}. */
+    static final String COMMUNICATION_TYPES = "catalog/communication-types.yaml";
+
+    /** The key of a communication type that holds the regular expression a contact value must match whole. */
+    static final String PATTERN_KEY = "pattern";
 
     /** The detail of a resolution in an unreadable catalog. */
     static final String UNREADABLE = "catalog: unreadable";
@@ -120,6 +131,10 @@ final class CatalogSnapshot {
     /** The keys of a team: those of a role and {@code parent}, derived so that the two cannot drift. */
     private static final Set<String> TEAM_KEYS = Stream.concat(ROLE_KEYS.stream(), Stream.of(PARENT))
             .collect(Collectors.toUnmodifiableSet());
+
+    /** The keys of a communication type: those of a role and {@code pattern}, derived so that the two cannot drift. */
+    private static final Set<String> COMMUNICATION_TYPE_KEYS = Stream
+            .concat(ROLE_KEYS.stream(), Stream.of(PATTERN_KEY)).collect(Collectors.toUnmodifiableSet());
 
     /** The text logged in place of the path of an entry file whose name is no id, since the name may be a value. */
     static final String NOT_AN_ID_FILE = "(file name is no id)";
@@ -219,6 +234,7 @@ final class CatalogSnapshot {
                 validation, log, reuse);
         reader.listCatalog(DirectoryConfiguration.ROLE, ROLES, Shape.ROLE);
         reader.listCatalog(DirectoryConfiguration.TEAM, TEAMS, Shape.TEAM);
+        reader.listCatalog(DirectoryConfiguration.COMMUNICATION_TYPE, COMMUNICATION_TYPES, Shape.COMMUNICATION_TYPE);
         for (DirectoryConfiguration.Catalog catalog : configuration.catalogs()) {
             reader.application(catalog);
         }
@@ -226,7 +242,8 @@ final class CatalogSnapshot {
     }
 
     /**
-     * Returns what a read of the catalogs reads of a tip: the list files {@value #ROLES} and {@value #TEAMS}, the list
+     * Returns what a read of the catalogs reads of a tip: the list files {@value #ROLES}, {@value #TEAMS} and
+     * {@value #COMMUNICATION_TYPES}, the list
      * file or the directory of every application catalog of the configuration and the file of its schema. A directory
      * catalog reads only the entry files {@code <id>.yaml} directly in its directory, so its directory is bound by
      * {@value #MAX_ENTRY_FILES}; the tip holds at most one entry file beyond it, which is still read as above the bound.
@@ -235,7 +252,7 @@ final class CatalogSnapshot {
      * @return the scope, for {@link MainTip#read(org.eclipse.jgit.lib.Repository, MainTip.Scope)}
      */
     static MainTip.Scope scope(DirectoryConfiguration configuration) {
-        Set<String> files = new HashSet<>(List.of(ROLES, TEAMS));
+        Set<String> files = new HashSet<>(List.of(ROLES, TEAMS, COMMUNICATION_TYPES));
         Map<String, Integer> directories = new HashMap<>();
         for (DirectoryConfiguration.Catalog catalog : configuration.catalogs()) {
             files.add(catalog.schema());
@@ -439,7 +456,7 @@ final class CatalogSnapshot {
 
     /** The shape of an entry: the keys it may hold. */
     private enum Shape {
-        ROLE, TEAM, APPLICATION
+        ROLE, TEAM, COMMUNICATION_TYPE, APPLICATION
     }
 
     /**
@@ -822,6 +839,9 @@ final class CatalogSnapshot {
             boolean retired = checkRetired(keys, at);
             @Nullable String parent = shape == Shape.TEAM ? checkParent(keys, at) : null;
             Map<String, @Nullable Object> fields = new LinkedHashMap<>();
+            if (shape == Shape.COMMUNICATION_TYPE) {
+                fields.put(PATTERN_KEY, checkPattern(keys, at));
+            }
             if (shape == Shape.APPLICATION) {
                 validate(validation, Objects.requireNonNull(schema), keys, at);
                 fields.putAll(applicationFields(keys));
@@ -850,6 +870,7 @@ final class CatalogSnapshot {
             return switch (shape) {
                 case ROLE -> ROLE_KEYS.contains(key);
                 case TEAM -> TEAM_KEYS.contains(key);
+                case COMMUNICATION_TYPE -> COMMUNICATION_TYPE_KEYS.contains(key);
                 case APPLICATION -> true;
             };
         }
@@ -923,6 +944,26 @@ final class CatalogSnapshot {
                 throw new Refused(at + "." + PARENT + ": not a reference team:<id>");
             }
             return reference;
+        }
+
+        /**
+         * Checks the required pattern of a communication type: a string that compiles as a Java regular expression. The
+         * refusal names the key path and the rule, never the pattern.
+         */
+        private static String checkPattern(Map<String, @Nullable Object> keys, String at) {
+            if (!keys.containsKey(PATTERN_KEY)) {
+                throw new Refused(at + "." + PATTERN_KEY + ": missing key");
+            }
+            if (!(keys.get(PATTERN_KEY) instanceof String pattern)) {
+                throw new Refused(at + "." + PATTERN_KEY + ": not a string");
+            }
+            try {
+                Pattern.compile(pattern);
+            } catch (PatternSyntaxException e) {
+                // the exception is not carried, because its text holds the pattern
+                throw new Refused(at + "." + PATTERN_KEY + ": not a Java regular expression that compiles");
+            }
+            return pattern;
         }
 
         /** Returns the fields of an application entry beyond the common ones, in order. */

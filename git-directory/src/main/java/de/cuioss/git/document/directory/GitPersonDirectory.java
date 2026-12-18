@@ -1043,7 +1043,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (holder.isPresent()) {
                 return DirectoryResult.ok(holder.get());
             }
-            byte[] content = PersonYaml.entry(subjectHash, today, name, memberships, today);
+            byte[] content = PersonYaml.entry(subjectHash, today,
+                    new PersonEntry.Member(pseudonym, name, memberships, List.of(), null, null), today);
             if (tooLarge(content)) {
                 return entryTooLarge();
             }
@@ -1138,7 +1139,8 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
             }
             LocalDate today = LocalDate.now(clock);
-            byte[] content = PersonYaml.entry(subjectHash, today, name, memberships, chosen.get().since());
+            byte[] content = PersonYaml.entry(subjectHash, today,
+                    withNameAndMemberships(chosen.get().member(), name, memberships), chosen.get().since());
             if (tooLarge(content)) {
                 return entryTooLarge();
             }
@@ -1191,7 +1193,17 @@ public final class GitPersonDirectory implements PersonDirectory {
             return new PersonSave.Refuse(refused, null);
         }
         return ownedKeysWritten(path, file.get(), new PersonIndex.Entry(subjectHash, today,
-                onTip.get().since(), new PersonEntry.Member(pseudonym, name, memberships)), BIND_KEYS);
+                onTip.get().since(), withNameAndMemberships(onTip.get().member(), name, memberships)), BIND_KEYS);
+    }
+
+    /**
+     * Returns a member with a new name and new memberships and the contacts, initials and image reference of the
+     * member it replaces.
+     */
+    private static PersonEntry.Member withNameAndMemberships(PersonEntry.Member member, String name,
+            Set<Membership> memberships) {
+        return new PersonEntry.Member(member.pseudonym(), name, memberships, member.contacts(), member.initials(),
+                member.image());
     }
 
     /**
@@ -1316,7 +1328,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             String pseudonym = newPseudonym.get();
             String path = PersonSave.path(pseudonym);
-            byte[] content = PersonYaml.entry(null, null, name, memberships, LocalDate.now(clock));
+            byte[] content = PersonYaml.entry(null, null,
+                    new PersonEntry.Member(pseudonym, name, memberships, List.of(), null, null), LocalDate.now(clock));
             if (tooLarge(content)) {
                 return entryTooLarge();
             }
@@ -1398,7 +1411,9 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return prefillRefused(PersonSave.Reason.ENTRY_BOUND);
             }
             String path = PersonSave.path(pseudonym);
-            byte[] content = PersonYaml.entry(null, null, entry.name(), entry.memberships(), before.get().since());
+            PersonEntry.Member changed = withNameAndMemberships(before.get().member(), entry.name(),
+                    entry.memberships());
+            byte[] content = PersonYaml.entry(null, null, changed, before.get().since());
             if (tooLarge(content)) {
                 return entryTooLarge();
             }
@@ -1416,11 +1431,11 @@ public final class GitPersonDirectory implements PersonDirectory {
                             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
                         }
                         return ownedKeysWritten(path, file.get(), new PersonIndex.Entry(null, null,
-                                onTip.get().since(), entry), SAVE_KEYS);
+                                onTip.get().since(), withNameAndMemberships(onTip.get().member(), entry.name(),
+                                        entry.memberships())), SAVE_KEYS);
                     });
             return switch (result) {
-                case PersonSave.Saved saved -> DirectoryResult.ok(new PersonEntry.Member(pseudonym, entry.name(),
-                        entry.memberships()));
+                case PersonSave.Saved saved -> DirectoryResult.ok(changed);
                 case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
@@ -1561,8 +1576,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             LocalDate today = LocalDate.now(clock);
             String path = PersonSave.path(pseudonym);
-            byte[] content = PersonYaml.entry(before.subjectHash(), today, before.member().name(),
-                    before.member().memberships(), before.since());
+            byte[] content = PersonYaml.entry(before.subjectHash(), today, before.member(), before.since());
             PersonSave.Result result = saved("confirm", author.expecting(authorPseudonym), pseudonym,
                     List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
                         if (namesUnbound(tip, authorPseudonym)) {

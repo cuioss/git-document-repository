@@ -16,6 +16,7 @@
 package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.member;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
@@ -257,7 +258,7 @@ class IdentityScopeTest {
             var prefilled = persons.saveUnbound(administrator, attestation(), word(), MEMBERSHIPS);
             scripted.switchAfter(1);
             var changed = persons.save(administrator, attestation(),
-                    new PersonEntry.Member(unbound, word(), MEMBERSHIPS));
+                    member(unbound, word(), MEMBERSHIPS));
             scripted.switchAfter(1);
             var confirmed = persons.confirm(bound, administrator, attestation());
             scripted.switchAfter(1);

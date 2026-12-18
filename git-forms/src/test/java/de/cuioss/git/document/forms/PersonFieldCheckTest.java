@@ -98,7 +98,8 @@ class PersonFieldCheckTest {
     }
 
     private static StoreResult<PersonEntry> member(String pseudonym) {
-        return StoreResult.ok(new PersonEntry.Member(pseudonym, "Name of " + pseudonym, Set.of()));
+        return StoreResult.ok(new PersonEntry.Member(pseudonym, "Name of " + pseudonym, Set.of(), List.of(), null,
+                null));
     }
 
     private static StoreResult<PersonEntry> formerMember(String pseudonym) {

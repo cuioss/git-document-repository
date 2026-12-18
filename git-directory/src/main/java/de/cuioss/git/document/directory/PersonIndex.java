@@ -18,6 +18,7 @@ package de.cuioss.git.document.directory;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -29,6 +30,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 
 import de.cuioss.git.document.store.Membership;
@@ -45,8 +47,13 @@ import org.jspecify.annotations.Nullable;
  * Every file {@code persons/<pseudonym>.yaml} directly below {@value #PERSONS} is an entry: a mapping with
  * {@code subject-hash} (64 lowercase hex digits) and {@code confirmed} (an ISO 8601 calendar date), present together for
  * a bound entry and absent together for an unbound one, {@code name} (a non-blank string), {@code memberships} (a
- * sequence of mappings with the non-blank strings {@code team} and {@code role}, kept verbatim) and {@code since} (an
- * ISO 8601 calendar date); further keys are ignored, since the operator may extend the schema. An entry that breaks a
+ * sequence of mappings with the non-blank strings {@code team} and {@code role}, kept verbatim), the optional
+ * {@code contacts} (a sequence of mappings with the non-blank strings {@code type} and {@code value} and the optional
+ * boolean {@code preferred}, in their order), the optional {@code initials} (2 to 6 letters A-Z), the optional
+ * {@code image} (a mapping with {@code format} and {@code id}, the 40 lowercase hex digits of the image blob; the index
+ * holds this reference only, never the bytes) and {@code since} (an ISO 8601 calendar date); an entry without
+ * {@code contacts}, {@code initials} or {@code image} reads with none. Further keys are ignored, since the operator may
+ * extend the schema. An entry that breaks a
  * rule, whose file name is no pseudonym or whose file is larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes is left
  * out and logged as {@code GIT_DIRECTORY-100} with its path and the rule, or with {@value #UNNAMED_ENTRY} in place of
  * the path of a file whose name is no pseudonym, since that name may be a person's; of two entries with one subject hash the first
@@ -127,6 +134,39 @@ final class PersonIndex {
 
     /** The role of a membership. */
     static final String ROLE = "role";
+
+    /** The contacts of an entry. */
+    static final String CONTACTS = "contacts";
+
+    /** The communication type of a contact. */
+    static final String TYPE = "type";
+
+    /** The value of a contact. */
+    static final String VALUE = "value";
+
+    /** Whether a contact is the preferred one of its type. */
+    static final String PREFERRED = "preferred";
+
+    /** The initials of an entry. */
+    static final String INITIALS = "initials";
+
+    /** The reference to the profile image of an entry. */
+    static final String IMAGE = "image";
+
+    /** The format of the profile image. */
+    static final String FORMAT = "format";
+
+    /** The blob id of the profile image. */
+    static final String ID = "id";
+
+    /** The form of the initials an entry holds: 2 to 6 letters A to Z. */
+    static final Pattern INITIALS_FORM = Pattern.compile("[A-Z]{2,6}");
+
+    /** The form of the format of a profile image. */
+    private static final Pattern FORMAT_FORM = Pattern.compile("[a-z0-9]+");
+
+    /** The form of the blob id of a profile image: 40 lowercase hex digits. */
+    private static final Pattern BLOB_ID_FORM = Pattern.compile("[0-9a-f]{40}");
 
     /** The position of the root of an entry file, in a rule. */
     private static final String ROOT = "the root";
@@ -315,8 +355,63 @@ final class PersonIndex {
             throw new Refused(NAME + ": not a non-blank string");
         }
         Set<Membership> memberships = memberships(keys.get(MEMBERSHIPS), MEMBERSHIPS);
+        List<PersonEntry.Contact> contacts = keys.containsKey(CONTACTS) ? contacts(keys.get(CONTACTS)) : List.of();
+        @Nullable String initials = keys.containsKey(INITIALS) ? initials(keys.get(INITIALS)) : null;
+        PersonEntry.@Nullable Image image = keys.containsKey(IMAGE) ? image(keys.get(IMAGE)) : null;
         LocalDate since = date(keys, SINCE, ROOT);
-        return new Entry(subjectHash, confirmed, since, new PersonEntry.Member(pseudonym, name, memberships));
+        return new Entry(subjectHash, confirmed, since,
+                new PersonEntry.Member(pseudonym, name, memberships, contacts, initials, image));
+    }
+
+    /**
+     * Checks a sequence of contacts, each a mapping with the strings {@code type} and {@code value} and the optional
+     * boolean {@code preferred}; the catalog of the types is checked by a write, not by the reading.
+     */
+    private static List<PersonEntry.Contact> contacts(@Nullable Object value) {
+        if (!(value instanceof List<?> items)) {
+            throw new Refused(CONTACTS + ": not a sequence");
+        }
+        List<PersonEntry.Contact> contacts = new ArrayList<>(items.size());
+        for (int index = 0; index < items.size(); index++) {
+            String at = CONTACTS + "[" + index + "]";
+            if (!(items.get(index) instanceof Map<?, ?> item)) {
+                throw new Refused(at + ": not a mapping");
+            }
+            if (!(item.get(TYPE) instanceof String type) || type.isBlank()) {
+                throw new Refused(at + "." + TYPE + ": not a non-blank string");
+            }
+            if (!(item.get(VALUE) instanceof String text) || text.isBlank()) {
+                throw new Refused(at + "." + VALUE + ": not a non-blank string");
+            }
+            @Nullable Object preferred = item.get(PREFERRED);
+            if (item.containsKey(PREFERRED) && !(preferred instanceof Boolean)) {
+                throw new Refused(at + "." + PREFERRED + ": not a boolean");
+            }
+            contacts.add(new PersonEntry.Contact(type, text, Boolean.TRUE.equals(preferred)));
+        }
+        return List.copyOf(contacts);
+    }
+
+    /** Checks the initials: 2 to 6 letters A to Z. */
+    private static String initials(@Nullable Object value) {
+        if (!(value instanceof String initials) || !INITIALS_FORM.matcher(initials).matches()) {
+            throw new Refused(INITIALS + ": not 2 to 6 letters A-Z");
+        }
+        return initials;
+    }
+
+    /** Checks the reference to the profile image: a mapping with the strings {@code format} and {@code id}. */
+    private static PersonEntry.Image image(@Nullable Object value) {
+        if (!(value instanceof Map<?, ?> keys)) {
+            throw new Refused(IMAGE + ": not a mapping");
+        }
+        if (!(keys.get(FORMAT) instanceof String format) || !FORMAT_FORM.matcher(format).matches()) {
+            throw new Refused(IMAGE + "." + FORMAT + ": not of the form " + FORMAT_FORM.pattern());
+        }
+        if (!(keys.get(ID) instanceof String id) || !BLOB_ID_FORM.matcher(id).matches()) {
+            throw new Refused(IMAGE + "." + ID + ": not 40 lowercase hex digits");
+        }
+        return new PersonEntry.Image(format, id);
     }
 
     /**

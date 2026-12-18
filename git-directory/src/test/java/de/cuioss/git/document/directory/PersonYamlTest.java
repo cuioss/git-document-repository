@@ -23,11 +23,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
 
 import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonEntry;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,9 +38,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * GDR-DIR-3, GDR-DIR-5 and GDR-DIR-7: the search of {@link PersonYaml#holdsComment} for a comment the edit of an entry
- * file would drop, which tells a real comment from a {@code #} inside a quoted value.
+ * file would drop, which tells a real comment from a {@code #} inside a quoted value; GDR-DIR-16: the keys
+ * {@code contacts}, {@code initials} and {@code image} written, read back and edited line by line.
  */
-@DisplayName("PersonYaml: the comment search")
+@DisplayName("PersonYaml: the comment search and the keys of an entry")
 class PersonYamlTest {
 
     private static final String PSEUDONYM = "p-00000000000000000000000001";
@@ -276,7 +279,7 @@ class PersonYamlTest {
         String name = "Ada" + character + "Lovelace";
         var membership = new Membership("team:a" + character + "b", "role:c" + character + "d");
         LocalDate date = LocalDate.of(2026, 1, 1);
-        byte[] emitted = PersonYaml.entry("a".repeat(64), date.plusDays(1), name, Set.of(membership), date);
+        byte[] emitted = PersonYaml.entry("a".repeat(64), date.plusDays(1), member(name, Set.of(membership)), date);
 
         var read = PersonIndex.parse(emitted, PSEUDONYM);
 
@@ -293,13 +296,110 @@ class PersonYamlTest {
         LocalDate date = LocalDate.of(2026, 1, 1);
         Set<Membership> memberships = Set.of(new Membership("Team #1", "C#"),
                 new Membership("a|b > c", "x [y] {z}, \"q\" # r"));
-        String bound = new String(PersonYaml.entry("hash", date.plusDays(1), "Ada | > [ # Lovelace", memberships,
-                date), UTF_8);
-        String unbound = new String(PersonYaml.entry(null, null, "Ada", Set.of(), date), UTF_8);
+        String bound = new String(PersonYaml.entry("hash", date.plusDays(1),
+                member("Ada | > [ # Lovelace", memberships), date), UTF_8);
+        String unbound = new String(PersonYaml.entry(null, null, member("Ada", Set.of()), date), UTF_8);
         String erasure = new String(PersonYaml.erasureItem("p", date, memberships), UTF_8);
+        String attributed = new String(PersonYaml.entry("hash", date.plusDays(1), attributed("Ada"), date), UTF_8);
         assertAll(
                 () -> assertFalse(PersonYaml.holdsComment(bound), bound),
                 () -> assertFalse(PersonYaml.holdsComment(unbound), unbound),
-                () -> assertFalse(PersonYaml.holdsComment(erasure), erasure));
+                () -> assertFalse(PersonYaml.holdsComment(erasure), erasure),
+                () -> assertFalse(PersonYaml.holdsComment(attributed), attributed));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-16: contacts in their order, initials and the image reference read back as written")
+    void shouldRoundTripContactsInitialsAndImage() {
+        LocalDate date = LocalDate.of(2026, 1, 1);
+        var member = attributed("Ada");
+        byte[] emitted = PersonYaml.entry("a".repeat(64), date.plusDays(1), member, date);
+
+        var read = PersonIndex.parse(emitted, PSEUDONYM);
+
+        assertAll(
+                () -> assertTrue(read.isPresent(), () -> "the emitted entry reads: " + new String(emitted, UTF_8)),
+                () -> assertEquals(member.contacts(), read.orElseThrow().member().contacts(), "the contacts in order"),
+                () -> assertEquals(member.initials(), read.orElseThrow().member().initials(), "the initials"),
+                () -> assertEquals(member.image(), read.orElseThrow().member().image(), "the image reference"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-16: an entry without contacts, initials and image is written without the keys and reads with none")
+    void shouldReadEntryWithoutAttributes() {
+        LocalDate date = LocalDate.of(2026, 1, 1);
+        String emitted = new String(PersonYaml.entry("a".repeat(64), date.plusDays(1), member("Ada", Set.of()), date),
+                UTF_8);
+
+        var written = PersonIndex.parse(emitted.getBytes(UTF_8), PSEUDONYM).orElseThrow().member();
+        var handWritten = PersonIndex.parse((BOUND_HEAD + "confirmed: 2020-01-01\n" + BOUND_TAIL).getBytes(UTF_8),
+                PSEUDONYM).orElseThrow().member();
+
+        assertAll(
+                () -> assertFalse(emitted.contains(PersonIndex.CONTACTS), "no key contacts"),
+                () -> assertFalse(emitted.contains(PersonIndex.INITIALS), "no key initials"),
+                () -> assertFalse(emitted.contains(PersonIndex.IMAGE), "no key image"),
+                () -> assertTrue(written.contacts().isEmpty(), "no contacts read"),
+                () -> assertTrue(handWritten.contacts().isEmpty(), "a hand-written entry holds no contacts"),
+                () -> assertNull(handWritten.initials(), "and no initials"),
+                () -> assertNull(handWritten.image(), "and no image"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-16: updated() inserts contacts, initials and image before since, keeps every comment and further key, and removes them again")
+    void shouldUpdateNewKeysLineByLine() {
+        String original = BOUND_HEAD + "confirmed: 2020-01-01\nname: x\nmemberships: []\n# kept by the operator\n"
+                + "nickname: \"Ada\"\nsince: 2020-01-01\n";
+        byte[] content = original.getBytes(UTF_8);
+        PersonIndex.Entry read = PersonIndex.parse(content, PSEUDONYM).orElseThrow();
+        var attributes = attributed(read.member().name());
+        var with = new PersonEntry.Member(PSEUDONYM, read.member().name(), read.member().memberships(),
+                attributes.contacts(), attributes.initials(), attributes.image());
+        Set<PersonYaml.Key> owned = Set.of(PersonYaml.Key.CONTACTS, PersonYaml.Key.INITIALS, PersonYaml.Key.IMAGE);
+
+        byte @Nullable [] added = PersonYaml.updated(content, new PersonIndex.Entry(read.subjectHash(),
+                read.confirmed(), read.since(), with), owned);
+        String addedText = text(added);
+        var addedEntry = PersonIndex.parse(addedText.getBytes(UTF_8), PSEUDONYM).orElseThrow();
+        byte @Nullable [] removed = PersonYaml.updated(addedText.getBytes(UTF_8), read, owned);
+
+        assertAll(
+                () -> assertTrue(addedText.startsWith(original.substring(0, original.indexOf("since:"))),
+                        () -> "every line above since is kept: " + addedText),
+                () -> assertTrue(addedText.endsWith("since: 2020-01-01\n"), () -> "since stays last: " + addedText),
+                () -> assertEquals(with.contacts(), addedEntry.member().contacts(), "the contacts"),
+                () -> assertEquals(with.initials(), addedEntry.member().initials(), "the initials"),
+                () -> assertEquals(with.image(), addedEntry.member().image(), "the image"),
+                () -> assertEquals(original, text(removed), "removing the keys restores the file"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-16: updated() keeps the trailing comment of the line of the initials")
+    void shouldKeepCommentOfInitials() {
+        String original = BOUND_HEAD + "confirmed: 2020-01-01\nname: x\nmemberships: []\n"
+                + "initials: \"AB\" # chosen by the person\nsince: 2020-01-01\n";
+        byte[] content = original.getBytes(UTF_8);
+        PersonIndex.Entry read = PersonIndex.parse(content, PSEUDONYM).orElseThrow();
+        var changed = new PersonEntry.Member(read.member().pseudonym(), read.member().name(),
+                read.member().memberships(), List.of(), "CD", null);
+
+        byte @Nullable [] updated = PersonYaml.updated(content, new PersonIndex.Entry(read.subjectHash(),
+                read.confirmed(), read.since(), changed), Set.of(PersonYaml.Key.INITIALS));
+
+        assertEquals(original.replace("\"AB\"", "\"CD\""), text(updated), "the comment is kept after the new value");
+    }
+
+    /** A member with a name and memberships and no contacts, initials or image. */
+    private static PersonEntry.Member member(String name, Set<Membership> memberships) {
+        return new PersonEntry.Member(PSEUDONYM, name, memberships, List.of(), null, null);
+    }
+
+    /** A member with two e-mail contacts, the second preferred, a phone, the initials and an image reference. */
+    private static PersonEntry.Member attributed(String name) {
+        return new PersonEntry.Member(PSEUDONYM, name, Set.of(new Membership("Team #1", "C#")), List.of(
+                new PersonEntry.Contact("email", "ada@example.org", false),
+                new PersonEntry.Contact("email", "a.lovelace@example.org", true),
+                new PersonEntry.Contact("phone", "+44 20 7946 0000", false)),
+                "ADL", new PersonEntry.Image("png", "0123456789abcdef0123456789abcdef01234567"));
     }
 }

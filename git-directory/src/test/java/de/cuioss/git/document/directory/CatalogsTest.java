@@ -101,6 +101,21 @@ class CatalogsTest {
               parent: team:payments
             """;
 
+    /** The communication types of the documented example: e-mail, phone and the retired mobile. */
+    private static final String COMMUNICATION_TYPES = """
+            - id: email
+              name: E-mail
+              description: An e-mail address
+              pattern: '[^@\\s]+@[^@\\s]+'
+            - id: phone
+              name: Phone
+              pattern: '\\+?[0-9 ]+'
+            - id: mobile
+              name: Mobile
+              pattern: '\\+?[0-9 ]+'
+              retired: true
+            """;
+
     private static final String SYSTEM_SCHEMA = """
             {"type": "object",
              "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "owner": {"type": "string"}},
@@ -493,7 +508,71 @@ class CatalogsTest {
 
             assertAll(
                     () -> assertFalse(resolves(catalogs, "role", "auditor"), "no role"),
-                    () -> assertFalse(resolves(catalogs, "team", "payments"), "no team"));
+                    () -> assertFalse(resolves(catalogs, "team", "payments"), "no team"),
+                    () -> assertTrue(catalogs.resolve(DirectoryConfiguration.COMMUNICATION_TYPE, "email").isOk(),
+                            "an empty catalog of communication types, readable"),
+                    () -> assertFalse(resolves(catalogs, DirectoryConfiguration.COMMUNICATION_TYPE, "email"),
+                            "no communication type"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-16: the catalog communication-type reads its entries with the pattern of each, a retired one included")
+    void shouldReadCommunicationTypes(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put(CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES);
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var email = value(catalogs.entry("communication-type:email"));
+            var mobile = value(catalogs.entry("communication-type:mobile"));
+
+            assertAll(
+                    () -> assertEquals(new CatalogEntry(DirectoryConfiguration.COMMUNICATION_TYPE, "email", "E-mail",
+                            "An e-mail address", false, null,
+                            Map.of(CatalogSnapshot.PATTERN_KEY, "[^@\\s]+@[^@\\s]+")), email, "a type with its pattern"),
+                    () -> assertTrue(resolves(catalogs, DirectoryConfiguration.COMMUNICATION_TYPE, "phone"),
+                            "a second type"),
+                    () -> assertTrue(mobile.retired(), "a retired type is returned as retired"),
+                    () -> assertTrue(resolves(catalogs, "role", "auditor"), "the other catalogs stay readable"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-16 and GDR-NFR-3: a missing pattern, a pattern that does not compile or an unknown key makes the catalog communication-type unreadable, logged without the pattern")
+    void shouldRefuseMalformedCommunicationTypes(@Remote LocalRemote remote) throws Exception {
+        var planted = word();
+        var cases = Map.of(
+                "- id: email\n  name: E-mail\n", "[0].pattern: missing key",
+                "- id: email\n  name: E-mail\n  pattern: '(" + planted + "'\n",
+                "[0].pattern: not a Java regular expression that compiles",
+                "- id: email\n  name: E-mail\n  pattern: '.+'\n  channel: " + planted + "\n", "[0]: unknown key",
+                "- id: email\n  name: E-mail\n  pattern: 7\n", "[0].pattern: not a string");
+
+        for (Map.Entry<String, String> refused : cases.entrySet()) {
+            var files = files();
+            files.put(CatalogSnapshot.COMMUNICATION_TYPES, refused.getKey());
+            commitOnMain(remote.repository(), files);
+            var alias = word();
+            var catalogs = catalogs(alias);
+
+            try (var opened = opened(remote, alias)) {
+                value(catalogs.attach(opened.writer(), opened.repository()));
+
+                var type = catalogs.resolve(DirectoryConfiguration.COMMUNICATION_TYPE, "email");
+
+                assertAll(refused.getValue(),
+                        () -> assertEquals(StoreOutcome.MALFORMED, type.outcome(), "the catalog is unreadable"),
+                        () -> assertEquals(CatalogSnapshot.UNREADABLE, type.detail(), "the detail names no value"),
+                        () -> assertTrue(resolves(catalogs, "role", "auditor"), "the other catalogs stay readable"),
+                        () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                                CatalogSnapshot.COMMUNICATION_TYPES + ": " + refused.getValue()),
+                        () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, planted));
+            }
         }
     }
 

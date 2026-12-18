@@ -16,6 +16,7 @@
 package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.member;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
@@ -459,7 +460,7 @@ class FirstLoginTest {
 
             assertAll(
                     () -> assertEquals(held, value(created), "the held pseudonym"),
-                    () -> assertEquals(new PersonEntry.Member(held, name, MEMBERSHIPS), value(entry),
+                    () -> assertEquals(member(held, name, MEMBERSHIPS), value(entry),
                             "the next entry returns it"),
                     () -> assertEquals(held, value(login), "the next login is OK"),
                     () -> assertEquals(held, commit.getAuthorIdent().getName(), "the author is the pseudonym"),
@@ -492,7 +493,7 @@ class FirstLoginTest {
             assertAll(
                     () -> assertEquals(prefilled, value(bound), () -> "the bind succeeds: " + bound.detail()),
                     () -> assertEquals(prefilled, value(login), "the next login is OK"),
-                    () -> assertEquals(new PersonEntry.Member(prefilled, name, withHash),
+                    () -> assertEquals(member(prefilled, name, withHash),
                             value(persons.entry(prefilled)), "the entry reads back with those values"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
         }
@@ -804,7 +805,7 @@ class FirstLoginTest {
                     () -> assertEquals(List.of(chosen), candidates.stream().map(PersonEntry.Member::pseudonym)
                             .toList(), "the unbound entry is a candidate"),
                     () -> assertEquals(chosen, value(bound), "bound to the chosen pseudonym"),
-                    () -> assertEquals(new PersonEntry.Member(chosen, name, MEMBERSHIPS), value(entry),
+                    () -> assertEquals(member(chosen, name, MEMBERSHIPS), value(entry),
                             "the next entry returns it with the entered name"),
                     () -> assertEquals(chosen, value(login), "the next login is OK"),
                     () -> assertEquals(chosen, heldAfter, "the pair resolves to the bound entry"),
@@ -937,7 +938,7 @@ class FirstLoginTest {
 
             assertAll(
                     () -> assertEquals(chosen, value(bound), "bound to the chosen pseudonym"),
-                    () -> assertEquals(new PersonEntry.Member(chosen, name, MEMBERSHIPS), value(persons.entry(chosen)),
+                    () -> assertEquals(member(chosen, name, MEMBERSHIPS), value(persons.entry(chosen)),
                             "the bound entry resolves"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
         }
@@ -965,7 +966,7 @@ class FirstLoginTest {
                             + "\"\n    role: \"" + ROLE + "\"\nsince: " + SINCE
                             + "\ncost-centre: \"4711\"\nnotes:\n  - first\n", file,
                             "the owned keys are written, every other line is kept as written"),
-                    () -> assertEquals(new PersonEntry.Member(chosen, name, MEMBERSHIPS), value(persons.entry(chosen)),
+                    () -> assertEquals(member(chosen, name, MEMBERSHIPS), value(persons.entry(chosen)),
                             "the bound entry resolves"),
                     () -> assertEquals(chosen, value(persons.login(AUTHORITY, subject)), "the next login is OK"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
@@ -1030,7 +1031,7 @@ class FirstLoginTest {
                             "the bound entry would be too large"),
                     () -> assertEquals(GitPersonDirectory.ENTRY_TOO_LARGE, bound.detail(), "the detail"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
-                    () -> assertEquals(new PersonEntry.Member(chosen, prefilled, MEMBERSHIPS),
+                    () -> assertEquals(member(chosen, prefilled, MEMBERSHIPS),
                             value(persons.entry(chosen)), "the unbound entry stays readable"),
                     () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, persons.login(AUTHORITY, subject).outcome(),
                             "the pair stays without an entry"));
@@ -1134,7 +1135,7 @@ class FirstLoginTest {
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
                     () -> assertEquals(unboundEntry, fileOnMain(remote.repository(), path(chosen)).orElse(""),
                             "the unbound entry is unchanged"),
-                    () -> assertEquals(new PersonEntry.Member(chosen, prefilled, MEMBERSHIPS),
+                    () -> assertEquals(member(chosen, prefilled, MEMBERSHIPS),
                             value(persons.entry(chosen)), "and stays readable"),
                     () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, persons.login(AUTHORITY, subject).outcome(),
                             "the pair stays without an entry"));

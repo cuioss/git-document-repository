@@ -59,7 +59,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * GDR-NFR-3 for {@code git-directory}: no subject, name or e-mail address placed into person entries,
+ * GDR-NFR-3 for {@code git-directory}: no subject, name, e-mail address or other contact value placed into person
+ * entries,
  * {@code erasures.yaml}, the configuration or the arguments of a call appears in a result detail, an exception message,
  * a log message captured at every level or the rendering of a returned value, across the success and the refusal paths
  * of {@link GitPersonDirectory}, {@link Catalogs} and {@link DirectoryConfiguration}.
@@ -119,7 +120,8 @@ class DirectorySecretsTest {
     private String entry(@Nullable String subjectHash, String name, String email) {
         String bound = subjectHash == null ? "" : "subject-hash: " + subjectHash + "\nconfirmed: 2026-11-18\n";
         return bound + "name: " + name + "\nemail: " + email + "\nmemberships:\n  - team: " + TEAM + "\n    role: "
-                + ROLE + "\nsince: 2026-11-17\n";
+                + ROLE + "\ncontacts:\n  - type: email\n    value: " + email + "\n    preferred: true\n"
+                + "  - type: phone\n    value: " + secrets.next() + "\nsince: 2026-11-17\n";
     }
 
     private String email() {
@@ -137,7 +139,11 @@ class DirectorySecretsTest {
         String duplicate = "p-00000000000000000000000002";
         String unbound = pseudonyms.next();
         String malformed = pseudonyms.next();
+        String malformedContacts = pseudonyms.next();
         Map<String, String> files = new TreeMap<>();
+        files.put(PersonIndex.PERSONS + malformedContacts + ".yaml", "name: " + secrets.next()
+                + "\nmemberships: []\ncontacts:\n  - type: email\n    value: " + email() + "\n    preferred: "
+                + secrets.next() + "\nsince: 2026-11-17\n");
         files.put(PersonIndex.PERSONS + bound + ".yaml", entry(hash, secrets.next(), email()));
         files.put(PersonIndex.PERSONS + duplicate + ".yaml", entry(hash, secrets.next(), email()));
         files.put(PersonIndex.PERSONS + unbound + ".yaml", entry(null, secrets.next(), email()));
@@ -165,7 +171,10 @@ class DirectorySecretsTest {
             var lineFeed = persons.pseudonym(secrets.next() + "\n" + secrets.next(), secrets.next());
             assertEquals(StoreOutcome.MALFORMED, lineFeed.outcome(), "an authority with a line feed");
             detail(lineFeed.detail());
-            for (String each : List.of(bound, duplicate, unbound, malformed, pseudonyms.next(), secrets.next())) {
+            assertEquals(2, value(persons.entry(bound)) instanceof PersonEntry.Member member
+                    ? member.contacts().size() : 0, "the contacts of the bound entry are read");
+            for (String each : List.of(bound, duplicate, unbound, malformed, malformedContacts, pseudonyms.next(),
+                    secrets.next())) {
                 var entry = persons.entry(each);
                 detail(entry.detail());
                 rendering(entry.value());
@@ -221,7 +230,7 @@ class DirectorySecretsTest {
             detail(prefilled.detail());
             rendering(prefilled);
             var saved = persons.save(administrator, attestation(),
-                    new PersonEntry.Member(unbound, secrets.next(), memberships));
+                    new PersonEntry.Member(unbound, secrets.next(), memberships, List.of(), null, null));
             value(saved);
             detail(saved.detail());
             var binding = persons.bind(unbound, bindingAuthority, bindingSubject, secrets.next(), memberships,
@@ -243,7 +252,7 @@ class DirectorySecretsTest {
             detail(persons.bind(bound, secrets.next(), secrets.next(), secrets.next(), memberships, attestation())
                     .detail());
             detail(persons.save(administrator, attestation(),
-                    new PersonEntry.Member(bound, secrets.next(), memberships)).detail());
+                    new PersonEntry.Member(bound, secrets.next(), memberships, List.of(), null, null)).detail());
             detail(persons.confirm(unbound, administrator, attestation()).detail());
             detail(persons.erase(unbound, administrator, attestation()).detail());
             rendering(persons);
@@ -303,7 +312,8 @@ class DirectorySecretsTest {
     void shouldNotDiscloseSecretsOfCatalogsAndConfiguration(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of(CatalogSnapshot.ROLES, "- id: auditor\n  name: Auditor\n  "
                 + secrets.next() + ": " + secrets.next() + "\n", CatalogSnapshot.TEAMS,
-                "- id: payments\n  name: Payments\n"));
+                "- id: payments\n  name: Payments\n", CatalogSnapshot.COMMUNICATION_TYPES,
+                "- id: email\n  name: E-mail\n  pattern: '(" + secrets.next() + "'\n"));
         var alias = word();
         Map<String, Object> refusedSection = directory(alias);
         refusedSection.put("catalogs", List.of(Map.of("name", "system", "file", "/" + secrets.next(), "schema",
@@ -325,7 +335,41 @@ class DirectorySecretsTest {
             detail(unknown.detail());
             detail(catalogs.entry(secrets.next() + ":" + secrets.next()).detail());
             detail(catalogs.entry(secrets.next()).detail());
+            var types = catalogs.resolve(DirectoryConfiguration.COMMUNICATION_TYPE, "email");
+            assertEquals(StoreOutcome.MALFORMED, types.outcome(), "a pattern that does not compile");
+            detail(types.detail());
             rendering(catalogs);
+        }
+
+        assertNoSecret();
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: the check of contacts names no contact value in a refusal")
+    void shouldNotDiscloseContactValues(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of(CatalogSnapshot.COMMUNICATION_TYPES,
+                "- id: email\n  name: E-mail\n  pattern: '[^@ ]+@[^@ ]+'\n"
+                        + "- id: fax\n  name: Fax\n  pattern: '.+'\n  retired: true\n"));
+        var alias = word();
+        var configuration = value(DirectoryConfiguration.from(tree(directory(alias),
+                DirectoryFixtures.EMPTY_DIRECTORY_ID)));
+        var snapshot = CatalogSnapshot.read(value(MainTip.read(remote.repository(),
+                CatalogSnapshot.scope(configuration))), configuration, alias, null);
+        List<List<PersonEntry.Contact>> refused = List.of(
+                List.of(new PersonEntry.Contact(word(), email(), false)),
+                List.of(new PersonEntry.Contact("fax", secrets.next(), false)),
+                List.of(new PersonEntry.Contact("email", secrets.next() + " " + email(), false)),
+                List.of(new PersonEntry.Contact("email", email() + "\n", false)),
+                List.of(new PersonEntry.Contact("email", "a".repeat(Contacts.MAX_VALUE_LENGTH) + email(), false)),
+                List.of(new PersonEntry.Contact("email", email(), true), new PersonEntry.Contact("email", email(),
+                        true)));
+
+        for (List<PersonEntry.Contact> contacts : refused) {
+            var result = Contacts.check(contacts, List.of(), snapshot);
+            assertEquals(StoreOutcome.MALFORMED, result.outcome(), () -> "refused: " + result.detail());
+            detail(result.detail());
+            rendering(result);
+            rendering(contacts);
         }
 
         assertNoSecret();

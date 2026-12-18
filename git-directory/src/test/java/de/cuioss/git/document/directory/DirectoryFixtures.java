@@ -50,6 +50,7 @@ import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
+import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.SigningKeySource;
@@ -114,6 +115,14 @@ final class DirectoryFixtures {
     /** A generated word of lower-case letters, fit for an alias, a name or an id. */
     static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 12, 20).next();
+    }
+
+    /**
+     * A member with a pseudonym, a name and memberships and no contacts, initials or image, as an entry written without
+     * them reads.
+     */
+    static PersonEntry.Member member(String pseudonym, String name, Set<Membership> memberships) {
+        return new PersonEntry.Member(pseudonym, name, memberships, List.of(), null, null);
     }
 
     /** The value of a success of the store, failing the test with the outcome and the detail otherwise. */
