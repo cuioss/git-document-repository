@@ -138,6 +138,9 @@ final class CatalogCheck implements SaveStep {
         if (DirectoryConfiguration.TEAM.equals(catalog)) {
             return CatalogSnapshot.TEAMS;
         }
+        if (DirectoryConfiguration.COMMUNICATION_TYPE.equals(catalog)) {
+            return CatalogSnapshot.COMMUNICATION_TYPES;
+        }
         DirectoryConfiguration.Catalog application = configuration.catalogs().stream()
                 .filter(candidate -> candidate.name().equals(catalog)).findFirst()
                 .orElseThrow(() -> new IllegalStateException("no catalog of the configuration"));

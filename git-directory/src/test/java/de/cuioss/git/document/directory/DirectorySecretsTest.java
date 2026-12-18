@@ -128,6 +128,12 @@ class DirectorySecretsTest {
         return secrets.next() + "@example.org";
     }
 
+    /** Contacts of the types of {@link DirectoryFixtures#COMMUNICATION_TYPES} whose e-mail values are secrets. */
+    private List<PersonEntry.Contact> contacts() {
+        return List.of(new PersonEntry.Contact("email", email(), true), new PersonEntry.Contact("email", email(),
+                false));
+    }
+
     @Test
     @DisplayName("GDR-NFR-3: the person directory git names no subject, name or e-mail address")
     void shouldNotDiscloseSecretsOfThePersonDirectory(@Remote LocalRemote remote) throws Exception {
@@ -157,7 +163,7 @@ class DirectorySecretsTest {
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                      List.of(persons))) {
-            var attach = persons.attach(opened.writer(), opened.repository());
+            var attach = persons.attach(opened.writer(), opened.repository(), DirectoryFixtures.catalogs(opened));
             assertTrue(attach.isOk(), () -> "attached: " + attach.detail());
 
             var pseudonym = persons.pseudonym(authority, subject);
@@ -191,9 +197,10 @@ class DirectorySecretsTest {
     }
 
     @Test
-    @DisplayName("GDR-NFR-3: the write paths login, create, bind, saveUnbound, save, confirm and erase name no subject, name, e-mail address or subject hash")
+    @DisplayName("GDR-NFR-3: the write paths login, create, bind, saveUnbound, save, confirm, saveContacts and erase name no subject, name, contact value or subject hash")
     void shouldNotDiscloseSecretsOfTheWritePaths(@Remote LocalRemote remote) throws Exception {
-        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        commitOnMain(remote.repository(), Map.of("README.md", word(), CatalogSnapshot.COMMUNICATION_TYPES,
+                DirectoryFixtures.COMMUNICATION_TYPES));
         var alias = word();
         var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID)));
         var memberships = Set.of(new Membership(TEAM, ROLE));
@@ -207,12 +214,12 @@ class DirectorySecretsTest {
 
         try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                      persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), DirectoryFixtures.attachedCatalogs(opened)));
 
             var required = persons.login(authority, subject);
             assertEquals(DirectoryOutcome.ENTRY_REQUIRED, required.outcome(), "no entry yet");
             detail(required.detail());
-            var created = persons.create(authority, subject, secrets.next(), memberships, attestation());
+            var created = persons.create(authority, subject, secrets.next(), memberships, contacts(), attestation());
             String bound = value(created);
             detail(created.detail());
             rendering(created);
@@ -225,32 +232,46 @@ class DirectorySecretsTest {
             assertEquals(DirectoryOutcome.ENTRY_REQUIRED, administratorLogin.outcome(),
                     "the administrator's first login holds its pseudonym");
             detail(administratorLogin.detail());
-            var prefilled = persons.saveUnbound(administrator, attestation(), secrets.next(), memberships);
+            var prefilled = persons.saveUnbound(administrator, attestation(), secrets.next(), memberships, contacts());
             String unbound = value(prefilled);
             detail(prefilled.detail());
             rendering(prefilled);
+            rendering(persons.entry(unbound));
             var saved = persons.save(administrator, attestation(),
-                    new PersonEntry.Member(unbound, secrets.next(), memberships, List.of(), null, null));
+                    new PersonEntry.Member(unbound, secrets.next(), memberships, contacts(), null, null));
             value(saved);
             detail(saved.detail());
             var binding = persons.bind(unbound, bindingAuthority, bindingSubject, secrets.next(), memberships,
-                    attestation());
+                    contacts(), attestation());
             assertEquals(unbound, value(binding), "the prefilled entry is bound");
             detail(binding.detail());
             rendering(binding);
-            var confirmed = persons.confirm(bound, Caller.of(authority, subject), attestation());
+            var confirmed = persons.confirm(bound, Caller.of(authority, subject), attestation(), contacts());
             value(confirmed);
             detail(confirmed.detail());
             rendering(confirmed);
+            var changed = persons.saveContacts(Caller.of(authority, subject), attestation(), bound, contacts());
+            value(changed);
+            detail(changed.detail());
+            rendering(changed);
+            rendering(persons.entry(bound));
             var erased = persons.erase(unbound, administrator, attestation());
             value(erased);
             detail(erased.detail());
             rendering(erased);
 
             detail(persons.create(secrets.next(), secrets.next(), secrets.next() + "\uD800", memberships,
+                    List.of(), attestation()).detail());
+            detail(persons.bind(bound, secrets.next(), secrets.next(), secrets.next(), memberships, List.of(),
                     attestation()).detail());
-            detail(persons.bind(bound, secrets.next(), secrets.next(), secrets.next(), memberships, attestation())
-                    .detail());
+            var invalid = List.of(new PersonEntry.Contact("email", secrets.next(), false));
+            var refusedContacts = persons.saveContacts(Caller.of(authority, subject), attestation(), bound, invalid);
+            assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), refusedContacts.outcome(),
+                    "a contact that does not match its type");
+            detail(refusedContacts.detail());
+            detail(persons.confirm(bound, Caller.of(authority, subject), attestation(), invalid).detail());
+            detail(persons.saveContacts(Caller.of(authority, subject), attestation(), bound,
+                    List.of(new PersonEntry.Contact(secrets.next(), email(), false))).detail());
             detail(persons.save(administrator, attestation(),
                     new PersonEntry.Member(bound, secrets.next(), memberships, List.of(), null, null)).detail());
             detail(persons.confirm(unbound, administrator, attestation()).detail());
@@ -348,8 +369,15 @@ class DirectorySecretsTest {
     @DisplayName("GDR-NFR-3: the check of contacts names no contact value in a refusal")
     void shouldNotDiscloseContactValues(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of(CatalogSnapshot.COMMUNICATION_TYPES,
-                "- id: email\n  name: E-mail\n  pattern: '[^@ ]+@[^@ ]+'\n"
-                        + "- id: fax\n  name: Fax\n  pattern: '.+'\n  retired: true\n"));
+                """
+                - id: email
+                  name: E-mail
+                  pattern: '[^@ ]+@[^@ ]+'
+                - id: fax
+                  name: Fax
+                  pattern: '.+'
+                  retired: true
+                """));
         var alias = word();
         var configuration = value(DirectoryConfiguration.from(tree(directory(alias),
                 DirectoryFixtures.EMPTY_DIRECTORY_ID)));

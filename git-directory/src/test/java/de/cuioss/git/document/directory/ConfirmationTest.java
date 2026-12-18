@@ -15,18 +15,24 @@
  */
 package de.cuioss.git.document.directory;
 
+import static de.cuioss.git.document.directory.DirectoryFixtures.COMMUNICATION_TYPES;
+import static de.cuioss.git.document.directory.DirectoryFixtures.attachedCatalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.email;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
+import static de.cuioss.git.document.directory.DirectoryFixtures.phone;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -44,6 +50,7 @@ import java.util.function.Function;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -52,6 +59,7 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.revwalk.RevCommit;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -108,8 +116,74 @@ class ConfirmationTest {
         }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));
         var clone = openPersons(remote, alias, tree, temp, persons);
         opened.add(clone);
-        value(persons.attach(clone.writer(), clone.repository()));
+        value(persons.attach(clone.writer(), clone.repository(), attachedCatalogs(clone)));
         return persons;
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5, GDR-DIR-16: a confirmation with contacts writes them together with confirmed in one commit, keeping the other lines")
+    void shouldConfirmEntryWithContacts(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        String subject = word();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(due), bound(subject, TODAY.minusYears(2)));
+        files.put(CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES);
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+        List<PersonEntry.Contact> contacts = List.of(email(true), phone());
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var confirmed = persons.confirm(due, caller(subject), attestation(), contacts);
+            RevCommit commit = mainCommit(remote.repository());
+            String file = fileOnMain(remote.repository(), path(due)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(due, value(confirmed), () -> "confirmed: " + confirmed.detail()),
+                    () -> assertEquals(tip, commit.getParent(0).getId(), "one commit"),
+                    () -> assertTrue(file.contains("confirmed: \"" + TODAY + "\""), () -> "today: " + file),
+                    () -> assertTrue(file.contains("note: kept"), "a further key is kept"),
+                    () -> assertEquals(contacts, assertInstanceOf(PersonEntry.Member.class,
+                            value(persons.entry(due))).contacts(), "the confirmed contacts in their order"),
+                    () -> assertEquals(List.of(), value(persons.unconfirmed()), "no longer due"),
+                    () -> contacts.forEach(contact -> assertFalse(commit.getFullMessage().contains(contact.value()),
+                            "the commit message names no contact value")));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5, GDR-DIR-16: a confirmation with a contact the communication types refuse is MALFORMED and writes nothing")
+    void shouldRefuseConfirmationWithInvalidContact(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        String subject = word();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(due), bound(subject, TODAY.minusYears(2)));
+        files.put(CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES);
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+        String value = word();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var confirmed = persons.confirm(due, caller(subject), attestation(),
+                    List.of(new PersonEntry.Contact("email", value, false)));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), confirmed.outcome(),
+                            "the value does not match the pattern of its type"),
+                    () -> assertEquals("contacts[0]." + Contacts.NO_MATCH, confirmed.detail(),
+                            "the position and the rule"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(List.of(due), value(persons.unconfirmed()), "and stays due"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
     }
 
     @Test

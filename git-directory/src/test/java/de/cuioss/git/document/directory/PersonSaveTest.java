@@ -16,6 +16,7 @@
 package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
@@ -108,7 +109,7 @@ class PersonSaveTest {
         var persons = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {
         }));
         var opened = openPersons(remote, alias, tree, temp, persons);
-        value(persons.attach(opened.writer(), opened.repository()));
+        value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
         return new Persons(opened, loggedIn(persons, AUTHORITY));
     }
 
@@ -188,7 +189,7 @@ class PersonSaveTest {
         var directory = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {
         }));
         var opened = openPersons(remote, alias, tree, temp, directory);
-        value(directory.attach(opened.writer(), opened.repository()));
+        value(directory.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
         try (var persons = new Persons(opened, Caller.of(AUTHORITY, word()))) {
             var result = persons.save(entry, held, view -> new PersonSave.Proceed(List.of()));

@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.directory;
 
+import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.deleteMain;
@@ -140,7 +141,7 @@ class GitPersonDirectoryTest {
         var persons = directoryOf(directory(alias));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertAll(
                     () -> assertEquals(bound, value(persons.pseudonym(AUTHORITY, subject)), "the bound pseudonym"),
@@ -163,9 +164,9 @@ class GitPersonDirectoryTest {
 
         try (var opened = opened(remote, alias, directory(alias), persons);
              var foreign = new ThrowingClone(opened.repository())) {
-            var refused = persons.attach(opened.writer(), foreign);
+            var refused = persons.attach(opened.writer(), foreign, catalogs(opened));
             var whileRefused = persons.pseudonym(AUTHORITY, subject);
-            var attached = persons.attach(opened.writer(), opened.writer().repository());
+            var attached = persons.attach(opened.writer(), opened.writer().repository(), catalogs(opened));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), refused.outcome(),
@@ -185,7 +186,7 @@ class GitPersonDirectoryTest {
         var persons = directoryOf(directory(alias));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             String subject = word();
             String otherSubject = word();
 
@@ -215,7 +216,7 @@ class GitPersonDirectoryTest {
         var persons = directoryOf(directory(alias));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             String subject = word();
 
             var surrogateSubject = persons.pseudonym(AUTHORITY, subject + "\uD800");
@@ -244,7 +245,7 @@ class GitPersonDirectoryTest {
         String subject = word();
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             persons.login(AUTHORITY, subject);
             String held = value(persons.pseudonym(AUTHORITY, subject));
             String bound = new Pseudonyms().next();
@@ -282,7 +283,7 @@ class GitPersonDirectoryTest {
         }));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             bindMeanwhile.set(() -> {
                 try {
                     commitOnMain(remote.repository(), Map.of(path(bound), bound(hash(subject), word())));
@@ -336,13 +337,13 @@ class GitPersonDirectoryTest {
                 }
             });
 
-            var failed = persons.attach(opened.writer(), opened.repository());
+            var failed = persons.attach(opened.writer(), opened.repository(), catalogs(opened));
             var pseudonym = persons.pseudonym(AUTHORITY, subject);
             var entry = persons.entry(bound);
             var holders = persons.holders(TEAM, ROLE);
 
             commitOnMain(opened.repository(), Map.of(path(bound), bound(hash(subject), word())));
-            var again = persons.attach(opened.writer(), opened.repository());
+            var again = persons.attach(opened.writer(), opened.repository(), catalogs(opened));
 
             assertAll(
                     () -> assertTrue(publishedMeanwhile.get().isOk(),
@@ -381,11 +382,12 @@ class GitPersonDirectoryTest {
         try (var opened = opened(remote, alias, directory(alias), persons)) {
             var writer = opened.writer();
             var repository = opened.repository();
+            var catalogs = catalogs(opened);
             var thrown = assertThrows(IllegalStateException.class,
-                    () -> persons.attach(writer, repository), "the unchecked exception propagates");
+                    () -> persons.attach(writer, repository, catalogs), "the unchecked exception propagates");
             var pseudonym = persons.pseudonym(AUTHORITY, subject);
             var entry = persons.entry(bound);
-            var again = persons.attach(opened.writer(), opened.repository());
+            var again = persons.attach(opened.writer(), opened.repository(), catalogs(opened));
 
             assertAll(
                     () -> assertSame(planted, thrown, "the exception is passed on unchanged"),
@@ -409,7 +411,7 @@ class GitPersonDirectoryTest {
         var persons = directoryOf(section);
 
         try (var opened = opened(remote, personsAlias, section, persons)) {
-            var foreign = persons.attach(opened.writer(), opened.repository());
+            var foreign = persons.attach(opened.writer(), opened.repository(), catalogs(opened));
             assertTrue(foreign.isOk(), () -> "the persons' repository is attached: " + foreign.detail());
 
             assertInstanceOf(PersonEntry.Member.class, value(persons.entry(pseudonym)), "read from it");
@@ -426,7 +428,7 @@ class GitPersonDirectoryTest {
         var persons = directoryOf(section);
 
         try (var other = opened(remote, personsAlias, section, persons)) {
-            var refused = persons.attach(other.writer(), other.repository());
+            var refused = persons.attach(other.writer(), other.repository(), catalogs(other));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), refused.outcome(),
@@ -435,8 +437,8 @@ class GitPersonDirectoryTest {
                             "the key"));
         }
         try (var opened = opened(remote, directoryAlias, section, persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
-            var second = persons.attach(opened.writer(), opened.repository());
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
+            var second = persons.attach(opened.writer(), opened.repository(), catalogs(opened));
 
             assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), second.outcome(), "a second attach");
         }
@@ -461,7 +463,7 @@ class GitPersonDirectoryTest {
         var persons = directoryOf(directory(alias));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertAll(
                     () -> assertInstanceOf(PersonEntry.Member.class, value(persons.entry(good)), "a good entry"),
@@ -491,7 +493,7 @@ class GitPersonDirectoryTest {
         var persons = directoryOf(directory(alias));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertAll(
                     () -> assertEquals(first, value(persons.pseudonym(AUTHORITY, subject)), "the first holds it"),
@@ -519,7 +521,7 @@ class GitPersonDirectoryTest {
         var alias = word();
         var attached = directoryOf(directory(alias));
         try (var opened = opened(remote, alias, directory(alias), attached)) {
-            value(attached.attach(opened.writer(), opened.repository()));
+            value(attached.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             var malformed = attached.entry(word());
 
@@ -556,7 +558,7 @@ class GitPersonDirectoryTest {
         String next = pseudonyms.next();
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             commitOnMain(remote.repository(), Map.of(path(rewound), unbound(word())));
             value(opened.writer().fetch());
             var published = persons.index();
@@ -590,7 +592,7 @@ class GitPersonDirectoryTest {
         var persons = directoryOf(directory(alias));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             var published = persons.index();
 
             deleteMain(remote.repository());
@@ -621,7 +623,7 @@ class GitPersonDirectoryTest {
         String later = pseudonyms.next();
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             commitOnMain(remote.repository(), Map.of(path(earlier), unbound(word())));
             value(opened.writer().fetch());
             var laterId = commitOnMain(remote.repository(), Map.of(path(later), unbound(word())));
@@ -653,7 +655,7 @@ class GitPersonDirectoryTest {
         var persons = directoryOf(directory(alias));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             commitMissingBlobOnMain(opened.repository(), path(new Pseudonyms().next()));
 
             persons.refresh();
@@ -696,7 +698,8 @@ class GitPersonDirectoryTest {
         try (var opened = opened(remote, alias, directory(alias), persons);
              var clone = new ThrowingClone(opened.repository())) {
             var writer = opened.writer();
-            value(persons.attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener)));
+            value(persons.attach(writer, clone, catalogs(opened),
+                    listener -> writer.subscribe(MainTip.MAIN, listener)));
             clone.plant(planted);
 
             var thrown = assertThrows(IllegalStateException.class, persons::refresh,
@@ -755,11 +758,13 @@ class GitPersonDirectoryTest {
                 return subscription;
             };
 
+            var catalogs = catalogs(opened);
             var thrown = assertThrows(IllegalStateException.class,
-                    () -> persons.attach(writer, clone, deliveringQueuedCommits), "the unchecked exception propagates");
+                    () -> persons.attach(writer, clone, catalogs, deliveringQueuedCommits),
+                    "the unchecked exception propagates");
             clone.heal();
             var pseudonym = persons.pseudonym(AUTHORITY, subject);
-            var again = persons.attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener));
+            var again = persons.attach(writer, clone, catalogs, listener -> writer.subscribe(MainTip.MAIN, listener));
 
             assertAll(
                     () -> assertEquals(bound, value(Objects.requireNonNull(publishedMeanwhile.get())),
@@ -800,7 +805,7 @@ class GitPersonDirectoryTest {
         });
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             commitMissingBlobOnMain(opened.repository(), path(new Pseudonyms().next()));
             AtomicReference<Future<?>> newer = new AtomicReference<>();
             AtomicBoolean blockedWhileFailedReadPending = new AtomicBoolean();
@@ -860,7 +865,7 @@ class GitPersonDirectoryTest {
         var persons = directoryOf(directory(alias));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             String first = "subject-0";
             for (int index = 0; index < GitPersonDirectory.MAX_HELD_IN_MEMORY; index++) {
                 assertEquals(DirectoryOutcome.ENTRY_REQUIRED, persons.login(AUTHORITY, "subject-" + index).outcome(),
@@ -915,7 +920,7 @@ class GitPersonDirectoryTest {
         });
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             for (int index = 0; index < GitPersonDirectory.MAX_HELD_IN_MEMORY - 1; index++) {
                 assertEquals(DirectoryOutcome.ENTRY_REQUIRED, persons.login(AUTHORITY, "subject-" + index).outcome(),
                         "a login below the ceiling holds a pseudonym");
@@ -970,11 +975,11 @@ class GitPersonDirectoryTest {
         var persons = directoryOf(directory(alias));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            var subscription = value(persons.attach(opened.writer(), opened.repository()));
+            var subscription = value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             subscription.close();
             var detached = persons.entry(bound);
-            var again = persons.attach(opened.writer(), opened.repository());
+            var again = persons.attach(opened.writer(), opened.repository(), catalogs(opened));
             subscription.close();
 
             assertAll(
@@ -999,7 +1004,7 @@ class GitPersonDirectoryTest {
         var persons = directoryOf(directory(alias));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            var failed = persons.attach(opened.writer(), opened.repository());
+            var failed = persons.attach(opened.writer(), opened.repository(), catalogs(opened));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), failed.outcome(),
@@ -1023,7 +1028,7 @@ class GitPersonDirectoryTest {
         var persons = directoryOf(directory(alias));
 
         try (var opened = opened(remote, alias, directory(alias), persons)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             var before = value(persons.entry(kept));
             files.put(path(added), unbound(word()));
             commitOnMain(remote.repository(), files);

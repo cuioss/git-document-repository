@@ -15,20 +15,25 @@
  */
 package de.cuioss.git.document.directory;
 
+import static de.cuioss.git.document.directory.DirectoryFixtures.COMMUNICATION_TYPES;
+import static de.cuioss.git.document.directory.DirectoryFixtures.attachedCatalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
-import static de.cuioss.git.document.directory.DirectoryFixtures.member;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.email;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
+import static de.cuioss.git.document.directory.DirectoryFixtures.member;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
+import static de.cuioss.git.document.directory.DirectoryFixtures.phone;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -124,7 +129,7 @@ class PrefilledEntryTest {
             throws IOException {
         var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                 persons);
-        value(persons.attach(opened.writer(), opened.repository()));
+        value(persons.attach(opened.writer(), opened.repository(), attachedCatalogs(opened)));
         return opened;
     }
 
@@ -165,7 +170,7 @@ class PrefilledEntryTest {
             var administrator = administrator(persons);
             String administratorPseudonym = value(persons.pseudonym(administrator.authority(),
                     administrator.subject()));
-            var saved = recorded(persons.saveUnbound(administrator, attestation(), name, MEMBERSHIPS));
+            var saved = recorded(persons.saveUnbound(administrator, attestation(), name, MEMBERSHIPS, List.of()));
             String pseudonym = value(saved);
             String file = fileOnMain(remote.repository(), path(pseudonym)).orElse("");
             RevCommit commit = mainCommit(remote.repository());
@@ -190,6 +195,35 @@ class PrefilledEntryTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-7, GDR-DIR-16: a prefilled entry with contacts keeps them when a first login binds it with them as its prefill")
+    void shouldKeepContactsOfPrefilledEntryWhenBound(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of(CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String subject = word();
+        List<PersonEntry.Contact> contacts = List.of(phone(), email(true));
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var administrator = administrator(persons);
+            String pseudonym = value(recorded(persons.saveUnbound(administrator, attestation(), word(), MEMBERSHIPS,
+                    contacts)));
+            var prefilled = assertInstanceOf(PersonEntry.Member.class, value(persons.entry(pseudonym)));
+            persons.login(AUTHORITY, subject);
+            String bound = value(recorded(persons.bind(pseudonym, AUTHORITY, subject, word(), MEMBERSHIPS,
+                    prefilled.contacts(), attestation())));
+            var afterBinding = assertInstanceOf(PersonEntry.Member.class, value(persons.entry(bound)));
+
+            assertAll(
+                    () -> assertEquals(contacts, prefilled.contacts(), "the prefilled contacts in their order"),
+                    () -> assertEquals(pseudonym, bound, "the prefilled entry is bound"),
+                    () -> assertEquals(contacts, afterBinding.contacts(), "the bound entry keeps the contacts"),
+                    () -> assertEquals(pseudonym, value(persons.pseudonym(AUTHORITY, subject)), "the pair is bound"));
+            assertNotDisclosed(remote.repository(), contacts.stream().map(PersonEntry.Contact::value)
+                    .toArray(String[]::new));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-7: an unbound entry without a membership, or with a blank name, is MALFORMED and writes nothing")
     void shouldRefuseEntryWithoutMembership(@Remote LocalRemote remote) throws Exception {
         ObjectId tip = commitOnMain(remote.repository(), Map.of("README.md", word()));
@@ -198,8 +232,10 @@ class PrefilledEntryTest {
         String name = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            var withoutMembership = recorded(persons.saveUnbound(administrator(persons), attestation(), name, Set.of()));
-            var blankName = recorded(persons.saveUnbound(administrator(persons), attestation(), " ", MEMBERSHIPS));
+            var withoutMembership = recorded(persons.saveUnbound(administrator(persons), attestation(), name, Set.of(),
+                    List.of()));
+            var blankName = recorded(persons.saveUnbound(administrator(persons), attestation(), " ", MEMBERSHIPS,
+                    List.of()));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED),
@@ -363,7 +399,8 @@ class PrefilledEntryTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             var administrator = administrator(persons);
-            String pseudonym = value(recorded(persons.saveUnbound(administrator, attestation(), word(), withHash)));
+            String pseudonym = value(recorded(persons.saveUnbound(administrator, attestation(), word(), withHash,
+                    List.of())));
             var saved = recorded(persons.save(administrator, attestation(),
                     member(pseudonym, changedName, changedWithHash)));
 
@@ -419,9 +456,10 @@ class PrefilledEntryTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             var administrator = administrator(persons);
-            var lastSlot = recorded(persons.saveUnbound(administrator, attestation(), lastName, MEMBERSHIPS));
+            var lastSlot = recorded(persons.saveUnbound(administrator, attestation(), lastName, MEMBERSHIPS,
+                    List.of()));
             ObjectId tip = mainCommit(remote.repository()).getId();
-            var refused = recorded(persons.saveUnbound(administrator, attestation(), name, MEMBERSHIPS));
+            var refused = recorded(persons.saveUnbound(administrator, attestation(), name, MEMBERSHIPS, List.of()));
             var notSaved = mainCommit(remote.repository()).getId();
             var changed = recorded(persons.save(administrator, attestation(),
                     member(existing, word(), CHANGED)));
@@ -455,11 +493,13 @@ class PrefilledEntryTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             var administrator = administrator(persons);
-            String pseudonym = value(persons.saveUnbound(administrator, attestation(), prefilled, MEMBERSHIPS));
+            String pseudonym = value(persons.saveUnbound(administrator, attestation(), prefilled, MEMBERSHIPS,
+                    List.of()));
             ObjectId tip = mainCommit(remote.repository()).getId();
             String before = fileOnMain(remote.repository(), path(pseudonym)).orElse("");
 
-            var newEntry = recorded(persons.saveUnbound(administrator, attestation(), oversizedName, MEMBERSHIPS));
+            var newEntry = recorded(persons.saveUnbound(administrator, attestation(), oversizedName, MEMBERSHIPS,
+                    List.of()));
             var change = recorded(persons.save(administrator, attestation(),
                     member(pseudonym, prefilled, oversizedMemberships)));
 
@@ -492,12 +532,14 @@ class PrefilledEntryTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             var administrator = administrator(persons);
-            String pseudonym = value(persons.saveUnbound(administrator, attestation(), prefilled, MEMBERSHIPS));
+            String pseudonym = value(persons.saveUnbound(administrator, attestation(), prefilled, MEMBERSHIPS,
+                    List.of()));
 
             var change = recorded(persons.save(administrator, attestation(),
                     member(pseudonym, changed, CHANGED)));
             var afterChange = value(persons.entry(pseudonym));
-            var bound = recorded(persons.bind(pseudonym, AUTHORITY, subject, entered, CHANGED, attestation()));
+            var bound = recorded(persons.bind(pseudonym, AUTHORITY, subject, entered, CHANGED, List.of(),
+                    attestation()));
             var login = recorded(persons.login(AUTHORITY, subject));
             ObjectId boundTip = mainCommit(remote.repository()).getId();
             var afterBinding = recorded(persons.save(administrator, attestation(),
@@ -562,9 +604,10 @@ class PrefilledEntryTest {
 
         try (var one = attached(remote, alias, administering); var two = attached(remote, alias, loggingIn)) {
             var administrator = administrator(administering);
-            String pseudonym = value(administering.saveUnbound(administrator, attestation(), word(), MEMBERSHIPS));
+            String pseudonym = value(administering.saveUnbound(administrator, attestation(), word(), MEMBERSHIPS,
+                    List.of()));
             value(two.writer().fetch());
-            value(loggingIn.bind(pseudonym, AUTHORITY, word(), word(), MEMBERSHIPS, attestation()));
+            value(loggingIn.bind(pseudonym, AUTHORITY, word(), word(), MEMBERSHIPS, List.of(), attestation()));
             ObjectId boundTip = mainCommit(remote.repository()).getId();
 
             var stale = recorded(administering.save(administrator, attestation(),
@@ -591,9 +634,10 @@ class PrefilledEntryTest {
 
         try (var one = attached(remote, alias, administering); var two = attached(remote, alias, loggingIn)) {
             var administrator = administrator(administering);
-            String pseudonym = value(administering.saveUnbound(administrator, attestation(), name, MEMBERSHIPS));
+            String pseudonym = value(administering.saveUnbound(administrator, attestation(), name, MEMBERSHIPS,
+                    List.of()));
             value(two.writer().fetch());
-            value(loggingIn.bind(pseudonym, AUTHORITY, subject, entered, MEMBERSHIPS, attestation()));
+            value(loggingIn.bind(pseudonym, AUTHORITY, subject, entered, MEMBERSHIPS, List.of(), attestation()));
             ObjectId boundTip = mainCommit(remote.repository()).getId();
             TestLoggerFactory.getTestHandler().clearRecords();
 
@@ -620,7 +664,8 @@ class PrefilledEntryTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             var administrator = administrator(persons);
-            String pseudonym = value(recorded(persons.saveUnbound(administrator, attestation(), name, MEMBERSHIPS)));
+            String pseudonym = value(recorded(persons.saveUnbound(administrator, attestation(), name, MEMBERSHIPS,
+                    List.of())));
             ObjectId tip = mainCommit(remote.repository()).getId();
             LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO, PERSON_SAVED + " Saved by saveUnbound");
             LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO, "the entry of " + pseudonym);
@@ -653,7 +698,8 @@ class PrefilledEntryTest {
             var unboundAuthor = administrator(persons);
             String resolved = value(persons.pseudonym(unboundAuthor.authority(), unboundAuthor.subject()));
 
-            var newEntry = recorded(persons.saveUnbound(unboundAuthor, attestation(), word(), MEMBERSHIPS));
+            var newEntry = recorded(persons.saveUnbound(unboundAuthor, attestation(), word(), MEMBERSHIPS,
+                    List.of()));
             var change = recorded(persons.save(unboundAuthor, attestation(),
                     member(pseudonym, word(), MEMBERSHIPS)));
 

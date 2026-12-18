@@ -155,7 +155,26 @@ final class PersonSave {
          * {@code erasures.yaml} on the tip does not read as a sequence, so whether it records the pseudonym of a new
          * entry cannot be told.
          */
-        ERASURES_UNREADABLE
+        ERASURES_UNREADABLE,
+
+        /**
+         * A contact the write sets breaks a rule of {@link Contacts} against the communication types the catalogs
+         * publish at the attempt, the contacts the entry holds on the tip counting as kept: a type the catalog no
+         * longer holds or retired meanwhile, for example.
+         */
+        CONTACTS_REFUSED,
+
+        /**
+         * The write sets contacts while the catalogs that hold the communication types are detached or stale at the
+         * attempt, so the contacts cannot be checked.
+         */
+        CONTACTS_UNAVAILABLE,
+
+        /**
+         * The pseudonym of the author names no bound entry on the tip, so the author is neither the pair of the entry
+         * written nor a bound administrator.
+         */
+        AUTHOR_NOT_BOUND
     }
 
     /**

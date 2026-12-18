@@ -15,11 +15,12 @@
  */
 package de.cuioss.git.document.store;
 
-import org.jspecify.annotations.Nullable;
-
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * The entry of a pseudonym in the person directory (GDR-STORE-19): a {@link Member} with name, memberships, contacts,
@@ -61,7 +62,7 @@ public sealed interface PersonEntry permits PersonEntry.Member, PersonEntry.Form
      * @since 0.1
      */
     record Member(String pseudonym, String name, Set<Membership> memberships, List<Contact> contacts,
-            @Nullable String initials, @Nullable Image image) implements PersonEntry {
+    @Nullable String initials, @Nullable Image image) implements PersonEntry {
 
         /**
          * Checks the components and copies the memberships and the contacts immutably.

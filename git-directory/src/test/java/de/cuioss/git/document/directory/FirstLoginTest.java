@@ -16,13 +16,14 @@
 package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
-import static de.cuioss.git.document.directory.DirectoryFixtures.member;
+import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.hookedSigning;
 import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
+import static de.cuioss.git.document.directory.DirectoryFixtures.member;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
@@ -146,7 +147,7 @@ class FirstLoginTest {
     private DirectoryFixtures.Opened attached(LocalRemote remote, String alias, GitPersonDirectory persons) {
         var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                 persons);
-        value(persons.attach(opened.writer(), opened.repository()));
+        value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
         return opened;
     }
 
@@ -267,7 +268,7 @@ class FirstLoginTest {
         try (var ignored = attached(remote, alias, persons)) {
             var resolved = persons.pseudonym(AUTHORITY, subject);
             details.add(String.valueOf(resolved.detail()));
-            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
             var again = persons.pseudonym(AUTHORITY, subject);
 
             assertAll(
@@ -300,7 +301,7 @@ class FirstLoginTest {
             ObjectId tip = commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES,
                     "- pseudonym: " + held + "\n  date: 2026-11-30\n  memberships: []\n"));
 
-            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), created.outcome(),
@@ -331,7 +332,7 @@ class FirstLoginTest {
             ObjectId tip = commitOnMain(remote.repository(),
                     Map.of("README.md", word(), PersonIndex.ERASURES, content));
 
-            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), created.outcome(),
@@ -344,7 +345,7 @@ class FirstLoginTest {
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
 
             commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES, "[]\n"));
-            var repaired = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var repaired = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
 
             assertAll(
                     () -> assertEquals(held, value(repaired),
@@ -366,7 +367,7 @@ class FirstLoginTest {
         try (var ignored = attached(remote, alias, persons)) {
             recorded(persons.login(AUTHORITY, subject));
 
-            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation()));
 
             assertTrue(created.isOk(), () -> "no erasure is recorded: " + created.detail());
         }
@@ -388,13 +389,13 @@ class FirstLoginTest {
             String erased = value(persons.pseudonym(AUTHORITY, subject));
             commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES,
                     "- pseudonym: " + erased + "\n  date: 2026-11-30\n  memberships: []\n"));
-            var refused = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var refused = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
 
             var afterRefusal = persons.pseudonym(AUTHORITY, subject);
             details.add(String.valueOf(afterRefusal.detail()));
             var login = recorded(persons.login(AUTHORITY, subject));
             String fresh = value(persons.pseudonym(AUTHORITY, subject));
-            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
 
             assertAll(
                     () -> assertEquals(GitPersonDirectory.ERASED_DETAIL, refused.detail(), "the create is refused"),
@@ -426,7 +427,7 @@ class FirstLoginTest {
             var secondLogin = recorded(persons.login(AUTHORITY, subject));
             String again = value(persons.pseudonym(AUTHORITY, subject));
 
-            recorded(persons.bind(chosen, AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+            recorded(persons.bind(chosen, AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation()));
             String afterBind = value(persons.pseudonym(AUTHORITY, subject));
 
             assertAll(
@@ -452,7 +453,7 @@ class FirstLoginTest {
             recorded(persons.login(AUTHORITY, subject));
             String held = value(persons.pseudonym(AUTHORITY, subject));
 
-            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
             var entry = persons.entry(held);
             var login = recorded(persons.login(AUTHORITY, subject));
             RevCommit commit = mainCommit(remote.repository());
@@ -485,9 +486,9 @@ class FirstLoginTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             String prefilled = value(persons.saveUnbound(loggedIn(persons, AUTHORITY), attestation(), word(),
-                    withHash));
+                    withHash, List.of()));
 
-            var bound = recorded(persons.bind(prefilled, AUTHORITY, subject, name, withHash, attestation()));
+            var bound = recorded(persons.bind(prefilled, AUTHORITY, subject, name, withHash, List.of(), attestation()));
             var login = recorded(persons.login(AUTHORITY, subject));
 
             assertAll(
@@ -528,7 +529,7 @@ class FirstLoginTest {
                 value(opened.writer().fetch());
             });
 
-            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation()));
 
             assertAll(
                     () -> assertEquals(bound, value(created), "the pseudonym of the entry holding the subject hash"),
@@ -555,17 +556,17 @@ class FirstLoginTest {
         AtomicReference<String> boundByOther = new AtomicReference<>();
 
         try (opened; var ignored = attached(remote, alias, other)) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             recorded(persons.login(AUTHORITY, subject));
             String held = value(persons.pseudonym(AUTHORITY, subject));
             resolving.beforeLookup(3, () -> {
                 recorded(other.login(AUTHORITY, subject));
                 boundByOther.set(value(recorded(other.create(AUTHORITY, subject, word(), MEMBERSHIPS,
-                        attestation()))));
+                        List.of(), attestation()))));
                 value(opened.writer().fetch());
             });
 
-            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation()));
             StoreResult<String> atSave = resolving.answered();
 
             assertAll(
@@ -606,14 +607,14 @@ class FirstLoginTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             recorded(persons.login(AUTHORITY, last));
-            var lastSlot = recorded(persons.create(AUTHORITY, last, word(), MEMBERSHIPS, attestation()));
+            var lastSlot = recorded(persons.create(AUTHORITY, last, word(), MEMBERSHIPS, List.of(), attestation()));
             var lastReads = recorded(persons.login(AUTHORITY, last));
             ObjectId tip = mainCommit(remote.repository()).getId();
             recorded(persons.login(AUTHORITY, subject));
-            var refused = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+            var refused = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation()));
             var notCreated = mainCommit(remote.repository()).getId();
             var stillReads = recorded(persons.login(AUTHORITY, subject));
-            var bound = recorded(persons.bind(chosen, AUTHORITY, word(), word(), MEMBERSHIPS, attestation()));
+            var bound = recorded(persons.bind(chosen, AUTHORITY, word(), word(), MEMBERSHIPS, List.of(), attestation()));
 
             assertAll(
                     () -> assertTrue(lastSlot.isOk(), () -> "the last entry file is admitted: " + lastSlot.detail()),
@@ -645,7 +646,7 @@ class FirstLoginTest {
                 persons, hookedSigning(beforeSign));
 
         try (opened) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             Path lock = opened.repository().getDirectory().toPath().resolve("refs/heads/main.lock");
             beforeSign.set(() -> {
                 try {
@@ -657,7 +658,7 @@ class FirstLoginTest {
             });
             recorded(persons.login(AUTHORITY, subject));
 
-            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+            var created = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation()));
             String saved = mainCommit(remote.repository()).name();
             var whileLagging = recorded(persons.login(AUTHORITY, subject));
             var entryWhileLagging = persons.entry(String.valueOf(created.value()));
@@ -794,7 +795,7 @@ class FirstLoginTest {
             String held = value(persons.pseudonym(AUTHORITY, subject));
             var candidates = value(persons.unbound(MEMBERSHIPS));
 
-            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
             var entry = persons.entry(chosen);
             var login = recorded(persons.login(AUTHORITY, subject));
             var heldAfter = value(persons.pseudonym(AUTHORITY, subject));
@@ -842,7 +843,7 @@ class FirstLoginTest {
         ExecutorService other = Executors.newSingleThreadExecutor();
 
         try (opened) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             recorded(persons.login(AUTHORITY, subject));
             String held = value(persons.pseudonym(AUTHORITY, subject));
             beforeSign.set(() -> {
@@ -850,7 +851,7 @@ class FirstLoginTest {
                 onOtherThread.set(resolvedOn(other, () -> persons.pseudonym(AUTHORITY, subject)));
             });
 
-            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
             RevCommit commit = mainCommit(remote.repository());
 
             assertAll(
@@ -901,9 +902,11 @@ class FirstLoginTest {
         String name = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            var refused = recorded(persons.bind(extended, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var refused = recorded(persons.bind(extended, AUTHORITY, subject, name, MEMBERSHIPS, List.of(),
+                    attestation()));
             var notWritten = mainCommit(remote.repository()).getId();
-            var bound = recorded(persons.bind(plain, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var bound = recorded(persons.bind(plain, AUTHORITY, subject, name, MEMBERSHIPS, List.of(),
+                    attestation()));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
@@ -934,7 +937,7 @@ class FirstLoginTest {
         String name = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
 
             assertAll(
                     () -> assertEquals(chosen, value(bound), "bound to the chosen pseudonym"),
@@ -956,7 +959,7 @@ class FirstLoginTest {
         String name = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
             String file = fileOnMain(remote.repository(), path(chosen)).orElse("");
 
             assertAll(
@@ -993,8 +996,9 @@ class FirstLoginTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             recorded(persons.login(AUTHORITY, created));
-            var create = recorded(persons.create(AUTHORITY, created, name, MEMBERSHIPS, attestation()));
-            var bind = recorded(persons.bind(chosen, AUTHORITY, boundSubject, name, MEMBERSHIPS, attestation()));
+            var create = recorded(persons.create(AUTHORITY, created, name, MEMBERSHIPS, List.of(), attestation()));
+            var bind = recorded(persons.bind(chosen, AUTHORITY, boundSubject, name, MEMBERSHIPS, List.of(),
+                    attestation()));
 
             assertAll(
                     () -> assertTrue(create.isOk(), () -> "the first login creates its entry: " + create.detail()),
@@ -1023,7 +1027,7 @@ class FirstLoginTest {
         String subject = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, word(), MEMBERSHIPS, attestation()));
+            var bound = recorded(persons.bind(chosen, AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation()));
 
             assertAll(
                     () -> assertTrue(unboundEntry.length() <= DirectoryYaml.MAX_FILE_BYTES, "the entry reads"),
@@ -1055,10 +1059,11 @@ class FirstLoginTest {
         String name = word();
 
         try (var ignored = attached(remote, alias, persons)) {
-            var toBound = recorded(persons.bind(boundEntry, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
-            var toOtherTeam = recorded(persons.bind(otherTeam, AUTHORITY, subject, name, MEMBERSHIPS,
+            var toBound = recorded(persons.bind(boundEntry, AUTHORITY, subject, name, MEMBERSHIPS, List.of(),
                     attestation()));
-            var missing = recorded(persons.bind(pseudonyms.next(), AUTHORITY, subject, name, MEMBERSHIPS,
+            var toOtherTeam = recorded(persons.bind(otherTeam, AUTHORITY, subject, name, MEMBERSHIPS, List.of(),
+                    attestation()));
+            var missing = recorded(persons.bind(pseudonyms.next(), AUTHORITY, subject, name, MEMBERSHIPS, List.of(),
                     attestation()));
 
             assertAll(
@@ -1087,13 +1092,13 @@ class FirstLoginTest {
         String name = word();
 
         try (var one = attached(remote, alias, first); var two = attached(remote, alias, stale)) {
-            var bound = recorded(first.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var bound = recorded(first.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
             ObjectId tip = mainCommit(remote.repository()).getId();
             LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO, PERSON_SAVED + " Saved by bind");
             LogAsserts.assertLogMessagePresentContaining(TestLogLevel.INFO, "the entry of " + chosen);
             TestLoggerFactory.getTestHandler().clearRecords();
 
-            var again = recorded(stale.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, attestation()));
+            var again = recorded(stale.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
 
             assertAll(
                     () -> assertEquals(chosen, value(bound), "bound"),
@@ -1121,9 +1126,10 @@ class FirstLoginTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             recorded(persons.login(AUTHORITY, subject));
-            var created = recorded(persons.create(AUTHORITY, subject, oversizedName, MEMBERSHIPS, attestation()));
-            var bound = recorded(persons.bind(chosen, AUTHORITY, otherSubject, word(), oversizedMemberships,
+            var created = recorded(persons.create(AUTHORITY, subject, oversizedName, MEMBERSHIPS, List.of(),
                     attestation()));
+            var bound = recorded(persons.bind(chosen, AUTHORITY, otherSubject, word(), oversizedMemberships,
+                    List.of(), attestation()));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), created.outcome(),
@@ -1160,8 +1166,8 @@ class FirstLoginTest {
             recorded(first.login(AUTHORITY, subject));
             recorded(second.login(AUTHORITY, subject));
             List<DirectoryResult<String>> created = concurrently(
-                    () -> first.create(AUTHORITY, subject, name, MEMBERSHIPS, firstAttestation),
-                    () -> second.create(AUTHORITY, subject, name, MEMBERSHIPS, secondAttestation));
+                    () -> first.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), firstAttestation),
+                    () -> second.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), secondAttestation));
             created.forEach(this::recorded);
             String winner = value(created.getFirst());
             List<String> files = entryFiles(remote.repository());
@@ -1196,8 +1202,10 @@ class FirstLoginTest {
             String firstName = word();
             String secondName = word();
             List<DirectoryResult<String>> bound = concurrently(
-                    () -> first.bind(chosen, AUTHORITY, firstSubject, firstName, MEMBERSHIPS, firstAttestation),
-                    () -> second.bind(chosen, AUTHORITY, secondSubject, secondName, MEMBERSHIPS, secondAttestation));
+                    () -> first.bind(chosen, AUTHORITY, firstSubject, firstName, MEMBERSHIPS, List.of(),
+                            firstAttestation),
+                    () -> second.bind(chosen, AUTHORITY, secondSubject, secondName, MEMBERSHIPS, List.of(),
+                            secondAttestation));
             bound.forEach(this::recorded);
             long succeeded = bound.stream().filter(DirectoryResult::isOk).count();
             @Nullable DirectoryResult<String> refused = bound.stream().filter(result -> !result.isOk()).findFirst()

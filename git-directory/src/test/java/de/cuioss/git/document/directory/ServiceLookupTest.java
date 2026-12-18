@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.directory;
 
+import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.open;
@@ -84,7 +85,7 @@ class ServiceLookupTest {
         var alias = word();
 
         try (var opened = open(remote, alias, tree(directory(alias), DirectoryFixtures.EMPTY_DIRECTORY_ID), temp)) {
-            var attach = persons.attach(opened.writer(), opened.repository());
+            var attach = persons.attach(opened.writer(), opened.repository(), catalogs(opened));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), attach.outcome(),

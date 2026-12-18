@@ -99,6 +99,23 @@ final class DirectoryFixtures {
     /** The id of the test person directory that knows nobody. */
     static final String EMPTY_DIRECTORY_ID = "test-directory";
 
+    /**
+     * The catalog {@code communication-type} of the tests of the contacts, at {@link CatalogSnapshot#COMMUNICATION_TYPES}:
+     * e-mail, phone, and the retired fax. It is a literal, being the contract the contacts are checked against.
+     */
+    static final String COMMUNICATION_TYPES = """
+            - id: email
+              name: E-mail
+              pattern: '[^@\\s]+@[^@\\s]+'
+            - id: phone
+              name: Phone
+              pattern: '\\+?[0-9 ]+'
+            - id: fax
+              name: Fax
+              pattern: '\\+?[0-9 ]+'
+              retired: true
+            """;
+
     /** How long {@link #awaitBriefly} gives a read of a small tip before it counts as blocked. */
     static final long BRIEF_WAIT_MILLIS = 2_000;
 
@@ -123,6 +140,25 @@ final class DirectoryFixtures {
      */
     static PersonEntry.Member member(String pseudonym, String name, Set<Membership> memberships) {
         return new PersonEntry.Member(pseudonym, name, memberships, List.of(), null, null);
+    }
+
+    /**
+     * A generated e-mail contact, matching the pattern of {@code email} in {@link #COMMUNICATION_TYPES}.
+     *
+     * @param preferred whether the contact is the preferred one of its type
+     * @return the contact
+     */
+    static PersonEntry.Contact email(boolean preferred) {
+        return new PersonEntry.Contact("email", word() + "@" + word() + ".example", preferred);
+    }
+
+    /**
+     * A generated phone contact, matching the pattern of {@code phone} in {@link #COMMUNICATION_TYPES}.
+     *
+     * @return the contact, not preferred
+     */
+    static PersonEntry.Contact phone() {
+        return new PersonEntry.Contact("phone", "+49 30 " + Generators.integers(1_000_000, 9_999_999).next(), false);
     }
 
     /** The value of a success of the store, failing the test with the outcome and the detail otherwise. */
@@ -434,6 +470,48 @@ final class DirectoryFixtures {
         assertEquals(DirectoryOutcome.ENTRY_REQUIRED, login.outcome(),
                 () -> "the first login of a pair without an entry: " + login.detail());
         return caller;
+    }
+
+    /**
+     * Makes an administrator bound to an entry: starts the first login of a new pair and completes it with
+     * {@link GitPersonDirectory#create}, without contacts, so that the pair's pseudonym names a bound entry. The create
+     * moves {@code main}, so a test that captures the tip captures it after this call.
+     *
+     * @param persons   the attached directory
+     * @param authority the authority of the pair
+     * @return the caller of the pair, whose subject is a generated word
+     */
+    static Caller boundAdministrator(GitPersonDirectory persons, String authority) {
+        var caller = loggedIn(persons, authority);
+        value(persons.create(caller.authority(), caller.subject(), word(), Set.of(new Membership(word(), word())),
+                List.of(), attestation()));
+        return caller;
+    }
+
+    /**
+     * The catalogs of the repository a writer was opened under, built from a configuration whose
+     * {@code directory.repository} is the writer's alias and left unattached: what an attach of the person directory
+     * takes when its writes set no contacts, which never read the catalogs.
+     *
+     * @param opened the writer of the persons' repository
+     * @return the unattached catalogs
+     */
+    static Catalogs catalogs(Opened opened) {
+        return value(Catalogs.from(tree(directory(opened.writer().alias()), GitPersonDirectory.PROVIDER_ID)));
+    }
+
+    /**
+     * The catalogs of the repository a writer was opened under, attached to that writer, so that the persons and the
+     * catalogs share one repository and the communication types are read from the tip of its {@code main}; the
+     * subscription ends with the writer.
+     *
+     * @param opened the writer of the persons' repository, whose alias is {@code directory.repository}
+     * @return the attached catalogs
+     */
+    static Catalogs attachedCatalogs(Opened opened) {
+        var catalogs = catalogs(opened);
+        value(catalogs.attach(opened.writer(), opened.repository()));
+        return catalogs;
     }
 
     /**

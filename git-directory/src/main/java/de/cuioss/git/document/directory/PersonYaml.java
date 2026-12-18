@@ -719,16 +719,19 @@ final class PersonYaml {
     /**
      * The content of a file whose only content, blank lines, comments, directives and the document start marker
      * aside, is the empty flow sequence {@code []} on a line of its own, with that line removed and its trailing
-     * comment kept on a line of its own; every other line stays as written.
+     * comment kept on a line of its own; every other line stays as written, and a byte order mark the file starts with
+     * stays at its start, as {@link #holdsNoContent} skips it.
      *
      * @return the content without the empty flow sequence, or {@code null} for any other file, one that is no valid
      *         UTF-8 included: rewriting it would replace its bytes
      */
     private static byte @Nullable [] withoutEmptyFlowSequence(byte[] content) {
-        @Nullable String text = decoded(content);
-        if (text == null) {
+        @Nullable String decoded = decoded(content);
+        if (decoded == null) {
             return null;
         }
+        String bom = startsWithByteOrderMark(decoded) ? String.valueOf(BYTE_ORDER_MARK) : "";
+        String text = decoded.substring(bom.length());
         String[] lines = text.split("\n", -1);
         int found = -1;
         for (int index = 0; index < lines.length; index++) {
@@ -741,7 +744,12 @@ final class PersonYaml {
                 return null;
             }
         }
-        return found < 0 ? null : withoutLine(lines, found).getBytes(UTF_8);
+        return found < 0 ? null : (bom + withoutLine(lines, found)).getBytes(UTF_8);
+    }
+
+    /** Tells whether a text starts with the byte order mark U+FEFF. */
+    private static boolean startsWithByteOrderMark(String text) {
+        return !text.isEmpty() && text.charAt(0) == BYTE_ORDER_MARK;
     }
 
     /** The lines joined again, the line of the empty flow sequence removed and its trailing comment kept. */
@@ -775,7 +783,7 @@ final class PersonYaml {
         if (text == null) {
             return false;
         }
-        if (!text.isEmpty() && text.charAt(0) == BYTE_ORDER_MARK) {
+        if (startsWithByteOrderMark(text)) {
             text = text.substring(1);
         }
         return text.lines().allMatch(PersonYaml::isOutsideContent);
@@ -804,11 +812,14 @@ final class PersonYaml {
 
     /**
      * Tells whether a file is empty of content or holds a block sequence at its root: its first line that is neither
-     * blank, nor a comment, nor a document marker starts a sequence entry with {@code -}, and the file reads as a
-     * sequence.
+     * blank, nor a comment, nor a document marker starts a sequence entry with {@code -}, after a byte order mark if the
+     * file starts with one, as {@link #holdsNoContent} skips it, and the file reads as a sequence.
      */
     private static boolean isBlockSequence(byte[] content) {
         String text = new String(content, UTF_8);
+        if (startsWithByteOrderMark(text)) {
+            text = text.substring(1);
+        }
         for (String line : text.split("\n", -1)) {
             String trimmed = line.strip();
             if (isOutsideContent(line)) {

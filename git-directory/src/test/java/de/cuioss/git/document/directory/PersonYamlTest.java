@@ -77,6 +77,35 @@ class PersonYamlTest {
                 () -> assertNull(PersonYaml.appendErasure(broken, item), "a broken byte is refused"));
     }
 
+    @Test
+    @DisplayName("GDR-DIR-6: erasures starting with a byte order mark before a block sequence are appended to, the mark and the earlier items kept")
+    void shouldAppendToBlockSequenceAfterByteOrderMark() {
+        String earlier = """
+                ﻿# erased persons
+                - pseudonym: p-00000000000000000000000009
+                  date: 2026-01-01
+                  memberships: []
+                """;
+        byte[] item = PersonYaml.erasureItem(PSEUDONYM, NEW_DATE, Set.of());
+
+        byte @Nullable [] appended = PersonYaml.appendErasure(earlier.getBytes(UTF_8), item);
+
+        assertEquals(earlier + new String(item, UTF_8), text(appended),
+                "the item follows the earlier items, which keep the byte order mark");
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-6: erasures starting with a byte order mark before the empty flow sequence give way to the item, the mark and the comments kept")
+    void shouldAppendToEmptyFlowSequenceAfterByteOrderMark() {
+        String empty = "\uFEFF# erased persons\n[] # none yet\n";
+        byte[] item = PersonYaml.erasureItem(PSEUDONYM, NEW_DATE, Set.of());
+
+        byte @Nullable [] appended = PersonYaml.appendErasure(empty.getBytes(UTF_8), item);
+
+        assertEquals("\uFEFF# erased persons\n# none yet\n" + new String(item, UTF_8), text(appended),
+                "the line of the empty sequence gives way to the item, its comment kept on a line of its own");
+    }
+
     @ParameterizedTest(name = "no comment in: {0}")
     @ValueSource(strings = {
             "memberships:\n  - team: \"Team #1\"\n    role: \"C#\"\n",
@@ -397,9 +426,9 @@ class PersonYamlTest {
     /** A member with two e-mail contacts, the second preferred, a phone, the initials and an image reference. */
     private static PersonEntry.Member attributed(String name) {
         return new PersonEntry.Member(PSEUDONYM, name, Set.of(new Membership("Team #1", "C#")), List.of(
-                new PersonEntry.Contact("email", "ada@example.org", false),
-                new PersonEntry.Contact("email", "a.lovelace@example.org", true),
-                new PersonEntry.Contact("phone", "+44 20 7946 0000", false)),
+                        new PersonEntry.Contact("email", "ada@example.org", false),
+                        new PersonEntry.Contact("email", "a.lovelace@example.org", true),
+                        new PersonEntry.Contact("phone", "+44 20 7946 0000", false)),
                 "ADL", new PersonEntry.Image("png", "0123456789abcdef0123456789abcdef01234567"));
     }
 }

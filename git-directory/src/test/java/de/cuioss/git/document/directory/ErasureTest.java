@@ -16,6 +16,7 @@
 package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
@@ -134,7 +135,7 @@ class ErasureTest {
         }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));
         var clone = openPersons(remote, alias, tree, temp, persons, signing);
         opened.add(clone);
-        value(persons.attach(clone.writer(), clone.repository()));
+        value(persons.attach(clone.writer(), clone.repository(), catalogs(clone)));
         return persons;
     }
 
@@ -213,6 +214,62 @@ class ErasureTest {
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-6, GDR-DIR-16: the erasure removes the contacts from the current record of main, and no commit message or log names them")
+    void shouldRemoveContactsWithTheEntry(@Remote LocalRemote remote) throws Exception {
+        String erased = new Pseudonyms().next();
+        String subject = word();
+        var email = DirectoryFixtures.email(true);
+        var phone = DirectoryFixtures.phone();
+        var member = new PersonEntry.Member(erased, word(), MEMBERSHIPS, List.of(email, phone), null, null);
+        commitOnMain(remote.repository(), Map.of(path(erased), new String(PersonYaml.entry(hash(subject),
+                TODAY.minusDays(1), member, TODAY.minusYears(1)), UTF_8)));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+            var before = assertInstanceOf(PersonEntry.Member.class, value(persons.entry(erased)), "a member before");
+            var administrator = administrator(persons);
+
+            var result = persons.erase(erased, administrator, attestation());
+            RevCommit commit = mainCommit(remote.repository());
+            List<String> files = filesOnMain(remote.repository());
+            List<String> texts = new ArrayList<>(logTexts());
+            texts.add(String.valueOf(result.detail()));
+            texts.add(commit.getFullMessage());
+
+            assertAll(
+                    () -> assertEquals(List.of(email, phone), before.contacts(), "the contacts before the erasure"),
+                    () -> assertEquals(erased, value(result), "erased"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(erased)).isEmpty(), "the entry is deleted"),
+                    () -> assertEquals(new PersonEntry.FormerMember(erased, MEMBERSHIPS), value(persons.entry(erased)),
+                            "the former member holds no contacts"),
+                    () -> files.forEach(file -> assertAll(
+                            () -> assertFalse(file.contains(email.value()), "no file of main holds the e-mail"),
+                            () -> assertFalse(file.contains(phone.value()), "no file of main holds the phone"))),
+                    () -> texts.forEach(text -> assertAll(
+                            () -> assertFalse(text.contains(email.value()), () -> "the e-mail in: " + text),
+                            () -> assertFalse(text.contains(phone.value()), () -> "the phone in: " + text))));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    /** The content of every file of the tip of {@code main}, in UTF-8. */
+    private static List<String> filesOnMain(Repository repository) throws IOException {
+        List<String> contents = new ArrayList<>();
+        RevCommit commit = mainCommit(repository);
+        try (var walk = new TreeWalk(repository)) {
+            walk.addTree(commit.getTree());
+            walk.setRecursive(true);
+            while (walk.next()) {
+                contents.add(new String(repository.open(walk.getObjectId(0)).getBytes(), UTF_8));
+            }
+        }
+        return contents;
     }
 
     @Test

@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.directory;
 
+import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.open;
@@ -104,7 +105,7 @@ class PersonResolutionTest {
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                      List.of(persons))) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertAll(
                     () -> assertEquals(Set.of(new Membership(PAYMENTS, CHAMPION), new Membership(BILLING, LEAD)),
@@ -124,7 +125,7 @@ class PersonResolutionTest {
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                      List.of(persons))) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertEquals(new PersonEntry.FormerMember(ERASED, Set.of(new Membership(PAYMENTS, CHAMPION))),
                     value(persons.entry(ERASED)), "the former member");
@@ -139,7 +140,7 @@ class PersonResolutionTest {
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                      List.of(persons))) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertAll(
                     () -> assertEquals(List.of(BOUND, UNBOUND), value(persons.holders(PAYMENTS, CHAMPION)),
@@ -160,7 +161,7 @@ class PersonResolutionTest {
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                      List.of(persons))) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertAll(
                     () -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(ERASED).detail(),
@@ -186,7 +187,7 @@ class PersonResolutionTest {
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                      List.of(persons))) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertAll(
                     () -> assertEquals(new PersonEntry.FormerMember(ERASED, Set.of()), value(persons.entry(ERASED)),
@@ -214,7 +215,7 @@ class PersonResolutionTest {
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                      List.of(persons))) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertEquals(Set.of(new Membership(PAYMENTS, CHAMPION)),
                     ((PersonEntry.Member) value(persons.entry(UNBOUND))).memberships(), "the member wins");
@@ -233,7 +234,7 @@ class PersonResolutionTest {
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                      List.of(persons))) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertAll(
                     () -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(numbered).detail(),
@@ -257,7 +258,7 @@ class PersonResolutionTest {
 
         try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
                      List.of(persons))) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertAll(
                     () -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(ERASED).detail(),

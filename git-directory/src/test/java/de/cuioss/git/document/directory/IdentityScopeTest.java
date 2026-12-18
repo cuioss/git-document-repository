@@ -16,12 +16,13 @@
 package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
-import static de.cuioss.git.document.directory.DirectoryFixtures.member;
+import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.hookedSigning;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
+import static de.cuioss.git.document.directory.DirectoryFixtures.member;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
@@ -109,7 +110,7 @@ class IdentityScopeTest {
                 persons, hookedSigning(beforeSign));
 
         try (opened) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             persons.login(AUTHORITY, subject);
             String held = value(persons.pseudonym(AUTHORITY, subject));
             AtomicReference<String> seenByCreate = new AtomicReference<>();
@@ -123,7 +124,7 @@ class IdentityScopeTest {
                         .join()));
             });
 
-            var created = persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation());
+            var created = persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation());
 
             assertAll(
                     () -> assertEquals(held, value(created), "the entry is created under the pseudonym of the create"),
@@ -186,7 +187,7 @@ class IdentityScopeTest {
         var conflict = StoreResult.<String>passOn(GitResult.of(GitOutcome.CONFLICT, Caller.IDENTITY_CHANGED));
 
         try (opened) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             var bound = persons.failedSave(hash(subject), conflict);
             var unbound = persons.failedSave(hash(word()), conflict);
@@ -216,7 +217,7 @@ class IdentityScopeTest {
         var conflict = StoreResult.<String>passOn(GitResult.of(GitOutcome.CONFLICT, Caller.IDENTITY_CHANGED));
 
         try (opened) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             String bound = value(persons.pseudonym(AUTHORITY, subject));
             commitMissingBlobOnMain(opened.repository(), path(new Pseudonyms().next()));
 
@@ -250,12 +251,12 @@ class IdentityScopeTest {
         var opened = openPersons(remote, alias, tree(directory(alias), SCRIPTED_ID), temp, scripted);
 
         try (opened) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             var administrator = Caller.of(AUTHORITY, word());
 
             // every write first resolves the administrator for the check, and the save resolves the pair again
             scripted.switchAfter(1);
-            var prefilled = persons.saveUnbound(administrator, attestation(), word(), MEMBERSHIPS);
+            var prefilled = persons.saveUnbound(administrator, attestation(), word(), MEMBERSHIPS, List.of());
             scripted.switchAfter(1);
             var changed = persons.save(administrator, attestation(),
                     member(unbound, word(), MEMBERSHIPS));

@@ -432,6 +432,24 @@ public final class Catalogs implements CatalogResolver {
     }
 
     /**
+     * Returns the published snapshot when it serves its data: attached and not stale. Reads it in memory and without a
+     * lock, so it is fit to be called inside the save step of the store, as the check of the contacts of a person entry
+     * on every attempt does.
+     *
+     * @return {@link StoreOutcome#OK} with the snapshot; {@link StoreOutcome#UNAVAILABLE} with the detail
+     *         {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}, or with the detail {@value #STALE}
+     *         after a failed read
+     */
+    StoreResult<CatalogSnapshot> current() {
+        Published current = state.get();
+        StoreResult<CatalogSnapshot> unavailable = unavailable(current);
+        if (unavailable != null) {
+            return unavailable;
+        }
+        return StoreResult.ok(Objects.requireNonNull(current).snapshot());
+    }
+
+    /**
      * Tells whether a catalog holds an entry (GDR-DIR-1), from the published snapshot only.
      *
      * @param catalog the name of the catalog
