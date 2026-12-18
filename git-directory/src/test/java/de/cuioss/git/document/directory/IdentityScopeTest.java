@@ -49,6 +49,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.store.BinaryContent;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
@@ -317,6 +318,11 @@ class IdentityScopeTest {
 
         @Override
         public StoreResult<List<String>> holders(String team, String role) {
+            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
+        }
+
+        @Override
+        public StoreResult<BinaryContent> image(String pseudonym) {
             return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
         }
     }

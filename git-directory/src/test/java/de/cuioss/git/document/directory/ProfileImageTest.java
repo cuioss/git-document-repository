@@ -1,0 +1,302 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import static de.cuioss.git.document.directory.DirectoryFixtures.value;
+import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static de.cuioss.git.document.directory.ProfileImages.data;
+import static de.cuioss.git.document.directory.ProfileImages.dimension;
+import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
+
+
+import de.cuioss.git.document.directory.ProfileImages.Sample;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.test.generator.Generators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * GDR-DIR-17: the check of a profile image by {@link ProfileImage}, on images built byte by byte by
+ * {@link ProfileImages}: each accepted format passes, SVG and every other format, an image above 256 KiB and one wider
+ * or higher than 4096 pixels are refused, a forged or truncated header is a {@link StoreOutcome#MALFORMED} result and
+ * never an exception, and the metadata of each format is removed while every other byte, the image data among them,
+ * stays as it is.
+ */
+@EnableGeneratorController
+@DisplayName("The check of a profile image: GDR-DIR-17")
+class ProfileImageTest {
+
+    /** The bytes of a PNG before its image data: signature, {@code IHDR}, and the length and type of {@code IDAT}. */
+    private static final int PNG_HEAD = 8 + 25 + 8;
+
+    /** The bytes of a PNG around its image data: {@link #PNG_HEAD}, the CRC of {@code IDAT} and {@code IEND}. */
+    private static final int PNG_FRAME = PNG_HEAD + 4 + 12;
+
+    private static StoreResult<ProfileImage.Checked> check(byte[] image) {
+        return assertDoesNotThrow(() -> ProfileImage.check(image), "a result, never an exception");
+    }
+
+    private static void assertRefused(String detail, StoreResult<ProfileImage.Checked> result, String message) {
+        assertAll(message,
+                () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), () -> "refused: " + result.detail()),
+                () -> assertEquals(detail, result.detail(), "the rule"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Sample.class)
+    @DisplayName("GDR-DIR-17: each accepted format passes with its format and, holding no metadata, its bytes unchanged")
+    void shouldAcceptEachFormat(Sample sample) {
+        byte[] image = sample.build();
+
+        var checked = value(check(image));
+
+        assertAll(
+                () -> assertEquals(sample.format(), checked.format(), "the detected format"),
+                () -> assertArrayEquals(image, checked.content(), "nothing is removed from an image without metadata"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = Sample.class, names = {"PNG", "JPEG", "WEBP_EXTENDED"})
+    @DisplayName("GDR-DIR-17: the metadata of each format is removed and every other byte, the image data among them, is kept")
+    void shouldRemoveMetadata(Sample sample) {
+        int width = dimension();
+        int height = dimension();
+        byte[] data = data();
+        byte[] withMetadata = sample.build(width, height, data, true);
+        byte[] withoutMetadata = sample.build(width, height, data, false);
+
+        var checked = value(check(withMetadata));
+
+        assertAll(
+                () -> assertNotEquals(withoutMetadata.length, withMetadata.length, "the fixture holds metadata"),
+                () -> assertEquals(sample.format(), checked.format(), "the detected format"),
+                () -> assertArrayEquals(withoutMetadata, checked.content(),
+                        "exactly the metadata is removed, the image data are unchanged"),
+                () -> assertArrayEquals(withoutMetadata, value(check(checked.content())).content(),
+                        "the stripped image passes again unchanged"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: SVG, with and without an XML declaration, and a format other than PNG, JPEG and WebP are refused")
+    void shouldRefuseSvgAndUnknownFormats() {
+        String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"><title>" + word()
+                + "</title></svg>";
+        byte[] gif = concat("GIF89a".getBytes(US_ASCII), data());
+        byte[] bmp = concat("BM".getBytes(US_ASCII), data());
+
+        assertAll(
+                () -> assertRefused(ProfileImage.NOT_AN_IMAGE, check(svg.getBytes(UTF_8)), "SVG"),
+                () -> assertRefused(ProfileImage.NOT_AN_IMAGE,
+                        check(("<?xml version=\"1.0\"?>\n" + svg).getBytes(UTF_8)), "SVG with a declaration"),
+                () -> assertRefused(ProfileImage.NOT_AN_IMAGE, check(gif), "GIF"),
+                () -> assertRefused(ProfileImage.NOT_AN_IMAGE, check(bmp), "BMP"),
+                () -> assertRefused(ProfileImage.NOT_AN_IMAGE, check(new byte[0]), "no content"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: an image of 256 KiB passes and one of a byte more is refused")
+    void shouldBoundTheSize() {
+        byte[] largest = ProfileImages.png(dimension(), dimension(), data(ProfileImage.MAX_BYTES - PNG_FRAME), false);
+        byte[] tooLarge = ProfileImages.png(dimension(), dimension(), data(ProfileImage.MAX_BYTES - PNG_FRAME + 1),
+                false);
+
+        assertAll(
+                () -> assertEquals(ProfileImage.MAX_BYTES, largest.length, "the fixture is at the limit"),
+                () -> assertEquals(ProfileImage.Format.PNG, value(check(largest)).format(), "at the limit"),
+                () -> assertRefused(ProfileImage.TOO_LARGE, check(tooLarge), "a byte above"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Sample.class)
+    @DisplayName("GDR-DIR-17: a width or height of 4096 passes, and 4097 is refused, read from the header of each format")
+    void shouldBoundTheDimensions(Sample sample) {
+        int limit = ProfileImage.MAX_DIMENSION;
+        int other = dimension();
+
+        assertAll(
+                () -> assertTrue(check(sample.build(limit, other, data(), false)).isOk(), "the widest"),
+                () -> assertTrue(check(sample.build(other, limit, data(), false)).isOk(), "the highest"),
+                () -> assertRefused(ProfileImage.TOO_WIDE, check(sample.build(limit + 1, other, data(), false)),
+                        "one pixel wider"),
+                () -> assertRefused(ProfileImage.TOO_WIDE, check(sample.build(other, limit + 1, data(), false)),
+                        "one pixel higher"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Sample.class)
+    @DisplayName("GDR-DIR-17: every truncation of an image is a MALFORMED result, never an exception")
+    void shouldRefuseEveryTruncation(Sample sample) {
+        byte[] image = sample.build(dimension(), dimension(), data(), true);
+
+        for (int length = 0; length < image.length; length++) {
+            var result = check(Arrays.copyOf(image, length));
+            // below the longest signature, that of WebP, the cut may leave no format to detect
+            String expected = length >= 12 ? ProfileImage.UNREADABLE : result.detail();
+            assertAll("cut at " + length,
+                    () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), "refused"),
+                    () -> assertTrue(List.of(ProfileImage.UNREADABLE, ProfileImage.NOT_AN_IMAGE)
+                            .contains(result.detail()), () -> "a rule of the reader: " + result.detail()),
+                    () -> assertEquals(expected, result.detail(), "a truncated header or file"));
+        }
+    }
+
+    /** Images whose header is forged: each detected by its signature, but with a structure the reader refuses. */
+    static Stream<Arguments> forgedHeaders() {
+        byte[] png = Sample.PNG.build();
+        byte[] jpeg = Sample.JPEG.build();
+        byte[] webp = Sample.WEBP_EXTENDED.build();
+        byte[] lossy = Sample.WEBP_LOSSY.build();
+        return Stream.of(
+                Arguments.of("PNG: IHDR of 12 bytes", patched(png, 11, 12)),
+                Arguments.of("PNG: first chunk not IHDR", patched(png, 12, 'I', 'D', 'A', 'T')),
+                Arguments.of("PNG: chunk type of no letters", patched(png, 12, '1', 'H', 'D', 'R')),
+                Arguments.of("PNG: width 0", patched(png, 16, 0, 0, 0, 0)),
+                Arguments.of("PNG: IDAT longer than the file", patched(png, 33, 0x7F, 0xFF, 0xFF, 0xFF)),
+                Arguments.of("PNG: no IEND", Arrays.copyOf(png, png.length - 12)),
+                Arguments.of("JPEG: scan before the frame header", jpegWithoutFrame()),
+                Arguments.of("JPEG: APP0 longer than the file", patched(jpeg, 4, 0x7F, 0xFF)),
+                Arguments.of("JPEG: segment length below 2", patched(jpeg, 4, 0, 1)),
+                // SOI and the 18 bytes of APP0, then the frame header must start with a marker
+                Arguments.of("JPEG: no marker after APP0", patched(jpeg, 20, 0x00)),
+                Arguments.of("JPEG: a second SOI", patched(jpeg, 3, 0xD8)),
+                Arguments.of("JPEG: no EOI", patched(jpeg, jpeg.length - 1, 0xD8)),
+                Arguments.of("WebP: RIFF size not that of the file", patched(webp, 4, webp[4] + 2)),
+                Arguments.of("WebP: first chunk of an unknown type", patched(webp, 12, 'A', 'B', 'C', 'D')),
+                Arguments.of("WebP: chunk longer than the file", patched(webp, 19, 0x7F)),
+                Arguments.of("WebP: VP8 without its start code", patched(lossy, 23, 0x00)),
+                Arguments.of("WebP: no chunk", riffWithoutChunks()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("forgedHeaders")
+    @DisplayName("GDR-DIR-17: a forged header is a MALFORMED result naming the rule, never an exception")
+    void shouldRefuseForgedHeader(String forgery, byte[] image) {
+        assertRefused(ProfileImage.UNREADABLE, check(image), forgery);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Sample.class)
+    @DisplayName("GDR-DIR-17: the upload check accepts the bytes of its format in any pieces, and no other content")
+    void shouldCheckTheUploadBySignature(Sample sample) {
+        byte[] image = sample.build();
+        byte[] other = (sample.format() == ProfileImage.Format.PNG ? Sample.JPEG : Sample.PNG).build();
+
+        assertAll(
+                () -> assertTrue(fed(sample.format(), image), "the bytes of the format"),
+                () -> assertFalse(fed(sample.format(), other), "the bytes of another format"),
+                () -> assertFalse(fed(sample.format(), Arrays.copyOf(image, 2)), "fewer bytes than a signature"),
+                () -> assertFalse(fed(sample.format(), word().getBytes(UTF_8)), "text"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: the id of a format names its file beside the entry, and an unknown id names no format")
+    void shouldNameTheFormatAndItsFile() {
+        String pseudonym = new Pseudonyms().next();
+
+        assertAll(
+                () -> Arrays.stream(ProfileImage.Format.values()).forEach(format -> assertEquals(Optional.of(format),
+                        ProfileImage.Format.of(format.id()), format::name)),
+                () -> assertEquals(Optional.empty(), ProfileImage.Format.of("svg"), "SVG is no format"),
+                () -> assertEquals(Optional.empty(), ProfileImage.Format.of("PNG"), "the id is lower case"),
+                () -> assertEquals("persons/" + pseudonym + ".webp", ProfileImage.path(pseudonym,
+                        ProfileImage.Format.WEBP), "the file beside the entry"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: a checked image compares by value, copies its content and renders no byte")
+    void shouldKeepTheCheckedContent() {
+        byte[] image = Sample.PNG.build();
+        var checked = new ProfileImage.Checked(ProfileImage.Format.PNG, image);
+        image[image.length - 1] ^= 1;
+
+        byte[] content = checked.content();
+        content[0] ^= 1;
+
+        assertAll(
+                () -> assertNotEquals(image[image.length - 1], checked.content()[image.length - 1],
+                        "the component is copied"),
+                () -> assertNotEquals(content[0], checked.content()[0], "the accessor returns a copy"),
+                () -> assertEquals(new ProfileImage.Checked(ProfileImage.Format.PNG, checked.content()), checked,
+                        "equal by value"),
+                () -> assertEquals(new ProfileImage.Checked(ProfileImage.Format.PNG, checked.content()).hashCode(),
+                        checked.hashCode(), "the same hash code"),
+                () -> assertNotEquals(new ProfileImage.Checked(ProfileImage.Format.JPEG, checked.content()), checked,
+                        "another format differs"),
+                () -> assertEquals("Checked[format=PNG, length=" + image.length + "]", checked.toString(),
+                        "the format and the length only"));
+    }
+
+    /** Feeds an image to the upload check of a format in generated pieces and returns its decision. */
+    private static boolean fed(ProfileImage.Format format, byte[] image) {
+        var check = ProfileImage.uploadCheck(format);
+        int offset = 0;
+        while (offset < image.length) {
+            int length = Math.min(Generators.integers(1, 5).next(), image.length - offset);
+            check.update(image, offset, length);
+            offset += length;
+        }
+        return check.accepted();
+    }
+
+    /** A copy of an image with bytes replaced from an offset on. */
+    private static byte[] patched(byte[] image, int offset, int... bytes) {
+        byte[] copy = image.clone();
+        for (int index = 0; index < bytes.length; index++) {
+            copy[offset + index] = (byte) bytes[index];
+        }
+        return copy;
+    }
+
+    /** A JPEG whose scan comes before any frame header. */
+    private static byte[] jpegWithoutFrame() {
+        var out = new ByteArrayOutputStream();
+        out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xDA, 0, 8, 1, 1, 0, 0, 63, 0});
+        out.writeBytes(data());
+        out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xD9});
+        return out.toByteArray();
+    }
+
+    /** A {@code RIFF} container of a WebP that holds no chunk. */
+    private static byte[] riffWithoutChunks() {
+        return new byte[]{'R', 'I', 'F', 'F', 4, 0, 0, 0, 'W', 'E', 'B', 'P'};
+    }
+
+    private static byte[] concat(byte[] first, byte[] second) {
+        byte[] joined = Arrays.copyOf(first, first.length + second.length);
+        System.arraycopy(second, 0, joined, first.length, second.length);
+        return joined;
+    }
+}

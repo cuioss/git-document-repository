@@ -29,10 +29,12 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static de.cuioss.git.document.directory.PersonSave.path;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -62,9 +64,12 @@ import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.InvalidObjectIdException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.treewalk.TreeWalk;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -174,6 +179,52 @@ class PersonSaveTest {
                             "the added draft is kept as it was written"),
                     () -> assertEquals(other, fileOnMain(remote.repository(), path(entry)).orElse(""),
                             "main is unchanged"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: a put by blob id is saved with an upload made for its draft, and putting the same blob again uploads nothing and writes nothing")
+    void shouldSavePutBlobAndCompareByBlobId(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String imagePath = ProfileImage.path(entry, ProfileImage.Format.PNG);
+        byte[] image = ProfileImages.Sample.PNG.build();
+        String blobId = new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, image).name();
+        commitOnMain(remote.repository(), Map.of(path(entry), "name: " + word() + "\n"));
+
+        try (var persons = attached(remote)) {
+            var uploads = new AtomicInteger();
+            PersonSave.Uploads upload = () -> {
+                uploads.incrementAndGet();
+                var uploaded = persons.opened().writer().binaries().upload(new ByteArrayInputStream(image),
+                        image.length, ProfileImage.MAX_BYTES, ProfileImage.uploadCheck(ProfileImage.Format.PNG));
+                return StoreResult.ok(Map.of(imagePath, value(uploaded)));
+            };
+            List<GitTreeEdit> edits = List.of(new GitTreeEdit.PutBlob(imagePath, blobId));
+
+            var first = PersonSave.save(persons.opened().writer(), persons.opened().repository(), persons.caller(),
+                    entry, attestation(), edits, upload, "save", null, tip -> new PersonSave.Proceed(List.of()));
+            ObjectId afterFirst = mainCommit(remote.repository()).getId();
+            int uploadsOfFirst = uploads.get();
+            var again = PersonSave.save(persons.opened().writer(), persons.opened().repository(), persons.caller(),
+                    entry, attestation(), edits, upload, "save", null, tip -> new PersonSave.Proceed(List.of()));
+
+            var saved = assertInstanceOf(PersonSave.Saved.class, first, () -> "the put is saved: " + first);
+            var unchanged = assertInstanceOf(PersonSave.Saved.class, again, () -> "the same put: " + again);
+            assertAll(
+                    () -> assertTrue(saved.written(), "the first save writes a commit"),
+                    () -> assertEquals(1, uploadsOfFirst, "one upload for its draft"),
+                    () -> assertEquals(ObjectId.fromString(blobId), blobOn(remote.repository(), imagePath),
+                            "main holds the blob by its id"),
+                    () -> assertFalse(unchanged.written(), "the same blob again writes nothing"),
+                    () -> assertEquals(1, uploads.get(), "and uploads nothing"),
+                    () -> assertEquals(afterFirst, mainCommit(remote.repository()).getId(), "no commit"));
+        }
+    }
+
+    /** The blob id of a file on the tip of {@code main}, or the zero id when it holds none there. */
+    private static ObjectId blobOn(Repository repository, String path) throws IOException {
+        try (var walk = TreeWalk.forPath(repository, path, mainCommit(repository).getTree())) {
+            return walk == null ? ObjectId.zeroId() : walk.getObjectId(0);
         }
     }
 

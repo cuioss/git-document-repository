@@ -67,6 +67,10 @@ import org.jspecify.annotations.Nullable;
  * as empty. A pseudonym with both an entry and an item of {@value #ERASURES} resolves to its entry, the member. No log
  * names a name, a subject hash or another value (GDR-NFR-3).
  * <p>
+ * The image file {@code persons/<pseudonym>.<format>} an entry references is no entry file: the read takes only the
+ * files ending in {@code .yaml}, so an image file is neither read, nor held, nor counted against
+ * {@value #MAX_ENTRY_FILES}; {@link GitPersonDirectory#image(String)} opens it through the writer on demand.
+ * <p>
  * At most {@value #MAX_ENTRY_FILES} entry files are read; a tip with more is a failed read. A read given the previous
  * index reuses what that index parsed of every entry file whose blob id is unchanged, and its former members when the
  * blob id of {@value #ERASURES} is unchanged, so a commit that touches no entry and not {@value #ERASURES} parses

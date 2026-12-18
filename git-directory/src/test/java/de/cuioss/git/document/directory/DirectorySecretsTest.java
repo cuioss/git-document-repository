@@ -370,14 +370,14 @@ class DirectorySecretsTest {
     void shouldNotDiscloseContactValues(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of(CatalogSnapshot.COMMUNICATION_TYPES,
                 """
-                - id: email
-                  name: E-mail
-                  pattern: '[^@ ]+@[^@ ]+'
-                - id: fax
-                  name: Fax
-                  pattern: '.+'
-                  retired: true
-                """));
+                        - id: email
+                          name: E-mail
+                          pattern: '[^@ ]+@[^@ ]+'
+                        - id: fax
+                          name: Fax
+                          pattern: '.+'
+                          retired: true
+                        """));
         var alias = word();
         var configuration = value(DirectoryConfiguration.from(tree(directory(alias),
                 DirectoryFixtures.EMPTY_DIRECTORY_ID)));

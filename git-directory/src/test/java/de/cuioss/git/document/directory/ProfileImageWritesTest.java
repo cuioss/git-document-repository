@@ -1,0 +1,449 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.directory;
+
+import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.boundAdministrator;
+import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitBytesOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
+import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
+import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
+import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.value;
+import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.directory.ProfileImages.Sample;
+import de.cuioss.git.document.store.Caller;
+import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.SigningKeySource;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.treewalk.TreeWalk;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * GDR-DIR-17: the profile image in the attested writes of the person directory {@code git}, through a real
+ * {@code StoreWriter} of the persons' repository over a {@code git-testing} local remote: an image is stored beside the
+ * entry, read through {@link GitPersonDirectory#image(String)}, replaced, also by another format, and removed; the same
+ * image put again writes nothing; the entry holds the reference {@code {format, id}} only; a refused format, an
+ * oversized file and a forged header are results with nothing written; and a save that runs a second time because a
+ * concurrent write moved {@code main} past a draft a failed save left behind still saves the image.
+ * <p>
+ * Every administrator write is authored by an administrator bound to an entry ({@link
+ * DirectoryFixtures#boundAdministrator}). The tests assert the image reference and the image bytes, not the whole
+ * entry or entry file, so that a further attribute of an entry leaves them valid.
+ */
+@EnableGeneratorController
+@DisplayName("The profile image in the attested writes: GDR-DIR-17")
+class ProfileImageWritesTest {
+
+    private static final String AUTHORITY = "https://idp.example";
+    private static final Set<Membership> MEMBERSHIPS = Set.of(new Membership("team:payments",
+            "role:security-champion"));
+
+    @TempDir
+    Path temp;
+
+    /** The directory of the persons' repository of the alias, unattached. */
+    private static GitPersonDirectory directoryOf(String alias) {
+        return value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID)));
+    }
+
+    /** Opens a clone of the persons' repository signing through the source and attaches the directory to it. */
+    private DirectoryFixtures.Opened attached(LocalRemote remote, String alias, GitPersonDirectory persons,
+            SigningKeySource signing) {
+        var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp, persons,
+                signing);
+        value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
+        return opened;
+    }
+
+    private DirectoryFixtures.Opened attached(LocalRemote remote, String alias, GitPersonDirectory persons) {
+        return attached(remote, alias, persons, DirectoryFixtures.signing());
+    }
+
+    /** Creates the bound entry of a new pair and returns its pair. */
+    private static Caller created(GitPersonDirectory persons) {
+        var pair = loggedIn(persons, AUTHORITY);
+        value(persons.create(pair.authority(), pair.subject(), word(), MEMBERSHIPS, List.of(), attestation()));
+        return pair;
+    }
+
+    private static String pseudonymOf(GitPersonDirectory persons, Caller pair) {
+        return value(persons.pseudonym(pair.authority(), pair.subject()));
+    }
+
+    private static DirectoryResult<PersonEntry.Image> saveImage(GitPersonDirectory persons, Caller author,
+            String pseudonym, byte[] image) {
+        return persons.saveImage(author, attestation(), pseudonym, new ByteArrayInputStream(image), image.length);
+    }
+
+    /** The image reference the published entry of a pseudonym holds, or {@code null}. */
+    private static PersonEntry.Image referenceOf(GitPersonDirectory persons, String pseudonym) {
+        return assertInstanceOf(PersonEntry.Member.class, value(persons.entry(pseudonym)), "a member").image();
+    }
+
+    /** The bytes {@link GitPersonDirectory#image(String)} streams for a pseudonym. */
+    private static byte[] read(GitPersonDirectory persons, String pseudonym) throws IOException {
+        try (var content = value(persons.image(pseudonym))) {
+            return content.stream().readAllBytes();
+        }
+    }
+
+    /** The reference of a stripped image of a format: its format id and its blob id. */
+    private static PersonEntry.Image reference(ProfileImage.Format format, byte[] stripped) {
+        return new PersonEntry.Image(format.id(), new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, stripped)
+                .name());
+    }
+
+    /** The image files of a pseudonym on the tip of {@code main}, with their content. */
+    private static Map<String, byte[]> imageFiles(Repository repository, String pseudonym) throws IOException {
+        Map<String, byte[]> files = new HashMap<>();
+        try (var walk = new TreeWalk(repository)) {
+            walk.addTree(mainCommit(repository).getTree());
+            walk.setRecursive(true);
+            while (walk.next()) {
+                String path = walk.getPathString();
+                if (path.startsWith(PersonIndex.PERSONS + pseudonym + ".") && !PersonIndex.isEntryFile(path)) {
+                    files.put(path, repository.open(walk.getObjectId(0)).getBytes());
+                }
+            }
+        }
+        return files;
+    }
+
+    /** The upload references the clone holds, which a consumed or never made upload leaves none of. */
+    private static List<String> uploads(DirectoryFixtures.Opened opened) throws IOException {
+        return opened.repository().getRefDatabase().getRefsByPrefix("refs/uploads/").stream().map(Ref::getName)
+                .toList();
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: an image is stored beside the entry, read, replaced by another format and removed by the pair")
+    void shouldStoreReadReplaceAndRemove(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        byte[] png = Sample.PNG.build(ProfileImages.dimension(), ProfileImages.dimension(), ProfileImages.data(), true);
+        byte[] strippedPng = value(ProfileImage.check(png)).content();
+        byte[] jpeg = Sample.JPEG.build();
+
+        try (var opened = attached(remote, alias, persons)) {
+            var pair = created(persons);
+            String pseudonym = pseudonymOf(persons, pair);
+
+            var stored = value(saveImage(persons, pair, pseudonym, png));
+            var storedFiles = imageFiles(remote.repository(), pseudonym);
+            byte[] readBack = read(persons, pseudonym);
+            String author = mainCommit(remote.repository()).getAuthorIdent().getName();
+            var replaced = value(saveImage(persons, pair, pseudonym, jpeg));
+            var replacedFiles = imageFiles(remote.repository(), pseudonym);
+            byte[] readReplaced = read(persons, pseudonym);
+            String removed = value(persons.removeImage(pair, attestation(), pseudonym));
+            var afterRemoval = persons.image(pseudonym);
+
+            String pngPath = ProfileImage.path(pseudonym, ProfileImage.Format.PNG);
+            String jpegPath = ProfileImage.path(pseudonym, ProfileImage.Format.JPEG);
+            assertAll(
+                    () -> assertEquals(reference(ProfileImage.Format.PNG, strippedPng), stored, "the reference"),
+                    () -> assertEquals(Set.of(pngPath), storedFiles.keySet(), "one file beside the entry"),
+                    () -> assertArrayEquals(strippedPng, storedFiles.get(pngPath), "holding the stripped image"),
+                    () -> assertArrayEquals(strippedPng, readBack, "read through image(pseudonym)"),
+                    () -> assertEquals(pseudonym, author, "the pair authors the save"),
+                    () -> assertEquals(reference(ProfileImage.Format.JPEG, jpeg), replaced, "the new reference"),
+                    () -> assertEquals(Set.of(jpegPath), replacedFiles.keySet(), "the file of the former format goes"),
+                    () -> assertArrayEquals(jpeg, readReplaced, "the replaced image is read"),
+                    () -> assertEquals(pseudonym, removed, "removed"),
+                    () -> assertNull(referenceOf(persons, pseudonym), "the entry references no image"),
+                    () -> assertEquals(Map.of(), imageFiles(remote.repository(), pseudonym), "no image file"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), afterRemoval.outcome(),
+                            "nothing to read"),
+                    () -> assertEquals(GitPersonDirectory.NO_IMAGE, afterRemoval.detail(), "the detail"),
+                    () -> assertEquals(List.of(), uploads(opened), "every upload is consumed"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: the same image put again, also with other metadata, writes no commit and leaves no upload")
+    void shouldWriteNothingForTheSameImage(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        int width = ProfileImages.dimension();
+        int height = ProfileImages.dimension();
+        byte[] data = ProfileImages.data();
+        byte[] withMetadata = Sample.WEBP_EXTENDED.build(width, height, data, true);
+        byte[] withoutMetadata = Sample.WEBP_EXTENDED.build(width, height, data, false);
+
+        try (var opened = attached(remote, alias, persons)) {
+            var pair = created(persons);
+            String pseudonym = pseudonymOf(persons, pair);
+            var stored = value(saveImage(persons, pair, pseudonym, withMetadata));
+            ObjectId tip = mainCommit(remote.repository()).getId();
+
+            var again = value(saveImage(persons, pair, pseudonym, withoutMetadata));
+
+            assertAll(
+                    () -> assertEquals(stored, again, "the same reference"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit"),
+                    () -> assertEquals(List.of(), uploads(opened), "no upload is left behind"),
+                    () -> assertArrayEquals(withoutMetadata, read(persons, pseudonym), "the image is kept"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: the entry holds only the reference {format, id}, never a byte of the image")
+    void shouldHoldOnlyTheReference(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        // image data larger than any entry file, so the size of the file tells whether it holds them
+        byte[] image = Sample.WEBP_LOSSLESS.build(ProfileImages.dimension(), ProfileImages.dimension(),
+                ProfileImages.data(4096), false);
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var pair = created(persons);
+            String pseudonym = pseudonymOf(persons, pair);
+
+            var stored = value(saveImage(persons, pair, pseudonym, image));
+            String entryFile = fileOnMain(remote.repository(), PersonSave.path(pseudonym)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(stored, referenceOf(persons, pseudonym), "the published entry"),
+                    () -> assertTrue(entryFile.contains(stored.id()), () -> "the entry file names the id: " + entryFile),
+                    () -> assertTrue(entryFile.contains(ProfileImage.Format.WEBP.id()), "and the format"),
+                    () -> assertFalse(entryFile.contains(new String(image, UTF_8)), "no byte of the image"),
+                    () -> assertTrue(entryFile.length() < image.length, "the file is smaller than the image"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: a bound administrator saves the image of a bound and of an unbound entry; an author naming no bound entry is REFUSED")
+    void shouldWriteAsBoundAdministrator(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        byte[] image = Sample.PNG.build();
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var administrator = boundAdministrator(persons, AUTHORITY);
+            String administratorPseudonym = pseudonymOf(persons, administrator);
+            String bound = pseudonymOf(persons, created(persons));
+            String unbound = value(persons.saveUnbound(administrator, attestation(), word(), MEMBERSHIPS, List.of()));
+            var withoutEntry = loggedIn(persons, AUTHORITY);
+
+            var ofBound = value(saveImage(persons, administrator, bound, image));
+            String author = mainCommit(remote.repository()).getAuthorIdent().getName();
+            var ofUnbound = value(saveImage(persons, administrator, unbound, image));
+            ObjectId tip = mainCommit(remote.repository()).getId();
+            var refused = saveImage(persons, withoutEntry, bound, Sample.JPEG.build());
+
+            assertAll(
+                    () -> assertEquals(ofBound, referenceOf(persons, bound), "the bound entry"),
+                    () -> assertEquals(administratorPseudonym, author, "authored by the administrator"),
+                    () -> assertEquals(ofUnbound, referenceOf(persons, unbound), "the unbound entry"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
+                            "an author without an entry"),
+                    () -> assertEquals(GitPersonDirectory.AUTHOR_NOT_BOUND_DETAIL, refused.detail(), "the detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(ofBound, referenceOf(persons, bound), "the image is kept"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: a refused format, an oversized file, a forged header and a stream of another length are MALFORMED, nothing uploaded or written")
+    void shouldRefuseImagesAsResults(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        byte[] svg = ("<svg xmlns=\"http://www.w3.org/2000/svg\"><title>" + word() + "</title></svg>").getBytes(UTF_8);
+        byte[] oversized = new byte[ProfileImage.MAX_BYTES + 1];
+        byte[] forged = Sample.PNG.build();
+        // the length of IHDR, which must be 13
+        forged[11] = 12;
+        byte[] image = Sample.JPEG.build();
+
+        try (var opened = attached(remote, alias, persons)) {
+            var pair = created(persons);
+            String pseudonym = pseudonymOf(persons, pair);
+            ObjectId tip = mainCommit(remote.repository()).getId();
+
+            Map<String, DirectoryResult<PersonEntry.Image>> results = Map.of(
+                    ProfileImage.NOT_AN_IMAGE, saveImage(persons, pair, pseudonym, svg),
+                    ProfileImage.TOO_LARGE, saveImage(persons, pair, pseudonym, oversized),
+                    ProfileImage.UNREADABLE, saveImage(persons, pair, pseudonym, forged),
+                    GitPersonDirectory.IMAGE_STREAM_SHORT, persons.saveImage(pair, attestation(), pseudonym,
+                            new ByteArrayInputStream(image), image.length + 1L),
+                    GitPersonDirectory.IMAGE_STREAM_LONG, persons.saveImage(pair, attestation(), pseudonym,
+                            new ByteArrayInputStream(image), image.length - 1L),
+                    GitPersonDirectory.IMAGE_LENGTH_NEGATIVE, persons.saveImage(pair, attestation(), pseudonym,
+                            new ByteArrayInputStream(image), -1));
+
+            List<Executable> checks = new ArrayList<>();
+            results.forEach((detail, result) -> checks.add(() -> assertAll(detail,
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), result.outcome()),
+                    () -> assertEquals(detail, result.detail()))));
+            checks.add(() -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"));
+            checks.add(() -> assertNull(referenceOf(persons, pseudonym), "no reference"));
+            checks.add(() -> assertEquals(List.of(), uploads(opened), "nothing uploaded"));
+            assertAll(checks);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: the read answers NOT_FOUND without an entry or an image, MALFORMED for a non-pseudonym and for a file replaced by hand")
+    void shouldAnswerTheReadAsResults(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        byte[] image = Sample.PNG.build();
+
+        try (var opened = attached(remote, alias, persons)) {
+            var pair = created(persons);
+            String pseudonym = pseudonymOf(persons, pair);
+            var withoutImage = persons.image(pseudonym);
+            var withoutEntry = persons.image(new Pseudonyms().next());
+            var notAPseudonym = persons.image(word());
+            value(saveImage(persons, pair, pseudonym, image));
+            Map<String, byte[]> files = new HashMap<>();
+            files.put(PersonSave.path(pseudonym), fileOnMain(remote.repository(), PersonSave.path(pseudonym))
+                    .orElseThrow().getBytes(UTF_8));
+            files.put(ProfileImage.path(pseudonym, ProfileImage.Format.PNG), Sample.PNG.build());
+            commitBytesOnMain(remote.repository(), files);
+            value(opened.writer().fetch());
+
+            var replacedByHand = persons.image(pseudonym);
+
+            var notFound = new StoreResult.PassedOn(GitOutcome.NOT_FOUND);
+            assertAll(
+                    () -> assertEquals(notFound, withoutImage.outcome(), "an entry without an image"),
+                    () -> assertEquals(GitPersonDirectory.NO_IMAGE, withoutImage.detail(), "its detail"),
+                    () -> assertEquals(notFound, withoutEntry.outcome(), "a pseudonym without an entry"),
+                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, withoutEntry.detail(), "its detail"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, notAPseudonym.outcome(), "not a pseudonym"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, replacedByHand.outcome(), "a file replaced by hand"),
+                    () -> assertEquals(GitPersonDirectory.IMAGE_MISMATCH, replacedByHand.detail(), "its detail"));
+        }
+    }
+
+    @Test
+    // a failed save leaves its draft with another image; another instance then removes the image on main, so the
+    // clone still holds the image the third save puts: that save changes nothing on the clone's tip, finds a change on
+    // the fetched tip, adds onto the left draft, which then equals the tip it started on, and the store, finding the
+    // draft without changes, runs no step, so the save runs a second time with an upload of its own
+    @DisplayName("GDR-DIR-17: a save that runs a second time, after a concurrent write moved main past a draft a failed save left, saves the image")
+    void shouldSaveTheImageWhenTheSaveRunsASecondTime(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var one = directoryOf(alias);
+        var two = directoryOf(alias);
+        var refuseNext = new AtomicBoolean();
+        byte[] image = Sample.PNG.build();
+        byte[] other = Sample.JPEG.build();
+
+        try (var first = attached(remote, alias, one, new RefusingSigning(refuseNext));
+             var second = attached(remote, alias, two)) {
+            var pair = created(one);
+            String pseudonym = pseudonymOf(one, pair);
+            var stored = value(saveImage(one, pair, pseudonym, image));
+            refuseNext.set(true);
+            var failed = saveImage(one, pair, pseudonym, other);
+            value(second.writer().fetch());
+            value(two.removeImage(pair, attestation(), pseudonym));
+
+            var again = saveImage(one, pair, pseudonym, image);
+
+            assertAll(
+                    () -> assertFalse(failed.isOk(), "the failed save leaves its draft"),
+                    () -> assertEquals(DirectoryOutcome.OK, again.outcome(), () -> "saved: " + again.detail()),
+                    () -> assertEquals(stored, again.value(), "the reference of the image"),
+                    () -> assertEquals(Set.of(ProfileImage.path(pseudonym, ProfileImage.Format.PNG)),
+                            imageFiles(remote.repository(), pseudonym).keySet(), "main holds the image file"),
+                    () -> assertEquals(stored, referenceOf(one, pseudonym), "and the reference"),
+                    () -> assertArrayEquals(image, read(one, pseudonym), "the image is read"),
+                    () -> assertEquals(List.of(), uploads(first), "every upload is consumed"));
+        }
+    }
+
+    /**
+     * A signing key source that refuses one signature when told to and signs through a real source otherwise. It stays
+     * written by hand: it delegates to a real source, whose signatures the store checks, and adds a one-time refusal,
+     * which an EasyMock mock would have to re-implement as that delegation.
+     */
+    private static final class RefusingSigning implements SigningKeySource {
+
+        private final SigningKeySource signing = DirectoryFixtures.signing();
+        private final AtomicBoolean refuseNext;
+
+        RefusingSigning(AtomicBoolean refuseNext) {
+            this.refuseNext = refuseNext;
+        }
+
+        @Override
+        public String id() {
+            return signing.id();
+        }
+
+        @Override
+        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
+            if (refuseNext.getAndSet(false)) {
+                return StoreResult.of(StoreOutcome.REFUSED, "the test source refuses this signature");
+            }
+            return signing.sign(keyReference, data);
+        }
+
+        @Override
+        public StoreResult<String> publicKey(String keyReference) {
+            return signing.publicKey(keyReference);
+        }
+    }
+}

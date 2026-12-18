@@ -64,6 +64,7 @@ import java.util.logging.LogRecord;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.store.BinaryContent;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
@@ -777,6 +778,11 @@ class FirstLoginTest {
         @Override
         public StoreResult<List<String>> holders(String team, String role) {
             return directory.holders(team, role);
+        }
+
+        @Override
+        public StoreResult<BinaryContent> image(String pseudonym) {
+            return directory.image(pseudonym);
         }
     }
 

@@ -63,7 +63,9 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
@@ -253,6 +255,62 @@ class ErasureTest {
                     () -> texts.forEach(text -> assertAll(
                             () -> assertFalse(text.contains(email.value()), () -> "the e-mail in: " + text),
                             () -> assertFalse(text.contains(phone.value()), () -> "the phone in: " + text))));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-6, GDR-DIR-17: the erasure deletes the image file of the entry and of every further entry of its subject hash, and the history keeps it")
+    void shouldRemoveTheImageWithTheEntry(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String erased = pseudonyms.next();
+        String duplicate = pseudonyms.next();
+        String subject = word();
+        byte[] png = ProfileImages.Sample.PNG.build();
+        byte[] webp = ProfileImages.Sample.WEBP_LOSSY.build();
+        var image = new PersonEntry.Image(ProfileImage.Format.PNG.id(),
+                new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, png).name());
+        var member = new PersonEntry.Member(erased, word(), MEMBERSHIPS, List.of(), null, image);
+        String erasedImage = ProfileImage.path(erased, ProfileImage.Format.PNG);
+        // a file of another format beside the entry, left by a manual edit, and an image of a duplicate entry
+        String strayImage = ProfileImage.path(erased, ProfileImage.Format.JPEG);
+        String duplicateImage = ProfileImage.path(duplicate, ProfileImage.Format.WEBP);
+        Map<String, byte[]> files = new TreeMap<>();
+        files.put(path(erased), PersonYaml.entry(hash(subject), TODAY.minusDays(1), member, TODAY.minusYears(1)));
+        files.put(erasedImage, png);
+        files.put(strayImage, ProfileImages.Sample.JPEG.build());
+        files.put(path(duplicate), bound(subject, word()).getBytes(UTF_8));
+        files.put(duplicateImage, webp);
+        ObjectId tip = DirectoryFixtures.commitBytesOnMain(remote.repository(), files);
+        ObjectId imageBlob = blobOf(remote.repository(), tip, erasedImage);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+            var before = assertInstanceOf(PersonEntry.Member.class, value(persons.entry(erased)), "a member before");
+
+            var result = persons.erase(erased, administrator(persons), attestation());
+            RevCommit commit = mainCommit(remote.repository());
+            var afterwards = persons.image(erased);
+
+            assertAll(
+                    () -> assertEquals(image, before.image(), "the reference before the erasure"),
+                    () -> assertEquals(erased, value(result), () -> "erased: " + result.detail()),
+                    () -> assertEquals(tip, commit.getParent(0).getId(), "one commit on the former tip"),
+                    () -> assertEquals(ObjectId.zeroId(), blobOf(remote.repository(), commit, erasedImage),
+                            "the image file is deleted"),
+                    () -> assertEquals(ObjectId.zeroId(), blobOf(remote.repository(), commit, strayImage),
+                            "so is the file of another format"),
+                    () -> assertEquals(ObjectId.zeroId(), blobOf(remote.repository(), commit, duplicateImage),
+                            "and the image of the duplicate entry erased with it"),
+                    () -> assertEquals(new PersonEntry.FormerMember(erased, MEMBERSHIPS), value(persons.entry(erased)),
+                            "the former member holds no image reference"),
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), afterwards.outcome(),
+                            "no image is read for the erased pseudonym"),
+                    () -> assertEquals(imageBlob, blobOf(remote.repository(), commit.getParent(0), erasedImage),
+                            "the history is not rewritten"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }

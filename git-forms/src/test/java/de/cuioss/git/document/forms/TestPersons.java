@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
+import de.cuioss.git.document.store.BinaryContent;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
@@ -36,7 +37,7 @@ import de.cuioss.git.document.store.StoreResult;
  * expects by creating the caller with {@link #caller(String)}, and the subject always differs from the pseudonym: a
  * test fails when the subject is written where the pseudonym belongs. Any other authority is
  * {@link StoreOutcome#UNAVAILABLE}, any other subject {@link StoreOutcome#REFUSED}. {@link #entry(String)} answers the
- * passed-on {@link GitOutcome#NOT_FOUND} for every pseudonym; a test that needs another answer for a person field
+ * passed-on {@link GitOutcome#NOT_FOUND} for every pseudonym, and so does {@link #image(String)}; a test that needs another answer for a person field
  * passes an EasyMock double of {@link PersonDirectory} to {@link DocumentTransitions}, as {@code PersonFieldCheckTest}
  * does. The directory writes nothing: every other operation is {@link StoreOutcome#NOT_SUPPORTED}.
  */
@@ -55,6 +56,9 @@ final class TestPersons implements PersonDirectory {
 
     /** The detail of the answer of {@link #entry(String)}. */
     private static final String NO_ENTRY = "the test directory holds no entries";
+
+    /** The detail of the answer of {@link #image(String)}. */
+    private static final String NO_IMAGE = "the test directory holds no images";
 
     /** The scripted changes of an answer, keyed by subject; a test uses a subject of its own and {@link #forget}s it. */
     private final Map<String, Switch> switches = new ConcurrentHashMap<>();
@@ -182,5 +186,15 @@ final class TestPersons implements PersonDirectory {
     @Override
     public StoreResult<List<String>> holders(String team, String role) {
         return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
+    }
+
+    /**
+     * The profile image of a pseudonym: the passed-on {@link GitOutcome#NOT_FOUND} for every pseudonym, as a provider
+     * without images answers.
+     */
+    @Override
+    public StoreResult<BinaryContent> image(String pseudonym) {
+        Objects.requireNonNull(pseudonym, "pseudonym");
+        return StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_IMAGE));
     }
 }

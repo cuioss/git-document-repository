@@ -36,6 +36,7 @@ import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.Attestation;
+import de.cuioss.git.document.store.BinaryRef;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
@@ -311,8 +312,56 @@ final class PersonSave {
     @SuppressWarnings("java:S107")
     static Result save(StoreWriter writer, Repository clone, Caller caller, String pseudonym, Attestation attestation,
             List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
-        Function<Target, Optional<Result>> run = target -> run(target, caller, pseudonym, attestation, edits, message,
-                index, check);
+        return save(writer, clone, caller, pseudonym, attestation, edits, Uploads.NONE, message, index, check);
+    }
+
+    /**
+     * The uploads of the puts by blob id of a save, made by the writer when a run of the save writes its draft.
+     * <p>
+     * A draft consumes the uploads it is written with, so every run that writes a draft asks for uploads of its own: the
+     * second run of a save, which follows a draft the store found unchanged and deleted, writes its draft with new
+     * uploads, never with the consumed ones. A save that ends before it writes a draft, because its edits change nothing
+     * on the fetched tip, a check refused or a read failed, makes no upload, so it leaves no upload reference behind.
+     */
+    @FunctionalInterface
+    interface Uploads {
+
+        /** No uploads, for a save without puts by blob id. */
+        Uploads NONE = () -> StoreResult.ok(Map.of());
+
+        /**
+         * Uploads the content of every put by blob id of the save.
+         *
+         * @return {@link StoreOutcome#OK} with the upload per path of every {@link GitTreeEdit.PutBlob} among the edits,
+         *         each of the blob id the put names; or the non-success of an upload, which ends the run with nothing
+         *         written
+         */
+        StoreResult<Map<String, BinaryRef>> upload();
+    }
+
+    /**
+     * Saves the edits of the entry of a pseudonym with uploads of the writer, as
+     * {@link #save(StoreWriter, Repository, Caller, String, Attestation, List, String, PersonIndex, Check)} does.
+     * <p>
+     * Every {@link GitTreeEdit.PutBlob} among the edits puts the upload made for its path, by the blob id of the
+     * uploaded content: it is compared by that id with the file the tip holds at the path, so putting the blob the tip
+     * holds there already changes nothing, and the draft is written with the binaries
+     * ({@link de.cuioss.git.document.store.Binaries#draft}) instead of the put, which the store accepts from its own
+     * uploads only. The uploads are made right before each draft is written, which consumes them, so the second run of
+     * the save writes its draft with uploads of its own ({@link Uploads}).
+     *
+     * @param uploads the uploads of every {@link GitTreeEdit.PutBlob} among the edits, made for each draft written;
+     *                {@link Uploads#NONE} for a save without one
+     * @return the result, or the passed-on non-success of an upload as {@link Failed}
+     * @see #save(StoreWriter, Repository, Caller, String, Attestation, List, String, PersonIndex, Check)
+     */
+    // the ten arguments are the independent inputs of one save of the store, none derived from another
+    @SuppressWarnings("java:S107")
+    static Result save(StoreWriter writer, Repository clone, Caller caller, String pseudonym, Attestation attestation,
+            List<GitTreeEdit> edits, Uploads uploads, String message, @Nullable PersonIndex index, Check check) {
+        Objects.requireNonNull(uploads, "uploads");
+        Function<Target, Optional<Result>> run = target -> run(target, caller, pseudonym, attestation,
+                new Changes(edits, uploads), message, index, check);
         return run.apply(new Target(writer, clone, false))
                 .or(() -> run.apply(new Target(writer, clone, true)))
                 .orElseGet(() -> new Failed(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
@@ -327,7 +376,8 @@ final class PersonSave {
     // the eight arguments are the independent inputs of one save of the store, none derived from another
     @SuppressWarnings("java:S107")
     private static Optional<Result> run(Target target, Caller caller, String pseudonym, Attestation attestation,
-            List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
+            Changes changes, String message, @Nullable PersonIndex index, Check check) {
+        List<GitTreeEdit> edits = changes.edits();
         List<GitTreeEdit> draftEdits = edits;
         try {
             StoreResult<MainTip> local = MainTip.read(target.repository(), PersonIndex.SCOPE);
@@ -347,7 +397,32 @@ final class PersonSave {
             return Optional.of(new Failed(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
                     MainTip.MAIN + ": " + e.getClass().getSimpleName()))));
         }
-        return saveDraft(target, caller, pseudonym, attestation, draftEdits, message, index, check);
+        return saveDraft(target, caller, pseudonym, attestation, new Changes(draftEdits, changes.uploads()), message,
+                index, check);
+    }
+
+    /**
+     * The edits of a save and the uploads of its puts by blob id.
+     *
+     * @param edits   the edits, a {@link GitTreeEdit.PutBlob} among them naming the blob id of an upload
+     * @param uploads the uploads of every {@link GitTreeEdit.PutBlob}, made for each draft written
+     */
+    private record Changes(List<GitTreeEdit> edits, Uploads uploads) {
+
+        Changes {
+            edits = List.copyOf(edits);
+            Objects.requireNonNull(uploads, "uploads");
+        }
+
+        /** The edits the draft is written with: every edit but the puts by blob id, which the binaries put. */
+        List<GitTreeEdit> drafted() {
+            return edits.stream().filter(edit -> !(edit instanceof GitTreeEdit.PutBlob)).toList();
+        }
+
+        /** Whether the edits hold a put by blob id, so the draft is written with uploads. */
+        boolean uploading() {
+            return edits.stream().anyMatch(GitTreeEdit.PutBlob.class::isInstance);
+        }
     }
 
     /**
@@ -435,7 +510,7 @@ final class PersonSave {
     // the eight arguments are the independent inputs of one save of the store, none derived from another
     @SuppressWarnings("java:S107")
     private static Optional<Result> saveDraft(Target target, Caller caller, String pseudonym, Attestation attestation,
-            List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
+            Changes changes, String message, @Nullable PersonIndex index, Check check) {
         var key = new DocumentKey(PERSONS, pseudonym);
         StoreWriter writer = target.writer();
         // the draft and the save are authored by the pseudonym resolved here: a binding published between them ends
@@ -445,8 +520,7 @@ final class PersonSave {
             return Optional.of(new Failed(author));
         }
         Caller expecting = caller.expecting(Objects.requireNonNull(author.value()));
-        StoreResult<String> drafted = target.newDraftOnly() ? writer.newDraft(expecting, key, edits, message)
-                : writer.draft(expecting, key, edits, message);
+        StoreResult<String> drafted = draft(writer, target.newDraftOnly(), expecting, key, changes, message);
         if (!drafted.isOk()) {
             return Optional.of(new Failed(drafted));
         }
@@ -463,8 +537,32 @@ final class PersonSave {
     }
 
     /**
-     * Tells whether edits change nothing on a tip: every put sets a file the tip holds to the content it holds, and
-     * every delete names a path the tip holds no file at.
+     * Writes the draft of a save: when the edits hold a put by blob id, with uploads made for this draft in place of
+     * those puts, else with the edits; only where none exists for the second run.
+     *
+     * @return the result of the draft, or the non-success of the uploads with nothing written
+     */
+    private static StoreResult<String> draft(StoreWriter writer, boolean newDraftOnly, Caller expecting,
+            DocumentKey key, Changes changes, String message) {
+        if (!changes.uploading()) {
+            List<GitTreeEdit> edits = changes.edits();
+            return newDraftOnly ? writer.newDraft(expecting, key, edits, message)
+                    : writer.draft(expecting, key, edits, message);
+        }
+        StoreResult<Map<String, BinaryRef>> uploaded = changes.uploads().upload();
+        if (!uploaded.isOk()) {
+            return new StoreResult<>(uploaded.outcome(), null, uploaded.detail());
+        }
+        Map<String, BinaryRef> binaries = Objects.requireNonNull(uploaded.value());
+        List<GitTreeEdit> edits = changes.drafted();
+        return newDraftOnly ? writer.binaries().newDraft(expecting, key, edits, binaries, message)
+                : writer.binaries().draft(expecting, key, edits, binaries, message);
+    }
+
+    /**
+     * Tells whether edits change nothing on a tip: every put sets a file the tip holds to the content it holds, every
+     * put by blob id sets a file the tip holds to the blob it holds, compared by the blob id without reading the blob,
+     * and every delete names a path the tip holds no file at.
      */
     private static boolean changesNothing(MainTip tip, List<GitTreeEdit> edits) throws IOException {
         for (GitTreeEdit edit : edits) {
@@ -472,15 +570,36 @@ final class PersonSave {
                 // the mode is not compared: an unchanged content keeps the file
                 case GitTreeEdit.Put(String path, byte[] content, GitTreeEdit.Mode mode) -> tip.has(path)
                         && tip.content(path).map(held -> Arrays.equals(held, content)).orElse(false);
-                // the directory writes no blob by id; read as a put whose content is not compared, it counts as a change
-                case GitTreeEdit.PutBlob putBlob -> false;
-                case GitTreeEdit.Delete(String path) -> !tip.has(path);
+                // the same blob at the path is the same content: putting it again is no change
+                case GitTreeEdit.PutBlob(String path, String blobId, GitTreeEdit.Mode mode) ->
+                    blobId.equals(blobIdOn(tip, path));
+                case GitTreeEdit.Delete(String path) -> blobIdOn(tip, path) == null;
             };
             if (!unchanged) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * Returns the blob id of a file on a tip: from the files the tip read with {@link PersonIndex#SCOPE} took, the entry
+     * files and {@value PersonIndex#ERASURES}; for a path outside that scope, such as an image file
+     * {@code persons/<pseudonym>.<format>}, which the scope never takes, from the tree of the tip commit, without
+     * reading the blob.
+     *
+     * @return the full blob id, or {@code null} when the tip holds no file at the path
+     * @throws UncheckedIOException if the commit or a tree of the tip cannot be read
+     */
+    private static @Nullable String blobIdOn(MainTip tip, String path) {
+        String held = tip.blobId(path);
+        String commitId = tip.commitId();
+        if (held != null || commitId == null || PersonIndex.isEntryFile(path) || PersonIndex.ERASURES.equals(path)) {
+            return held;
+        }
+        try (ObjectReader reader = tip.repository().newObjectReader()) {
+            return TipObjects.of(reader).blobId(commitId, path);
+        }
     }
 
     /** The edits of a draft, each replaced by the edit of the same path the check added, then the check's others. */

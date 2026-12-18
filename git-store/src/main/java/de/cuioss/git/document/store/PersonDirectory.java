@@ -82,4 +82,26 @@ public interface PersonDirectory {
      * @return {@link StoreOutcome#OK} with the pseudonyms, possibly empty, or a non-success
      */
     StoreResult<List<String>> holders(String team, String role);
+
+    /**
+     * Returns the profile image of the entry of a pseudonym: the bytes of the image file the entry references, opened
+     * as a stream at the tip the provider read its entries from, bounded by the limit of a profile image of the
+     * provider. The caller closes the returned content. The entry itself holds the reference only
+     * ({@link PersonEntry.Image}), never the bytes.
+     * <p>
+     * A provider without images answers the passed-on {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for
+     * every pseudonym, as it does for an entry without an image and for a pseudonym without an entry; a former member
+     * has no image. A provider whose source cannot be read, for instance one that is stale, answers
+     * {@link StoreOutcome#UNAVAILABLE}. No detail names a name, a subject or a byte of the image (GDR-NFR-3).
+     *
+     * @param pseudonym the pseudonym
+     * @return {@link StoreOutcome#OK} with the open content of the image; the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a pseudonym without a current entry, an entry
+     *         without an image and a provider without images; {@link StoreOutcome#MALFORMED} for a pseudonym outside
+     *         the provider's form; {@link StoreOutcome#UNAVAILABLE} when the provider cannot read its source; or another
+     *         non-success of the provider
+     * @throws NullPointerException if {@code pseudonym} is {@code null}; any other exception of the provider propagates
+     *                              unchanged, the store catches none
+     */
+    StoreResult<BinaryContent> image(String pseudonym);
 }
