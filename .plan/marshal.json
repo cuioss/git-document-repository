@@ -142,7 +142,10 @@
         "default:lessons-capture": {
           "lane": "standard"
         },
-        "default:finalize-step-preference-emitter": {},
+        "default:finalize-step-preference-emitter": {
+          "preference_min_recurrence": 2,
+          "lane": "minimal"
+        },
         "plan-marshall:plan-retrospective": {},
         "default:record-metrics": {
           "lane": "minimal"
@@ -293,7 +296,7 @@
       "plugin_cache_keep_versions": 5,
       "plugin_cache_keep_days": 3
     },
-    "provisioned_version": "0.1.2254",
+    "provisioned_version": "0.1.2304",
     "config_seed_fingerprint": "a39c97b8"
   }
 }
