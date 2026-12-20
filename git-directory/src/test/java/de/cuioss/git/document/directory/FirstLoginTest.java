@@ -378,12 +378,18 @@ class FirstLoginTest {
                     Map.of("README.md", word(), PersonIndex.ERASURES, content));
 
             var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
+            int drawnBeforeLogin = drawn.size();
+            var stillRequired = recorded(persons.login(AUTHORITY, subject));
 
             assertAll(
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), created.outcome(),
                             () -> "an erased pseudonym cannot be told apart: " + created.detail()),
                     () -> assertEquals(GitPersonDirectory.ERASURES_UNREADABLE_DETAIL, created.detail(),
                             "the fixed detail"),
+                    () -> assertEquals(DirectoryOutcome.ENTRY_REQUIRED, stillRequired.outcome(),
+                            () -> "after the refused create the pair still needs an entry: " + stillRequired.detail()),
+                    () -> assertEquals(drawnBeforeLogin, drawn.size(),
+                            "the login draws no further pseudonym, the held one is kept"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
                     () -> assertTrue(entryFiles(remote.repository()).isEmpty(), "no entry file"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
@@ -434,6 +440,8 @@ class FirstLoginTest {
             commitOnMain(remote.repository(), Map.of("README.md", word(), PersonIndex.ERASURES,
                     "- pseudonym: " + erased + "\n  date: 2026-11-30\n  memberships: []\n"));
             var refused = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
+            var resolvedAfterRefusal = persons.pseudonym(AUTHORITY, subject);
+            details.add(String.valueOf(resolvedAfterRefusal.detail()));
 
             var afterRefusal = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(),
                     attestation()));
@@ -442,6 +450,8 @@ class FirstLoginTest {
 
             assertAll(
                     () -> assertEquals(GitPersonDirectory.ERASED_DETAIL, refused.detail(), "the create is refused"),
+                    () -> assertEquals(StoreOutcome.REFUSED, resolvedAfterRefusal.outcome(),
+                            "after the refused create the pair resolves to no pseudonym"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), afterRefusal.outcome(),
                             "the erased pseudonym is no longer held for the pair"),
                     () -> assertEquals(GitPersonDirectory.NO_LOGIN, afterRefusal.detail(), "no login in progress"),
@@ -1340,6 +1350,8 @@ class FirstLoginTest {
             String held = heldAfterLogin(persons, subject);
 
             boolean dropped = value(persons.drop(AUTHORITY, subject));
+            var resolvedAfterDrop = persons.pseudonym(AUTHORITY, subject);
+            details.add(String.valueOf(resolvedAfterDrop.detail()));
             var afterDrop = recorded(persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(),
                     attestation()));
             ObjectId afterRefusedCreate = mainCommit(remote.repository()).getId();
@@ -1348,6 +1360,8 @@ class FirstLoginTest {
             assertAll(
                     () -> assertEquals(tip, afterRefusedCreate, "no commit on the remote"),
                     () -> assertTrue(dropped, "the held pseudonym is dropped"),
+                    () -> assertEquals(StoreOutcome.REFUSED, resolvedAfterDrop.outcome(),
+                            "after the drop the pair resolves to no pseudonym"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), afterDrop.outcome(),
                             "no create without a login"),
                     () -> assertEquals(GitPersonDirectory.NO_LOGIN, afterDrop.detail(), "the fixed detail"),
