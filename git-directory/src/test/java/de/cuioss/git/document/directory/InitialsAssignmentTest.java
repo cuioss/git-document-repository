@@ -380,7 +380,7 @@ class InitialsAssignmentTest {
                             takenByAdministrator.outcome(), "held by the administrator"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), malformed.outcome(),
                             "lower case"),
-                    () -> assertEquals(GitPersonDirectory.INITIALS_MALFORMED, malformed.detail(), "the detail"),
+                    () -> assertEquals(Initials.MALFORMED, malformed.detail(), "the detail"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), tooLong.outcome(),
                             "7 letters"),
                     () -> assertEquals(tip, afterRefusals, "nothing pushed"),

@@ -17,6 +17,7 @@ package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.email;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
@@ -51,20 +52,6 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Contacts: checked against the catalog communication-type (GDR-DIR-16)")
 class ContactsTest {
 
-    /** The communication types: e-mail, phone, and the retired fax. */
-    private static final String TYPES = """
-            - id: email
-              name: E-mail
-              pattern: '[^@\\s]+@[^@\\s]+'
-            - id: phone
-              name: Phone
-              pattern: '\\+?[0-9 ]+'
-            - id: fax
-              name: Fax
-              pattern: '\\+?[0-9 ]+'
-              retired: true
-            """;
-
     private static CatalogSnapshot snapshot(LocalRemote remote, String types) throws Exception {
         commitOnMain(remote.repository(), Map.of(CatalogSnapshot.COMMUNICATION_TYPES, types));
         var alias = word();
@@ -74,13 +61,9 @@ class ContactsTest {
         return CatalogSnapshot.read(tip, configuration, alias, null);
     }
 
-    private static PersonEntry.Contact email(boolean preferred) {
-        return new PersonEntry.Contact("email", word() + "@" + word(), preferred);
-    }
-
     private static StoreResult<List<PersonEntry.Contact>> check(LocalRemote remote,
             List<PersonEntry.Contact> contacts, List<PersonEntry.Contact> kept) throws Exception {
-        return Contacts.check(contacts, kept, snapshot(remote, TYPES));
+        return Contacts.check(contacts, kept, snapshot(remote, DirectoryFixtures.COMMUNICATION_TYPES));
     }
 
     private static void assertRefused(StoreResult<?> result, String detail, String value) {
@@ -158,7 +141,7 @@ class ContactsTest {
         var domain = "@example.org";
         var atCap = "a".repeat(Contacts.MAX_VALUE_LENGTH - domain.length()) + domain;
         var aboveCap = "a" + atCap;
-        var snapshot = snapshot(remote, TYPES);
+        var snapshot = snapshot(remote, DirectoryFixtures.COMMUNICATION_TYPES);
 
         var accepted = Contacts.check(List.of(new PersonEntry.Contact("email", atCap, false)), List.of(), snapshot);
         var refused = Contacts.check(List.of(new PersonEntry.Contact("email", aboveCap, false)), List.of(),
@@ -173,7 +156,7 @@ class ContactsTest {
     @DisplayName("refuses a value with a line feed or a carriage return, a blank value and an unpaired surrogate")
     void shouldRefuseUnwritableValues(@Remote LocalRemote remote) throws Exception {
         var local = word();
-        var snapshot = snapshot(remote, TYPES);
+        var snapshot = snapshot(remote, DirectoryFixtures.COMMUNICATION_TYPES);
 
         var lineFeed = Contacts.check(List.of(new PersonEntry.Contact("email", local + "@a\nb", false)), List.of(),
                 snapshot);

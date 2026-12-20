@@ -420,7 +420,6 @@ final class PersonSave {
 
         Changes {
             edits = List.copyOf(edits);
-            Objects.requireNonNull(uploads, "uploads");
         }
 
         /** The edits the draft is written with: every edit but the puts by blob id, which the binaries put. */

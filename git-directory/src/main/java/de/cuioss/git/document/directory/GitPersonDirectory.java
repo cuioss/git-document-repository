@@ -272,9 +272,6 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The detail of an image upload whose stream holds more than the declared length. */
     static final String IMAGE_STREAM_LONG = "image: the stream is longer than the declared length";
 
-    /** The detail of chosen initials outside the form, 2 to 6 letters A-Z; it names no value. */
-    static final String INITIALS_MALFORMED = Initials.MALFORMED;
-
     /** The detail of chosen initials another current member holds; it names no value. */
     static final String INITIALS_TAKEN_DETAIL = "initials: taken";
 
@@ -2203,7 +2200,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param pseudonym   the pseudonym of the entry
      * @param initials    the chosen initials
      * @return {@link DirectoryOutcome#OK} with the pseudonym; the passed-on {@link StoreOutcome#MALFORMED} with the
-     *         detail {@value #NOT_A_PSEUDONYM}, {@value #INITIALS_MALFORMED} or {@value #ENTRY_TOO_LARGE}, nothing
+     *         detail {@value #NOT_A_PSEUDONYM}, {@value Initials#MALFORMED} or {@value #ENTRY_TOO_LARGE}, nothing
      *         written; the passed-on non-success of the resolution of the author's pseudonym, nothing written; the
      *         passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY} for a missing entry; the
      *         passed-on {@link StoreOutcome#REFUSED} with the detail {@value #INITIALS_TAKEN_DETAIL} for initials
@@ -2228,7 +2225,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NOT_A_PSEUDONYM));
             }
             if (!Initials.isValid(initials)) {
-                return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, INITIALS_MALFORMED));
+                return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, Initials.MALFORMED));
             }
             StoreResult<String> resolved = authorPseudonym(author);
             if (!resolved.isOk()) {
