@@ -903,19 +903,30 @@ marker between segments go, those within the scan data stay, and in a WebP the `
   `DNL` between them are kept. It stops at the first `EOI` and drops every byte after it, a second image appended
   there with its own Exif among them. A JPEG that reaches no `EOI` after a scan is `image: header not readable`.
   Kept are only these (the owner's decisions of 2026-12-20):
-** the JFIF `APP0`, a payload starting with `JFIF` and a zero byte, wherever it stands;
+** the JFIF `APP0`, a payload starting with `JFIF` and a zero byte
+   (link:https://www.w3.org/Graphics/JPEG/jfif3.pdf[JPEG File Interchange Format, Version 1.02], checked on
+   2026-12-20), wherever it stands;
 ** before the first scan, every `APP2` whose payload starts with `ICC_PROFILE` and a zero byte, and an `APP14` whose
    length field is 14 and whose payload starts with `Adobe`, both byte for byte, so the colour data the image carries
-   stay with it;
+   stay with it. Both identifiers are those of
+   link:https://www.itu.int/rec/dologin_pub.asp?lang=e&id=T-REC-T.872-201206-I!!PDF-E&type=items[ITU-T T.872 (06/2012)],
+   6.5.2 and 6.5.3 (checked on 2026-12-20). The length 14 ends with the colour transform flag of 6.5.3; T.872 ignores
+   what follows the flag, and the module keeps no longer segment, so such a segment carries nothing into the stored
+   image;
 ** of the first `APP1` before the first scan whose payload starts with `Exif` and two zero bytes, the orientation only.
-   The module reads the TIFF structure after that header within the segment: the byte order `II` or `MM`, the number
+   That start is the `Exif ID code` as PNG names it, `Exif`, NULL and a padding byte
+   (link:https://www.w3.org/TR/png-3/[PNG, Third Edition], 11.3.4.5, checked on 2026-12-20); that the padding byte is
+   zero was not checked against the Exif specification.
+   The module reads the TIFF structure after that start within the segment: the byte order `II` or `MM`, the number
    42, the offset of IFD0, its count of entries of 12 bytes, and the entry of the tag `0x0112` of the type SHORT (3)
    with the count 1. When its value is 2 to 8, the segment is replaced by one the module builds, in the same byte
    order, whose IFD0 holds that one entry and no next IFD; with the value 1, without the entry, or with a structure
    that leaves the segment or reads otherwise, the segment is dropped whole, and the image is never refused for it.
    Every other Exif field goes with it, a GPS position, the camera data and the thumbnail of IFD1 among them. Every
-   further `APP1`, an XMP one among them, goes. This layout is the one the module reads and writes; it was not
-   checked against the Exif and TIFF specifications, so no clause of them is cited;
+   further `APP1`, an XMP one among them, goes. The header, the IFD with its entries of 12 bytes and the tag with its
+   type, count and values are those of
+   link:https://www.itu.int/itudoc/itu-t/com16/tiff-fx/docs/tiff6.pdf[TIFF, Revision 6.0] (`Image File Header`,
+   `Image File Directory`, and `Orientation` in section 8, checked on 2026-12-20);
 * PNG: the chunks `tEXt`, `zTXt`, `iTXt` and `eXIf`
   (link:https://www.w3.org/TR/png-3/[PNG, Third Edition], 11.3.3 and 11.3.4.5, checked on 2026-12-18); bytes after
   `IEND` are dropped;
