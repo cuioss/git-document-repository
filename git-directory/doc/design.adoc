@@ -880,9 +880,15 @@ Every refusal is `MALFORMED`, a result, never an exception (`ProfileImageTest`: 
 
 *Stripping, lossless.* Whole segments and chunks are dropped, nothing else changed:
 
-* JPEG: every `APPn` segment, the markers `FFE0` to `FFEF`
-  (link:https://www.w3.org/Graphics/JPEG/itu-t81.pdf[ITU-T T.81], Table B.1), except the JFIF `APP0`, so the `APP1`
-  segments of Exif and XMP go;
+* JPEG: every `APPn` segment, the markers `FFE0` to `FFEF`, except the JFIF `APP0`, so the `APP1` segments of Exif and
+  XMP go, and every `COM` segment, the marker `FFFE`
+  (link:https://www.w3.org/Graphics/JPEG/itu-t81.pdf[ITU-T T.81], Table B.1). Both go in every position: before the
+  first scan, between scans and after the last. The reader walks the whole primary image: after the header of each
+  `SOS` it copies the entropy-coded data up to the next marker, an `FF` followed by a byte that is not `00` (a stuffed
+  byte), not `D0` to `D7` (a restart marker) and not `FF` (a fill byte) (T.81, B.1.1.5), and walks on, so further
+  scans and the tables `DHT`, `DQT`, `DRI` and `DNL` between them are kept. It stops at the first `EOI` and drops
+  every byte after it, a second image appended there with its own Exif among them. A JPEG that reaches no `EOI` after
+  a scan is `image: header not readable`;
 * PNG: the chunks `tEXt`, `zTXt`, `iTXt` and `eXIf`
   (link:https://www.w3.org/TR/png-3/[PNG, Third Edition], 11.3.3 and 11.3.4.5, checked on 2026-12-18); bytes after
   `IEND` are dropped;
