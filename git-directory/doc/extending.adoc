@@ -159,8 +159,8 @@ contacts, the profile image and the initials included.
 * *The layout of the persons' repository.* Entries in `persons/<pseudonym>.yaml` with fixed keys, profile images in
   `persons/<pseudonym>.<format>`, former members in `erasures.yaml`.
 * *The rules of contacts, images and initials.* The 320-character cap of a contact value, the accepted image formats
-  with their bounds, the metadata they strip and the JPEG segments they keep (the colour profile, the Adobe colour
-  segment and the Exif orientation), and the order of the initials candidates are the module's own.
+  with their bounds, the metadata they strip and the JPEG segments they keep (the JFIF segment without its thumbnail,
+  the colour profile, the Adobe colour segment and the Exif orientation), and the order of the initials candidates are the module's own.
 * *The pseudonym and the subject hash.* The generator and the hash cannot be substituted
   (xref:design.adoc#pseudonyms[`git-directory` Design, Pseudonyms]).
 * *The YAML reader.* The module's bounded reader on `snakeyaml-engine` reads lists and `erasures.yaml`.

@@ -7,8 +7,8 @@
 
 Every document needs an owner, an assessor or a responsible team. Names put personal data into the history; free
 text puts "Payments", "payments team" and "Team Payment" into three documents meaning the same. This concept describes
-the master data documents refer to by stable ids. These are catalogs of roles, teams, application entries and tags,
-and a small directory of persons under pseudonyms. It also describes how an application searches them.
+the master data documents refer to by stable ids. These are catalogs of roles, teams, communication types,
+application entries and tags, and a small directory of persons under pseudonyms. It also describes how an application searches them.
 
 == Scope of the First Iteration
 
@@ -456,8 +456,9 @@ xref:../requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17]).
 * *PNG, JPEG or WebP*, never SVG, which can carry script. At most 256 KiB, width and height at most 4096 pixels each,
   read from the file header (owner, 2026-12-18). The libraries decode nothing and re-encode nothing.
 * *No location or camera data.* Before storing, the module removes the text, `EXIF` and `XMP` parts of the file in
-  its own code, losslessly. Of a JPEG it keeps what the display needs (owner, 2026-12-20): the colour profile and the
-  Adobe colour segment, and of the Exif part only the orientation, in a segment it rebuilds
+  its own code, losslessly. Of a JPEG it keeps what the display needs (owner, 2026-12-20): the JFIF header without its
+  thumbnail, the colour profile and the Adobe colour segment, and of the Exif part only the orientation, in a segment it
+  rebuilds
   (xref:../../git-directory/doc/design.adoc#GDR-DIR-17[`git-directory` Design, GDR-DIR-17]).
 * *A file beside the entry*, `persons/<pseudonym>.<format>`, versioned and signed like it. The entry holds only the
   reference `image: {format, id}`; the image is read as a stream, never into the in-memory index.
@@ -483,7 +484,8 @@ frees them. Colours and shapes stay with the application.
 === Prefilled Entries
 
 An operator can prefill the directory, for example from an organisation chart, so documents name responsibilities
-before people log in. A prefilled entry is *unbound*: pseudonym, name and memberships, but no subject hash.
+before people log in. A prefilled entry is *unbound*: pseudonym, name, memberships and initials, possibly contacts and
+an image, but no subject hash.
 Documents refer to it like to any other, but it authors no save until bound. An administrator saves it on `main` with
 at least one membership and keeps it current until bound, since only a matching membership leads a first login to it
 (xref:../requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]).

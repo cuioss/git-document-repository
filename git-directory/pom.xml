@@ -11,7 +11,7 @@
     <artifactId>git-directory</artifactId>
     <packaging>jar</packaging>
     <name>git-directory</name>
-    <description>The directory of the store: catalogs of roles, teams and application entries, the person directory git and the resolution of references.</description>
+    <description>The directory of the store: catalogs of roles, teams, communication types and application entries, the person directory git and the resolution of references.</description>
     <properties>
         <maven.jar.plugin.automatic.module.name>de.cuioss.git.document.directory</maven.jar.plugin.automatic.module.name>
     </properties>

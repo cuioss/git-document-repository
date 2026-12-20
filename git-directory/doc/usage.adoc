@@ -380,7 +380,7 @@ make it `UNAVAILABLE` with `contacts: the communication types are not available 
 at most 4096 pixels wide and high, given as a stream of the declared length, for a bound or an unbound entry. The
 module strips its metadata before storing, replaces an image of another format and returns the reference
 `PersonEntry.Image(format, id)`; the same image again writes no commit on an entry that holds initials. Of a JPEG it
-keeps the JFIF segment, the ICC profile and the Adobe colour segment before the first scan, and of its Exif only an
+keeps the JFIF segment without its thumbnail, the ICC profile and the Adobe colour segment before the first scan, and of its Exif only an
 orientation other than the normal one, in a segment it rebuilds; a PNG or WebP keeps no Exif, so no orientation
 either. An application that wants a PNG or WebP shown upright rotates it before the upload
 (xref:design.adoc#GDR-DIR-17[Design, GDR-DIR-17]).

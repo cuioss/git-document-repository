@@ -561,7 +561,8 @@ writes, every value a double-quoted scalar on one line and `memberships: []`, is
 when nothing is lost: no comment, and no key at any depth that the operation does not own and the canonical form would
 drop or change, a key inside a membership item included. Otherwise the write is `REFUSED` with a fixed detail naming no
 key and no value, nothing written (operator's decision on CodeRabbit finding 1c36c1 of pull request 102: refuse rather
-than drop a key). `save` and `confirm` do the same (<<GDR-DIR-5>>, <<GDR-DIR-7>>).
+than drop a key). Every other write that edits an entry file does the same, `save` and `confirm` among them
+(<<GDR-DIR-5>>, <<GDR-DIR-7>>).
 
 *Refusals.* Each writes nothing:
 
@@ -852,7 +853,7 @@ not available at the save`, `UNAVAILABLE`. A write with contacts while the catal
 |`saveUnbound`, `save` |the contacts of a prefilled entry
 |`confirm(pseudonym, author, attestation, contacts)` |replaces them with the confirmation (<<GDR-DIR-5>>)
 |`saveContacts(author, attestation, pseudonym, contacts)` |replaces the contacts of a bound entry, writing only the key
-`contacts`
+`contacts`, and `initials` on an entry written by hand without them
 |===
 
 `saveContacts` takes a bound entry only, else `REFUSED` with `entry: not bound`. The author, the person or an
@@ -889,8 +890,8 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-1
 
 Every refusal is `MALFORMED`, a result, never an exception (`ProfileImageTest`: every truncation, forged headers).
 
-*Stripping, lossless.* Whole segments and chunks are dropped, and of a JPEG one Exif segment is rebuilt to hold its
-orientation only (below); the image data are never decoded. Beyond them only the fill bytes in front of a JPEG
+*Stripping, lossless.* Whole segments and chunks are dropped, and of a JPEG the JFIF segment is rebuilt without its
+thumbnail and one Exif segment to hold its orientation only (below); the image data are never decoded. Beyond them only the fill bytes in front of a JPEG
 marker between segments go, those within the scan data stay, and in a WebP the `RIFF` size and the metadata flags of
 `VP8X` follow the removal:
 
@@ -903,9 +904,12 @@ marker between segments go, those within the scan data stay, and in a WebP the `
   `DNL` between them are kept. It stops at the first `EOI` and drops every byte after it, a second image appended
   there with its own Exif among them. A JPEG that reaches no `EOI` after a scan is `image: header not readable`.
   Kept are only these (the owner's decisions of 2026-12-20):
-** the JFIF `APP0`, a payload starting with `JFIF` and a zero byte
-   (link:https://www.w3.org/Graphics/JPEG/jfif3.pdf[JPEG File Interchange Format, Version 1.02], checked on
-   2026-12-20), wherever it stands;
+** of a JFIF `APP0`, a payload starting with `JFIF` and a zero byte, wherever it stands, the version, the units and the
+   densities: the module builds the segment again with `Xthumbnail` and `Ythumbnail` 0 and no thumbnail pixels, so the
+   thumbnail it may hold goes (the fields are those of
+   link:https://www.w3.org/Graphics/JPEG/jfif3.pdf[JPEG File Interchange Format, Version 1.02], checked on
+   2026-12-20). A segment whose length field is below 16, too short for these fields, is dropped, as is the extension
+   segment `JFXX`, which can hold a thumbnail of its own;
 ** before the first scan, every `APP2` whose payload starts with `ICC_PROFILE` and a zero byte, and an `APP14` whose
    length field is 14 and whose payload starts with `Adobe`, both byte for byte, so the colour data the image carries
    stay with it. Both identifiers are those of

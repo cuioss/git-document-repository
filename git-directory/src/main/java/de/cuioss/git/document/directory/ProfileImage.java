@@ -40,17 +40,19 @@ import org.jspecify.annotations.Nullable;
  * forged or a file that is truncated, is refused as well, never passed through.
  * <p>
  * The metadata is removed losslessly in memory: whole segments and chunks are dropped. Beyond them only the fill bytes
- * in front of a JPEG marker between segments go, those within the scan data stay, and in a WebP the size of the
- * container and the flags follow the removal. Of a
+ * in front of a JPEG marker between segments go, those within the scan data stay, a JFIF segment loses its thumbnail,
+ * and in a WebP the size of the container and the flags follow the removal. Of a
  * JPEG every {@code APPn} segment and every {@code COM} segment, before the first scan, between scans and after the
  * last, and every byte after the {@code EOI} that ends the primary image, a second image appended there among them; of
  * a PNG the chunks {@code tEXt}, {@code zTXt}, {@code iTXt} and {@code eXIf}, and every byte after {@code IEND}; of a
  * WebP the chunks {@code EXIF} and {@code XMP }, with the size of the {@code RIFF} container and the metadata flags of
  * {@code VP8X} fixed.
  * <p>
- * A JPEG keeps what its display needs (the owner's decision of 2026-12-20): the JFIF {@code APP0}, and before the first
- * scan the ICC profile in {@code APP2} segments ({@code ICC_PROFILE}) and the Adobe {@code APP14} of its defined length,
- * which states the colour transform, both byte for byte. Of the first Exif {@code APP1} before the first scan only the
+ * A JPEG keeps what its display needs (the owner's decision of 2026-12-20). Of a JFIF {@code APP0} the version, the
+ * units and the densities stay: the segment is rebuilt with a thumbnail of 0 by 0 pixels, so the thumbnail it may hold
+ * goes, and one too short for these fields is dropped. Before the first scan the ICC profile in {@code APP2} segments
+ * ({@code ICC_PROFILE}) and the Adobe {@code APP14} of its defined length, which states the colour transform, are kept
+ * byte for byte. Of the first Exif {@code APP1} before the first scan only the
  * orientation is kept: the segment is replaced by one rebuilt to hold IFD0 with the single entry of the tag
  * {@code 0x0112}, in the byte order of the original, when the original holds an orientation from 2 to 8; with the
  * normal orientation 1, without one, or with an Exif structure the reader cannot follow, the segment is dropped whole
@@ -118,6 +120,12 @@ final class ProfileImage {
 
     /** The start of the payload of a JFIF {@code APP0}: {@code JFIF} and a zero byte. */
     private static final byte[] JFIF = {'J', 'F', 'I', 'F', 0};
+
+    /**
+     * The length field of a JFIF {@code APP0} without a thumbnail: the field itself, the identifier, the version, the
+     * units, the two densities and the two thumbnail dimensions.
+     */
+    private static final int JFIF_LENGTH = 16;
 
     /** The start of the payload of an Exif {@code APP1}: {@code Exif} and two zero bytes. */
     private static final byte[] EXIF = {'E', 'x', 'i', 'f', 0, 0};
@@ -387,7 +395,7 @@ final class ProfileImage {
      * {@code SOFn} gives the dimensions. After the header of every {@code SOS} the entropy-coded data are copied up to
      * the next marker, an {@code FF} followed by a byte that is not {@code 00}, not {@code D0} to {@code D7} and not
      * {@code FF}, and the walk of segments goes on, so further scans and the tables between them are kept. The
-     * application and comment segments are kept, rebuilt or dropped as {@link #isKeptSegment} and
+     * application and comment segments are kept, rebuilt or dropped as {@link #isKeptSegment}, {@link #jfifSegment} and
      * {@link #orientationSegment} state, and every byte after the {@code EOI} is dropped; an {@code EOI} must be reached
      * after at least one scan.
      */
@@ -446,6 +454,11 @@ final class ProfileImage {
                 if (orientation != null) {
                     out.writeBytes(orientation);
                 }
+            } else if (marker == APP0) {
+                byte @Nullable [] jfif = jfifSegment(image, position, length);
+                if (jfif != null) {
+                    out.writeBytes(jfif);
+                }
             } else if (isKeptSegment(image, marker, position, length, scan)) {
                 out.write(0xFF);
                 out.write(marker);
@@ -488,11 +501,33 @@ final class ProfileImage {
     }
 
     /**
-     * Whether a segment other than the first Exif {@code APP1} of the primary header is kept byte for byte: every
-     * segment that is neither {@code COM} nor {@code APPn}; an {@code APP0} that starts with JFIF and a zero byte,
-     * wherever it stands; and before the first scan an {@code APP2} whose payload starts with {@code ICC_PROFILE} and a
-     * zero byte, and an {@code APP14} of the length {@value #ADOBE_LENGTH} whose payload starts with {@code Adobe}.
-     * Every other {@code APPn} and every {@code COM} segment is dropped.
+     * Returns the rebuilt JFIF segment of an {@code APP0} segment, or {@code null} when its payload does not start with
+     * JFIF and a zero byte or it is too short for the fixed fields; such a segment is dropped. The rebuilt segment holds
+     * the version, the units and the densities of the original and a thumbnail of 0 by 0 pixels, and nothing that
+     * followed, wherever the original stood.
+     *
+     * @param position the position of the length field of the segment
+     * @param length   the value of that field, which counts itself, within the image
+     */
+    private static byte @Nullable [] jfifSegment(byte[] image, int position, int length) {
+        if (length < JFIF_LENGTH || !startsWith(image, position + 2, position + length, JFIF)) {
+            return null;
+        }
+        // marker and length in front, the two thumbnail dimensions at the end stay 0
+        byte[] segment = new byte[2 + JFIF_LENGTH];
+        segment[0] = (byte) 0xFF;
+        segment[1] = (byte) APP0;
+        segment[3] = JFIF_LENGTH;
+        System.arraycopy(image, position + 2, segment, 4, JFIF_LENGTH - 4);
+        return segment;
+    }
+
+    /**
+     * Whether a segment other than an {@code APP0} and the first Exif {@code APP1} of the primary header is kept byte for
+     * byte: every segment that is neither {@code COM} nor {@code APPn}; and before the first scan an {@code APP2} whose
+     * payload starts with {@code ICC_PROFILE} and a zero byte, and an {@code APP14} of the length
+     * {@value #ADOBE_LENGTH} whose payload starts with {@code Adobe}. Every other {@code APPn} and every {@code COM}
+     * segment is dropped.
      *
      * @param position the position of the length field of the segment
      * @param length   the value of that field, which counts itself, within the image
@@ -505,13 +540,10 @@ final class ProfileImage {
         if (marker < APP0 || marker > APP15) {
             return true;
         }
-        int end = position + length;
-        if (marker == APP0) {
-            return startsWith(image, position + 2, end, JFIF);
-        }
         if (scan) {
             return false;
         }
+        int end = position + length;
         return marker == APP2 && startsWith(image, position + 2, end, ICC_PROFILE)
                 || marker == APP14 && length == ADOBE_LENGTH && startsWith(image, position + 2, end, ADOBE);
     }

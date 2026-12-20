@@ -140,9 +140,9 @@ The application and the operator observe:
   byte after the end of the image, a second image appended there among them; of a PNG the chunks `tEXt`, `zTXt`,
   `iTXt` and `eXIf`, and every byte after `IEND`; of a WebP the chunks `EXIF` and `XMP `
   (xref:../requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17]). A JPEG keeps what its display needs (the owner's
-  decisions of 2026-12-20): the JFIF `APP0`, before the first scan the ICC profile and the Adobe colour segment, and of
-  Exif only an orientation other than the normal one, in a segment the module rebuilds, so no GPS position, camera
-  data or thumbnail stays (xref:../../git-directory/doc/design.adoc#GDR-DIR-17[`git-directory` Design, GDR-DIR-17]).
+  decisions of 2026-12-20): of the JFIF `APP0` its version, units and densities, without its thumbnail, before the first
+  scan the ICC profile and the Adobe colour segment, and of Exif only an orientation other than the normal one, in a
+  segment the module rebuilds, so no GPS position, camera data or thumbnail stays (xref:../../git-directory/doc/design.adoc#GDR-DIR-17[`git-directory` Design, GDR-DIR-17]).
   Every other segment and chunk is kept; in a WebP the metadata flags of `VP8X` and the `RIFF` size change with the
   removal. What the picture shows is the person's choice.
 * *An erased image stays in the history* like an erased entry, until the rotation of `persons`

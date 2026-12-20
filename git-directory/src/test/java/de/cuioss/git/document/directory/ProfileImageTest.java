@@ -347,6 +347,46 @@ class ProfileImageTest {
         assertArrayEquals(image, checked.content(), "both colour segments and every other byte are kept");
     }
 
+    @Test
+    @DisplayName("GDR-DIR-17: a JFIF APP0 is rebuilt with a thumbnail of 0 by 0, its version, units and densities kept")
+    void shouldRemoveTheJfifThumbnail() {
+        int width = dimension();
+        int height = dimension();
+        byte[] data = data();
+        // JFIF 1.01, dots per inch, density 72 by 96
+        byte[] fields = {'J', 'F', 'I', 'F', 0, 1, 1, 1, 0, 72, 0, 96};
+        // a thumbnail of 2 by 1 pixels, three bytes each
+        byte[] withThumbnail = concat(fields, concat(new byte[]{2, 1}, data(6)));
+        byte[] image = ProfileImages.jpegWith(width, height, data, ProfileImages.segment(0xE0, withThumbnail));
+        byte[] expected = ProfileImages.jpegWith(width, height, data,
+                ProfileImages.segment(0xE0, concat(fields, new byte[]{0, 0})));
+
+        var checked = value(check(image));
+
+        assertAll(
+                () -> assertArrayEquals(expected, checked.content(), "no thumbnail is left, every other byte is kept"),
+                () -> assertArrayEquals(expected, value(check(checked.content())).content(),
+                        "the stripped image passes again unchanged"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: a JFIF APP0 too short for its fixed fields and a JFXX thumbnail extension are dropped")
+    void shouldDropWhatIsNoWholeJfifSegment() {
+        int width = dimension();
+        int height = dimension();
+        byte[] data = data();
+        // the fixed fields end one byte early: one thumbnail dimension is missing
+        byte[] tooShort = {'J', 'F', 'I', 'F', 0, 1, 2, 0, 0, 1, 0, 1, 0};
+        // the extension code 0x13: a thumbnail of 2 by 1 pixels, three bytes each
+        byte[] extension = concat(new byte[]{'J', 'F', 'X', 'X', 0, 0x13, 2, 1}, data(6));
+        byte[] image = ProfileImages.jpegWith(width, height, data, ProfileImages.segment(0xE0, tooShort),
+                ProfileImages.segment(0xE0, extension));
+
+        var checked = value(check(image));
+
+        assertArrayEquals(ProfileImages.jpegWith(width, height, data), checked.content(), "both segments are dropped");
+    }
+
     /** {@code APP2} and {@code APP14} segments that are no ICC profile and no Adobe segment of its defined length. */
     static Stream<Arguments> otherColourPayloads() {
         return Stream.of(

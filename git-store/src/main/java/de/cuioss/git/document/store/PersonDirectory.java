@@ -35,8 +35,8 @@ import java.util.List;
  * subject receives a new pseudonym, not linked to the erased one. Outside the provider's own entries, the store writes
  * no data it obtains from the provider into a repository except pseudonyms.
  * <p>
- * Every operation returns a {@link StoreResult}. A detail never carries a name, a subject or an e-mail address
- * (GDR-NFR-3).
+ * Every operation returns a {@link StoreResult}. A detail never carries a name, a subject, an e-mail address or a
+ * contact value (GDR-NFR-3).
  * <p>
  * A provider reports every failure it expects, a source that cannot be read included, as a {@link StoreResult}, for
  * example {@link StoreOutcome#UNAVAILABLE}, and throws nothing beyond the {@link NullPointerException} of a

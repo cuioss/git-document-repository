@@ -1,7 +1,7 @@
 = `git-directory`
 
-The catalogs and the default person directory of `git-document-repository`: catalogs of roles, teams and application
-entries kept in Git, and the person directory `git` of `git-store` with first login, contacts, profile image, unique
+The catalogs and the default person directory of `git-document-repository`: catalogs of roles, teams, communication
+types and application entries kept in Git, and the person directory `git` of `git-store` with first login, contacts, profile image, unique
 initials, periodic confirmation, erasure, prefilled entries and reference resolution. Module `de.cuioss.git.document.directory`, optional, depending on
 `git-forms`.
 
@@ -39,7 +39,7 @@ image::../doc/resources/diagrams/person-entry-structure.svg["The person entry: m
 * *Initials*, 2 to 6 letters `A`-`Z`, are unique among the current members and assigned at creation
   (xref:doc/design.adoc#GDR-DIR-18[design]).
 * *The image* is the file `persons/<pseudonym>.<format>` beside the entry, PNG, JPEG or WebP with its metadata
-  stripped: of a JPEG only the JFIF segment, the ICC profile, the Adobe colour segment and the Exif orientation stay;
+  stripped: of a JPEG only the JFIF segment without its thumbnail, the ICC profile, the Adobe colour segment and the Exif orientation stay;
   the entry holds only `image: {format, id}` (xref:doc/design.adoc#GDR-DIR-17[design]).
 
 The name and memberships of a bound entry stay as the first login wrote them; contacts, initials and image change by

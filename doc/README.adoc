@@ -147,7 +147,7 @@ repositories with the rotation of `persons`, repositories per class
 |Schema, data and generated output, workflow, deadlines, links, tags and the document search, running numbers
 
 |xref:concepts/directory-and-catalogs.adoc[Directory and Catalogs]
-|Catalogs of roles, teams and those an application declares, their file format and display attributes, tags, the
+|Catalogs of roles, teams, communication types and those an application declares, their file format and display attributes, tags, the
 search over query records, the directory of persons under pseudonyms
 
 |xref:concepts/messaging.adoc[Messaging]
@@ -305,8 +305,8 @@ xref:requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12]: design, implemented
 |Implemented.
 
 |xref:requirements/git-directory.adoc[git-directory]
-|Catalogs, persons, first login, resolution, confirmation, erasure, wiring, catalog files, display attributes, tag
-catalogs, tags on persons, person and catalog search, tags on catalog entries
+|Catalogs, persons, first login, contacts, profile image, initials, resolution, confirmation, erasure, wiring, catalog
+files, display attributes, tag catalogs, tags on persons, person and catalog search, tags on catalog entries
 a|* xref:requirements/git-directory.adoc#GDR-DIR-9[GDR-DIR-9] and
 xref:requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11] to
 xref:requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15], and the field `tags` that
