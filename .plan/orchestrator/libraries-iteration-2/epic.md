@@ -361,6 +361,7 @@ Done when every staged plan has landed and nothing the first epic left open is u
   the plans: `AGENTS.md`, "No broad catch or throw", three lines (PR #164, `93e48158`, label `skip-bot-review`, landed
   through the merge queue; `build / conclusion` green, the bot checks skipped).
 
+- 2026-12-17 — **The five plan-marshall lessons of PLAN-21 are sent** (operator): `binary-content-streaming-001`, `-002`, `-003`, `-006`, `-007` filed as `candidate-lesson` messages `libraries-iteration-2-115` to `-119` in the inbox of plan-marshall's `lessons-routing` epic (pulled first; written into its ledger worktree, **not committed or landed there**), and removed from `inbox/archive/` here.
 - 2026-12-17 — **PLAN-21's three owner matters are decided** (operator, handle-open): the rewrite of GDR-STORE-21 is confirmed; the two stale `UNREACHABLE` sentences (`doc/requirements/git-store.adoc:47`, `git-store/doc/design.adoc:449`) are reworded by PR #167 (`b44142cf`, merged on the operator's word); ADR 0015's two open questions (the index and the `git-forms` restore read every file whole at 16 MiB, JGit 7.8.1 rebuilds delta-stored binaries in memory) are accepted as documented limits until a plan needs them.
 - 2026-12-17 — **PLAN-21 shipped** (`binary-content`, PR #166, `e5e2b92c`, delivered by the plan `binary-content-streaming`;
   landings/PLAN-21.md). One read-only three-layer leaf, every `checked` point re-read at the line: no blocker, no major;
@@ -372,7 +373,7 @@ Done when every staged plan has landed and nothing the first epic left open is u
   by blob id and the 16 MiB read bound of finalize is gone, which rewrites the requirement GDR-STORE-21; the operator
   chose the `Binaries` facade (Sonar S6539) and the retirement of an upload handle after a `FAILED` or `UNREACHABLE`
   push. Inbound notes: PLAN-07, PLAN-11, PLAN-25 (the next `GDR-CORE` number is 17). Candidate lessons: two promoted
-  (`2026-12-17-13-001`, `-002`), five owed to plan-marshall. Sonar re-read is undecidable for a merged pull request; the
+  (`2026-12-17-13-001`, `-002`), five sent to plan-marshall (2026-12-17). Sonar re-read is undecidable for a merged pull request; the
   lane's `0` is not re-verified.
 
 ## Open Defects
