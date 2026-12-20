@@ -42,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -247,6 +248,56 @@ class ContactWritesTest {
             List<PersonEntry.Contact> all = new ArrayList<>(initial);
             all.addAll(confirmed);
             assertNoContactValue(remote.repository(), all);
+        }
+    }
+
+    @Test
+    // the entries take their fax contacts while the type is current; the catalog then retires it on main, so every
+    // later write meets a held contact of a retired type
+    @DisplayName("GDR-DIR-16: save, confirm with contacts and saveContacts keep a held contact whose type was retired since, and refuse a new one of that type")
+    void shouldKeepAHeldContactOfARetiredType(@Remote LocalRemote remote) throws Exception {
+        var alias = word();
+        var persons = directoryOf(alias);
+        String current = COMMUNICATION_TYPES.replace("  retired: true\n", "");
+        var fax = new PersonEntry.Contact("fax", phone().value(), false);
+        var unboundFax = new PersonEntry.Contact("fax", phone().value(), false);
+        var newFax = new PersonEntry.Contact("fax", phone().value(), false);
+        commitOnMain(remote.repository(), Map.of(CatalogSnapshot.COMMUNICATION_TYPES, current));
+
+        try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                     persons)) {
+            value(persons.attach(opened.writer(), opened.repository(), attachedCatalogs(opened)));
+            var administrator = boundAdministrator(persons, AUTHORITY);
+            var pair = created(persons, List.of(fax));
+            String bound = pseudonymOf(persons, pair);
+            String unbound = value(recorded(persons.saveUnbound(administrator, attestation(), word(), MEMBERSHIPS,
+                    List.of(unboundFax))));
+            DirectoryFixtures.changingMain(remote.repository(), files -> files.put(
+                            CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES.getBytes(StandardCharsets.UTF_8)),
+                    new AtomicReference<>()).run();
+            value(opened.writer().fetch());
+
+            var refused = recorded(persons.saveContacts(pair, attestation(), bound, List.of(fax, newFax)));
+            List<PersonEntry.Contact> byContacts = List.of(fax, phone());
+            value(recorded(persons.saveContacts(pair, attestation(), bound, byContacts)));
+            var afterContacts = contactsOf(persons, bound);
+            List<PersonEntry.Contact> byConfirmation = List.of(fax, email(true));
+            value(recorded(persons.confirm(bound, pair, attestation(), byConfirmation)));
+            var afterConfirmation = contactsOf(persons, bound);
+            List<PersonEntry.Contact> bySave = List.of(unboundFax, email(false));
+            value(recorded(persons.save(administrator, attestation(),
+                    new PersonEntry.Member(unbound, word(), MEMBERSHIPS, bySave, null, null))));
+
+            assertAll(
+                    () -> assertEquals(COMMUNICATION_TYPES, current + "  retired: true\n",
+                            "the fixture retires the last type, fax"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), refused.outcome(),
+                            "the control: a new contact of the retired type is refused"),
+                    () -> assertEquals("contacts[1]." + Contacts.RETIRED_TYPE, refused.detail(), "its rule"),
+                    () -> assertEquals(byContacts, afterContacts, "saveContacts keeps the held fax"),
+                    () -> assertEquals(byConfirmation, afterConfirmation, "confirm with contacts keeps it"),
+                    () -> assertEquals(bySave, contactsOf(persons, unbound), "save keeps the held fax of an entry"));
+            assertNoContactValue(remote.repository(), List.of(fax, unboundFax, newFax));
         }
     }
 

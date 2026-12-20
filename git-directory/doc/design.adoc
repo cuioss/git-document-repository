@@ -718,8 +718,10 @@ history keeps the earlier versions of the entry; see
 xref:../../doc/concepts/data-protection.adoc#_erasing_a_person[Data Protection, Erasing a Person].
 
 `erase(pseudonym, administrator, attestation)` erases a bound or an unbound entry. Its commit deletes the entry file,
-and with it the contacts, and the image file `persons/<pseudonym>.<format>` of every accepted format the tip holds
-(<<GDR-DIR-17>>); the initials of the entry are free from the next read on, since only current members hold them
+and with it the contacts, and every other file `persons/<pseudonym>.<extension>` the tip of the attempt lists
+(`PersonSave.TipView.filesOf`): the image file of every accepted format (<<GDR-DIR-17>>), also one of a format the
+module never writes that a manual edit named in the entry, such as `jpg`, and any further file a manual edit left
+beside the entry, so no file named after the pseudonym stays on `main`; the initials of the entry are free from the next read on, since only current members hold them
 (<<GDR-DIR-18>>). Its save step reads `erasures.yaml`
 of the tip on every attempt and appends the item to its bytes, keeping earlier items byte for byte. Two erasures saved
 one after the other, a concurrent one re-applied included, never overwrite each other. Refused, nothing written:
@@ -735,9 +737,9 @@ one after the other, a concurrent one re-applied included, never overwrite each 
 
 Erasing a person erases every entry that holds the person's subject hash. Two entries of one person can exist after
 a manual edit, a merge or a restore (<<GDR-DIR-2>>). When further entries on the tip of the attempt hold the subject
-hash of the bound entry, the same commit deletes their files and image files and appends an item for each, after the
-named entry's
-item and in path order. The step decides this on every attempt; the bounds above apply to all items together.
+hash of the bound entry, the same commit deletes every file named after their pseudonyms in the same way and appends
+an item for each, after the named entry's item and in path order. The step decides this on every attempt; the bounds
+above apply to all items together.
 
 `erase` answers `OK` with the pseudonym it was called with. Each erased pseudonym then resolves to its own former
 member; no detail, log or commit message names a name, a subject or a subject hash. The pair of a bound entry gets a
@@ -746,9 +748,10 @@ new pseudonym at its next login that nothing links to the erased one (<<pseudony
 An erased image stays in the history like the erased entry
 (xref:../../doc/concepts/data-protection.adoc#_erasing_a_person[Data Protection, Erasing a Person]).
 
-`ErasureTest` covers the erasure, the removal of the contacts from the current record and the deletion of the image
-files of every entry of the subject hash; `InitialsAssignmentTest` shows the initials freed for the next assignment
-and for a chosen value.
+`ErasureTest` covers the erasure, the removal of the contacts from the current record, the deletion of the image
+files of every entry of the subject hash, and the deletion of every file named after the erased pseudonyms, an image
+of a format written by hand among them, with the files of another person kept; `InitialsAssignmentTest` shows the
+initials freed for the next assignment and for a chosen value.
 
 [#GDR-DIR-7]
 == GDR-DIR-7: Prefilled Entries
@@ -875,9 +878,11 @@ is refused before them, `pseudonym: the pair has no entry`. The name and the mem
 no write: `save` of a bound entry stays `REFUSED` (<<GDR-DIR-7>>).
 
 *Tests.* `ContactsTest` (every rule, the cap at 320 and 321 characters, kept contacts on a retired type, the unreadable
-catalog), `ContactWritesTest` (every write, the retirement between the check and the attempt, an entry deleted or
-unbound and an author no longer bound between the check and the attempt, for `saveContacts` and for `confirm` with
-contacts, detached catalogs),
+catalog), `ContactWritesTest` (every write, the retirement between the check and the attempt, a held contact of a
+type retired since kept by `save`, `confirm` with contacts and `saveContacts` while a new one of that type is refused,
+an entry deleted or unbound and an author no longer bound between the check and the attempt, for `saveContacts` and
+for `confirm` with contacts, detached catalogs), `PersonResolutionTest` (an entry with malformed contacts, initials or
+image left out and logged, beside a well-formed one that is read),
 `ConfirmationTest`, `CatalogsTest`, `CatalogCheckTest`, `DirectorySecretsTest` (no contact value in a detail, log or
 commit) and `PersonEntryTest` of `git-store` (contacts copied in order, `toString` without values).
 
@@ -964,9 +969,14 @@ now. It reads the stream before it takes the write lock, at most one byte past t
 it in memory and computes the blob id of the stripped bytes. For each draft the save writes, it uploads them through
 `writer.binaries().upload(content, length, 262144, check)` of `git-store`, with a check of the format's signature, and
 puts the blob by id (`GitTreeEdit.PutBlob`) at the image path; the same commit sets `image` in the entry, keeping every
-other line, and deletes the image file of every other format. `removeImage(author, attestation, pseudonym)` removes
-`image` and every image file; without an image it writes nothing. With either method an entry written by hand without
-initials gets them, which is then a commit also where the image does not change (<<GDR-DIR-18>>). The author, the
+other line, and deletes the image file of every other accepted format. `removeImage(author, attestation, pseudonym)`
+removes `image` and the image file of every accepted format. The reading accepts any `image.format` of lowercase
+letters and digits, so a manual edit may name another one, such as `jpg`: on the tip of the attempt both methods then
+delete the file of that format as well (`GitPersonDirectory.heldImageDelete`), never the entry file, which a format
+`yaml` would name. The same image put again and the removal of an absent image write no commit when nothing else
+changes. Either is a commit when an entry written by hand lacks initials, which it then gets, also where the image
+does not change (<<GDR-DIR-18>>), or when a manual edit left an image file of an accepted format beside the entry that
+the entry does not reference, which it deletes. The author, the
 person or an administrator, must name a bound entry; the entry may be bound or unbound. Further details:
 `image: the declared length is negative`,
 `image: the stream is shorter than the declared length`, `image: the stream is longer than the declared length`.
@@ -1007,13 +1017,18 @@ the commit of the published index and returns a `BinaryContent`:
 without one or with an unreadable Exif, the ICC profile and Adobe segment kept before the first scan and dropped after
 it or with another payload, SVG, 256 KiB and one byte more, a JPEG whose rebuilt orientation would exceed 256 KiB,
 4096 and 4097 pixels per format, every truncation with its
-detail, forged headers, a JFIF thumbnail before and after the first scan), `ProfileImageWritesTest` (store, read,
+detail, forged headers, a JPEG ending before any scan, a JPEG frame header shorter than 8 and a `VP8L` chunk without
+its signature, each beside a control that passes, a JFIF thumbnail before and after the first scan),
+`ProfileImageWritesTest` (store, read,
 replace by another format, remove; the same image again and the removal of an absent image writing nothing; initials
 assigned to an entry without them by both writes, also when the image does not change; only the reference in the entry; a bound administrator; refusals; `NOT_FOUND`, `MALFORMED` and
 `REFUSED_BY_POLICY` of the read; the second run after a concurrent write; an entry deleted and an author no longer
 bound on the tip of an attempt; contacts and initials written after a failed
-image save keeping the image) and `ErasureTest` (the image files of every entry of the subject hash deleted, the
-history keeping them; a confirmation after a refused erasure keeping the image).
+image save keeping the image; the file of a format `jpg` written by hand deleted by both writes, and a format `yaml`
+never deleting the entry file; an I/O failure of the stream as `FAILED`) and `ErasureTest` (the image files of every
+entry of the subject hash deleted, the history keeping them; every file named after the erased pseudonyms deleted,
+an image of the format `jpg` written by hand and a file of a further extension among them, the files of another
+person kept; a confirmation after a refused erasure keeping the image).
 
 [#GDR-DIR-18]
 == GDR-DIR-18: Unique Initials

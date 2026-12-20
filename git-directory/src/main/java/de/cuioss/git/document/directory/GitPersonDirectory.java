@@ -26,6 +26,7 @@ import java.time.Period;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -2310,9 +2311,12 @@ public final class GitPersonDirectory implements PersonDirectory {
      * {@link ProfileImage}, and the stripped bytes are uploaded through {@link StoreWriter#binaries()} with that limit
      * and a check of their signature. One commit on {@code main} then puts the uploaded blob at
      * {@code persons/<pseudonym>.<format>} by its id, sets {@code image: {format, id}} in the entry file, keeping every
-     * other line of it, and deletes the image file of every other format. Putting the image the entry holds again
-     * changes nothing and writes no commit; an entry written by hand without initials gets them with the call, which is
-     * then a commit. The person, the pair of the entry, or an administrator may call it at any
+     * other line of it, and deletes the image file of every other accepted format and, when the entry on the tip names
+     * an image of a format the module does not accept, such as {@code jpg} written by hand, the file of that format;
+     * the entry file is never deleted. Putting the image the entry holds again writes no commit when nothing else
+     * changes; it is a commit when an entry written by hand lacks initials, which it then gets, or when a manual edit
+     * left an image file of another accepted format beside the entry, which it deletes. The person, the pair of the
+     * entry, or an administrator may call it at any
      * time, for a bound or an unbound entry; the author's pseudonym must name a bound entry. The step checks on the tip
      * of every attempt that the entry exists and that the author's pseudonym names a bound entry. No detail, log line
      * or commit message names a byte of the image.
@@ -2398,9 +2402,11 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Removes the profile image of an entry (GDR-DIR-17): one commit on {@code main} removes {@code image} from the entry
-     * file, keeping every other line of it, and deletes the image file of every format. An entry without an image is
-     * left as it is, and no commit is written, except that an entry written by hand without initials gets them. Who may
-     * call it and what the step checks are as for
+     * file, keeping every other line of it, and deletes the image file of every accepted format and, when the entry on
+     * the tip names an image of a format the module does not accept, the file of that format; the entry file is never
+     * deleted. For an entry without an image no commit is written when nothing else changes; it is a commit when an
+     * entry written by hand lacks initials, which it then gets, or when a manual edit left an image file of an accepted
+     * format beside the entry, which it deletes. Who may call it and what the step checks are as for
      * {@link #saveImage(Caller, Attestation, String, InputStream, long)}.
      *
      * @param author      the caller of the commit, the person of the entry or an administrator, whose pseudonym the
@@ -2518,7 +2524,8 @@ public final class GitPersonDirectory implements PersonDirectory {
     /**
      * The decision of a change of the profile image on one attempt: the author's pseudonym must name a bound entry and
      * the entry must exist on the tip; then the image reference is written into the entry file, keeping every other
-     * line of it, and the image files of the given deletes are deleted with it.
+     * line of it, and the image files of the given deletes are deleted with it, and so is the file of a format the
+     * module does not accept that the entry on the tip names ({@link #heldImageDelete}).
      *
      * @param image   the new image reference, or {@code null} to remove it
      * @param deletes the deletes of the image files that do not hold the new image
@@ -2540,9 +2547,31 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (written instanceof PersonSave.Proceed(List<GitTreeEdit> edits)) {
             List<GitTreeEdit> all = new ArrayList<>(edits);
             all.addAll(deletes);
+            heldImageDelete(pseudonym, entry.member().image()).ifPresent(all::add);
             return new PersonSave.Proceed(all);
         }
         return written;
+    }
+
+    /**
+     * The delete of the image file the entry on the tip names, when its format is none of the accepted ones, whose
+     * files the deletes of {@link #imageDeletes} cover: an entry a manual edit gave an image of another format, such as
+     * {@code jpg}, which the reading accepts as any {@code image.format} of lowercase letters and digits. A new image is
+     * always of an accepted format, so its file is never the one deleted here; neither is the entry file itself, which a
+     * format {@code yaml} would name.
+     *
+     * @param held the image reference the entry holds on the tip, or {@code null}
+     * @return the delete, or empty when the entry holds no image, its format is accepted or it names the entry file
+     */
+    private static Optional<GitTreeEdit> heldImageDelete(String pseudonym, PersonEntry.@Nullable Image held) {
+        if (held == null || ProfileImage.Format.of(held.format()).isPresent()) {
+            return Optional.empty();
+        }
+        String heldPath = PersonIndex.PERSONS + pseudonym + "." + held.format();
+        if (heldPath.equals(PersonSave.path(pseudonym))) {
+            return Optional.empty();
+        }
+        return Optional.of(new GitTreeEdit.Delete(heldPath));
     }
 
     /**
@@ -2573,19 +2602,20 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Erases a person (GDR-DIR-6): deletes {@code persons/<pseudonym>.yaml} with its profile image file
-     * {@code persons/<pseudonym>.<format>}, so contacts and image leave the current record, and appends the item with
+     * Erases a person (GDR-DIR-6): deletes {@code persons/<pseudonym>.yaml} with every other file
+     * {@code persons/<pseudonym>.<extension>} on the tip of the attempt, its profile image file among them, also one of a
+     * format the module never writes that a manual edit left, so contacts and image leave the current record, and
+     * appends the item with
      * the pseudonym,
      * today and the memberships the entry held, possibly none, to {@code erasures.yaml} in one commit on {@code main},
      * authored by the administrator; the commit message names the pseudonym only. Afterwards the pseudonym resolves to
      * the former member, and the pair of a bound entry gets a new pseudonym that nothing links to the erased one. The
      * history keeps the earlier versions of the entry; it is never rewritten. Every further entry that holds the subject
      * hash of a bound entry on the tip of an attempt, a duplicate a manual edit, a merge or a restore left, is erased
-     * in the same commit: its file and its image file are deleted and its item, after that of the entry, is appended as
-     * well, so the person
-     * stays bound through no entry; each of these pseudonyms resolves to its former member afterwards. An
-     * {@code erasures.yaml} larger than the reading reads, also one beyond the store's read limit, refuses the erasure
-     * before its content is read.
+     * in the same commit: every file named after its pseudonym is deleted and its item, after that of the entry, is
+     * appended as well, so the person stays bound through no entry; each of these pseudonyms resolves to its former
+     * member afterwards. An {@code erasures.yaml} larger than the reading reads, also one beyond the store's read limit,
+     * refuses the erasure before its content is read.
      *
      * @param pseudonym     the pseudonym of the entry, bound or unbound
      * @param administrator the administrator who erases, whose pseudonym the writer resolves through its person
@@ -2642,9 +2672,10 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * The decision of an erasure on one attempt: the entry and every other entry on the tip that holds its subject hash,
-     * which would keep the person bound, are erased together. Each further entry file is deleted, and the items of the
-     * entry and of each further entry, in path order, are appended to {@code erasures.yaml} in one edit, refused as
-     * {@link PersonSave#appendErasure} refuses it; an unbound entry holds no subject hash, so it is erased alone.
+     * which would keep the person bound, are erased together. Every file named after the pseudonym of one of them is
+     * deleted ({@link #fileDeletes}), and the items of the entry and of each further entry, in path order, are appended
+     * to {@code erasures.yaml} in one edit, refused as {@link PersonSave#appendErasure} refuses it; an unbound entry
+     * holds no subject hash, so it is erased alone.
      */
     private static PersonSave.Decision erasureOf(PersonSave.TipView tip, PersonIndex.Entry erased, LocalDate today) {
         String pseudonym = erased.member().pseudonym();
@@ -2653,11 +2684,10 @@ public final class GitPersonDirectory implements PersonDirectory {
                 : tip.holdersOtherThan(subjectHash, pseudonym);
         var items = new ByteArrayOutputStream();
         items.writeBytes(PersonYaml.erasureItem(pseudonym, today, erased.member().memberships()));
-        List<GitTreeEdit> edits = new ArrayList<>();
+        List<GitTreeEdit> edits = new ArrayList<>(fileDeletes(tip, pseudonym));
         for (PersonIndex.Entry other : others) {
             items.writeBytes(PersonYaml.erasureItem(other.member().pseudonym(), today, other.member().memberships()));
-            edits.add(new GitTreeEdit.Delete(PersonSave.path(other.member().pseudonym())));
-            edits.addAll(imageDeletes(other.member().pseudonym(), null));
+            edits.addAll(fileDeletes(tip, other.member().pseudonym()));
         }
         PersonSave.Decision appended = PersonSave.appendErasure(tip, items.toByteArray());
         if (appended instanceof PersonSave.Proceed(List<GitTreeEdit> erasures)) {
@@ -2665,6 +2695,22 @@ public final class GitPersonDirectory implements PersonDirectory {
             return new PersonSave.Proceed(edits);
         }
         return appended;
+    }
+
+    /**
+     * The deletes of every file of an erased pseudonym on the tip of an attempt: the entry file, the image file of every
+     * accepted format, and every further file {@code persons/<pseudonym>.<extension>} the tip lists, such as an image a
+     * manual edit stored under a format the module never writes, so no file named after the pseudonym stays on
+     * {@code main} (GDR-DIR-6).
+     *
+     * @return the deletes, each path once; a path that holds no file leaves the tree as it is
+     */
+    private static List<GitTreeEdit> fileDeletes(PersonSave.TipView tip, String pseudonym) {
+        Set<String> paths = new LinkedHashSet<>();
+        paths.add(PersonSave.path(pseudonym));
+        imageDeletes(pseudonym, null).forEach(delete -> paths.add(delete.path()));
+        paths.addAll(tip.filesOf(pseudonym));
+        return paths.stream().<GitTreeEdit>map(GitTreeEdit.Delete::new).toList();
     }
 
     /**

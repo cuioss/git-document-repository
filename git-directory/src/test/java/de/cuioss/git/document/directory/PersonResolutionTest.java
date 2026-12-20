@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -43,6 +44,7 @@ import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -64,6 +66,9 @@ class PersonResolutionTest {
     private static final String UNBOUND = "p-00000000000000000000000002";
     private static final String OTHER_ROLE = "p-00000000000000000000000003";
     private static final String ERASED = "p-00000000000000000000000004";
+
+    /** A blob id of the form of {@code image.id}, 40 lowercase hex digits. */
+    private static final String BLOB_ID = "0123456789abcdef".repeat(2) + "01234567";
 
     @TempDir
     Path temp;
@@ -245,6 +250,84 @@ class PersonResolutionTest {
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                             "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.PERSONS + numbered + ".yaml: name"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "4242"));
+        }
+    }
+
+    @Test
+    // each entry breaks one rule of the reading of contacts, initials or image; its pseudonym is ascending after those
+    // of files(), and the position the log names is the rule it breaks
+    @DisplayName("GDR-DIR-4, GDR-DIR-16, GDR-DIR-17, GDR-DIR-18: an entry with malformed contacts, initials or image is left out alone, logged with the position")
+    void shouldSkipEntriesWithMalformedContactsInitialsOrImage(@Remote LocalRemote remote) throws Exception {
+        String id = "\n  id: " + BLOB_ID + "\n";
+        // the keys of each malformed entry and the position of the rule it breaks
+        List<List<String>> malformed = List.of(
+                List.of("contacts: " + word() + "\n", "contacts"),
+                List.of("contacts:\n  - " + word() + "\n", "contacts[0]"),
+                List.of("contacts:\n  - type: ' '\n    value: " + word() + "\n", "contacts[0].type"),
+                List.of("contacts:\n  - type: email\n    value: ' '\n", "contacts[0].value"),
+                List.of("contacts:\n  - type: email\n    value: " + word() + "\n    preferred: '1'\n",
+                        "contacts[0].preferred"),
+                List.of("initials: A\n", "initials"),
+                List.of("initials: ab\n", "initials"),
+                List.of("initials: ABCDEFG\n", "initials"),
+                List.of("image: " + word() + "\n", "image"),
+                List.of("image:\n  format: '../x'" + id, "image.format"),
+                List.of("image:\n  format: JPG" + id, "image.format"),
+                List.of("image:\n  format: png\n  id: " + word() + "\n", "image.id"));
+        var files = files();
+        List<String> pseudonyms = new ArrayList<>();
+        for (int index = 0; index < malformed.size(); index++) {
+            String pseudonym = "p-000000000000000000000000" + (10 + index);
+            pseudonyms.add(pseudonym);
+            files.put(PersonIndex.PERSONS + pseudonym + ".yaml", "name: " + word() + "\n"
+                    + memberships(PAYMENTS, CHAMPION) + malformed.get(index).getFirst() + "since: 2026-11-17\n");
+        }
+        var alias = word();
+        var persons = configured(remote, files, alias);
+
+        try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                     List.of(persons))) {
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
+
+            List<Executable> checks = new ArrayList<>();
+            for (int index = 0; index < malformed.size(); index++) {
+                String pseudonym = pseudonyms.get(index);
+                String position = malformed.get(index).get(1);
+                checks.add(() -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(pseudonym).detail(),
+                        () -> "the entry breaking " + position + " is left out"));
+                checks.add(() -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.PERSONS + pseudonym + ".yaml: "
+                                + position + ":"));
+            }
+            checks.add(() -> assertEquals(BOUND, value(persons.entry(BOUND)).pseudonym(), "the others are read"));
+            checks.add(() -> assertEquals(List.of(BOUND, UNBOUND), value(persons.holders(PAYMENTS, CHAMPION)),
+                    "the holders without the entries left out"));
+            assertAll(checks);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-4, GDR-DIR-16, GDR-DIR-17, GDR-DIR-18: an entry with well-formed contacts, initials and image is read, the control of the malformed ones")
+    void shouldReadEntryWithWellFormedContactsInitialsAndImage(@Remote LocalRemote remote) throws Exception {
+        String wellFormed = "p-00000000000000000000000050";
+        String address = word() + "@" + word() + ".example";
+        var files = files();
+        files.put(PersonIndex.PERSONS + wellFormed + ".yaml", "name: " + word() + "\n" + memberships(PAYMENTS, CHAMPION)
+                + "contacts:\n  - type: email\n    value: " + address + "\n    preferred: true\n"
+                + "initials: AB\nimage:\n  format: jpg\n  id: " + BLOB_ID + "\nsince: 2026-11-17\n");
+        var alias = word();
+        var persons = configured(remote, files, alias);
+
+        try (var opened = open(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                     List.of(persons))) {
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
+
+            var member = (PersonEntry.Member) value(persons.entry(wellFormed));
+            assertAll(
+                    () -> assertEquals(List.of(new PersonEntry.Contact("email", address, true)),
+                            member.contacts(), "the contacts"),
+                    () -> assertEquals("AB", member.initials(), "the initials"),
+                    () -> assertEquals(new PersonEntry.Image("jpg", BLOB_ID), member.image(), "the image"));
         }
     }
 

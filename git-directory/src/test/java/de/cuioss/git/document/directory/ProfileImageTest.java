@@ -77,6 +77,64 @@ class ProfileImageTest {
                 () -> assertEquals(detail, result.detail(), "the rule"));
     }
 
+    /** The bytes of a list of unsigned values. */
+    private static byte[] bytes(int... values) {
+        byte[] bytes = new byte[values.length];
+        for (int index = 0; index < values.length; index++) {
+            bytes[index] = (byte) values[index];
+        }
+        return bytes;
+    }
+
+    /** A WebP of one {@code VP8L} chunk of 5 bytes whose first byte is the given signature, padded to an even size. */
+    private static byte[] losslessWebp(int signature) {
+        var out = new ByteArrayOutputStream();
+        out.writeBytes("RIFF".getBytes(US_ASCII));
+        // the RIFF size: WEBP, the chunk header of 8 bytes, 5 bytes of data and 1 byte of padding
+        out.writeBytes(bytes(18, 0, 0, 0));
+        out.writeBytes("WEBPVP8L".getBytes(US_ASCII));
+        out.writeBytes(bytes(5, 0, 0, 0));
+        // the signature, then 14 bits each of width minus one and height minus one, all zero: 1 by 1 pixels
+        out.writeBytes(bytes(signature, 0, 0, 0, 0, 0));
+        return out.toByteArray();
+    }
+
+    /**
+     * A JPEG whose frame header ends after the high byte of its width, a length field of 6, or holds the whole width
+     * and one component, a length field of 8; then an empty scan and the end of the image. A reader that skipped the
+     * check of the length would read the low byte of the width of the short header from the next marker, and accept it.
+     */
+    private static byte[] jpegWithFrameLength(boolean whole) {
+        var out = new ByteArrayOutputStream();
+        // SOI, then SOF0 with precision 8, height 16 and the high byte of the width
+        out.writeBytes(bytes(0xFF, 0xD8, 0xFF, 0xC0, 0, whole ? 8 : 6, 8, 0, 16, 0));
+        if (whole) {
+            // the low byte of the width 16 and the number of components
+            out.writeBytes(bytes(16, 1));
+        }
+        // SOS without components, one byte of entropy-coded data, then EOI
+        out.writeBytes(bytes(0xFF, 0xDA, 0, 2, 0, 0xFF, 0xD9));
+        return out.toByteArray();
+    }
+
+    @Test
+    // each refused input has a control that differs from it only in the checked byte and passes, so the input reaches
+    // exactly the refusal it names
+    @DisplayName("GDR-DIR-17: a JPEG ending before any scan, a JPEG frame header shorter than 8 and a VP8L chunk without its signature are refused as unreadable")
+    void shouldRefuseTheUnreachedHeaders() {
+        byte[] endBeforeScan = bytes(0xFF, 0xD8, 0xFF, 0xD9);
+
+        assertAll(
+                () -> assertRefused(ProfileImage.UNREADABLE, check(endBeforeScan), "the end before any scan"),
+                () -> assertRefused(ProfileImage.UNREADABLE, check(jpegWithFrameLength(false)),
+                        "a frame header shorter than 8"),
+                () -> assertEquals(StoreOutcome.OK, check(jpegWithFrameLength(true)).outcome(),
+                        "the control of both: a frame header of 8 and a scan before the end"),
+                () -> assertRefused(ProfileImage.UNREADABLE, check(losslessWebp(0x2E)), "a VP8L without 2F"),
+                () -> assertEquals(StoreOutcome.OK, check(losslessWebp(0x2F)).outcome(),
+                        "the control: a VP8L with 2F"));
+    }
+
     @ParameterizedTest(name = "{0}")
     @EnumSource(Sample.class)
     @DisplayName("GDR-DIR-17: each accepted format passes with its format and, holding no metadata, its bytes unchanged")

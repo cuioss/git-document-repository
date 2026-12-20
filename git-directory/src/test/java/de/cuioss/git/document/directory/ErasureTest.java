@@ -45,9 +45,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
+import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -322,6 +324,61 @@ class ErasureTest {
                             "no image is read for the erased pseudonym"),
                     () -> assertEquals(imageBlob, blobOf(remote.repository(), commit.getParent(0), erasedImage),
                             "the history is not rewritten"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    /** The paths of the files on {@code main} named after a pseudonym, {@code persons/<pseudonym>.<extension>}. */
+    private static Set<String> filesNamedAfter(Repository repository, String pseudonym) throws IOException {
+        String prefix = PersonIndex.PERSONS + pseudonym + ".";
+        return DirectoryFixtures.filesOnMain(repository).keySet().stream().filter(path -> path.startsWith(prefix))
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    @Test
+    // a manual edit gave the entry an image of the format jpg, which the reading accepts and the module never writes,
+    // and left a file of a further extension beside it and an image of that format beside the duplicate entry
+    @DisplayName("GDR-DIR-6, GDR-DIR-17: the erasure deletes every file named after the pseudonym, an image of a format written by hand among them, also of a duplicate entry, and keeps those of other persons")
+    void shouldDeleteEveryFileNamedAfterTheErasedPseudonym(@Remote LocalRemote remote) throws Exception {
+        var pseudonyms = new Pseudonyms();
+        String erased = pseudonyms.next();
+        String duplicate = pseudonyms.next();
+        String other = pseudonyms.next();
+        String subject = word();
+        byte[] jpg = ProfileImages.Sample.JPEG.build();
+        var image = new PersonEntry.Image("jpg", new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, jpg).name());
+        var member = new PersonEntry.Member(erased, word(), MEMBERSHIPS, List.of(), null, image);
+        Map<String, byte[]> files = new TreeMap<>();
+        files.put(path(erased), PersonYaml.entry(hash(subject), TODAY.minusDays(1), member, TODAY.minusYears(1)));
+        files.put(PersonIndex.PERSONS + erased + ".jpg", jpg);
+        files.put(PersonIndex.PERSONS + erased + ".gif", word().getBytes(UTF_8));
+        files.put(path(duplicate), bound(subject, word()).getBytes(UTF_8));
+        files.put(PersonIndex.PERSONS + duplicate + ".jpg", ProfileImages.Sample.JPEG.build());
+        files.put(path(other), bound(word(), word()).getBytes(UTF_8));
+        files.put(PersonIndex.PERSONS + other + ".jpg", ProfileImages.Sample.JPEG.build());
+        files.put(seeded.path(), seeded.content().getBytes(UTF_8));
+        DirectoryFixtures.commitBytesOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened);
+            var before = assertInstanceOf(PersonEntry.Member.class, value(persons.entry(erased)), "a member before");
+
+            var result = persons.erase(erased, administrator(persons), attestation());
+
+            assertAll(
+                    () -> assertEquals(image, before.image(), "the entry reads with the image of the format jpg"),
+                    () -> assertEquals(erased, value(result), () -> "erased: " + result.detail()),
+                    () -> assertEquals(Set.of(), filesNamedAfter(remote.repository(), erased),
+                            "no file named after the erased pseudonym stays on main"),
+                    () -> assertEquals(Set.of(), filesNamedAfter(remote.repository(), duplicate),
+                            "nor one named after the duplicate entry erased with it"),
+                    () -> assertEquals(Set.of(path(other), PersonIndex.PERSONS + other + ".jpg"),
+                            filesNamedAfter(remote.repository(), other), "the files of another person stay"),
+                    () -> assertEquals(new PersonEntry.FormerMember(erased, MEMBERSHIPS), value(persons.entry(erased)),
+                            "the former member"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }

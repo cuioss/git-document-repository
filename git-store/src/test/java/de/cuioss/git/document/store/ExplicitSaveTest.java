@@ -1382,6 +1382,69 @@ class ExplicitSaveTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-2: discardDraft deletes the applied-draft reference with the draft, so a later save applies nothing of the discarded one")
+        void discardDraftDeletesTheAppliedDraftReference(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            var target = StoreReferences.target(key);
+            var base = files(word());
+            commit(remote.repository(), target, base);
+            var author = Author.of(pseudonym());
+            var discardedFiles = contents("discarded", word() + "d");
+            var laterFiles = contents("later", word() + "l");
+
+            try (var fixture = open(remote)) {
+                String draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+                String appliedRef = StoreReferences.applied(draftRef);
+                var drafted = ObjectId.fromString(fixture.draft(author, key, puts(discardedFiles)));
+                try (Repository clone = fixture.openClone()) {
+                    RefUpdate applied = clone.updateRef(appliedRef);
+                    applied.setNewObjectId(drafted);
+                    applied.disableRefLog();
+                    assertEquals(RefUpdate.Result.NEW, applied.update(), "the applied-draft reference is written");
+                }
+
+                var discarded = fixture.writer().discardDraft(fixture.caller(author), key);
+                ObjectId draftAfter = fixture.localTip(draftRef);
+                ObjectId appliedAfter = fixture.localTip(appliedRef);
+                fixture.draft(author, key, puts(laterFiles));
+                var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key, Map.of()));
+
+                assertAll(
+                        () -> assertTrue(discarded.isOk(), () -> "discarded: " + discarded),
+                        () -> assertNull(draftAfter, "the draft reference is deleted"),
+                        () -> assertNull(appliedAfter, "and so is the applied-draft reference"),
+                        () -> assertEquals(merged(base, laterFiles),
+                                tree(remote.repository(), ObjectId.fromString(saved.commitId())),
+                                "the later save holds its own files and none of the discarded draft"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-2: discardDraft passes on the non-success of the person directory and refuses an invalid pseudonym as MALFORMED, the draft kept")
+        void discardDraftPassesOnItsRefusals(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            commit(remote.repository(), StoreReferences.target(key), files(word()));
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                String draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+                var drafted = ObjectId.fromString(fixture.draft(author, key, puts(files(word() + "x"))));
+                var invalid = fixture.writer().discardDraft(fixture.caller(Author.of(word() + "/" + word())), key);
+                var detail = word();
+                fixture.persons().failWith(StoreResult.of(StoreOutcome.UNAVAILABLE, detail));
+
+                var unavailable = fixture.writer().discardDraft(fixture.caller(author), key);
+
+                assertAll(
+                        () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "pseudonym: invalid"), invalid,
+                                "an invalid pseudonym"),
+                        () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, detail), unavailable,
+                                "the non-success of the directory, passed on"),
+                        () -> assertEquals(drafted, fixture.localTip(draftRef), "the draft is kept"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-3: a mode change of an unchanged content writes a commit")
         void modeChangeIsWritten(@Remote LocalRemote remote) {
             var key = key(Kind.PER_DOCUMENT);

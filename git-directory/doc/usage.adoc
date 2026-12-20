@@ -330,9 +330,10 @@ list and how to ask.
 
 === Erasure
 
-`erase(pseudonym, administrator, attestation)` deletes the entry with its contacts and its profile image and appends
-the pseudonym with its memberships to `erasures.yaml` in one commit; the pseudonym then resolves as a former member,
-and its initials are free for others:
+`erase(pseudonym, administrator, attestation)` deletes the entry with its contacts and its profile image, together
+with every other file `persons/<pseudonym>.<extension>` on `main`, also an image of a format written by hand such as
+`.jpg`, and appends the pseudonym with its memberships to `erasures.yaml` in one commit; the pseudonym then resolves
+as a former member, and its initials are free for others:
 
 [source,java]
 ----
@@ -379,13 +380,17 @@ make it `UNAVAILABLE` with `contacts: the communication types are not available 
 `saveImage(author, attestation, pseudonym, content, length)` stores a PNG, JPEG or WebP image of at most 256 KiB and
 at most 4096 pixels wide and high, given as a stream of the declared length, for a bound or an unbound entry. The
 module strips its metadata before storing, replaces an image of another format and returns the reference
-`PersonEntry.Image(format, id)`; the same image again writes no commit on an entry that holds initials. Of a JPEG it
+`PersonEntry.Image(format, id)`; the same image again writes no commit on an entry that holds initials and has no
+further image file beside it. Of a JPEG it
 keeps the JFIF segment without its thumbnail, the ICC profile and the Adobe colour segment before the first scan, and of its Exif only an
 orientation other than the normal one, in a segment it rebuilds; a PNG or WebP keeps no Exif, so no orientation
 either. An application that wants a PNG or WebP shown upright rotates it before the upload
 (xref:design.adoc#GDR-DIR-17[Design, GDR-DIR-17]).
-`removeImage(author, attestation, pseudonym)` removes it. `image(pseudonym)` opens it as a `BinaryContent`, which the
-caller closes:
+`removeImage(author, attestation, pseudonym)` removes it. Both delete the image file of every accepted format the
+entry does not keep, and the file of a format written by hand that the entry names, such as `jpg`, but never the entry
+file; an image file of an accepted format that a manual edit left beside the entry without the entry naming it is
+deleted with them, so the same image again or the removal of an absent image is then a commit. `image(pseudonym)`
+opens it as a `BinaryContent`, which the caller closes:
 
 [source,java]
 ----

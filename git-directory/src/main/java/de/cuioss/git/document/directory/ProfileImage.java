@@ -42,8 +42,9 @@ import org.jspecify.annotations.Nullable;
  * The metadata is removed losslessly in memory: whole segments and chunks are dropped. Beyond them only the fill bytes
  * in front of a JPEG marker between segments go, those within the scan data stay, a JFIF segment loses its thumbnail,
  * and in a WebP the size of the container and the flags follow the removal. Of a
- * JPEG every {@code APPn} segment and every {@code COM} segment, before the first scan, between scans and after the
- * last, and every byte after the {@code EOI} that ends the primary image, a second image appended there among them; of
+ * JPEG every {@code COM} segment and every {@code APPn} segment but those the next paragraph keeps or rebuilds, before
+ * the first scan, between scans and after the last, and every byte after the {@code EOI} that ends the primary image, a
+ * second image appended there among them; of
  * a PNG the chunks {@code tEXt}, {@code zTXt}, {@code iTXt} and {@code eXIf}, and every byte after {@code IEND}; of a
  * WebP the chunks {@code EXIF} and {@code XMP }, with the size of the {@code RIFF} container and the metadata flags of
  * {@code VP8X} fixed.

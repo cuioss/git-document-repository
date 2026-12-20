@@ -44,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -87,8 +88,9 @@ import org.junit.jupiter.api.io.TempDir;
  * oversized file and a forged header are results with nothing written; an entry deleted and an author no longer bound
  * since the check before the save are refused on the tip of an attempt; an oversized file put on {@code main} by hand is
  * refused by the read; a save that runs a second time because a concurrent write moved {@code main} past a draft a
- * failed save left behind still saves the image; and a later write of contacts or initials after a failed image save
- * keeps the stored image.
+ * failed save left behind still saves the image; a later write of contacts or initials after a failed image save
+ * keeps the stored image; both writes delete the file of a format written by hand that the entry names, never the
+ * entry file; and an I/O failure of the stream is the passed-on {@code FAILED}.
  * <p>
  * Every administrator write is authored by an administrator bound to an entry ({@link
  * DirectoryFixtures#boundAdministrator}). The tests assert the image reference and the image bytes, not the whole
@@ -549,6 +551,148 @@ class ProfileImageWritesTest {
                     () -> assertEquals(before, value(persons.entry(pseudonym)), "the entry is unchanged"),
                     () -> assertEquals(Map.of(), imageFiles(remote.repository(), pseudonym), "no image file"),
                     () -> assertEquals(List.of(), uploads(opened), "no upload"));
+        }
+    }
+
+    /**
+     * Moves {@code main} by one commit in which a manual edit names the image of the entry of a pseudonym by another
+     * format: the entry file names that format instead of the stored one, and the image file is moved to that
+     * extension, or removed when the extension names the entry file itself.
+     */
+    private static void handWrittenFormat(Repository repository, String pseudonym, ProfileImage.Format stored,
+            String format) {
+        DirectoryFixtures.changingMain(repository, files -> {
+            String entryPath = PersonSave.path(pseudonym);
+            String entry = new String(files.get(entryPath), UTF_8);
+            // every string of an entry file is double-quoted, and a generated name is longer than a format
+            String quoted = "\"" + stored.id() + "\"";
+            assertTrue(entry.contains(quoted), "the entry file names the stored format");
+            files.put(entryPath, entry.replace(quoted, "\"" + format + "\"").getBytes(UTF_8));
+            byte[] image = files.remove(ProfileImage.path(pseudonym, stored));
+            String moved = PersonIndex.PERSONS + pseudonym + "." + format;
+            if (!moved.equals(entryPath)) {
+                files.put(moved, image);
+            }
+        }, new AtomicReference<>()).run();
+    }
+
+    @Test
+    // a manual edit names the image of each entry by the format jpg, which the reading accepts and the module never
+    // writes, and moves the image file to that extension
+    @DisplayName("GDR-DIR-17: saveImage and removeImage delete the image file of a format written by hand that the entry names")
+    void shouldDeleteTheImageFileOfAHandWrittenFormat(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        byte[] png = Sample.PNG.build();
+        byte[] webp = Sample.WEBP_LOSSY.build();
+
+        try (var opened = attached(remote, alias, persons)) {
+            var replacing = created(persons);
+            String replaced = pseudonymOf(persons, replacing);
+            var removing = created(persons);
+            String removed = pseudonymOf(persons, removing);
+            value(saveImage(persons, replacing, replaced, png));
+            value(saveImage(persons, removing, removed, png));
+            handWrittenFormat(remote.repository(), replaced, ProfileImage.Format.PNG, "jpg");
+            handWrittenFormat(remote.repository(), removed, ProfileImage.Format.PNG, "jpg");
+            value(opened.writer().fetch());
+            var formatsBefore = List.of(referenceOf(persons, replaced).format(), referenceOf(persons, removed).format());
+            var filesBefore = imageFiles(remote.repository(), removed).keySet();
+
+            var saved = value(saveImage(persons, replacing, replaced, webp));
+            var removal = persons.removeImage(removing, attestation(), removed);
+
+            assertAll(
+                    () -> assertEquals(List.of("jpg", "jpg"), formatsBefore, "the entries read with the format jpg"),
+                    () -> assertEquals(Set.of(PersonIndex.PERSONS + removed + ".jpg"), filesBefore,
+                            "the image file has that extension"),
+                    () -> assertEquals(reference(ProfileImage.Format.WEBP, webp), saved, "the new image is stored"),
+                    () -> assertEquals(Set.of(ProfileImage.path(replaced, ProfileImage.Format.WEBP)),
+                            imageFiles(remote.repository(), replaced).keySet(),
+                            "saveImage deletes the file of the format the entry named"),
+                    () -> assertEquals(DirectoryOutcome.OK, removal.outcome(), () -> "removed: " + removal.detail()),
+                    () -> assertNull(referenceOf(persons, removed), "the entry references no image"),
+                    () -> assertEquals(Map.of(), imageFiles(remote.repository(), removed),
+                            "removeImage deletes the file of the format the entry named"),
+                    () -> assertEquals(List.of(), uploads(opened), "every upload is consumed"));
+        }
+    }
+
+    @Test
+    // a manual edit names the image of each entry by the format yaml, whose file would be the entry file itself
+    @DisplayName("GDR-DIR-17: an image format written by hand that names the entry file never deletes the entry")
+    void shouldNeverDeleteTheEntryFileForAHandWrittenFormat(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        byte[] png = Sample.PNG.build();
+        byte[] jpeg = Sample.JPEG.build();
+
+        try (var opened = attached(remote, alias, persons)) {
+            var replacing = created(persons);
+            String replaced = pseudonymOf(persons, replacing);
+            var removing = created(persons);
+            String removed = pseudonymOf(persons, removing);
+            value(saveImage(persons, replacing, replaced, png));
+            value(saveImage(persons, removing, removed, png));
+            handWrittenFormat(remote.repository(), replaced, ProfileImage.Format.PNG, "yaml");
+            handWrittenFormat(remote.repository(), removed, ProfileImage.Format.PNG, "yaml");
+            value(opened.writer().fetch());
+            var formatsBefore = List.of(referenceOf(persons, replaced).format(), referenceOf(persons, removed).format());
+
+            var saved = saveImage(persons, replacing, replaced, jpeg);
+            var removal = persons.removeImage(removing, attestation(), removed);
+
+            assertAll(
+                    () -> assertEquals(List.of("yaml", "yaml"), formatsBefore, "the entries read with the format yaml"),
+                    () -> assertEquals(DirectoryOutcome.OK, saved.outcome(), () -> "saved: " + saved.detail()),
+                    () -> assertTrue(fileOnMain(remote.repository(), PersonSave.path(replaced)).isPresent(),
+                            "saveImage keeps the entry file"),
+                    () -> assertEquals(reference(ProfileImage.Format.JPEG, jpeg), referenceOf(persons, replaced),
+                            "and the entry references the new image"),
+                    () -> assertEquals(DirectoryOutcome.OK, removal.outcome(), () -> "removed: " + removal.detail()),
+                    () -> assertTrue(fileOnMain(remote.repository(), PersonSave.path(removed)).isPresent(),
+                            "removeImage keeps the entry file"),
+                    () -> assertNull(referenceOf(persons, removed), "and the entry references no image"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: an I/O failure of the image stream is the passed-on FAILED naming the class only, nothing uploaded or written")
+    void shouldAnswerAFailingStreamAsFailed(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        String secret = word();
+        var failing = new InputStream() {
+
+            @Override
+            public int read() throws IOException {
+                throw new IOException(secret);
+            }
+
+            @Override
+            public int read(byte[] buffer, int offset, int length) throws IOException {
+                throw new IOException(secret);
+            }
+        };
+
+        try (var opened = attached(remote, alias, persons)) {
+            var pair = created(persons);
+            String pseudonym = pseudonymOf(persons, pair);
+            ObjectId tip = mainCommit(remote.repository()).getId();
+
+            var result = persons.saveImage(pair, attestation(), pseudonym, failing, Sample.PNG.build().length);
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                            result.outcome(), () -> "failed: " + result.detail()),
+                    () -> assertEquals("image: " + IOException.class.getSimpleName(), result.detail(),
+                            "the detail names the class of the exception only"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertNull(referenceOf(persons, pseudonym), "no reference"),
+                    () -> assertEquals(List.of(), uploads(opened), "nothing uploaded"));
         }
     }
 

@@ -476,7 +476,9 @@ xref:../requirements/git-directory.adoc#GDR-DIR-18[GDR-DIR-18]):
 . Any free two letters, those starting with the first letter before the others.
 . Longer combinations, up to six letters, by the same rules.
 
-Diacritics are removed first (Unicode NFD), so `Élodie Ørsted` gives `EO`. A name without letters takes its initials
+Diacritics are removed first: Unicode NFD splits a letter such as `É` into its base letter and its mark, the mark is
+dropped, and the few letters NFD does not decompose, such as `Ø`, `Ł`, `Æ` and `Þ`, are replaced by ASCII letters from
+a table of their own, so `Élodie Ørsted` gives `EO`. A name without letters takes its initials
 from its pseudonym. The initials are assigned once, when the entry is created, a prefilled entry included, and stay
 when another person joins or the entry is bound. A person or an administrator may change them to free ones; an erasure
 frees them. Colours and shapes stay with the application.

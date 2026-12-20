@@ -1016,6 +1016,24 @@ final class PersonSave {
         int entryFileCount() {
             return (int) listing.apply(COLLECTION).stream().filter(PersonIndex::isEntryFile).count();
         }
+
+        /**
+         * Returns the files on the tip named after a pseudonym directly below {@value PersonIndex#PERSONS}: every file
+         * {@code persons/<pseudonym>.<extension>}, the entry file and its image files among them, also a file of an
+         * extension the module never writes, such as an image a manual edit stored as {@code .jpg}. The view of an
+         * attempt lists the tree the draft's changes produce on the tip, so a file the draft deletes is not listed; the
+         * view of the tip of {@code main} of the clone lists only the files read with {@link PersonIndex#SCOPE}.
+         *
+         * @param pseudonym the pseudonym
+         * @return the paths, sorted, possibly none
+         */
+        List<String> filesOf(String pseudonym) {
+            String prefix = PersonIndex.PERSONS + pseudonym + ".";
+            return listing.apply(COLLECTION).stream()
+                    .filter(path -> path.startsWith(prefix) && path.indexOf('/', prefix.length()) < 0)
+                    .sorted()
+                    .toList();
+        }
     }
 
     /**
