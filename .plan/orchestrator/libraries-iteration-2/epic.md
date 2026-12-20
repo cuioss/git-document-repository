@@ -42,8 +42,9 @@ Done when every staged plan has landed and nothing the first epic left open is u
 - **Shipped plans (digest):** PLAN-01 (lane: Claude Code directly, first and alone, one PR per deliverable) — history.md:282-287; PLAN-02 to PLAN-06 (one container plan per module, scope 2) — history.md:288-290; PLAN-08 (documents only, after PLAN-18 and PLAN-22) — history.md:293-295; PLAN-22 (domain terms, alone) — history.md:309-312; the hold of every row until the first epic's PLAN-35 (lifted 2026-12-08) — history.md:313-314. Their sequencing is settled; the live notes follow.
 - **PLAN-27** — model trial (operator, 2026-12-20): run on Fable 5.2 in one session with the short runbook
   `.plan/temp/implement-spec.md` (local, not tracked), not with the runbook lane text or `/plan-marshall`. The row's lane
-  is `runbook`, the closest value. Start only after PLAN-07 and PR #171 (Sonar provider config) are merged and `main` is
-  pulled. Its landing's Residue says what the short runbook missed.
+  is `runbook`, the closest value. Start only after PLAN-07 is merged and `main` is pulled (PR #171, the Sonar provider
+  config, is merged). The run merges its own pull request and pauses only for a real problem. Its landing's Residue says
+  what the short runbook missed.
 - **PLAN-07** — after PLAN-06, PLAN-17 and PLAN-21 (same files of `git-directory`; its image goes through PLAN-21's
   binary content service); may run beside PLAN-11 (its image does not use the `files/` slot).
 - **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-16 (the workflow model it computes tasks from).
@@ -379,6 +380,14 @@ Done when every staged plan has landed and nothing the first epic left open is u
   push. Inbound notes: PLAN-07, PLAN-11, PLAN-25 (the next `GDR-CORE` number is 17). Candidate lessons: two promoted
   (`2026-12-17-13-001`, `-002`), five sent to plan-marshall (2026-12-17). Sonar re-read is undecidable for a merged pull request; the
   lane's `0` is not re-verified.
+
+- 2026-12-20 — **A plan run lands its own pull request without asking** (owner: "It must not ask prior merging. it
+  should run autonomously untli landed. it should only pause for real issue"). Written into `AGENTS.md`, Git Workflow
+  steps 5 and 6, by PR #171 (`9b319b08`), with the review gate required on the enqueued head (CodeRabbit). A change of
+  `release.current-version` stays excluded. The same PR added the Sonar provider block to `.plan/marshal.json`, without
+  which the runbook lane merged without reading open findings. CodeRabbit was rate-limited on the last push (`b62bf827`,
+  its own three points); `review-gate` allowed the merge. `review-gate` counted 0 body findings although the review body
+  held an "Architecture Findings" entry: a plan-marshall gap, not yet filed.
 
 ## Open Defects
 
