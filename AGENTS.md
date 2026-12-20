@@ -263,15 +263,25 @@ These follow the foundation code that moves here from its first client (see
 3. Open the PR: `gh pr create --repo cuioss/git-document-repository --head <branch> --base main --title "<title>" --body "<body>"`.
    Add the label `skip-bot-review` only when the review bots are not wanted.
 4. Wait for the checks: `gh pr checks --watch`.
-5. Handle every review comment: fetch with `gh api repos/cuioss/git-document-repository/pulls/<n>/comments`.
+5. Handle every review comment. Fetch every page of both the inline comments and the review bodies, with
+   `gh api --paginate repos/cuioss/git-document-repository/pulls/<n>/comments` and `.../pulls/<n>/reviews`; a finding
+   in a review body counts as a comment.
    - Clearly valid and fixable: fix, commit, push, reply with the fix, resolve.
    - Disagree or out of scope: reply with the reason, resolve.
-   - Not 100% sure: ask the user first.
+   - Not 100% sure: ask the user first. A plan run (step 6) decides instead, replies with its reason and reports it,
+     unless the point is one of the real problems listed there.
    - Every comment gets a reply and is resolved.
-6. Do not enable auto-merge. A plan-marshall run may merge its own pull request when landing it (the `branch-cleanup`
-   finalize step), once the checks are green and every review comment is handled. This never covers a pull request
+6. Do not enable auto-merge. A plan run runs on its own until its pull request has landed (owner's decision of
+   2026-12-20). That is a plan-marshall run, a runbook-lane run, or a session the user started to implement one staged
+   orchestrator spec. It does not ask before merging: once the checks are green and every review comment is handled, it
+   merges through the merge queue (`gh pr merge <n> --squash`, never with `--delete-branch` or `--admin`) and confirms
+   that the pull request reads as merged. The review gate must allow the merge of the very head it enqueues, so it runs
+   again after every change of the head and before a second enqueue: the pre-merge barrier of `branch-cleanup` in
+   plan-marshall, `plan-marshall:runbook-lane:runbook_lane review-gate --pr-number <n>` in the other two. It pauses only for a real problem: a criterion it cannot meet as written, a
+   rule that would have to bend, a decision that is the user's (a new dependency, a release setting, the dismissal of a
+   Sonar finding), a required review it cannot obtain, or a failure it cannot fix. This never covers a pull request
    that changes `release.current-version` in `.github/project.yml`: merging it is a Maven Central release (see
-   _Releases_) and goes through the runbook only. Outside a plan-marshall run, merge only when the user says so.
+   _Releases_) and goes through the release runbook only. Outside a plan run, merge only when the user says so.
 7. Afterwards: `git checkout main && git pull`.
 
 ## Releases
