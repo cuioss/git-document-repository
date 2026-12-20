@@ -338,4 +338,8 @@ Source: the owner's request of 2026-12-07, the owner's decisions of 2026-12-08 a
 * A person or an administrator may change them through an attested write, refused when they are taken.
 * An erasure must free them.
 
+NOTE: Not met for an entry file written outside the module: one without initials, or with initials another entry
+holds, is served as it is. Initials are assigned to an entry without them by its next attested write; duplicates stay
+until a change of the initials replaces them.
+
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-18[GDR-DIR-18].

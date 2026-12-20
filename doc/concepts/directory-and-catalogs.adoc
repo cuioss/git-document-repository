@@ -455,8 +455,10 @@ xref:../requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17]).
 
 * *PNG, JPEG or WebP*, never SVG, which can carry script. At most 256 KiB, width and height at most 4096 pixels each,
   read from the file header (owner, 2026-12-18). The libraries decode nothing and re-encode nothing.
-* *No metadata.* Before storing, the module removes the text, `EXIF` and `XMP` parts of the file in its own code,
-  losslessly, so no location or camera data is stored.
+* *No location or camera data.* Before storing, the module removes the text, `EXIF` and `XMP` parts of the file in
+  its own code, losslessly. Of a JPEG it keeps what the display needs (owner, 2026-12-20): the colour profile and the
+  Adobe colour segment, and of the Exif part only the orientation, in a segment it rebuilds
+  (xref:../../git-directory/doc/design.adoc#GDR-DIR-17[`git-directory` Design, GDR-DIR-17]).
 * *A file beside the entry*, `persons/<pseudonym>.<format>`, versioned and signed like it. The entry holds only the
   reference `image: {format, id}`; the image is read as a stream, never into the in-memory index.
 * *Erased with the entry.* The image stays in the Git history, as an erased entry does
@@ -531,8 +533,8 @@ meant for someone else and appear as the person documents name. The binding comm
 pseudonym and the application's attestation, so it can be traced and corrected, not prevented.
 ====
 
-With the operator's own source (directory service, SCIM, LDAP) there is no entry form; names and memberships are
-maintained there.
+With the operator's own source (directory service, SCIM, LDAP) there is no entry form; names, memberships and
+contacts are maintained there.
 
 === Staying Current
 

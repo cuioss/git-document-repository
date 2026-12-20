@@ -422,9 +422,7 @@ repository.
   (`FirstLoginTest#shouldRefuseUnboundPairUntilItHasAnEntry`: refused on the login's thread and on another one, a write
   of the pair the passed-on `REFUSED` with that detail and nothing pushed, the next write after the `create` authored
   under the entry's pseudonym). The one exception is the thread-bound hold of a running `create` or `bind` (below),
-  which lets the writer resolve the author of that one save. Before this decision the held
-  pseudonym was answered to a write of any thread, so a write of the pair could be authored under a pseudonym that
-  names no entry and, after a restart, never would.
+  which lets the writer resolve the author of that one save.
 . *Bounded.* At most `MAX_HELD_IN_MEMORY`, 10000, are held. Beyond that `login` holds nothing and answers the
   passed-on `REFUSED` with `pseudonym: too many held in memory`.
 . *Written or dropped.* `create` writes the held pseudonym as a new entry; it reads the hold directly, never through
@@ -515,8 +513,7 @@ without the call; it is never authored under the chosen pseudonym, which may sta
   the name, the memberships, the contacts: `MALFORMED`;
 . the state of the directory: an entry required, too many held, no login in progress, not bindable, a missing entry.
 
-Before the decision `create` checked the entered name and memberships and the pair before it read the directory, so a
-stale directory answered a malformed input as `MALFORMED`. `GitPersonDirectoryTest` pins the order per call with a
+`GitPersonDirectoryTest` pins the order per call with a
 stale directory and a malformed input, `UNAVAILABLE` from each of the four
 (`shouldAnswerUnavailableBeforeMalformedPseudonym`, `...Login`, `...Bind`, `...Create`).
 
@@ -620,14 +617,25 @@ as already saved; a failed resolution of the author; or a draft write that fails
 leaves that draft unchanged in the local bare clone, never pushed (`StoreWriter.save`). The store schedules no expiry:
 the draft stays until the application calls `StoreWriter.expireDrafts` and the draft is unchanged for
 `drafts.expiry` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]), which the module never calls,
-or until a later save of the same entry by the same pseudonym adds onto it and, once saved, deletes it.
+or until a later write of the same entry by the same pseudonym discards it.
 
-Such a draft can hold the edits of a later save already, after `main` moved to other content. The store then finds no
-change in the draft, asks no step and deletes it (`ExplicitSave`). `PersonSave.save` therefore runs once more when the
-store saved without asking the step, now without that draft, so a reported save has checked the tip and `main` holds
-its edits (`PersonSaveTest#shouldSaveFormerValueOverALeftoverDraft`). A second such end is the passed-on `CONFLICT`.
-That second run writes its draft only where none exists (`StoreWriter.newDraft`): a draft added between the two runs
-is kept as it is, and the save ends as the passed-on `CONFLICT`
+*A write commits only its own changes.* Whatever draft an earlier failed or refused write left, a later write commits
+only what it changes itself. `PersonSave.save` first discards the draft the author holds for the entry
+(`StoreWriter.discardDraft`, xref:../../git-store/doc/design.adoc#GDR-STORE-2[`git-store`, GDR-STORE-2]) and then
+writes its own with `StoreWriter.newDraft`, never adding onto the one left. A left draft that puts or deletes image
+files, from a failed image save or a refused erasure, therefore never reaches `main` with a later `saveContacts`,
+`saveInitials`, `confirm` or any other write of the entry: the stored image and the entry's reference to it stay as
+they are, and no unreferenced image file is added
+(`ProfileImageWritesTest#shouldKeepTheImageForAWriteAfterAFailedImageSave`,
+`ErasureTest#shouldKeepTheImageForAWriteAfterARefusedErasure`, `PersonSaveTest#shouldDiscardTheDraftARefusedSaveLeft`).
+A discard that does not succeed ends the write with its passed-on outcome, nothing written.
+
+The draft a write writes from the local tip can equal the fetched tip, after `main` moved to the same content. The
+store then finds no change in the draft, asks no step and deletes it (`ExplicitSave`). `PersonSave.save` therefore runs
+once more when the store saved without asking the step, so a reported save has checked the tip and `main` holds its
+edits (`PersonSaveTest#shouldSaveFormerValueOverALeftoverDraft`). A second such end is the passed-on `CONFLICT`. That
+second run discards nothing and writes its draft only where none exists (`StoreWriter.newDraft`): a draft added
+between the two runs is kept as it is, and the save ends as the passed-on `CONFLICT`
 (`PersonSaveTest#shouldKeepADraftAddedBetweenTheTwoRuns`).
 
 `FirstLoginTest` covers the first login.
@@ -881,25 +889,41 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-1
 
 Every refusal is `MALFORMED`, a result, never an exception (`ProfileImageTest`: every truncation, forged headers).
 
-*Stripping, lossless.* Whole segments and chunks are dropped. Beyond them only the fill bytes in front of a JPEG
+*Stripping, lossless.* Whole segments and chunks are dropped, and of a JPEG one Exif segment is rebuilt to hold its
+orientation only (below); the image data are never decoded. Beyond them only the fill bytes in front of a JPEG
 marker between segments go, those within the scan data stay, and in a WebP the `RIFF` size and the metadata flags of
 `VP8X` follow the removal:
 
-* JPEG: every `APPn` segment, the markers `FFE0` to `FFEF`, except the JFIF `APP0`, so the `APP1` segments of Exif and
-  XMP go, and every `COM` segment, the marker `FFFE`
-  (link:https://www.w3.org/Graphics/JPEG/itu-t81.pdf[ITU-T T.81], Table B.1). Both go in every position: before the
-  first scan, between scans and after the last. The reader walks the whole primary image: after the header of each
-  `SOS` it copies the entropy-coded data up to the next marker, an `FF` followed by a byte that is not `00` (a stuffed
-  byte), not `D0` to `D7` (a restart marker) and not `FF` (a fill byte) (T.81, B.1.1.2 and B.1.1.5, Table B.1,
-  checked on 2026-12-20), and walks on, so further
-  scans and the tables `DHT`, `DQT`, `DRI` and `DNL` between them are kept. It stops at the first `EOI` and drops
-  every byte after it, a second image appended there with its own Exif among them. A JPEG that reaches no `EOI` after
-  a scan is `image: header not readable`;
+* JPEG: every `APPn` segment, the markers `FFE0` to `FFEF`, and every `COM` segment, the marker `FFFE`
+  (link:https://www.w3.org/Graphics/JPEG/itu-t81.pdf[ITU-T T.81], Table B.1), in every position: before the first
+  scan, between scans and after the last, but for the segments kept below. The reader walks the whole primary image:
+  after the header of each `SOS` it copies the entropy-coded data up to the next marker, an `FF` followed by a byte
+  that is not `00` (a stuffed byte), not `D0` to `D7` (a restart marker) and not `FF` (a fill byte) (T.81, B.1.1.2 and
+  B.1.1.5, Table B.1, checked on 2026-12-20), and walks on, so further scans and the tables `DHT`, `DQT`, `DRI` and
+  `DNL` between them are kept. It stops at the first `EOI` and drops every byte after it, a second image appended
+  there with its own Exif among them. A JPEG that reaches no `EOI` after a scan is `image: header not readable`.
+  Kept are only these (the owner's decisions of 2026-12-20):
+** the JFIF `APP0`, a payload starting with `JFIF` and a zero byte, wherever it stands;
+** before the first scan, every `APP2` whose payload starts with `ICC_PROFILE` and a zero byte, and an `APP14` whose
+   length field is 14 and whose payload starts with `Adobe`, both byte for byte, so the colour data the image carries
+   stay with it;
+** of the first `APP1` before the first scan whose payload starts with `Exif` and two zero bytes, the orientation only.
+   The module reads the TIFF structure after that header within the segment: the byte order `II` or `MM`, the number
+   42, the offset of IFD0, its count of entries of 12 bytes, and the entry of the tag `0x0112` of the type SHORT (3)
+   with the count 1. When its value is 2 to 8, the segment is replaced by one the module builds, in the same byte
+   order, whose IFD0 holds that one entry and no next IFD; with the value 1, without the entry, or with a structure
+   that leaves the segment or reads otherwise, the segment is dropped whole, and the image is never refused for it.
+   Every other Exif field goes with it, a GPS position, the camera data and the thumbnail of IFD1 among them. Every
+   further `APP1`, an XMP one among them, goes. This layout is the one the module reads and writes; it was not
+   checked against the Exif and TIFF specifications, so no clause of them is cited;
 * PNG: the chunks `tEXt`, `zTXt`, `iTXt` and `eXIf`
   (link:https://www.w3.org/TR/png-3/[PNG, Third Edition], 11.3.3 and 11.3.4.5, checked on 2026-12-18); bytes after
   `IEND` are dropped;
 * WebP: the chunks `EXIF` and `XMP `, the `RIFF` size and the metadata flags of `VP8X` fixed
   (link:https://www.rfc-editor.org/rfc/rfc9649[RFC 9649, WebP Image Format], 2.7, checked on 2026-12-18).
+
+Only a JPEG keeps an orientation: the `eXIf` chunk of a PNG and the `EXIF` chunk of a WebP go whole, the orientation
+they may hold with them.
 
 *Writes.* `saveImage(author, attestation, pseudonym, content, length)` returns the `PersonEntry.Image` the entry holds
 now. It reads the stream before it takes the write lock, at most one byte past the declared length, checks and strips
@@ -941,16 +965,18 @@ the commit of the published index and returns a `BinaryContent`:
   clone until `StoreWriter.expireDrafts` deletes it.
 * *`PutBlob` compared by blob id.* `PersonSave.changesNothing` treats a `PutBlob` whose blob id the tip holds at that
   path as no change, so the same image put again on an entry that holds initials, also with other metadata stripped to
-  the same bytes, writes no commit and leaves no upload (`ProfileImageWritesTest`, `PersonSaveTest`). Before, every
-  `PutBlob` counted as a change and an unchanged image ended as `CONFLICT`.
+  the same bytes, writes no commit and leaves no upload (`ProfileImageWritesTest`, `PersonSaveTest`).
 * *A bound of 256 KiB below the store's 16 MiB.* The upload lowers `store.binaries.max-size` to 262144 bytes, so an
   image never reaches the 16 MiB read bound of the index (xref:../../doc/adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015]).
 
-*Tests.* `ProfileImageTest` (formats, stripping per format, SVG, 256 KiB and one byte more, 4096 and 4097 pixels per
-format, truncations, forged headers), `ProfileImageWritesTest` (store, read, replace by another format, remove; the
-same image again; only the reference in the entry; a bound administrator; refusals; `NOT_FOUND` and `MALFORMED` of the
-read; the second run after a concurrent write) and `ErasureTest` (the image files of every entry of the subject hash
-deleted, the history keeping them).
+*Tests.* `ProfileImageTest` (formats, stripping per format, the orientation kept in both byte orders and dropped
+without one or with an unreadable Exif, the ICC profile and Adobe segment kept before the first scan and dropped after
+it or with another payload, SVG, 256 KiB and one byte more, 4096 and 4097 pixels per format, every truncation with its
+detail, forged headers), `ProfileImageWritesTest` (store, read, replace by another format, remove; the same image
+again; only the reference in the entry; a bound administrator; refusals; `NOT_FOUND`, `MALFORMED` and
+`REFUSED_BY_POLICY` of the read; the second run after a concurrent write; contacts and initials written after a failed
+image save keeping the image) and `ErasureTest` (the image files of every entry of the subject hash deleted, the
+history keeping them; a confirmation after a refused erasure keeping the image).
 
 [#GDR-DIR-18]
 == GDR-DIR-18: Unique Initials

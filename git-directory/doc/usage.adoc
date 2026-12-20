@@ -274,8 +274,8 @@ comments only, records no erasure.
 A write the application makes for that person while the first login is in progress is refused, on every thread, with
 nothing written (operator's decision of 2026-12-16). So no write is ever authored under a pseudonym that names no
 entry, also when the person binds a prefilled entry instead or `create` and `bind` answer the pseudonym of an entry
-another instance saved meanwhile. Until 2026-12-16 the held pseudonym was answered to such a write, which then stayed
-orphaned; an application that made writes before the first login ended now calls `create` or `bind` first.
+another instance saved meanwhile. Only the save of the pair's own running `create` or `bind`, on that call's thread, is
+authored under the pseudonym it writes. An application calls `create` or `bind` before it writes for the person.
 
 === Prefilled entries
 
@@ -320,9 +320,10 @@ bound to `due`.
 `confirm(pseudonym, caller, attestation, contacts)` confirms the contacts as well: the same commit sets `confirmed` and
 replaces the contacts with those given, checked as in <<_set_contacts>> (`ContactWritesTest`, `ConfirmationTest`).
 
-A confirmation on the day the entry was last confirmed changes no file, also for an entry file an operator extended,
-and writes no commit; only an entry written by hand without initials gets them, which is then a commit. Its attestation
-is checked all the same: one without a required trailer is `MALFORMED`.
+A confirmation that changes nothing writes no commit: one on the day the entry was last confirmed, without contacts or
+with the contacts the entry holds, changes no file, also for an entry file an operator extended. A confirmation with
+changed contacts writes its commit on that day as well, and an entry written by hand without initials gets them, which
+is then a commit too. Its attestation is checked all the same: one without a required trailer is `MALFORMED`.
 
 Without the interval, `unconfirmed()` lists nothing. The module schedules nothing: the application decides when to
 list and how to ask.
@@ -357,9 +358,10 @@ value(recorded(persons.saveContacts(pair, attestation(), pseudonym, byPair)));
 
 Source: `ContactWritesTest#shouldChangeContactsOfBoundEntry`, where `pair` is the `Caller` of the entry and `byPair`
 a phone contact and a preferred e-mail contact. The given list replaces the entry's contacts; the rest of the entry
-stays. An unbound entry is `REFUSED` with `entry: not bound`, use `save` for it; an author whose pseudonym names no
-bound entry is `REFUSED` with `author: names no bound entry`, and an author pair without any entry, which has no
-pseudonym, with `pseudonym: the pair has no entry`.
+stays, and an entry written by hand without initials gets them in the same commit. An unbound entry is `REFUSED` with
+`entry: not bound`, use `save` for it; an author whose pseudonym names no bound entry is `REFUSED` with
+`author: names no bound entry`, and an author pair without any entry, which has no pseudonym, with
+`pseudonym: the pair has no entry`.
 
 A person may hold several contacts of one type, at most one `preferred`. Every write that sets contacts checks them
 before the save and on the tip of every attempt; a refusal before the save is `MALFORMED` with `contacts[<index>].<rule>`, such
@@ -367,15 +369,21 @@ as `contacts[1].value: does not match the pattern of its type`, never the value
 (xref:design.adoc#GDR-DIR-16[Design, GDR-DIR-16] lists every rule). A catalog of communication types that cannot be
 read refuses them as `contacts: catalog: unreadable`, without an index. A value is at most 320 characters. A type retired
 since is refused for a new contact and kept for one the entry already holds unchanged. On the tip of an attempt the
-detail is fixed: `contacts: refused by the communication types at the save`.
+detail is fixed: `contacts: refused by the communication types at the save`; catalogs detached or stale at an attempt
+make it `UNAVAILABLE` with `contacts: the communication types are not available at the save`
+(`ContactWritesTest#shouldBeUnavailableWhenCatalogsDetachBeforeAnAttempt`).
 
 [[_set_the_profile_image]]
 === Set the profile image
 
 `saveImage(author, attestation, pseudonym, content, length)` stores a PNG, JPEG or WebP image of at most 256 KiB and
 at most 4096 pixels wide and high, given as a stream of the declared length, for a bound or an unbound entry. The
-module removes its metadata before storing, replaces an image of another format and returns the reference
-`PersonEntry.Image(format, id)`; the same image again writes no commit on an entry that holds initials.
+module strips its metadata before storing, replaces an image of another format and returns the reference
+`PersonEntry.Image(format, id)`; the same image again writes no commit on an entry that holds initials. Of a JPEG it
+keeps the JFIF segment, the ICC profile and the Adobe colour segment before the first scan, and of its Exif only an
+orientation other than the normal one, in a segment it rebuilds; a PNG or WebP keeps no Exif, so no orientation
+either. An application that wants a PNG or WebP shown upright rotates it before the upload
+(xref:design.adoc#GDR-DIR-17[Design, GDR-DIR-17]).
 `removeImage(author, attestation, pseudonym)` removes it. `image(pseudonym)` opens it as a `BinaryContent`, which the
 caller closes:
 
@@ -394,7 +402,10 @@ author, the person or an administrator, must name a bound entry.
 A refusal is a result, nothing uploaded or written: `MALFORMED` with `image: not PNG, JPEG or WebP` (SVG included),
 `image: larger than 262144 bytes`, `image: width or height above 4096 pixels`, `image: header not readable` (a forged
 or truncated file), or a stream that is longer or shorter than declared. `image(pseudonym)` answers the passed-on
-`NOT_FOUND` for an entry without an image (`image: none`) and for a pseudonym without an entry. The module renders
+`NOT_FOUND` for an entry without an image (`image: none`) and for a pseudonym without an entry, and the passed-on
+`REFUSED_BY_POLICY` for a file above 262144 bytes put there by hand. A write that failed or was refused may leave its
+draft in the writer's clone; the next write of the same entry by the same author discards it and commits only its own
+change, so a failed image save never alters the image a later write of contacts or initials leaves. The module renders
 nothing: how an application shows, crops or replaces a missing image is its own matter.
 
 === Change the initials

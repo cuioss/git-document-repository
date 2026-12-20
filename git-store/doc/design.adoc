@@ -266,6 +266,13 @@ checked it |*never*
   starts one: where a draft exists, also one published during the call, it writes nothing and answers the passed-on
   `CONFLICT` (`ExplicitSaveTest#newDraftKeepsAnExistingDraft`). A caller that must not add onto a draft it has not
   seen uses it.
+* `StoreWriter.discardDraft(caller, key)` deletes the draft the user holds for a document and its applied reference
+  (`refs/applied/...`), each by compare-and-delete under the draft lock, so it waits for a running save of that draft;
+  without a draft it answers `OK`, and a draft write that moves the draft meanwhile ends it as the passed-on
+  `CONFLICT`. Its objects stay until the garbage collection of `expireDrafts`
+  (`ExplicitSaveTest#discardDraftDeletesTheDraft`). A caller that must commit only its own edits, whatever an earlier
+  failed save left, discards first and then writes with `newDraft`, as `git-directory` does for every write of a
+  person entry.
 
 `StoreReferences` builds the layout: `MAIN`, the prefix `DRAFTS`, `target(key)`, `draft(pseudonym, key)`, and the
 versions of <<GDR-STORE-6>>: `versions(key)` is `refs/tags/<collection>/<id>/` below `GIT_TAGS`, `version(key, n)` the
@@ -1929,13 +1936,14 @@ The person directory is keyed by authority and subject, since a subject is uniqu
 they are, an issuer of tokens or another source of identities, is the application's choice; the store interprets
 neither
 (xref:../../doc/adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
-A detail never carries a name, a subject or an e-mail address
+A detail never carries a name, a subject, an e-mail address or another contact value
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
-A provider for the operator's own source of persons, such as a directory service, reads names and memberships there
-and keeps its own mapping to pseudonyms. It implements the five reads of the interface and answers no write, because
-the operator writes and erases there. The writes of the provider `git`, its first login, binding and erasure, are
-methods of `GitPersonDirectory`, not of the interface. Rationale:
+A provider for the operator's own source of persons, such as a directory service, reads names, memberships and
+contacts there and keeps its own mapping to pseudonyms. It implements the five reads of the interface and answers no
+write, because the operator writes and erases there. The writes of the provider `git`, its first login, binding,
+prefilled entries, contacts, initials, profile image, confirmation and erasure, are methods of `GitPersonDirectory`,
+not of the interface. Rationale:
 xref:../../doc/concepts/data-protection.adoc#_the_person_directory[Data Protection, The Person Directory].
 
 `StoreProviders` selects exactly one `PersonDirectory`, the one with the id `directory.persons.provider`; a start

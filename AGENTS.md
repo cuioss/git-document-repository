@@ -150,10 +150,11 @@ Package `de.cuioss.git.document.directory`. Results: `DirectoryOutcome`, `Direct
 is the `SaveStep` that refuses a catalog save as `MALFORMED` when the read would refuse or leave out an entry or an
 entry is deleted.
 `GitPersonDirectory` is the default `PersonDirectory` of `git-store`: first login, prefilled entries, contacts checked
-against the catalog `communication-type`, a profile image (PNG, JPEG or WebP, metadata stripped, 256 KiB) beside the
+against the catalog `communication-type`, a profile image (PNG, JPEG or WebP, location and camera metadata stripped, a JPEG keeping its colour segments and orientation, 256 KiB) beside the
 entry, initials unique among the members, periodic confirmation and erasure, each write taking an `Attestation`. Its
-`pseudonym` refuses a pair without an entry on every thread, also during its first login, so a new user writes
-nothing before `create` or `bind`. Both are built by `from` from the shared configuration (read by the package-private
+`pseudonym` refuses a pair without an entry on every thread, also during its first login, except to the save of that
+pair's own `create` or `bind` on its thread, so a new user writes nothing before `create` or `bind`. A write discards
+the draft a failed write of the same entry and author left, so it commits only its own changes. Both are built by `from` from the shared configuration (read by the package-private
 `DirectoryConfiguration`) and attached to a writer, the person directory with the `Catalogs` it reads the
 communication types from. They answer from memory and reread
 on every new commit of `main`. A reread that fails, as a result or by an unchecked exception, marks them stale (fail

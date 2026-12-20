@@ -198,7 +198,9 @@ A draft commit lies on `refs/drafts/<pseudonym>/<collection>/<id>` in the clone 
 trailer and is never pushed. `writer.drafts(pseudonym)` lists the drafts of one user.
 
 `writer.draft` adds onto a draft the user already holds. `writer.newDraft`, with the same arguments, writes only where
-the user holds none, and answers the passed-on `CONFLICT` with that draft kept otherwise.
+the user holds none, and answers the passed-on `CONFLICT` with that draft kept otherwise. `writer.discardDraft(caller,
+key)` deletes the user's draft of a document, `OK` also where there is none; discard first and then call `newDraft`
+when a save must carry only its own edits, not those of an earlier save that failed.
 
 An application that answers a change as saved without calling `save` checks the attestation with
 `writer.checkAttestation(attestation)`, which answers `MALFORMED` where `save` would.
