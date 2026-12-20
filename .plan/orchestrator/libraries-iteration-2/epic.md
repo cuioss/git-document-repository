@@ -378,6 +378,11 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Open Defects
 
+- **#170 put six drained messages back into the queued inbox on `main`** (seen at resume 2026-12-20): `9639744e` adds
+  `inbox/rb-pv-10-git-core-snapshot-migration-001.md` to `-006.md`, byte-identical to the copies in `inbox/archive/`
+  here, beside the new `pm-mcp-core-providers-001.md`. After the next replay onto `main` all seven show as queued. The
+  six are duplicates, not new requests (they are PLAN-25); `inbox archive` would refuse them with `archive_conflict`,
+  so each needs `--as-name`. Cause not checked. [keep: open_item — retire when the six are archived]
 - Closed (digest): none is open from the first epic; its findings are deliverables of the container plans — history.md:573-578.
 - **PLAN-05's landing is incomplete** (`plan-05-timestamp-leftovers-007.md`, `landing-check`: `complete: false`, missing
   `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`, all three sent as `unknown`

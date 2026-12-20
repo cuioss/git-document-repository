@@ -8,7 +8,7 @@
 **Phase**: orchestrating
 **Archived**: 14 rows in queue/archive/, 14 files in plans/archive/ and 1 charters in workstreams/archive/
 **Running**:
-- PLAN-07 (WS-03)
+- PLAN-07 (WS-03) — plan=plan-07-directory-contacts
 **Queue** (staged, in order):
 1. PLAN-09 (WS-04)
 2. PLAN-10 (WS-04)
