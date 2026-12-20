@@ -17,7 +17,8 @@ The module reads two kinds of data from the tip of `main` of a store repository:
   persons' repository, each a save with the application's attestation, authored by the pseudonym the store resolves
   through this directory. A pseudonym for an authority and a subject is created only by its first login `login`, and
   `saveUnbound` creates one for a prefilled entry, which has neither yet; `pseudonym` only looks up the pseudonym of
-  the pair's entry and refuses a pair without one, so a new user writes nothing before `create` or `bind`. An entry
+  the pair's entry and refuses a pair without one, except to the save of its own `create` or `bind`, so a new user
+  writes nothing before them. An entry
   holds a name, memberships of team and role, contacts of the application's communication types, unique initials and
   the reference to a profile image beside it. The `PersonDirectory` interface of `git-store` only reads, the image
   included, so writing needs the concrete `GitPersonDirectory`.
@@ -46,7 +47,7 @@ their own attested writes.
 A person is named by a random pseudonym, `p-` and 26 Crockford base32 characters over 128 bits, never derived from the
 authority or the subject; the pair reaches the repository only as its SHA-256 subject hash. The pseudonym is held in
 memory from the first login until a save writes it, the application drops it or a `create` is refused because the
-pseudonym is erased; it is never answered to a write, so the pair has no pseudonym until its entry exists
+pseudonym is erased; no write gets it but the save of that `create`, so the pair has no pseudonym until its entry exists
 (xref:doc/design.adoc#pseudonyms[`git-directory` Design, Pseudonyms]).
 
 image::../doc/resources/diagrams/first-login.svg["The first login: login answers the bound pseudonym or ENTRY_REQUIRED and holds a new pseudonym in memory, which pseudonym does not answer; the application gets the binding candidates, then completes with create or bind",align=center]

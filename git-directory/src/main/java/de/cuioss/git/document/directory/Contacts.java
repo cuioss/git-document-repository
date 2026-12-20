@@ -39,7 +39,7 @@ import org.jspecify.annotations.Nullable;
  * matches the pattern of its type whole. A type may hold several contacts, at most one of them preferred.
  * <p>
  * A refusal is {@link StoreOutcome#MALFORMED} with a detail naming the position and the rule, never a value or a type
- * (GDR-NFR-3).
+ * (GDR-NFR-3). A catalog of communication types that cannot be read refuses all contacts, without a position.
  */
 final class Contacts {
 

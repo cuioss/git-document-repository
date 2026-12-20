@@ -85,7 +85,8 @@ Package `de.cuioss.git.document.store`. Foundation: `StoreOutcome`, `StoreResult
 and `PersonDirectory`, selected by `StoreProviders`. Paths: `StoreWriter` (drafts, save, finalize, expiry, fetch,
 listeners, `repository()` for its bare clone) and `StoreIndex` with `IndexContributor`. Every draft, save and finalize
 takes a `Caller` (authority, subject); the writer resolves the author pseudonym through the active `PersonDirectory`,
-which creates none and answers no pair without an entry, and `Author` is package-private. `PersonDirectory` reads
+which creates none and answers no pair without an entry but for the save that writes it, and `Author` is
+package-private. `PersonDirectory` reads
 pseudonyms, entries, holders and `image(pseudonym)` (a `BinaryContent`); a `PersonEntry.Member` carries contacts,
 initials and an image reference. With `Caller.expecting` a pseudonym, an operation of several
 writes refuses a write the directory answers differently for (`CONFLICT`, `Caller.IDENTITY_CHANGED`). Save and

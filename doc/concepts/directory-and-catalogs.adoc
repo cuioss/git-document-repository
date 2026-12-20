@@ -497,8 +497,8 @@ xref:../requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3]):
   The pair is the key, a subject being unique only within its authority; what an authority is (a token issuer or other
   identity source) is the application's choice. Without a bound entry for the pair's hash, an entry is required and a
   random pseudonym is held in memory for the create that ends the first login. The pair has no pseudonym yet: until
-  its entry is saved, the directory refuses its pair, so the store writes nothing for it, on any thread (operator,
-  2026-12-16).
+  its entry is saved, the directory refuses its pair to every write but the save that makes the entry, so the store
+  writes nothing else for it, on any thread (operator, 2026-12-16).
 . *Enter.* The application's form, prefilled with what it knows (for example the name from its login), lets the user
   confirm the name, pick team and role and enter contacts; a missing catalog entry can be requested.
 . *Offer unbound entries.* The application lists the unbound entries holding at least one entered membership, with

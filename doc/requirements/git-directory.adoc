@@ -298,8 +298,8 @@ Source: the owner's request of 2026-12-07, the owner's decisions of 2026-12-08 a
 * A write must refuse a contact whose type is unknown or retired, or whose value is blank, holds a line break, exceeds
   the length cap the design sets, or does not match the pattern of its type. A contact the entry already holds, of the
   same type and value, may be kept when its type was retired.
-* A refusal must be a result whose detail never names the value. A refusal made before the save must name the position
-  and the rule.
+* A refusal must be a result whose detail never names the value. A refusal that one contact causes before the save
+  must name its position and the rule.
 * The contacts must be readable through the interface `PersonDirectory`
   (xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19]), so a module above `git-store` reads an address without depending on
   `git-directory`.

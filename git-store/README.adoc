@@ -52,7 +52,7 @@ holds `store.binaries.max-size`
 |`AnchorProvider` |Service interface: obtains a proof that an object existed at a time, and verifies it
 |`SignedAnchorProvider` |The built-in anchor provider `signed`, the store's own timestamp
 |`PersonDirectory` |Service interface of the person directory: reads pseudonyms, entries, holders of a role and
-profile images; it has no write and answers no pair without an entry
+profile images; it has no write and answers no pair without an entry but for the save that writes it
 |`PersonEntry` |The entry of a pseudonym: `Member` (name, memberships, contacts, initials, image reference) or
 `FormerMember`
 |`Membership` |A pair of team and role of a person entry

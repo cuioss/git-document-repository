@@ -207,7 +207,8 @@ the step to the save; a save without it, and a commit made outside the libraries
 * `pseudonym(authority, subject)` returns the pseudonym of the bound entry with the pair's subject hash. It creates
   none and answers no pseudonym a `login` holds: a pair without an entry is `REFUSED` with
   `pseudonym: the pair has no entry`, on every thread, also while its first login is in progress
-  (`FirstLoginTest#shouldRefuseUnboundPairUntilItHasAnEntry`). The store calls it for the author of every write, so a
+  (`FirstLoginTest#shouldRefuseUnboundPairUntilItHasAnEntry`); only the save of the pair's own `create` or `bind` is
+  answered the pseudonym it writes. The store calls it for the author of every write, so a
   user writes only once `create` or `bind` gave the pair an entry. The pair reaches the repository only as the subject
   hash, the SHA-256 over authority, a line feed and subject (xref:design.adoc#pseudonyms[Design, Pseudonyms]).
 * `entry(pseudonym)` returns a `PersonEntry`: a member with name, memberships, contacts, initials and the reference
@@ -320,7 +321,8 @@ bound to `due`.
 replaces the contacts with those given, checked as in <<_set_contacts>> (`ContactWritesTest`, `ConfirmationTest`).
 
 A confirmation on the day the entry was last confirmed changes no file, also for an entry file an operator extended,
-and writes no commit. Its attestation is checked all the same: one without a required trailer is `MALFORMED`.
+and writes no commit; only an entry written by hand without initials gets them, which is then a commit. Its attestation
+is checked all the same: one without a required trailer is `MALFORMED`.
 
 Without the interval, `unconfirmed()` lists nothing. The module schedules nothing: the application decides when to
 list and how to ask.
@@ -356,12 +358,14 @@ value(recorded(persons.saveContacts(pair, attestation(), pseudonym, byPair)));
 Source: `ContactWritesTest#shouldChangeContactsOfBoundEntry`, where `pair` is the `Caller` of the entry and `byPair`
 a phone contact and a preferred e-mail contact. The given list replaces the entry's contacts; the rest of the entry
 stays. An unbound entry is `REFUSED` with `entry: not bound`, use `save` for it; an author whose pseudonym names no
-bound entry is `REFUSED` with `author: names no bound entry`.
+bound entry is `REFUSED` with `author: names no bound entry`, and an author pair without any entry, which has no
+pseudonym, with `pseudonym: the pair has no entry`.
 
 A person may hold several contacts of one type, at most one `preferred`. Every write checks the contacts before the
 save and on the tip of every attempt; a refusal before the save is `MALFORMED` with `contacts[<index>].<rule>`, such
 as `contacts[1].value: does not match the pattern of its type`, never the value
-(xref:design.adoc#GDR-DIR-16[Design, GDR-DIR-16] lists every rule). A value is at most 320 characters. A type retired
+(xref:design.adoc#GDR-DIR-16[Design, GDR-DIR-16] lists every rule). A catalog of communication types that cannot be
+read refuses them as `contacts: catalog: unreadable`, without an index. A value is at most 320 characters. A type retired
 since is refused for a new contact and kept for one the entry already holds unchanged. On the tip of an attempt the
 detail is fixed: `contacts: refused by the communication types at the save`.
 
@@ -371,8 +375,9 @@ detail is fixed: `contacts: refused by the communication types at the save`.
 `saveImage(author, attestation, pseudonym, content, length)` stores a PNG, JPEG or WebP image of at most 256 KiB and
 at most 4096 pixels wide and high, given as a stream of the declared length, for a bound or an unbound entry. The
 module removes its metadata before storing, replaces an image of another format and returns the reference
-`PersonEntry.Image(format, id)`; the same image again writes no commit. `removeImage(author, attestation, pseudonym)`
-removes it. `image(pseudonym)` opens it as a `BinaryContent`, which the caller closes:
+`PersonEntry.Image(format, id)`; the same image again writes no commit on an entry that holds initials.
+`removeImage(author, attestation, pseudonym)` removes it. `image(pseudonym)` opens it as a `BinaryContent`, which the
+caller closes:
 
 [source,java]
 ----

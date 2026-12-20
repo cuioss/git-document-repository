@@ -40,7 +40,8 @@ import org.jspecify.annotations.Nullable;
  * forged or a file that is truncated, is refused as well, never passed through.
  * <p>
  * The metadata is removed losslessly in memory: whole segments and chunks are dropped. Beyond them only the fill bytes
- * before a JPEG marker go, and in a WebP the size of the container and the flags follow the removal. Of a
+ * in front of a JPEG marker between segments go, those within the scan data stay, and in a WebP the size of the
+ * container and the flags follow the removal. Of a
  * JPEG every {@code APPn} segment other than the JFIF {@code APP0} the decoding needs and every {@code COM} segment,
  * before the first scan, between scans and after the last, and every byte after the {@code EOI} that ends the primary
  * image, a second image appended there among them; of a PNG the chunks {@code tEXt}, {@code zTXt}, {@code iTXt} and

@@ -590,9 +590,10 @@ another file is sized, from its object header by its blob id with the one `Objec
 (JGit 7.8.1 `ObjectReader.getObjectSize`), and then read by the same blob id through the same reader (JGit 7.8.1
 `ObjectReader.open(AnyObjectId, int)`), not with `Attempt.tipContent`, which finds a file with a `TreeWalk` of its
 own. So the holder checks of an attempt read only the entry files that changed since the published index, and open no
-`RevWalk` or `TreeWalk` per file. Besides them, `save`, `bind` and `confirm` read the one entry file they write on
-every attempt, changed or not, since they write their keys into its lines (`TipView.content`); it is read the same way,
-by the blob id the listing gave, without its size asked first. `create` and `saveUnbound` look for the file of their
+`RevWalk` or `TreeWalk` per file. Besides them, `save`, `bind`, `confirm`, `saveContacts`, `saveImage`, `removeImage`
+and `saveInitials` read the one entry file they write on every attempt, changed or not, since they write their keys
+into its lines (`TipView.content`); it is read the same way, by the blob id the listing gave, without its size asked
+first. `create` and `saveUnbound` look for the file of their
 new entry, which the tip normally lacks, in the listing, and read nothing when it is absent. The one lookup outside
 `persons/` is `erasures.yaml`, found once per attempt with `TreeWalk.forPath` over the same reader and read by the
 blob id found. The check of unchanged edits on the tip of `main` takes the blob id from the scoped read
@@ -847,7 +848,8 @@ not available at the save`, `UNAVAILABLE`. A write with contacts while the catal
 
 `saveContacts` takes a bound entry only, else `REFUSED` with `entry: not bound`. The author, the person or an
 administrator, must name a bound entry, else `REFUSED` with `author: names no bound entry`; both checks run on the tip
-of every attempt as well. The name and the memberships of a bound entry change by no write: `save` of a bound entry
+of every attempt as well. An author pair without any entry has no pseudonym and is refused before them, `pseudonym: the
+pair has no entry`. The name and the memberships of a bound entry change by no write: `save` of a bound entry
 stays `REFUSED` (<<GDR-DIR-7>>).
 
 *Tests.* `ContactsTest` (every rule, the cap at 320 and 321 characters, kept contacts on a retired type, the unreadable
@@ -878,8 +880,9 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-1
 
 Every refusal is `MALFORMED`, a result, never an exception (`ProfileImageTest`: every truncation, forged headers).
 
-*Stripping, lossless.* Whole segments and chunks are dropped. Beyond them only the fill bytes before a JPEG marker
-go, and in a WebP the `RIFF` size and the metadata flags of `VP8X` follow the removal:
+*Stripping, lossless.* Whole segments and chunks are dropped. Beyond them only the fill bytes in front of a JPEG
+marker between segments go, those within the scan data stay, and in a WebP the `RIFF` size and the metadata flags of
+`VP8X` follow the removal:
 
 * JPEG: every `APPn` segment, the markers `FFE0` to `FFEF`, except the JFIF `APP0`, so the `APP1` segments of Exif and
   XMP go, and every `COM` segment, the marker `FFFE`
@@ -903,8 +906,10 @@ it in memory and computes the blob id of the stripped bytes. For each draft the 
 `writer.binaries().upload(content, length, 262144, check)` of `git-store`, with a check of the format's signature, and
 puts the blob by id (`GitTreeEdit.PutBlob`) at the image path; the same commit sets `image` in the entry, keeping every
 other line, and deletes the image file of every other format. `removeImage(author, attestation, pseudonym)` removes
-`image` and every image file; without an image it writes nothing. The author, the person or an administrator, must
-name a bound entry; the entry may be bound or unbound. Further details: `image: the declared length is negative`,
+`image` and every image file; without an image it writes nothing. With either method an entry written by hand without
+initials gets them, which is then a commit also where the image does not change (<<GDR-DIR-18>>). The author, the
+person or an administrator, must name a bound entry; the entry may be bound or unbound. Further details:
+`image: the declared length is negative`,
 `image: the stream is shorter than the declared length`, `image: the stream is longer than the declared length`.
 
 *Reading.* `image(pseudonym)` of the `PersonDirectory` interface opens the file through `writer.binaries().open` at
@@ -934,9 +939,9 @@ the commit of the published index and returns a `BinaryContent`:
   end as `MALFORMED` (`ProfileImageWritesTest`). An upload no draft consumes, the draft refused, stays in the writer's
   clone until `StoreWriter.expireDrafts` deletes it.
 * *`PutBlob` compared by blob id.* `PersonSave.changesNothing` treats a `PutBlob` whose blob id the tip holds at that
-  path as no change, so the same image put again, also with other metadata stripped to the same bytes, writes no
-  commit and leaves no upload (`ProfileImageWritesTest`, `PersonSaveTest`). Before, every `PutBlob` counted as a
-  change and an unchanged image ended as `CONFLICT`.
+  path as no change, so the same image put again on an entry that holds initials, also with other metadata stripped to
+  the same bytes, writes no commit and leaves no upload (`ProfileImageWritesTest`, `PersonSaveTest`). Before, every
+  `PutBlob` counted as a change and an unchanged image ended as `CONFLICT`.
 * *A bound of 256 KiB below the store's 16 MiB.* The upload lowers `store.binaries.max-size` to 262144 bytes, so an
   image never reaches the 16 MiB read bound of the index (xref:../../doc/adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015]).
 

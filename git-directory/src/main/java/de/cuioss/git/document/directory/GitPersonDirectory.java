@@ -119,9 +119,10 @@ import org.jspecify.annotations.Nullable;
  * the subscription {@code attach} returns detaches the provider, so it can be attached again. The instance {@link java.util.ServiceLoader} creates
  * through the public no-argument constructor is unconfigured and cannot be attached.
  * <p>
- * Resolving a pseudonym assigns none and answers an entry only: {@link #pseudonym(String, String)} refuses a pair
- * without an entry with the detail {@value #NO_BOUND_ENTRY}, which names no value, on every thread, so a write the
- * writer authors for such a pair writes nothing. {@link #login(String, String)} holds a new pseudonym in memory for a
+ * Resolving a pseudonym assigns none and answers an entry only, but for the saves of {@link #create} and
+ * {@link #bind} described below: {@link #pseudonym(String, String)} refuses a pair without an entry with the detail
+ * {@value #NO_BOUND_ENTRY}, which names no value, on every thread, so a write the writer authors for such a pair writes
+ * nothing. {@link #login(String, String)} holds a new pseudonym in memory for a
  * pair without a bound entry, at most {@value #MAX_HELD_IN_MEMORY} at once, and {@link #drop(String, String)} releases
  * one; that pseudonym authors the save of {@link #create} only, and a {@link #bind} authors its save under the chosen
  * pseudonym, each through a hold only the thread of the call sees. {@link #pseudonym(String, String)},
@@ -1316,8 +1317,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      * and the contacts must pass the check against the communication types, those the entry holds counting as kept.
      * <p>
      * The refusals come in the order of {@link #pseudonym(String, String)}: an unavailable directory first, then
-     * malformed input (the subject hash, the form of the pseudonym, the name, the memberships), then the state; the
-     * contacts are checked once the chosen entry is found, since those it holds count as kept.
+     * malformed input (the subject hash, the form of the pseudonym, the name, the memberships, the contacts), then the
+     * state. Every rule of the contacts that needs no entry is checked before the chosen entry is looked up; only
+     * whether a type is retired is state, judged against the chosen entry, since the contacts it holds count as kept.
      *
      * @param pseudonym   the pseudonym of the chosen unbound entry
      * @param authority   the authority the subject belongs to, without a line feed
@@ -2292,7 +2294,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * and a check of their signature. One commit on {@code main} then puts the uploaded blob at
      * {@code persons/<pseudonym>.<format>} by its id, sets {@code image: {format, id}} in the entry file, keeping every
      * other line of it, and deletes the image file of every other format. Putting the image the entry holds again
-     * changes nothing and writes no commit. The person, the pair of the entry, or an administrator may call it at any
+     * changes nothing and writes no commit; an entry written by hand without initials gets them with the call, which is
+     * then a commit. The person, the pair of the entry, or an administrator may call it at any
      * time, for a bound or an unbound entry; the author's pseudonym must name a bound entry. The step checks on the tip
      * of every attempt that the entry exists and that the author's pseudonym names a bound entry. No detail, log line
      * or commit message names a byte of the image.
@@ -2379,7 +2382,8 @@ public final class GitPersonDirectory implements PersonDirectory {
     /**
      * Removes the profile image of an entry (GDR-DIR-17): one commit on {@code main} removes {@code image} from the entry
      * file, keeping every other line of it, and deletes the image file of every format. An entry without an image is
-     * left as it is, and no commit is written. Who may call it and what the step checks are as for
+     * left as it is, and no commit is written, except that an entry written by hand without initials gets them. Who may
+     * call it and what the step checks are as for
      * {@link #saveImage(Caller, Attestation, String, InputStream, long)}.
      *
      * @param author      the caller of the commit, the person of the entry or an administrator, whose pseudonym the

@@ -91,9 +91,10 @@ The provider `git` shows what a provider must do beyond the interface:
 * *Create no pseudonym in `pseudonym`, and answer no pair without an entry.* The store calls
   `pseudonym(authority, subject)` for the author of every draft, save and finalize, so it only looks up; a pair
   without an entry is a non-success, also while its first login is in progress, which the store passes on with
-  nothing written. `git` answers `REFUSED` with `pseudonym: the pair has no entry` on every thread. It creates a
-  pseudonym for a pair only in its first login `login` and holds it in memory without answering it (its `saveUnbound`
-  creates one for a prefilled entry, which has no pair yet). Its `create` and `bind` hold the pseudonym they write
+  nothing written. The one exception is the provider's own save that writes the pair's entry. Otherwise `git` answers
+  `REFUSED` with `pseudonym: the pair has no entry` on every thread. It creates a pseudonym for a pair only in its first
+  login `login` and holds it in memory, answering it to no other save (its `saveUnbound` creates one for a prefilled
+  entry, which has no pair yet). Its `create` and `bind` hold the pseudonym they write
   while the save runs, on their own thread only, so that save is authored by it and a write of the pair on another
   thread is refused.
 * *Resolve an erased pseudonym as a former member*, with the memberships it still knows.
