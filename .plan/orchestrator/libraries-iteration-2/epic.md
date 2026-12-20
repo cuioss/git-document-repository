@@ -40,6 +40,10 @@ Done when every staged plan has landed and nothing the first epic left open is u
 ## Queue annotations
 
 - **Shipped plans (digest):** PLAN-01 (lane: Claude Code directly, first and alone, one PR per deliverable) — history.md:282-287; PLAN-02 to PLAN-06 (one container plan per module, scope 2) — history.md:288-290; PLAN-08 (documents only, after PLAN-18 and PLAN-22) — history.md:293-295; PLAN-22 (domain terms, alone) — history.md:309-312; the hold of every row until the first epic's PLAN-35 (lifted 2026-12-08) — history.md:313-314. Their sequencing is settled; the live notes follow.
+- **PLAN-27** — model trial (operator, 2026-12-20): run on Fable 5.2 in one session with the short runbook
+  `.plan/temp/implement-spec.md` (local, not tracked), not with the runbook lane text or `/plan-marshall`. The row's lane
+  is `runbook`, the closest value. Start only after PLAN-07 and PR #171 (Sonar provider config) are merged and `main` is
+  pulled. Its landing's Residue says what the short runbook missed.
 - **PLAN-07** — after PLAN-06, PLAN-17 and PLAN-21 (same files of `git-directory`; its image goes through PLAN-21's
   binary content service); may run beside PLAN-11 (its image does not use the `files/` slot).
 - **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-16 (the workflow model it computes tasks from).
