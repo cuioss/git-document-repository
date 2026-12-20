@@ -23,10 +23,12 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
+import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -59,11 +61,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * GDR-NFR-3 for {@code git-directory}: no subject, name, e-mail address or other contact value placed into person
- * entries,
- * {@code erasures.yaml}, the configuration or the arguments of a call appears in a result detail, an exception message,
- * a log message captured at every level or the rendering of a returned value, across the success and the refusal paths
- * of {@link GitPersonDirectory}, {@link Catalogs} and {@link DirectoryConfiguration}.
+ * GDR-NFR-3 for {@code git-directory}: no subject, name, e-mail address or other contact value, initials or image
+ * content placed into person entries, {@code erasures.yaml}, the configuration or the arguments of a call appears in a
+ * result detail, an exception message, a log message captured at every level or the rendering of a returned value,
+ * across the success and the refusal paths of {@link GitPersonDirectory}, {@link Catalogs} and
+ * {@link DirectoryConfiguration}.
  * <p>
  * Every secret comes from one {@link DistinctTextGenerator}, so every secret carries its marker, and no text the code
  * produces may carry the marker.
@@ -84,8 +86,12 @@ class DirectorySecretsTest {
     /** Every text the code produced: details, renderings, and the captured log records. */
     private final List<String> produced = new ArrayList<>();
 
+    /** The result details among {@link #produced}, without the renderings. */
+    private final List<String> details = new ArrayList<>();
+
     private void detail(@Nullable String detail) {
         produced.add(String.valueOf(detail));
+        details.add(String.valueOf(detail));
     }
 
     private void rendering(@Nullable Object value) {
@@ -300,6 +306,73 @@ class DirectorySecretsTest {
         assertTrue(commitMessages.size() > 5, () -> "every write committed: " + commitMessages.size());
         assertTrue(identities.stream().anyMatch(text -> text.startsWith("trailer ")),
                 "the trailers of the write commits are checked");
+    }
+
+    @Test
+    // the chosen initials hold only letters Crockford's base32 leaves out of a pseudonym, I, L, O and U, so no
+    // pseudonym in a text can hold them by chance; the image data and the content of a refused image carry the marker
+    @DisplayName("GDR-NFR-3: the write paths saveInitials, saveImage and removeImage name no name, initials or image content")
+    void shouldNotDiscloseSecretsOfTheInitialsAndImageWrites(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID)));
+        var memberships = Set.of(new Membership(TEAM, ROLE));
+        String chosenInitials = "IULO";
+        var pair = Caller.of(secrets.next(), secrets.next());
+        byte[] imageData = (secrets.next() + secrets.next()).getBytes(US_ASCII);
+        byte[] image = ProfileImages.Sample.PNG.build(ProfileImages.dimension(), ProfileImages.dimension(), imageData,
+                true);
+        byte[] refusedImage = ("<svg xmlns=\"http://www.w3.org/2000/svg\"><title>" + secrets.next()
+                + "</title></svg>").getBytes(US_ASCII);
+
+        try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                     persons)) {
+            value(persons.attach(opened.writer(), opened.repository(), DirectoryFixtures.catalogs(opened)));
+            assertEquals(DirectoryOutcome.ENTRY_REQUIRED, persons.login(pair.authority(), pair.subject()).outcome(),
+                    "no entry yet");
+            String bound = value(persons.create(pair.authority(), pair.subject(), secrets.next(), memberships,
+                    List.of(), attestation()));
+
+            var initials = persons.saveInitials(pair, attestation(), bound, chosenInitials);
+            value(initials);
+            detail(initials.detail());
+            rendering(initials);
+            var malformedInitials = persons.saveInitials(pair, attestation(), bound, secrets.next());
+            assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), malformedInitials.outcome(),
+                    "initials that are no letters A-Z");
+            detail(malformedInitials.detail());
+            var saved = persons.saveImage(pair, attestation(), bound, new ByteArrayInputStream(image), image.length);
+            value(saved);
+            detail(saved.detail());
+            rendering(saved);
+            var refused = persons.saveImage(pair, attestation(), bound, new ByteArrayInputStream(refusedImage),
+                    refusedImage.length);
+            assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), refused.outcome(), "an SVG");
+            detail(refused.detail());
+            rendering(refused);
+            rendering(persons.entry(bound));
+            var removed = persons.removeImage(pair, attestation(), bound);
+            value(removed);
+            detail(removed.detail());
+            rendering(removed);
+            rendering(persons);
+        }
+
+        List<String> commitMessages = commitMessages(remote.repository());
+        List<String> identities = commitIdentities(remote.repository());
+        produced.addAll(commitMessages);
+        produced.addAll(identities);
+        assertNoSecret();
+        // a rendering of an entry shows its initials by design (PersonEntry.Member), so the initials are checked
+        // against the details, the log and the commits only
+        List<String> texts = new ArrayList<>(details);
+        texts.addAll(commitMessages);
+        texts.addAll(identities);
+        texts.addAll(logTexts());
+        for (String text : texts) {
+            assertFalse(text.contains(chosenInitials), () -> "the initials in: " + text);
+        }
+        assertTrue(commitMessages.size() > 3, () -> "every write committed: " + commitMessages.size());
     }
 
     /**

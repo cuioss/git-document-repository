@@ -26,8 +26,10 @@ its attested methods, which take the application's attestation
 confirmation, the `Caller` of `git-store` whose pseudonym the writer resolves through this directory as the author.
 The `PersonDirectory` interface of `git-store` only reads (`id`, `pseudonym`, `entry`, `holders`, `image`), so
 writing needs the concrete `GitPersonDirectory`; `unbound(memberships)` is one of its own public methods
-(<<GDR-DIR-3>>). <<GDR-DIR-16>> to <<GDR-DIR-18>> are implemented: contacts with the catalog `communication-type`, the
-profile image and the initials.
+(<<GDR-DIR-3>>). <<GDR-DIR-16>> and <<GDR-DIR-17>> are implemented: contacts with the catalog `communication-type`
+and the profile image. <<GDR-DIR-18>>, the initials, is implemented with the gap its requirement note names: an entry
+file written outside the module without initials, or with initials another entry holds, is served as it is until its
+next attested write assigns them or a change of the initials replaces them.
 
 [#configuration]
 == Configuration
@@ -815,7 +817,8 @@ use is retired (`CatalogCheckTest`).
 |the type is no entry of the catalog |`type: no communication type of the catalog`
 |the type is retired and the contact new |`type: a retired communication type`
 |the value is blank |`value: blank`
-|the value holds a line feed or a carriage return |`value: holds a line break`
+|the value holds a linebreak sequence as `\R` of `java.util.regex.Pattern` defines it: U+000A to U+000D, U+0085,
+U+2028 or U+2029 |`value: holds a line break`
 |the value holds an unpaired surrogate |`value: holds an unpaired surrogate`
 |the value is longer than 320 characters |`value: longer than 320 characters`
 |the pattern of the type does not match the value whole (`Matcher.matches`) |`value: does not match the pattern of
@@ -838,7 +841,11 @@ without reading the catalogs.
   further library is needed; the catalog read compiles every pattern, so one that does not compile never reaches a
   check. The pattern must match the whole value, so `[0-9]+` does not admit `12a`.
 * *No line break.* A contact value is one line of text; the module refuses a line break rather than give it a
-  meaning.
+  meaning. A line break is every linebreak sequence `\R` matches: a line feed, a line tabulation, a form feed, a
+  carriage return, a next line (U+0085), a line separator (U+2028) or a paragraph separator (U+2029), as the Javadoc of
+  `java.util.regex.Pattern` defines `\R` (checked against the JDK 25.0.3 source on 2026-12-20). So a value holding a
+  line tabulation or a Unicode separator is refused too, not only one with a line feed or a carriage return
+  (`ContactsTest`).
 
 *Writes.* Every attested write that takes contacts checks them before the save against the published snapshot and on
 the tip of every attempt against the snapshot the catalogs publish then, so a type retired meanwhile is refused at the
@@ -1000,8 +1007,9 @@ the commit of the published index and returns a `BinaryContent`:
 without one or with an unreadable Exif, the ICC profile and Adobe segment kept before the first scan and dropped after
 it or with another payload, SVG, 256 KiB and one byte more, a JPEG whose rebuilt orientation would exceed 256 KiB,
 4096 and 4097 pixels per format, every truncation with its
-detail, forged headers), `ProfileImageWritesTest` (store, read, replace by another format, remove; the same image
-again; only the reference in the entry; a bound administrator; refusals; `NOT_FOUND`, `MALFORMED` and
+detail, forged headers, a JFIF thumbnail before and after the first scan), `ProfileImageWritesTest` (store, read,
+replace by another format, remove; the same image again and the removal of an absent image writing nothing; initials
+assigned to an entry without them by both writes, also when the image does not change; only the reference in the entry; a bound administrator; refusals; `NOT_FOUND`, `MALFORMED` and
 `REFUSED_BY_POLICY` of the read; the second run after a concurrent write; an entry deleted and an author no longer
 bound on the tip of an attempt; contacts and initials written after a failed
 image save keeping the image) and `ErasureTest` (the image files of every entry of the subject hash deleted, the
@@ -1089,7 +1097,8 @@ level, or when an identifier is used twice. It reads no document.
 Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
 
 `DirectorySecretsTest` covers the part of the requirement that the catalogs, the person directory and every write path
-touch. Two rules rest on parties outside the libraries:
+touch, `saveInitials`, `saveImage` and `removeImage` included (no name, initials or image content in a detail, log
+line or commit). Two rules rest on parties outside the libraries:
 
 * The Git server must let nobody force-push `main` of the persons' repository
   (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]) and nobody but the technical user delete it

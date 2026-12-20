@@ -42,9 +42,9 @@ import org.junit.jupiter.api.Test;
 /**
  * The check of a person's contacts against the catalog {@code communication-type} (GDR-DIR-16), on a catalog snapshot
  * read from a {@code git-testing} local remote: the type must exist and must not be retired when newly set, the value
- * must be non-blank, free of line breaks, at most {@value Contacts#MAX_VALUE_LENGTH} characters and match the pattern of
- * its type whole, and a type holds at most one preferred contact. Every refusal names the position and the rule, never
- * a value (GDR-NFR-3).
+ * must be non-blank, free of line breaks (every Unicode linebreak character), at most
+ * {@value Contacts#MAX_VALUE_LENGTH} characters and match the pattern of its type whole, and a type holds at most one
+ * preferred contact. Every refusal names the position and the rule, never a value (GDR-NFR-3).
  * <p>
  * The catalog is a literal, being the contract of the check; the values are generated words around it.
  */
@@ -171,6 +171,24 @@ class ContactsTest {
                 () -> assertRefused(carriageReturn, "contacts[0]." + Contacts.LINE_BREAK, local),
                 () -> assertRefused(blank, "contacts[0]." + Contacts.BLANK_VALUE, local),
                 () -> assertRefused(surrogate, "contacts[0]." + Contacts.UNPAIRED_SURROGATE, local));
+    }
+
+    @Test
+    // the e-mail pattern [^@\s]+@[^@\s]+ admits U+0085, U+2028 and U+2029, which Java's \s does not match, so only the
+    // line-break rule refuses them; \R of java.util.regex.Pattern names every one of these characters
+    @DisplayName("refuses a value with any other Unicode linebreak character: line tabulation, form feed, U+0085, U+2028, U+2029")
+    void shouldRefuseEveryUnicodeLineBreak(@Remote LocalRemote remote) throws Exception {
+        var local = word();
+        var snapshot = snapshot(remote, DirectoryFixtures.COMMUNICATION_TYPES);
+        var plain = Contacts.check(List.of(new PersonEntry.Contact("email", local + "@ab", false)), List.of(),
+                snapshot);
+
+        assertTrue(plain.isOk(), () -> "the value without a line break is accepted: " + plain.detail());
+        for (String lineBreak : List.of("\u000B", "\f", "\u0085", "\u2028", "\u2029")) {
+            var result = Contacts.check(List.of(new PersonEntry.Contact("email", local + "@a" + lineBreak + "b",
+                    false)), List.of(), snapshot);
+            assertRefused(result, "contacts[0]." + Contacts.LINE_BREAK, local);
+        }
     }
 
     @Test

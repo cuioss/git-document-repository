@@ -37,6 +37,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -75,7 +77,8 @@ import org.junit.jupiter.api.io.TempDir;
  * through a real {@code StoreWriter} of the persons' repository over a {@code git-testing} local remote whose
  * {@code main} holds the catalog {@code communication-type} as well: {@code create}, {@code bind}, {@code saveUnbound},
  * {@code save}, {@code confirm} and {@code saveContacts} write the contacts they are given; the contacts of a bound entry
- * are changed by its pair and by a bound administrator, while its name and memberships stay unchangeable; a contact the
+ * are changed by its pair and by a bound administrator, while its name and memberships stay unchangeable;
+ * {@code saveContacts} assigns initials to an entry written by hand without them; a contact the
  * communication types refuse is refused before the save and on the tip of an attempt; an entry deleted or unbound and an
  * author no longer bound since the check before the save are refused on the tip of an attempt; catalogs detached before
  * an attempt make it {@link StoreOutcome#UNAVAILABLE}; a write with contacts while the
@@ -284,6 +287,33 @@ class ContactWritesTest {
             all.addAll(byPair);
             all.addAll(byAdministrator);
             assertNoContactValue(remote.repository(), all);
+        }
+    }
+
+    @Test
+    // the entry is created through the directory and its initials then removed on main by hand, so saveContacts meets
+    // a bound entry without initials
+    @DisplayName("GDR-DIR-16, GDR-DIR-18: saveContacts assigns initials to a hand-written entry without them")
+    void shouldAssignInitialsThroughSaveContacts(@Remote LocalRemote remote) throws Exception {
+        var alias = word();
+        var persons = directoryOf(alias);
+        List<PersonEntry.Contact> contacts = List.of(email(true));
+
+        try (var opened = attached(remote, alias, persons)) {
+            var pair = created(persons, List.of());
+            String pseudonym = pseudonymOf(persons, pair);
+            DirectoryFixtures.withoutInitialsOnMain(remote.repository(), pseudonym);
+            value(opened.writer().fetch());
+            var before = assertInstanceOf(PersonEntry.Member.class, value(persons.entry(pseudonym)));
+
+            value(recorded(persons.saveContacts(pair, attestation(), pseudonym, contacts)));
+            var after = assertInstanceOf(PersonEntry.Member.class, value(persons.entry(pseudonym)));
+
+            assertAll(
+                    () -> assertNull(before.initials(), "the hand-written entry reads without initials"),
+                    () -> assertEquals(contacts, after.contacts(), "the contacts are written"),
+                    () -> assertNotNull(after.initials(), "and initials assigned"));
+            assertNoContactValue(remote.repository(), contacts);
         }
     }
 

@@ -37,6 +37,8 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -44,6 +46,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,6 +72,7 @@ import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.treewalk.TreeWalk;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -78,7 +82,8 @@ import org.junit.jupiter.api.io.TempDir;
  * GDR-DIR-17: the profile image in the attested writes of the person directory {@code git}, through a real
  * {@code StoreWriter} of the persons' repository over a {@code git-testing} local remote: an image is stored beside the
  * entry, read through {@link GitPersonDirectory#image(String)}, replaced, also by another format, and removed; the same
- * image put again writes nothing; the entry holds the reference {@code {format, id}} only; a refused format, an
+ * image put again and the removal of an absent image write nothing; the image writes assign initials to an entry
+ * written by hand without them, also when the image does not change; the entry holds the reference {@code {format, id}} only; a refused format, an
  * oversized file and a forged header are results with nothing written; an entry deleted and an author no longer bound
  * since the check before the save are refused on the tip of an attempt; an oversized file put on {@code main} by hand is
  * refused by the read; a save that runs a second time because a concurrent write moved {@code main} past a draft a
@@ -137,6 +142,11 @@ class ProfileImageWritesTest {
     /** The image reference the published entry of a pseudonym holds, or {@code null}. */
     private static PersonEntry.Image referenceOf(GitPersonDirectory persons, String pseudonym) {
         return assertInstanceOf(PersonEntry.Member.class, value(persons.entry(pseudonym)), "a member").image();
+    }
+
+    /** The initials the published entry of a pseudonym holds, or {@code null}. */
+    private static @Nullable String initialsOf(GitPersonDirectory persons, String pseudonym) {
+        return assertInstanceOf(PersonEntry.Member.class, value(persons.entry(pseudonym)), "a member").initials();
     }
 
     /** The bytes {@link GitPersonDirectory#image(String)} streams for a pseudonym. */
@@ -515,6 +525,78 @@ class ProfileImageWritesTest {
                     () -> assertEquals(stored, after.image(), "and the entry references it"),
                     () -> assertEquals(contacts, after.contacts(), "saveContacts wrote the contacts"),
                     () -> assertEquals("QZX", after.initials(), "saveInitials wrote the initials"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: removeImage of a bound entry without an image writes no commit")
+    void shouldWriteNothingWhenRemovingAnAbsentImage(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+
+        try (var opened = attached(remote, alias, persons)) {
+            var pair = created(persons);
+            String pseudonym = pseudonymOf(persons, pair);
+            var before = value(persons.entry(pseudonym));
+            ObjectId tip = mainCommit(remote.repository()).getId();
+
+            var removed = persons.removeImage(pair, attestation(), pseudonym);
+
+            assertAll(
+                    () -> assertEquals(DirectoryOutcome.OK, removed.outcome(), () -> "answered: " + removed.detail()),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit"),
+                    () -> assertEquals(before, value(persons.entry(pseudonym)), "the entry is unchanged"),
+                    () -> assertEquals(Map.of(), imageFiles(remote.repository(), pseudonym), "no image file"),
+                    () -> assertEquals(List.of(), uploads(opened), "no upload"));
+        }
+    }
+
+    @Test
+    // the entries are created through the directory and their initials then removed on main by hand, so each write
+    // meets a bound entry without initials; for the save of the same image and the removal of an absent image only the
+    // initials the step adds make the commit
+    @DisplayName("GDR-DIR-17, GDR-DIR-18: saveImage and removeImage assign initials to a hand-written entry without them, also when the image does not change")
+    void shouldAssignInitialsThroughTheImageWrites(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        byte[] png = Sample.PNG.build();
+        byte[] jpeg = Sample.JPEG.build();
+
+        try (var opened = attached(remote, alias, persons)) {
+            var newPair = created(persons);
+            String newImage = pseudonymOf(persons, newPair);
+            var samePair = created(persons);
+            String sameImage = pseudonymOf(persons, samePair);
+            var removePair = created(persons);
+            String noImage = pseudonymOf(persons, removePair);
+            var stored = value(saveImage(persons, samePair, sameImage, png));
+            DirectoryFixtures.withoutInitialsOnMain(remote.repository(), newImage, sameImage, noImage);
+            value(opened.writer().fetch());
+            var beforeWrites = Arrays.asList(initialsOf(persons, newImage), initialsOf(persons, sameImage),
+                    initialsOf(persons, noImage));
+
+            var saved = value(saveImage(persons, newPair, newImage, jpeg));
+            ObjectId beforeSame = mainCommit(remote.repository()).getId();
+            var again = value(saveImage(persons, samePair, sameImage, png));
+            ObjectId afterSame = mainCommit(remote.repository()).getId();
+            var removed = persons.removeImage(removePair, attestation(), noImage);
+            ObjectId afterRemoval = mainCommit(remote.repository()).getId();
+
+            assertAll(
+                    () -> assertEquals(Arrays.asList(null, null, null), beforeWrites,
+                            "the entries read without initials"),
+                    () -> assertEquals(saved, referenceOf(persons, newImage), "the new image is stored"),
+                    () -> assertNotNull(initialsOf(persons, newImage), "and initials assigned"),
+                    () -> assertEquals(stored, again, "the same image keeps its reference"),
+                    () -> assertNotEquals(beforeSame, afterSame, "the initials make a commit"),
+                    () -> assertNotNull(initialsOf(persons, sameImage), "initials assigned with the same image"),
+                    () -> assertEquals(DirectoryOutcome.OK, removed.outcome(), () -> "removed: " + removed.detail()),
+                    () -> assertNotEquals(afterSame, afterRemoval, "the initials make a commit"),
+                    () -> assertNotNull(initialsOf(persons, noImage), "initials assigned without an image"),
+                    () -> assertNull(referenceOf(persons, noImage), "and still no image"),
+                    () -> assertEquals(List.of(), uploads(opened), "every upload is consumed"));
         }
     }
 

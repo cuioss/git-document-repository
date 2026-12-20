@@ -401,6 +401,23 @@ final class DirectoryFixtures {
     }
 
     /**
+     * Moves {@code main} of a repository by one commit whose entry files of the pseudonyms hold no line of the key
+     * {@code initials}, every other file and line kept, as entries written by hand without initials read.
+     *
+     * @param repository the repository, the bare repository of a local remote
+     * @param pseudonyms the pseudonyms whose entry files lose their initials
+     */
+    static void withoutInitialsOnMain(Repository repository, String... pseudonyms) {
+        changingMain(repository, files -> {
+            for (String pseudonym : pseudonyms) {
+                files.computeIfPresent(PersonSave.path(pseudonym), (path, entry) -> new String(entry, UTF_8).lines()
+                        .filter(line -> !line.startsWith("initials:"))
+                        .map(line -> line + "\n").reduce("", String::concat).getBytes(UTF_8));
+            }
+        }, new AtomicReference<>()).run();
+    }
+
+    /**
      * Writes a commit onto {@code main} of a repository whose one file names a blob the repository does not hold, so
      * that reading the file fails.
      *

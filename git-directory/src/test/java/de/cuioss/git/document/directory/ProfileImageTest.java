@@ -458,6 +458,31 @@ class ProfileImageTest {
                         "the three segments are dropped, every other byte is kept"));
     }
 
+    @Test
+    @DisplayName("GDR-DIR-17: a JFIF APP0 with a thumbnail after the first scan is rebuilt without the thumbnail")
+    void shouldRemoveTheJfifThumbnailAfterTheFirstScan() {
+        int width = dimension();
+        int height = dimension();
+        byte[] data = data();
+        // JFIF 1.02, dots per centimetre, density 28 by 28
+        byte[] fields = {'J', 'F', 'I', 'F', 0, 1, 2, 2, 0, 28, 0, 28};
+        // a thumbnail of 1 by 2 pixels, three bytes each
+        byte[] withThumbnail = concat(fields, concat(new byte[]{1, 2}, data(6)));
+        byte[] image = ProfileImages.progressiveJpegWith(width, height, data,
+                ProfileImages.segment(0xE0, withThumbnail));
+        byte[] expected = ProfileImages.progressiveJpegWith(width, height, data,
+                ProfileImages.segment(0xE0, concat(fields, new byte[]{0, 0})));
+
+        var checked = value(check(image));
+
+        assertAll(
+                () -> assertEquals(2, count(image, 0xDA), "the fixture holds two scans"),
+                () -> assertArrayEquals(expected, checked.content(),
+                        "the APP0 between the scans holds no thumbnail, every other byte is kept"),
+                () -> assertArrayEquals(expected, value(check(checked.content())).content(),
+                        "the stripped image passes again unchanged"));
+    }
+
     /** Images whose header is forged: each detected by its signature, but with a structure the reader refuses. */
     static Stream<Arguments> forgedHeaders() {
         byte[] png = Sample.PNG.build();

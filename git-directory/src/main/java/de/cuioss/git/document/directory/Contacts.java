@@ -35,7 +35,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Every contact names a communication type of the catalog. A type that is retired may not be newly set; a contact kept
  * unchanged, the same type and value as one the entry held before, stays allowed on a type retired since. The value is
- * non-blank, holds no line break and no unpaired surrogate, is at most {@value #MAX_VALUE_LENGTH} characters long and
+ * non-blank, holds no line break, any Unicode linebreak sequence {@code \R} of {@link Pattern} defines, and no unpaired
+ * surrogate, is at most {@value #MAX_VALUE_LENGTH} characters long and
  * matches the pattern of its type whole. A type may hold several contacts, at most one of them preferred.
  * <p>
  * A refusal is {@link StoreOutcome#MALFORMED} with a detail naming the position and the rule, never a value or a type
@@ -75,6 +76,12 @@ final class Contacts {
     static final String SECOND_PREFERRED = "preferred: a second preferred contact of its type";
 
     private static final String CONTACTS = "contacts";
+
+    /**
+     * Any Unicode linebreak sequence, {@code \R} of {@link Pattern}: a line feed, a line tabulation, a form feed, a
+     * carriage return, a next line (U+0085), a line separator (U+2028) or a paragraph separator (U+2029).
+     */
+    private static final Pattern LINE_BREAKS = Pattern.compile("\\R");
 
     private Contacts() {
     }
@@ -128,7 +135,7 @@ final class Contacts {
         if (value.isBlank()) {
             return BLANK_VALUE;
         }
-        if (value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+        if (LINE_BREAKS.matcher(value).find()) {
             return LINE_BREAK;
         }
         if (PersonYaml.hasUnpairedSurrogate(value)) {
