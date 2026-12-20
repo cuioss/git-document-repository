@@ -611,6 +611,48 @@ class ContactWritesTest {
         }
     }
 
+    @Test
+    // the signing key source runs in the window after the first attempt ran its step and before its push and removes
+    // the administrator's entry from main of the persons' repository behind this instance's back, so the push is
+    // refused and the second attempt runs the step on a tip where the author's pseudonym names no entry
+    @DisplayName("GDR-DIR-16: confirm with contacts refuses on the tip of an attempt an author whose entry was removed since the check before the save, and writes nothing")
+    void shouldRefuseConfirmWithContactsOfAuthorRemovedOnTheTip(@Remote LocalRemote remote) throws Exception {
+        var alias = word();
+        var persons = directoryOf(alias);
+        AtomicReference<Runnable> beforeSign = new AtomicReference<>(() -> {
+        });
+        AtomicReference<ObjectId> moved = new AtomicReference<>();
+        List<PersonEntry.Contact> initial = List.of(email(true));
+        List<PersonEntry.Contact> contacts = List.of(email(false), phone());
+        commitOnMain(remote.repository(), Map.of(CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES));
+
+        try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                     persons, hookedSigning(beforeSign))) {
+            value(persons.attach(opened.writer(), opened.repository(), attachedCatalogs(opened)));
+            var administrator = boundAdministrator(persons, AUTHORITY);
+            String pseudonym = pseudonymOf(persons, created(persons, initial));
+            String administratorPath = PersonSave.path(pseudonymOf(persons, administrator));
+            var before = assertInstanceOf(PersonEntry.Member.class, value(persons.entry(pseudonym)));
+
+            beforeSign.set(DirectoryFixtures.changingMain(remote.repository(),
+                    files -> files.remove(administratorPath), moved));
+            var confirmed = recorded(persons.confirm(pseudonym, administrator, attestation(), contacts));
+            ObjectId afterConfirm = mainCommit(remote.repository()).getId();
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), confirmed.outcome(),
+                            () -> "the author's entry is removed meanwhile: " + confirmed.detail()),
+                    () -> assertEquals(GitPersonDirectory.AUTHOR_NOT_BOUND_DETAIL, confirmed.detail(),
+                            "the detail saveContacts gives"),
+                    () -> assertEquals(moved.get(), afterConfirm, "nothing pushed after the move"),
+                    () -> assertEquals(initial, contactsOf(persons, pseudonym), "the contacts are unchanged"),
+                    () -> assertEquals(before, value(persons.entry(pseudonym)), "the entry is unchanged"));
+            List<PersonEntry.Contact> all = new ArrayList<>(initial);
+            all.addAll(contacts);
+            assertNoContactValue(remote.repository(), all);
+        }
+    }
+
     /** The paths of the entry files on the tip of {@code main}. */
     private static List<String> entryFiles(Repository repository) throws IOException {
         List<String> paths = new ArrayList<>();

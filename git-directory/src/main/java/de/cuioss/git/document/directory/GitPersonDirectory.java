@@ -2007,18 +2007,21 @@ public final class GitPersonDirectory implements PersonDirectory {
      * Confirms a bound entry together with its contacts (GDR-DIR-5): sets its {@code confirmed} to today and its
      * {@code contacts} to the confirmed ones in one commit on {@code main}, keeping every other line of the file, so
      * the periodic confirmation covers the contacts as well. It checks as
-     * {@link #confirm(String, Caller, Attestation)} does, and the contacts must pass the check against the
-     * communication types before the save and on the tip of every attempt, those the entry holds counting as kept.
+     * {@link #confirm(String, Caller, Attestation)} does, and, as {@link #saveContacts} does, the author's pseudonym
+     * must name a bound entry, before the save and on the tip of every attempt, so an author whose entry was erased or
+     * removed on {@code main} changes no contacts; the contacts must pass the check against the communication types
+     * before the save and on the tip of every attempt, those the entry holds counting as kept.
      *
      * @param pseudonym   the pseudonym of the bound entry
      * @param author      the caller of the commit, the person who confirms or an administrator, whose pseudonym the
      *                    writer resolves through its person directory
      * @param attestation what the application attests about the author
      * @param contacts    the confirmed contacts, possibly none, which replace those of the entry
-     * @return as {@link #confirm(String, Caller, Attestation)}; and the passed-on {@link StoreOutcome#MALFORMED} with
-     *         the detail {@value #CONTACTS_REFUSED_DETAIL} or with the detail of a contact {@link Contacts} refuses,
-     *         or the passed-on {@link StoreOutcome#UNAVAILABLE} while the catalogs are detached or stale, nothing
-     *         written
+     * @return as {@link #confirm(String, Caller, Attestation)}; and the passed-on {@link StoreOutcome#REFUSED} with
+     *         the detail {@value #AUTHOR_NOT_BOUND_DETAIL} for an author whose pseudonym names no bound entry, the
+     *         passed-on {@link StoreOutcome#MALFORMED} with the detail {@value #CONTACTS_REFUSED_DETAIL} or with the
+     *         detail of a contact {@link Contacts} refuses, or the passed-on {@link StoreOutcome#UNAVAILABLE} while the
+     *         directory or the catalogs are detached or stale, nothing written
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<String> confirm(String pseudonym, Caller author, Attestation attestation,
@@ -2051,6 +2054,12 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (!before.bound()) {
                 return prefillRefused(PersonSave.Reason.ENTRY_UNBOUND);
             }
+            if (contacts != null) {
+                PersonIndex published = index();
+                if (published == null || !namesBound(published, authorPseudonym)) {
+                    return prefillRefused(PersonSave.Reason.AUTHOR_NOT_BOUND);
+                }
+            }
             Catalogs source = catalogs();
             List<PersonEntry.Contact> confirmed = before.member().contacts();
             if (contacts != null) {
@@ -2068,6 +2077,9 @@ public final class GitPersonDirectory implements PersonDirectory {
                     before.since());
             PersonSave.Result result = saved("confirm", author.expecting(authorPseudonym), pseudonym,
                     List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
+                        if (contacts != null && !namesBound(tip, authorPseudonym)) {
+                            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
+                        }
                         if (namesUnbound(tip, authorPseudonym)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
                         }

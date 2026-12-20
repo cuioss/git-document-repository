@@ -675,6 +675,8 @@ is (<<GDR-DIR-16>>); the confirmation without contacts keeps those the entry hol
 of every attempt. Refused, nothing written:
 
 * a contact the communication types refuse: `MALFORMED` (`ConfirmationTest`);
+* with contacts, an author whose pseudonym names no bound entry: `REFUSED` with `author: names no bound entry`, as
+  `saveContacts` (<<GDR-DIR-16>>);
 * a missing entry: `NOT_FOUND`;
 * an unbound entry: `REFUSED`;
 * a confirmed file larger than the 1 MiB the reading reads: `MALFORMED`;
@@ -858,13 +860,17 @@ not available at the save`, `UNAVAILABLE`. A write with contacts while the catal
 
 `saveContacts` takes a bound entry only, else `REFUSED` with `entry: not bound`. The author, the person or an
 administrator, must name a bound entry, else `REFUSED` with `author: names no bound entry`; both checks run on the tip
-of every attempt as well. An author pair without any entry has no pseudonym and is refused before them, `pseudonym: the
-pair has no entry`. The name and the memberships of a bound entry change by no write: `save` of a bound entry
-stays `REFUSED` (<<GDR-DIR-7>>).
+of every attempt as well. `confirm` with contacts checks the author the same way, before the save and on the tip of
+every attempt, so an administrator whose entry another instance erased or removed, not yet fetched here, changes no
+contacts through a confirmation; `confirm` without contacts keeps the check it had before contacts existed and
+refuses on the tip only an author who names an unbound entry. An author pair without any entry has no pseudonym and
+is refused before them, `pseudonym: the pair has no entry`. The name and the memberships of a bound entry change by
+no write: `save` of a bound entry stays `REFUSED` (<<GDR-DIR-7>>).
 
 *Tests.* `ContactsTest` (every rule, the cap at 320 and 321 characters, kept contacts on a retired type, the unreadable
 catalog), `ContactWritesTest` (every write, the retirement between the check and the attempt, an entry deleted or
-unbound and an author no longer bound between the check and the attempt, detached catalogs),
+unbound and an author no longer bound between the check and the attempt, for `saveContacts` and for `confirm` with
+contacts, detached catalogs),
 `ConfirmationTest`, `CatalogsTest`, `CatalogCheckTest`, `DirectorySecretsTest` (no contact value in a detail, log or
 commit) and `PersonEntryTest` of `git-store` (contacts copied in order, `toString` without values).
 
