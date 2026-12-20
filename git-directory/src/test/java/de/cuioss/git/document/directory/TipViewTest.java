@@ -272,6 +272,11 @@ class TipViewTest {
             return objects.blobId(commitId, path);
         }
 
+        @Override
+        public GitTreeEdit.@Nullable Mode mode(String commitId, String path) {
+            return objects.mode(commitId, path);
+        }
+
         int sizes() {
             return sizes.get();
         }

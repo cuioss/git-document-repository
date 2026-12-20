@@ -94,7 +94,7 @@ final class Initials {
             Map.entry('ı', "I"), Map.entry('ẞ', "SS"));
 
     /** The letters A to Z, in their order. */
-    private static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
     private Initials() {
     }
@@ -121,15 +121,29 @@ final class Initials {
      *                               at most {@value PersonIndex#MAX_ENTRY_FILES} entries can
      */
     static String assign(String name, String pseudonym, Set<String> taken) {
+        return assign(name, pseudonym, taken, ALPHABET, MAX_LENGTH);
+    }
+
+    /**
+     * Assigns the initials of a name as {@link #assign(String, String, Set)} does, the combinations of rules 3 and 4
+     * drawn from the given letters and the lengths ending at the given one. {@link #assign(String, String, Set)} passes
+     * {@link #ALPHABET} and {@link #MAX_LENGTH}; a test passes a smaller domain to reach its exhaustion without asking
+     * the hundreds of millions of combinations of the production one.
+     *
+     * @param name      the name of the person, possibly without a letter
+     * @param pseudonym the pseudonym of the entry, whose letters stand in for a name without one
+     * @param taken     the initials taken, asked with {@link Set#contains(Object)} only
+     * @param alphabet  the letters the combinations of rules 3 and 4 are drawn from, in their order
+     * @param longest   the most letters of a candidate, at least {@link #MIN_LENGTH}
+     * @return the initials, {@link #MIN_LENGTH} to {@code longest} letters
+     * @throws IllegalStateException when the taken values hold every candidate of the domain
+     */
+    static String assign(String name, String pseudonym, Set<String> taken, String alphabet, int longest) {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(pseudonym, PersonIndex.PSEUDONYM);
         Objects.requireNonNull(taken, "taken");
-        List<String> parts = parts(name);
-        if (parts.isEmpty()) {
-            String letters = letters(pseudonym.startsWith(PSEUDONYM_PREFIX)
-                    ? pseudonym.substring(PSEUDONYM_PREFIX.length()) : pseudonym);
-            parts = letters.isEmpty() ? List.of() : List.of(letters);
-        }
+        Objects.requireNonNull(alphabet, "alphabet");
+        List<String> parts = namedParts(name, pseudonym);
         String letters = String.join("", parts);
         @Nullable Character first = letters.isEmpty() ? null : letters.charAt(0);
         List<String> named = new ArrayList<>();
@@ -140,22 +154,44 @@ final class Initials {
                 return candidate;
             }
         }
-        Optional<String> free = anyFree(MIN_LENGTH, first, taken);
+        Optional<String> free = anyFree(MIN_LENGTH, first, taken, alphabet);
         if (free.isPresent()) {
             return free.get();
         }
-        for (int length = MIN_LENGTH + 1; length <= MAX_LENGTH; length++) {
+        return longer(letters, first, taken, alphabet, longest).orElseThrow(() -> new IllegalStateException(
+                "initials: every combination of " + MIN_LENGTH + " to " + longest + " letters is taken"));
+    }
+
+    /** The parts of a name, or for a name without a letter the letters of the pseudonym after its prefix as one. */
+    private static List<String> namedParts(String name, String pseudonym) {
+        List<String> parts = parts(name);
+        if (!parts.isEmpty()) {
+            return parts;
+        }
+        String letters = letters(pseudonym.startsWith(PSEUDONYM_PREFIX)
+                ? pseudonym.substring(PSEUDONYM_PREFIX.length()) : pseudonym);
+        return letters.isEmpty() ? List.of() : List.of(letters);
+    }
+
+    /**
+     * Rule 4: the lengths after {@link #MIN_LENGTH} up to the longest in turn, the spread over the name first, then any
+     * letters of that length.
+     *
+     * @return the first candidate not taken, or empty when every one is
+     */
+    private static Optional<String> longer(String letters, @Nullable Character first, Set<String> taken,
+            String alphabet, int longest) {
+        for (int length = MIN_LENGTH + 1; length <= longest; length++) {
             Optional<String> spread = spread(letters, length);
             if (spread.isPresent() && !taken.contains(spread.get())) {
-                return spread.get();
+                return spread;
             }
-            free = anyFree(length, first, taken);
+            Optional<String> free = anyFree(length, first, taken, alphabet);
             if (free.isPresent()) {
-                return free.get();
+                return free;
             }
         }
-        throw new IllegalStateException("initials: every combination of " + MIN_LENGTH + " to " + MAX_LENGTH
-                + " letters is taken");
+        return Optional.empty();
     }
 
     /** The parts of a name, each reduced to its letters A to Z, the parts without one dropped. */
@@ -216,19 +252,21 @@ final class Initials {
      * The first combination of a length not taken: those starting with the first letter first, then every other, each
      * group in A-Z order, generated as they are asked for.
      *
-     * @param first the first letter of the name, or {@code null} for a name and pseudonym without one
+     * @param first    the first letter of the name, or {@code null} for a name and pseudonym without one
+     * @param alphabet the letters of the combinations, in their order
      */
-    private static Optional<String> anyFree(int length, @Nullable Character first, Set<String> taken) {
+    private static Optional<String> anyFree(int length, @Nullable Character first, Set<String> taken,
+            String alphabet) {
         if (first != null) {
-            Optional<String> free = firstFree(String.valueOf(first), length - 1, taken);
+            Optional<String> free = firstFree(String.valueOf(first), length - 1, taken, alphabet);
             if (free.isPresent()) {
                 return free;
             }
         }
-        for (int index = 0; index < ALPHABET.length(); index++) {
-            char letter = ALPHABET.charAt(index);
+        for (int index = 0; index < alphabet.length(); index++) {
+            char letter = alphabet.charAt(index);
             if (first == null || letter != first) {
-                Optional<String> free = firstFree(String.valueOf(letter), length - 1, taken);
+                Optional<String> free = firstFree(String.valueOf(letter), length - 1, taken, alphabet);
                 if (free.isPresent()) {
                     return free;
                 }
@@ -237,13 +275,13 @@ final class Initials {
         return Optional.empty();
     }
 
-    /** The first combination in A-Z order of a prefix and a number of further letters that is not taken. */
-    private static Optional<String> firstFree(String prefix, int remaining, Set<String> taken) {
+    /** The first combination in the order of the alphabet of a prefix and a number of further letters not taken. */
+    private static Optional<String> firstFree(String prefix, int remaining, Set<String> taken, String alphabet) {
         if (remaining == 0) {
             return taken.contains(prefix) ? Optional.empty() : Optional.of(prefix);
         }
-        for (int index = 0; index < ALPHABET.length(); index++) {
-            Optional<String> free = firstFree(prefix + ALPHABET.charAt(index), remaining - 1, taken);
+        for (int index = 0; index < alphabet.length(); index++) {
+            Optional<String> free = firstFree(prefix + alphabet.charAt(index), remaining - 1, taken, alphabet);
             if (free.isPresent()) {
                 return free;
             }

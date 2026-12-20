@@ -34,7 +34,7 @@ import de.cuioss.test.generator.Generators;
  * CRC with {@code IHDR} first and {@code IEND} last; the JPEG markers with the JFIF {@code APP0}, {@code SOF0} and
  * {@code SOS}, and of a progressive JPEG {@code SOF2}, the tables {@code DQT}, {@code DHT} and {@code DRI}, two scans
  * with restart markers and a stuffed byte in the entropy-coded data, and {@code COM}; the WebP {@code RIFF} container
- * with the chunks {@code VP8 }, {@code VP8L} and {@code VP8X}.
+ * with the chunks {@code VP8 }, {@code VP8L}, {@code VP8X} and {@code ANMF}.
  */
 final class ProfileImages {
 
@@ -159,6 +159,87 @@ final class ProfileImages {
         }
         pngChunk(out, "IDAT", data);
         pngChunk(out, "IEND", new byte[0]);
+        return out.toByteArray();
+    }
+
+    /**
+     * A PNG without image data: the signature, {@code IHDR} and {@code IEND}, no {@code IDAT}.
+     *
+     * @param width  the width in pixels as {@code IHDR} states it
+     * @param height the height in pixels as {@code IHDR} states it
+     * @return the image
+     */
+    static byte[] pngWithoutImageData(int width, int height) {
+        byte[] png = png(width, height, data(), false);
+        // the signature of 8 bytes and IHDR of 25, then IEND, the last 12 bytes
+        byte[] withoutIdat = Arrays.copyOf(png, 8 + 25 + 12);
+        System.arraycopy(png, png.length - 12, withoutIdat, 8 + 25, 12);
+        return withoutIdat;
+    }
+
+    /**
+     * An extended WebP without metadata: {@code VP8X} with the alpha flag and the canvas size, then the given whole
+     * chunks, possibly none.
+     *
+     * @param canvasWidth  the canvas width in pixels as {@code VP8X} states it
+     * @param canvasHeight the canvas height in pixels as {@code VP8X} states it
+     * @param chunks       whole chunks, each from its type on, such as {@link #losslessChunk(int, int, byte[])}
+     * @return the image
+     */
+    static byte[] extendedWebp(int canvasWidth, int canvasHeight, byte[]... chunks) {
+        var later = new ByteArrayOutputStream();
+        for (byte[] chunk : chunks) {
+            later.writeBytes(chunk);
+        }
+        return webp(vp8x(canvasWidth, canvasHeight, false), later.toByteArray(), false);
+    }
+
+    /**
+     * A whole {@code VP8L} chunk.
+     *
+     * @param width  the width in pixels, at most 16384
+     * @param height the height in pixels, at most 16384
+     * @param data   the image data, written as they are
+     * @return the chunk with its header and padding
+     */
+    static byte[] losslessChunk(int width, int height, byte[] data) {
+        return vp8l(width, height, data);
+    }
+
+    /**
+     * A whole {@code VP8 } chunk of a key frame.
+     *
+     * @param width  the width in pixels, at most 16383
+     * @param height the height in pixels, at most 16383
+     * @param data   the image data, written as they are
+     * @return the chunk with its header and padding
+     */
+    static byte[] lossyChunk(int width, int height, byte[] data) {
+        return vp8(width, height, data);
+    }
+
+    /**
+     * A whole {@code ANMF} chunk (RFC 9649, 2.7): the frame at the offsets 0 and 0 of the canvas, its width and height
+     * minus one, a duration and no flags, then the given frame data.
+     *
+     * @param width     the frame width in pixels
+     * @param height    the frame height in pixels
+     * @param frameData whole sub-chunks, each from its type on, possibly none
+     * @return the chunk with its header and padding
+     */
+    static byte[] animationFrame(int width, int height, byte[]... frameData) {
+        var payload = new ByteArrayOutputStream();
+        u24le(payload, 0);
+        u24le(payload, 0);
+        u24le(payload, width - 1);
+        u24le(payload, height - 1);
+        u24le(payload, Generators.integers(1, 1000).next());
+        payload.write(0);
+        for (byte[] chunk : frameData) {
+            payload.writeBytes(chunk);
+        }
+        var out = new ByteArrayOutputStream();
+        webpChunk(out, "ANMF", payload.toByteArray());
         return out.toByteArray();
     }
 

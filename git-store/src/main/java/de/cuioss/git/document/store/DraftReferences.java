@@ -230,10 +230,18 @@ final class DraftReferences {
      * draft that does not exist is no failure. The caller holds the lock of the draft ({@link RepositoryGuard#draft}),
      * so no save of the draft runs meanwhile; a draft write takes no such lock, so one that moves the draft between the
      * read and the delete makes the delete a conflict and keeps the draft.
+     * <p>
+     * A conflict can also come from the second deletion, after the draft reference is deleted: a process outside the
+     * store, such as an external {@code git}, that moves the applied-draft reference or holds a lock on it. The draft is
+     * gone then, and only the applied-draft reference is left. That is safe: the next draft of the key starts anew on
+     * the tip of its target branch, which does not descend from the applied commit, so its save takes its changes from
+     * the merge base and applies nothing of the discarded draft; the next discard deletes the reference left, and
+     * {@link DraftExpiry} deletes every applied-draft reference whose draft no longer exists.
      *
      * @param refName the full name of the draft reference
      * @return {@link StoreOutcome#OK} without a value once neither reference exists; the passed-on
-     *         {@link GitOutcome#CONFLICT} when a write moved the draft during the call, which is kept; or the passed-on
+     *         {@link GitOutcome#CONFLICT} when a write moved the draft during the call, which is kept, or when the
+     *         applied-draft reference could not be deleted after the draft reference was; or the passed-on
      *         {@link GitOutcome#FAILED} for an I/O failure, naming the reference and the class of the error only
      */
     StoreResult<Void> discard(String refName) {

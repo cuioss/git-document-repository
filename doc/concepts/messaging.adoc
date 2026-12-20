@@ -113,8 +113,11 @@ The library delivers each message once (D8). A failed or unavailable channel nev
 nothing is retried. Only the application knows whether a second message is wanted, so it decides from the outcomes.
 
 For the inbox this means that a later send must not deliver the message of a failed one. The same holds for a mark done
-that failed or ended as a conflict (D24). A failed save keeps its draft, and `git-store` offers no way to discard one
-today. PLAN-10 designs how the inbox avoids reusing it.
+that failed or ended as a conflict (D24). A failed save keeps its draft. `git-store` discards one with
+`StoreWriter.discardDraft(caller, key)`, which deletes the caller's draft of a document, `OK` also where there is none,
+so a following `newDraft` writes only the edits of its own call
+(xref:../../git-store/doc/usage.adoc[`git-store` usage]). PLAN-10 designs how the inbox uses it, or otherwise avoids
+reusing the draft of a failed send, so a later send delivers no message of a failed one.
 
 == Channels and the SPI
 

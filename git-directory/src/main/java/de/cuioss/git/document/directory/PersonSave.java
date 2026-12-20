@@ -591,18 +591,19 @@ final class PersonSave {
 
     /**
      * Tells whether edits change nothing on a tip: every put sets a file the tip holds to the content it holds, every
-     * put by blob id sets a file the tip holds to the blob it holds, compared by the blob id without reading the blob,
-     * and every delete names a path the tip holds no file at.
+     * put by blob id sets a file the tip holds to the blob it holds with the mode it holds, compared by the blob id
+     * without reading the blob, and every delete names a path the tip holds no file at.
      */
     private static boolean changesNothing(MainTip tip, List<GitTreeEdit> edits) throws IOException {
         for (GitTreeEdit edit : edits) {
             boolean unchanged = switch (edit) {
-                // the mode is not compared: an unchanged content keeps the file
+                // for a put of content, an entry file, the mode is not compared: an unchanged content keeps the file
                 case GitTreeEdit.Put(String path, byte[] content, GitTreeEdit.Mode mode) -> tip.has(path)
                         && tip.content(path).map(held -> Arrays.equals(held, content)).orElse(false);
                 // the same blob at the path is the same content: putting it again is no change
+                // and of the same mode: a symbolic link to the bytes of an image is no image file, so it is replaced
                 case GitTreeEdit.PutBlob(String path, String blobId, GitTreeEdit.Mode mode) ->
-                    blobId.equals(blobIdOn(tip, path));
+                    blobId.equals(blobIdOn(tip, path)) && mode == modeOn(tip, path);
                 case GitTreeEdit.Delete(String path) -> blobIdOn(tip, path) == null;
             };
             if (!unchanged) {
@@ -629,6 +630,23 @@ final class PersonSave {
         }
         try (ObjectReader reader = tip.repository().newObjectReader()) {
             return TipObjects.of(reader).blobId(commitId, path);
+        }
+    }
+
+    /**
+     * Returns the mode of a file on a tip, read from the tree of the tip commit.
+     *
+     * @return the mode, or {@code null} when the tip has no commit or holds no regular file, executable file or symbolic
+     *         link at the path
+     * @throws UncheckedIOException if the commit or a tree of the tip cannot be read
+     */
+    private static GitTreeEdit.@Nullable Mode modeOn(MainTip tip, String path) {
+        String commitId = tip.commitId();
+        if (commitId == null) {
+            return null;
+        }
+        try (ObjectReader reader = tip.repository().newObjectReader()) {
+            return TipObjects.of(reader).mode(commitId, path);
         }
     }
 
@@ -751,6 +769,18 @@ final class PersonSave {
         String blobId(String commitId, String path);
 
         /**
+         * Returns the mode of a file of a commit.
+         *
+         * @param commitId the full id of the commit
+         * @param path     the repository-relative path
+         * @return the mode, or {@code null} when the commit holds no regular file, executable file or symbolic link
+         *         there
+         * @throws UncheckedIOException if the commit or a tree cannot be read, also when JGit cannot parse it, as for
+         *                              {@link #blobId(String, String)}
+         */
+        GitTreeEdit.@Nullable Mode mode(String commitId, String path);
+
+        /**
          * The objects of a clone, read through one reader. The size is read with JGit 7.8.1
          * {@code ObjectReader.getObjectSize}, which opens a loader by default and which the reader of a repository on
          * disk ({@code org.eclipse.jgit.internal.storage.file.WindowCursor}) overrides to read the size without
@@ -802,7 +832,29 @@ final class PersonSave {
                         throw new UncheckedIOException(e);
                     }
                 }
+
+                @Override
+                public GitTreeEdit.@Nullable Mode mode(String commitId, String path) {
+                    try (var walk = new RevWalk(reader)) {
+                        RevTree tree = RepositoryReader.parseCommit(walk, ObjectId.fromString(commitId)).getTree();
+                        return RepositoryReader.findMode(reader, path, tree).map(found -> fileMode(found.getBits()))
+                                .orElse(null);
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
             };
+        }
+
+        /** The mode of a file of the bits of a tree entry, or {@code null} for a tree, a submodule or another entry. */
+        private static GitTreeEdit.@Nullable Mode fileMode(int bits) {
+            if (FileMode.REGULAR_FILE.equals(bits)) {
+                return GitTreeEdit.Mode.REGULAR_FILE;
+            }
+            if (FileMode.EXECUTABLE_FILE.equals(bits)) {
+                return GitTreeEdit.Mode.EXECUTABLE_FILE;
+            }
+            return FileMode.SYMLINK.equals(bits) ? GitTreeEdit.Mode.SYMLINK : null;
         }
     }
 

@@ -831,6 +831,8 @@ U+2028 or U+2029 |`value: holds a line break`
 |the value is longer than 320 characters |`value: longer than 320 characters`
 |the pattern of the type does not match the value whole (`Matcher.matches`) |`value: does not match the pattern of
 its type`
+|the match reads the characters of the value more than 6,553,600 times |`value: the pattern of its type takes too
+many steps to match`
 |a second contact of one type is preferred |`preferred: a second preferred contact of its type`
 |===
 
@@ -849,6 +851,18 @@ type. An empty list passes without reading the catalogs.
 * *Java regular expressions.* The dialect is that of `java.util.regex.Pattern`, the one the module runs, so no
   further library is needed; the catalog read compiles every pattern, so one that does not compile never reaches a
   check. The pattern must match the whole value, so `[0-9]+` does not admit `12a`.
+* *A bounded match.* Compiling a pattern says nothing about the time it takes to match: one that backtracks, such as
+  `a*a*a*a*a*` against a long run of `a` ending in another character, tries every split of the run among its
+  quantifiers, about 320^5^ / 120 of them for a value of the cap, while `saveContacts` or
+  another write holds the write lock of the directory, and every other write waits. `java.util.regex` has no timeout,
+  so `Contacts` matches the value as a `CharSequence` that counts the reads of its characters and ends the match once
+  they pass 64 times the square of the cap, 6,553,600 reads (`Contacts.MATCH_BUDGET`). A match that reads every
+  character once from each position it starts at needs at most the square of the length, so the factor of 64 leaves
+  room for a pattern that walks the value several times from each position, and every usual pattern matches or misses
+  a value of the cap far within the budget. A match that passes it is refused as `MALFORMED`, its detail naming the
+  position and the rule, never the value; it ends within milliseconds, so the lock is held briefly. The refusal is a
+  decision of this change: the owner's catalog may hold any compiling pattern, and the cost of a bad one stays with
+  the contact that meets it rather than with every writer.
 * *No line break.* A contact value is one line of text; the module refuses a line break rather than give it a
   meaning. A line break is every linebreak sequence `\R` matches: a line feed, a line tabulation, a form feed, a
   carriage return, a next line (U+0085), a line separator (U+2028) or a paragraph separator (U+2029), as the Javadoc of
@@ -884,7 +898,8 @@ is refused before them, `pseudonym: the pair has no entry`. The name and the mem
 no write: `save` of a bound entry stays `REFUSED` (<<GDR-DIR-7>>).
 
 *Tests.* `ContactsTest` (every rule, the cap at 320 and 321 characters, kept contacts on a retired type, the unreadable
-catalog), `ContactWritesTest` (every write, the retirement between the check and the attempt, a held contact of a
+catalog, a costly pattern refused at the budget within a bounded time, usual patterns matching and missing values of
+the cap within it), `ContactWritesTest` (every write, the retirement between the check and the attempt, a held contact of a
 type retired since kept by `save`, `confirm` with contacts and `saveContacts` while a new one of that type and a
 second copy of the held one are refused,
 an entry deleted or unbound and an author no longer bound between the check and the attempt, for `saveContacts` and
@@ -915,8 +930,20 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-1
   offset; a JPEG of up to 262144 bytes that grows above the limit this way is refused with the same detail, so no
   accepted image is larger than the limit and none reaches the upload, which would refuse it otherwise
   (`ProfileImageTest#shouldBoundTheSizeAfterTheExifIsRebuilt`).
-* A width or height above 4096 pixels, read from the PNG chunk `IHDR`, the JPEG frame header `SOFn` or the WebP chunk
-  `VP8`, `VP8L` or `VP8X`, is `image: width or height above 4096 pixels` (owner, 2026-12-18).
+* A width or height above 4096 pixels, read from the PNG chunk `IHDR`, the JPEG frame header `SOFn` or the first WebP
+  chunk, `VP8`, `VP8L` or `VP8X`, is `image: width or height above 4096 pixels` (owner, 2026-12-18). After a `VP8X`,
+  which states the canvas size, the reader checks every later `VP8` and `VP8L` bitstream and every `ANMF` frame the
+  same way, and a bitstream within a frame as well; one that does not fit the canvas, or its frame, is
+  `image: header not readable`. The extended format holds its image data after `VP8X`: a still image as a `VP8` or
+  `VP8L` bitstream, an animation as `ANMF` frames that each place a frame on the canvas, the horizontal and vertical
+  offsets counted in units of 2 pixels, and hold a bitstream among their frame data; a frame must lie within the
+  canvas (link:https://www.rfc-editor.org/rfc/rfc9649[RFC 9649, WebP Image Format], 2.7.1.1, 2.7.1.3 and 2.7.2,
+  checked on 2026-12-20). No bitstream is decoded.
+* An image without image data is `image: header not readable`: a PNG without an `IDAT` chunk before `IEND`, since a
+  PNG datastream holds one or more of them between `IHDR` and `IEND`
+  (link:https://www.w3.org/TR/png-3/[PNG, Third Edition], 11.2 Critical chunks, checked on 2026-12-20), and a WebP
+  whose `VP8X` is followed by no bitstream and no frame, or one of whose frames holds no bitstream: the frame data of
+  an `ANMF` hold a bitstream sub-chunk (RFC 9649, 2.7.1.1, checked on 2026-12-20).
 * A structure the reader cannot follow, a forged header or a truncated file, is `image: header not readable`.
 
 Every refusal is `MALFORMED`, a result, never an exception (`ProfileImageTest`: every truncation, forged headers).
@@ -1023,7 +1050,9 @@ the commit of the published index and returns a `BinaryContent`:
 *Tests.* `ProfileImageTest` (formats, stripping per format, the orientation kept in both byte orders and dropped
 without one or with an unreadable Exif, the ICC profile and Adobe segment kept before the first scan and dropped after
 it or with another payload, SVG, 256 KiB and one byte more, a JPEG whose rebuilt orientation would exceed 256 KiB,
-4096 and 4097 pixels per format, every truncation with its
+4096 and 4097 pixels per format, a `VP8` or `VP8L` above 4096 pixels or beyond the canvas after a small `VP8X` and a
+frame beyond the canvas or a bitstream beyond its frame, a PNG without `IDAT`, a `VP8X` without a bitstream and a frame
+without one, each beside a control that passes, every truncation with its
 detail, forged headers, a JPEG ending before any scan, a JPEG frame header shorter than 8 and a `VP8L` chunk without
 its signature, each beside a control that passes, a JFIF thumbnail before and after the first scan),
 `ProfileImageWritesTest` (store, read,

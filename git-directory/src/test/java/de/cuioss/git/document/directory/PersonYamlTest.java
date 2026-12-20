@@ -25,11 +25,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,6 +43,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * file would drop, which tells a real comment from a {@code #} inside a quoted value; GDR-DIR-16: the keys
  * {@code contacts}, {@code initials} and {@code image} written, read back and edited line by line.
  */
+@EnableGeneratorController
 @DisplayName("PersonYaml: the comment search and the keys of an entry")
 class PersonYamlTest {
 
@@ -287,6 +290,47 @@ class PersonYamlTest {
 
         assertEquals(head + "confirmed: \"" + NEW_DATE + "\" # verified by payroll\r\n" + tail, text(updated),
                 "the comment is kept after the new value");
+    }
+
+    /** A bound entry written as a flow mapping with a contact, after a byte order mark and the given lines. */
+    private static byte[] flowEntryAfterByteOrderMark(String linesAbove) {
+        return ("\uFEFF" + linesAbove + "{subject-hash: \"" + "a".repeat(64) + "\", confirmed: 2020-01-01, name: "
+                + DirectoryFixtures.word() + ", memberships: [], " + PersonIndex.CONTACTS + ": [{" + PersonIndex.TYPE
+                + ": email, " + PersonIndex.VALUE + ": " + DirectoryFixtures.word() + "}], since: 2020-01-01}\n")
+                .getBytes(UTF_8);
+    }
+
+    @Test
+    @DisplayName("A comment right after a byte order mark is a comment")
+    void shouldFindCommentAfterByteOrderMark() {
+        String comment = "# " + DirectoryFixtures.word() + "\n";
+
+        assertAll(
+                () -> assertTrue(PersonYaml.holdsComment("\uFEFF" + comment), "a comment after the mark"),
+                () -> assertFalse(PersonYaml.holdsComment("\uFEFF" + BOUND_HEAD + BOUND_TAIL), "no comment"));
+    }
+
+    @Test
+    @DisplayName("updated() refuses a flow-mapping entry with a comment after a byte order mark rather than drop the comment")
+    void shouldRefuseFlowEntryWithCommentAfterByteOrderMark() {
+        byte[] content = flowEntryAfterByteOrderMark("# " + DirectoryFixtures.word() + "\n");
+
+        byte @Nullable [] updated = PersonYaml.updated(content, confirmedOn(content), CONFIRMED);
+
+        assertNull(updated, () -> "nothing is emitted: " + text(updated));
+    }
+
+    @Test
+    @DisplayName("updated() rewrites a flow-mapping entry after a byte order mark without a comment in the canonical form")
+    void shouldRewriteFlowEntryWithoutCommentAfterByteOrderMark() {
+        byte[] content = flowEntryAfterByteOrderMark("");
+        PersonIndex.Entry confirmed = confirmedOn(content);
+
+        byte @Nullable [] updated = PersonYaml.updated(content, confirmed, CONFIRMED);
+
+        assertEquals(Optional.of(confirmed),
+                PersonIndex.parse(Objects.requireNonNull(updated, "rewritten"), PSEUDONYM),
+                () -> "the rewritten entry reads as the confirmed one: " + text(updated));
     }
 
     /** The entry a file holds, confirmed on {@link #NEW_DATE}. */

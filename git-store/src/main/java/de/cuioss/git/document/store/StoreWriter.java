@@ -262,7 +262,11 @@ public final class StoreWriter implements AutoCloseable {
      * its own call writes, whatever draft an earlier save that failed or was refused left behind, discards first and
      * then writes with {@link #newDraft}. A caller that holds no draft of the document discards nothing, which is no
      * failure. The call waits for a save of the draft that runs and settles first; a draft write that moves the draft
-     * during the call keeps it, and the call ends as a conflict. The discarded commits stay in the clone, unreferenced,
+     * during the call keeps it, and the call ends as a conflict. A conflict can also come after the draft reference is
+     * deleted, when a process outside the store, such as an external {@code git}, moves or locks the applied-draft
+     * reference: the draft is gone then and only that reference is left, which is safe, since the next draft starts
+     * anew on the tip of the target branch and its save applies nothing of the discarded one, and the next discard or
+     * {@link #expireDrafts} deletes the reference left. The discarded commits stay in the clone, unreferenced,
      * until the garbage collection of {@link #expireDrafts}; nothing is pushed.
      * <p>
      * The pseudonym is resolved first through the active {@link PersonDirectory} ({@link #pseudonym(Caller)}); a
@@ -273,7 +277,8 @@ public final class StoreWriter implements AutoCloseable {
      * @return {@link StoreOutcome#OK} without a value once the caller holds no draft of the document; the non-success of
      *         the directory; {@link StoreOutcome#MALFORMED} for a pseudonym outside {@code [A-Za-z0-9-]+}; the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} when a draft write moved the draft during the
-     *         call, the draft kept; or the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} for an I/O
+     *         call, the draft kept, or when the applied-draft reference could not be deleted after the draft was; or the
+     *         passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED} for an I/O
      *         failure, the detail naming the reference and the class of the error only
      * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
      */

@@ -85,6 +85,21 @@ class InitialsTest {
         return takenWhere(value -> value.length() < length || listed.contains(value));
     }
 
+    /**
+     * The letters of the reduced domain: the combinations of rules 3 and 4 that start with A come first in either
+     * domain, so a candidate of A's found in the reduced domain is the one the production domain gives.
+     */
+    private static final String REDUCED_ALPHABET = "AB";
+
+    /**
+     * Assigns on the reduced domain, the letters {@value #REDUCED_ALPHABET} up to {@link Initials#MAX_LENGTH}: the
+     * spread over the name is the same as in the production domain, and every combination of a length is asked
+     * among 2 letters instead of 26, so a set of taken values of every shorter length is used up in a few steps.
+     */
+    private static String reduced(String name, Set<String> taken) {
+        return Initials.assign(name, PSEUDONYM, taken, REDUCED_ALPHABET, Initials.MAX_LENGTH);
+    }
+
     @Nested
     @DisplayName("the candidate order")
     class CandidateOrder {
@@ -137,15 +152,15 @@ class InitialsTest {
                             "the 3 letters of rule 2 come before any 3 letters"),
                     () -> assertEquals("AAA", Initials.assign(ADA, PSEUDONYM, everyShorterThan(3, "AVE")),
                             "then any 3 letters, starting with the first letter"),
-                    () -> assertEquals("ALEE", Initials.assign(ADA, PSEUDONYM, everyShorterThan(4)),
+                    () -> assertEquals("ALEE", reduced(ADA, everyShorterThan(4)),
                             "4 letters at the indices 0, 3, 6, 10"),
-                    () -> assertEquals("AAAA", Initials.assign(ADA, PSEUDONYM, everyShorterThan(4, "ALEE")),
+                    () -> assertEquals("AAAA", reduced(ADA, everyShorterThan(4, "ALEE")),
                             "then any 4 letters"),
-                    () -> assertEquals("AAVLE", Initials.assign(ADA, PSEUDONYM, everyShorterThan(5)),
+                    () -> assertEquals("AAVLE", reduced(ADA, everyShorterThan(5)),
                             "5 letters at the indices 0, 2, 5, 7, 10"),
-                    () -> assertEquals("AAOEAE", Initials.assign(ADA, PSEUDONYM, everyShorterThan(6)),
+                    () -> assertEquals("AAOEAE", reduced(ADA, everyShorterThan(6)),
                             "6 letters at the indices 0, 2, 4, 6, 8, 10"),
-                    () -> assertEquals("AAAAAA", Initials.assign(ADA, PSEUDONYM, everyShorterThan(6, "AAOEAE")),
+                    () -> assertEquals("AAAAAA", reduced(ADA, everyShorterThan(6, "AAOEAE")),
                             "then any 6 letters"));
         }
 
@@ -160,14 +175,45 @@ class InitialsTest {
         }
 
         @Test
-        @DisplayName("the assignment fails only when every combination of 2 to 6 letters is taken, which no index can hold")
+        @DisplayName("the assignment fails only when every combination of its domain is taken, which no index can hold")
         void shouldFailWhenEveryCombinationIsTaken() {
             Set<String> everything = everyShorterThan(Initials.MAX_LENGTH + 1);
+            Set<String> upToFour = everyShorterThan(5);
 
-            var thrown = assertThrows(IllegalStateException.class,
-                    () -> Initials.assign(ADA, PSEUDONYM, everything));
+            var thrown = assertThrows(IllegalStateException.class, () -> reduced(ADA, everything));
+            var shorter = assertThrows(IllegalStateException.class,
+                    () -> Initials.assign(ADA, PSEUDONYM, upToFour, REDUCED_ALPHABET, 4));
 
-            assertFalse(thrown.getMessage().contains("Ada"), "the message names no name");
+            assertAll(
+                    () -> assertEquals("initials: every combination of 2 to 6 letters is taken", thrown.getMessage(),
+                            "the domain of 2 to 6 letters used up"),
+                    () -> assertEquals("initials: every combination of 2 to 4 letters is taken", shorter.getMessage(),
+                            "the longest length bounds the search"),
+                    () -> assertFalse(thrown.getMessage().contains("Ada"), "the message names no name"));
+        }
+
+        @Test
+        @DisplayName("the assignment without a domain searches the letters A to Z and the lengths 2 to 6")
+        void shouldSearchTheProductionDomain() {
+            Set<String> allButZz = takenWhere(value -> "AVE".equals(value)
+                    || (value.length() < 3 && !"ZZ".equals(value)));
+            Set<String> everyTwo = everyShorterThan(3);
+            Set<String> everyTwoAndAve = everyShorterThan(3, "AVE");
+
+            assertAll(
+                    () -> assertEquals("ABCDEFGHIJKLMNOPQRSTUVWXYZ", Initials.ALPHABET, "the letters A to Z"),
+                    () -> assertEquals(2, Initials.MIN_LENGTH, "the fewest letters"),
+                    () -> assertEquals(6, Initials.MAX_LENGTH, "the most letters"),
+                    () -> assertEquals("ZZ", Initials.assign(ADA, PSEUDONYM, allButZz),
+                            "every 2 letters up to ZZ are asked, so the alphabet ends at Z"),
+                    () -> assertEquals(Initials.assign(ADA, PSEUDONYM, everyTwoAndAve, Initials.ALPHABET,
+                            Initials.MAX_LENGTH), Initials.assign(ADA, PSEUDONYM, everyTwoAndAve),
+                            "the same candidate as the production domain passed explicitly"),
+                    () -> assertEquals(Initials.assign(ADA, PSEUDONYM, everyTwo, Initials.ALPHABET,
+                            Initials.MAX_LENGTH), Initials.assign(ADA, PSEUDONYM, everyTwo),
+                            "the same spread as the production domain passed explicitly"),
+                    () -> assertEquals("AAOEAE", reduced(ADA, everyShorterThan(6)),
+                            "the reduced domain reaches the production longest length"));
         }
 
         @Test
@@ -300,7 +346,7 @@ class InitialsTest {
         void shouldAssignOnlyValuesOfTheForm() {
             assertAll(
                     () -> assertTrue(Initials.isValid(Initials.assign(ADA, PSEUDONYM, Set.of()))),
-                    () -> assertTrue(Initials.isValid(Initials.assign(ADA, PSEUDONYM, everyShorterThan(6)))),
+                    () -> assertTrue(Initials.isValid(reduced(ADA, everyShorterThan(6)))),
                     () -> assertTrue(Initials.isValid(Initials.assign("李小龍", PSEUDONYM_WITHOUT_LETTERS, Set.of()))));
         }
     }

@@ -309,7 +309,16 @@ final class DirectoryFixtures {
         return commitBytesOnMain(repository, content, symlinks);
     }
 
-    private static ObjectId commitBytesOnMain(Repository repository, Map<String, byte[]> files, Set<String> symlinks)
+    /**
+     * Writes a commit holding exactly the files, given as bytes, onto {@code main} of a repository, those at the given
+     * paths as symbolic links whose target is their content, every other one as a regular file.
+     *
+     * @param repository the repository
+     * @param files      the content of every file by its repository-relative path
+     * @param symlinks   the paths among {@code files} written as symbolic links
+     * @return the id of the commit
+     */
+    static ObjectId commitBytesOnMain(Repository repository, Map<String, byte[]> files, Set<String> symlinks)
             throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();

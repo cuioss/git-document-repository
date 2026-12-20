@@ -478,7 +478,11 @@ xref:../requirements/git-directory.adoc#GDR-DIR-18[GDR-DIR-18]):
 
 Diacritics are removed first: Unicode NFD splits a letter such as `É` into its base letter and its mark, the mark is
 dropped, and the few letters NFD does not decompose, such as `Ø`, `Ł`, `Æ` and `Þ`, are replaced by ASCII letters from
-a table of their own, so `Élodie Ørsted` gives `EO`. A name without letters takes its initials
+a table of their own, so `Élodie Ørsted` gives `EO`. NFD is the canonical decomposition of
+link:https://www.unicode.org/reports/tr15/[Unicode Standard Annex #15, Unicode Normalization Forms] (revision 58, for
+Unicode 18.0.0), which applies the `Decomposition_Mapping` values of `UnicodeData.txt`; in that file of Unicode 18.0.0,
+`É` (U+00C9) maps to `E` (U+0045) and the combining acute accent (U+0301), while `Ø` (U+00D8), `Ł` (U+0141), `Æ`
+(U+00C6) and `Þ` (U+00DE) have no decomposition (both checked on 2026-12-20). A name without letters takes its initials
 from its pseudonym. The initials are assigned once, when the entry is created, a prefilled entry included, and stay
 when another person joins or the entry is bound. A person or an administrator may change them to free ones; an erasure
 frees them. Colours and shapes stay with the application.

@@ -232,18 +232,21 @@ decides (`GitPersonDirectoryTest#shouldAnswerUnavailableBeforeMalformedCreate` a
 +
 [source,java]
 ----
-String held = heldAfterLogin(persons, subject);
-var created = recorded(persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
-var entry = persons.entry(held);
-var login = recorded(persons.login(AUTHORITY, subject));
+var first = persons.login(AUTHORITY, subject); // ENTRY_REQUIRED, the pseudonym held
+var created = persons.create(AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation());
+if (created.isOk()) {
+    String pseudonym = created.value(); // the held pseudonym
+    var entry = persons.entry(pseudonym);
+    var login = persons.login(AUTHORITY, subject); // OK with the pseudonym
+}
 ----
 +
 Source: `FirstLoginTest#shouldCreateBoundEntry`, with `AUTHORITY = "https://idp.example"` and memberships of
-`team:payments` and `role:security-champion`. `heldAfterLogin` is the test's helper that calls `login` and reads the
-pseudonym the directory drew from the test's own source, since the directory answers none; an application does
-not need it, since `create` returns the pseudonym. The fifth argument is the list of contacts the user entered
-(<<_set_contacts>>), here none. The created entry carries the held pseudonym and the initials assigned at creation, and
-the next `login` is `OK`.
+`team:payments` and `role:security-champion`, which asserts that the value of `create` is the held pseudonym and reads
+the entry by it; the test reads that pseudonym from its own source of pseudonyms first, through the helper
+`heldAfterLogin`, which an application has no need of, since `create` returns the pseudonym (`GitPersonDirectory.create`).
+The fifth argument is the list of contacts the user entered (<<_set_contacts>>), here none. The created entry carries
+the held pseudonym and the initials assigned at creation, and the next `login` is `OK`.
 +
 `bind(pseudonym, authority, subject, name, memberships, contacts, attestation)` binds a prefilled entry instead. It
 writes the entered contacts in place of those the entry held and keeps its initials and image. While its save runs it
@@ -369,7 +372,10 @@ A person may hold several contacts of one type, at most one `preferred`. Every w
 before the save and on the tip of every attempt; a refusal before the save is `MALFORMED` with `contacts[<index>].<rule>`, such
 as `contacts[1].value: does not match the pattern of its type`, never the value
 (xref:design.adoc#GDR-DIR-16[Design, GDR-DIR-16] lists every rule). A catalog of communication types that cannot be
-read refuses them as `contacts: catalog: unreadable`, without an index. A value is at most 320 characters. A type retired
+read refuses them as `contacts: catalog: unreadable`, without an index. A value is at most 320 characters. The match
+of a value against its pattern is bounded: one that reads the characters of the value more than 6,553,600 times, as a
+pattern that backtracks heavily may, is refused as `MALFORMED` with `contacts[<index>].value: the pattern of its type
+takes too many steps to match`, so a costly catalog pattern never holds the directory's writes. A type retired
 since is refused for a new contact and kept for one the entry already holds unchanged, once per held contact: a
 second copy of it is a new contact. On the tip of an attempt the
 detail is fixed: `contacts: refused by the communication types at the save`; catalogs detached or stale at an attempt

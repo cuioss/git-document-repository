@@ -312,6 +312,57 @@ class ProfileImageTest {
                         "one pixel higher"));
     }
 
+    @Test
+    @DisplayName("GDR-DIR-17: a PNG without IDAT, an extended WebP without a bitstream and a frame without one hold no image data and are refused")
+    void shouldRefuseImagesWithoutImageData() {
+        int width = dimension();
+        int height = dimension();
+        byte[] lossless = ProfileImages.losslessChunk(width, height, data());
+        byte[] lossy = ProfileImages.lossyChunk(width, height, data());
+
+        assertAll(
+                () -> assertRefused(ProfileImage.UNREADABLE, check(ProfileImages.pngWithoutImageData(width, height)),
+                        "a PNG of IHDR and IEND"),
+                () -> assertRefused(ProfileImage.UNREADABLE, check(ProfileImages.extendedWebp(width, height)),
+                        "a VP8X alone"),
+                () -> assertRefused(ProfileImage.UNREADABLE, check(ProfileImages.extendedWebp(width, height,
+                        ProfileImages.animationFrame(width, height))), "a frame without a bitstream"),
+                () -> assertTrue(check(ProfileImages.extendedWebp(width, height, lossless)).isOk(),
+                        "the control: a VP8X with a VP8L"),
+                () -> assertTrue(check(ProfileImages.extendedWebp(width, height,
+                        ProfileImages.animationFrame(width, height, lossy))).isOk(),
+                        "the control: a VP8X with a frame that holds a VP8"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: after a VP8X a bitstream above 4096 pixels is refused as too wide, one or a frame beyond the canvas as unreadable")
+    void shouldCheckTheBitstreamsAfterTheCanvas() {
+        int canvas = Generators.integers(1, 64).next();
+        int above = Generators.integers(ProfileImage.MAX_DIMENSION + 1, 16_383).next();
+
+        assertAll(
+                () -> assertRefused(ProfileImage.TOO_WIDE, check(ProfileImages.extendedWebp(canvas, canvas,
+                        ProfileImages.losslessChunk(above, canvas, data()))), "a VP8L wider than the limit"),
+                () -> assertRefused(ProfileImage.TOO_WIDE, check(ProfileImages.extendedWebp(canvas, canvas,
+                        ProfileImages.losslessChunk(canvas, above, data()))), "a VP8L higher than the limit"),
+                () -> assertRefused(ProfileImage.TOO_WIDE, check(ProfileImages.extendedWebp(canvas, canvas,
+                        ProfileImages.lossyChunk(above, canvas, data()))), "a VP8 wider than the limit"),
+                () -> assertRefused(ProfileImage.UNREADABLE, check(ProfileImages.extendedWebp(canvas, canvas,
+                        ProfileImages.lossyChunk(canvas + 1, canvas, data()))), "a VP8 wider than the canvas"),
+                () -> assertRefused(ProfileImage.UNREADABLE, check(ProfileImages.extendedWebp(canvas, canvas,
+                        ProfileImages.losslessChunk(canvas, canvas + 1, data()))), "a VP8L higher than the canvas"),
+                () -> assertRefused(ProfileImage.UNREADABLE, check(ProfileImages.extendedWebp(canvas, canvas,
+                        ProfileImages.animationFrame(canvas + 1, canvas, ProfileImages.losslessChunk(1, 1, data())))),
+                        "a frame wider than the canvas"),
+                () -> assertRefused(ProfileImage.UNREADABLE, check(ProfileImages.extendedWebp(canvas, canvas,
+                        ProfileImages.animationFrame(canvas, canvas,
+                                ProfileImages.losslessChunk(canvas, canvas + 1, data())))),
+                        "a bitstream higher than its frame"),
+                () -> assertTrue(check(ProfileImages.extendedWebp(canvas, canvas,
+                        ProfileImages.losslessChunk(canvas, canvas, data()))).isOk(),
+                        "the control: a VP8L of the canvas size"));
+    }
+
     @ParameterizedTest(name = "{0}")
     @EnumSource(Sample.class)
     @DisplayName("GDR-DIR-17: every truncation of an image is a MALFORMED result, never an exception")
@@ -475,8 +526,10 @@ class ProfileImageTest {
     static Stream<Arguments> otherColourPayloads() {
         return Stream.of(
                 Arguments.of("APP2 FlashPix", 0xE2, concat("FPXR\0".getBytes(US_ASCII), data(16))),
-                Arguments.of("APP2 ICC_PROFILE without its zero byte",
-                        0xE2, concat("ICC_PROFILE".getBytes(US_ASCII), data(16))),
+                // a nonzero byte right after the identifier, so the generated data never complete ICC_PROFILE and its
+                // zero byte
+                Arguments.of("APP2 ICC_PROFILE without its zero byte", 0xE2, concat("ICC_PROFILE".getBytes(US_ASCII),
+                        concat(new byte[]{(byte) Generators.integers(1, 0xFE).next().intValue()}, data(15)))),
                 Arguments.of("APP14 Adobe longer than defined",
                         0xEE, new byte[]{'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, 1, 7}),
                 Arguments.of("APP14 Adobe shorter than defined", 0xEE, new byte[]{'A', 'd', 'o', 'b', 'e', 0, 100}),

@@ -698,7 +698,7 @@ final class PersonIndex {
      * @return the initials, possibly none
      */
     Set<String> initialsOtherThan(String excluded) {
-        Set<String> taken = new HashSet<>(initialsByHolder.size());
+        Set<String> taken = HashSet.newHashSet(initialsByHolder.size());
         initialsByHolder.forEach((holder, held) -> {
             if (!holder.equals(excluded)) {
                 taken.add(held);

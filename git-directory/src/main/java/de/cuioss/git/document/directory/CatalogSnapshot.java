@@ -232,9 +232,9 @@ final class CatalogSnapshot {
         Map<String, Map<String, String>> sources = new HashMap<>();
         var reader = new Reader(source, alias, new Found(readable, unreadable, leftOut, sources), previous,
                 validation, log, reuse);
-        reader.listCatalog(DirectoryConfiguration.ROLE, ROLES, Shape.ROLE);
-        reader.listCatalog(DirectoryConfiguration.TEAM, TEAMS, Shape.TEAM);
-        reader.listCatalog(DirectoryConfiguration.COMMUNICATION_TYPE, COMMUNICATION_TYPES, Shape.COMMUNICATION_TYPE);
+        for (BuiltIn builtIn : BuiltIn.values()) {
+            reader.listCatalog(builtIn.catalog, builtIn.listFile, builtIn.shape);
+        }
         for (DirectoryConfiguration.Catalog catalog : configuration.catalogs()) {
             reader.application(catalog);
         }
@@ -242,8 +242,8 @@ final class CatalogSnapshot {
     }
 
     /**
-     * Returns what a read of the catalogs reads of a tip: the list files {@value #ROLES}, {@value #TEAMS} and
-     * {@value #COMMUNICATION_TYPES}, the list
+     * Returns what a read of the catalogs reads of a tip: the list file of every built-in catalog ({@link BuiltIn}),
+     * {@value #ROLES}, {@value #TEAMS} and {@value #COMMUNICATION_TYPES}, the list
      * file or the directory of every application catalog of the configuration and the file of its schema. A directory
      * catalog reads only the entry files {@code <id>.yaml} directly in its directory, so its directory is bound by
      * {@value #MAX_ENTRY_FILES}; the tip holds at most one entry file beyond it, which is still read as above the bound.
@@ -252,7 +252,10 @@ final class CatalogSnapshot {
      * @return the scope, for {@link MainTip#read(org.eclipse.jgit.lib.Repository, MainTip.Scope)}
      */
     static MainTip.Scope scope(DirectoryConfiguration configuration) {
-        Set<String> files = new HashSet<>(List.of(ROLES, TEAMS, COMMUNICATION_TYPES));
+        Set<String> files = new HashSet<>();
+        for (BuiltIn builtIn : BuiltIn.values()) {
+            files.add(builtIn.listFile);
+        }
         Map<String, Integer> directories = new HashMap<>();
         for (DirectoryConfiguration.Catalog catalog : configuration.catalogs()) {
             files.add(catalog.schema());
@@ -457,6 +460,58 @@ final class CatalogSnapshot {
     /** The shape of an entry: the keys it may hold. */
     private enum Shape {
         ROLE, TEAM, COMMUNICATION_TYPE, APPLICATION
+    }
+
+    /**
+     * The built-in catalogs, each defined once with its name, its list file and the shape of its entries, in the order
+     * they are read: the read registers them from this list, the scope takes their list files, the configuration
+     * reserves their names and {@link CatalogCheck} names their list files, so no consumer can leave one out.
+     */
+    enum BuiltIn {
+
+        /** The catalog {@code role}, read from {@value CatalogSnapshot#ROLES}. */
+        ROLE(DirectoryConfiguration.ROLE, ROLES, Shape.ROLE),
+
+        /** The catalog {@code team}, read from {@value CatalogSnapshot#TEAMS}. */
+        TEAM(DirectoryConfiguration.TEAM, TEAMS, Shape.TEAM),
+
+        /** The catalog {@code communication-type}, read from {@value CatalogSnapshot#COMMUNICATION_TYPES}. */
+        COMMUNICATION_TYPE(DirectoryConfiguration.COMMUNICATION_TYPE, COMMUNICATION_TYPES, Shape.COMMUNICATION_TYPE);
+
+        private final String catalog;
+        private final String listFile;
+        private final Shape shape;
+
+        BuiltIn(String catalog, String listFile, Shape shape) {
+            this.catalog = catalog;
+            this.listFile = listFile;
+            this.shape = shape;
+        }
+
+        /** The name of the catalog. */
+        String catalog() {
+            return catalog;
+        }
+
+        /** The repository-relative path of its list file. */
+        String listFile() {
+            return listFile;
+        }
+
+        /**
+         * Returns the built-in catalog of a name.
+         *
+         * @param catalog the name of a catalog
+         * @return the built-in catalog, or empty for the name of an application catalog or of none
+         */
+        static Optional<BuiltIn> named(String catalog) {
+            for (BuiltIn builtIn : values()) {
+                if (builtIn.catalog.equals(catalog)) {
+                    return Optional.of(builtIn);
+                }
+            }
+            return Optional.empty();
+        }
     }
 
     /**

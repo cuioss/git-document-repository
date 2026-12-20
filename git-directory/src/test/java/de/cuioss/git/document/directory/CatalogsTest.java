@@ -1347,6 +1347,23 @@ class CatalogsTest {
 
     @Test
     // no data the reader accepts makes the validator of git-forms throw, so the failure is forced through the
+    // the one definition of the built-in catalogs drives the scope; the literal paths are the contract it must keep
+    @DisplayName("GDR-DIR-1: the scope of a read holds the list file of every built-in catalog")
+    void shouldScopeTheListFileOfEveryBuiltInCatalog() {
+        var configuration = value(DirectoryConfiguration.from(tree(section(word()),
+                DirectoryFixtures.EMPTY_DIRECTORY_ID)));
+
+        var files = CatalogSnapshot.scope(configuration).files();
+
+        assertAll(
+                () -> assertEquals(List.of("catalog/roles.yaml", "catalog/teams.yaml",
+                        "catalog/communication-types.yaml"), Arrays.stream(CatalogSnapshot.BuiltIn.values())
+                        .map(CatalogSnapshot.BuiltIn::listFile).toList(), "the built-in catalogs and their list files"),
+                () -> assertTrue(Arrays.stream(CatalogSnapshot.BuiltIn.values())
+                        .allMatch(builtIn -> files.contains(builtIn.listFile())), () -> "the scope: " + files));
+    }
+
+    @Test
     // package-private seam CatalogSnapshot.read(tip, configuration, alias, previous, validation)
     @DisplayName("GDR-DIR-1 and GDR-NFR-3: the IllegalArgumentException the validator declares refuses only its catalog, logged without the exception text")
     void shouldRefuseOnlyCatalogWhoseValidationFails(@Remote LocalRemote remote) throws Exception {

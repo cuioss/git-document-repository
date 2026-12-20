@@ -16,6 +16,7 @@
 package de.cuioss.git.document.directory;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Objects;
@@ -36,8 +37,10 @@ import org.jspecify.annotations.Nullable;
  * ({@code RIFF}, a size, {@code WEBP}). Every other content, SVG among it, is refused. An image of more than
  * {@value #MAX_BYTES} bytes is refused, and so is one whose width or height, read from its header, lies above
  * {@value #MAX_DIMENSION} pixels: from the chunk {@code IHDR} of a PNG, the frame header {@code SOFn} of a JPEG and the
- * chunk {@code VP8}, {@code VP8L} or {@code VP8X} of a WebP. A structure the reader cannot follow, a header that is
- * forged or a file that is truncated, is refused as well, never passed through.
+ * chunk {@code VP8}, {@code VP8L} or {@code VP8X} of a WebP, and after a {@code VP8X} from every later {@code VP8},
+ * {@code VP8L} and {@code ANMF} chunk as well, each of which must also fit the canvas. A structure the reader cannot
+ * follow, a header that is forged, a file that is truncated, or one that holds no image data, a PNG without
+ * {@code IDAT} or an extended WebP without a bitstream, is refused as well, never passed through.
  * <p>
  * The metadata is removed losslessly in memory: whole segments and chunks are dropped. Beyond them only the fill bytes
  * in front of a JPEG marker between segments go, those within the scan data stay, a JFIF segment loses its thumbnail,
@@ -368,13 +371,18 @@ final class ProfileImage {
 
     /**
      * Reads a PNG: the first chunk is {@code IHDR} with the dimensions, every chunk is walked up to {@code IEND}, and
-     * the metadata chunks are dropped. Bytes after {@code IEND} belong to no chunk and are dropped as well.
+     * the metadata chunks are dropped. At least one {@code IDAT}, the image data, must come before {@code IEND}: a PNG
+     * datastream holds one or more {@code IDAT} chunks between {@code IHDR} and {@code IEND}
+     * (<a href="https://www.w3.org/TR/png-3/">PNG, Third Edition</a>, 11.2 Critical chunks, checked on 2026-12-20), so
+     * one without is refused as
+     * {@value #UNREADABLE}. Bytes after {@code IEND} belong to no chunk and are dropped as well.
      */
     private static byte[] png(byte[] image) {
         var out = new ByteArrayOutputStream(image.length);
         out.write(image, 0, PNG_SIGNATURE.length);
         int position = PNG_SIGNATURE.length;
         boolean first = true;
+        boolean imageData = false;
         while (true) {
             long length = u32be(image, position);
             String type = chunkType(image, position + 4);
@@ -384,20 +392,34 @@ final class ProfileImage {
                 throw new Refused(UNREADABLE);
             }
             if (first) {
-                if (!"IHDR".equals(type) || length != 13) {
-                    throw new Refused(UNREADABLE);
-                }
-                dimensions(u32be(image, position + 8), u32be(image, position + 12));
+                pngHeader(image, position, type, length);
                 first = false;
             }
+            imageData |= "IDAT".equals(type);
             if (!PNG_METADATA.contains(type)) {
                 out.write(image, position, (int) (end - position));
             }
             if ("IEND".equals(type)) {
-                return out.toByteArray();
+                return pngEnd(out, imageData);
             }
             position = (int) end;
         }
+    }
+
+    /** Checks the first chunk of a PNG: {@code IHDR} of 13 bytes with the dimensions. */
+    private static void pngHeader(byte[] image, int position, String type, long length) {
+        if (!"IHDR".equals(type) || length != 13) {
+            throw new Refused(UNREADABLE);
+        }
+        dimensions(u32be(image, position + 8), u32be(image, position + 12));
+    }
+
+    /** Ends a PNG at {@code IEND}: the stripped image, refused when no {@code IDAT} came before. */
+    private static byte[] pngEnd(ByteArrayOutputStream out, boolean imageData) {
+        if (!imageData) {
+            throw new Refused(UNREADABLE);
+        }
+        return out.toByteArray();
     }
 
     /**
@@ -410,80 +432,126 @@ final class ProfileImage {
      * after at least one scan.
      */
     private static byte[] jpeg(byte[] image) {
-        var out = new ByteArrayOutputStream(image.length);
-        out.write(0xFF);
-        out.write(0xD8);
-        int position = 2;
-        boolean frame = false;
-        boolean scan = false;
-        boolean exifSeen = false;
-        while (true) {
+        return new JpegWalk(image).walk();
+    }
+
+    /** The walk of the segments of one JPEG, holding the position and what the walk has seen. */
+    private static final class JpegWalk {
+
+        private final byte[] image;
+        private final ByteArrayOutputStream out;
+        private int position = 2;
+        private boolean frame;
+        private boolean scan;
+        private boolean exifSeen;
+
+        JpegWalk(byte[] image) {
+            this.image = image;
+            this.out = new ByteArrayOutputStream(image.length);
+        }
+
+        /** Walks from the marker after {@code SOI} to the first {@code EOI} and returns the stripped image. */
+        byte[] walk() {
+            out.write(0xFF);
+            out.write(0xD8);
+            while (true) {
+                int marker = nextMarker();
+                if (marker == 0xD9) {
+                    return end();
+                }
+                if ((marker >= 0xD0 && marker <= 0xD7) || marker == 0x01) {
+                    // a marker without a segment
+                    out.write(0xFF);
+                    out.write(marker);
+                } else if (marker == 0x00 || marker == 0xD8) {
+                    // a stuffed byte outside a scan or a second start
+                    throw new Refused(UNREADABLE);
+                } else {
+                    segment(marker);
+                }
+            }
+        }
+
+        /** Reads the next marker, after the fill bytes before it, which carry nothing. */
+        private int nextMarker() {
             if (u8(image, position) != 0xFF) {
                 throw new Refused(UNREADABLE);
             }
-            // fill bytes before a marker carry nothing
             while (u8(image, position) == 0xFF) {
                 position++;
             }
             int marker = u8(image, position);
             position++;
-            if (marker == 0xD9) {
-                if (!scan) {
-                    // the end before any scan
-                    throw new Refused(UNREADABLE);
-                }
-                out.write(0xFF);
-                out.write(0xD9);
-                return out.toByteArray();
-            }
-            if ((marker >= 0xD0 && marker <= 0xD7) || marker == 0x01) {
-                // a marker without a segment
-                out.write(0xFF);
-                out.write(marker);
-                continue;
-            }
-            if (marker == 0x00 || marker == 0xD8) {
-                // a stuffed byte outside a scan or a second start
+            return marker;
+        }
+
+        /** Ends the image at its {@code EOI}, which must come after a scan. */
+        private byte[] end() {
+            if (!scan) {
+                // the end before any scan
                 throw new Refused(UNREADABLE);
             }
+            out.write(0xFF);
+            out.write(0xD9);
+            return out.toByteArray();
+        }
+
+        /** Reads a segment with a length field: the frame header, the copy or rebuild, and the scan that follows. */
+        private void segment(int marker) {
             int length = u16be(image, position);
             if (length < 2 || position + length > image.length) {
                 throw new Refused(UNREADABLE);
             }
             if (isFrameHeader(marker)) {
-                if (length < 8) {
-                    throw new Refused(UNREADABLE);
-                }
-                dimensions(u16be(image, position + 5), u16be(image, position + 3));
-                frame = true;
+                frameHeader(length);
             }
+            copy(marker, length);
+            position += length;
+            if (marker == 0xDA) {
+                scanData();
+            }
+        }
+
+        /** Checks a frame header {@code SOFn}: at least 8 bytes, with the dimensions. */
+        private void frameHeader(int length) {
+            if (length < 8) {
+                throw new Refused(UNREADABLE);
+            }
+            dimensions(u16be(image, position + 5), u16be(image, position + 3));
+            frame = true;
+        }
+
+        /** Keeps, rebuilds or drops a segment. */
+        private void copy(int marker, int length) {
             if (marker == APP1 && !scan && !exifSeen && startsWith(image, position + 2, position + length, EXIF)) {
                 // the first Exif segment of the primary header gives way to one holding only its orientation
                 exifSeen = true;
-                byte @Nullable [] orientation = orientationSegment(image, position, length);
-                if (orientation != null) {
-                    out.writeBytes(orientation);
-                }
+                writeRebuilt(orientationSegment(image, position, length));
             } else if (marker == APP0) {
-                byte @Nullable [] jfif = jfifSegment(image, position, length);
-                if (jfif != null) {
-                    out.writeBytes(jfif);
-                }
+                writeRebuilt(jfifSegment(image, position, length));
             } else if (isKeptSegment(image, marker, position, length, scan)) {
                 out.write(0xFF);
                 out.write(marker);
                 out.write(image, position, length);
             }
-            position += length;
-            if (marker == 0xDA) {
-                if (!frame) {
-                    throw new Refused(UNREADABLE);
-                }
-                scan = true;
-                int end = entropyCodedEnd(image, position);
-                out.write(image, position, end - position);
-                position = end;
+        }
+
+        /** Writes a rebuilt segment; {@code null} drops it. */
+        private void writeRebuilt(byte @Nullable [] segment) {
+            if (segment != null) {
+                out.writeBytes(segment);
             }
+        }
+
+        /** Copies the entropy-coded data after the header of a scan, which needs a frame header before it. */
+        private void scanData() {
+            if (!frame) {
+                throw new Refused(UNREADABLE);
+            }
+            scan = true;
+            int end = entropyCodedEnd(image, position);
+            out.write(image, position, end - position);
+            position = end;
         }
     }
 
@@ -578,37 +646,58 @@ final class ProfileImage {
         if (end - tiff < TIFF_HEADER_BYTES) {
             return null;
         }
-        boolean little;
-        if (image[tiff] == 'I' && image[tiff + 1] == 'I') {
-            little = true;
-        } else if (image[tiff] == 'M' && image[tiff + 1] == 'M') {
-            little = false;
-        } else {
+        @Nullable ByteOrder order = byteOrder(image, tiff);
+        if (order == null) {
             return null;
         }
+        boolean little = order == ByteOrder.LITTLE_ENDIAN;
         if (u16(image, tiff + 2, little) != TIFF_MAGIC) {
             return null;
         }
+        int value = orientation(image, tiff, end, little);
+        return value >= 2 && value <= 8 ? exifSegment(little, value) : null;
+    }
+
+    /**
+     * The byte order of a TIFF structure, {@code II} or {@code MM}, read within the bounds the caller checked.
+     *
+     * @return the byte order, or {@code null} for any other two bytes
+     */
+    private static @Nullable ByteOrder byteOrder(byte[] image, int tiff) {
+        if (image[tiff] == 'I' && image[tiff + 1] == 'I') {
+            return ByteOrder.LITTLE_ENDIAN;
+        }
+        if (image[tiff] == 'M' && image[tiff + 1] == 'M') {
+            return ByteOrder.BIG_ENDIAN;
+        }
+        return null;
+    }
+
+    /**
+     * The value of the orientation entry of IFD0 of a TIFF structure, every read within the segment that ends at
+     * {@code end}.
+     *
+     * @return the value, or {@code -1} when IFD0 or its entries leave the segment, it holds no orientation entry, or
+     *         that entry is not of the type SHORT with the count 1
+     */
+    private static int orientation(byte[] image, int tiff, int end, boolean little) {
         long ifd = tiff + u32(image, tiff + 4, little);
         if (ifd < tiff + TIFF_HEADER_BYTES || ifd + 2 > end) {
-            return null;
+            return -1;
         }
         int count = u16(image, (int) ifd, little);
         long entries = ifd + 2;
         if (entries + (long) IFD_ENTRY_BYTES * count > end) {
-            return null;
+            return -1;
         }
         for (int index = 0; index < count; index++) {
             int entry = (int) (entries + (long) IFD_ENTRY_BYTES * index);
             if (u16(image, entry, little) == ORIENTATION_TAG) {
-                if (u16(image, entry + 2, little) != TIFF_SHORT || u32(image, entry + 4, little) != 1) {
-                    return null;
-                }
-                int value = u16(image, entry + 8, little);
-                return value >= 2 && value <= 8 ? exifSegment(little, value) : null;
+                boolean single = u16(image, entry + 2, little) == TIFF_SHORT && u32(image, entry + 4, little) == 1;
+                return single ? u16(image, entry + 8, little) : -1;
             }
         }
-        return null;
+        return -1;
     }
 
     /**
@@ -665,8 +754,9 @@ final class ProfileImage {
 
     /**
      * Reads a WebP: the {@code RIFF} size must cover the file exactly, the first chunk is {@code VP8}, {@code VP8L} or
-     * {@code VP8X} with the dimensions, every chunk is walked, the metadata chunks are dropped, and the {@code RIFF}
-     * size and the flags of {@code VP8X} are fixed.
+     * {@code VP8X} with the dimensions, every chunk is walked as {@link WebpWalk} states, the metadata chunks are
+     * dropped, and the {@code RIFF} size and the flags of {@code VP8X} are fixed. A file without image data, a
+     * {@code VP8X} followed by no bitstream, is refused.
      */
     private static byte[] webp(byte[] image) {
         if (u32le(image, 4) + 8 != image.length) {
@@ -674,33 +764,23 @@ final class ProfileImage {
         }
         var out = new ByteArrayOutputStream(image.length);
         out.write(image, 0, HEAD_BYTES);
+        var walk = new WebpWalk(image);
         int position = HEAD_BYTES;
-        int flags = -1;
-        boolean first = true;
         while (position < image.length) {
             String type = ascii(image, position);
             long size = u32le(image, position + 4);
-            long end = position + 8L + size + (size & 1);
-            if (end > image.length) {
-                throw new Refused(UNREADABLE);
-            }
-            int data = position + 8;
-            if (first) {
-                if ("VP8X".equals(type)) {
-                    flags = out.size() + 8;
-                }
-                firstChunkDimensions(image, type, data, size);
-                first = false;
-            }
+            long end = webpChunkEnd(position, size, image.length);
+            walk.chunk(type, position + 8, size, out.size());
             if (!WEBP_METADATA.contains(type)) {
                 out.write(image, position, (int) (end - position));
             }
             position = (int) end;
         }
-        if (first) {
+        if (!walk.imageData()) {
             throw new Refused(UNREADABLE);
         }
         byte[] stripped = out.toByteArray();
+        int flags = walk.flags();
         if (flags >= 0) {
             stripped[flags] = (byte) (stripped[flags] & ~VP8X_METADATA_FLAGS);
         }
@@ -712,8 +792,153 @@ final class ProfileImage {
         return stripped;
     }
 
-    /** Checks the dimensions the first chunk of a WebP holds. */
-    private static void firstChunkDimensions(byte[] image, String type, int data, long size) {
+    /**
+     * The end of a WebP chunk or frame sub-chunk: its header of 8 bytes, its data and the padding byte of an odd size,
+     * refused when it lies beyond {@code limit}.
+     */
+    private static long webpChunkEnd(int position, long size, int limit) {
+        long end = position + 8L + size + (size & 1);
+        if (end > limit) {
+            throw new Refused(UNREADABLE);
+        }
+        return end;
+    }
+
+    /**
+     * The walk of the chunks of one WebP, following
+     * <a href="https://www.rfc-editor.org/rfc/rfc9649">RFC 9649, WebP Image Format</a>: a simple file holds its image as
+     * the first chunk, {@code VP8 } (2.5) or {@code VP8L} (2.6); an extended file starts with {@code VP8X}, which states
+     * the canvas size, and holds its image data in later chunks (2.7): a still image in a {@code VP8 } or {@code VP8L}
+     * bitstream chunk, an optional {@code ALPH} before a {@code VP8 }, and an animation in {@code ANMF} frames, each of
+     * which places a frame of its own size on the canvas, where it must lie whole, and holds such a bitstream among its
+     * frame data (2.7.1.1, 2.7.1.3 and 2.7.2, checked on 2026-12-20).
+     * <p>
+     * The walk checks the dimensions of the first chunk. After a {@code VP8X} it also checks those of every later
+     * bitstream and frame: each is refused as {@value #TOO_WIDE} above {@value #MAX_DIMENSION} pixels and as
+     * {@value #UNREADABLE} when it does not fit the canvas, a bitstream within an {@code ANMF} when it does not fit its
+     * frame. A frame without a bitstream and an extended file with no bitstream and no frame hold no image data and are
+     * refused as {@value #UNREADABLE}. No bitstream is decoded.
+     */
+    private static final class WebpWalk {
+
+        private final byte[] image;
+        private boolean first = true;
+        private boolean imageData;
+        private int flags = -1;
+        private long canvasWidth = -1;
+        private long canvasHeight = -1;
+
+        WebpWalk(byte[] image) {
+            this.image = image;
+        }
+
+        /**
+         * Reads one chunk of the container.
+         *
+         * @param type        the chunk type
+         * @param data        the position of its data
+         * @param size        the size of its data
+         * @param outPosition the position the chunk takes in the stripped image
+         */
+        void chunk(String type, int data, long size, int outPosition) {
+            if (first) {
+                first = false;
+                if ("VP8X".equals(type)) {
+                    flags = outPosition + 8;
+                    canvas(data, size);
+                } else {
+                    long[] bitstream = bitstreamDimensions(image, type, data, size);
+                    dimensions(bitstream[0], bitstream[1]);
+                    imageData = true;
+                }
+            } else if (canvasWidth > 0) {
+                extendedChunk(type, data, size);
+            }
+        }
+
+        /** Whether the walk found image data. */
+        boolean imageData() {
+            return imageData;
+        }
+
+        /** The position of the flags of {@code VP8X} in the stripped image, or {@code -1} for a simple file. */
+        int flags() {
+            return flags;
+        }
+
+        /** Reads the canvas size of {@code VP8X}: flags, three reserved bytes, then 24 bits each minus one. */
+        private void canvas(int data, long size) {
+            if (size < 10) {
+                throw new Refused(UNREADABLE);
+            }
+            canvasWidth = u24le(image, data + 4) + 1L;
+            canvasHeight = u24le(image, data + 7) + 1L;
+            dimensions(canvasWidth, canvasHeight);
+        }
+
+        /** Reads a chunk after {@code VP8X}: a bitstream or a frame; every other chunk is passed. */
+        private void extendedChunk(String type, int data, long size) {
+            if (isBitstream(type)) {
+                fitted(bitstreamDimensions(image, type, data, size), canvasWidth, canvasHeight);
+                imageData = true;
+            } else if ("ANMF".equals(type)) {
+                frame(data, size);
+                imageData = true;
+            }
+        }
+
+        /**
+         * Reads an {@code ANMF} frame: the offsets on the canvas, 24 bits each and counted in units of 2 pixels, the
+         * frame width and height minus one, 24 bits each, the duration of 24 bits and a byte of flags, then the frame
+         * data, sub-chunks whose bitstream must fit the frame.
+         */
+        private void frame(int data, long size) {
+            if (size < 16) {
+                throw new Refused(UNREADABLE);
+            }
+            long x = 2L * u24le(image, data);
+            long y = 2L * u24le(image, data + 3);
+            long width = u24le(image, data + 6) + 1L;
+            long height = u24le(image, data + 9) + 1L;
+            fitted(new long[]{width, height}, canvasWidth - x, canvasHeight - y);
+            int end = (int) (data + size);
+            int position = data + 16;
+            boolean bitstream = false;
+            while (position < end) {
+                String type = ascii(image, position);
+                long subSize = u32le(image, position + 4);
+                long subEnd = webpChunkEnd(position, subSize, end);
+                if (isBitstream(type)) {
+                    fitted(bitstreamDimensions(image, type, position + 8, subSize), width, height);
+                    bitstream = true;
+                }
+                position = (int) subEnd;
+            }
+            if (!bitstream) {
+                throw new Refused(UNREADABLE);
+            }
+        }
+
+        /** Checks a width and height against the limit, then against the room they must fit. */
+        private static void fitted(long[] dimensions, long roomWidth, long roomHeight) {
+            dimensions(dimensions[0], dimensions[1]);
+            if (dimensions[0] > roomWidth || dimensions[1] > roomHeight) {
+                throw new Refused(UNREADABLE);
+            }
+        }
+
+        private static boolean isBitstream(String type) {
+            return "VP8 ".equals(type) || "VP8L".equals(type);
+        }
+    }
+
+    /**
+     * Reads the width and the height a {@code VP8 } or {@code VP8L} bitstream states, after its start code or signature;
+     * any other type is refused.
+     *
+     * @return the width and the height, not yet checked against the limit
+     */
+    private static long[] bitstreamDimensions(byte[] image, String type, int data, long size) {
         switch (type) {
             case "VP8 " -> {
                 // frame tag of 3 bytes, start code 9D 01 2A, then 14 bits each of width and height
@@ -721,7 +946,7 @@ final class ProfileImage {
                         || u8(image, data + 5) != 0x2A) {
                     throw new Refused(UNREADABLE);
                 }
-                dimensions(u16le(image, data + 6) & 0x3FFF, u16le(image, data + 8) & 0x3FFF);
+                return new long[]{u16le(image, data + 6) & 0x3FFF, u16le(image, data + 8) & 0x3FFF};
             }
             case "VP8L" -> {
                 // signature 2F, then 14 bits each of width minus one and height minus one
@@ -729,14 +954,7 @@ final class ProfileImage {
                     throw new Refused(UNREADABLE);
                 }
                 long bits = u32le(image, data + 1);
-                dimensions((bits & 0x3FFF) + 1, ((bits >>> 14) & 0x3FFF) + 1);
-            }
-            case "VP8X" -> {
-                // flags, three reserved bytes, then 24 bits each of canvas width minus one and height minus one
-                if (size < 10) {
-                    throw new Refused(UNREADABLE);
-                }
-                dimensions(u24le(image, data + 4) + 1L, u24le(image, data + 7) + 1L);
+                return new long[]{(bits & 0x3FFF) + 1, ((bits >>> 14) & 0x3FFF) + 1};
             }
             default -> throw new Refused(UNREADABLE);
         }

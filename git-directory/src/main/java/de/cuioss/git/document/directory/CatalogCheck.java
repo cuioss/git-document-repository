@@ -132,14 +132,9 @@ final class CatalogCheck implements SaveStep {
      * entry.
      */
     private String location(String catalog) {
-        if (DirectoryConfiguration.ROLE.equals(catalog)) {
-            return CatalogSnapshot.ROLES;
-        }
-        if (DirectoryConfiguration.TEAM.equals(catalog)) {
-            return CatalogSnapshot.TEAMS;
-        }
-        if (DirectoryConfiguration.COMMUNICATION_TYPE.equals(catalog)) {
-            return CatalogSnapshot.COMMUNICATION_TYPES;
+        Optional<CatalogSnapshot.BuiltIn> builtIn = CatalogSnapshot.BuiltIn.named(catalog);
+        if (builtIn.isPresent()) {
+            return builtIn.get().listFile();
         }
         DirectoryConfiguration.Catalog application = configuration.catalogs().stream()
                 .filter(candidate -> candidate.name().equals(catalog)).findFirst()

@@ -247,7 +247,7 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
         if (!(nameValue instanceof String name) || !NAME.matcher(name).matches()) {
             throw new Malformed(path + "." + NAME_KEY + ": not of the form [a-z0-9-]+");
         }
-        if (ROLE.equals(name) || TEAM.equals(name) || COMMUNICATION_TYPE.equals(name)) {
+        if (CatalogSnapshot.BuiltIn.named(name).isPresent()) {
             throw new Malformed(path + "." + NAME_KEY + ": a name of a built-in catalog");
         }
         boolean hasFile = keys.containsKey(FILE);

@@ -24,8 +24,10 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -200,6 +202,52 @@ class ContactsTest {
         var result = check(remote, contacts, List.of());
 
         assertRefused(result, "contacts[2]." + Contacts.SECOND_PREFERRED, second.value());
+    }
+
+    @Test
+    // a*a*a*a*a* tries every split of a run of a's among its five quantifiers before it fails at the last character,
+    // about 320^5 / 120 steps for a value of the cap, with no nested group a regex engine could remember; only the
+    // budget of reads ends the match, so without it the call would not return in any useful time
+    @DisplayName("refuses a value whose match takes more reads than the budget allows, in bounded time, naming no value")
+    void shouldBoundCostlyMatch(@Remote LocalRemote remote) throws Exception {
+        var snapshot = snapshot(remote, DirectoryFixtures.COMMUNICATION_TYPES + """
+                - id: costly
+                  name: Costly
+                  pattern: 'a*a*a*a*a*'
+                """);
+        var value = "a".repeat(Contacts.MAX_VALUE_LENGTH - 1) + "!";
+        var contacts = List.of(email(false), new PersonEntry.Contact("costly", value, false));
+
+        var result = assertTimeoutPreemptively(Duration.ofSeconds(30), () -> Contacts.check(contacts, List.of(),
+                snapshot), "the match ends at the budget");
+
+        assertRefused(result, "contacts[1]." + Contacts.MATCH_TOO_COSTLY, value);
+    }
+
+    @Test
+    @DisplayName("matches and misses values of the cap of the usual patterns within the budget")
+    void shouldMatchValuesOfTheCapWithinTheBudget(@Remote LocalRemote remote) throws Exception {
+        var snapshot = snapshot(remote, DirectoryFixtures.COMMUNICATION_TYPES + """
+                - id: wide
+                  name: Wide
+                  pattern: '.*.*@.*'
+                """);
+        var domain = "@example.org";
+        var email = "a".repeat(Contacts.MAX_VALUE_LENGTH - domain.length()) + domain;
+        var phone = "+" + "1".repeat(Contacts.MAX_VALUE_LENGTH - 1);
+        var noAt = "a".repeat(Contacts.MAX_VALUE_LENGTH);
+
+        var matching = Contacts.check(List.of(new PersonEntry.Contact("email", email, false),
+                new PersonEntry.Contact("phone", phone, false), new PersonEntry.Contact("wide", email, false)),
+                List.of(), snapshot);
+        var missingEmail = Contacts.check(List.of(new PersonEntry.Contact("email", noAt, false)), List.of(),
+                snapshot);
+        var missingWide = Contacts.check(List.of(new PersonEntry.Contact("wide", noAt, false)), List.of(), snapshot);
+
+        assertAll(
+                () -> assertTrue(matching.isOk(), () -> "values of the cap match: " + matching.detail()),
+                () -> assertRefused(missingEmail, "contacts[0]." + Contacts.NO_MATCH, noAt),
+                () -> assertRefused(missingWide, "contacts[0]." + Contacts.NO_MATCH, noAt));
     }
 
     @Test

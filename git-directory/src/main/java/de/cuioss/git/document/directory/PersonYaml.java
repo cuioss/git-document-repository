@@ -184,6 +184,12 @@ final class PersonYaml {
      * comment to hold none; a text without a comment may still be taken to hold one, which makes the caller refuse
      * rather than rewrite it. The canonical form of {@link #entry} and {@link #erasureItem}, every value a single-line
      * double-quoted scalar and an empty membership list {@code []}, is always taken to hold none.
+     * <p>
+     * A byte order mark U+FEFF that starts the text is skipped before the scan, so a {@code #} right after it starts a
+     * comment as at the start of any line: a byte order mark may appear at the start of a document and is a
+     * presentation detail of the character encoding that conveys no content
+     * (<a href="https://yaml.org/spec/1.2.2/#52-character-encodings">YAML 1.2.2, 5.2 Character Encodings</a>, checked
+     * on 2026-12-20).
      *
      * @param text the text, its lines separated by line feeds, a carriage return before a line feed being part of the
      *             line it ends
@@ -194,7 +200,8 @@ final class PersonYaml {
             return true;
         }
         var scan = new CommentScan();
-        for (String line : text.split("\n", -1)) {
+        String content = startsWithByteOrderMark(text) ? text.substring(1) : text;
+        for (String line : content.split("\n", -1)) {
             if (scan.next(line) != CommentScan.NONE) {
                 return true;
             }

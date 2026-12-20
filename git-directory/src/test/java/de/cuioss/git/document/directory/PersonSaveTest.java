@@ -42,6 +42,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -66,6 +68,7 @@ import org.eclipse.jgit.errors.InvalidObjectIdException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
 import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
@@ -303,6 +306,53 @@ class PersonSaveTest {
                     () -> assertFalse(unchanged.written(), "the same blob again writes nothing"),
                     () -> assertEquals(1, uploads.get(), "and uploads nothing"),
                     () -> assertEquals(afterFirst, mainCommit(remote.repository()).getId(), "no commit"));
+        }
+    }
+
+    @Test
+    // a symbolic link whose target is the bytes of the image has the blob id of the image, but the binaries of the store
+    // read regular and executable files only, so the link must give way to an image file of the same blob
+    @DisplayName("GDR-DIR-17: a put by blob id over a symbolic link of the same blob replaces it by a regular file, which then counts as unchanged")
+    void shouldReplaceSymbolicLinkOfTheSameBlob(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String imagePath = ProfileImage.path(entry, ProfileImage.Format.PNG);
+        byte[] image = ProfileImages.Sample.PNG.build();
+        String blobId = new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, image).name();
+        Map<String, byte[]> files = new TreeMap<>();
+        seeded.with(Map.of(path(entry), "name: " + word() + "\n"))
+                .forEach((file, text) -> files.put(file, text.getBytes(StandardCharsets.UTF_8)));
+        files.put(imagePath, image);
+        DirectoryFixtures.commitBytesOnMain(remote.repository(), files, Set.of(imagePath));
+
+        try (var persons = attached(remote)) {
+            PersonSave.Uploads upload = () -> StoreResult.ok(Map.of(imagePath, value(persons.opened().writer()
+                    .binaries().upload(new ByteArrayInputStream(image), image.length, ProfileImage.MAX_BYTES,
+                            ProfileImage.uploadCheck(ProfileImage.Format.PNG)))));
+            List<GitTreeEdit> edits = List.of(new GitTreeEdit.PutBlob(imagePath, blobId));
+
+            var first = PersonSave.save(persons.opened().writer(), persons.opened().repository(), persons.caller(),
+                    entry, attestation(), edits, upload, "save", null, tip -> new PersonSave.Proceed(List.of()));
+            ObjectId afterFirst = mainCommit(remote.repository()).getId();
+            var again = PersonSave.save(persons.opened().writer(), persons.opened().repository(), persons.caller(),
+                    entry, attestation(), edits, upload, "save", null, tip -> new PersonSave.Proceed(List.of()));
+
+            var replaced = assertInstanceOf(PersonSave.Saved.class, first, () -> "the put is saved: " + first);
+            var unchanged = assertInstanceOf(PersonSave.Saved.class, again, () -> "the same put: " + again);
+            assertAll(
+                    () -> assertTrue(replaced.written(), "the link is replaced by a commit"),
+                    () -> assertEquals(FileMode.REGULAR_FILE, modeOn(remote.repository(), imagePath),
+                            "main holds a regular file at the path"),
+                    () -> assertEquals(ObjectId.fromString(blobId), blobOn(remote.repository(), imagePath),
+                            "of the blob of the image"),
+                    () -> assertFalse(unchanged.written(), "the regular image again writes nothing"),
+                    () -> assertEquals(afterFirst, mainCommit(remote.repository()).getId(), "no commit"));
+        }
+    }
+
+    /** The mode of a file on the tip of {@code main}, or {@link FileMode#MISSING} when it holds none there. */
+    private static FileMode modeOn(Repository repository, String path) throws IOException {
+        try (var walk = TreeWalk.forPath(repository, path, mainCommit(repository).getTree())) {
+            return walk == null ? FileMode.MISSING : walk.getFileMode(0);
         }
     }
 

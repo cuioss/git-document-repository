@@ -60,6 +60,9 @@ final class CloneWrites {
     /** The detail of an {@code open} of a path that belongs to no file of the document. */
     static final String OPEN_PATH = "path: not a file of the document";
 
+    /** The name of the author argument, for its null check. */
+    private static final String AUTHOR_ARGUMENT = "author";
+
     private final ExplicitSave.Clone clone;
     private final Parts parts;
     private final Runnable dueCheck;
@@ -151,10 +154,12 @@ final class CloneWrites {
     /**
      * Discards the draft of the author the writer resolved through the directory, under the shared side of the
      * maintenance lock and then the lock of the draft, so it waits for a save of the draft that runs and no save of it
-     * starts meanwhile; see {@link StoreWriter#discardDraft}.
+     * starts meanwhile; see {@link StoreWriter#discardDraft}. A {@code CONFLICT} keeps the draft when a draft write
+     * moved it, and comes after the draft is deleted when its applied-draft reference cannot be deleted, a case
+     * {@link DraftReferences#discard} shows to be safe.
      */
     StoreResult<Void> discard(Author author, DocumentKey key) {
-        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(key, "key");
         var draftRef = StoreReferences.draft(author.pseudonym(), key);
         if (!draftRef.isOk()) {
@@ -282,7 +287,7 @@ final class CloneWrites {
      */
     SaveResult save(Author author, Attestation attestation, DocumentKey key, Map<String, String> expectedBlobIds,
             String message, @Nullable SaveStep step, SaveReceipt receipt) {
-        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(expectedBlobIds, "expectedBlobIds");
         Objects.requireNonNull(message, "message");
@@ -308,7 +313,7 @@ final class CloneWrites {
      */
     StoreResult<Version> finalizeVersion(Author author, Attestation attestation, DocumentKey key,
             @Nullable String expectedCommitId, SaveReceipt receipt) {
-        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(receipt, "receipt");
         var checked = IdentityTrailers.read(attestation, requiredTrailers);

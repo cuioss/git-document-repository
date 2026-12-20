@@ -329,12 +329,14 @@ class InitialsAssignmentTest {
         String pseudonym = new Pseudonyms().next();
         Map<Integer, List<String>> byLength = new LinkedHashMap<>();
         for (int length = Initials.MIN_LENGTH; length <= Initials.MAX_LENGTH; length++) {
-            // the index holds fewer entries than the combinations of 3 letters, so a set of taken values stands in
+            // the index holds fewer entries than the combinations of 3 letters, so a set of taken values stands in, and
+            // the reduced domain of the letters A and B asks a few combinations of each shorter length instead of
+            // millions; the combinations starting with A come first in either domain, so the candidates are the same
             Set<String> assigned = new HashSet<>();
             List<String> colliding = new ArrayList<>();
             for (int person = 0; person < 2; person++) {
                 String initials = Initials.assign(ADA, pseudonym, length == Initials.MIN_LENGTH ? assigned
-                        : everyShorterThan(length, assigned));
+                        : everyShorterThan(length, assigned), "AB", Initials.MAX_LENGTH);
                 assigned.add(initials);
                 colliding.add(initials);
             }

@@ -150,6 +150,9 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The id of the provider, the value of {@code directory.persons.provider} that selects it. */
     public static final String PROVIDER_ID = "git";
 
+    /** The unit that ends the details naming a size in bytes. */
+    private static final String BYTES = " bytes";
+
     /** The detail of a read before {@link #attach(StoreWriter, Repository, Catalogs)}. */
     public static final String NOT_ATTACHED = Catalogs.NOT_ATTACHED;
 
@@ -193,7 +196,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * The detail of an entry whose file would be larger than the reading reads, so that it would be left out; it names
      * no value.
      */
-    static final String ENTRY_TOO_LARGE = "entry: larger than " + DirectoryYaml.MAX_FILE_BYTES + " bytes";
+    static final String ENTRY_TOO_LARGE = "entry: larger than " + DirectoryYaml.MAX_FILE_BYTES + BYTES;
 
     /**
      * The detail of a write into an entry file that cannot be edited line by line and whose rewrite in the canonical
@@ -227,14 +230,14 @@ public final class GitPersonDirectory implements PersonDirectory {
      * former member would stop resolving.
      */
     static final String ERASURES_FULL_DETAIL = PersonIndex.ERASURES + ": larger than "
-            + DirectoryYaml.MAX_FILE_BYTES + " bytes with the item";
+            + DirectoryYaml.MAX_FILE_BYTES + BYTES + " with the item";
 
     /**
      * The detail of a new entry while {@code erasures.yaml} on the tip does not read as a sequence, so that whether it
      * records the pseudonym of the entry cannot be told; it names no value.
      */
     static final String ERASURES_UNREADABLE_DETAIL = PersonIndex.ERASURES + ": does not read as a sequence of at most "
-            + DirectoryYaml.MAX_FILE_BYTES + " bytes";
+            + DirectoryYaml.MAX_FILE_BYTES + BYTES;
 
     /**
      * The detail of a new entry that would bring the entry files on the tip above the most the reading takes, so that
@@ -267,7 +270,7 @@ public final class GitPersonDirectory implements PersonDirectory {
     static final String IMAGE_MISMATCH = "image: the file does not hold the referenced image";
 
     /** The detail of an image read whose file is larger than {@value ProfileImage#MAX_BYTES} bytes, not opened. */
-    static final String IMAGE_FILE_TOO_LARGE = "image: the file is larger than " + ProfileImage.MAX_BYTES + " bytes";
+    static final String IMAGE_FILE_TOO_LARGE = "image: the file is larger than " + ProfileImage.MAX_BYTES + BYTES;
 
     /** The detail of an image upload with a negative declared length. */
     static final String IMAGE_LENGTH_NEGATIVE = "image: the declared length is negative";
@@ -306,6 +309,9 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /** The name of the contacts argument, for its null check. */
     private static final String CONTACTS_ARGUMENT = "contacts";
+
+    /** The name of the author argument, for its null check. */
+    private static final String AUTHOR_ARGUMENT = "author";
 
     /** The keys a bind writes into the unbound entry; every other line of the file stays. */
     private static final Set<PersonYaml.Key> BIND_KEYS = Set.of(PersonYaml.Key.SUBJECT_HASH,
@@ -1849,32 +1855,44 @@ public final class GitPersonDirectory implements PersonDirectory {
             // the entry as the attempt that lands writes it, its initials included when that attempt assigns them
             AtomicReference<PersonEntry.Member> written = new AtomicReference<>(changed);
             PersonSave.Result result = saved("save", administrator.expecting(author), pseudonym,
-                    List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
-                        if (namesUnbound(tip, author)) {
-                            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
-                        }
-                        Optional<byte[]> file = tip.content(path);
-                        Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
-                        if (file.isEmpty() || onTip.isEmpty()) {
-                            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
-                        }
-                        if (onTip.get().bound()) {
-                            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
-                        }
-                        PersonEntry.Member member = onTip.get().member();
-                        return contactsOnTip(source, entered.contacts(), member.contacts()).orElseGet(() -> {
-                            var onThisTip = new PersonIndex.Entry(null, null, onTip.get().since(),
-                                    entered.applyTo(member));
-                            written.set(withAssignedInitials(tip, onThisTip).member());
-                            return ownedKeysWrittenOn(tip, path, file.get(), onThisTip, SAVE_KEYS);
-                        });
-                    });
+                    List.of(new GitTreeEdit.Put(path, content)), attestation,
+                    tip -> prefilledOnTip(tip, pseudonym, author, source, entered, written));
             return switch (result) {
                 case PersonSave.Saved saved -> DirectoryResult.ok(written.get());
                 case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
+    }
+
+    /**
+     * The decision of the administrator's change of an unbound entry on one attempt: the author's pseudonym must name
+     * no unbound entry, the entry must exist on the tip and be unbound, and the contacts must pass the check against
+     * the communication types; then the name, the memberships and the contacts are written into the entry file,
+     * keeping every other line of it, with the initials the save assigns to an entry that holds none.
+     *
+     * @param written receives the entry as this attempt writes it
+     */
+    private PersonSave.Decision prefilledOnTip(PersonSave.TipView tip, String pseudonym, String author,
+            Catalogs source, Entered entered, AtomicReference<PersonEntry.Member> written) {
+        if (namesUnbound(tip, author)) {
+            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
+        }
+        String path = PersonSave.path(pseudonym);
+        Optional<byte[]> file = tip.content(path);
+        Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
+        if (file.isEmpty() || onTip.isEmpty()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
+        }
+        if (onTip.get().bound()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
+        }
+        PersonEntry.Member member = onTip.get().member();
+        return contactsOnTip(source, entered.contacts(), member.contacts()).orElseGet(() -> {
+            var onThisTip = new PersonIndex.Entry(null, null, onTip.get().since(), entered.applyTo(member));
+            written.set(withAssignedInitials(tip, onThisTip).member());
+            return ownedKeysWrittenOn(tip, path, file.get(), onThisTip, SAVE_KEYS);
+        });
     }
 
     /** Checks the name and the memberships of a prefilled entry: as entered at a first login, and at least one. */
@@ -2001,7 +2019,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     public DirectoryResult<String> confirm(String pseudonym, Caller author, Attestation attestation) {
         Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
-        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
         return confirmed(pseudonym, author, attestation, null);
     }
@@ -2030,7 +2048,7 @@ public final class GitPersonDirectory implements PersonDirectory {
     public DirectoryResult<String> confirm(String pseudonym, Caller author, Attestation attestation,
             List<PersonEntry.Contact> contacts) {
         Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
-        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
         Objects.requireNonNull(contacts, CONTACTS_ARGUMENT);
         return confirmed(pseudonym, author, attestation, contacts);
@@ -2072,44 +2090,56 @@ public final class GitPersonDirectory implements PersonDirectory {
                 }
                 confirmed = Objects.requireNonNull(checked.value());
             }
-            List<PersonEntry.Contact> written = confirmed;
-            Set<PersonYaml.Key> owned = contacts == null ? CONFIRM_KEYS : CONFIRM_CONTACTS_KEYS;
+            // the contacts the confirmation writes, or null when it keeps those the entry holds on the tip
+            @Nullable List<PersonEntry.Contact> written = contacts == null ? null : confirmed;
             LocalDate today = LocalDate.now(clock);
             String path = PersonSave.path(pseudonym);
-            byte[] content = PersonYaml.entry(before.subjectHash(), today, withContacts(before.member(), written),
+            byte[] content = PersonYaml.entry(before.subjectHash(), today, withContacts(before.member(), confirmed),
                     before.since());
             PersonSave.Result result = saved("confirm", author.expecting(authorPseudonym), pseudonym,
-                    List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
-                        if (contacts != null && !namesBound(tip, authorPseudonym)) {
-                            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
-                        }
-                        if (namesUnbound(tip, authorPseudonym)) {
-                            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
-                        }
-                        Optional<byte[]> file = tip.content(path);
-                        Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
-                        if (file.isEmpty() || onTip.isEmpty()) {
-                            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
-                        }
-                        if (!onTip.get().bound()) {
-                            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_UNBOUND, null);
-                        }
-                        PersonIndex.Entry bound = onTip.get();
-                        if (contacts == null) {
-                            return ownedKeysWrittenOn(tip, path, file.get(), new PersonIndex.Entry(
-                                    bound.subjectHash(), today, bound.since(), bound.member()), owned);
-                        }
-                        return contactsOnTip(source, written, bound.member().contacts())
-                                .orElseGet(() -> ownedKeysWrittenOn(tip, path, file.get(), new PersonIndex.Entry(
-                                        bound.subjectHash(), today, bound.since(),
-                                        withContacts(bound.member(), written)), owned));
-                    });
+                    List.of(new GitTreeEdit.Put(path, content)), attestation,
+                    tip -> confirmedOnTip(tip, pseudonym, authorPseudonym, source, today, written));
             return switch (result) {
                 case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
                 case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
+    }
+
+    /**
+     * The decision of a confirmation on one attempt: with contacts the author's pseudonym must name a bound entry, it
+     * must name no unbound entry, and the entry must exist on the tip and be bound; then {@code confirmed} is set to
+     * today, and with contacts they must pass the check against the communication types, those the entry holds on the
+     * tip counting as kept, and are written with it, keeping every other line of the file.
+     *
+     * @param contacts the confirmed contacts, or {@code null} to keep those of the entry
+     */
+    private PersonSave.Decision confirmedOnTip(PersonSave.TipView tip, String pseudonym, String author,
+            Catalogs source, LocalDate today, @Nullable List<PersonEntry.Contact> contacts) {
+        if (contacts != null && !namesBound(tip, author)) {
+            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
+        }
+        if (namesUnbound(tip, author)) {
+            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
+        }
+        String path = PersonSave.path(pseudonym);
+        Optional<byte[]> file = tip.content(path);
+        Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
+        if (file.isEmpty() || onTip.isEmpty()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
+        }
+        if (!onTip.get().bound()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_UNBOUND, null);
+        }
+        PersonIndex.Entry bound = onTip.get();
+        if (contacts == null) {
+            return ownedKeysWrittenOn(tip, path, file.get(), new PersonIndex.Entry(bound.subjectHash(), today,
+                    bound.since(), bound.member()), CONFIRM_KEYS);
+        }
+        return contactsOnTip(source, contacts, bound.member().contacts())
+                .orElseGet(() -> ownedKeysWrittenOn(tip, path, file.get(), new PersonIndex.Entry(bound.subjectHash(),
+                        today, bound.since(), withContacts(bound.member(), contacts)), CONFIRM_CONTACTS_KEYS));
     }
 
     /**
@@ -2142,7 +2172,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     public DirectoryResult<String> saveContacts(Caller author, Attestation attestation, String pseudonym,
             List<PersonEntry.Contact> contacts) {
-        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
         Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
         Objects.requireNonNull(contacts, CONTACTS_ARGUMENT);
@@ -2235,7 +2265,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     public DirectoryResult<String> saveInitials(Caller author, Attestation attestation, String pseudonym,
             String initials) {
-        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
         Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
         Objects.requireNonNull(initials, "initials");
@@ -2352,7 +2382,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     public DirectoryResult<PersonEntry.Image> saveImage(Caller author, Attestation attestation, String pseudonym,
             InputStream content, long length) {
-        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
         Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
         Objects.requireNonNull(content, "content");
@@ -2370,8 +2400,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         }
         ProfileImage.Checked image = Objects.requireNonNull(read.value());
         byte[] stripped = image.content();
-        var reference = new PersonEntry.Image(image.format().id(),
-                new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, stripped).name());
+        var reference = new PersonEntry.Image(image.format().id(), blobId(stripped));
         String imagePath = ProfileImage.path(pseudonym, image.format());
         synchronized (writeLock) {
             StoreResult<ImageWrite> prepared = imageWrite(author, pseudonym, reference);
@@ -2426,7 +2455,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<String> removeImage(Caller author, Attestation attestation, String pseudonym) {
-        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
         Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
         synchronized (writeLock) {
@@ -2450,14 +2479,45 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
+     * Computes the id the blob of an image has in Git, without writing it. The formatter is closed after use, as every
+     * {@link ObjectInserter} is {@link AutoCloseable}; in JGit 7.8.1.202611041320-r its {@code close()} declares no
+     * checked exception and releases nothing.
+     *
+     * @param content the bytes of the blob
+     * @return the hexadecimal blob id
+     */
+    private static String blobId(byte[] content) {
+        try (var formatter = new ObjectInserter.Formatter()) {
+            return formatter.idFor(Constants.OBJ_BLOB, content).name();
+        }
+    }
+
+    /**
      * What a change of the profile image writes, decided before its save: the writer, the author's pseudonym and the
-     * canonical entry file with the new image reference.
+     * canonical entry file with the new image reference. Equality and the hash code compare the content by its bytes;
+     * the rendering names no byte of it, since it is a person's entry.
      *
      * @param writer  the attached writer
      * @param author  the pseudonym of the author
      * @param content the canonical entry file with the new image reference
      */
     private record ImageWrite(StoreWriter writer, String author, byte[] content) {
+
+        @Override
+        public boolean equals(@Nullable Object other) {
+            return other instanceof ImageWrite that && writer.equals(that.writer) && author.equals(that.author)
+                    && Arrays.equals(content, that.content);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Objects.hash(writer, author) + Arrays.hashCode(content);
+        }
+
+        @Override
+        public String toString() {
+            return "ImageWrite[author=" + author + ", content=" + content.length + BYTES + "]";
+        }
     }
 
     /**
