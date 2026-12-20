@@ -212,6 +212,17 @@ class InitialsTest {
         }
 
         @Test
+        @DisplayName("both the small ß and the capital ẞ (U+1E9E) fold to SS")
+        void shouldFoldBothSharpSToSs() {
+            assertAll(
+                    () -> assertEquals("STRASSE", Initials.letters("Straße"), "the small ß, by the upper case"),
+                    () -> assertEquals("STRASSE", Initials.letters("STRAẞE"), "the capital ẞ, by the folding"),
+                    () -> assertEquals("SSA", Initials.letters("ẞa"), "a capital ẞ at the start of a part"),
+                    () -> assertEquals("SK", Initials.assign("ẞoltan Kiss", PSEUDONYM, Set.of()),
+                            "the first letter of a part written with ẞ is S"));
+        }
+
+        @Test
         @DisplayName("parts without a letter are dropped, characters outside A-Z within a part as well")
         void shouldDropPartsWithoutLetters() {
             assertAll(

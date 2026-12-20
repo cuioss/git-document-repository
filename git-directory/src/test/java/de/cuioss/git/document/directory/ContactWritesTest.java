@@ -49,10 +49,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -74,8 +76,9 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code main} holds the catalog {@code communication-type} as well: {@code create}, {@code bind}, {@code saveUnbound},
  * {@code save}, {@code confirm} and {@code saveContacts} write the contacts they are given; the contacts of a bound entry
  * are changed by its pair and by a bound administrator, while its name and memberships stay unchangeable; a contact the
- * communication types refuse is refused before the save and on the tip of an attempt; catalogs detached before an
- * attempt make it {@link StoreOutcome#UNAVAILABLE}; a write with contacts while the
+ * communication types refuse is refused before the save and on the tip of an attempt; an entry deleted or unbound and an
+ * author no longer bound since the check before the save are refused on the tip of an attempt; catalogs detached before
+ * an attempt make it {@link StoreOutcome#UNAVAILABLE}; a write with contacts while the
  * catalogs are not attached is {@link StoreOutcome#UNAVAILABLE}; and no commit message, trailer, detail or log line
  * carries a contact value (GDR-NFR-3).
  * <p>
@@ -547,6 +550,63 @@ class ContactWritesTest {
                             "saveContacts as well"),
                     () -> assertEquals(List.of(), contactsOf(persons, pseudonym),
                             "the write without contacts reads no catalog and proceeds"));
+            assertNoContactValue(remote.repository(), contacts);
+        }
+    }
+
+    @Test
+    // the signing key source runs in the window after the first attempt ran its step and before its push and moves
+    // main of the persons' repository, so the push is refused and the second attempt runs the step on the changed tip
+    @DisplayName("GDR-DIR-16: saveContacts refuses on the tip of an attempt an entry deleted or unbound and an author no longer bound since the check before the save, and writes nothing")
+    void shouldRefuseSaveContactsOnTheTipOfAnAttempt(@Remote LocalRemote remote) throws Exception {
+        var alias = word();
+        var persons = directoryOf(alias);
+        AtomicReference<Runnable> beforeSign = new AtomicReference<>(() -> {
+        });
+        AtomicReference<ObjectId> moved = new AtomicReference<>();
+        List<PersonEntry.Contact> contacts = List.of(email(true));
+        commitOnMain(remote.repository(), Map.of(CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES));
+
+        try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                persons, hookedSigning(beforeSign))) {
+            value(persons.attach(opened.writer(), opened.repository(), attachedCatalogs(opened)));
+            var administrator = boundAdministrator(persons, AUTHORITY);
+            String deleted = pseudonymOf(persons, created(persons, List.of()));
+            String unbound = pseudonymOf(persons, created(persons, List.of()));
+            String kept = pseudonymOf(persons, created(persons, List.of()));
+            String administratorPath = PersonSave.path(pseudonymOf(persons, administrator));
+
+            beforeSign.set(DirectoryFixtures.changingMain(remote.repository(),
+                    files -> files.remove(PersonSave.path(deleted)), moved));
+            var ofDeleted = recorded(persons.saveContacts(administrator, attestation(), deleted, contacts));
+            ObjectId afterDeleted = mainCommit(remote.repository()).getId();
+            ObjectId deletedMove = moved.get();
+            beforeSign.set(DirectoryFixtures.changingMain(remote.repository(),
+                    files -> files.computeIfPresent(PersonSave.path(unbound),
+                            (path, entry) -> DirectoryFixtures.unbound(entry)), moved));
+            var ofUnbound = recorded(persons.saveContacts(administrator, attestation(), unbound, contacts));
+            ObjectId afterUnbound = mainCommit(remote.repository()).getId();
+            ObjectId unboundMove = moved.get();
+            beforeSign.set(DirectoryFixtures.changingMain(remote.repository(),
+                    files -> files.remove(administratorPath), moved));
+            var byUnboundAuthor = recorded(persons.saveContacts(administrator, attestation(), kept, contacts));
+            ObjectId afterAuthor = mainCommit(remote.repository()).getId();
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND)),
+                            ofDeleted.outcome(), () -> "the entry is deleted meanwhile: " + ofDeleted.detail()),
+                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, ofDeleted.detail(), "the detail"),
+                    () -> assertEquals(deletedMove, afterDeleted, "nothing pushed after the move"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), ofUnbound.outcome(),
+                            () -> "the entry is unbound meanwhile: " + ofUnbound.detail()),
+                    () -> assertEquals(GitPersonDirectory.NOT_BOUND_DETAIL, ofUnbound.detail(), "the detail"),
+                    () -> assertEquals(unboundMove, afterUnbound, "nothing pushed after the move"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), byUnboundAuthor.outcome(),
+                            () -> "the author's entry is deleted meanwhile: " + byUnboundAuthor.detail()),
+                    () -> assertEquals(GitPersonDirectory.AUTHOR_NOT_BOUND_DETAIL, byUnboundAuthor.detail(),
+                            "the detail"),
+                    () -> assertEquals(moved.get(), afterAuthor, "nothing pushed after the move"),
+                    () -> assertEquals(List.of(), contactsOf(persons, kept), "the kept entry holds no contact"));
             assertNoContactValue(remote.repository(), contacts);
         }
     }

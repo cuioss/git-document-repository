@@ -21,6 +21,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.hookedSigning;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.member;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
@@ -47,13 +48,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 
+import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -69,8 +73,10 @@ import org.junit.jupiter.api.io.TempDir;
  * real {@code StoreWriter} of the persons' repository over a {@code git-testing} local remote: persons with colliding
  * names each get distinct initials, which stay when later persons are added, also when two instances save at once; the
  * fallback order once the 2 letters of one first letter, or all 2 letters, are taken; the growth of the length up to 6
- * when a length is used up; the refusal of a chosen value another current member holds or that is not of the form; the
- * initials an erasure frees; and the initials a hand-written entry without them gets at its next attested write.
+ * when a length is used up; the refusal of a chosen value another current member holds or that is not of the form,
+ * also one another instance gave a member meanwhile, refused on the tip; the refusal on the tip of an entry deleted and
+ * of an author no longer bound since the check before the save; the initials an erasure frees; and the initials a
+ * hand-written entry without them gets at its next attested write.
  * <p>
  * Every write is authored by an administrator bound to an entry of its own ({@link DirectoryFixtures#boundAdministrator}),
  * which holds initials itself: they are read from the directory and left out of every expected sequence, so the
@@ -390,6 +396,84 @@ class InitialsAssignmentTest {
                     () -> assertEquals(grace, value(chosen), () -> "a free value is saved: " + chosen.detail()),
                     () -> assertEquals("GMH", initialsOf(persons, grace), "and read back"),
                     () -> assertEquals(adaInitials, initialsOf(persons, ada), "the other entry is unchanged"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-18: a change to initials another instance gave another member meanwhile is refused on the tip and writes nothing")
+    void shouldRefuseInitialsTakenMeanwhileOnTheTip(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var one = directoryOf(alias);
+        var two = directoryOf(alias);
+
+        try (var first = attached(remote, alias, one); var second = attached(remote, alias, two)) {
+            var administrator = boundAdministrator(one, AUTHORITY);
+            String ada = value(one.saveUnbound(administrator, attestation(), ADA, MEMBERSHIPS, List.of()));
+            String grace = value(one.saveUnbound(administrator, attestation(), "Grace Hopper", MEMBERSHIPS,
+                    List.of()));
+            value(second.writer().fetch());
+            String graceInitials = initialsOf(two, grace);
+            // three letters, which neither an assignment of these names nor the administrator's holds
+            value(one.saveInitials(administrator, attestation(), ada, "QZX"));
+            ObjectId tip = mainCommit(remote.repository()).getId();
+
+            // the second instance has not read the change: its check before the save finds the value free
+            var refused = two.saveInitials(administrator, attestation(), grace, "QZX");
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), refused.outcome(),
+                            () -> "taken on the tip: " + refused.detail()),
+                    () -> assertEquals(GitPersonDirectory.INITIALS_TAKEN_DETAIL, refused.detail(), "the detail"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(graceInitials, initialsOf(two, grace), "the entry keeps its initials"),
+                    () -> assertEquals("QZX", initialsOf(two, ada), "the other member holds the value"));
+        }
+    }
+
+    @Test
+    // the signing key source runs in the window after the first attempt ran its step and before its push and moves
+    // main, so the push is refused and the second attempt runs the step on the changed tip
+    @DisplayName("GDR-DIR-18: saveInitials refuses on the tip of an attempt an entry deleted and an author no longer bound since the check before the save, and writes nothing")
+    void shouldRefuseSaveInitialsOnTheTipOfAnAttempt(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        AtomicReference<Runnable> beforeSign = new AtomicReference<>(() -> {
+        });
+        AtomicReference<ObjectId> moved = new AtomicReference<>();
+
+        try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                persons, hookedSigning(beforeSign))) {
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
+            var administrator = boundAdministrator(persons, AUTHORITY);
+            String administratorPath = path(value(persons.pseudonym(administrator.authority(),
+                    administrator.subject())));
+            String deleted = value(persons.saveUnbound(administrator, attestation(), ADA, MEMBERSHIPS, List.of()));
+            String kept = value(persons.saveUnbound(administrator, attestation(), QUENTIN, MEMBERSHIPS, List.of()));
+            String keptInitials = initialsOf(persons, kept);
+
+            beforeSign.set(DirectoryFixtures.changingMain(remote.repository(), files -> files.remove(path(deleted)),
+                    moved));
+            var ofDeleted = persons.saveInitials(administrator, attestation(), deleted, "QZX");
+            ObjectId afterDeleted = mainCommit(remote.repository()).getId();
+            ObjectId deletedMove = moved.get();
+            beforeSign.set(DirectoryFixtures.changingMain(remote.repository(),
+                    files -> files.remove(administratorPath), moved));
+            var byUnboundAuthor = persons.saveInitials(administrator, attestation(), kept, "QZX");
+            ObjectId afterAuthor = mainCommit(remote.repository()).getId();
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND)),
+                            ofDeleted.outcome(), () -> "the entry is deleted meanwhile: " + ofDeleted.detail()),
+                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, ofDeleted.detail(), "the detail"),
+                    () -> assertEquals(deletedMove, afterDeleted, "nothing pushed after the move"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), byUnboundAuthor.outcome(),
+                            () -> "the author's entry is deleted meanwhile: " + byUnboundAuthor.detail()),
+                    () -> assertEquals(GitPersonDirectory.AUTHOR_NOT_BOUND_DETAIL, byUnboundAuthor.detail(),
+                            "the detail"),
+                    () -> assertEquals(moved.get(), afterAuthor, "nothing pushed after the move"),
+                    () -> assertEquals(keptInitials, initialsOf(persons, kept), "the kept entry keeps its initials"));
         }
     }
 

@@ -863,7 +863,8 @@ pair has no entry`. The name and the memberships of a bound entry change by no w
 stays `REFUSED` (<<GDR-DIR-7>>).
 
 *Tests.* `ContactsTest` (every rule, the cap at 320 and 321 characters, kept contacts on a retired type, the unreadable
-catalog), `ContactWritesTest` (every write, the retirement between the check and the attempt, detached catalogs),
+catalog), `ContactWritesTest` (every write, the retirement between the check and the attempt, an entry deleted or
+unbound and an author no longer bound between the check and the attempt, detached catalogs),
 `ConfirmationTest`, `CatalogsTest`, `CatalogCheckTest`, `DirectorySecretsTest` (no contact value in a detail, log or
 commit) and `PersonEntryTest` of `git-store` (contacts copied in order, `toString` without values).
 
@@ -995,7 +996,8 @@ it or with another payload, SVG, 256 KiB and one byte more, a JPEG whose rebuilt
 4096 and 4097 pixels per format, every truncation with its
 detail, forged headers), `ProfileImageWritesTest` (store, read, replace by another format, remove; the same image
 again; only the reference in the entry; a bound administrator; refusals; `NOT_FOUND`, `MALFORMED` and
-`REFUSED_BY_POLICY` of the read; the second run after a concurrent write; contacts and initials written after a failed
+`REFUSED_BY_POLICY` of the read; the second run after a concurrent write; an entry deleted and an author no longer
+bound on the tip of an attempt; contacts and initials written after a failed
 image save keeping the image) and `ErasureTest` (the image files of every entry of the subject hash deleted, the
 history keeping them; a confirmation after a refused erasure keeping the image).
 
@@ -1006,8 +1008,9 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-18[GDR-DIR-1
 
 *The letters of a name.* `Initials` splits the name at whitespace. Each part is decomposed by Unicode NFD
 (`java.text.Normalizer.Form.NFD`), its marks (`\p{M}`) dropped; the letters NFD does not decompose are folded: `Ł`,
-`Ø`, `Đ`, `Ð` and `Ħ` to one letter, `Æ`, `Œ` and `Þ` to two (`AE`, `OE`, `TH`), the dotless `ı` to `I`. The result
-is put in upper case with `Locale.ROOT`, so `ß` becomes `SS`, and every character outside `A`-`Z` is dropped, a part
+`Ø`, `Đ`, `Ð` and `Ħ` to one letter, `Æ`, `Œ` and `Þ` to two (`AE`, `OE`, `TH`), the dotless `ı` to `I`, and the
+capital sharp s `ẞ` (U+1E9E) to `SS`, since `toUpperCase(Locale.ROOT)` leaves it as it is. The result is put in upper
+case with `Locale.ROOT`, so the small `ß` becomes `SS` as well, and every character outside `A`-`Z` is dropped, a part
 left without a letter as well. A name without a letter takes the letters of its pseudonym after `p-` as one part.
 
 *The candidates*, in the order the owner set on 2026-12-18; the first one no current member holds wins:
@@ -1036,10 +1039,11 @@ entry. A value outside `[A-Z]{2,6}` is `MALFORMED` with `initials: not 2 to 6 le
 holds is `REFUSED` with `initials: taken`, checked before the save and on the tip of every attempt; the value the
 entry holds already writes no commit. The author, the person or an administrator, must name a bound entry.
 
-*Tests.* `InitialsTest` (every rule, the letters of a name, names of one part and without letters, the form) and
-`InitialsAssignmentTest` (colliding names with distinct initials that stay when later persons are added, two instances
-at once, the fallback order when the 2 letters of one first letter are used up, growth up to 6 letters, a taken or
-malformed choice, the erasure, a hand-written entry without initials).
+*Tests.* `InitialsTest` (every rule, the letters of a name, both sharp s, names of one part and without letters, the
+form) and `InitialsAssignmentTest` (colliding names with distinct initials that stay when later persons are added, two
+instances at once, the fallback order when the 2 letters of one first letter are used up, growth up to 6 letters, a
+taken or malformed choice, a choice another instance gave a member meanwhile, refused on the tip, an entry deleted and
+an author no longer bound on the tip of an attempt, the erasure, a hand-written entry without initials).
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-directory`

@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
@@ -45,6 +46,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 
 import de.cuioss.git.document.core.JGitRepositoryOperations;
@@ -339,6 +341,63 @@ final class DirectoryFixtures {
                     || result == RefUpdate.Result.FAST_FORWARD, () -> "the fixture reference is written: " + result);
             return id;
         }
+    }
+
+    /**
+     * Reads every file of the tip of {@code main} of a repository.
+     *
+     * @param repository the repository, the bare repository of a local remote
+     * @return a new sorted map of the content of every file by its repository-relative path
+     */
+    static Map<String, byte[]> filesOnMain(Repository repository) throws IOException {
+        Map<String, byte[]> files = new TreeMap<>();
+        try (var walk = new TreeWalk(repository)) {
+            walk.addTree(mainCommit(repository).getTree());
+            walk.setRecursive(true);
+            while (walk.next()) {
+                files.put(walk.getPathString(), repository.open(walk.getObjectId(0)).getBytes());
+            }
+        }
+        return files;
+    }
+
+    /**
+     * A hook that moves {@code main} of a repository by one commit holding every file of its tip as an edit changes
+     * them, and records that commit: run from {@link #hookedSigning(AtomicReference)}, it changes {@code main} between
+     * the check a write makes before its save and the next attempt of that save, so the step of that attempt reads the
+     * changed tip.
+     *
+     * @param repository the repository, the bare repository of a local remote
+     * @param edit       the change of the files of the tip, which it may add to, replace or remove
+     * @param written    receives the id of the commit the hook writes
+     * @return the hook
+     */
+    static Runnable changingMain(Repository repository, Consumer<Map<String, byte[]>> edit,
+            AtomicReference<ObjectId> written) {
+        return () -> {
+            try {
+                Map<String, byte[]> files = filesOnMain(repository);
+                edit.accept(files);
+                written.set(commitBytesOnMain(repository, files));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        };
+    }
+
+    /**
+     * The content of an entry file without its binding: the lines of the keys {@code subject-hash} and
+     * {@code confirmed} removed, every other line kept, as an entry of a prefilled person reads.
+     *
+     * @param entry the content of a bound entry file
+     * @return the content of the unbound entry
+     */
+    static byte[] unbound(byte[] entry) {
+        String kept = new String(entry, UTF_8).lines()
+                .filter(line -> !line.startsWith(PersonIndex.SUBJECT_HASH + ":")
+                        && !line.startsWith(PersonIndex.CONFIRMED + ":"))
+                .map(line -> line + "\n").reduce("", String::concat);
+        return kept.getBytes(UTF_8);
     }
 
     /**

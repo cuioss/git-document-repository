@@ -34,9 +34,10 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The name is split into its parts at whitespace. Each part is normalised by Unicode NFD ({@link Normalizer.Form#NFD}),
  * its marks ({@code \p{M}}) are dropped, the few letters without a decomposition the table {@link #FOLDED} names are
- * replaced by their ASCII letters, the result is put in upper case ({@link Locale#ROOT}, so {@code ß} becomes
- * {@code SS}) and every character outside A-Z is dropped; a part left without a letter is dropped as well. A name
- * without a letter uses the letters of its pseudonym after the prefix {@code p-}, as one part.
+ * replaced by their ASCII letters, the capital sharp s {@code ẞ} among them as {@code SS}, the result is put in upper
+ * case ({@link Locale#ROOT}, so the small {@code ß} becomes {@code SS} as well) and every character outside A-Z is
+ * dropped; a part left without a letter is dropped as well. A name without a letter uses the letters of its pseudonym
+ * after the prefix {@code p-}, as one part.
  * <p>
  * The candidates follow the order the owner set on 2026-12-18; the first one not taken wins:
  * <ol>
@@ -83,13 +84,14 @@ final class Initials {
 
     /**
      * The letters NFD does not decompose, mapped to their ASCII letters, in upper and lower case: Ł, Ø, Đ, Ð and Ħ to
-     * one letter, Æ, Œ and Þ to two, and the dotless ı to I.
+     * one letter, Æ, Œ and Þ to two, the dotless ı to I, and the capital sharp s ẞ (U+1E9E) to SS, which
+     * {@link String#toUpperCase(Locale)} leaves as it is, while it turns the small ß into SS.
      */
     static final Map<Character, String> FOLDED = Map.ofEntries(Map.entry('Ł', "L"), Map.entry('ł', "L"),
             Map.entry('Ø', "O"), Map.entry('ø', "O"), Map.entry('Đ', "D"), Map.entry('đ', "D"), Map.entry('Ð', "D"),
             Map.entry('ð', "D"), Map.entry('Ħ', "H"), Map.entry('ħ', "H"), Map.entry('Æ', "AE"), Map.entry('æ', "AE"),
             Map.entry('Œ', "OE"), Map.entry('œ', "OE"), Map.entry('Þ', "TH"), Map.entry('þ', "TH"),
-            Map.entry('ı', "I"));
+            Map.entry('ı', "I"), Map.entry('ẞ', "SS"));
 
     /** The letters A to Z, in their order. */
     private static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";

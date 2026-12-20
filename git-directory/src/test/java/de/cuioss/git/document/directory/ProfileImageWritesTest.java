@@ -49,6 +49,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -78,7 +79,8 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code StoreWriter} of the persons' repository over a {@code git-testing} local remote: an image is stored beside the
  * entry, read through {@link GitPersonDirectory#image(String)}, replaced, also by another format, and removed; the same
  * image put again writes nothing; the entry holds the reference {@code {format, id}} only; a refused format, an
- * oversized file and a forged header are results with nothing written; an oversized file put on {@code main} by hand is
+ * oversized file and a forged header are results with nothing written; an entry deleted and an author no longer bound
+ * since the check before the save are refused on the tip of an attempt; an oversized file put on {@code main} by hand is
  * refused by the read; a save that runs a second time because a concurrent write moved {@code main} past a draft a
  * failed save left behind still saves the image; and a later write of contacts or initials after a failed image save
  * keeps the stored image.
@@ -170,6 +172,52 @@ class ProfileImageWritesTest {
     private static List<String> uploads(DirectoryFixtures.Opened opened) throws IOException {
         return opened.repository().getRefDatabase().getRefsByPrefix("refs/uploads/").stream().map(Ref::getName)
                 .toList();
+    }
+
+    @Test
+    // the signing key source runs in the window after the first attempt ran its step and before its push and moves
+    // main, so the push is refused and the second attempt runs the step on the changed tip
+    @DisplayName("GDR-DIR-17: saveImage refuses on the tip of an attempt an entry deleted and an author no longer bound since the check before the save, and writes nothing")
+    void shouldRefuseSaveImageOnTheTipOfAnAttempt(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
+        AtomicReference<Runnable> beforeSign = new AtomicReference<>(() -> {
+        });
+        AtomicReference<ObjectId> moved = new AtomicReference<>();
+        byte[] jpeg = Sample.JPEG.build();
+
+        try (var opened = attached(remote, alias, persons, DirectoryFixtures.hookedSigning(beforeSign))) {
+            var administrator = boundAdministrator(persons, AUTHORITY);
+            String administratorPath = PersonSave.path(pseudonymOf(persons, administrator));
+            String deleted = pseudonymOf(persons, created(persons));
+            String kept = pseudonymOf(persons, created(persons));
+
+            beforeSign.set(DirectoryFixtures.changingMain(remote.repository(),
+                    files -> files.remove(PersonSave.path(deleted)), moved));
+            var ofDeleted = saveImage(persons, administrator, deleted, jpeg);
+            ObjectId afterDeleted = mainCommit(remote.repository()).getId();
+            ObjectId deletedMove = moved.get();
+            beforeSign.set(DirectoryFixtures.changingMain(remote.repository(),
+                    files -> files.remove(administratorPath), moved));
+            var byUnboundAuthor = saveImage(persons, administrator, kept, jpeg);
+            ObjectId afterAuthor = mainCommit(remote.repository()).getId();
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND)),
+                            ofDeleted.outcome(), () -> "the entry is deleted meanwhile: " + ofDeleted.detail()),
+                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, ofDeleted.detail(), "the detail"),
+                    () -> assertEquals(deletedMove, afterDeleted, "nothing pushed after the move"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), byUnboundAuthor.outcome(),
+                            () -> "the author's entry is deleted meanwhile: " + byUnboundAuthor.detail()),
+                    () -> assertEquals(GitPersonDirectory.AUTHOR_NOT_BOUND_DETAIL, byUnboundAuthor.detail(),
+                            "the detail"),
+                    () -> assertEquals(moved.get(), afterAuthor, "nothing pushed after the move"),
+                    () -> assertEquals(Map.of(), imageFiles(remote.repository(), deleted), "no image of the deleted"),
+                    () -> assertEquals(Map.of(), imageFiles(remote.repository(), kept), "no image of the kept"),
+                    () -> assertNull(referenceOf(persons, kept), "the kept entry references no image"),
+                    () -> assertEquals(List.of(), uploads(opened), "no upload is left behind"));
+        }
     }
 
     @Test
