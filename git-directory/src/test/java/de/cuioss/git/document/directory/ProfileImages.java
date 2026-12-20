@@ -163,29 +163,14 @@ final class ProfileImages {
      * {@code EOI}.
      */
     static byte[] jpeg(int width, int height, byte[] scan, boolean metadata) {
-        var out = new ByteArrayOutputStream();
-        out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xD8});
-        // JFIF 1.02, no units, density 1 by 1, no thumbnail
-        jpegSegment(out, 0xE0, new byte[]{'J', 'F', 'I', 'F', 0, 1, 2, 0, 0, 1, 0, 1, 0, 0});
-        if (metadata) {
-            var exif = new ByteArrayOutputStream();
-            exif.writeBytes(new byte[]{'E', 'x', 'i', 'f', 0, 0});
-            exif.writeBytes(data(32));
-            jpegSegment(out, 0xE1, exif.toByteArray());
-            jpegSegment(out, 0xED, ("Photoshop 3.0\0" + DirectoryFixtures.word()).getBytes(US_ASCII));
+        if (!metadata) {
+            return jpegWith(width, height, scan);
         }
-        var frame = new ByteArrayOutputStream();
-        // precision 8, height, width, one component: id 1, sampling 1x1, table 0
-        frame.write(8);
-        u16be(frame, height);
-        u16be(frame, width);
-        frame.writeBytes(new byte[]{1, 1, 0x11, 0});
-        jpegSegment(out, 0xC0, frame.toByteArray());
-        // one component: id 1, tables 0; spectral selection 0 to 63, no approximation
-        jpegSegment(out, 0xDA, new byte[]{1, 1, 0, 0, 63, 0});
-        out.writeBytes(scan);
-        out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xD9});
-        return out.toByteArray();
+        var exif = new ByteArrayOutputStream();
+        exif.writeBytes(new byte[]{'E', 'x', 'i', 'f', 0, 0});
+        exif.writeBytes(data(32));
+        return jpegWith(width, height, scan, segment(0xE1, exif.toByteArray()),
+                segment(0xED, ("Photoshop 3.0\0" + DirectoryFixtures.word()).getBytes(US_ASCII)));
     }
 
     /**
@@ -237,16 +222,19 @@ final class ProfileImages {
     static byte[] jpegWith(int width, int height, byte[] scan, byte[]... segments) {
         var out = new ByteArrayOutputStream();
         out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xD8});
+        // JFIF 1.02, no units, density 1 by 1, no thumbnail
         jpegSegment(out, 0xE0, new byte[]{'J', 'F', 'I', 'F', 0, 1, 2, 0, 0, 1, 0, 1, 0, 0});
         for (byte[] segment : segments) {
             out.writeBytes(segment);
         }
         var frame = new ByteArrayOutputStream();
+        // precision 8, height, width, one component: id 1, sampling 1x1, table 0
         frame.write(8);
         u16be(frame, height);
         u16be(frame, width);
         frame.writeBytes(new byte[]{1, 1, 0x11, 0});
         jpegSegment(out, 0xC0, frame.toByteArray());
+        // one component: id 1, tables 0; spectral selection 0 to 63, no approximation
         jpegSegment(out, 0xDA, new byte[]{1, 1, 0, 0, 63, 0});
         out.writeBytes(scan);
         out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xD9});

@@ -167,7 +167,7 @@ final class ProfileImage {
         /** Portable Network Graphics. */
         PNG("png"),
 
-        /** JPEG with JFIF or without an application segment. */
+        /** JPEG, told by its start-of-image marker and the start of the next one. */
         JPEG("jpeg"),
 
         /** WebP, lossy, lossless or extended. */
@@ -336,8 +336,7 @@ final class ProfileImage {
 
     /** Detects the format of a content by its signature, looking at its first {@code length} bytes only. */
     private static Optional<Format> detect(byte[] content, int length) {
-        if (length >= PNG_SIGNATURE.length
-                && Arrays.equals(content, 0, PNG_SIGNATURE.length, PNG_SIGNATURE, 0, PNG_SIGNATURE.length)) {
+        if (startsWith(content, 0, length, PNG_SIGNATURE)) {
             return Optional.of(Format.PNG);
         }
         if (length >= 3 && (content[0] & 0xff) == 0xFF && (content[1] & 0xff) == 0xD8 && (content[2] & 0xff) == 0xFF) {
@@ -617,9 +616,9 @@ final class ProfileImage {
         target[position + (little ? 1 : 0)] = (byte) (value >>> 8);
     }
 
-    private static void put32(byte[] target, int position, long value, boolean little) {
-        put16(target, position + (little ? 0 : 2), (int) (value & 0xFFFF), little);
-        put16(target, position + (little ? 2 : 0), (int) (value >>> 16), little);
+    private static void put32(byte[] target, int position, int value, boolean little) {
+        put16(target, position + (little ? 0 : 2), value, little);
+        put16(target, position + (little ? 2 : 0), value >>> 16, little);
     }
 
     /**
