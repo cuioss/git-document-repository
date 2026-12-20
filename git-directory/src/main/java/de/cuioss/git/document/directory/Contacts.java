@@ -15,8 +15,10 @@
  */
 package de.cuioss.git.document.directory;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,7 +36,8 @@ import org.jspecify.annotations.Nullable;
  * (GDR-DIR-16).
  * <p>
  * Every contact names a communication type of the catalog. A type that is retired may not be newly set; a contact kept
- * unchanged, the same type and value as one the entry held before, stays allowed on a type retired since. The value is
+ * unchanged, the same type and value as one the entry held before, stays allowed on a type retired since, once per
+ * contact held: a second copy of a held contact is a new contact and refused on a retired type. The value is
  * non-blank, holds no line break, any Unicode linebreak sequence {@code \R} of {@link Pattern} defines, and no unpaired
  * surrogate, is at most {@value #MAX_VALUE_LENGTH} characters long and
  * matches the pattern of its type whole. A type may hold several contacts, at most one of them preferred.
@@ -110,9 +113,11 @@ final class Contacts {
         }
         Map<String, Pattern> patterns = new HashMap<>();
         Set<String> preferredTypes = new HashSet<>();
+        // each held contact is kept by one contact of the list at most, so a second copy of it counts as new
+        List<PersonEntry.Contact> unkept = new ArrayList<>(kept);
         for (int index = 0; index < contacts.size(); index++) {
             PersonEntry.Contact contact = Objects.requireNonNull(contacts.get(index), CONTACTS);
-            String rule = rule(contact, kept, types, patterns, preferredTypes);
+            String rule = rule(contact, unkept, types, patterns, preferredTypes);
             if (rule != null) {
                 return StoreResult.of(StoreOutcome.MALFORMED, CONTACTS + "[" + index + "]." + rule);
             }
@@ -158,9 +163,18 @@ final class Contacts {
         return Pattern.compile((String) Objects.requireNonNull(type.fields().get(CatalogSnapshot.PATTERN_KEY)));
     }
 
-    /** Tells whether the entry held a contact of the same type and value before. */
+    /**
+     * Tells whether the entry held a contact of the same type and value before that no earlier contact of the list
+     * kept already, and takes it: each held contact is kept once, so a second copy of it is a new contact.
+     */
     private static boolean keptUnchanged(PersonEntry.Contact contact, List<PersonEntry.Contact> kept) {
-        return kept.stream().anyMatch(before -> before.type().equals(contact.type())
-                && before.value().equals(contact.value()));
+        for (Iterator<PersonEntry.Contact> held = kept.iterator(); held.hasNext(); ) {
+            PersonEntry.Contact before = held.next();
+            if (before.type().equals(contact.type()) && before.value().equals(contact.value())) {
+                held.remove();
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -1225,8 +1225,10 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         {@link Contacts} refuses, or for a pair as {@link #pseudonym(String, String)} refuses it as malformed; the
      *         passed-on {@link StoreOutcome#REFUSED} with the detail
      *         {@value #NO_LOGIN} for a pair without a login in progress, with {@value #ERASED_DETAIL} for an erased
-     *         pseudonym, which is no longer held then, or with {@value #TOO_MANY_ENTRIES_DETAIL}, nothing written; the
-     *         passed-on
+     *         pseudonym, which is no longer held then, or with {@value #TOO_MANY_ENTRIES_DETAIL}, nothing written;
+     *         {@link DirectoryOutcome#NOT_BINDABLE} with the detail {@value #NOT_BINDABLE_DETAIL} when the tip of an
+     *         attempt holds an entry file under the held pseudonym already, bound or not, which a manual edit or a
+     *         restore can leave, nothing written; the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale, the directory or, for contacts, the
      *         catalogs; or the passed-on outcome of a save that failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
@@ -2209,7 +2211,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * entry. The value must be of the form, 2 to 6 letters A-Z, and no other current member may hold it, checked
      * before the save against the published index and again on the tip of every attempt, so two concurrent writes
      * never end with the same initials; the initials of an erased entry are free again, since only current members
-     * count. Setting the initials the entry holds changes nothing and writes no commit. The step also checks on the tip
+     * count. Setting the initials the entry holds changes nothing and writes no commit, also when a file written by hand
+     * holds them in another form, such as unquoted, which is kept as written. The step also checks on the tip
      * of every attempt that the entry exists and that the author's pseudonym names a bound entry; a file that can
      * neither be edited line by line nor be rewritten in the canonical form without dropping a further key or a comment
      * is refused as {@value #ENTRY_NOT_EDITABLE_DETAIL}. No detail, log line or commit message names the initials.

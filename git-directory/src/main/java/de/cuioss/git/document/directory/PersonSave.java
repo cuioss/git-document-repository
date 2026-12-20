@@ -110,7 +110,12 @@ final class PersonSave {
         /** Another entry on the tip holds the subject hash. */
         SUBJECT_HASH_BOUND,
 
-        /** The chosen entry is bound on the tip. */
+        /**
+         * The chosen entry cannot take the pair: for a bind or a save of a prefilled entry, it is bound on the tip; for
+         * a create, the tip holds an entry file under the drawn pseudonym, bound or not, which a new entry never
+         * overwrites. A first login maps it to {@code DirectoryOutcome.NOT_BINDABLE}; {@link #ENTRY_EXISTS} is the
+         * reason of {@code saveUnbound} for the same state.
+         */
         ENTRY_BOUND,
 
         /** The chosen entry holds none of the entered memberships. */

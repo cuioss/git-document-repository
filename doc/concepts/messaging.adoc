@@ -90,7 +90,8 @@ named no recipients. The signatures are a sketch; the module fixes them.
   nothing, with the outcome `UNKNOWN_RECIPIENT`. A recipient the directory cannot answer for receives nothing, with
   the directory's outcome, such as `UNAVAILABLE` (D17).
 * *The address* of a type is the recipient's `preferred` contact of that type, else the first in entry order (D9).
-  The contacts are those of the person entry, each with a type, a value and the flag `preferred`, at most one per type
+  The contacts are those of the person entry, each with a type, a value and the flag `preferred`; an entry may hold
+  several contacts of one type, at most one of them `preferred`
   (xref:../requirements/git-directory.adoc#GDR-DIR-16[GDR-DIR-16]); `PersonDirectory.entry` returns them in entry
   order. `INTERNAL` needs none: it reaches every person by pseudonym.
 

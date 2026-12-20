@@ -37,6 +37,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +52,7 @@ import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Draft;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -227,6 +229,41 @@ class PersonSaveTest {
                             "main holds the edit of the save"),
                     () -> assertTrue(fileOnMain(remote.repository(), path(other)).isEmpty(),
                             "and not the other file the left draft put"));
+        }
+    }
+
+    @Test
+    // a loose draft reference whose first 40 characters are no object id: JGit 7.8.1 RefDirectory.scanRef reads it as an
+    // IOException (notARef), so the discard the first run makes before its draft fails
+    @DisplayName("GDR-DIR-3: a save whose discard of the author's draft fails ends as FAILED and writes nothing")
+    void shouldWriteNothingWhenTheDiscardFails(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String former = "name: " + word() + "\n";
+        String changed = "name: " + word() + word() + "\n";
+        ObjectId tip = commit(remote, Map.of(path(entry), former));
+
+        try (var persons = attached(remote)) {
+            var clone = persons.opened().repository();
+            String author = value(persons.opened().writer().pseudonym(persons.caller()));
+            String draftRef = value(StoreReferences.draft(author, new DocumentKey(PersonSave.PERSONS, entry)));
+            String garbage = "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n";
+            Path loose = clone.getDirectory().toPath().resolve(draftRef);
+            Files.createDirectories(loose.getParent());
+            Files.writeString(loose, garbage);
+
+            var result = persons.save(entry, changed, onTip -> new PersonSave.Proceed(List.of()));
+
+            var failed = assertInstanceOf(PersonSave.Failed.class, result, () -> "the save fails: " + result);
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), failed.result().outcome(),
+                            "the failure of the discard, passed on"),
+                    () -> assertEquals(draftRef + ": IOException", failed.result().detail(),
+                            "naming the reference and the class of the error only"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(former, fileOnMain(remote.repository(), path(entry)).orElse(""),
+                            "main keeps the entry"),
+                    () -> assertEquals(garbage, Files.readString(loose),
+                            "and no draft is written"));
         }
     }
 

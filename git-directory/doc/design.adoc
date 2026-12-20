@@ -536,7 +536,11 @@ _Drafts_ below describes.
 
 *Kept lines.* An edit replaces only the keys the operation owns. The comment at the end of a single-line owned key
 (`confirmed: 2020-01-01 # verified`) stays after the new value. An owned key written over several lines that holds a
-comment, such as a comment line among the memberships, is not edited line by line.
+comment, such as a comment line among the memberships, is not edited line by line. A file that reads as the entry the
+write would leave already is kept byte for byte, however its values are written: an unquoted value written by hand
+(`initials: AB`) is not rewritten in the quoted form, so a write that changes no value, the initials or image the
+entry holds or a same-day confirmation, changes no file and writes no commit
+(`InitialsAssignmentTest#shouldWriteNoCommitForTheInitialsAHandWrittenEntryHolds`).
 
 *Comments.* A comment is a `#` at the start of a line or after a space or a tab, outside every quoted value. The search
 errs towards a comment, so it never takes a file that holds one to hold none:
@@ -631,7 +635,8 @@ files, from a failed image save or a refused erasure, therefore never reaches `m
 they are, and no unreferenced image file is added
 (`ProfileImageWritesTest#shouldKeepTheImageForAWriteAfterAFailedImageSave`,
 `ErasureTest#shouldKeepTheImageForAWriteAfterARefusedErasure`, `PersonSaveTest#shouldDiscardTheDraftARefusedSaveLeft`).
-A discard that does not succeed ends the write with its passed-on outcome, nothing written.
+A discard that does not succeed ends the write with its passed-on outcome, nothing written
+(`PersonSaveTest#shouldWriteNothingWhenTheDiscardFails`).
 
 The draft a write writes from the local tip can equal the fetched tip, after `main` moved to the same content. The
 store then finds no change in the draft, asks no step and deletes it (`ExplicitSave`). `PersonSave.save` therefore runs
@@ -830,8 +835,9 @@ its type`
 |===
 
 An unreadable catalog `communication-type` refuses every contact with `contacts: catalog: unreadable`. A contact the
-entry already holds, the same type and value, is kept even when its type was retired since. An empty list passes
-without reading the catalogs.
+entry already holds, the same type and value, is kept even when its type was retired since, once for each such
+contact the entry holds: a second copy of it in the list, preferred or not, is a new contact and refused on a retired
+type. An empty list passes without reading the catalogs.
 
 *Decisions.*
 
@@ -879,7 +885,8 @@ no write: `save` of a bound entry stays `REFUSED` (<<GDR-DIR-7>>).
 
 *Tests.* `ContactsTest` (every rule, the cap at 320 and 321 characters, kept contacts on a retired type, the unreadable
 catalog), `ContactWritesTest` (every write, the retirement between the check and the attempt, a held contact of a
-type retired since kept by `save`, `confirm` with contacts and `saveContacts` while a new one of that type is refused,
+type retired since kept by `save`, `confirm` with contacts and `saveContacts` while a new one of that type and a
+second copy of the held one are refused,
 an entry deleted or unbound and an author no longer bound between the check and the attempt, for `saveContacts` and
 for `confirm` with contacts, detached catalogs), `PersonResolutionTest` (an entry with malformed contacts, initials or
 image left out and logged, beside a well-formed one that is read),

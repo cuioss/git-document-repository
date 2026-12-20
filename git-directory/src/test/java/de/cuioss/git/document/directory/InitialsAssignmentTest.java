@@ -558,4 +558,29 @@ class InitialsAssignmentTest {
                     () -> assertEquals("AL", initialsOf(persons, holder), "the holder is unchanged"));
         }
     }
+
+    @Test
+    @DisplayName("GDR-DIR-18: setting the initials a hand-written entry holds unquoted is OK, keeps the file byte for byte and writes no commit")
+    void shouldWriteNoCommitForTheInitialsAHandWrittenEntryHolds(@Remote LocalRemote remote) throws Exception {
+        String pseudonym = new Pseudonyms().next();
+        // every value plain, none in the double-quoted form the module writes
+        String written = handWritten(word(), "XYZ");
+        commitOnMain(remote.repository(), Map.of(path(pseudonym), written));
+        var alias = word();
+        var persons = directoryOf(alias);
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var administrator = boundAdministrator(persons, AUTHORITY);
+            ObjectId tip = mainCommit(remote.repository()).getId();
+
+            var unchanged = persons.saveInitials(administrator, attestation(), pseudonym, "XYZ");
+
+            assertAll(
+                    () -> assertEquals(pseudonym, value(unchanged),
+                            () -> "setting the held initials is OK: " + unchanged.detail()),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit written"),
+                    () -> assertEquals(written, fileOnMain(remote.repository(), path(pseudonym)).orElse(""),
+                            "the file is unchanged, its values unquoted"));
+        }
+    }
 }

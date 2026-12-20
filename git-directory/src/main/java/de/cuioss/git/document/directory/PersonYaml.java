@@ -128,14 +128,22 @@ final class PersonYaml {
      * level or inside an item of the memberships included. Otherwise nothing is emitted, so the caller refuses the
      * write rather than drop a key or a comment the operator added. The size of the result is not bounded here; the
      * caller checks it against {@value DirectoryYaml#MAX_FILE_BYTES}, the bound of the reading.
+     * <p>
+     * A file that reads as the entry already is returned as it is, byte for byte, however it is written: a value
+     * written by hand in a form other than the canonical one, such as {@code initials: AB} without quotes, is not
+     * rewritten, so a write that changes no value changes no byte and writes no commit.
      *
      * @param content the content of the entry file on the tip
      * @param entry   the entry the file is to hold afterwards
      * @param owned   the keys the operation writes; the others keep the value the file holds
-     * @return the content of the entry file, in UTF-8, or {@code null} when the file can neither be edited line by line
-     *         nor be rewritten in the canonical form without dropping a further key or a comment
+     * @return the content of the entry file, in UTF-8: the given content when it reads as the entry already; or
+     *         {@code null} when the file can neither be edited line by line nor be rewritten in the canonical form
+     *         without dropping a further key or a comment
      */
     static byte @Nullable [] updated(byte[] content, PersonIndex.Entry entry, Set<Key> owned) {
+        if (PersonIndex.parse(content, entry.member().pseudonym()).equals(Optional.of(entry))) {
+            return content;
+        }
         byte @Nullable [] edited = editedInPlace(new String(content, UTF_8), entry, owned);
         if (edited != null && (edited.length > DirectoryYaml.MAX_FILE_BYTES
                 || readsBack(content, edited, entry, owned))) {

@@ -34,8 +34,8 @@ The data structure of a person entry and the catalogs it references:
 image::../doc/resources/diagrams/person-entry-structure.svg["The person entry: memberships of team and role, contacts of a communication type, unique initials and the image reference format and id, with the image file beside the entry; the catalogs role, team and communication-type they reference",align=center]
 
 * *Memberships* pair a team of the catalog `team` with a role of the catalog `role`.
-* *Contacts* each name a type of the catalog `communication-type`, a value matching the type's pattern and optionally
-  `preferred`, at most one per type (xref:doc/design.adoc#GDR-DIR-16[design]).
+* *Contacts* each name a type of the catalog `communication-type` and a value matching the type's pattern; an entry
+  may hold several contacts of one type, at most one of them `preferred` (xref:doc/design.adoc#GDR-DIR-16[design]).
 * *Initials*, 2 to 6 letters `A`-`Z`, are unique among the current members and assigned at creation
   (xref:doc/design.adoc#GDR-DIR-18[design]).
 * *The image* is the file `persons/<pseudonym>.<format>` beside the entry, PNG, JPEG or WebP with its metadata

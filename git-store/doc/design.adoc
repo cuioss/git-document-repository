@@ -269,8 +269,10 @@ checked it |*never*
 * `StoreWriter.discardDraft(caller, key)` deletes the draft the user holds for a document and its applied reference
   (`refs/applied/...`), each by compare-and-delete under the draft lock, so it waits for a running save of that draft;
   without a draft it answers `OK`, and a draft write that moves the draft meanwhile ends it as the passed-on
-  `CONFLICT`. Its objects stay until the garbage collection of `expireDrafts`
-  (`ExplicitSaveTest#discardDraftDeletesTheDraft`). A caller that must commit only its own edits, whatever an earlier
+  `CONFLICT`, the draft kept (`StoreWriterDraftTest#discardOfAMovedDraftIsAConflict`); a draft reference that cannot
+  be read ends it as the passed-on `FAILED`, naming the reference and the class of the error only
+  (`StoreWriterDraftTest#discardOfAnUnreadableDraftIsFailed`). Its objects stay until the garbage collection of
+  `expireDrafts` (`ExplicitSaveTest#discardDraftDeletesTheDraft`). A caller that must commit only its own edits, whatever an earlier
   failed save left, discards first and then writes with `newDraft`, as `git-directory` does for every write of a
   person entry.
 

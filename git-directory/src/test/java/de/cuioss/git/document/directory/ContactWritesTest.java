@@ -278,6 +278,14 @@ class ContactWritesTest {
             value(opened.writer().fetch());
 
             var refused = recorded(persons.saveContacts(pair, attestation(), bound, List.of(fax, newFax)));
+            // a second copy of the held fax, here the preferred one, is a new contact of the retired type
+            var preferredCopy = new PersonEntry.Contact(fax.type(), fax.value(), true);
+            var copyByContacts = recorded(persons.saveContacts(pair, attestation(), bound,
+                    List.of(fax, preferredCopy)));
+            var copyByConfirmation = recorded(persons.confirm(bound, pair, attestation(), List.of(fax, fax)));
+            var copyBySave = recorded(persons.save(administrator, attestation(),
+                    new PersonEntry.Member(unbound, word(), MEMBERSHIPS, List.of(unboundFax, unboundFax), null, null)));
+            var heldBeforeWrites = contactsOf(persons, bound);
             List<PersonEntry.Contact> byContacts = List.of(fax, phone());
             value(recorded(persons.saveContacts(pair, attestation(), bound, byContacts)));
             var afterContacts = contactsOf(persons, bound);
@@ -294,6 +302,17 @@ class ContactWritesTest {
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), refused.outcome(),
                             "the control: a new contact of the retired type is refused"),
                     () -> assertEquals("contacts[1]." + Contacts.RETIRED_TYPE, refused.detail(), "its rule"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), copyByContacts.outcome(),
+                            "saveContacts refuses a second copy of the held fax"),
+                    () -> assertEquals("contacts[1]." + Contacts.RETIRED_TYPE, copyByContacts.detail(), "its rule"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED),
+                            copyByConfirmation.outcome(), "confirm with contacts refuses it"),
+                    () -> assertEquals("contacts[1]." + Contacts.RETIRED_TYPE, copyByConfirmation.detail(),
+                            "its rule"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), copyBySave.outcome(),
+                            "save refuses it"),
+                    () -> assertEquals("contacts[1]." + Contacts.RETIRED_TYPE, copyBySave.detail(), "its rule"),
+                    () -> assertEquals(List.of(fax), heldBeforeWrites, "the refusals leave the held fax alone"),
                     () -> assertEquals(byContacts, afterContacts, "saveContacts keeps the held fax"),
                     () -> assertEquals(byConfirmation, afterConfirmation, "confirm with contacts keeps it"),
                     () -> assertEquals(bySave, contactsOf(persons, unbound), "save keeps the held fax of an entry"));

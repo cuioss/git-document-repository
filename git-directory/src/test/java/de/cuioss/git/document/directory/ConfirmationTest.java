@@ -282,6 +282,33 @@ class ConfirmationTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-5: a confirmation of a hand-written entry confirmed today, its values unquoted, is OK, keeps the file byte for byte and writes no commit")
+    void shouldWriteNoCommitForConfirmationOfAHandWrittenEntryConfirmedToday(@Remote LocalRemote remote)
+            throws Exception {
+        String due = new Pseudonyms().next();
+        String subject = word();
+        // every value plain, none in the double-quoted form the module writes; the entry holds initials already
+        String written = bound(subject, TODAY) + "initials: XYZ\n";
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(due), written));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var confirmed = persons.confirm(due, caller(subject), attestation());
+
+            assertAll(
+                    () -> assertEquals(due, value(confirmed), () -> "the confirmation is OK: " + confirmed.detail()),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit written"),
+                    () -> assertEquals(written, fileOnMain(remote.repository(), path(due)).orElse(""),
+                            "the file is unchanged, its values unquoted"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-5: a same-day re-confirmation on a clone that has not fetched the first one is OK and writes no commit")
     void shouldWriteNoCommitForReconfirmationOnAStaleClone(@Remote LocalRemote remote) throws Exception {
         String due = new Pseudonyms().next();
