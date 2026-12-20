@@ -53,7 +53,8 @@ import org.junit.jupiter.params.provider.MethodSource;
  * {@link ProfileImages}: each accepted format passes, SVG and every other format, an image above 256 KiB and one wider
  * or higher than 4096 pixels are refused, a forged or truncated header is a {@link StoreOutcome#MALFORMED} result and
  * never an exception, and the metadata of each format is removed while every other byte, the image data among them,
- * stays as it is.
+ * stays as it is. Of a JPEG the metadata are removed wherever they stand: before the first scan, between scans and
+ * after the end of the primary image.
  */
 @EnableGeneratorController
 @DisplayName("The check of a profile image: GDR-DIR-17")
@@ -89,7 +90,7 @@ class ProfileImageTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @EnumSource(value = Sample.class, names = {"PNG", "JPEG", "WEBP_EXTENDED"})
+    @EnumSource(value = Sample.class, names = {"PNG", "JPEG", "JPEG_PROGRESSIVE", "WEBP_EXTENDED"})
     @DisplayName("GDR-DIR-17: the metadata of each format is removed and every other byte, the image data among them, is kept")
     void shouldRemoveMetadata(Sample sample) {
         int width = dimension();
@@ -107,6 +108,77 @@ class ProfileImageTest {
                         "exactly the metadata is removed, the image data are unchanged"),
                 () -> assertArrayEquals(withoutMetadata, value(check(checked.content())).content(),
                         "the stripped image passes again unchanged"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: an APP1 Exif and a COM between two scans are removed, the scans, tables and restart markers kept")
+    void shouldRemoveMetadataBetweenScans() {
+        int width = dimension();
+        int height = dimension();
+        byte[] data = data();
+        byte[] withMetadata = ProfileImages.progressiveJpeg(width, height, data, false, true);
+        byte[] withoutMetadata = ProfileImages.progressiveJpeg(width, height, data, false, false);
+
+        var checked = value(check(withMetadata));
+
+        assertAll(
+                () -> assertEquals(2, count(withMetadata, 0xDA), "the fixture holds two scans"),
+                () -> assertEquals(1, count(withMetadata, 0xE1), "the fixture holds an APP1 between the scans"),
+                () -> assertEquals(1, count(withMetadata, 0xFE), "the fixture holds a COM between the scans"),
+                () -> assertArrayEquals(withoutMetadata, checked.content(),
+                        "exactly the APP1 and the COM are removed, every other byte is kept"),
+                () -> assertEquals(2, count(checked.content(), 0xDA), "both scans are kept"),
+                () -> assertEquals(2, count(checked.content(), 0xC4), "both DHT are kept"),
+                () -> assertEquals(1, count(checked.content(), 0xD0), "the first restart marker is kept"),
+                () -> assertEquals(1, count(checked.content(), 0xD1), "the second restart marker is kept"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: a COM before the first scan is removed")
+    void shouldRemoveCommentBeforeFirstScan() {
+        int width = dimension();
+        int height = dimension();
+        byte[] data = data();
+        byte[] withComment = ProfileImages.progressiveJpeg(width, height, data, true, false);
+        byte[] withoutComment = ProfileImages.progressiveJpeg(width, height, data, false, false);
+
+        var checked = value(check(withComment));
+
+        assertAll(
+                () -> assertEquals(1, count(withComment, 0xFE), "the fixture holds a COM"),
+                () -> assertArrayEquals(withoutComment, checked.content(), "exactly the COM is removed"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: a second JPEG with its own APP1 appended after the EOI of the primary image is removed")
+    void shouldRemoveImageAppendedAfterEoi() {
+        byte[] primary = Sample.JPEG_PROGRESSIVE.build(dimension(), dimension(), data(), false);
+        byte[] appended = Sample.JPEG.build(dimension(), dimension(), data(), true);
+        byte[] image = concat(primary, appended);
+
+        var checked = value(check(image));
+
+        assertAll(
+                () -> assertEquals(1, count(appended, 0xE1), "the appended image holds an APP1"),
+                () -> assertArrayEquals(primary, checked.content(), "every byte after the primary EOI is removed"),
+                () -> assertEquals(0, count(checked.content(), 0xE1), "no APP1 is left"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: a JPEG that reaches no EOI and one truncated inside a later segment are MALFORMED results")
+    void shouldRefuseJpegWithoutEoi() {
+        byte[] image = Sample.JPEG_PROGRESSIVE.build(dimension(), dimension(), data(), true);
+        byte[] withoutEoi = Arrays.copyOf(image, image.length - 2);
+        byte[] secondStartInsteadOfEoi = concat(withoutEoi, Sample.JPEG.build());
+        // inside the DHT between the scans: its marker, its length and one byte of its table
+        byte[] truncatedInSecondTable = Arrays.copyOf(image, indexOfMarker(image, 0xC4, 2) + 5);
+
+        assertAll(
+                () -> assertRefused(ProfileImage.UNREADABLE, check(withoutEoi), "no EOI"),
+                () -> assertRefused(ProfileImage.UNREADABLE, check(secondStartInsteadOfEoi),
+                        "a second SOI where the EOI belongs"),
+                () -> assertRefused(ProfileImage.UNREADABLE, check(truncatedInSecondTable),
+                        "truncated inside the DHT between the scans"));
     }
 
     @Test
@@ -292,6 +364,28 @@ class ProfileImageTest {
     /** A {@code RIFF} container of a WebP that holds no chunk. */
     private static byte[] riffWithoutChunks() {
         return new byte[]{'R', 'I', 'F', 'F', 4, 0, 0, 0, 'W', 'E', 'B', 'P'};
+    }
+
+    /** The number of markers {@code FF} and {@code marker} in an image. */
+    private static int count(byte[] image, int marker) {
+        int count = 0;
+        for (int index = 0; index < image.length - 1; index++) {
+            if ((image[index] & 0xff) == 0xFF && (image[index + 1] & 0xff) == marker) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** The position of the given occurrence, counted from 1, of the marker {@code FF} and {@code marker} in an image. */
+    private static int indexOfMarker(byte[] image, int marker, int occurrence) {
+        int seen = 0;
+        for (int index = 0; index < image.length - 1; index++) {
+            if ((image[index] & 0xff) == 0xFF && (image[index + 1] & 0xff) == marker && ++seen == occurrence) {
+                return index;
+            }
+        }
+        throw new IllegalArgumentException("marker not found: " + marker);
     }
 
     private static byte[] concat(byte[] first, byte[] second) {

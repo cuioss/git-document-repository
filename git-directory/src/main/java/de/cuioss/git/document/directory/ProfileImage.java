@@ -40,10 +40,13 @@ import org.jspecify.annotations.Nullable;
  * forged or a file that is truncated, is refused as well, never passed through.
  * <p>
  * The metadata is removed losslessly in memory: whole segments and chunks are dropped, nothing else is changed. Of a
- * JPEG every {@code APPn} segment other than the JFIF {@code APP0} the decoding needs; of a PNG the chunks {@code tEXt},
- * {@code zTXt}, {@code iTXt} and {@code eXIf}; of a WebP the chunks {@code EXIF} and {@code XMP }, with the size of the
- * {@code RIFF} container and the metadata flags of {@code VP8X} fixed. Every other segment and chunk, the image data
- * among them, is kept byte for byte.
+ * JPEG every {@code APPn} segment other than the JFIF {@code APP0} the decoding needs and every {@code COM} segment,
+ * before the first scan, between scans and after the last, and every byte after the {@code EOI} that ends the primary
+ * image, a second image appended there among them; of a PNG the chunks {@code tEXt}, {@code zTXt}, {@code iTXt} and
+ * {@code eXIf}, and every byte after {@code IEND}; of a WebP the chunks {@code EXIF} and {@code XMP }, with the size of
+ * the {@code RIFF} container and the metadata flags of {@code VP8X} fixed. Every other segment and chunk, the image
+ * data among them, is kept byte for byte: of a JPEG the scans with their entropy-coded data and restart markers, and
+ * the tables {@code DHT}, {@code DQT}, {@code DRI} and {@code DNL} between them.
  * <p>
  * Every refusal is a {@link StoreOutcome#MALFORMED} result whose detail names the rule, never a byte of the image; no
  * method throws for a content it reads.
@@ -312,19 +315,20 @@ final class ProfileImage {
     }
 
     /**
-     * Reads a JPEG: the segments from {@code SOI} up to the first {@code SOS} are walked, a frame header {@code SOFn}
-     * gives the dimensions, every {@code APPn} other than the JFIF {@code APP0} is dropped, and the scan with everything
-     * after it is kept as it is; the file must end with {@code EOI}.
+     * Reads a JPEG: the whole primary image is walked, from {@code SOI} to its first {@code EOI}. A frame header
+     * {@code SOFn} gives the dimensions. After the header of every {@code SOS} the entropy-coded data are copied up to
+     * the next marker, an {@code FF} followed by a byte that is not {@code 00}, not {@code D0} to {@code D7} and not
+     * {@code FF}, and the walk of segments goes on, so further scans and the tables between them are kept. Every
+     * {@code APPn} other than the JFIF {@code APP0} and every {@code COM} segment is dropped wherever it stands, and
+     * every byte after the {@code EOI} is dropped; an {@code EOI} must be reached after at least one scan.
      */
     private static byte[] jpeg(byte[] image) {
-        if (image.length < 4 || (image[image.length - 2] & 0xff) != 0xFF || (image[image.length - 1] & 0xff) != 0xD9) {
-            throw new Refused(UNREADABLE);
-        }
         var out = new ByteArrayOutputStream(image.length);
         out.write(0xFF);
         out.write(0xD8);
         int position = 2;
         boolean frame = false;
+        boolean scan = false;
         while (true) {
             if (u8(image, position) != 0xFF) {
                 throw new Refused(UNREADABLE);
@@ -335,14 +339,23 @@ final class ProfileImage {
             }
             int marker = u8(image, position);
             position++;
+            if (marker == 0xD9) {
+                if (!scan) {
+                    // the end before any scan
+                    throw new Refused(UNREADABLE);
+                }
+                out.write(0xFF);
+                out.write(0xD9);
+                return out.toByteArray();
+            }
             if ((marker >= 0xD0 && marker <= 0xD7) || marker == 0x01) {
                 // a marker without a segment
                 out.write(0xFF);
                 out.write(marker);
                 continue;
             }
-            if (marker == 0x00 || marker == 0xD8 || marker == 0xD9) {
-                // a stuffed byte, a second start or the end before any scan
+            if (marker == 0x00 || marker == 0xD8) {
+                // a stuffed byte outside a scan or a second start
                 throw new Refused(UNREADABLE);
             }
             int length = u16be(image, position);
@@ -356,7 +369,7 @@ final class ProfileImage {
                 dimensions(u16be(image, position + 5), u16be(image, position + 3));
                 frame = true;
             }
-            if (!isDroppedApplicationSegment(image, marker, position, length)) {
+            if (!isDroppedSegment(image, marker, position, length)) {
                 out.write(0xFF);
                 out.write(marker);
                 out.write(image, position, length);
@@ -366,10 +379,30 @@ final class ProfileImage {
                 if (!frame) {
                     throw new Refused(UNREADABLE);
                 }
-                out.write(image, position, image.length - position);
-                return out.toByteArray();
+                scan = true;
+                int end = entropyCodedEnd(image, position);
+                out.write(image, position, end - position);
+                position = end;
             }
         }
+    }
+
+    /**
+     * Returns the position of the marker that ends the entropy-coded data starting at {@code position}: the first
+     * {@code FF} followed by a byte that is not {@code 00} (a stuffed byte), not {@code D0} to {@code D7} (a restart
+     * marker) and not {@code FF} (a fill byte). Data that reach the end of the image without such a marker are
+     * truncated.
+     */
+    private static int entropyCodedEnd(byte[] image, int position) {
+        for (int index = position; index < image.length - 1; index++) {
+            if ((image[index] & 0xff) == 0xFF) {
+                int next = image[index + 1] & 0xff;
+                if (next != 0x00 && next != 0xFF && (next < 0xD0 || next > 0xD7)) {
+                    return index;
+                }
+            }
+        }
+        throw new Refused(UNREADABLE);
     }
 
     /** Whether a marker starts a frame header {@code SOFn}: {@code C0} to {@code CF} except DHT, JPG and DAC. */
@@ -377,8 +410,14 @@ final class ProfileImage {
         return marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
     }
 
-    /** Whether a segment is an {@code APPn} that is dropped: every one but an {@code APP0} that starts with JFIF. */
-    private static boolean isDroppedApplicationSegment(byte[] image, int marker, int position, int length) {
+    /**
+     * Whether a segment is dropped: every {@code COM} segment, and every {@code APPn} but an {@code APP0} that starts
+     * with JFIF.
+     */
+    private static boolean isDroppedSegment(byte[] image, int marker, int position, int length) {
+        if (marker == 0xFE) {
+            return true;
+        }
         if (marker < 0xE0 || marker > 0xEF) {
             return false;
         }

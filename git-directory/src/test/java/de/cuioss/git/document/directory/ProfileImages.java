@@ -31,7 +31,9 @@ import de.cuioss.test.generator.Generators;
  * <p>
  * The layouts are those {@link ProfileImage} documents it reads: the PNG signature and chunks of length, type, data and
  * CRC with {@code IHDR} first and {@code IEND} last; the JPEG markers with the JFIF {@code APP0}, {@code SOF0} and
- * {@code SOS}; the WebP {@code RIFF} container with the chunks {@code VP8 }, {@code VP8L} and {@code VP8X}.
+ * {@code SOS}, and of a progressive JPEG {@code SOF2}, the tables {@code DQT}, {@code DHT} and {@code DRI}, two scans
+ * with restart markers and a stuffed byte in the entropy-coded data, and {@code COM}; the WebP {@code RIFF} container
+ * with the chunks {@code VP8 }, {@code VP8L} and {@code VP8X}.
  */
 final class ProfileImages {
 
@@ -55,6 +57,12 @@ final class ProfileImages {
 
         /** A JPEG with the JFIF {@code APP0}, {@code SOF0} and one scan; metadata in {@code APP1} and {@code APP13}. */
         JPEG(ProfileImage.Format.JPEG),
+
+        /**
+         * A progressive JPEG with two scans; metadata in a {@code COM} before the first scan and in an {@code APP1} and a
+         * {@code COM} between the scans.
+         */
+        JPEG_PROGRESSIVE(ProfileImage.Format.JPEG),
 
         /** A lossy WebP of one {@code VP8 } chunk; metadata not announced, so none. */
         WEBP_LOSSY(ProfileImage.Format.WEBP),
@@ -93,6 +101,7 @@ final class ProfileImages {
             return switch (this) {
                 case PNG -> png(width, height, data, metadata);
                 case JPEG -> jpeg(width, height, data, metadata);
+                case JPEG_PROGRESSIVE -> progressiveJpeg(width, height, data, metadata, metadata);
                 case WEBP_LOSSY -> webp(vp8(width, height, data), new byte[0], false);
                 case WEBP_LOSSLESS -> webp(vp8l(width, height, data), new byte[0], false);
                 case WEBP_EXTENDED -> webp(vp8x(width, height, metadata), vp8l(width, height, data), metadata);
@@ -177,6 +186,78 @@ final class ProfileImages {
         out.writeBytes(scan);
         out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xD9});
         return out.toByteArray();
+    }
+
+    /**
+     * A progressive JPEG: {@code SOI}, the JFIF {@code APP0}, a {@code COM} if asked, {@code DQT}, {@code SOF2},
+     * {@code DHT}, {@code DRI}, the first scan, an {@code APP1} Exif if asked, a second {@code DHT}, a {@code COM} if
+     * asked, the second scan and {@code EOI}. The first half of the data is the first scan, with two restart markers and
+     * a stuffed byte {@code FF 00} in it; the second half is the second scan.
+     *
+     * @param width                the width in pixels as the frame header states it
+     * @param height               the height in pixels as the frame header states it
+     * @param data                 the image data of both scans, at least 6 bytes
+     * @param commentBeforeScan    whether a {@code COM} is written before the first scan
+     * @param metadataBetweenScans whether an {@code APP1} Exif and a {@code COM} are written between the scans
+     * @return the image
+     */
+    static byte[] progressiveJpeg(int width, int height, byte[] data, boolean commentBeforeScan,
+            boolean metadataBetweenScans) {
+        int half = data.length / 2;
+        int third = half / 3;
+        var out = new ByteArrayOutputStream();
+        out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xD8});
+        jpegSegment(out, 0xE0, new byte[]{'J', 'F', 'I', 'F', 0, 1, 2, 0, 0, 1, 0, 1, 0, 0});
+        if (commentBeforeScan) {
+            jpegSegment(out, 0xFE, DirectoryFixtures.word().getBytes(US_ASCII));
+        }
+        // table 0 of 8-bit precision, then its 64 values, taken from the data so that a build with and one without
+        // metadata hold the same table
+        var table = new ByteArrayOutputStream();
+        table.write(0);
+        for (int index = 0; index < 64; index++) {
+            table.write(data[index % data.length]);
+        }
+        jpegSegment(out, 0xDB, table.toByteArray());
+        var frame = new ByteArrayOutputStream();
+        frame.write(8);
+        u16be(frame, height);
+        u16be(frame, width);
+        frame.writeBytes(new byte[]{1, 1, 0x11, 0});
+        jpegSegment(out, 0xC2, frame.toByteArray());
+        jpegSegment(out, 0xC4, huffmanTable(0x00));
+        // a restart interval of 2 units
+        jpegSegment(out, 0xDD, new byte[]{0, 2});
+        // the DC scan: one component, spectral selection 0 to 0, no approximation
+        jpegSegment(out, 0xDA, new byte[]{1, 1, 0, 0, 0, 0});
+        out.write(data, 0, third);
+        out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xD0});
+        out.write(data, third, third);
+        out.writeBytes(new byte[]{(byte) 0xFF, 0x00, (byte) 0xFF, (byte) 0xD1});
+        out.write(data, 2 * third, half - 2 * third);
+        if (metadataBetweenScans) {
+            var exif = new ByteArrayOutputStream();
+            exif.writeBytes(new byte[]{'E', 'x', 'i', 'f', 0, 0});
+            exif.writeBytes(data(32));
+            jpegSegment(out, 0xE1, exif.toByteArray());
+        }
+        jpegSegment(out, 0xC4, huffmanTable(0x10));
+        if (metadataBetweenScans) {
+            jpegSegment(out, 0xFE, DirectoryFixtures.word().getBytes(US_ASCII));
+        }
+        // the AC scan: one component, spectral selection 1 to 63, no approximation
+        jpegSegment(out, 0xDA, new byte[]{1, 1, 0, 1, 63, 0});
+        out.write(data, half, data.length - half);
+        out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xD9});
+        return out.toByteArray();
+    }
+
+    /** A {@code DHT} payload of one table of the given class and id, holding one code of length 1 for the value 0. */
+    private static byte[] huffmanTable(int classAndId) {
+        var table = new byte[1 + 16 + 1];
+        table[0] = (byte) classAndId;
+        table[1] = 1;
+        return table;
     }
 
     /** A {@code RIFF} container of a WebP: the first chunk, a second one if given, and the metadata chunks if asked. */
