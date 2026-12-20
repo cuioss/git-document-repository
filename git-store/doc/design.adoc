@@ -110,7 +110,7 @@ Each interface has `String id()`, the value configuration names the provider by.
 ** A `Membership` is team and role, neither blank. A `PersonEntry.Contact` is a communication type, a value and the
    flag `preferred`; a `PersonEntry.Image` the format and the blob id of the image file. Memberships and contacts are
    copied immutably, contacts in their order; `initials` and `image` may be `null`. `Member.toString()` renders no name
-   and no contact value, `Contact.toString()` its type only
+   and no contact value, `Contact.toString()` its type and preferred flag only
    (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3], `PersonEntryTest`).
 
 `ServiceLoader` finds a module provider through the `provides` directive of its module declaration, for an application

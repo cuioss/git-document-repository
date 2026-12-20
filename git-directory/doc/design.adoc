@@ -19,7 +19,7 @@ The statements here rest on the JGit 7.8.1 API: the exceptions of a blob read (<
 object by id and the tree walks that find the files.
 
 <<GDR-DIR-1>>, <<GDR-DIR-3>> to <<GDR-DIR-6>> and <<GDR-DIR-8>> are implemented; <<GDR-DIR-2>>, <<GDR-DIR-7>> and
-the later requirements are met in part or not at all, as their notes in the requirements say. The module has the outcome list `DirectoryOutcome` and the
+<<GDR-DIR-9>> to <<GDR-DIR-15>> are met in part or not at all, as their notes in the requirements say. The module has the outcome list `DirectoryOutcome` and the
 result `DirectoryResult` (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]). The provider writes through
 its attested methods, which take the application's attestation
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]) and, for the administrator writes and the
@@ -791,7 +791,7 @@ compiles` with the entry's position, never the pattern (`CatalogsTest`). The mod
 meaning, `internal` included. The catalog check of <<catalog-check>> covers it: a deleted type is refused, a type in
 use is retired (`CatalogCheckTest`).
 
-*A contact.* `PersonEntry.Contact(type, value, preferred)` of `git-store`; `toString` renders the type only. The check
+*A contact.* `PersonEntry.Contact(type, value, preferred)` of `git-store`; `toString` renders the type and the preferred flag, never the value. The check
 `Contacts.check`, against the published snapshot of the catalogs, refuses as `MALFORMED` with the detail
 `contacts[<index>].<rule>`, positions counted from 0, never a type or a value:
 
@@ -878,7 +878,8 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-1
 
 Every refusal is `MALFORMED`, a result, never an exception (`ProfileImageTest`: every truncation, forged headers).
 
-*Stripping, lossless.* Whole segments and chunks are dropped, nothing else changed:
+*Stripping, lossless.* Whole segments and chunks are dropped. Beyond them only the fill bytes before a JPEG marker
+go, and in a WebP the `RIFF` size and the metadata flags of `VP8X` follow the removal:
 
 * JPEG: every `APPn` segment, the markers `FFE0` to `FFEF`, except the JFIF `APP0`, so the `APP1` segments of Exif and
   XMP go, and every `COM` segment, the marker `FFFE`

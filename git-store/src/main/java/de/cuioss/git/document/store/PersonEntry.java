@@ -98,7 +98,7 @@ public sealed interface PersonEntry permits PersonEntry.Member, PersonEntry.Form
      * A contact of a person: a communication type of the catalog {@code communication-type}, its value and whether
      * it is the preferred contact of its type.
      * <p>
-     * The value is personal data: the rendering names the type only (GDR-NFR-3).
+     * The value is personal data: the rendering names the type and the preferred flag, never the value (GDR-NFR-3).
      *
      * @param type      the id of the communication type
      * @param value     the value, for instance an address or a number
@@ -121,7 +121,7 @@ public sealed interface PersonEntry permits PersonEntry.Member, PersonEntry.Form
         }
 
         /**
-         * Renders the contact with its type only, never its value (GDR-NFR-3).
+         * Renders the contact with its type and preferred flag, never its value (GDR-NFR-3).
          *
          * @return the rendering
          */

@@ -132,8 +132,8 @@ The application and the operator observe:
   an email address, is stored so that messaging can reach the person (xref:messaging.adoc#_sending[Messaging,
   Sending]); like the entry it stays in the history after an erasure.
 * *Contacts and the image are personal data.* They never appear in a commit message, trailer, log line, exception
-  message or result detail (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); a refused contact is named by its
-  position and the rule only.
+  message or result detail (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); a refusal names a contact by its
+  position at most.
 * *The image is stored without its metadata segments and chunks.* Before storing, the module removes: of a JPEG every
   application segment `APPn` but the JFIF `APP0`, Exif and XMP among them, and every comment segment `COM`, wherever
   they stand, and every byte after the end of the image, a second image appended there among them; of a PNG the

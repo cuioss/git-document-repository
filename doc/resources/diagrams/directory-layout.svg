@@ -39,7 +39,7 @@
   <text x="40" y="142" class="file">catalog/teams.yaml</text>
   <text x="40" y="160" class="file-sub">the catalog team; a team may name a parent team:&lt;id&gt;</text>
   <text x="40" y="192" class="file">catalog/communication-types.yaml</text>
-  <text x="40" y="210" class="file-sub">the catalog communication-type: id, name, pattern, retired</text>
+  <text x="40" y="210" class="file-sub">the catalog communication-type: id, name, description, pattern, retired</text>
   <line class="sep" x1="36" y1="228" x2="424" y2="228"/>
   <text x="40" y="254" class="file">&lt;file&gt;  or  &lt;directory&gt;/&lt;id&gt;.yaml</text>
   <text x="40" y="272" class="file-sub">each application catalog of directory.catalogs:</text>

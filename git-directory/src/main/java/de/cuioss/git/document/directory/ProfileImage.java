@@ -39,7 +39,8 @@ import org.jspecify.annotations.Nullable;
  * chunk {@code VP8}, {@code VP8L} or {@code VP8X} of a WebP. A structure the reader cannot follow, a header that is
  * forged or a file that is truncated, is refused as well, never passed through.
  * <p>
- * The metadata is removed losslessly in memory: whole segments and chunks are dropped, nothing else is changed. Of a
+ * The metadata is removed losslessly in memory: whole segments and chunks are dropped. Beyond them only the fill bytes
+ * before a JPEG marker go, and in a WebP the size of the container and the flags follow the removal. Of a
  * JPEG every {@code APPn} segment other than the JFIF {@code APP0} the decoding needs and every {@code COM} segment,
  * before the first scan, between scans and after the last, and every byte after the {@code EOI} that ends the primary
  * image, a second image appended there among them; of a PNG the chunks {@code tEXt}, {@code zTXt}, {@code iTXt} and

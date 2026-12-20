@@ -265,9 +265,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-NFR-2[`git-store`, GDR-NFR-2].
   in a result detail, an exception message, a log message or the metadata of a commit the libraries compose (author,
   committer, message). The person entry of the `git` directory is the only file that holds a name.
 * No contact value of a person entry and no byte of a profile image may appear in a result detail, an exception
-  message, a log message or the metadata of a commit the libraries compose; a detail names the contact by its index
-  and the rule it breaks (xref:git-directory.adoc#GDR-DIR-16[GDR-DIR-16]). The person entry is the only file that
-  holds a contact value, its image file the only one that holds the image.
+  message, a log message or the metadata of a commit the libraries compose; a detail that names a contact does so by
+  its index (xref:git-directory.adoc#GDR-DIR-16[GDR-DIR-16]). The person entry is the only file that holds a contact
+  value, its image file the only one that holds the image.
 * Exception: the e-mail fields of author and committer may carry an address only when the operator sets
   `commit.email` to `true` (xref:git-store.adoc#GDR-STORE-20[`git-store`, Configuration]); by default they stay
   empty. An address never appears in a result detail, exception message, log message or commit message.

@@ -62,10 +62,11 @@ The module is not:
 
 *Personal data.* A repository holds no authority and no subject, only the subject hash. No detail, log message or
 commit message of the module names a person's name, a subject, a subject hash, a contact value or a byte of an image.
-An e-mail address reaches the repository only as a contact value of a person entry the application writes; the
-module writes no address of its own and strips the metadata of an image before storing it. A commit's e-mail fields carry an address only when `commit.email` of the store is
-`true` (default `false`) and the application supplied one, in the `Caller` or in the writer's `TechnicalUser`, the
-committer. The name of the `TechnicalUser` is not gated by that setting (`CommitIdentities`).
+The module writes no e-mail address of its own, and strips the metadata of an image before storing it. An address the
+application records as a contact is saved in the person entry. A commit's e-mail fields carry an address only when
+`commit.email` of the store is `true` (default `false`) and the application supplied one, in the `Caller` or in the
+writer's `TechnicalUser`, the committer. The name of the `TechnicalUser` is not gated by that setting
+(`CommitIdentities`).
 
 What the application enters is saved as given: the name of a person entry, and the trailers of an attestation, which
 the store writes verbatim after a syntax check (`IdentityTrailers`). Neither is checked for an e-mail address or a
