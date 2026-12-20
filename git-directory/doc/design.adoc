@@ -885,7 +885,8 @@ Every refusal is `MALFORMED`, a result, never an exception (`ProfileImageTest`: 
   (link:https://www.w3.org/Graphics/JPEG/itu-t81.pdf[ITU-T T.81], Table B.1). Both go in every position: before the
   first scan, between scans and after the last. The reader walks the whole primary image: after the header of each
   `SOS` it copies the entropy-coded data up to the next marker, an `FF` followed by a byte that is not `00` (a stuffed
-  byte), not `D0` to `D7` (a restart marker) and not `FF` (a fill byte) (T.81, B.1.1.5), and walks on, so further
+  byte), not `D0` to `D7` (a restart marker) and not `FF` (a fill byte) (T.81, B.1.1.2 and B.1.1.5, Table B.1,
+  checked on 2026-12-20), and walks on, so further
   scans and the tables `DHT`, `DQT`, `DRI` and `DNL` between them are kept. It stops at the first `EOI` and drops
   every byte after it, a second image appended there with its own Exif among them. A JPEG that reaches no `EOI` after
   a scan is `image: header not readable`;
