@@ -568,7 +568,7 @@ class ContactWritesTest {
         commitOnMain(remote.repository(), Map.of(CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES));
 
         try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
-                persons, hookedSigning(beforeSign))) {
+                     persons, hookedSigning(beforeSign))) {
             value(persons.attach(opened.writer(), opened.repository(), attachedCatalogs(opened)));
             var administrator = boundAdministrator(persons, AUTHORITY);
             String deleted = pseudonymOf(persons, created(persons, List.of()));

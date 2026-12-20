@@ -152,7 +152,7 @@ final class ProfileImages {
         if (metadata) {
             pngChunk(out, "tEXt", ("Author\0" + DirectoryFixtures.word()).getBytes(US_ASCII));
             // keyword, its zero byte and the compression method 0, then the compressed text, which no reader inflates
-            pngChunk(out, "zTXt", concat(("Title\0\0").getBytes(US_ASCII), data(16)));
+            pngChunk(out, "zTXt", concat("Title\0\0".getBytes(US_ASCII), data(16)));
             pngChunk(out, "iTXt", ("Comment\0\0\0\0\0" + DirectoryFixtures.word()).getBytes(US_ASCII));
             pngChunk(out, "eXIf", data(24));
         }

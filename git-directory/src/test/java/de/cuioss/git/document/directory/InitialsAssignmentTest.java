@@ -444,7 +444,7 @@ class InitialsAssignmentTest {
         AtomicReference<ObjectId> moved = new AtomicReference<>();
 
         try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
-                persons, hookedSigning(beforeSign))) {
+                     persons, hookedSigning(beforeSign))) {
             value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             var administrator = boundAdministrator(persons, AUTHORITY);
             String administratorPath = path(value(persons.pseudonym(administrator.authority(),
