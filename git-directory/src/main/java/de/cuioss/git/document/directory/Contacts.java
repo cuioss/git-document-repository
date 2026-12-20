@@ -44,8 +44,9 @@ import org.jspecify.annotations.Nullable;
 final class Contacts {
 
     /**
-     * The most characters a contact value may hold: the longest e-mail address of RFC 3696 (erratum 1690), the longest
-     * value of the common communication types.
+     * The most characters a contact value may hold: the total length of an e-mail address RFC 3696 gives in section 3,
+     * 64 characters of local part, the {@code @} and 255 of domain. Its verified erratum 1690 keeps that total and names
+     * 254 as the upper limit of an address usable in SMTP, so every usable address fits.
      */
     static final int MAX_VALUE_LENGTH = 320;
 

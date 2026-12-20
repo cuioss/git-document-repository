@@ -15,12 +15,15 @@
  */
 package de.cuioss.git.document.directory;
 
+import static de.cuioss.git.document.directory.DirectoryFixtures.COMMUNICATION_TYPES;
+import static de.cuioss.git.document.directory.DirectoryFixtures.attachedCatalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.boundAdministrator;
 import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitBytesOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.email;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
@@ -75,8 +78,10 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code StoreWriter} of the persons' repository over a {@code git-testing} local remote: an image is stored beside the
  * entry, read through {@link GitPersonDirectory#image(String)}, replaced, also by another format, and removed; the same
  * image put again writes nothing; the entry holds the reference {@code {format, id}} only; a refused format, an
- * oversized file and a forged header are results with nothing written; and a save that runs a second time because a
- * concurrent write moved {@code main} past a draft a failed save left behind still saves the image.
+ * oversized file and a forged header are results with nothing written; an oversized file put on {@code main} by hand is
+ * refused by the read; a save that runs a second time because a concurrent write moved {@code main} past a draft a
+ * failed save left behind still saves the image; and a later write of contacts or initials after a failed image save
+ * keeps the stored image.
  * <p>
  * Every administrator write is authored by an administrator bound to an entry ({@link
  * DirectoryFixtures#boundAdministrator}). The tests assert the image reference and the image bytes, not the whole
@@ -378,9 +383,9 @@ class ProfileImageWritesTest {
 
     @Test
     // a failed save leaves its draft with another image; another instance then removes the image on main, so the
-    // clone still holds the image the third save puts: that save changes nothing on the clone's tip, finds a change on
-    // the fetched tip, adds onto the left draft, which then equals the tip it started on, and the store, finding the
-    // draft without changes, runs no step, so the save runs a second time with an upload of its own
+    // clone still holds the image the third save puts: that save discards the left draft and changes nothing on the
+    // clone's tip, and the store, finding its draft without changes, runs no step, so the save runs a second time on
+    // the fetched tip with an upload of its own
     @DisplayName("GDR-DIR-17: a save that runs a second time, after a concurrent write moved main past a draft a failed save left, saves the image")
     void shouldSaveTheImageWhenTheSaveRunsASecondTime(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
@@ -391,7 +396,7 @@ class ProfileImageWritesTest {
         byte[] image = Sample.PNG.build();
         byte[] other = Sample.JPEG.build();
 
-        try (var first = attached(remote, alias, one, new RefusingSigning(refuseNext));
+        try (var first = attached(remote, alias, one, DirectoryFixtures.refusingSigning(refuseNext));
              var second = attached(remote, alias, two)) {
             var pair = created(one);
             String pseudonym = pseudonymOf(one, pair);
@@ -415,36 +420,80 @@ class ProfileImageWritesTest {
         }
     }
 
-    /**
-     * A signing key source that refuses one signature when told to and signs through a real source otherwise. It stays
-     * written by hand: it delegates to a real source, whose signatures the store checks, and adds a one-time refusal,
-     * which an EasyMock mock would have to re-implement as that delegation.
-     */
-    private static final class RefusingSigning implements SigningKeySource {
+    @Test
+    // a save whose signature is refused fails after its draft is written, so the draft that puts the JPEG and deletes
+    // the PNG stays; a later write of the same entry by the same pair must commit only what it changes itself
+    @DisplayName("GDR-DIR-17: a write of contacts or initials after a failed image save keeps the stored image and its reference and adds no file")
+    void shouldKeepTheImageForAWriteAfterAFailedImageSave(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of(CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES));
+        var alias = word();
+        var persons = directoryOf(alias);
+        var refuseNext = new AtomicBoolean();
+        byte[] png = Sample.PNG.build();
+        List<PersonEntry.Contact> contacts = List.of(email(true));
 
-        private final SigningKeySource signing = DirectoryFixtures.signing();
-        private final AtomicBoolean refuseNext;
+        try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                persons, DirectoryFixtures.refusingSigning(refuseNext))) {
+            value(persons.attach(opened.writer(), opened.repository(), attachedCatalogs(opened)));
+            var pair = created(persons);
+            String pseudonym = pseudonymOf(persons, pair);
+            var stored = value(saveImage(persons, pair, pseudonym, png));
+            String pngPath = ProfileImage.path(pseudonym, ProfileImage.Format.PNG);
 
-        RefusingSigning(AtomicBoolean refuseNext) {
-            this.refuseNext = refuseNext;
+            refuseNext.set(true);
+            var failedBeforeContacts = saveImage(persons, pair, pseudonym, Sample.JPEG.build());
+            value(persons.saveContacts(pair, attestation(), pseudonym, contacts));
+            var filesAfterContacts = imageFiles(remote.repository(), pseudonym);
+            var referenceAfterContacts = referenceOf(persons, pseudonym);
+            byte[] readAfterContacts = read(persons, pseudonym);
+
+            refuseNext.set(true);
+            var failedBeforeInitials = saveImage(persons, pair, pseudonym, Sample.WEBP_LOSSY.build());
+            value(persons.saveInitials(pair, attestation(), pseudonym, "QZX"));
+            var filesAfterInitials = imageFiles(remote.repository(), pseudonym);
+            var after = assertInstanceOf(PersonEntry.Member.class, value(persons.entry(pseudonym)), "a member");
+
+            assertAll(
+                    () -> assertFalse(failedBeforeContacts.isOk(), "the first failed save leaves its draft"),
+                    () -> assertFalse(failedBeforeInitials.isOk(), "the second failed save leaves its draft"),
+                    () -> assertEquals(Set.of(pngPath), filesAfterContacts.keySet(),
+                            "after saveContacts main holds the stored image file only"),
+                    () -> assertArrayEquals(png, filesAfterContacts.get(pngPath), "with its bytes"),
+                    () -> assertEquals(stored, referenceAfterContacts, "and the entry references it"),
+                    () -> assertArrayEquals(png, readAfterContacts, "the image is read"),
+                    () -> assertEquals(Set.of(pngPath), filesAfterInitials.keySet(),
+                            "after saveInitials main holds the stored image file only"),
+                    () -> assertArrayEquals(png, filesAfterInitials.get(pngPath), "with its bytes"),
+                    () -> assertEquals(stored, after.image(), "and the entry references it"),
+                    () -> assertEquals(contacts, after.contacts(), "saveContacts wrote the contacts"),
+                    () -> assertEquals("QZX", after.initials(), "saveInitials wrote the initials"));
         }
+    }
 
-        @Override
-        public String id() {
-            return signing.id();
-        }
+    @Test
+    @DisplayName("GDR-DIR-17: an image file on main above 256 KiB is refused by the read, REFUSED_BY_POLICY")
+    void shouldRefuseAnOversizedImageFileOnRead(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), Map.of("README.md", word()));
+        var alias = word();
+        var persons = directoryOf(alias);
 
-        @Override
-        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
-            if (refuseNext.getAndSet(false)) {
-                return StoreResult.of(StoreOutcome.REFUSED, "the test source refuses this signature");
-            }
-            return signing.sign(keyReference, data);
-        }
+        try (var opened = attached(remote, alias, persons)) {
+            var pair = created(persons);
+            String pseudonym = pseudonymOf(persons, pair);
+            value(saveImage(persons, pair, pseudonym, Sample.PNG.build()));
+            Map<String, byte[]> files = new HashMap<>();
+            files.put(PersonSave.path(pseudonym), fileOnMain(remote.repository(), PersonSave.path(pseudonym))
+                    .orElseThrow().getBytes(UTF_8));
+            files.put(ProfileImage.path(pseudonym, ProfileImage.Format.PNG), new byte[ProfileImage.MAX_BYTES + 1]);
+            commitBytesOnMain(remote.repository(), files);
+            value(opened.writer().fetch());
 
-        @Override
-        public StoreResult<String> publicKey(String keyReference) {
-            return signing.publicKey(keyReference);
+            var oversized = persons.image(pseudonym);
+
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.REFUSED_BY_POLICY), oversized.outcome(),
+                            "a file above the limit is not served"),
+                    () -> assertEquals(GitPersonDirectory.IMAGE_FILE_TOO_LARGE, oversized.detail(), "its detail"));
         }
     }
 }

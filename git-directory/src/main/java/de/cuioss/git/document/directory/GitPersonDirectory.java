@@ -135,7 +135,11 @@ import org.jspecify.annotations.Nullable;
  * end on the fetched tip or a failed resolution of the author, leaves no draft. One refused or failed after the draft
  * was written leaves that draft in the writer's clone, never pushed; the store schedules no expiry, so it stays until
  * the application calls {@code StoreWriter.expireDrafts} and the draft is unchanged for {@code drafts.expiry}
- * (GDR-STORE-7), or until a later save of the same entry by the same pseudonym is saved. No detail, log or
+ * (GDR-STORE-7), or until a later write of the same entry by the same pseudonym discards it
+ * ({@code StoreWriter.discardDraft}) before it writes its own draft. A write therefore commits only what it changes
+ * itself: a draft a failed image save or erasure left, with the deletion of an image file or of the entry, adds
+ * nothing to a later write of that entry, also when the process that left it ended before it could settle it. No
+ * detail, log or
  * rendering names a name, an authority, a subject or a subject hash (GDR-NFR-3).
  *
  * @since 0.1

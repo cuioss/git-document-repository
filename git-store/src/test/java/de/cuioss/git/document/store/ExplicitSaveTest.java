@@ -1355,6 +1355,33 @@ class ExplicitSaveTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-2: discardDraft deletes a draft, so newDraft writes afresh, and answers OK where none exists")
+        void discardDraftDeletesTheDraft(@Remote LocalRemote remote) throws Exception {
+            var key = key(Kind.PER_DOCUMENT);
+            commit(remote.repository(), StoreReferences.target(key), files(word()));
+            var author = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                String draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+                value(fixture.writer().newDraft(fixture.caller(author), key, puts(files(word() + "x")), word()));
+
+                var discarded = fixture.writer().discardDraft(fixture.caller(author), key);
+                ObjectId afterDiscard = fixture.localTip(draftRef);
+                var again = fixture.writer().discardDraft(fixture.caller(author), key);
+                var rewritten = fixture.writer().newDraft(fixture.caller(author), key, puts(files(word() + "y")),
+                        word());
+
+                assertAll(
+                        () -> assertTrue(discarded.isOk(), () -> "discarded: " + discarded),
+                        () -> assertNull(afterDiscard, "the draft reference is deleted"),
+                        () -> assertTrue(again.isOk(), () -> "no draft is no failure: " + again),
+                        () -> assertTrue(rewritten.isOk(), () -> "newDraft writes afresh: " + rewritten),
+                        () -> assertEquals(ObjectId.fromString(rewritten.value()), fixture.localTip(draftRef),
+                                "the new draft"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-3: a mode change of an unchanged content writes a commit")
         void modeChangeIsWritten(@Remote LocalRemote remote) {
             var key = key(Kind.PER_DOCUMENT);

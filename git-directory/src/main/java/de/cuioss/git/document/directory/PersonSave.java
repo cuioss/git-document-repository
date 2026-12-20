@@ -69,21 +69,27 @@ import org.jspecify.annotations.Nullable;
  * check adds changes nothing, which then write no draft either. A tip that holds them only after the fetch of the save
  * itself is left to the store, which writes no commit for a tree the tip already holds.
  * <p>
- * The store also calls no step for a draft it finds unchanged against the tip the draft started on, which a draft left
- * behind can be while {@code main} holds other content. The store deletes that draft, and the save runs once more, so
- * a save that is reported as saved has run its check. The second run adds onto no draft: one another writer added
- * between the two runs is kept, and the save ends as a conflict.
+ * A save commits only what its own edits and its step change. Its first run discards the author's draft of the entry
+ * before it writes its own ({@link StoreWriter#discardDraft}), so a draft a failed or refused save left behind, also one
+ * of a process that ended before it settled it, never adds a path to it, such as the deletion of an image file. The
+ * draft is then written only where none exists ({@link StoreWriter#newDraft}): one another writer of the same author
+ * and entry adds between the discard and the write is kept, and the save ends as a conflict.
+ * <p>
+ * The store calls no step for a draft it finds without changes against the tip of the attempt, which a draft can be
+ * when {@code main} took the same content after the draft was written. The store deletes that draft, and the save runs
+ * once more, so a save that is reported as saved has run its check. The second run discards nothing: a draft another
+ * writer added between the two runs is kept, and the save ends as a conflict.
  * <p>
  * A step that refuses records its {@link Reason} in itself, since a {@link SaveStep.Refusal} carries no text, and the
  * save maps it to {@link Result.Refused}.
  * <p>
- * A save that ends before {@code StoreWriter.draft} writes the draft leaves none: a failed read of the local tip, an
+ * A save that ends before {@code StoreWriter.newDraft} writes the draft leaves none: a failed read of the local tip, an
  * end decided for unchanged edits on the fetched tip (a failed fetch or read, a refusal, or a save with nothing to
  * write), a failed resolution of the author, or a draft write that fails itself. A save the step refused, or the store
  * ended otherwise, after the draft was written leaves that draft unchanged in the clone, never pushed: the store
  * schedules no expiry, so it stays until the application calls {@link StoreWriter#expireDrafts} and the draft is
- * unchanged for {@code drafts.expiry} (GDR-STORE-7), or until a later save of the same key by the same pseudonym adds
- * onto it and, once saved, deletes it. A successful save deletes its draft. The clone is the
+ * unchanged for {@code drafts.expiry} (GDR-STORE-7), or until a later save of the same key by the same pseudonym
+ * discards it before writing its own. A successful save deletes its draft. The clone is the
  * writer's own, {@link StoreWriter#repository()}, which the public {@code attach} of {@link GitPersonDirectory}
  * checks.
  */
@@ -299,16 +305,21 @@ final class PersonSave {
      * Otherwise the draft is saved, its step checking the tip of every attempt. An end decided on the fetched tip
      * checks the attestation first ({@link StoreWriter#checkAttestation}), as the writer does for a save it takes.
      * <p>
-     * A draft a failed or refused save left behind can hold these edits already. The store then finds no change in the
-     * draft, calls no step and deletes it, although {@code main} may hold other content meanwhile. The save therefore
-     * runs once more. That run writes its draft only where none exists ({@link StoreWriter#newDraft}): a draft it finds
-     * is one another writer added meanwhile, which is kept as it is and ends the save as the passed-on
+     * The first run discards the author's draft of the entry before it writes its draft
+     * ({@link StoreWriter#discardDraft}), so a draft a failed or refused save left behind adds nothing to this save; a
+     * discard that fails ends the save as {@link Failed} with nothing written. The draft is written only where none
+     * exists ({@link StoreWriter#newDraft}): a draft another writer of the same author and entry adds meanwhile is kept
+     * as it is and ends the save as the passed-on {@link GitOutcome#CONFLICT}. When the store finds no change in the
+     * draft against the tip of the attempt, because {@code main} took the same content meanwhile, it calls no step and
+     * deletes the draft, and the save runs once more. That run discards nothing and writes its draft only where none
+     * exists, so a draft it finds is another writer's, kept and ending the save as the passed-on
      * {@link GitOutcome#CONFLICT}, as does a second run that ends the same way.
      *
      * @param writer      the attached writer of the persons' repository
      * @param clone       the bare clone of the writer, whose {@code main} the check of unchanged edits reads
      * @param caller      the caller of the commit, whose pseudonym the writer resolves as its author and
-     *                    {@code Actor}: the pair of the first login, the administrator for a prefilled entry
+     *                    {@code Actor}: the pair of the first login for {@code create} and {@code bind}, otherwise the
+     *                    author the operation was given, the person or an administrator
      * @param pseudonym   the pseudonym of the entry, the key of the draft
      * @param attestation what the application attests about the caller
      * @param edits       the edits of the draft, at least one
@@ -372,8 +383,8 @@ final class PersonSave {
         Objects.requireNonNull(uploads, "uploads");
         Function<Target, Optional<Result>> run = target -> run(target, caller, pseudonym, attestation,
                 new Changes(edits, uploads), message, index, check);
-        return run.apply(new Target(writer, clone, false))
-                .or(() -> run.apply(new Target(writer, clone, true)))
+        return run.apply(new Target(writer, clone, true))
+                .or(() -> run.apply(new Target(writer, clone, false)))
                 .orElseGet(() -> new Failed(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
                         MainTip.MAIN + ": the draft of the entry changed during the save"))));
     }
@@ -437,12 +448,13 @@ final class PersonSave {
     /**
      * The writer a save goes through and its bare clone, which holds the tip of every attempt.
      *
-     * @param writer       the attached writer
-     * @param repository   the bare clone of the writer
-     * @param newDraftOnly whether the draft is written only where none exists: the second run, which follows a save
-     *                     that settled the draft of the first, so a draft it finds is another writer's
+     * @param writer     the attached writer
+     * @param repository the bare clone of the writer
+     * @param firstRun   whether the run discards the author's draft of the entry before it writes its own: the first
+     *                   run, which so drops a draft an earlier save left behind; the second run follows a save that
+     *                   settled the draft of the first, so a draft it finds is another writer's and is kept
      */
-    private record Target(StoreWriter writer, Repository repository, boolean newDraftOnly) {
+    private record Target(StoreWriter writer, Repository repository, boolean firstRun) {
     }
 
     /**
@@ -529,7 +541,7 @@ final class PersonSave {
             return Optional.of(new Failed(author));
         }
         Caller expecting = caller.expecting(Objects.requireNonNull(author.value()));
-        StoreResult<String> drafted = draft(writer, target.newDraftOnly(), expecting, key, changes, message);
+        StoreResult<String> drafted = draft(writer, target.firstRun(), expecting, key, changes, message);
         if (!drafted.isOk()) {
             return Optional.of(new Failed(drafted));
         }
@@ -546,26 +558,30 @@ final class PersonSave {
     }
 
     /**
-     * Writes the draft of a save: when the edits hold a put by blob id, with uploads made for this draft in place of
-     * those puts, else with the edits; only where none exists for the second run.
+     * Writes the draft of a save where none exists ({@link StoreWriter#newDraft}): when the edits hold a put by blob
+     * id, with uploads made for this draft in place of those puts, else with the edits. The first run discards the
+     * author's draft of the entry before ({@link StoreWriter#discardDraft}), so a draft an earlier save left behind,
+     * also one of a process that ended before it settled it, adds none of its paths to this save.
      *
-     * @return the result of the draft, or the non-success of the uploads with nothing written
+     * @return the result of the draft, or the non-success of the discard or of the uploads with nothing written
      */
-    private static StoreResult<String> draft(StoreWriter writer, boolean newDraftOnly, Caller expecting,
+    private static StoreResult<String> draft(StoreWriter writer, boolean firstRun, Caller expecting,
             DocumentKey key, Changes changes, String message) {
+        if (firstRun) {
+            StoreResult<Void> discarded = writer.discardDraft(expecting, key);
+            if (!discarded.isOk()) {
+                return new StoreResult<>(discarded.outcome(), null, discarded.detail());
+            }
+        }
         if (!changes.uploading()) {
-            List<GitTreeEdit> edits = changes.edits();
-            return newDraftOnly ? writer.newDraft(expecting, key, edits, message)
-                    : writer.draft(expecting, key, edits, message);
+            return writer.newDraft(expecting, key, changes.edits(), message);
         }
         StoreResult<Map<String, BinaryRef>> uploaded = changes.uploads().upload();
         if (!uploaded.isOk()) {
             return new StoreResult<>(uploaded.outcome(), null, uploaded.detail());
         }
         Map<String, BinaryRef> binaries = Objects.requireNonNull(uploaded.value());
-        List<GitTreeEdit> edits = changes.drafted();
-        return newDraftOnly ? writer.binaries().newDraft(expecting, key, edits, binaries, message)
-                : writer.binaries().draft(expecting, key, edits, binaries, message);
+        return writer.binaries().newDraft(expecting, key, changes.drafted(), binaries, message);
     }
 
     /**

@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
 
@@ -321,6 +322,55 @@ class ErasureTest {
                             "no image is read for the erased pseudonym"),
                     () -> assertEquals(imageBlob, blobOf(remote.repository(), commit.getParent(0), erasedImage),
                             "the history is not rewritten"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    // an erasure whose signature is refused fails after its draft is written, so the draft that deletes the entry and
+    // its image stays; a confirmation by the same administrator must commit only what it changes itself
+    @DisplayName("GDR-DIR-6, GDR-DIR-17: a confirmation after a refused erasure keeps the image file and the entry's reference to it")
+    void shouldKeepTheImageForAWriteAfterARefusedErasure(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        byte[] png = ProfileImages.Sample.PNG.build();
+        var image = new PersonEntry.Image(ProfileImage.Format.PNG.id(),
+                new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, png).name());
+        var member = new PersonEntry.Member(entry, word(), MEMBERSHIPS, List.of(), null, image);
+        String imagePath = ProfileImage.path(entry, ProfileImage.Format.PNG);
+        Map<String, byte[]> files = new TreeMap<>();
+        files.put(path(entry), PersonYaml.entry(hash(word()), TODAY.minusDays(30), member, TODAY.minusYears(1)));
+        files.put(imagePath, png);
+        files.put(seeded.path(), seeded.content().getBytes(UTF_8));
+        ObjectId tip = DirectoryFixtures.commitBytesOnMain(remote.repository(), files);
+        ObjectId imageBlob = blobOf(remote.repository(), tip, imagePath);
+        var refuseNext = new AtomicBoolean();
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, opened, DirectoryFixtures.refusingSigning(refuseNext));
+            var administrator = administrator(persons);
+            refuseNext.set(true);
+
+            var refused = persons.erase(entry, administrator, attestation());
+            ObjectId afterRefusal = mainCommit(remote.repository()).getId();
+            var confirmed = persons.confirm(entry, administrator, attestation());
+            RevCommit commit = mainCommit(remote.repository());
+
+            assertAll(
+                    () -> assertFalse(refused.isOk(), "the refused erasure leaves its draft"),
+                    () -> assertEquals(tip, afterRefusal, "the refused erasure pushed nothing"),
+                    () -> assertEquals(entry, value(confirmed), () -> "confirmed: " + confirmed.detail()),
+                    () -> assertEquals(tip, commit.getParent(0).getId(), "one commit on the former tip"),
+                    () -> assertEquals(imageBlob, blobOf(remote.repository(), commit, imagePath),
+                            "the image file is kept"),
+                    () -> assertNotEquals(ObjectId.zeroId(), blobOf(remote.repository(), commit, path(entry)),
+                            "and the entry file"),
+                    () -> assertEquals(image, assertInstanceOf(PersonEntry.Member.class, value(persons.entry(entry)),
+                            "a member").image(), "the entry references the image"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(entry)).orElse("").contains(TODAY.toString()),
+                            "the confirmation of today is written"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }

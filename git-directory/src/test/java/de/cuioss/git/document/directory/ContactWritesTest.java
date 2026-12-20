@@ -74,7 +74,8 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code main} holds the catalog {@code communication-type} as well: {@code create}, {@code bind}, {@code saveUnbound},
  * {@code save}, {@code confirm} and {@code saveContacts} write the contacts they are given; the contacts of a bound entry
  * are changed by its pair and by a bound administrator, while its name and memberships stay unchangeable; a contact the
- * communication types refuse is refused before the save and on the tip of an attempt; a write with contacts while the
+ * communication types refuse is refused before the save and on the tip of an attempt; catalogs detached before an
+ * attempt make it {@link StoreOutcome#UNAVAILABLE}; a write with contacts while the
  * catalogs are not attached is {@link StoreOutcome#UNAVAILABLE}; and no commit message, trailer, detail or log line
  * carries a contact value (GDR-NFR-3).
  * <p>
@@ -458,6 +459,57 @@ class ContactWritesTest {
                             () -> "the second attempt refuses the retired type: " + created.detail()),
                     () -> assertEquals(GitPersonDirectory.CONTACTS_REFUSED_DETAIL, created.detail(),
                             "the fixed detail of a refusal on the tip"),
+                    () -> assertNotEquals(tip, moved, "main of the persons moved in the window"),
+                    () -> assertEquals(List.of(), entryFiles(personsRemote.repository()), "no entry is pushed"));
+            assertNoContactValue(personsRemote.repository(), List.of(email));
+        }
+    }
+
+    @Test
+    // the catalogs live in a repository of their own; the signing key source runs in the window after the first
+    // attempt ran its step and before its push, detaches the catalogs and moves main of the persons' repository, so
+    // the push is refused and the second attempt runs the step again while no communication type can be read
+    @DisplayName("GDR-DIR-16: a write whose catalogs are detached between the check before the save and an attempt is UNAVAILABLE on the tip of that attempt")
+    void shouldBeUnavailableWhenCatalogsDetachBeforeAnAttempt(@Remote LocalRemote personsRemote,
+            @Remote LocalRemote catalogRemote) throws Exception {
+        commitOnMain(personsRemote.repository(), Map.of("README.md", word()));
+        commitOnMain(catalogRemote.repository(), Map.of(CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES));
+        var catalogAlias = word();
+        var personsAlias = word();
+        Map<String, Object> section = directory(catalogAlias);
+        section.put("persons", Map.of("repository", personsAlias));
+        var persons = value(GitPersonDirectory.from(tree(section, GitPersonDirectory.PROVIDER_ID)));
+        var catalogs = value(Catalogs.from(tree(section, GitPersonDirectory.PROVIDER_ID)));
+        AtomicReference<Runnable> beforeSign = new AtomicReference<>(() -> {
+        });
+        var email = email(true);
+
+        try (var catalogWriter = open(catalogRemote, catalogAlias, tree(section,
+                     DirectoryFixtures.EMPTY_DIRECTORY_ID), temp);
+             var opened = openPersons(personsRemote, personsAlias, tree(section, GitPersonDirectory.PROVIDER_ID),
+                     temp, persons, hookedSigning(beforeSign))) {
+            var subscription = value(catalogs.attach(catalogWriter.writer(), catalogWriter.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs));
+            var pair = loggedIn(persons, AUTHORITY);
+            ObjectId tip = mainCommit(personsRemote.repository()).getId();
+            beforeSign.set(() -> {
+                subscription.close();
+                try {
+                    commitOnMain(personsRemote.repository(), Map.of("README.md", word()));
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+
+            var created = recorded(persons.create(pair.authority(), pair.subject(), word(), MEMBERSHIPS,
+                    List.of(email), attestation()));
+            ObjectId moved = mainCommit(personsRemote.repository()).getId();
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE), created.outcome(),
+                            () -> "the second attempt reads no communication type: " + created.detail()),
+                    () -> assertEquals(GitPersonDirectory.CONTACTS_UNAVAILABLE_DETAIL, created.detail(),
+                            "the fixed detail of unavailable communication types on the tip"),
                     () -> assertNotEquals(tip, moved, "main of the persons moved in the window"),
                     () -> assertEquals(List.of(), entryFiles(personsRemote.repository()), "no entry is pushed"));
             assertNoContactValue(personsRemote.repository(), List.of(email));

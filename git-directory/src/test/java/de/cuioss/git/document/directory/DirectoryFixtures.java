@@ -43,6 +43,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 
@@ -765,6 +766,51 @@ final class DirectoryFixtures {
         public StoreResult<byte[]> sign(String keyReference, byte[] data) {
             hook.getAndSet(() -> {
             }).run();
+            return signing.sign(keyReference, data);
+        }
+
+        @Override
+        public StoreResult<String> publicKey(String keyReference) {
+            return signing.publicKey(keyReference);
+        }
+    }
+
+    /**
+     * Creates a signing key source over a newly generated Ed25519 key pair that refuses one signature when told to: a
+     * save whose signature is refused fails after its draft is written, so it leaves that draft behind.
+     *
+     * @param refuseNext set to refuse the next signature; cleared by that refusal
+     * @return the source
+     */
+    static SigningKeySource refusingSigning(AtomicBoolean refuseNext) {
+        return new RefusingSigning(signing(), refuseNext);
+    }
+
+    /**
+     * A signing key source that refuses one signature when told to and signs through a real source otherwise. It stays
+     * written by hand: it delegates to a real source, whose signatures the store checks, and adds a one-time refusal,
+     * which an EasyMock mock would have to re-implement as that delegation.
+     */
+    private static final class RefusingSigning implements SigningKeySource {
+
+        private final SigningKeySource signing;
+        private final AtomicBoolean refuseNext;
+
+        RefusingSigning(SigningKeySource signing, AtomicBoolean refuseNext) {
+            this.signing = signing;
+            this.refuseNext = refuseNext;
+        }
+
+        @Override
+        public String id() {
+            return signing.id();
+        }
+
+        @Override
+        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
+            if (refuseNext.getAndSet(false)) {
+                return StoreResult.of(StoreOutcome.REFUSED, "the test source refuses this signature");
+            }
             return signing.sign(keyReference, data);
         }
 

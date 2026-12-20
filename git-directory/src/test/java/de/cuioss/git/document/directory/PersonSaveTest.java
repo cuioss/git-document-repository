@@ -155,40 +155,78 @@ class PersonSaveTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-3: a draft another writer adds before the second run is kept and the save is a conflict")
+    // the first check, on the clone's tip before the first run writes its draft, lets another writer commit the same
+    // value on main and fetches it, so the draft is written on a tip that holds it already, the store finds the draft
+    // unchanged, asks no step and the save runs a second time; that run's
+    // edits change nothing on the clone, so it checks the fetched tip, where a draft is added and the check adds an
+    // edit, and it writes its draft with newDraft, which keeps the added one
+    @DisplayName("GDR-DIR-3: a draft another writer adds before the second run writes is kept and the save is a conflict")
     void shouldKeepADraftAddedBetweenTheTwoRuns(@Remote LocalRemote remote) throws Exception {
         String entry = new Pseudonyms().next();
         String former = "name: " + word() + "\n";
-        String refused = "name: " + word() + word() + "\n";
-        String other = "name: " + word() + word() + word() + "\n";
+        String saved = "name: " + word() + word() + "\n";
         String concurrent = "name: " + word() + word() + word() + word() + "\n";
         commit(remote, Map.of(path(entry), former));
 
         try (var persons = attached(remote)) {
-            persons.save(entry, refused, tip -> new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null));
-            commit(remote, Map.of(path(entry), other));
             var writer = persons.opened().writer();
             var key = new DocumentKey(PersonSave.PERSONS, entry);
             var checks = new AtomicInteger();
             var added = new AtomicReference<String>();
+            var moved = new AtomicReference<ObjectId>();
 
-            var again = persons.save(entry, former, tip -> {
-                // the second check is that of the second run, before it writes its draft
-                if (checks.incrementAndGet() == 2) {
-                    added.set(value(writer.draft(persons.caller(), key, put(path(entry), concurrent), "concurrent")));
+            var again = persons.save(entry, saved, tip -> {
+                int check = checks.incrementAndGet();
+                if (check == 1) {
+                    try {
+                        moved.set(commit(remote, Map.of(path(entry), saved)));
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                    value(writer.fetch());
+                    return new PersonSave.Proceed(List.of());
                 }
-                return new PersonSave.Proceed(List.of());
+                added.set(value(writer.draft(persons.caller(), key, put(path(entry), concurrent), "concurrent")));
+                return new PersonSave.Proceed(put("README.md", word()));
             });
 
             var author = value(writer.pseudonym(persons.caller()));
             var failed = assertInstanceOf(PersonSave.Failed.class, again, () -> "the save is a conflict: " + again);
             assertAll(
+                    () -> assertEquals(2, checks.get(), "the second run checked the fetched tip"),
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), failed.result().outcome()),
                     () -> assertEquals(List.of(added.get()),
                             value(writer.drafts(author)).stream().map(Draft::commitId).toList(),
                             "the added draft is kept as it was written"),
-                    () -> assertEquals(other, fileOnMain(remote.repository(), path(entry)).orElse(""),
-                            "main is unchanged"));
+                    () -> assertEquals(moved.get(), mainCommit(remote.repository()).getId(), "main is unchanged"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: a save discards the draft a refused save of the same entry left, so it commits only its own edits")
+    void shouldDiscardTheDraftARefusedSaveLeft(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String other = new Pseudonyms().next();
+        String former = "name: " + word() + "\n";
+        String changed = "name: " + word() + word() + "\n";
+        commit(remote, Map.of(path(entry), former));
+
+        try (var persons = attached(remote)) {
+            var refused = PersonSave.save(persons.opened().writer(), persons.opened().repository(), persons.caller(),
+                    entry, attestation(), List.of(new GitTreeEdit.Put(path(entry), changed.getBytes(
+                            StandardCharsets.UTF_8)), new GitTreeEdit.Put(path(other), former.getBytes(
+                                    StandardCharsets.UTF_8))), "save", null,
+                    tip -> new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null));
+
+            var again = persons.save(entry, changed, tip -> new PersonSave.Proceed(List.of()));
+
+            assertInstanceOf(PersonSave.Refused.class, refused, "the refused save leaves its draft");
+            assertInstanceOf(PersonSave.Saved.class, again, () -> "the save succeeds: " + again);
+            assertAll(
+                    () -> assertEquals(changed, fileOnMain(remote.repository(), path(entry)).orElse(""),
+                            "main holds the edit of the save"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(other)).isEmpty(),
+                            "and not the other file the left draft put"));
         }
     }
 

@@ -167,8 +167,9 @@ class IdentityScopeTest {
         try (opened) {
             var caller = Caller.of(AUTHORITY, word());
             var entry = new Pseudonyms().next();
-            // the resolution, the draft and the save are the lookups of the save: the third finds the pair bound
-            scripted.switchAfter(2);
+            // the resolution, the discard of a draft left behind, the draft and the save are the lookups of the save:
+            // the fourth finds the pair bound
+            scripted.switchAfter(3);
 
             var result = PersonSave.save(opened.writer(), opened.repository(), caller, entry, attestation(),
                     List.of(new GitTreeEdit.Put(path(entry), word().getBytes(StandardCharsets.UTF_8))), "create",

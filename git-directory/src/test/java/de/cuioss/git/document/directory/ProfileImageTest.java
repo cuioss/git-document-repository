@@ -31,8 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 
@@ -54,7 +54,8 @@ import org.junit.jupiter.params.provider.MethodSource;
  * or higher than 4096 pixels are refused, a forged or truncated header is a {@link StoreOutcome#MALFORMED} result and
  * never an exception, and the metadata of each format is removed while every other byte, the image data among them,
  * stays as it is. Of a JPEG the metadata are removed wherever they stand: before the first scan, between scans and
- * after the end of the primary image.
+ * after the end of the primary image. Before its first scan a JPEG keeps its ICC profile, its Adobe segment and, in a
+ * rebuilt Exif segment, its orientation, and nothing else of Exif.
  */
 @EnableGeneratorController
 @DisplayName("The check of a profile image: GDR-DIR-17")
@@ -233,16 +234,162 @@ class ProfileImageTest {
     void shouldRefuseEveryTruncation(Sample sample) {
         byte[] image = sample.build(dimension(), dimension(), data(), true);
 
+        int signature = signatureLength(sample.format());
+
         for (int length = 0; length < image.length; length++) {
             var result = check(Arrays.copyOf(image, length));
-            // below the longest signature, that of WebP, the cut may leave no format to detect
-            String expected = length >= 12 ? ProfileImage.UNREADABLE : result.detail();
+            // a cut shorter than the signature of the format leaves no format to detect
+            String expected = length < signature ? ProfileImage.NOT_AN_IMAGE : ProfileImage.UNREADABLE;
             assertAll("cut at " + length,
                     () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), "refused"),
-                    () -> assertTrue(List.of(ProfileImage.UNREADABLE, ProfileImage.NOT_AN_IMAGE)
-                            .contains(result.detail()), () -> "a rule of the reader: " + result.detail()),
-                    () -> assertEquals(expected, result.detail(), "a truncated header or file"));
+                    () -> assertEquals(expected, result.detail(), "no format below the signature, else unreadable"));
         }
+    }
+
+    /** The length of the signature {@link ProfileImage} detects a format by: PNG 8, JPEG 3, WebP 12 bytes. */
+    private static int signatureLength(ProfileImage.Format format) {
+        return switch (format) {
+            case PNG -> 8;
+            case JPEG -> 3;
+            case WEBP -> 12;
+        };
+    }
+
+    /** The orientations other than the normal one, in both byte orders. */
+    static Stream<Arguments> orientations() {
+        return Stream.of(true, false).flatMap(little -> IntStream.rangeClosed(2, 8)
+                .mapToObj(orientation -> Arguments.of(little ? "II" : "MM", little, orientation)));
+    }
+
+    @ParameterizedTest(name = "{0}, orientation {2}")
+    @MethodSource("orientations")
+    @DisplayName("GDR-DIR-17: an Exif APP1 with an orientation from 2 to 8 is replaced by one that holds only the orientation")
+    void shouldKeepOnlyTheOrientation(String order, boolean little, int orientation) {
+        int width = dimension();
+        int height = dimension();
+        byte[] data = data();
+        byte[] exif = ProfileImages.exif(little, orientation, 3, 1);
+        byte[] image = ProfileImages.jpegWith(width, height, data, ProfileImages.segment(0xE1, exif));
+        byte[] expected = ProfileImages.jpegWith(width, height, data,
+                ProfileImages.orientationOnly(little, orientation));
+
+        var checked = value(check(image));
+
+        assertAll(order,
+                () -> assertArrayEquals(expected, checked.content(),
+                        "a minimal Exif with the orientation, no Make, GPS or thumbnail, the image data unchanged"),
+                () -> assertArrayEquals(expected, value(check(checked.content())).content(),
+                        "the stripped image passes again unchanged"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: of two Exif APP1 before the first scan only the orientation of the first is kept")
+    void shouldKeepTheOrientationOfTheFirstExifOnly() {
+        int width = dimension();
+        int height = dimension();
+        byte[] data = data();
+        byte[] image = ProfileImages.jpegWith(width, height, data,
+                ProfileImages.segment(0xE1, ProfileImages.exif(true, 6, 3, 1)),
+                ProfileImages.segment(0xE1, ProfileImages.exif(false, 3, 3, 1)));
+
+        var checked = value(check(image));
+
+        assertArrayEquals(ProfileImages.jpegWith(width, height, data, ProfileImages.orientationOnly(true, 6)),
+                checked.content(), "the second Exif is dropped");
+    }
+
+    /** Exif payloads that hold no orientation to keep, each dropped whole without refusing the image. */
+    static Stream<Arguments> exifWithoutOrientation() {
+        byte[] little = ProfileImages.exif(true, 6, 3, 1);
+        byte[] big = ProfileImages.exif(false, 6, 3, 1);
+        return Stream.of(
+                Arguments.of("the normal orientation 1", ProfileImages.exif(true, 1, 3, 1)),
+                Arguments.of("no orientation tag", ProfileImages.exif(false, -1, 3, 1)),
+                Arguments.of("orientation 0", ProfileImages.exif(true, 0, 3, 1)),
+                Arguments.of("orientation 9", ProfileImages.exif(false, 9, 3, 1)),
+                Arguments.of("orientation of the type LONG", ProfileImages.exif(true, 6, 4, 1)),
+                Arguments.of("orientation of the count 2", ProfileImages.exif(false, 6, 3, 2)),
+                Arguments.of("only the Exif header", new byte[]{'E', 'x', 'i', 'f', 0, 0}),
+                Arguments.of("no byte order", patched(little, 6, 'I', 'M')),
+                Arguments.of("not the number 42", patched(big, 8, 0, 43)),
+                Arguments.of("IFD0 beyond the segment", patched(big, 10, 0x7F, 0, 0, 0)),
+                Arguments.of("IFD0 inside the TIFF header", patched(big, 10, 0, 0, 0, 4)),
+                Arguments.of("more entries than the segment holds", patched(little, 14, 0x7F, 0x7F)),
+                Arguments.of("cut inside the orientation entry", Arrays.copyOf(little, 6 + 8 + 2 + 12 + 6)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("exifWithoutOrientation")
+    @DisplayName("GDR-DIR-17: an Exif APP1 without an orientation to keep, or one that cannot be read, is dropped whole")
+    void shouldDropExifWithoutOrientation(String exif, byte[] payload) {
+        int width = dimension();
+        int height = dimension();
+        byte[] data = data();
+        byte[] image = ProfileImages.jpegWith(width, height, data, ProfileImages.segment(0xE1, payload));
+
+        var checked = value(check(image));
+
+        assertArrayEquals(ProfileImages.jpegWith(width, height, data), checked.content(),
+                "no Exif is left and the image is not refused");
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: an ICC profile in APP2 and an Adobe APP14 before the first scan are kept byte for byte")
+    void shouldKeepTheColourSegments() {
+        byte[] icc = concat("ICC_PROFILE\0".getBytes(US_ASCII), concat(new byte[]{1, 1}, data(48)));
+        // Adobe, version 100, flags 0 and 0, transform 1 (YCbCr)
+        byte[] adobe = {'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, 1};
+        byte[] image = ProfileImages.jpegWith(dimension(), dimension(), data(), ProfileImages.segment(0xE2, icc),
+                ProfileImages.segment(0xEE, adobe));
+
+        var checked = value(check(image));
+
+        assertArrayEquals(image, checked.content(), "both colour segments and every other byte are kept");
+    }
+
+    /** {@code APP2} and {@code APP14} segments that are no ICC profile and no Adobe segment of its defined length. */
+    static Stream<Arguments> otherColourPayloads() {
+        return Stream.of(
+                Arguments.of("APP2 FlashPix", 0xE2, concat("FPXR\0".getBytes(US_ASCII), data(16))),
+                Arguments.of("APP2 ICC_PROFILE without its zero byte",
+                        0xE2, concat("ICC_PROFILE".getBytes(US_ASCII), data(16))),
+                Arguments.of("APP14 Adobe longer than defined",
+                        0xEE, new byte[]{'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, 1, 7}),
+                Arguments.of("APP14 Adobe shorter than defined", 0xEE, new byte[]{'A', 'd', 'o', 'b', 'e', 0, 100}),
+                Arguments.of("APP14 of another writer", 0xEE, concat("Other".getBytes(US_ASCII), data(7))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("otherColourPayloads")
+    @DisplayName("GDR-DIR-17: an APP2 or APP14 that is no ICC profile and no defined Adobe segment is dropped")
+    void shouldDropOtherColourPayloads(String segment, int marker, byte[] payload) {
+        int width = dimension();
+        int height = dimension();
+        byte[] data = data();
+        byte[] image = ProfileImages.jpegWith(width, height, data, ProfileImages.segment(marker, payload));
+
+        var checked = value(check(image));
+
+        assertArrayEquals(ProfileImages.jpegWith(width, height, data), checked.content(), "the segment is dropped");
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: an ICC profile, an Adobe APP14 and an Exif orientation after the first scan are dropped")
+    void shouldDropColourAndOrientationAfterTheFirstScan() {
+        int width = dimension();
+        int height = dimension();
+        byte[] data = data();
+        byte[] icc = concat("ICC_PROFILE\0".getBytes(US_ASCII), concat(new byte[]{1, 1}, data(48)));
+        byte[] adobe = {'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, 1};
+        byte[] image = ProfileImages.progressiveJpegWith(width, height, data, ProfileImages.segment(0xE2, icc),
+                ProfileImages.segment(0xEE, adobe), ProfileImages.segment(0xE1, ProfileImages.exif(true, 6, 3, 1)));
+
+        var checked = value(check(image));
+
+        assertAll(
+                () -> assertEquals(1, count(image, 0xE2), "the fixture holds an APP2 between the scans"),
+                () -> assertArrayEquals(ProfileImages.progressiveJpegWith(width, height, data), checked.content(),
+                        "the three segments are dropped, every other byte is kept"));
     }
 
     /** Images whose header is forged: each detected by its signature, but with a structure the reader refuses. */

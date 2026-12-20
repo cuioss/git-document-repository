@@ -149,6 +149,22 @@ final class CloneWrites {
     }
 
     /**
+     * Discards the draft of the author the writer resolved through the directory, under the shared side of the
+     * maintenance lock and then the lock of the draft, so it waits for a save of the draft that runs and no save of it
+     * starts meanwhile; see {@link StoreWriter#discardDraft}.
+     */
+    StoreResult<Void> discard(Author author, DocumentKey key) {
+        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(key, "key");
+        var draftRef = StoreReferences.draft(author.pseudonym(), key);
+        if (!draftRef.isOk()) {
+            return new StoreResult<>(draftRef.outcome(), null, draftRef.detail());
+        }
+        String refName = Objects.requireNonNull(draftRef.value());
+        return clone.guard().shared(() -> clone.guard().draft(refName, () -> parts.drafts().discard(refName)));
+    }
+
+    /**
      * Uploads content of a declared length under the shared side of the maintenance lock, bounded by the configured
      * limit lowered by the caller's and streamed through the check; see
      * {@link Binaries#upload(InputStream, long, long, BinaryCheck)}.

@@ -203,6 +203,181 @@ final class ProfileImages {
      */
     static byte[] progressiveJpeg(int width, int height, byte[] data, boolean commentBeforeScan,
             boolean metadataBetweenScans) {
+        return progressiveJpeg(width, height, data, commentBeforeScan, metadataBetweenScans, new byte[0]);
+    }
+
+    /**
+     * A progressive JPEG as {@link #progressiveJpeg(int, int, byte[], boolean, boolean)} builds it without metadata,
+     * with the given whole segments written right after the first scan.
+     *
+     * @param width        the width in pixels as the frame header states it
+     * @param height       the height in pixels as the frame header states it
+     * @param data         the image data of both scans, at least 6 bytes
+     * @param betweenScans whole segments, each from its marker on, see {@link #segment(int, byte[])}
+     * @return the image
+     */
+    static byte[] progressiveJpegWith(int width, int height, byte[] data, byte[]... betweenScans) {
+        var segments = new ByteArrayOutputStream();
+        for (byte[] segment : betweenScans) {
+            segments.writeBytes(segment);
+        }
+        return progressiveJpeg(width, height, data, false, false, segments.toByteArray());
+    }
+
+    /**
+     * A baseline JPEG: {@code SOI}, the JFIF {@code APP0}, the given whole segments, {@code SOF0}, {@code SOS}, the scan
+     * and {@code EOI}.
+     *
+     * @param width    the width in pixels as the frame header states it
+     * @param height   the height in pixels as the frame header states it
+     * @param scan     the entropy-coded data
+     * @param segments whole segments, each from its marker on, see {@link #segment(int, byte[])}
+     * @return the image
+     */
+    static byte[] jpegWith(int width, int height, byte[] scan, byte[]... segments) {
+        var out = new ByteArrayOutputStream();
+        out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xD8});
+        jpegSegment(out, 0xE0, new byte[]{'J', 'F', 'I', 'F', 0, 1, 2, 0, 0, 1, 0, 1, 0, 0});
+        for (byte[] segment : segments) {
+            out.writeBytes(segment);
+        }
+        var frame = new ByteArrayOutputStream();
+        frame.write(8);
+        u16be(frame, height);
+        u16be(frame, width);
+        frame.writeBytes(new byte[]{1, 1, 0x11, 0});
+        jpegSegment(out, 0xC0, frame.toByteArray());
+        jpegSegment(out, 0xDA, new byte[]{1, 1, 0, 0, 63, 0});
+        out.writeBytes(scan);
+        out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xD9});
+        return out.toByteArray();
+    }
+
+    /**
+     * A whole JPEG segment: {@code FF}, the marker, the length that counts itself and the payload.
+     *
+     * @param marker  the marker
+     * @param payload the payload
+     * @return the segment
+     */
+    static byte[] segment(int marker, byte[] payload) {
+        var out = new ByteArrayOutputStream();
+        jpegSegment(out, marker, payload);
+        return out.toByteArray();
+    }
+
+    /**
+     * The payload of an Exif {@code APP1} in the layout {@link ProfileImage} reads: {@code Exif} with two zero bytes,
+     * then a TIFF structure. IFD0 holds the tag {@code Make} (271, ASCII),
+     * the orientation (274) if asked, and the pointer to a GPS IFD (34853) whose one entry is {@code GPSVersionID};
+     * IFD1 follows IFD0 with the offset and length of a thumbnail (513, 514), and the thumbnail bytes end the structure.
+     *
+     * @param little      whether the byte order is {@code II}, otherwise {@code MM}
+     * @param orientation the value of the orientation entry, or a negative value for none
+     * @param type        the field type of the orientation entry, 3 for SHORT
+     * @param count       the count of the orientation entry
+     * @return the payload
+     */
+    static byte[] exif(boolean little, int orientation, int type, int count) {
+        int entries = orientation < 0 ? 2 : 3;
+        int ifd0 = 8;
+        int gps = ifd0 + 2 + 12 * entries + 4;
+        int ifd1 = gps + 2 + 12 + 4;
+        int thumbnail = ifd1 + 2 + 12 * 2 + 4;
+        byte[] thumbnailBytes = data(16);
+        var tiff = new ByteArrayOutputStream();
+        tiffHeader(tiff, little);
+        u16(tiff, entries, little);
+        // Make, ASCII, 4 characters held in the value field
+        u16(tiff, 271, little);
+        u16(tiff, 2, little);
+        u32(tiff, 4, little);
+        tiff.writeBytes(new byte[]{'C', 'a', 'm', 0});
+        if (orientation >= 0) {
+            u16(tiff, 274, little);
+            u16(tiff, type, little);
+            u32(tiff, count, little);
+            u16(tiff, orientation, little);
+            u16(tiff, 0, little);
+        }
+        // the GPS IFD pointer, LONG
+        u16(tiff, 34853, little);
+        u16(tiff, 4, little);
+        u32(tiff, 1, little);
+        u32(tiff, gps, little);
+        u32(tiff, ifd1, little);
+        // GPS IFD: GPSVersionID, BYTE, count 4, 2.3.0.0
+        u16(tiff, 1, little);
+        u16(tiff, 0, little);
+        u16(tiff, 1, little);
+        u32(tiff, 4, little);
+        tiff.writeBytes(new byte[]{2, 3, 0, 0});
+        u32(tiff, 0, little);
+        // IFD1: JPEGInterchangeFormat and its length, LONG each
+        u16(tiff, 2, little);
+        u16(tiff, 513, little);
+        u16(tiff, 4, little);
+        u32(tiff, 1, little);
+        u32(tiff, thumbnail, little);
+        u16(tiff, 514, little);
+        u16(tiff, 4, little);
+        u32(tiff, 1, little);
+        u32(tiff, thumbnailBytes.length, little);
+        u32(tiff, 0, little);
+        tiff.writeBytes(thumbnailBytes);
+        var out = new ByteArrayOutputStream();
+        out.writeBytes(new byte[]{'E', 'x', 'i', 'f', 0, 0});
+        out.writeBytes(tiff.toByteArray());
+        return out.toByteArray();
+    }
+
+    /**
+     * The Exif {@code APP1} segment that holds nothing but an orientation: the TIFF header with IFD0 at offset 8, and
+     * IFD0 with the one entry of the tag 274, SHORT, count 1, and no next IFD.
+     *
+     * @param little      whether the byte order is {@code II}, otherwise {@code MM}
+     * @param orientation the orientation
+     * @return the whole segment, from its marker on
+     */
+    static byte[] orientationOnly(boolean little, int orientation) {
+        var out = new ByteArrayOutputStream();
+        out.writeBytes(new byte[]{'E', 'x', 'i', 'f', 0, 0});
+        tiffHeader(out, little);
+        u16(out, 1, little);
+        u16(out, 274, little);
+        u16(out, 3, little);
+        u32(out, 1, little);
+        u16(out, orientation, little);
+        u16(out, 0, little);
+        u32(out, 0, little);
+        return segment(0xE1, out.toByteArray());
+    }
+
+    /** The TIFF header: the byte order, 42 and the offset 8 of IFD0. */
+    private static void tiffHeader(ByteArrayOutputStream out, boolean little) {
+        out.writeBytes(little ? new byte[]{'I', 'I'} : new byte[]{'M', 'M'});
+        u16(out, 42, little);
+        u32(out, 8, little);
+    }
+
+    private static void u16(ByteArrayOutputStream out, int value, boolean little) {
+        if (little) {
+            u16le(out, value);
+        } else {
+            u16be(out, value);
+        }
+    }
+
+    private static void u32(ByteArrayOutputStream out, int value, boolean little) {
+        if (little) {
+            u32le(out, value);
+        } else {
+            u32be(out, value);
+        }
+    }
+
+    private static byte[] progressiveJpeg(int width, int height, byte[] data, boolean commentBeforeScan,
+            boolean metadataBetweenScans, byte[] segmentsAfterFirstScan) {
         int half = data.length / 2;
         int third = half / 3;
         var out = new ByteArrayOutputStream();
@@ -235,6 +410,7 @@ final class ProfileImages {
         out.write(data, third, third);
         out.writeBytes(new byte[]{(byte) 0xFF, 0x00, (byte) 0xFF, (byte) 0xD1});
         out.write(data, 2 * third, half - 2 * third);
+        out.writeBytes(segmentsAfterFirstScan);
         if (metadataBetweenScans) {
             var exif = new ByteArrayOutputStream();
             exif.writeBytes(new byte[]{'E', 'x', 'i', 'f', 0, 0});

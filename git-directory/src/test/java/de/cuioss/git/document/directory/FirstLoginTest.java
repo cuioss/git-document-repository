@@ -649,8 +649,9 @@ class FirstLoginTest {
 
     @Test
     // the window between the draft and the save is reached through the person directory the writer resolves every
-    // author through: the resolution of PersonSave, the draft and the save are the writer's three lookups of one save,
-    // and the double runs the second instance's create and a fetch of this instance before the third
+    // author through: the resolution of PersonSave, the discard of a draft left behind, the draft and the save are the
+    // writer's four lookups of one save, and the double runs the second instance's create and a fetch of this instance
+    // before the fourth
     @DisplayName("GDR-DIR-3, GDR-STORE-19: a create whose pair another instance binds between its draft and its save answers that entry, and nothing is pushed under the held pseudonym")
     void shouldAnswerEntryBoundBetweenDraftAndSave(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
@@ -665,7 +666,7 @@ class FirstLoginTest {
         try (opened; var ignored = attached(remote, alias, other)) {
             value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             String held = heldAfterLogin(persons, subject);
-            resolving.beforeLookup(3, () -> {
+            resolving.beforeLookup(4, () -> {
                 recorded(other.login(AUTHORITY, subject));
                 boundByOther.set(value(recorded(other.create(AUTHORITY, subject, word(), MEMBERSHIPS,
                         List.of(), attestation()))));

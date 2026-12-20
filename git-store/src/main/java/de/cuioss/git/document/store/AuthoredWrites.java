@@ -138,6 +138,24 @@ final class AuthoredWrites {
     }
 
     /**
+     * Discards the caller's draft of a document or entry; see {@link StoreWriter#discardDraft}.
+     *
+     * @param caller the caller
+     * @param key    the document or entry
+     * @return the result of the discard, or the non-success of the directory
+     * @throws NullPointerException if an argument is {@code null}; an exception of the directory propagates unchanged
+     */
+    StoreResult<Void> discardDraft(Caller caller, DocumentKey key) {
+        Objects.requireNonNull(caller, CALLER);
+        Objects.requireNonNull(key, "key");
+        StoreResult<Author> author = author(caller);
+        if (!author.isOk()) {
+            return new StoreResult<>(author.outcome(), null, author.detail());
+        }
+        return writes.discard(Objects.requireNonNull(author.value()), key);
+    }
+
+    /**
      * Checks an attestation as a save checks it; see {@link StoreWriter#checkAttestation}.
      *
      * @param attestation what the application attests about the caller

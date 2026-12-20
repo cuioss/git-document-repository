@@ -42,13 +42,23 @@ import org.jspecify.annotations.Nullable;
  * The metadata is removed losslessly in memory: whole segments and chunks are dropped. Beyond them only the fill bytes
  * in front of a JPEG marker between segments go, those within the scan data stay, and in a WebP the size of the
  * container and the flags follow the removal. Of a
- * JPEG every {@code APPn} segment other than the JFIF {@code APP0} the decoding needs and every {@code COM} segment,
- * before the first scan, between scans and after the last, and every byte after the {@code EOI} that ends the primary
- * image, a second image appended there among them; of a PNG the chunks {@code tEXt}, {@code zTXt}, {@code iTXt} and
- * {@code eXIf}, and every byte after {@code IEND}; of a WebP the chunks {@code EXIF} and {@code XMP }, with the size of
- * the {@code RIFF} container and the metadata flags of {@code VP8X} fixed. Every other segment and chunk, the image
- * data among them, is kept byte for byte: of a JPEG the scans with their entropy-coded data and restart markers, and
- * the tables {@code DHT}, {@code DQT}, {@code DRI} and {@code DNL} between them.
+ * JPEG every {@code APPn} segment and every {@code COM} segment, before the first scan, between scans and after the
+ * last, and every byte after the {@code EOI} that ends the primary image, a second image appended there among them; of
+ * a PNG the chunks {@code tEXt}, {@code zTXt}, {@code iTXt} and {@code eXIf}, and every byte after {@code IEND}; of a
+ * WebP the chunks {@code EXIF} and {@code XMP }, with the size of the {@code RIFF} container and the metadata flags of
+ * {@code VP8X} fixed.
+ * <p>
+ * A JPEG keeps what its display needs (the owner's decision of 2026-12-20): the JFIF {@code APP0}, and before the first
+ * scan the ICC profile in {@code APP2} segments ({@code ICC_PROFILE}) and the Adobe {@code APP14} of its defined length,
+ * which states the colour transform, both byte for byte. Of the first Exif {@code APP1} before the first scan only the
+ * orientation is kept: the segment is replaced by one rebuilt to hold IFD0 with the single entry of the tag
+ * {@code 0x0112}, in the byte order of the original, when the original holds an orientation from 2 to 8; with the
+ * normal orientation 1, without one, or with an Exif structure the reader cannot follow, the segment is dropped whole
+ * and the image is kept. Every other Exif field, the thumbnail and the GPS position among them, goes with it.
+ * <p>
+ * Every other segment and chunk, the image data among them, is kept byte for byte: of a JPEG the scans with their
+ * entropy-coded data and restart markers, and the tables {@code DHT}, {@code DQT}, {@code DRI} and {@code DNL} between
+ * them.
  * <p>
  * Every refusal is a {@link StoreOutcome#MALFORMED} result whose detail names the rule, never a byte of the image; no
  * method throws for a content it reads.
@@ -87,6 +97,63 @@ final class ProfileImage {
 
     /** The length of the head the upload check looks at, enough for every signature. */
     private static final int HEAD_BYTES = 12;
+
+    /** The JPEG marker of a comment segment. */
+    private static final int COM = 0xFE;
+
+    /** The JPEG marker of {@code APP0}, the first application segment. */
+    private static final int APP0 = 0xE0;
+
+    /** The JPEG marker of {@code APP1}, which holds Exif. */
+    private static final int APP1 = 0xE1;
+
+    /** The JPEG marker of {@code APP2}, which holds an ICC profile. */
+    private static final int APP2 = 0xE2;
+
+    /** The JPEG marker of {@code APP14}, which holds the Adobe colour transform. */
+    private static final int APP14 = 0xEE;
+
+    /** The JPEG marker of {@code APP15}, the last application segment. */
+    private static final int APP15 = 0xEF;
+
+    /** The start of the payload of a JFIF {@code APP0}: {@code JFIF} and a zero byte. */
+    private static final byte[] JFIF = {'J', 'F', 'I', 'F', 0};
+
+    /** The start of the payload of an Exif {@code APP1}: {@code Exif} and two zero bytes. */
+    private static final byte[] EXIF = {'E', 'x', 'i', 'f', 0, 0};
+
+    /** The start of the payload of an ICC profile {@code APP2}: {@code ICC_PROFILE} and a zero byte. */
+    private static final byte[] ICC_PROFILE = {'I', 'C', 'C', '_', 'P', 'R', 'O', 'F', 'I', 'L', 'E', 0};
+
+    /** The start of the payload of an Adobe {@code APP14}. */
+    private static final byte[] ADOBE = {'A', 'd', 'o', 'b', 'e'};
+
+    /**
+     * The value of the length field of an Adobe {@code APP14}: the field itself, {@code Adobe}, the version, the two
+     * flag words and the colour transform.
+     */
+    private static final int ADOBE_LENGTH = 14;
+
+    /** The length of a TIFF header: the byte order, the number 42 and the offset of IFD0. */
+    private static final int TIFF_HEADER_BYTES = 8;
+
+    /** The number every TIFF header carries after its byte order. */
+    private static final int TIFF_MAGIC = 42;
+
+    /** The length of an entry of a TIFF IFD: tag, type, count and value or offset. */
+    private static final int IFD_ENTRY_BYTES = 12;
+
+    /** The TIFF tag of the orientation. */
+    private static final int ORIENTATION_TAG = 0x0112;
+
+    /** The TIFF field type SHORT, an unsigned 16-bit number. */
+    private static final int TIFF_SHORT = 3;
+
+    /**
+     * The length of the rebuilt Exif segment of an orientation: marker and length field, {@code Exif} with two zero
+     * bytes, the TIFF header, the count of IFD0, its one entry and the offset of the next IFD.
+     */
+    private static final int EXIF_SEGMENT_BYTES = 4 + 6 + TIFF_HEADER_BYTES + 2 + IFD_ENTRY_BYTES + 4;
 
     private ProfileImage() {
     }
@@ -320,9 +387,10 @@ final class ProfileImage {
      * Reads a JPEG: the whole primary image is walked, from {@code SOI} to its first {@code EOI}. A frame header
      * {@code SOFn} gives the dimensions. After the header of every {@code SOS} the entropy-coded data are copied up to
      * the next marker, an {@code FF} followed by a byte that is not {@code 00}, not {@code D0} to {@code D7} and not
-     * {@code FF}, and the walk of segments goes on, so further scans and the tables between them are kept. Every
-     * {@code APPn} other than the JFIF {@code APP0} and every {@code COM} segment is dropped wherever it stands, and
-     * every byte after the {@code EOI} is dropped; an {@code EOI} must be reached after at least one scan.
+     * {@code FF}, and the walk of segments goes on, so further scans and the tables between them are kept. The
+     * application and comment segments are kept, rebuilt or dropped as {@link #isKeptSegment} and
+     * {@link #orientationSegment} state, and every byte after the {@code EOI} is dropped; an {@code EOI} must be reached
+     * after at least one scan.
      */
     private static byte[] jpeg(byte[] image) {
         var out = new ByteArrayOutputStream(image.length);
@@ -331,6 +399,7 @@ final class ProfileImage {
         int position = 2;
         boolean frame = false;
         boolean scan = false;
+        boolean exifSeen = false;
         while (true) {
             if (u8(image, position) != 0xFF) {
                 throw new Refused(UNREADABLE);
@@ -371,7 +440,14 @@ final class ProfileImage {
                 dimensions(u16be(image, position + 5), u16be(image, position + 3));
                 frame = true;
             }
-            if (!isDroppedSegment(image, marker, position, length)) {
+            if (marker == APP1 && !scan && !exifSeen && startsWith(image, position + 2, position + length, EXIF)) {
+                // the first Exif segment of the primary header gives way to one holding only its orientation
+                exifSeen = true;
+                byte @Nullable [] orientation = orientationSegment(image, position, length);
+                if (orientation != null) {
+                    out.writeBytes(orientation);
+                }
+            } else if (isKeptSegment(image, marker, position, length, scan)) {
                 out.write(0xFF);
                 out.write(marker);
                 out.write(image, position, length);
@@ -413,19 +489,137 @@ final class ProfileImage {
     }
 
     /**
-     * Whether a segment is dropped: every {@code COM} segment, and every {@code APPn} but an {@code APP0} that starts
-     * with JFIF.
+     * Whether a segment other than the first Exif {@code APP1} of the primary header is kept byte for byte: every
+     * segment that is neither {@code COM} nor {@code APPn}; an {@code APP0} that starts with JFIF and a zero byte,
+     * wherever it stands; and before the first scan an {@code APP2} whose payload starts with {@code ICC_PROFILE} and a
+     * zero byte, and an {@code APP14} of the length {@value #ADOBE_LENGTH} whose payload starts with {@code Adobe}.
+     * Every other {@code APPn} and every {@code COM} segment is dropped.
+     *
+     * @param position the position of the length field of the segment
+     * @param length   the value of that field, which counts itself, within the image
+     * @param scan     whether a scan came before the segment
      */
-    private static boolean isDroppedSegment(byte[] image, int marker, int position, int length) {
-        if (marker == 0xFE) {
-            return true;
-        }
-        if (marker < 0xE0 || marker > 0xEF) {
+    private static boolean isKeptSegment(byte[] image, int marker, int position, int length, boolean scan) {
+        if (marker == COM) {
             return false;
         }
-        boolean jfif = marker == 0xE0 && length >= 7 && "JFIF".equals(ascii(image, position + 2))
-                && image[position + 6] == 0;
-        return !jfif;
+        if (marker < APP0 || marker > APP15) {
+            return true;
+        }
+        int end = position + length;
+        if (marker == APP0) {
+            return startsWith(image, position + 2, end, JFIF);
+        }
+        if (scan) {
+            return false;
+        }
+        return marker == APP2 && startsWith(image, position + 2, end, ICC_PROFILE)
+                || marker == APP14 && length == ADOBE_LENGTH && startsWith(image, position + 2, end, ADOBE);
+    }
+
+    /**
+     * Returns the rebuilt Exif segment of the orientation an Exif {@code APP1} segment holds, or {@code null} when it
+     * holds none other than the normal one. The segment's payload is {@code Exif} and two zero bytes followed by a TIFF
+     * structure: the byte order {@code II} or {@code MM}, the number 42 and the offset of IFD0, every offset counted from
+     * the start of that structure; IFD0 holds a count of entries of 12 bytes each, a tag, a type, a count and a value or
+     * an offset. The orientation is the entry of the tag {@code 0x0112} of the type SHORT (3) with the count 1, whose
+     * value stands in the first two bytes of the value field. Every read lies within the segment; a structure that
+     * leaves it, another byte order or number, or an orientation of another type or count is read as no orientation, so
+     * that Exif is dropped whole and the image is kept.
+     *
+     * @param position the position of the length field of the segment
+     * @param length   the value of that field, within the image
+     * @return the segment from its marker on, of {@value #EXIF_SEGMENT_BYTES} bytes, or {@code null}
+     */
+    private static byte @Nullable [] orientationSegment(byte[] image, int position, int length) {
+        int end = position + length;
+        int tiff = position + 2 + EXIF.length;
+        if (end - tiff < TIFF_HEADER_BYTES) {
+            return null;
+        }
+        boolean little;
+        if (image[tiff] == 'I' && image[tiff + 1] == 'I') {
+            little = true;
+        } else if (image[tiff] == 'M' && image[tiff + 1] == 'M') {
+            little = false;
+        } else {
+            return null;
+        }
+        if (u16(image, tiff + 2, little) != TIFF_MAGIC) {
+            return null;
+        }
+        long ifd = tiff + u32(image, tiff + 4, little);
+        if (ifd < tiff + TIFF_HEADER_BYTES || ifd + 2 > end) {
+            return null;
+        }
+        int count = u16(image, (int) ifd, little);
+        long entries = ifd + 2;
+        if (entries + (long) IFD_ENTRY_BYTES * count > end) {
+            return null;
+        }
+        for (int index = 0; index < count; index++) {
+            int entry = (int) (entries + (long) IFD_ENTRY_BYTES * index);
+            if (u16(image, entry, little) == ORIENTATION_TAG) {
+                if (u16(image, entry + 2, little) != TIFF_SHORT || u32(image, entry + 4, little) != 1) {
+                    return null;
+                }
+                int value = u16(image, entry + 8, little);
+                return value >= 2 && value <= 8 ? exifSegment(little, value) : null;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Builds the minimal Exif {@code APP1} segment of an orientation, in the given byte order: the marker, the length
+     * {@value #EXIF_SEGMENT_BYTES} minus 2, {@code Exif} with two zero bytes, the TIFF header with IFD0 at offset 8, and
+     * IFD0 with the one entry of the orientation and no next IFD.
+     */
+    private static byte[] exifSegment(boolean little, int orientation) {
+        byte[] segment = new byte[EXIF_SEGMENT_BYTES];
+        segment[0] = (byte) 0xFF;
+        segment[1] = (byte) APP1;
+        put16(segment, 2, EXIF_SEGMENT_BYTES - 2, false);
+        System.arraycopy(EXIF, 0, segment, 4, EXIF.length);
+        int tiff = 4 + EXIF.length;
+        segment[tiff] = (byte) (little ? 'I' : 'M');
+        segment[tiff + 1] = segment[tiff];
+        put16(segment, tiff + 2, TIFF_MAGIC, little);
+        put32(segment, tiff + 4, TIFF_HEADER_BYTES, little);
+        int ifd = tiff + TIFF_HEADER_BYTES;
+        put16(segment, ifd, 1, little);
+        put16(segment, ifd + 2, ORIENTATION_TAG, little);
+        put16(segment, ifd + 4, TIFF_SHORT, little);
+        put32(segment, ifd + 6, 1, little);
+        put16(segment, ifd + 10, orientation, little);
+        // the two padding bytes of the value field and the offset of the next IFD stay zero
+        return segment;
+    }
+
+    /** Whether the bytes from {@code from} up to {@code end} start with a prefix. */
+    private static boolean startsWith(byte[] image, int from, int end, byte[] prefix) {
+        return end - from >= prefix.length && Arrays.equals(image, from, from + prefix.length, prefix, 0,
+                prefix.length);
+    }
+
+    /** Two bytes in a byte order, read within bounds the caller checked. */
+    private static int u16(byte[] image, int position, boolean little) {
+        return little ? u16le(image, position) : u16be(image, position);
+    }
+
+    /** Four bytes in a byte order, read within bounds the caller checked. */
+    private static long u32(byte[] image, int position, boolean little) {
+        return little ? u32le(image, position) : u32be(image, position);
+    }
+
+    private static void put16(byte[] target, int position, int value, boolean little) {
+        target[position + (little ? 0 : 1)] = (byte) value;
+        target[position + (little ? 1 : 0)] = (byte) (value >>> 8);
+    }
+
+    private static void put32(byte[] target, int position, long value, boolean little) {
+        put16(target, position + (little ? 0 : 2), (int) (value & 0xFFFF), little);
+        put16(target, position + (little ? 2 : 0), (int) (value >>> 16), little);
     }
 
     /**
