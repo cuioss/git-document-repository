@@ -138,8 +138,9 @@ The application and the operator observe:
   application segment `APPn` but the JFIF `APP0`, Exif and XMP among them, and every comment segment `COM`, wherever
   they stand, and every byte after the end of the image, a second image appended there among them; of a PNG the
   chunks `tEXt`, `zTXt`, `iTXt` and `eXIf`, and every byte after `IEND`; of a WebP the chunks `EXIF` and `XMP `
-  (xref:../requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17]). Every other segment and chunk is kept as it is.
-  What the picture shows is the person's choice.
+  (xref:../requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17]). Every other segment and chunk is kept; in a WebP
+  only the metadata flags of `VP8X` and the `RIFF` size change with the removal. What the picture shows is the person's
+  choice.
 * *An erased image stays in the history* like an erased entry, until the rotation of `persons`
   (<<_repositories_of_an_installation>>) and the deletion of the old repository remove it.
 * *A membership can still identify.* A role in a team held by one person points to that person, with the erasure date

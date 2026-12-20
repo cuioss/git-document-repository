@@ -504,6 +504,8 @@ What the application owes:
   draft, save and finalize of it is refused.
 * *Drop held pseudonyms* of first logins it ends, so the ceiling of 10000 is not reached; beyond it a `login` that
   would hold a new one is `REFUSED` (`pseudonym: too many held in memory`).
+* *Decide who may write another person's entry*: `saveContacts`, `saveImage`, `removeImage` and `saveInitials` require
+  an author with a bound entry, not that the author is the person or an administrator.
 * *Declare the communication types* in `catalog/communication-types.yaml` before it writes contacts, and attach the
   catalogs the person directory takes.
 * *Close the subscription* `attach` returned when the instance is no longer used; this ends the store's calls.
