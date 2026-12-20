@@ -215,7 +215,7 @@ class PersonSaveTest {
             var refused = PersonSave.save(persons.opened().writer(), persons.opened().repository(), persons.caller(),
                     entry, attestation(), List.of(new GitTreeEdit.Put(path(entry), changed.getBytes(
                             StandardCharsets.UTF_8)), new GitTreeEdit.Put(path(other), former.getBytes(
-                                    StandardCharsets.UTF_8))), "save", null,
+                            StandardCharsets.UTF_8))), "save", null,
                     tip -> new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null));
 
             var again = persons.save(entry, changed, tip -> new PersonSave.Proceed(List.of()));

@@ -433,7 +433,7 @@ class ProfileImageWritesTest {
         List<PersonEntry.Contact> contacts = List.of(email(true));
 
         try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
-                persons, DirectoryFixtures.refusingSigning(refuseNext))) {
+                     persons, DirectoryFixtures.refusingSigning(refuseNext))) {
             value(persons.attach(opened.writer(), opened.repository(), attachedCatalogs(opened)));
             var pair = created(persons);
             String pseudonym = pseudonymOf(persons, pair);
