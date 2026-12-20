@@ -51,7 +51,8 @@ final class ProfileImages {
     enum Sample {
 
         /**
-         * A PNG of {@code IHDR}, {@code IDAT} and {@code IEND}; metadata in {@code tEXt}, {@code iTXt} and {@code eXIf}.
+         * A PNG of {@code IHDR}, {@code IDAT} and {@code IEND}; metadata in {@code tEXt}, {@code zTXt}, {@code iTXt}
+         * and {@code eXIf}.
          */
         PNG(ProfileImage.Format.PNG),
 
@@ -150,6 +151,8 @@ final class ProfileImages {
         pngChunk(out, "IHDR", header.toByteArray());
         if (metadata) {
             pngChunk(out, "tEXt", ("Author\0" + DirectoryFixtures.word()).getBytes(US_ASCII));
+            // keyword, its zero byte and the compression method 0, then the compressed text, which no reader inflates
+            pngChunk(out, "zTXt", concat(("Title\0\0").getBytes(US_ASCII), data(16)));
             pngChunk(out, "iTXt", ("Comment\0\0\0\0\0" + DirectoryFixtures.word()).getBytes(US_ASCII));
             pngChunk(out, "eXIf", data(24));
         }
@@ -341,6 +344,27 @@ final class ProfileImages {
         return segment(0xE1, out.toByteArray());
     }
 
+    /**
+     * An Exif {@code APP1} segment as {@link #orientationOnly(boolean, int)} builds it, but without the offset of the
+     * next IFD after the one entry, so 4 bytes shorter than the segment {@link ProfileImage} rebuilds from it.
+     *
+     * @param little      whether the byte order is {@code II}, otherwise {@code MM}
+     * @param orientation the orientation
+     * @return the whole segment, from its marker on
+     */
+    static byte[] orientationWithoutNextIfd(boolean little, int orientation) {
+        var out = new ByteArrayOutputStream();
+        out.writeBytes(new byte[]{'E', 'x', 'i', 'f', 0, 0});
+        tiffHeader(out, little);
+        u16(out, 1, little);
+        u16(out, 274, little);
+        u16(out, 3, little);
+        u32(out, 1, little);
+        u16(out, orientation, little);
+        u16(out, 0, little);
+        return segment(0xE1, out.toByteArray());
+    }
+
     /** The TIFF header: the byte order, 42 and the offset 8 of IFD0. */
     private static void tiffHeader(ByteArrayOutputStream out, boolean little) {
         out.writeBytes(little ? new byte[]{'I', 'I'} : new byte[]{'M', 'M'});
@@ -486,6 +510,13 @@ final class ProfileImages {
         crc.update(typeBytes);
         crc.update(data);
         u32be(out, (int) crc.getValue());
+    }
+
+    private static byte[] concat(byte[] first, byte[] second) {
+        var out = new ByteArrayOutputStream();
+        out.writeBytes(first);
+        out.writeBytes(second);
+        return out.toByteArray();
     }
 
     private static void jpegSegment(ByteArrayOutputStream out, int marker, byte[] data) {

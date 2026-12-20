@@ -283,6 +283,11 @@ final class ProfileImage {
 
     /**
      * Checks an image and removes its metadata.
+     * <p>
+     * The limit of {@value #MAX_BYTES} bytes applies to the content as uploaded and again to the content without its
+     * metadata: the Exif segment rebuilt for the orientation of a JPEG, of {@value #EXIF_SEGMENT_BYTES} bytes, may be
+     * longer than the segment it replaces, and a content that grows above the limit is refused with
+     * {@value #TOO_LARGE}, so no accepted image is larger than the limit.
      *
      * @param image the content as uploaded
      * @return {@link StoreOutcome#OK} with the format and the content without metadata; {@link StoreOutcome#MALFORMED}
@@ -304,6 +309,10 @@ final class ProfileImage {
                 case JPEG -> jpeg(image);
                 case WEBP -> webp(image);
             };
+            if (stripped.length > MAX_BYTES) {
+                // the rebuilt Exif segment of a JPEG may be longer than the one it replaces
+                return StoreResult.of(StoreOutcome.MALFORMED, TOO_LARGE);
+            }
             return StoreResult.ok(new Checked(format.get(), stripped));
         } catch (Refused refused) {
             return StoreResult.of(StoreOutcome.MALFORMED, refused.getMessage());

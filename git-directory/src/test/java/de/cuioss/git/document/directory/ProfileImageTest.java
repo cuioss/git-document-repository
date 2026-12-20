@@ -212,6 +212,32 @@ class ProfileImageTest {
                 () -> assertRefused(ProfileImage.TOO_LARGE, check(tooLarge), "a byte above"));
     }
 
+    @Test
+    @DisplayName("GDR-DIR-17: a JPEG of 256 KiB whose rebuilt Exif orientation makes it larger is refused, one that stays at the limit passes")
+    void shouldBoundTheSizeAfterTheExifIsRebuilt() {
+        int width = dimension();
+        int height = dimension();
+        boolean little = Generators.booleans().next();
+        int orientation = Generators.integers(2, 8).next();
+        byte[] shortExif = ProfileImages.orientationWithoutNextIfd(little, orientation);
+        int frame = ProfileImages.jpegWith(width, height, new byte[0], shortExif).length;
+        int growth = ProfileImages.orientationOnly(little, orientation).length - shortExif.length;
+        byte[] atTheLimit = ProfileImages.jpegWith(width, height, data(ProfileImage.MAX_BYTES - frame), shortExif);
+        byte[] growsToTheLimit = ProfileImages.jpegWith(width, height,
+                data(ProfileImage.MAX_BYTES - frame - growth), shortExif);
+
+        var checked = value(check(growsToTheLimit));
+
+        assertAll(
+                () -> assertEquals(4, growth, "the rebuilt segment holds the offset of the next IFD"),
+                () -> assertEquals(ProfileImage.MAX_BYTES, atTheLimit.length, "the fixture is at the limit"),
+                () -> assertRefused(ProfileImage.TOO_LARGE, check(atTheLimit),
+                        "the rebuilt orientation would make it larger than the limit"),
+                () -> assertEquals(ProfileImage.MAX_BYTES, checked.content().length,
+                        "the image that grows to the limit passes at the limit"),
+                () -> assertEquals(1, count(checked.content(), 0xE1), "its orientation is kept"));
+    }
+
     @ParameterizedTest(name = "{0}")
     @EnumSource(Sample.class)
     @DisplayName("GDR-DIR-17: a width or height of 4096 passes, and 4097 is refused, read from the header of each format")

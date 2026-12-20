@@ -883,7 +883,12 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-1
 * The format is told by its signature: PNG `89 50 4E 47 0D 0A 1A 0A`, JPEG `FF D8 FF`, WebP `RIFF`, a size, `WEBP`.
   Every other content is `image: not PNG, JPEG or WebP`, SVG among it, which can carry script
   (link:https://www.w3.org/TR/SVG2/interact.html#ScriptElement[SVG 2, the `script` element]).
-* More than 262144 bytes (256 KiB) is `image: larger than 262144 bytes`.
+* More than 262144 bytes (256 KiB) is `image: larger than 262144 bytes`, checked on the content as uploaded and again
+  on the content without its metadata. The Exif segment the module rebuilds for a JPEG's orientation is 36 bytes and
+  keeps the offset of the next IFD, so it can be 4 bytes longer than an accepted original whose IFD0 lacks that
+  offset; a JPEG of up to 262144 bytes that grows above the limit this way is refused with the same detail, so no
+  accepted image is larger than the limit and none reaches the upload, which would refuse it otherwise
+  (`ProfileImageTest#shouldBoundTheSizeAfterTheExifIsRebuilt`).
 * A width or height above 4096 pixels, read from the PNG chunk `IHDR`, the JPEG frame header `SOFn` or the WebP chunk
   `VP8`, `VP8L` or `VP8X`, is `image: width or height above 4096 pixels` (owner, 2026-12-18).
 * A structure the reader cannot follow, a forged header or a truncated file, is `image: header not readable`.
@@ -986,7 +991,8 @@ the commit of the published index and returns a `BinaryContent`:
 
 *Tests.* `ProfileImageTest` (formats, stripping per format, the orientation kept in both byte orders and dropped
 without one or with an unreadable Exif, the ICC profile and Adobe segment kept before the first scan and dropped after
-it or with another payload, SVG, 256 KiB and one byte more, 4096 and 4097 pixels per format, every truncation with its
+it or with another payload, SVG, 256 KiB and one byte more, a JPEG whose rebuilt orientation would exceed 256 KiB,
+4096 and 4097 pixels per format, every truncation with its
 detail, forged headers), `ProfileImageWritesTest` (store, read, replace by another format, remove; the same image
 again; only the reference in the entry; a bound administrator; refusals; `NOT_FOUND`, `MALFORMED` and
 `REFUSED_BY_POLICY` of the read; the second run after a concurrent write; contacts and initials written after a failed
