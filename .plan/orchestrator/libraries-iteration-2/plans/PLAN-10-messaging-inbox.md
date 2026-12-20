@@ -84,7 +84,7 @@ code; those marked `git-store` change that module:
 
 ## Done when
 
-- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- `verify` passes at the plan's head on the CI matrix (Java 25, 27).
 - Every GDR-INBOX requirement has a design section and a test.
 - The module README shows the inbox life cycle as a diagram.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.

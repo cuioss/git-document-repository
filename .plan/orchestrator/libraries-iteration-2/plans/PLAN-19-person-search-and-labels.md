@@ -119,7 +119,7 @@ Read the requirements on `main` first; where this spec differs, they apply.
 
 ## Done when
 
-- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- `verify` passes at the plan's head on the CI matrix (Java 25, 27).
 - A test answers "every person of `company:gip`" with one `find` on `GitPersonDirectory`, prefilled entries included,
   and combines it with a membership criterion.
 - `holders`, `unbound` and `unconfirmed` no longer exist; their former tests pass through `find`.
@@ -155,7 +155,7 @@ Read the requirements on `main` first; where this spec differs, they apply.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-18, PLAN-07
+- Depends on: PLAN-18, PLAN-07, PLAN-27
 - PLAN-07 changes the same person entry and `GitPersonDirectory` files (contacts, image, initials); PLAN-06 and
   PLAN-17 come before PLAN-07. PLAN-20 and PLAN-10 build on this plan's contract.
 

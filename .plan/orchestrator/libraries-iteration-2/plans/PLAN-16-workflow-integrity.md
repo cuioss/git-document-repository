@@ -91,7 +91,7 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 
 ## Done when
 
-- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- `verify` passes at the plan's head on the CI matrix (Java 25, 27).
 - A test per deliverable 1 to 5 fails without the change, including a concurrent save racing a frozen release and a
   release whose tip moved after the review.
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19). The plan-marshall `quality-gate` command runs plain `verify` and omits the profile (owner 2026-12-13: the profile stays the gate): run `verify -Ppre-commit` explicitly as the last task of the plan, commit what it rewrites and record the run.

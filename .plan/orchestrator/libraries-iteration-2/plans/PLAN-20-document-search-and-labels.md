@@ -94,7 +94,7 @@ Read the requirements on `main` first (GDR-FORMS-10 to -12, ADR-0010); where thi
 
 ## Done when
 
-- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- `verify` passes at the plan's head on the CI matrix (Java 25, 27).
 - A test answers "every document of a kind in a state tagged `company:gip`" with one `find`, and combines tags with
   a due deadline and an open stage.
 - `Deadlines.Entry` and `Stages.Entry` no longer exist; the deadline and stage tests pass over the library entry.

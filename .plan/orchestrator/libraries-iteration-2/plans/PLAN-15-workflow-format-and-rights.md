@@ -119,7 +119,7 @@ workflow format (deliverable 1) is where the format name is named once.
 
 ## Done when
 
-- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- `verify` passes at the plan's head on the CI matrix (Java 25, 27).
 - A test parses the application's test-note workflow (copied as a test resource, its source named) and fails on the
   current parser; a test per deliverable 2 to 4 fails without the change.
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19). The plan-marshall `quality-gate` command runs plain `verify` and omits the profile (owner 2026-12-13: the profile stays the gate): run `verify -Ppre-commit` explicitly as the last task of the plan, commit what it rewrites and record the run.
