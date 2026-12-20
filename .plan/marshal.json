@@ -207,6 +207,12 @@
       ]
     }
   },
+  "credentials_config": {
+    "workflow-integration-sonar": {
+      "organization": "cuioss",
+      "project_key": "cuioss_git-document-repository"
+    }
+  },
   "interaction_mode": "basic",
   "project": {
     "default_base_branch": "main",
