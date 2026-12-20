@@ -683,6 +683,51 @@ class ContactWritesTest {
         }
     }
 
+    @Test
+    // the signing key source runs in the window after the first attempt ran its step and before its push and moves
+    // main of the persons' repository, so the push is refused and the second attempt runs the step on the changed tip
+    @DisplayName("GDR-DIR-16: confirm with contacts refuses on the tip of an attempt an entry deleted or unbound since the check before the save, and writes nothing")
+    void shouldRefuseConfirmWithContactsOfEntryDeletedOrUnboundOnTheTip(@Remote LocalRemote remote)
+            throws Exception {
+        var alias = word();
+        var persons = directoryOf(alias);
+        AtomicReference<Runnable> beforeSign = new AtomicReference<>(() -> {
+        });
+        AtomicReference<ObjectId> moved = new AtomicReference<>();
+        List<PersonEntry.Contact> contacts = List.of(email(true));
+        commitOnMain(remote.repository(), Map.of(CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES));
+
+        try (var opened = openPersons(remote, alias, tree(directory(alias), GitPersonDirectory.PROVIDER_ID), temp,
+                     persons, hookedSigning(beforeSign))) {
+            value(persons.attach(opened.writer(), opened.repository(), attachedCatalogs(opened)));
+            var administrator = boundAdministrator(persons, AUTHORITY);
+            String deleted = pseudonymOf(persons, created(persons, List.of()));
+            String unbound = pseudonymOf(persons, created(persons, List.of()));
+
+            beforeSign.set(DirectoryFixtures.changingMain(remote.repository(),
+                    files -> files.remove(PersonSave.path(deleted)), moved));
+            var ofDeleted = recorded(persons.confirm(deleted, administrator, attestation(), contacts));
+            ObjectId afterDeleted = mainCommit(remote.repository()).getId();
+            ObjectId deletedMove = moved.get();
+            beforeSign.set(DirectoryFixtures.changingMain(remote.repository(),
+                    files -> files.computeIfPresent(PersonSave.path(unbound),
+                            (path, entry) -> DirectoryFixtures.unbound(entry)), moved));
+            var ofUnbound = recorded(persons.confirm(unbound, administrator, attestation(), contacts));
+            ObjectId afterUnbound = mainCommit(remote.repository()).getId();
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(new StoreResult.PassedOn(GitOutcome.NOT_FOUND)),
+                            ofDeleted.outcome(), () -> "the entry is deleted meanwhile: " + ofDeleted.detail()),
+                    () -> assertEquals(GitPersonDirectory.NO_ENTRY, ofDeleted.detail(), "the detail"),
+                    () -> assertEquals(deletedMove, afterDeleted, "nothing pushed after the move"),
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.REFUSED), ofUnbound.outcome(),
+                            () -> "the entry is unbound meanwhile: " + ofUnbound.detail()),
+                    () -> assertEquals(GitPersonDirectory.NOT_BOUND_DETAIL, ofUnbound.detail(), "the detail"),
+                    () -> assertEquals(moved.get(), afterUnbound, "nothing pushed after the move"));
+            assertNoContactValue(remote.repository(), contacts);
+        }
+    }
+
     /** The paths of the entry files on the tip of {@code main}. */
     private static List<String> entryFiles(Repository repository) throws IOException {
         List<String> paths = new ArrayList<>();
