@@ -40,6 +40,11 @@ Done when every staged plan has landed and nothing the first epic left open is u
 ## Queue annotations
 
 - **Shipped plans (digest):** PLAN-01 (lane: Claude Code directly, first and alone, one PR per deliverable) — history.md:282-287; PLAN-02 to PLAN-06 (one container plan per module, scope 2) — history.md:288-290; PLAN-08 (documents only, after PLAN-18 and PLAN-22) — history.md:293-295; PLAN-22 (domain terms, alone) — history.md:309-312; the hold of every row until the first epic's PLAN-35 (lifted 2026-12-08) — history.md:313-314. Their sequencing is settled; the live notes follow.
+- **PLAN-27** — model trial (operator, 2026-12-20): run on Fable 5.2 in one session with the short runbook
+  `.plan/temp/implement-spec.md` (local, not tracked), not with the runbook lane text or `/plan-marshall`. The row's lane
+  is `runbook`, the closest value. Start only after PLAN-07 is merged and `main` is pulled (PR #171, the Sonar provider
+  config, is merged). The run merges its own pull request and pauses only for a real problem. Its landing's Residue says
+  what the short runbook missed.
 - **PLAN-07** — after PLAN-06, PLAN-17 and PLAN-21 (same files of `git-directory`; its image goes through PLAN-21's
   binary content service); may run beside PLAN-11 (its image does not use the `files/` slot).
 - **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-16 (the workflow model it computes tasks from).
@@ -361,6 +366,7 @@ Done when every staged plan has landed and nothing the first epic left open is u
   the plans: `AGENTS.md`, "No broad catch or throw", three lines (PR #164, `93e48158`, label `skip-bot-review`, landed
   through the merge queue; `build / conclusion` green, the bot checks skipped).
 
+- 2026-12-17 — **The five plan-marshall lessons of PLAN-21 are sent** (operator): `binary-content-streaming-001`, `-002`, `-003`, `-006`, `-007` filed as `candidate-lesson` messages `libraries-iteration-2-115` to `-119` in the inbox of plan-marshall's `lessons-routing` epic (pulled first; written into its ledger worktree, **not committed or landed there**), and removed from `inbox/archive/` here.
 - 2026-12-17 — **PLAN-21's three owner matters are decided** (operator, handle-open): the rewrite of GDR-STORE-21 is confirmed; the two stale `UNREACHABLE` sentences (`doc/requirements/git-store.adoc:47`, `git-store/doc/design.adoc:449`) are reworded by PR #167 (`b44142cf`, merged on the operator's word); ADR 0015's two open questions (the index and the `git-forms` restore read every file whole at 16 MiB, JGit 7.8.1 rebuilds delta-stored binaries in memory) are accepted as documented limits until a plan needs them.
 - 2026-12-17 — **PLAN-21 shipped** (`binary-content`, PR #166, `e5e2b92c`, delivered by the plan `binary-content-streaming`;
   landings/PLAN-21.md). One read-only three-layer leaf, every `checked` point re-read at the line: no blocker, no major;
@@ -372,11 +378,24 @@ Done when every staged plan has landed and nothing the first epic left open is u
   by blob id and the 16 MiB read bound of finalize is gone, which rewrites the requirement GDR-STORE-21; the operator
   chose the `Binaries` facade (Sonar S6539) and the retirement of an upload handle after a `FAILED` or `UNREACHABLE`
   push. Inbound notes: PLAN-07, PLAN-11, PLAN-25 (the next `GDR-CORE` number is 17). Candidate lessons: two promoted
-  (`2026-12-17-13-001`, `-002`), five owed to plan-marshall. Sonar re-read is undecidable for a merged pull request; the
+  (`2026-12-17-13-001`, `-002`), five sent to plan-marshall (2026-12-17). Sonar re-read is undecidable for a merged pull request; the
   lane's `0` is not re-verified.
+
+- 2026-12-20 — **A plan run lands its own pull request without asking** (owner: "It must not ask prior merging. it
+  should run autonomously untli landed. it should only pause for real issue"). Written into `AGENTS.md`, Git Workflow
+  steps 5 and 6, by PR #171 (`9b319b08`), with the review gate required on the enqueued head (CodeRabbit). A change of
+  `release.current-version` stays excluded. The same PR added the Sonar provider block to `.plan/marshal.json`, without
+  which the runbook lane merged without reading open findings. CodeRabbit was rate-limited on the last push (`b62bf827`,
+  its own three points); `review-gate` allowed the merge. `review-gate` counted 0 body findings although the review body
+  held an "Architecture Findings" entry: a plan-marshall gap, not yet filed.
 
 ## Open Defects
 
+- **#170 put six drained messages back into the queued inbox on `main`** (seen at resume 2026-12-20): `9639744e` adds
+  `inbox/rb-pv-10-git-core-snapshot-migration-001.md` to `-006.md`, byte-identical to the copies in `inbox/archive/`
+  here, beside the new `pm-mcp-core-providers-001.md`. After the next replay onto `main` all seven show as queued. The
+  six are duplicates, not new requests (they are PLAN-25); `inbox archive` would refuse them with `archive_conflict`,
+  so each needs `--as-name`. Cause not checked. [keep: open_item — retire when the six are archived]
 - Closed (digest): none is open from the first epic; its findings are deliverables of the container plans — history.md:573-578.
 - **PLAN-05's landing is incomplete** (`plan-05-timestamp-leftovers-007.md`, `landing-check`: `complete: false`, missing
   `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`, all three sent as `unknown`

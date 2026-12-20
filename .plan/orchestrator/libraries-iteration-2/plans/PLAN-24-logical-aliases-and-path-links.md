@@ -100,7 +100,7 @@ merge-restore copy and the merge-base walk, `BranchHold.java:875`, are still its
 
 ## Done when
 
-- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- `verify` passes at the plan's head on the CI matrix (Java 25, 27).
 - A test registers two logical aliases on one repository with disjoint paths and refuses an overlapping pair as
   `MALFORMED` with a detail that names the position and no value.
 - A test round-trips a document link, a nested link (a thing inside a document) and a catalog reference through the path

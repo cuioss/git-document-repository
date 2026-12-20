@@ -87,7 +87,7 @@ with the owner through the question tool, and write into the ADR and requirement
 
 ## Done when
 
-- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- `verify` passes at the plan's head on the CI matrix (Java 25, 27).
 - Every GDR-MSG requirement has a design section and a test.
 - Tests: a recipient without the requested type reached by fallback, a fallback onto an already requested channel
   dropped and reported, a failed channel not falling back, an empty `messaging.fallback` turning it off.
@@ -103,7 +103,7 @@ with the owner through the question tool, and write into the ADR and requirement
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-08, PLAN-07, PLAN-03
+- Depends on: PLAN-08, PLAN-07, PLAN-03, PLAN-27
 
 ## Hand-Off Command
 

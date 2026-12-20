@@ -95,6 +95,13 @@ open, copy), `GitTreeEdit.PutBlob(path, blobId, mode)` (the sealed type, so ever
 `Sha1CollisionException` only (L3-2); a streaming read of this plan goes through `RepositoryReader`, as the owner's
 repository pattern says. At `e5e2b92c` the merge-base walk of `SaveTrees` is at line 128 and `RepositoryReader.snapshot` at 731. No file surface is added.
 
+## Inbound from the JGit 8.0.0 analysis (2026-12-20)
+
+The owner decided that PLAN-27 (JGit `8.0.0.202612020050-r`, compile target Java 25) runs before this plan. Read the
+JGit source at 8.0.0: `ReflogWriter`, `FetchProcess`, `FileRepository`, `RevCommit` and `PackedBatchRefUpdate` differ
+from 7.8.1, and the release changes blame (`BlameCache` with ignored revisions, among others), so deliverable 2 verifies
+`BlameCommand` there. Every JGit line number and claim above that names 7.8.1 is re-read.
+
 ## Standing Constraints
 
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
@@ -127,7 +134,7 @@ repository pattern says. At `e5e2b92c` the merge-base walk of `SaveTrees` is at 
 
 ## Done when
 
-- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27), and `NativeImageMetadataTest` passes.
+- `verify` passes at the plan's head on the CI matrix (Java 25, 27), and `NativeImageMetadataTest` passes.
 - Each of the six requests has a test that fails without it, and each outcome the client maps today by a detail prefix
   (`NO_COMMON_ANCESTOR`, `BINARY_FILE`, `RANGE_REFUSED`, `PATH_NOT_FOUND`, `UNAVAILABLE`) is a `GitOutcome` constant a
   caller switches on.
@@ -170,7 +177,7 @@ repository pattern says. At `e5e2b92c` the merge-base walk of `SaveTrees` is at 
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-22
+- Depends on: PLAN-22, PLAN-27
 - Overlaps with: PLAN-21 (binary content) on the `git-core` sources, `doc/requirements/git-core.adoc` and `git-core/doc/`:
   the two do not run together, and whichever runs second takes the next free `GDR-CORE-n` numbers and re-reads the
   other's types. PLAN-21 waits for PLAN-17, so this plan can ship first.

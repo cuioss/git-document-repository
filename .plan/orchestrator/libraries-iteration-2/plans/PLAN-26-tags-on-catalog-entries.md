@@ -67,7 +67,7 @@ the tag catalogs, the catalog search and the tags a person entry carries through
 
 ## Done when
 
-- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- `verify` passes at the plan's head on the CI matrix (Java 25, 27).
 - A catalog entry holding a valid tag is returned by `Catalogs` with that tag, and a catalog search by that tag finds it
   (test); an entry of a tag catalog holding a `tags` field makes its catalog unreadable (test).
 - A catalog entry holding an invalid tag (malformed, unknown, of a catalog not applying to `entries`, above the

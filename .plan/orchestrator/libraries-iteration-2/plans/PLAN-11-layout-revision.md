@@ -125,7 +125,7 @@ document is retried on a new commit) meets it. `SaveStep.Edits` gained the compo
 
 ## Done when
 
-- `verify` passes at the plan's head on the CI matrix (Java 21, 25, 27).
+- `verify` passes at the plan's head on the CI matrix (Java 25, 27).
 - A test per deliverable 1 to 4 fails on the old layout and passes on the new one.
 - ADR-0008 (or its successor) records the owner's answers to (1) and (3).
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19). The plan-marshall `quality-gate` command runs plain `verify` and omits the profile (owner 2026-12-13: the profile stays the gate): run `verify -Ppre-commit` explicitly as the last task of the plan, commit what it rewrites and record the run.
@@ -160,7 +160,7 @@ document is retried on a new commit) meets it. `SaveStep.Edits` gained the compo
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-17, PLAN-21
+- Depends on: PLAN-17, PLAN-21, PLAN-27
 - Attachments are uploaded and read through PLAN-21 (decided (owner, 2026-12-08, Q19)).
 - The callback failure policy lands before the feature chain; PLAN-17 itself runs after PLAN-04 and PLAN-06
   (decided (owner, 2026-12-08)).
