@@ -393,11 +393,7 @@ final class DirectoryFixtures {
      * @return the content of the unbound entry
      */
     static byte[] unbound(byte[] entry) {
-        String kept = new String(entry, UTF_8).lines()
-                .filter(line -> !line.startsWith(PersonIndex.SUBJECT_HASH + ":")
-                        && !line.startsWith(PersonIndex.CONFIRMED + ":"))
-                .map(line -> line + "\n").reduce("", String::concat);
-        return kept.getBytes(UTF_8);
+        return withoutKeys(entry, PersonIndex.SUBJECT_HASH, PersonIndex.CONFIRMED);
     }
 
     /**
@@ -410,11 +406,17 @@ final class DirectoryFixtures {
     static void withoutInitialsOnMain(Repository repository, String... pseudonyms) {
         changingMain(repository, files -> {
             for (String pseudonym : pseudonyms) {
-                files.computeIfPresent(PersonSave.path(pseudonym), (path, entry) -> new String(entry, UTF_8).lines()
-                        .filter(line -> !line.startsWith("initials:"))
-                        .map(line -> line + "\n").reduce("", String::concat).getBytes(UTF_8));
+                files.computeIfPresent(PersonSave.path(pseudonym),
+                        (path, entry) -> withoutKeys(entry, PersonIndex.INITIALS));
             }
         }, new AtomicReference<>()).run();
+    }
+
+    /** The content of an entry file without the lines of the given keys, every other line kept. */
+    private static byte[] withoutKeys(byte[] entry, String... keys) {
+        return new String(entry, UTF_8).lines()
+                .filter(line -> Arrays.stream(keys).noneMatch(key -> line.startsWith(key + ":")))
+                .map(line -> line + "\n").reduce("", String::concat).getBytes(UTF_8);
     }
 
     /**
