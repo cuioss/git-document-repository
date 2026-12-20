@@ -1956,11 +1956,11 @@ no pseudonym, also while its first login is in progress: the provider answers a 
 on, so no write is authored under a pseudonym that names no entry (operator's decision of 2026-12-16). The one
 exception is the provider's own save that writes the pair's entry, at the end of its first login, which may resolve
 its author to the pseudonym it writes. A provider that assigns pseudonyms assigns one to a pair in its own first login,
-outside the interface; for the provider `git` that is `login`, whose pseudonym is held for `create` and never answered
-by `pseudonym` (xref:../../git-directory/doc/design.adoc#pseudonyms[`git-directory` Design, Pseudonyms]).
+outside the interface; for the provider `git` that is `login`, whose pseudonym is held for `create` and answered by
+`pseudonym` only to that save (xref:../../git-directory/doc/design.adoc#pseudonyms[`git-directory` Design, Pseudonyms]).
 
-*Contract of `entry` and `image`.* A `Member` carries its contacts, possibly none, its initials and the reference of
-its image, each `null` when the provider keeps none; a former member has no image. `image(pseudonym)` opens the image
+*Contract of `entry` and `image`.* A `Member` carries its contacts, an empty list when it has none, and its initials and
+the reference of its image, both `null` when the provider keeps none; a former member has no image. `image(pseudonym)` opens the image
 as a stream of `BinaryContent`, which the caller closes. A provider without images, such as the test double
 `TestPersonDirectory`, answers the passed-on `GitOutcome.NOT_FOUND` for every pseudonym, also for one without an
 entry. The provider `git` reads the image file beside the entry

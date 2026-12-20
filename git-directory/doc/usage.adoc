@@ -361,8 +361,8 @@ stays. An unbound entry is `REFUSED` with `entry: not bound`, use `save` for it;
 bound entry is `REFUSED` with `author: names no bound entry`, and an author pair without any entry, which has no
 pseudonym, with `pseudonym: the pair has no entry`.
 
-A person may hold several contacts of one type, at most one `preferred`. Every write checks the contacts before the
-save and on the tip of every attempt; a refusal before the save is `MALFORMED` with `contacts[<index>].<rule>`, such
+A person may hold several contacts of one type, at most one `preferred`. Every write that sets contacts checks them
+before the save and on the tip of every attempt; a refusal before the save is `MALFORMED` with `contacts[<index>].<rule>`, such
 as `contacts[1].value: does not match the pattern of its type`, never the value
 (xref:design.adoc#GDR-DIR-16[Design, GDR-DIR-16] lists every rule). A catalog of communication types that cannot be
 read refuses them as `contacts: catalog: unreadable`, without an index. A value is at most 320 characters. A type retired
@@ -493,8 +493,8 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
 * The persons' and the catalogs' reads of `main` walk only their own paths: `persons/` and `erasures.yaml`, and the
   catalog files, directories and schemas of the configuration. Unrelated files of a shared repository, and files
   nested below an entry directory, cost them nothing. A save of a person entry reads, of the other entry files, only
-  those that changed since the last read of `main`; `save`, `bind` and `confirm` also read the entry file they edit,
-  changed or not.
+  those that changed since the last read of `main`; `save`, `bind`, `confirm`, `saveContacts`, `saveImage`,
+  `removeImage` and `saveInitials` also read the entry file they edit, changed or not.
 * A failed read after a new commit of `main` marks the instance stale; a failed result logs `GIT_DIRECTORY-102`, an
   exception propagates unlogged. Every read then answers `UNAVAILABLE` with `directory: stale, the last read of main
   failed` until a later commit of `main` is read successfully (<<_unavailable_after_a_failed_read>>).

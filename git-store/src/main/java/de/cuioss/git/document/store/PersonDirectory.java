@@ -18,7 +18,8 @@ package de.cuioss.git.document.store;
 import java.util.List;
 
 /**
- * The service interface of the person directory (GDR-STORE-19): pseudonyms, person entries and holders of a role.
+ * The service interface of the person directory (GDR-STORE-19): pseudonyms, person entries, holders of a role and
+ * profile images.
  * <p>
  * The interface only reads. Writing entries, a first login, binding and erasure are operations of a concrete provider,
  * not of this interface; a provider over the operator's own source of persons writes nothing.
@@ -68,8 +69,8 @@ public interface PersonDirectory {
     StoreResult<String> pseudonym(String authority, String subject);
 
     /**
-     * Returns the entry of a pseudonym: a member with name and memberships, or a former-member marker with the
-     * memberships the provider still knows, possibly none.
+     * Returns the entry of a pseudonym: a member with name, memberships, contacts, initials and image reference, or a
+     * former-member marker with the memberships the provider still knows, possibly none.
      *
      * @param pseudonym the pseudonym
      * @return {@link StoreOutcome#OK} with the entry, or a non-success

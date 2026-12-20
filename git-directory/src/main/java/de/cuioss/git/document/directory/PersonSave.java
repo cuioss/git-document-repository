@@ -61,7 +61,8 @@ import org.jspecify.annotations.Nullable;
  * entry's edits under the key {@code persons/<pseudonym>} of the collection {@value #COLLECTION} (kind
  * {@link DocumentCollection.Kind#MAIN}, file {@code persons/<pseudonym>.yaml}), on behalf of the given {@link Caller},
  * whose pseudonym the writer resolves as the author: the pair of the first login without an address (GDR-NFR-3), the
- * administrator for a prefilled entry; then the save with a {@link SaveStep} that
+ * administrator for a prefilled entry and an erasure, the person or an administrator for every other write; then the
+ * save with a {@link SaveStep} that
  * checks the tip on every attempt and may add edits of the tip, such as an item appended to {@code erasures.yaml}.
  * Edits that change nothing on the fetched tip, for which the store calls no step, are checked against that tip before
  * any draft is written, so an unchanged save never skips the check; so are edits whose form merged with the edits the
@@ -121,7 +122,7 @@ final class PersonSave {
         /** The pseudonym of the author names an unbound entry on the tip, which authors no save before its binding. */
         AUTHOR_UNBOUND,
 
-        /** The entry to confirm is unbound on the tip. */
+        /** The entry to confirm, or whose contacts to change, is unbound on the tip. */
         ENTRY_UNBOUND,
 
         /**

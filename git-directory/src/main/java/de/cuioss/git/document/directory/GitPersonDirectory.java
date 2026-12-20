@@ -77,9 +77,9 @@ import org.jspecify.annotations.Nullable;
  * {@link #erase(String, Caller, Attestation)}. Every write is an attested method of this class that saves
  * onto {@code main} of the persons' repository through the attached writer, which takes the {@link Caller} and resolves
  * the author pseudonym through its active person directory: the pair of the first login, without an address, for a
- * first login, the administrator for a prefilled entry, and the person or an administrator for the contacts of a bound
- * entry, one write of the instance at a time; after a save the published index is read again, so the next resolution
- * returns the entry. Every write that sets contacts checks them against the communication types of the catalogs
+ * first login, the administrator for a prefilled entry and an erasure, and the person or an administrator for a
+ * confirmation, the contacts of a bound entry, the image and the initials, one write of the instance at a time; after a
+ * save the published index is read again, so the next resolution returns the entry. Every write that sets contacts checks them against the communication types of the catalogs
  * ({@link Contacts}) before the save and on the tip of every attempt; no detail, log line or commit message names a
  * contact value. The name and the memberships of a bound entry are changed by no write. A profile image is checked and
  * stripped of its metadata in memory ({@link ProfileImage}), uploaded through {@link StoreWriter#binaries()} and saved
@@ -336,7 +336,7 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * The pseudonyms a first login holds in memory for pairs without a bound entry, by subject hash; {@link #create}
-     * saves under it, and {@link #pseudonym(String, String)} never answers it.
+     * saves under it, and {@link #pseudonym(String, String)} answers it only to that save, through the hold below.
      */
     private final Map<String, String> heldInMemory = new ConcurrentHashMap<>();
 
@@ -873,7 +873,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             return StoreResult.ok(bound.get());
         }
         // only the thread-bound hold of a bind or a create answers for a pair without an entry; the pseudonym a login
-        // holds in memory is never answered, so no write of the pair is authored under a pseudonym that names no entry
+        // holds in memory is not answered from there, so no write but that save, which writes the entry, is authored
+        // under a pseudonym that names no entry
         String forSave = heldForThisBind(subjectHash);
         StoreResult<String> boundMeanwhile = boundMeanwhile(subjectHash, null);
         if (boundMeanwhile != null) {
@@ -1134,8 +1135,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * the report that an entry is required. For a pair without a bound entry the login holds a new pseudonym in memory,
      * the same one for every login of the pair until an entry holds its subject hash, {@link #drop(String, String)}
      * releases it or a {@link #create} is refused because {@code erasures.yaml} records it. The held pseudonym authors
-     * nothing but the save of {@link #create}: {@link #pseudonym(String, String)} never answers it, so every other
-     * write of the pair is refused until the pair has an entry. The user gets the binding candidates from
+     * nothing but the save of {@link #create}: {@link #pseudonym(String, String)} answers it only to that save, so every
+     * other write of the pair is refused until the pair has an entry. The user gets the binding candidates from
      * {@link #unbound(Set)} and completes the first login with {@link #create}, under the held pseudonym, or
      * {@link #bind(String, String, String, String, Set, List, Attestation)}; the application keeps its own prefill. An
      * entry bound while the call runs wins: its pseudonym is returned and the pseudonym held for the pair is dropped.
@@ -1259,7 +1260,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (boundBefore.isPresent()) {
                 return DirectoryResult.ok(boundBefore.get());
             }
-            // the hold of the login is read directly: pseudonym(...) never answers it
+            // the hold of the login is read directly: pseudonym(...) does not answer it before the save holds it
             String pseudonym = heldInMemory.get(subjectHash);
             if (pseudonym == null) {
                 return DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, NO_LOGIN));

@@ -44,8 +44,9 @@ references and responsibilities through roles stay understandable.
 
 == The Person Directory
 
-The person directory maps a login, keyed by an authority and a subject the application names, to a pseudonym, name
-and memberships (pairs of team and role). `git-store` defines it as the service interface `PersonDirectory`; exactly
+The person directory maps a login, keyed by an authority and a subject the application names, to a pseudonym and the
+person's entry: name, memberships (pairs of team and role), contacts, initials and a profile image. `git-store` defines
+it as the service interface `PersonDirectory`; exactly
 one provider is active, chosen by configuration like the anchor providers (see
 xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The Anchor]).
 

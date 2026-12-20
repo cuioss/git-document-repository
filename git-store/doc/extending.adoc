@@ -195,8 +195,9 @@ so a pair without an entry writes nothing. A pseudonym comes into being only thr
 as a first login or a binding; only the save that writes the pair's entry may resolve its author to the pseudonym it
 writes.
 
-A `Member` carries `contacts` (a list, possibly empty, of `PersonEntry.Contact`: type, value, `preferred`), `initials`
-and `image` (a `PersonEntry.Image`: format and blob id), each `null` when the provider keeps none. A provider without
+A `Member` carries `contacts` (a list of `PersonEntry.Contact`: type, value, `preferred`; empty, never `null`, when the
+provider keeps none), `initials` and `image` (a `PersonEntry.Image`: format and blob id), both `null` when the provider
+keeps none. A provider without
 images answers `image(pseudonym)` with the passed-on `GitOutcome.NOT_FOUND` for every pseudonym, as `TestPersonDirectory`
 does; a provider with images returns a stream the caller closes, bounded as the provider states.
 

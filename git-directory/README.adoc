@@ -46,11 +46,12 @@ their own attested writes.
 
 A person is named by a random pseudonym, `p-` and 26 Crockford base32 characters over 128 bits, never derived from the
 authority or the subject; the pair reaches the repository only as its SHA-256 subject hash. The pseudonym is held in
-memory from the first login until a save writes it, the application drops it or a `create` is refused because the
-pseudonym is erased; no write gets it but the save of that `create`, so the pair has no pseudonym until its entry exists
+memory from the first login until a `create` or `bind` gives the pair its entry, a read of `main` finds one, the
+application drops it or a `create` is refused because the pseudonym is erased; no write gets it but the save of
+`create`, so the pair has no pseudonym until its entry exists
 (xref:doc/design.adoc#pseudonyms[`git-directory` Design, Pseudonyms]).
 
-image::../doc/resources/diagrams/first-login.svg["The first login: login answers the bound pseudonym or ENTRY_REQUIRED and holds a new pseudonym in memory, which pseudonym does not answer; the application gets the binding candidates, then completes with create or bind",align=center]
+image::../doc/resources/diagrams/first-login.svg["The first login: login answers the bound pseudonym or ENTRY_REQUIRED and holds a new pseudonym in memory, which pseudonym answers only to the save of create; the application gets the binding candidates, then completes with create or bind",align=center]
 
 The module is not:
 

@@ -390,9 +390,10 @@ repository cost nothing. A clone without `main` reads as an empty tip, and a fai
 [#pseudonyms]
 === Pseudonyms
 
-A pseudonym is random, carries nothing of the person, and is held in memory from a first login until a save writes it,
-the application drops it or a `create` is refused because the pseudonym is erased. A held pseudonym authors nothing
-but the save of that `create`. Sources: `Pseudonyms`, `SubjectHash`, `GitPersonDirectory`,
+A pseudonym is random, carries nothing of the person, and is held in memory from a first login until a `create` or
+`bind` gives the pair its entry, a read of `main` finds one, the application drops it or a `create` is refused because
+the pseudonym is erased. A held pseudonym authors nothing
+but the save of `create`. Sources: `Pseudonyms`, `SubjectHash`, `GitPersonDirectory`,
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] and
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3].
 
