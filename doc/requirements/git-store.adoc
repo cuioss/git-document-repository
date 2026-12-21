@@ -397,7 +397,8 @@ NOTE: Not met: design, implemented by PLAN-19.
 Source: the owner's decisions q1 to q10 of 2026-12-14, recorded in
 xref:../concepts/identity-and-signing.adoc#_paths_of_a_signing_key[Identity and Signing, Paths of a Signing Key].
 The refusal to push a commit of the store's own that it would hold a branch before is not one of those decisions: q10
-states it for a commit above 16 MiB only, and for every other such commit it follows from the hold.
+states it for a commit above 16 MiB only, and for every other such commit it follows from the hold. The owner
+confirmed it on 2026-12-16.
 
 * An entry of `signing.allowed-signers` may carry the option `paths="..."`: a non-empty, comma-separated list of
   repository-relative paths. Each is a file, or a directory with a trailing `/`.
