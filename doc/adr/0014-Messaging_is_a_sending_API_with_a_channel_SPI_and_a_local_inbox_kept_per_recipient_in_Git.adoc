@@ -128,7 +128,7 @@ the new collection kind and the query records are design: no code exists.
 
 === Rules the design adds
 
-These rules close gaps the decisions above leave. They are not the owner's, and the owner may change them.
+These rules close gaps the decisions above leave. The owner confirmed them on 2026-12-16, and the owner may change them.
 
 * *D17, unknown recipients.* A recipient is resolved through `PersonDirectory` before any delivery. A former member or
   an unknown pseudonym receives nothing, with the outcome `UNKNOWN_RECIPIENT`. Without this rule, a send would write
