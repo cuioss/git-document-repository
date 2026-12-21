@@ -789,7 +789,6 @@ class InCoreMergerTest {
         return id;
     }
 
-    /** One raw entry of a tree. */
     /**
      * A second handle on a local repository whose inserter gives a reader that cannot open an object without a type
      * hint, and records the closing of both. JGit 8.0.0 {@code ThreeWayMerger.setBase} parses the base tree with
@@ -848,6 +847,7 @@ class InCoreMergerTest {
         }
     }
 
+    /** One raw entry of a tree. */
     private record RawEntry(byte[] name, FileMode mode, ObjectId id) {
     }
 
