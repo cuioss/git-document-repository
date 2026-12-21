@@ -251,7 +251,7 @@ public final class BlobStreams {
             }
             ObjectStream opened = stream.get();
             return GitResult.ok(new OpenBlob(blob.name(), opened.getSize(), opened));
-        } catch (MissingObjectException | IncorrectObjectTypeException e) {
+        } catch (MissingObjectException | IncorrectObjectTypeException _) {
             return GitResult.of(GitOutcome.NOT_FOUND, BLOB + ": not found");
         } catch (IOException e) {
             return JGitRepositoryOperations.failure(e);

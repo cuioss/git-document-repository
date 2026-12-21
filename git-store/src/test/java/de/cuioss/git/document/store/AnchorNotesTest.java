@@ -726,7 +726,7 @@ class AnchorNotesTest {
 
         try (var fixture = open(remote)) {
             List<String> received = new CopyOnWriteArrayList<>();
-            try (var subscription = fixture.writer().subscribe(StoreReferences.MAIN,
+            try (var _ = fixture.writer().subscribe(StoreReferences.MAIN,
                          (branch, commitId) -> received.add(commitId))) {
                 var moved = commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(150_000), main);
 

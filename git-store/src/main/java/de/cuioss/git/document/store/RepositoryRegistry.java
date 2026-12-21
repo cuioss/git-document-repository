@@ -91,7 +91,7 @@ public final class RepositoryRegistry {
             URIish remote;
             try {
                 remote = new URIish(repository.remote());
-            } catch (URISyntaxException | NumberFormatException e) {
+            } catch (URISyntaxException | NumberFormatException _) {
                 // JGit 8.0.0 throws NumberFormatException, not URISyntaxException, for a port beyond int
                 return StoreResult.of(StoreOutcome.MALFORMED, detail(alias, "malformed remote"));
             }

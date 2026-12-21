@@ -1487,7 +1487,7 @@ class StoreIndexTest {
                     assertTrue(release.await(WAIT_SECONDS, TimeUnit.SECONDS), "released");
                 }
                 return document.key().id();
-            } catch (InterruptedException e) {
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
                 return document.key().id();
             } finally {
@@ -1520,7 +1520,7 @@ class StoreIndexTest {
                 inside.countDown();
                 try {
                     assertTrue(release.await(WAIT_SECONDS, TimeUnit.SECONDS), "released");
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
             }
@@ -1588,7 +1588,7 @@ class StoreIndexTest {
                 inside.countDown();
                 try {
                     awaitPartner();
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
                 events.emit(List.of());

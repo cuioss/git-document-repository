@@ -1286,7 +1286,7 @@ class FinalizeVersionTest {
                     save[0].start();
                     try {
                         ThreadStates.awaitParkedOrEnded(save[0], PARK_SECONDS);
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     }
                     parked[0] = save[0].getState();
@@ -1756,7 +1756,7 @@ class FinalizeVersionTest {
                     try {
                         closing.join();
                         closed.set(true);
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     }
                 });

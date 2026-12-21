@@ -89,7 +89,7 @@ public record StoreRepository(String alias, String remote, String confidentialit
             // URIish.toString renders the raw path of a URL with a scheme and the decoded path of any other remote
             String path = parsed.getScheme() != null ? parsed.getRawPath() : parsed.getPath();
             return parsed.setUser(null).setPass(null).setPath(withoutQueryAndFragment(path)).toString();
-        } catch (URISyntaxException | NumberFormatException e) {
+        } catch (URISyntaxException | NumberFormatException _) {
             // JGit 8.0.0 throws NumberFormatException, not URISyntaxException, for a port beyond int
             return "(malformed)";
         }

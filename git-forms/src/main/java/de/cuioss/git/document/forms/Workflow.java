@@ -523,9 +523,9 @@ public final class Workflow {
                 throw new Malformed(problem);
             }
             return period;
-        } catch (DateTimeParseException notAPeriod) {
+        } catch (DateTimeParseException _) {
             return timeBased(text, problem);
-        } catch (ArithmeticException overflow) {
+        } catch (ArithmeticException _) {
             throw new Malformed(problem);
         }
     }
@@ -538,7 +538,7 @@ public final class Workflow {
                 throw new Malformed(problem);
             }
             return duration;
-        } catch (DateTimeParseException | ArithmeticException notADuration) {
+        } catch (DateTimeParseException | ArithmeticException _) {
             throw new Malformed(problem);
         }
     }

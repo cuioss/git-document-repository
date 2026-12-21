@@ -273,7 +273,7 @@ final class TimestampTransport {
         HttpClient client;
         try {
             client = clients.apply(url);
-        } catch (IllegalStateException | IllegalArgumentException e) {
+        } catch (IllegalStateException | IllegalArgumentException _) {
             // SharedHttpClient: the default TLS context is not available (IllegalStateException), or the builder of
             // cui-http 3.2 refuses (IllegalArgumentException); the holder published nothing, so the next request
             // tries again. The message is not kept: it may name the URL (GDR-NFR-3)
@@ -307,7 +307,7 @@ final class TimestampTransport {
                 return StoreResult.of(StoreOutcome.UNAVAILABLE, INTERRUPTED);
             }
             return StoreResult.of(StoreOutcome.UNAVAILABLE, UNREACHABLE);
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             return StoreResult.of(StoreOutcome.UNAVAILABLE, INTERRUPTED);
         }
@@ -398,7 +398,7 @@ final class TimestampTransport {
         var defaults = new Properties();
         try (InputStream in = Files.newInputStream(javaHome.resolve("conf").resolve("net.properties"))) {
             defaults.load(in);
-        } catch (IOException | IllegalArgumentException e) {
+        } catch (IOException | IllegalArgumentException _) {
             // a file the JDK cannot read either holds no default
             return null;
         }
@@ -408,7 +408,7 @@ final class TimestampTransport {
     private static void closeQuietly(InputStream body) {
         try {
             body.close();
-        } catch (IOException e) {
+        } catch (IOException _) {
             // the read that waits on the body ends either way; the outcome is UNAVAILABLE
         }
     }

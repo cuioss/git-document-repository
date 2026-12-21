@@ -185,7 +185,7 @@ public final class KindConfiguration {
         try (SeekableByteChannel channel = Files.newByteChannel(file, StandardOpenOption.READ,
                      LinkOption.NOFOLLOW_LINKS); InputStream in = Channels.newInputStream(channel)) {
             content = in.readNBytes(MAX_FILE_BYTES + 1);
-        } catch (NoSuchFileException e) {
+        } catch (NoSuchFileException _) {
             return malformed("missing file");
         } catch (IOException e) {
             return failed(e);
@@ -342,7 +342,7 @@ public final class KindConfiguration {
         URIish uri;
         try {
             uri = new URIish(spelled);
-        } catch (URISyntaxException | NumberFormatException e) {
+        } catch (URISyntaxException | NumberFormatException _) {
             // JGit 8.0.0 throws NumberFormatException, not URISyntaxException, for a port beyond int
             return trimmedPath(spelled.toLowerCase(Locale.ROOT));
         }
@@ -360,7 +360,7 @@ public final class KindConfiguration {
                         uri.setRawPath(withoutQueryAndFragment(Objects.requireNonNullElse(uri.getRawPath(), "")))
                                 .getPath(),
                         "");
-            } catch (URISyntaxException e) {
+            } catch (URISyntaxException _) {
                 // the raw path parsed once already; a cut prefix of it unescapes as well
                 return trimmedPath(spelled.toLowerCase(Locale.ROOT));
             }

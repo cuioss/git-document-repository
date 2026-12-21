@@ -176,7 +176,7 @@ public class RefusingFS extends FS_POSIX {
             mirror(permissions, PosixFilePermission.OTHERS_READ, PosixFilePermission.OTHERS_EXECUTE);
             Files.setPosixFilePermissions(path, permissions);
             return true;
-        } catch (IOException | UnsupportedOperationException e) {
+        } catch (IOException | UnsupportedOperationException _) {
             return false;
         }
     }

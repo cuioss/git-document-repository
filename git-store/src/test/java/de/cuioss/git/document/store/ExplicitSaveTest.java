@@ -527,7 +527,7 @@ class ExplicitSaveTest {
                     try {
                         closing.join();
                         closed.set(true);
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     }
                 });

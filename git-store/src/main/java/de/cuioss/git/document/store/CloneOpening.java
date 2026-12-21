@@ -379,7 +379,7 @@ final class CloneOpening {
             List<URIish> fetch = origin.getURIs();
             List<URIish> push = origin.getPushURIs().isEmpty() ? fetch : origin.getPushURIs();
             return fetch.size() == 1 && expected.equals(fetch.getFirst()) && push.stream().allMatch(expected::equals);
-        } catch (URISyntaxException e) {
+        } catch (URISyntaxException _) {
             return false;
         }
     }

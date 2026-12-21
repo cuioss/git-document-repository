@@ -320,7 +320,8 @@ final class StoreEvents {
             return;
         }
         Observer current = remaining.next();
-        try (Rest rest = () -> callEach(remaining, call)) {
+        // an unnamed variable declared with var takes its type from the cast, a lambda having none of its own
+        try (var _ = (Rest) () -> callEach(remaining, call)) {
             call.accept(current);
         }
     }

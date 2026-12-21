@@ -348,7 +348,7 @@ public final class GitIdentity {
     private static boolean resolvesAbbreviated(Repository repository, String name) throws IOException {
         try {
             return repository.resolve(name) != null;
-        } catch (AmbiguousObjectException ambiguous) {
+        } catch (AmbiguousObjectException _) {
             return true;
         }
     }

@@ -110,7 +110,7 @@ class TemporaryDirectoriesTest {
         try {
             Files.createSymbolicLink(emptyDirectory.resolve("probe-link"), emptyDirectory.resolve("probe-target"));
             return true;
-        } catch (UnsupportedOperationException | FileSystemException refused) {
+        } catch (UnsupportedOperationException | FileSystemException _) {
             return false;
         }
     }

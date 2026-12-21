@@ -1005,7 +1005,7 @@ class AnchorEngineTest {
                 fixture.anchors().beforeNextObtain(() -> {
                     try {
                         awaited.set(release.await(WAIT.toSeconds(), TimeUnit.SECONDS));
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         awaited.set(false);
                         Thread.currentThread().interrupt();
                     }
@@ -1058,7 +1058,7 @@ class AnchorEngineTest {
             try (var fixture = open(remote)) {
                 List<String> received = new CopyOnWriteArrayList<>();
                 var observer = observe(fixture.writer());
-                try (var subscription = fixture.writer().subscribe(StoreReferences.MAIN,
+                try (var _ = fixture.writer().subscribe(StoreReferences.MAIN,
                              (branch, commitId) -> received.add(commitId))) {
                     var moved = commit(repository, StoreReferences.MAIN, main);
                     var thrown = new IllegalStateException(word());
@@ -1349,7 +1349,7 @@ class AnchorEngineTest {
                     occupied.countDown();
                     try {
                         assertTrue(busy.await(WAIT.toSeconds(), TimeUnit.SECONDS), "the test frees the executor");
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     }
                 });
@@ -1483,7 +1483,7 @@ class AnchorEngineTest {
                     occupied.countDown();
                     try {
                         assertTrue(busy.await(WAIT.toSeconds(), TimeUnit.SECONDS), "the test frees the executor");
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     }
                 });
@@ -1541,7 +1541,7 @@ class AnchorEngineTest {
                     try {
                         // ends when shutdownNow interrupts it
                         new CountDownLatch(1).await(WAIT.toSeconds(), TimeUnit.SECONDS);
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     }
                 });

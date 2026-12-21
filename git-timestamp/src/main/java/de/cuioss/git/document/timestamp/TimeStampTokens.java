@@ -257,7 +257,7 @@ final class TimeStampTokens {
         Objects.requireNonNull(trust, "trust");
         try {
             return StoreResult.ok(check(token, trust));
-        } catch (Der.DerException e) {
+        } catch (Der.DerException _) {
             return StoreResult.of(StoreOutcome.SIGNATURE_INVALID, UNREADABLE);
         } catch (Rejected e) {
             return StoreResult.of(StoreOutcome.SIGNATURE_INVALID, e.detail());
@@ -334,7 +334,7 @@ final class TimeStampTokens {
                         instanceof X509Certificate x509) {
                     certificates.add(x509);
                 }
-            } catch (CertificateException e) {
+            } catch (CertificateException _) {
                 throw new Der.DerException("certificate unreadable");
             }
         }
@@ -432,7 +432,7 @@ final class TimeStampTokens {
         byte[] encoded;
         try {
             encoded = candidate.getEncoded();
-        } catch (CertificateException e) {
+        } catch (CertificateException _) {
             return false;
         }
         for (EssCertId identifier : identifiers) {
@@ -459,9 +459,9 @@ final class TimeStampTokens {
             if (!verifier.verify(signer.signature())) {
                 throw new Rejected(SIGNATURE_MISMATCH);
             }
-        } catch (NoSuchAlgorithmException e) {
+        } catch (NoSuchAlgorithmException _) {
             throw new Rejected(ALGORITHM_UNSUPPORTED);
-        } catch (GeneralSecurityException e) {
+        } catch (GeneralSecurityException _) {
             // a key that does not fit the algorithm, or a signature value that is no valid encoding
             throw new Rejected(SIGNATURE_MISMATCH);
         }
@@ -523,7 +523,7 @@ final class TimeStampTokens {
         Collection<List<?>> alternatives;
         try {
             alternatives = certificate.getSubjectAlternativeNames();
-        } catch (CertificateParsingException e) {
+        } catch (CertificateParsingException _) {
             // the one exception X509Certificate.getSubjectAlternativeNames() documents: an extension that cannot be
             // decoded names nothing; an unchecked exception of the provider propagates (see verify)
             return false;
@@ -569,7 +569,7 @@ final class TimeStampTokens {
                 }
             }
             return true;
-        } catch (Der.DerException e) {
+        } catch (Der.DerException _) {
             return false;
         }
     }
@@ -609,7 +609,7 @@ final class TimeStampTokens {
                 return false;
             }
             return new X500Principal(inner.encoded()).equals(certificate.getSubjectX500Principal());
-        } catch (Der.DerException | IllegalArgumentException e) {
+        } catch (Der.DerException | IllegalArgumentException _) {
             return false;
         }
     }
@@ -734,7 +734,7 @@ final class TimeStampTokens {
             try {
                 one = new URI(first);
                 two = new URI(second);
-            } catch (URISyntaxException e) {
+            } catch (URISyntaxException _) {
                 return false;
             }
             if (one.getScheme() == null || two.getScheme() == null || one.getHost() == null
@@ -785,7 +785,7 @@ final class TimeStampTokens {
             try {
                 // an address of octets is never looked up
                 return InetAddress.getByAddress(content).getHostAddress();
-            } catch (UnknownHostException e) {
+            } catch (UnknownHostException _) {
                 return null;
             }
         }
@@ -794,7 +794,7 @@ final class TimeStampTokens {
         private static @Nullable String registeredId(byte[] content) {
             try {
                 return Der.parse(Der.tlv(Der.TAG_OID, content)).oid();
-            } catch (Der.DerException e) {
+            } catch (Der.DerException _) {
                 return null;
             }
         }
@@ -803,7 +803,7 @@ final class TimeStampTokens {
         private static byte @Nullable [] content(byte[] encoded) {
             try {
                 return Der.parse(encoded.clone()).content();
-            } catch (Der.DerException e) {
+            } catch (Der.DerException _) {
                 return null;
             }
         }
@@ -818,7 +818,7 @@ final class TimeStampTokens {
         List<String> purposes;
         try {
             purposes = certificate.getExtendedKeyUsage();
-        } catch (CertificateParsingException e) {
+        } catch (CertificateParsingException _) {
             throw new Rejected(NOT_TIMESTAMPING);
         }
         if (critical == null || !critical.contains(EXTENDED_KEY_USAGE)
@@ -857,7 +857,7 @@ final class TimeStampTokens {
             try {
                 signer.checkValidity(date);
                 return;
-            } catch (CertificateException e) {
+            } catch (CertificateException _) {
                 throw new Rejected(UNTRUSTED);
             }
         }
@@ -890,7 +890,7 @@ final class TimeStampTokens {
         PKIXParameters parameters;
         try {
             parameters = new PKIXParameters(trustAnchors);
-        } catch (InvalidAlgorithmParameterException e) {
+        } catch (InvalidAlgorithmParameterException _) {
             // only an empty set of anchors is refused, and timestamp.trust is never empty
             throw new Rejected(UNTRUSTED);
         }
@@ -985,7 +985,7 @@ final class TimeStampTokens {
             try {
                 validator.validate(factory.generateCertPath(List.copyOf(path)), parameters);
                 return true;
-            } catch (CertificateException | CertPathValidatorException | InvalidAlgorithmParameterException e) {
+            } catch (CertificateException | CertPathValidatorException | InvalidAlgorithmParameterException _) {
                 return false;
             }
         }
@@ -1097,7 +1097,7 @@ final class TimeStampTokens {
                             && Arrays.equals(Der.parse(Der.parse(extension).octets()).octets(), sid.content());
                 }
                 return false;
-            } catch (Der.DerException e) {
+            } catch (Der.DerException _) {
                 return false;
             }
         }
@@ -1105,7 +1105,7 @@ final class TimeStampTokens {
         private static boolean sameName(byte[] encoded, X500Principal name) {
             try {
                 return new X500Principal(encoded).equals(name);
-            } catch (IllegalArgumentException e) {
+            } catch (IllegalArgumentException _) {
                 return false;
             }
         }

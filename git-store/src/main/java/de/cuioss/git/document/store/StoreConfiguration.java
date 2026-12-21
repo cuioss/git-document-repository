@@ -298,7 +298,7 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
         try {
             // a positive period, already checked, never yields a time after the epoch
             return !epoch.minus(period).isAfter(epoch);
-        } catch (DateTimeException | ArithmeticException e) {
+        } catch (DateTimeException | ArithmeticException _) {
             return false;
         }
     }

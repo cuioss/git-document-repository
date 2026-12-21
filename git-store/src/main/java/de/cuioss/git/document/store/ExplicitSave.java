@@ -427,7 +427,7 @@ final class ExplicitSave {
         RepositoryGuard guard = clone.guard();
         // the moves the fetch of an attempt made reach the observers also when the step or the signing key source
         // throws; the session closes first, so an observer finds the handles of the save released
-        try (var emission = events.emission(request.updates()); session) {
+        try (var _ = events.emission(request.updates()); session) {
             SaveResult result = report(target, guard.shared(() -> guard.draft(request.draft(),
                     () -> saveDraft(request))));
             // recorded before the emission closes, so the caller holds the commit when an observer throws there

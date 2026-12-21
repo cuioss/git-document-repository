@@ -1141,7 +1141,7 @@ class SaveStepTest {
 
         try (var fixture = open(remote)) {
             fixture.draft(author, key, puts(Map.of(word(), content())));
-            try (var subscription = fixture.writer().subscribe(target, (branch, commitId) -> {
+            try (var _ = fixture.writer().subscribe(target, (branch, commitId) -> {
                      delivered.add(commitId);
                      fixture.writer().close();
                  })) {

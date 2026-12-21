@@ -156,7 +156,7 @@ final class RefusingReceiveProtocol extends TransportProtocol implements AutoClo
             super.close();
             try {
                 worker.join(JOIN_TIMEOUT);
-            } catch (InterruptedException e) {
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }
         }

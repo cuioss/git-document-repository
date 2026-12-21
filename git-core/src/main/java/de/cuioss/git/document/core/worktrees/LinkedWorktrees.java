@@ -141,7 +141,7 @@ final class LinkedWorktrees {
         try {
             gitFile = admin.resolve(read(admin.resolve(Constants.GITDIR_FILE))).normalize();
             head = read(admin.resolve(Constants.HEAD));
-        } catch (NoSuchFileException e) {
+        } catch (NoSuchFileException _) {
             return Optional.empty();
         }
         Optional<String> branch = head.startsWith(REF_PREFIX)
@@ -192,7 +192,7 @@ final class LinkedWorktrees {
     static Optional<Path> reserveBranch(Path commonDir, String branchRef) throws IOException {
         try {
             return Optional.of(Files.createFile(reservationFile(commonDir, branchRef)));
-        } catch (FileAlreadyExistsException e) {
+        } catch (FileAlreadyExistsException _) {
             return Optional.empty();
         }
     }
@@ -215,7 +215,7 @@ final class LinkedWorktrees {
         try {
             Files.delete(reservationFile(commonDir, branchRef));
             return true;
-        } catch (NoSuchFileException e) {
+        } catch (NoSuchFileException _) {
             return false;
         }
     }
@@ -264,7 +264,7 @@ final class LinkedWorktrees {
         while (true) {
             try {
                 return Files.createDirectory(candidate);
-            } catch (FileAlreadyExistsException e) {
+            } catch (FileAlreadyExistsException _) {
                 candidate = base.resolve(name + suffix++);
             }
         }
