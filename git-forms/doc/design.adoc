@@ -1714,7 +1714,7 @@ the current schema yields no annotations; there every string of the tip counts (
 change does not block a document. The field is the pointer with every index of a list left open: `/reviewers/0` and
 `/reviewers/1` are one field, as are `/steps/0/owner` and `/steps/1/owner`. Outside lists a field is one pointer. A
 value is held up to the number of times the tip holds it in that field (owner's decision
-of 2026-12-13): it may stay, move or shift in the list, and an occurrence beyond that number is newly entered, so a
+of 2026-12-13, confirmed on 2026-12-16): it may stay, move or shift in the list, and an occurrence beyond that number is newly entered, so a
 person who left is not added to a further item. A value at the same pointer as on the tip is held first, so the pointer
 of a violation is the added occurrence. A list is recognised in the data, never by the form of a pointer segment, so a
 member named `0` is a member. The tip's data are read through the same `OutputCheck`
