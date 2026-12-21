@@ -421,11 +421,7 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Open Defects
 
-- **plan-marshall's ledger worktree carries uncommitted messages of this epic** (2026-12-21): 117 `libraries-iteration-2`
-  messages (`-013` to `-129`) and three `client-framework-aspects-088` to `-090` of another session, written into
-  `~/git/plan-marshall/.plan/local/worktrees/_orchestrator`, which now sits on `origin/main` `4f3923829` (its old branch
-  held only squash-merged content, verified equal to `e18e79957`). Its own `land` carries them.
-  [keep: owed_outside — plan-marshall's land has not carried the messages yet]
+> ↪ Archived to history.md § "plan-marshall's ledger worktree carried uncommitted messages of this epic (Open Defect, closed 2026-12-21)" — plan-marshall's #2171 carried them
 - Closed (digest): none is open from the first epic; its findings are deliverables of the container plans — history.md:573-578.
 - **PLAN-05's landing is incomplete** (`plan-05-timestamp-leftovers-007.md`, `landing-check`: `complete: false`, missing
   `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`, all three sent as `unknown`
