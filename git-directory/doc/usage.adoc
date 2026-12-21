@@ -554,3 +554,8 @@ What the application owes:
 
 * The module offers no write of a catalog entry; a catalog changes by a save of the application, checked by
   `Catalogs.saveStep()` when the application passes it, or by a commit outside the libraries, which nothing checks.
+* The check of a contact against the communication types reads the catalog the `Catalogs` instance has published, not
+  the catalog of the commit a save builds on. When a clone is shared and the save fetches a commit that retires a type
+  the instance has not yet read, the save can still add a contact of that type. The contact is then held like any
+  contact of a retired type: kept while unchanged, refused when new, from the next read of `main` on. No data is lost
+  or exposed.
