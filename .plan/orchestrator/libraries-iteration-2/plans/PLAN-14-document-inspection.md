@@ -98,9 +98,9 @@ What someone inspecting by hand should get:
 
 - OBSERVED: no name field in the library, the kind only in `kinds.yaml`, `gdr-split` as annotation keyword and
   `VerifyOutput` as CI main class — `git-forms/doc/design.adoc` § GDR-FORMS-1, GDR-FORMS-3, GDR-FORMS-4 at `e7dfc32`.
-  - verdict: corroborated | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: the diff of PLAN-21 (1719421e..e5e2b92c, 69 files) touches none of the files this claim names. Earlier evidence: Kind.java:40 has no name field, kinds.yaml KindConfiguration.java:102, gdr-split FormSchema.java:86, VerifyOutput the CI main class
+  - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: Kind.java:40 has no name field, kinds.yaml KindConfiguration.java:102, gdr-split FormSchema.java:86, VerifyOutput the CI main class
 - HYPOTHESIS: PLAN-11 has landed the reserved block in the decided form `gdr: {state, completion}`.
-  - verdict: unverifiable | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: the diff of PLAN-21 (1719421e..e5e2b92c, 69 files) touches none of the files this claim names. Earlier evidence: forward claim on PLAN-11's landing; not landed at 491e90ec (no gdr: block in forms or store main code); guaranteed by the dependency on PLAN-11
+  - verdict: unverifiable | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: forward claim on PLAN-11's landing; not landed at 491e90ec (no gdr: block in forms or store main code); guaranteed by the dependency on PLAN-11
 
 ## Expected Surface
 

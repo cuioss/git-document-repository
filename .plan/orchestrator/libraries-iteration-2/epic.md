@@ -42,11 +42,14 @@ Done when every staged plan has landed and nothing the first epic left open is u
 - **Shipped plans (digest):** PLAN-01 (lane: Claude Code directly, first and alone, one PR per deliverable) — history.md:282-287; PLAN-02 to PLAN-06 (one container plan per module, scope 2) — history.md:288-290; PLAN-08 (documents only, after PLAN-18 and PLAN-22) — history.md:293-295; PLAN-22 (domain terms, alone) — history.md:309-312; the hold of every row until the first epic's PLAN-35 (lifted 2026-12-08) — history.md:313-314. Their sequencing is settled; the live notes follow.
 - **PLAN-27** — model trial (operator, 2026-12-20): run on Fable 5.2 in one session with the short runbook
   `.plan/temp/implement-spec.md` (local, not tracked), not with the runbook lane text or `/plan-marshall`. The row's lane
-  is `runbook`, the closest value. Start only after PLAN-07 is merged and `main` is pulled (PR #171, the Sonar provider
-  config, is merged). The run merges its own pull request and pauses only for a real problem. Its landing's Residue says
-  what the short runbook missed.
-- **PLAN-07** — after PLAN-06, PLAN-17 and PLAN-21 (same files of `git-directory`; its image goes through PLAN-21's
-  binary content service); may run beside PLAN-11 (its image does not use the `files/` slot).
+  is `runbook`, the closest value. PLAN-07 is merged (#174, `0e1620d9`) and `main` is at it; PR #171 (the Sonar provider
+  config) is merged. The run merges its own pull request and pauses only for a real problem. Its landing's Residue says
+  what the short runbook missed. **Usage baseline (operator, 2026-12-21):** the run is exclusive, so its cost is read as
+  a before/after difference of the account usage, not from a `/cost` request: Fable usage **0** and weekly usage
+  **29%** before the run. The landing's `total_tokens` stays `unknown`; the operator reads the figures after the run.
+- **PLAN-07** — **Shipped 2026-12-21** (#174, `0e1620d9`, landings/PLAN-07.md). Was: after PLAN-06, PLAN-17 and PLAN-21
+  (same files of `git-directory`; its image goes through PLAN-21's binary content service). PLAN-19, PLAN-26, PLAN-09
+  and PLAN-10 change the same person and directory files: they are read again at `main` before each emit.
 - **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-16 (the workflow model it computes tasks from).
 - **PLAN-11** — after PLAN-17 and PLAN-21 (same files of `git-store` and `git-forms`; attachments through PLAN-21).
 - **PLAN-26** — after PLAN-19 (same `Catalogs`, `GitPersonDirectory` and `DirectoryConfiguration` files); before or beside PLAN-20; never in parallel with PLAN-07 or PLAN-19.
@@ -388,14 +391,38 @@ Done when every staged plan has landed and nothing the first epic left open is u
   which the runbook lane merged without reading open findings. CodeRabbit was rate-limited on the last push (`b62bf827`,
   its own three points); `review-gate` allowed the merge. `review-gate` counted 0 body findings although the review body
   held an "Architecture Findings" entry: a plan-marshall gap, not yet filed.
+- 2026-12-21 — **PLAN-07 shipped** (`directory-contacts`, PR #174, `0e1620d9`, delivered by the plan
+  `plan-07-directory-contacts` on Sonnet 5.5; landings/PLAN-07.md). One read-only three-layer leaf, every `checked`
+  point re-read at the line: no blocker, no major; the minors stay in the record (`profile consolidating`). Six spec
+  deliverables plus the lane's quality gate; deliverable 4 is `shipped-modified` by the owner's decisions of 2026-12-20
+  (a JPEG keeps a rebuilt Exif block with the orientation only and its colour segments, loses the JFIF thumbnail).
+  **Beyond the spec** (Watch "PLAN-07 went beyond its spec"): the `PersonEntry.Member` record grew from 3 to 6
+  components, `StoreWriter.discardDraft` is new public API, two `@SuppressWarnings("java:S107")` are new, and the
+  requirement GDR-DIR-17 still says "losslessly". The two Watches "retire when PLAN-07 ships" (refusal order; `pseudonym()`
+  refused without an entry) are delivered and closed below. Review: CodeRabbit eight reviews and the owner's eleven
+  replies; `review-gate` after the merge reads `merge_allowed: false` (`required_review_missing`, no head to classify) and
+  the Sonar re-read is undecidable for a merged pull request, so the lane's 0 is not re-verified. The landing was
+  complete (`landing-check` `complete: true`): the PLAN-05 defect did not recur. Candidate lessons: two promoted
+  (`2026-12-21-14-001`, `-002`); nine plan-marshall subjects are **owed to plan-marshall on the operator's word**, not sent
+  (review rounds that do not converge; outline without the test files; scope check against ledger attribution; the quality
+  gate's evidence and profile; invented flags; the build-server long-poll log flood; the `verification_owed` tail;
+  join keys at the dispatch boundary; a stale `end_time` and no build rows). Inbox: the eleven candidates, landing 012,
+  `pm-mcp-core-providers-001` and the six `rb-pv-10` duplicates (`--as-name ….dup1.md`) are archived; the queue is empty.
+- 2026-12-21 — **The `0e1620d9` verdicts of the spec corpus** (cleanup): 24 claims in 8 specs re-grounded at `0e1620d9`
+  against the diff `e5e2b92c..0e1620d9`. No verdict changed; the evidence was re-read for the claims on files PLAN-07
+  touched (PLAN-11 claim 1 `PersonSave.java:62-63,669` with the image file beside it; PLAN-16 `finalizeVersion` at
+  `StoreWriter.java:596`; PLAN-19 `holders`/`unbound`/`unconfirmed` now at `GitPersonDirectory.java:1024,1131,1978`,
+  `Catalogs` read methods `resolve` 464 and `entry` 487; PLAN-26 `CatalogEntry` and the missing `tags`).
 
 ## Open Defects
 
-- **#170 put six drained messages back into the queued inbox on `main`** (seen at resume 2026-12-20): `9639744e` adds
-  `inbox/rb-pv-10-git-core-snapshot-migration-001.md` to `-006.md`, byte-identical to the copies in `inbox/archive/`
-  here, beside the new `pm-mcp-core-providers-001.md`. After the next replay onto `main` all seven show as queued. The
-  six are duplicates, not new requests (they are PLAN-25); `inbox archive` would refuse them with `archive_conflict`,
-  so each needs `--as-name`. Cause not checked. [keep: open_item — retire when the six are archived]
+- Closed 2026-12-21: **#170's six drained messages** (`rb-pv-10-git-core-snapshot-migration-001` to `-006`, put back into
+  the queued inbox by `9639744e`) were archived with `--as-name` as duplicates, with `pm-mcp-core-providers-001`.
+- **plan-marshall gaps seen in PLAN-07, owed to plan-marshall on the operator's word** (2026-12-21, nine candidate lessons
+  discarded from this epic's corpus, not sent; subjects as listed in the Decision of 2026-12-21), plus one unfiled:
+  `review-gate` counted 0 review-body findings for #171 although the body held one, and for #174 it cannot classify a
+  merged pull request.
+  [keep: owed_outside — nothing is sent to plan-marshall without the operator's word]
 - Closed (digest): none is open from the first epic; its findings are deliverables of the container plans — history.md:573-578.
 - **PLAN-05's landing is incomplete** (`plan-05-timestamp-leftovers-007.md`, `landing-check`: `complete: false`, missing
   `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`, all three sent as `unknown`
@@ -441,7 +468,7 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Watches
 
-- Closed (digest): the remote branch `feature/plan-22-domain-terms` left by PLAN-22 was deleted on 2026-12-14 — history.md:557.
+> ↪ Archived to history.md § "Decisions" — the remote branch `feature/plan-22-domain-terms` left by PLAN-22 was deleted on 2026-12-14 (history.md:557)
 > ↪ Archived to history.md § "PLAN-01: the lane vocabulary has no value for a Claude-Code-direct plan (Watch, retired 2026-12-09)" — PLAN-01 shipped, the watch was retired, and no other plan of this epic is a direct run
 - **ADR-0014 D17 to D24 are not the owner's** (PLAN-08): unknown recipients, notification window, retention start, send
   during erasure, link template without an absolute link, one channel per type, empty recipient branch, a failed save
@@ -497,20 +524,7 @@ Done when every staged plan has landed and nothing the first epic left open is u
   catalog history into `content` by a rewrite that loses its signatures, and say nothing about verification there or
   about author names. Retire when the later rotation plan, outside this epic, has decided it.
   [keep: open_item — undecided, no plan in this epic]
-- **Owner questions from PLAN-01's landing** (landings/PLAN-01.md § Follow-Ups, five items): ULID sentence for PLAN-11,
-  `create`'s `NOT_BINDABLE` on a pseudonym collision, one refusal precedence for GDR-DIR-2, routing of the minors L3-2 to L3-4, the JGit 7.8.1 lock-directory race. L3-1 is routed to PLAN-06 (2026-12-09); the rest
-  is unstaged and asked at the next operator turn.
-  **Decided 2026-12-16 (handle-open item 10, on the operator's word "decide everywhere you have a recommendation"):**
-  (1) ULID sentence: a note in PLAN-11's spec, no deliverable (PLAN-11 is 6 of 6). (2) `create` keeps the held
-  pseudonym and `NOT_BINDABLE`: kept, consistent with the item-5 decision; noted in PLAN-07. (4) minors L3-2 to L3-4
-  stay in the landing record; L3-1 is a note in PLAN-07 beside deliverable 6 (same file). (5) the JGit lock-directory
-  race stays a watch, not investigated (below). **Still open: (3)** one refusal precedence for `pseudonym`, `login`, `bind`
-  and `create` (a behaviour change; no recommendation without reading the four paths).
-  **Decided 2026-12-16 (operator, second handle-open, item 1, proposal 1):** one order for the four: an unavailable
-  directory, then malformed input, then state. Read at `491e90ec`: `login` and `bind` already do it; `create` checks the
-  entered name and memberships and the pair before the directory is read (`GitPersonDirectory.java:1017-1040`). Follow-up
-  named: folded into **deliverable 6 of PLAN-07** (title and Done-when extended, no new deliverable; lint 0).
-  [keep: open_item — retire when PLAN-07 ships]
+> ↪ Archived to history.md § "PLAN-01: owner questions from PLAN-01's landing (Watch, closed 2026-12-21 by PLAN-07)" — PLAN-07 shipped and delivered the refusal order; the other four questions were decided 2026-12-16 (the lock-directory race stays the Watch below)
 - **The JGit 7.8.1 lock-directory race on a shared `refs/drafts/<pseudonym>/` directory** (PLAN-01 landing, follow-up 5):
   in principle an `IOException` instead of `LOCK_FAILURE`. Not reproduced, no plan carries it; `ConcurrentWritersTest`'s
   flake is the nearest symptom and has an unknown cause.
@@ -536,16 +550,7 @@ Done when every staged plan has landed and nothing the first epic left open is u
   source note (a requirement line; not edited, awaiting the operator). Note for the record: `SaveReceipt.commitId()` of
   such a save is the existing tip (landings/PLAN-17.md L3-13).
   [keep: owed_outside — the GDR-STORE-3 source note needs the owner's confirmation date]
-- **PLAN-03's owner question on `pseudonym()` is still unanswered at `491e90ec`** (re-read 2026-12-16: `GitPersonDirectory.java:758-766`, `heldInMemory.get` answers every thread; first noted at `1518243b`) (PLAN-06's inbound note, checked in
-  its landing l1): the pseudonym a first `login()` holds in memory is answered to every thread, so a write by another
-  thread is authored under a pseudonym with no entry, orphaned if the person later binds to another one. Keep, or
-  refuse writes until an entry exists? No staged plan decides it.
-  **Decided 2026-12-16 (operator, handle-open item 5, proposal 1): refuse.** `pseudonym()` of a pair without an entry is
-  refused on every thread; the bind's own save keeps its thread-bound hold. Re-read: `create` saves under the held
-  pseudonym, only `bind` of a prefilled entry takes another one. Follow-up named: **deliverable 6 of PLAN-07** (appended
-  in the same act, PLAN-07 now 6 of 6; surface +5 entries, no overlap), with the GDR-DIR-3 line on the owner's word given
-  here. The application flow of Audit Notary (writes between `login` and `create`/`bind`) was not read.
-  [keep: open_item — retire when PLAN-07 ships]
+> ↪ Archived to history.md § "PLAN-03: pseudonym() of a pair without an entry (Watch, closed 2026-12-21 by PLAN-07)" — PLAN-07 shipped the refusal; its effect on Audit Notary's callers is the Watch "PLAN-07 went beyond its spec" below
 - **Descriptor contracts D6 and D7 have no plan** (finding `data-contracts-ingestion-2026-12-14-001`): an advisory
   schema compatibility report (breaking `required`, property, enum and state changes between two revisions of a kind;
   a person decides, nothing is migrated per Q36) and a personal-data keyword (`"gdr-personal": true`, kept out of
@@ -584,6 +589,20 @@ Done when every staged plan has landed and nothing the first epic left open is u
   **Routed 2026-12-16 (orchestrator, second handle-open, confidence 60):** an inbound note in PLAN-11's spec: the plan that
   edits `StoreIndex` tries to show the cycle with a timed test and reports the result; no locking change without a shown cycle.
   [keep: open_item — retire when PLAN-11 ships and reports the result]
+
+- **PLAN-07 went beyond its spec, and four points are the owner's** (landings/PLAN-07.md, 2026-12-21; none is a blocker):
+  (1) the requirement GDR-DIR-17 (`doc/requirements/git-directory.adoc:318`) still says "losslessly" while the image
+  strips location and camera metadata and a JPEG loses the JFIF thumbnail (the owner's decisions of 2026-12-20): the
+  requirement line needs the owner's word, a documentation edit, not made. (2) Two new `@SuppressWarnings("java:S107")`
+  at `GitPersonDirectory.java:1361` and `:2865` (the base had none): the owner's call, against the rule that a
+  suppression is no workaround. (3) The public `PersonEntry.Member` record grew from 3 to 6 components
+  (`PersonEntry.java:64`) and `StoreWriter.discardDraft` is new public API (`StoreWriter.java:285`): both are in the
+  consumers' contract, neither is in the spec. (4) The refusal of `pseudonym` without an entry breaks a caller that wrote
+  between `login` and `create`/`bind`; the application flow of Audit Notary was not read.
+  [keep: owed_outside — the owner decides GDR-DIR-17, the two suppressions and the public API; Audit Notary reads (4)]
+- **pm-mcp-core asks for an optional credential on `GitFetchCommitInput`** (`pm-mcp-core-providers-001`, archived
+  2026-12-21; observed, no plan staged): PLAN-25 is 6 of 6, so a seventh deliverable or a new plan is the operator's
+  decision. [keep: open_item — the operator decides: a seventh deliverable of PLAN-25, or a new plan]
 
 
 <!-- condensed: history.md -->
