@@ -35,17 +35,25 @@
         <system>GitHub Issues</system>
     </issueManagement>
     <properties>
-        <maven.compiler.release>21</maven.compiler.release>
+        <!-- The compile target is Java 25, which JGit 8.0.0 requires (owner's decision of 2026-12-20).
+             maven.compiler-plugin.release is the property that sets it: cui-parent-pom 1.8.0 configures the
+             maven-compiler-plugin and the maven-javadoc-plugin with <release>${maven.compiler-plugin.release}</release>
+             and defaults it to 21 (its POM, lines 136 and 187, read 2026-12-21). maven.compiler.release is the
+             plugin's own user property, which that explicit configuration overrides; it is kept at the same value
+             for the tools that read it. -->
+        <maven.compiler-plugin.release>25</maven.compiler-plugin.release>
+        <maven.compiler.release>25</maven.compiler.release>
     </properties>
     <dependencyManagement>
         <dependencies>
-            <!-- JGit 7.8.1: the Maven version string of the tag v7.8.1.202611041320-r, as served by Maven Central
-                 (https://repo.maven.apache.org/maven2/org/eclipse/jgit/org.eclipse.jgit/7.8.1.202611041320-r/,
-                 the POM answered HTTP 200 when checked 2026-12-06). -->
+            <!-- JGit 8.0.0: the Maven version string of the tag v8.0.0.202612020050-r, as served by Maven Central
+                 (https://repo.maven.apache.org/maven2/org/eclipse/jgit/org.eclipse.jgit/8.0.0.202612020050-r/,
+                 the POM answered HTTP 200 when checked 2026-12-21). Its class files are of major version 69, so
+                 it needs Java 25 (owner's decision of 2026-12-20). -->
             <dependency>
                 <groupId>org.eclipse.jgit</groupId>
                 <artifactId>org.eclipse.jgit</artifactId>
-                <version>7.8.1.202611041320-r</version>
+                <version>8.0.0.202612020050-r</version>
             </dependency>
             <!-- JOL 0.17: the latest release in maven-metadata.xml of org.openjdk.jol:jol-core on Maven Central,
                  checked 2026-11-21; cui-java-parent 1.7.7 does not manage it. Test scope of git-store only
