@@ -52,7 +52,7 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * draft reference published by a {@link RefUpdate} that expects it to be absent (the zero id) and writes no reflog, so
  * a refused first write, for example two edits of one path, leaves no draft behind. That update's
  * {@link RefUpdate.Result#LOCK_FAILURE} means that another writer published the draft first or that its lock could not
- * be acquired (JGit 7.8.1 reports both alike): the next attempt reads the draft again and writes on top of the
+ * be acquired (JGit 8.0.0 reports both alike): the next attempt reads the draft again and writes on top of the
  * published one, or publishes again.
  * <p>
  * Every later draft commit is written by {@link ReferenceUpdater#compareAndSwap}, unsigned and without trailers, with
@@ -182,7 +182,7 @@ final class DraftReferences {
                     operation, attempts);
             return Optional.of(written.isOk() ? StoreResult.ok(Objects.requireNonNull(written.value()))
                     : StoreResult.passOn(written));
-        } catch (DraftVanished vanished) {
+        } catch (DraftVanished _) {
             return Optional.empty();
         }
     }
@@ -193,7 +193,7 @@ final class DraftReferences {
      * first write that is refused publishes nothing, so no draft is listed that holds no change of the user.
      *
      * @return the result of the write, or empty when the publication met a held lock or a draft another writer
-     *         published first; JGit 7.8.1 reports both as {@link RefUpdate.Result#LOCK_FAILURE}
+     *         published first; JGit 8.0.0 reports both as {@link RefUpdate.Result#LOCK_FAILURE}
      */
     private Optional<StoreResult<String>> create(Author author, DocumentKey key, String refName, List<GitTreeEdit> edits,
             String message) throws IOException {
@@ -211,7 +211,7 @@ final class DraftReferences {
         publish.setExpectedOldObjectId(ObjectId.zeroId());
         publish.setNewObjectId(ObjectId.fromString(commit));
         publish.disableRefLog();
-        RefUpdate.Result result = publish.update();
+        RefUpdate.Result result = RepositoryReader.update(repository, publish);
         return switch (result) {
             case NEW -> Optional.of(StoreResult.ok(commit));
             case LOCK_FAILURE -> {
@@ -285,7 +285,7 @@ final class DraftReferences {
             return StoreResult.of(StoreOutcome.MALFORMED, StoreReferences.INVALID_PSEUDONYM);
         }
         String prefix = StoreReferences.drafts(pseudonym);
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             List<Ref> refs = new ArrayList<>(repository.getRefDatabase().getRefsByPrefix(prefix));
             refs.sort(Comparator.comparing(Ref::getName));
             List<Draft> drafts = new ArrayList<>(refs.size());

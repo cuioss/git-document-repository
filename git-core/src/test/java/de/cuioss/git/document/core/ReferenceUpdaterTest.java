@@ -86,6 +86,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Compare-and-swap reference updates (GDR-CORE-5) against the in-memory and the local-repository fixtures of
@@ -97,7 +99,7 @@ import org.junit.jupiter.api.Test;
  * meets a reference that no longer holds the expected id. The threaded tests start their updaters together through a
  * latch and wait for them with a bounded timeout, and neither sleeps nor retries.
  * <p>
- * The two reference databases fail an update differently (checked against JGit 7.8.1): the in-memory DFS database
+ * The two reference databases fail an update differently (checked against JGit 8.0.0): the in-memory DFS database
  * compares the expected id and stores the new one atomically, so an attempt is lost only when another updater advanced
  * the reference, and {@code N} updaters with {@code N} attempts each all succeed. The file-based {@code RefDirectory}
  * locks a loose reference through {@code LockFile.lock()}, which fails while another updater merely holds the
@@ -106,14 +108,14 @@ import org.junit.jupiter.api.Test;
  * lost, not that every updater succeeds.
  * <p>
  * Compare-and-delete (GDR-CORE-5) runs on the local fixture, where a held {@code .lock} file of the reference makes
- * the delete end in {@code LOCK_FAILURE} (checked against JGit 7.8.1: {@code RefUpdate.updateImpl} returns it when
+ * the delete end in {@code LOCK_FAILURE} (checked against JGit 8.0.0: {@code RefUpdate.updateImpl} returns it when
  * {@code RefDirectoryUpdate.tryLock} fails, and {@code LockFile.lock()} fails while the {@code .lock} file exists).
  * The release of a held lock between two attempts is deterministic: {@link LockReleasingRepository} deletes the lock
  * file in the re-read that {@code compareAndDelete} performs after a {@code LOCK_FAILURE}, so no test sleeps, starts
  * a thread or depends on timing.
  * <p>
  * A symbolic reference replaced or deleted itself is tested on both fixtures, because the two databases check its
- * expected id differently (JGit 7.8.1): {@code RefDirectoryUpdate} compares it with the resolved id under the lock,
+ * expected id differently (JGit 8.0.0): {@code RefDirectoryUpdate} compares it with the resolved id under the lock,
  * while {@code DfsRefUpdate} compares it with no id at all, so on the in-memory fixture the updater's guarded batch
  * decides, and a wrong expected id or a target moved in between must still be a lost race there.
  */
@@ -303,7 +305,9 @@ class ReferenceUpdaterTest {
             EasyMock.expectLastCall().times(attempts);
             update.disableRefLog();
             EasyMock.expectLastCall().times(attempts);
-            EasyMock.expect(update.update()).andReturn(RefUpdate.Result.LOCK_FAILURE).times(attempts);
+            // the update runs on a walk of the reader (RepositoryReader.update)
+            EasyMock.expect(update.update(EasyMock.anyObject(RevWalk.class))).andReturn(RefUpdate.Result.LOCK_FAILURE)
+                    .times(attempts);
             try (Repository observed = updatingThrough(repository, refName, false, update, attempts)) {
                 EasyMock.replay(update, observed);
 
@@ -620,7 +624,7 @@ class ReferenceUpdaterTest {
 
         /**
          * The expected-id check on the in-memory database: the source moves the alias's target while it runs, so the
-         * update meets a base reference that no longer holds the id the attempt read. JGit 7.8.1 {@code DfsRefUpdate}
+         * update meets a base reference that no longer holds the id the attempt read. JGit 8.0.0 {@code DfsRefUpdate}
          * compares only the symbolic reference itself; the updater's guarded batch must still see the moved target.
          */
         @Test
@@ -676,7 +680,7 @@ class ReferenceUpdaterTest {
 
         /**
          * The guard of a dangling symbolic reference: the source writes the alias's absent target while it runs, so the
-         * alias resolves to a commit that the attempt never read. JGit 7.8.1 {@code DfsRefUpdate.tryLock(false)} sets no
+         * alias resolves to a commit that the attempt never read. JGit 8.0.0 {@code DfsRefUpdate.tryLock(false)} sets no
          * old id for a symbolic reference, so the zero expected id of the attempt would match and the root commit would
          * replace the concurrently written notes; the updater must see the written target and retry on it.
          */
@@ -748,7 +752,7 @@ class ReferenceUpdaterTest {
         /**
          * The guard of a chain of symbolic references: the alias as read points at a middle link, which points at the
          * base. A writer then retargets the middle link at another reference that holds another commit, while the base
-         * keeps the expected id. JGit 7.8.1 {@code ReftableBatchRefUpdate.matchOld} compares a symbolic command with the
+         * keeps the expected id. JGit 8.0.0 {@code ReftableBatchRefUpdate.matchOld} compares a symbolic command with the
          * immediate target name only, so the unlink of the alias and a command on the base would both still hold; the
          * guarded batch must also see the middle link.
          */
@@ -779,6 +783,43 @@ class ReferenceUpdaterTest {
                     () -> assertEquals(ReferenceUpdater.BatchOutcome.APPLIED, control,
                             "the same batch on the chain as it is now holds and writes"),
                     () -> assertEquals(replacement, refId(repository, alias), "the alias is replaced by the commit"));
+        }
+
+        /**
+         * The fall-through of the file backend. JGit 8.0.0 {@code PackedBatchRefUpdate.execute} refuses an atomic batch
+         * of several commands with a symbolic command among them ({@code atomicSymRefNotSupported}, lines 122-127)
+         * before it packs a loose reference, takes a lock or writes: the guarded batch reports no decision, and the
+         * update decides under the reference's lock ({@link #symbolicReferenceDetached},
+         * {@link #danglingSymbolicReferenceReplaced}, {@link #danglingTargetWrittenMeanwhile}). The batch is tried
+         * with a base reference at the expected id and with an absent one.
+         */
+        @ParameterizedTest(name = "dangling: {0}")
+        @ValueSource(booleans = {false, true})
+        @DisplayName("GDR-CORE-5: the file backend refuses the guarded batch of a symbolic reference and writes nothing")
+        void fileBackendRefusesBatch(boolean dangling, @LocalRepository Repository repository) throws Exception {
+            var base = GitIdentity.branchRef(TestCommits.name());
+            var alias = GitIdentity.branchRef(TestCommits.name());
+            @Nullable ObjectId expected = dangling ? null : TestCommits.commitOn(repository, base);
+            link(repository, alias, base);
+            var asRead = Objects.requireNonNull(repository.exactRef(alias), "the alias exists");
+            var replacement = TestCommits.commit(repository, expected);
+            var directory = directoryOf(repository).toPath();
+            var filesBefore = filesBelow(directory);
+            var packedBefore = contentOf(directory.resolve(Constants.PACKED_REFS));
+
+            var outcome = ReferenceUpdater.guardedUnlink(repository, asRead, expected, replacement);
+
+            var current = Objects.requireNonNull(repository.exactRef(alias), "the alias exists");
+            assertAll(
+                    () -> assertEquals(ReferenceUpdater.BatchOutcome.REFUSED, outcome,
+                            "the file backend runs no atomic batch with a symbolic command"),
+                    () -> assertTrue(current.isSymbolic(), "the alias stays a symbolic reference"),
+                    () -> assertEquals(base, current.getTarget().getName(), "the alias still points at its target"),
+                    () -> assertEquals(expected, refId(repository, base), "the base reference is as it was"),
+                    () -> assertEquals(filesBefore, filesBelow(directory),
+                            "no file is written: no loose reference packed, no lock left"),
+                    () -> assertEquals(packedBefore, contentOf(directory.resolve(Constants.PACKED_REFS)),
+                            "the packed references are as they were"));
         }
 
         /** A storage failure of the batch is a failure that is neither retried nor reported as a lost race. */
@@ -873,7 +914,8 @@ class ReferenceUpdaterTest {
             delete.setExpectedOldObjectId(initial);
             delete.setForceUpdate(true);
             delete.disableRefLog();
-            EasyMock.expect(delete.delete()).andReturn(RefUpdate.Result.FORCED);
+            // the deletion runs on a walk of the reader (RepositoryReader.delete)
+            EasyMock.expect(delete.delete(EasyMock.anyObject(RevWalk.class))).andReturn(RefUpdate.Result.FORCED);
             try (Repository observed = updatingThrough(repository, refName, true, delete, 1)) {
                 EasyMock.replay(delete, observed);
 
@@ -1081,7 +1123,7 @@ class ReferenceUpdaterTest {
     @DisplayName("guards of the reference name, the attempts and the caller's code")
     class Guards {
 
-        /** A reference name that climbs out of the git directory, which JGit 7.8.1 isValidRefName rejects. */
+        /** A reference name that climbs out of the git directory, which JGit 8.0.0 isValidRefName rejects. */
         private static final String ESCAPING = "refs/heads/../../../outside/x";
 
         @Test
@@ -1272,7 +1314,7 @@ class ReferenceUpdaterTest {
         }
 
         /**
-         * Pins the message JGit 7.8.1 {@code ReftableBatchRefUpdate.execute} sets on the first command when it catches
+         * Pins the message JGit 8.0.0 {@code ReftableBatchRefUpdate.execute} sets on the first command when it catches
          * an {@link IOException}: the updater tells a storage failure of its guarded batch from a lost race by this
          * text alone, so a JGit that changes it must fail here, not silently turn a failure into a retry.
          */
@@ -1337,7 +1379,7 @@ class ReferenceUpdaterTest {
 
     /**
      * An in-memory repository whose atomic reference batches fail with a storage error once told to, through the real
-     * JGit path: {@code DfsReftableBatchRefUpdate.applyUpdates} throws an {@link IOException}, which JGit 7.8.1
+     * JGit path: {@code DfsReftableBatchRefUpdate.applyUpdates} throws an {@link IOException}, which JGit 8.0.0
      * {@code ReftableBatchRefUpdate.execute} catches and reports as {@code LOCK_FAILURE} with the message
      * {@code "io error"}. Single-reference updates are batches as well, so the failure is switched on only after the
      * fixture's references are written.
@@ -1404,7 +1446,7 @@ class ReferenceUpdaterTest {
      * (a bare repository on the fixture's directory), whose reference database releases a held lock file in the first
      * exact read after {@link #releaseOnNextRead(Path)}.
      * <p>
-     * Checked against JGit 7.8.1: {@code Repository.exactRef(String)} is {@code final} and returns
+     * Checked against JGit 8.0.0: {@code Repository.exactRef(String)} is {@code final} and returns
      * {@code getRefDatabase().exactRef(String)}, so the double overrides {@link FileRepository#getRefDatabase()} with a
      * database that delegates every call to the real {@code RefDirectory}. The updates it creates
      * ({@code RefDirectory.newUpdate}) work on the real database, so only the updater's own {@code exactRef} calls pass
@@ -1504,7 +1546,7 @@ class ReferenceUpdaterTest {
                 return delegate.getReflogReader(ref);
             }
 
-            // the abstract method JGit 7.8.1 still declares; it delegates the deprecated call unchanged
+            // the abstract method JGit 8.0.0 still declares; it delegates the deprecated call unchanged
             @SuppressWarnings("deprecation")
             @Override
             public Map<String, Ref> getRefs(String prefix) throws IOException {

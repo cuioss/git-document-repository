@@ -32,14 +32,14 @@ import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Reads and writes git notes on commits (GDR-CORE-10; checked against JGit 7.8.1).
+ * Reads and writes git notes on commits (GDR-CORE-10; checked against JGit 8.0.0).
  * <p>
  * A note is attached to a commit under a notes reference the caller names, below {@code refs/notes/}; the library
  * reserves no notes reference of its own. The notes reference points at a commit whose tree is the note map: JGit
- * 7.8.1 {@link NoteMap} reads it ({@code NoteMap.read(ObjectReader, RevCommit)} and
+ * 8.0.0 {@link NoteMap} reads it ({@code NoteMap.read(ObjectReader, RevCommit)} and
  * {@code NoteMap.readTree(ObjectReader, ObjectId)}), looks a note up ({@code NoteMap.get(AnyObjectId)}, the id of the
  * note's blob), sets one ({@code NoteMap.set(AnyObjectId, ObjectId)}) and writes the map back as a tree
- * ({@code NoteMap.writeTree(ObjectInserter)}). The map decides its own fan-out (JGit 7.8.1 {@code LeafBucket.set}
+ * ({@code NoteMap.writeTree(ObjectInserter)}). The map decides its own fan-out (JGit 8.0.0 {@code LeafBucket.set}
  * splits a bucket that already holds 256 notes into a fan-out subtree before it adds another), so the note tree is
  * never expressed as {@link GitTreeEdit}s and a note exists at exactly one path.
  * <p>
@@ -98,7 +98,7 @@ public final class GitNotes {
      * <li>{@link GitOutcome#FAILED}: an I/O failure, a notes reference that points at no commit included; a commit or
      * a notes commit JGit cannot parse, read through {@link RepositoryReader} ({@code CorruptObjectException}, with the
      * JGit exception as its cause); or a notes tree or note too large to be read in one piece
-     * ({@code LargeObjectException} of JGit 7.8.1 {@code NoteMap.read}, {@code NoteMap.readTree} or
+     * ({@code LargeObjectException} of JGit 8.0.0 {@code NoteMap.read}, {@code NoteMap.readTree} or
      * {@code ObjectLoader.getBytes()}, mapped by its class name, not converted); the detail names the exception
      * class.</li>
      * </ul>
@@ -120,7 +120,7 @@ public final class GitNotes {
             return GitResult.of(GitOutcome.NOT_FOUND, COMMIT + ": not a full commit id");
         }
         try (ObjectReader reader = repository.newObjectReader();
-             RevWalk walk = new RevWalk(reader)) {
+             RevWalk walk = RepositoryReader.walk(reader)) {
             Optional<RevCommit> commit = JGitRepositoryOperations.parseCommit(walk, commitId);
             if (commit.isEmpty()) {
                 return GitResult.of(GitOutcome.NOT_FOUND, COMMIT + NOT_FOUND_REASON);
@@ -138,7 +138,7 @@ public final class GitNotes {
             return GitResult.ok(reader.open(note, Constants.OBJ_BLOB).getBytes());
         } catch (IOException | LargeObjectException e) {
             // a result mapping, not a conversion: the remaining LargeObjectException is the size refusal of JGit
-            // 7.8.1 NoteMap.read, NoteMap.readTree and the note blob's getBytes(), APIs RepositoryReader does not wrap
+            // 8.0.0 NoteMap.read, NoteMap.readTree and the note blob's getBytes(), APIs RepositoryReader does not wrap
             return JGitRepositoryOperations.failure(e);
         }
     }
@@ -163,7 +163,7 @@ public final class GitNotes {
      * <li>{@link GitOutcome#CONFLICT}: every attempt lost its race against another writer of the notes reference;
      * the reference is left as the other writers left it;</li>
      * <li>{@link GitOutcome#FAILED}: an I/O or a signing failure, a notes tree too large to be read in one piece
-     * ({@code LargeObjectException}: JGit 7.8.1 {@code NoteMap.readTree} parses each tree through
+     * ({@code LargeObjectException}: JGit 8.0.0 {@code NoteMap.readTree} parses each tree through
      * {@code CanonicalTreeParser.reset}, which reads it with {@code ObjectLoader.getCachedBytes()}), or an invalid
      * {@code gpg.format} when the notes commit is signed; the detail names the exception class;</li>
      * <li>{@link GitOutcome#REJECTED}: the notes reference does not exist and its name conflicts with an existing
@@ -199,7 +199,7 @@ public final class GitNotes {
             return GitResult.of(GitOutcome.NOT_FOUND, COMMIT + ": not a full commit id");
         }
         RevCommit commit;
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             Optional<RevCommit> parsed = JGitRepositoryOperations.parseCommit(walk, commitId);
             if (parsed.isEmpty()) {
                 return GitResult.of(GitOutcome.NOT_FOUND, COMMIT + NOT_FOUND_REASON);

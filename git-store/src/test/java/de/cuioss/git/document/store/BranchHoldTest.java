@@ -174,7 +174,7 @@ class BranchHoldTest {
         return file;
     }
 
-    private static StoreConfiguration configuration(@Nullable Path allowedSigners) {
+    static StoreConfiguration configuration(@Nullable Path allowedSigners) {
         Map<String, Object> tree = new LinkedHashMap<>();
         tree.put("save", Map.of("max-attempts", 3));
         tree.put("drafts", Map.of("expiry", Period.ofDays(30).toString()));
@@ -228,7 +228,7 @@ class BranchHoldTest {
     }
 
     /** The same commit with a message above {@link ExplicitSave#BLOB_LIMIT}. */
-    private static ObjectId oversized(Repository repository, String ref, TestKeys.@Nullable Ed25519 key,
+    static ObjectId oversized(Repository repository, String ref, TestKeys.@Nullable Ed25519 key,
             Map<String, String> files, ObjectId... parents) throws IOException {
         return commitTree(repository, ref,
                 Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next()), key,
@@ -746,8 +746,8 @@ class BranchHoldTest {
 
         // the listener of the other branch subscribes first, so a dispatch calls it before the listener of main
         try (var writer = value(open(remote, keys, file));
-             var onSide = writer.subscribe(side, blocking);
-             var onMain = writer.subscribe(StoreReferences.MAIN, (branch, commitId) -> delivered.add(commitId))) {
+             var _ = writer.subscribe(side, blocking);
+             var _ = writer.subscribe(StoreReferences.MAIN, (branch, commitId) -> delivered.add(commitId))) {
             var third = commit(remote.repository(), StoreReferences.MAIN, keys.restricted(),
                     files(history.inside(), paths.outside(), word()), history.second());
             commit(remote.repository(), side, keys.unrestricted(), files(history.root(), paths.other(), word()),
@@ -1216,7 +1216,7 @@ class BranchHoldTest {
     }
 
     /**
-     * Writes a loose tree whose header declares {@link Integer#MAX_VALUE} bytes and stores a few: JGit 7.8.1
+     * Writes a loose tree whose header declares {@link Integer#MAX_VALUE} bytes and stores a few: JGit 8.0.0
      * {@code UnpackedObject.open} returns a loose object at or above the streaming threshold as a {@code LargeObject},
      * whose {@code getCachedBytes()}, which {@code CanonicalTreeParser.reset} calls, throws a {@code LargeObjectException}.
      */
@@ -2087,7 +2087,7 @@ class BranchHoldTest {
     }
 
     /**
-     * The merger reads the tree of the merge base with JGit 7.8.1 {@code CanonicalTreeParser}, which reads a tree that
+     * The merger reads the tree of the merge base with JGit 8.0.0 {@code CanonicalTreeParser}, which reads a tree that
      * ends inside an entry past its end with an {@link ArrayIndexOutOfBoundsException}: the one reader of
      * {@code git-core} converts it and keeps it as the cause.
      */
@@ -2113,7 +2113,7 @@ class BranchHoldTest {
     }
 
     /**
-     * The walk of the paths reads a tree with JGit 7.8.1 {@code CanonicalTreeParser.parseEntry}, which reads a tree
+     * The walk of the paths reads a tree with JGit 8.0.0 {@code CanonicalTreeParser.parseEntry}, which reads a tree
      * that ends inside an entry past its end with an {@link ArrayIndexOutOfBoundsException}, at the root or in a
      * directory on the way: the one reader of {@code git-core} converts it and keeps it as the cause.
      */
@@ -2143,7 +2143,7 @@ class BranchHoldTest {
     }
 
     /**
-     * A tree too large to load ({@link #unloadableTree}, JGit 7.8.1 {@code LargeObjectException}) of an offending
+     * A tree too large to load ({@link #unloadableTree}, JGit 8.0.0 {@code LargeObjectException}) of an offending
      * commit ends the check of the hold, on open and before a push, as the passed-on {@code FAILED} naming the
      * {@link CorruptObjectException} the one reader of {@code git-core} converts it into; the hold keeps no conversion
      * of its own.

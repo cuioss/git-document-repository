@@ -17,6 +17,7 @@ A test receives a repository through an annotated parameter:
 Each such parameter receives its own fixture, cleaned up when the test ends. Test data comes from
 `GitGenerators`. `@HermeticGitConfiguration` keeps the build machine's Git configuration out of a test.
 `MalformedObjects` writes the malformed commits and trees a remote may send into such a repository.
+`CommitGraphs` makes a repository on disk read its commits through a commit-graph file.
 
 == Setup
 
@@ -134,7 +135,7 @@ its objects into the repository it is given, moves no reference and returns the 
 
 [cols="2,3,3"]
 |===
-|Factory |Shape |JGit 7.8.1 read and its failure
+|Factory |Shape |JGit 8.0.0 read and its failure
 
 |`invalidTreeIdCommit`, `invalidParentIdCommit` |A commit whose tree or parent line is no object id
 |`RevWalk.parseCommit`: `InvalidObjectIdException`
@@ -172,6 +173,28 @@ A reader streams the commit of `largeCommit` when its stream threshold is at or 
 `ObjectReader.setStreamFileThreshold`, or for an `@InMemory` repository on the reader options of its object database,
 as `MalformedObjectsTest.largeCommitInMemory` does.
 
+=== Read a damaged commit through a commit-graph file
+
+[source,java]
+----
+var tree = MalformedObjects.emptyTree(repository);
+var below = MalformedObjects.commit(repository, tree, word());
+var victim = MalformedObjects.endsAfterTreeLineCommit(repository, tree);
+var tip = MalformedObjects.commit(repository, tree, word(), victim);
+
+CommitGraphs.enable(repository, Map.of(victim, CommitGraphs.standIn(tree, below)), tip);
+----
+
+Source: `CommitGraphsTest.shouldListAStandIn` of `git-testing`, on a `@LocalRepository`. Afterwards
+`core.commitGraph` is set and the file `objects/info/commit-graph` lists the three commits, the malformed one with the
+tree and the parents of its stand-in. A plain `RevWalk` without retained bodies then fills that commit from the file
+and does not raise; a test of a reader passes the tip to the code under test and asserts that it refuses the commit.
+
+* `enable(repository, tips)` writes the file for an intact history.
+* `removeLoose(repository, id)` deletes the loose object of a listed commit afterwards, for a commit the repository no
+  longer holds.
+* The fixture needs a repository on disk, such as `@LocalRepository`; an `@InMemory` repository has no git directory.
+
 == Outcomes and how to handle them
 
 The fixtures return no results.
@@ -180,6 +203,9 @@ The fixtures return no results.
   `ParameterResolutionException`.
 * A failed cleanup fails the test after it ran. When closing and deleting both fail, the closing failure is thrown
   with the deletion failure suppressed in it.
+* `CommitGraphs.enable` throws `IllegalArgumentException` without a tip and the `IOException` of a configuration or
+  file it cannot write or of a commit it cannot read; `removeLoose` throws `NoSuchFileException` for an object that is
+  not stored loose.
 * A factory of `MalformedObjects` throws the `IOException` of a repository it cannot write.
   `withCommitterOutOfRange` throws `IllegalArgumentException` for a commit whose committer is not `builtAt`, and
   `writeLooseRef` for a repository without a git directory, such as an `@InMemory` one.

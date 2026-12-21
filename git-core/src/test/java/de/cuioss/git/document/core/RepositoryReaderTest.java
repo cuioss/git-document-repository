@@ -369,7 +369,7 @@ class RepositoryReaderTest {
         void boundedWithoutReadingAhead(@InMemory Repository fixture) throws Exception {
             var path = TestCommits.name();
             var start = start();
-            // the grandparent commit does not exist: JGit 7.8.1 RevWalk.iterator() fetches one commit ahead, which pops
+            // the grandparent commit does not exist: JGit 8.0.0 RevWalk.iterator() fetches one commit ahead, which pops
             // the parent and parses its parents' headers, so a walk that reads ahead of the newest change fails on it
             var grandparent = ObjectId.fromString(Generators.strings("0123456789abcdef", 40, 40).next());
             var parent = commitAt(fixture, start.plusSeconds(3600), treeWith(fixture, path, "parent-"), grandparent);
@@ -401,7 +401,7 @@ class RepositoryReaderTest {
         @DisplayName("GDR-CORE-9: a malformed commit or tree in the walk is FAILED as CorruptObjectException")
         void malformedObjectsInTheWalk(@InMemory Repository fixture) throws Exception {
             var path = TestCommits.name();
-            // a parent whose tree line is no object id: JGit 7.8.1 RevWalk.next() parses the parents of the commit it
+            // a parent whose tree line is no object id: JGit 8.0.0 RevWalk.next() parses the parents of the commit it
             // returns, which raises InvalidObjectIdException
             var broken = MalformedObjects.invalidTreeIdCommit(fixture);
             var tip = commitAt(fixture, start(), treeWith(fixture, path, "tip-"), broken);
@@ -423,7 +423,7 @@ class RepositoryReaderTest {
         @DisplayName("GDR-CORE-9: a parent line naming an object the walk holds as a tree is FAILED as CorruptObjectException")
         void parentNamingATree(@InMemory Repository fixture) throws Exception {
             var path = TestCommits.name();
-            // the parent's parent line names its own tree: JGit 7.8.1 RevWalk.next() parses the parent, whose tree line
+            // the parent's parent line names its own tree: JGit 8.0.0 RevWalk.next() parses the parent, whose tree line
             // the walk reads first, so RevWalk.lookupCommit finds a RevTree and casts it, raising ClassCastException
             var parent = MalformedObjects.parentIsItsTreeCommit(fixture, treeWith(fixture, path, "parent-"));
             var tip = commitAt(fixture, start(), treeWith(fixture, path, "tip-"), parent);
@@ -437,7 +437,7 @@ class RepositoryReaderTest {
         void unreadableIdentities(@InMemory Repository fixture) throws Exception {
             var path = TestCommits.name();
             var tree = treeWith(fixture, path, "root-");
-            // JGit 7.8.1 RevCommit.getAuthorIdent and getCommitterIdent return null for a missing line, and
+            // JGit 8.0.0 RevCommit.getAuthorIdent and getCommitterIdent return null for a missing line, and
             // RawParseUtils.parsePersonIdent hands seconds beyond Instant.MAX to Instant.ofEpochSecond, which throws
             // DateTimeException; each commit is a root commit holding the path, so the history describes it
             var withoutAuthor = MalformedObjects.withoutAuthorCommit(fixture, tree);
@@ -613,7 +613,7 @@ class RepositoryReaderTest {
     }
 
     /**
-     * Asserts the mode lookup of the one entry of a tree cut off: JGit 7.8.1 {@code CanonicalTreeParser} reads the
+     * Asserts the mode lookup of the one entry of a tree cut off: JGit 8.0.0 {@code CanonicalTreeParser} reads the
      * object id of an entry only when it is asked for, so an entry whose name and mode are whole and whose id is cut
      * off ({@link TreeCut#IN_ID}) still gives its regular-file mode, while an entry cut inside its name converts.
      */
@@ -710,7 +710,7 @@ class RepositoryReaderTest {
             var commitId = commit(repository, Map.of(path, file(content), TestCommits.name(), file()));
             int limit = content.getBytes(StandardCharsets.UTF_8).length;
 
-            try (RevWalk walk = new RevWalk(repository)) {
+            try (RevWalk walk = RepositoryReader.walk(repository)) {
                 RevCommit commit = RepositoryReader.parseCommit(walk, commitId);
                 ObjectReader objects = walk.getObjectReader();
                 Optional<FileMode> mode = RepositoryReader.findMode(objects, path, commit.getTree());
@@ -733,7 +733,7 @@ class RepositoryReaderTest {
             byte[] content = content().getBytes(StandardCharsets.UTF_8);
             ObjectId blob;
             try (ObjectInserter inserter = repository.newObjectInserter()) {
-                // an inserter of a repository on disk writes a loose object, which JGit 7.8.1 ObjectReader.open
+                // an inserter of a repository on disk writes a loose object, which JGit 8.0.0 ObjectReader.open
                 // inflates whole below the stream file threshold (UnpackedObject.open)
                 blob = inserter.insert(Constants.OBJ_BLOB, content);
                 inserter.flush();
@@ -766,7 +766,7 @@ class RepositoryReaderTest {
                     .getBytes(StandardCharsets.UTF_8);
             ObjectId blob;
             try (ObjectInserter inserter = repository.newObjectInserter()) {
-                // a loose object, which JGit 7.8.1 UnpackedObject.open streams at or above the reader's threshold
+                // a loose object, which JGit 8.0.0 UnpackedObject.open streams at or above the reader's threshold
                 blob = inserter.insert(Constants.OBJ_BLOB, content);
                 inserter.flush();
             }
@@ -1257,7 +1257,7 @@ class RepositoryReaderTest {
                         () -> assertThrows(IncorrectObjectTypeException.class,
                                 () -> RepositoryReader.readBlob(objects, tree, 1), "a tree is no blob"),
                         () -> assertEquals(Optional.empty(), RepositoryReader.readBlob(objects, largerTree, 0),
-                                "JGit 7.8.1 getObjectSize does not check the type: a tree above the limit is empty"),
+                                "JGit 8.0.0 getObjectSize does not check the type: a tree above the limit is empty"),
                         () -> assertThrows(IllegalArgumentException.class,
                                 () -> RepositoryReader.readBlob(objects, blob, -1), "a negative limit"));
             }

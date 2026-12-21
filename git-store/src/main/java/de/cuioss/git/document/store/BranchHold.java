@@ -57,7 +57,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The hold of the branches of one bare clone before a commit outside the paths of its key (GDR-STORE-26; checked
- * against JGit 7.8.1).
+ * against JGit 8.0.0).
  * <p>
  * Every fetch of the store writes the remote branches to the clone-only references {@link StoreReferences#FETCHED_HEADS}
  * ({@link StoreReferences#FETCH_REF_SPECS}); the clone's {@code refs/heads/<branch>}, the reference every reader of
@@ -65,7 +65,7 @@ import org.jspecify.annotations.Nullable;
  * {@link StoreWriter#repository()}), is moved by the store only: by this class to the held tip of a fetched
  * branch, and by a save or finalize to the commit it pushed, which it checked before the push ({@link #beforePush})
  * on top of a tip this class passed. A branch the remote
- * deleted is removed by the pruning fetch itself as well: JGit 7.8.1 {@code Transport.fetch} adds, for each requested
+ * deleted is removed by the pruning fetch itself as well: JGit 8.0.0 {@code Transport.fetch} adds, for each requested
  * specification, the first configured one with a destination whose source equals the requested one's, here the
  * {@code remote.origin.fetch} specification {@code +refs/heads/*:refs/heads/*} of the clone, through which
  * {@code FetchProcess} writes no branch, since the requested specification matched every remote branch first, and
@@ -257,7 +257,7 @@ final class BranchHold {
 
     /** Whether a commit is reachable from a tip, the tip itself included; read by headers only. */
     private boolean reaches(ObjectId tip, ObjectId commit) throws IOException {
-        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
+        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = RepositoryReader.walk(headers)) {
             walk.setRetainBody(false);
             walk.markStart(RepositoryReader.parseCommit(walk, tip));
             for (Optional<RevCommit> next = RepositoryReader.next(walk, tip); next.isPresent();
@@ -309,14 +309,14 @@ final class BranchHold {
         update.setNewObjectId(commit);
         update.setForceUpdate(true);
         update.disableRefLog();
-        RefUpdate.Result result = update.update();
+        RefUpdate.Result result = RepositoryReader.update(clone.repository(), update);
         if (result == RefUpdate.Result.IO_FAILURE || result == RefUpdate.Result.LOCK_FAILURE
                 || result == RefUpdate.Result.REJECTED) {
             throw new IOException("the fetched reference of a branch was not written: " + result);
         }
         // checked before the push; its history counts as checked only when every parent is a tip this hold checked
         boolean onChecked = true;
-        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
+        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = RepositoryReader.walk(headers)) {
             for (RevCommit parent : RepositoryReader.parseCommit(walk, commit).getParents()) {
                 onChecked &= checkedTips.containsValue(parent);
             }
@@ -574,10 +574,10 @@ final class BranchHold {
     }
 
     /**
-     * Updates or deletes a reference of the hold. JGit 7.8.1 {@code RefUpdate} parses the old and the new commit, so
+     * Updates or deletes a reference of the hold. JGit 8.0.0 {@code RefUpdate} parses the old and the new commit, so
      * they are read as the walks of the hold read them.
      * <p>
-     * {@code RefUpdate.updateImpl} of JGit 7.8.1 parses the commit the reference stands on ({@code safeParseOld}) and
+     * {@code RefUpdate.updateImpl} of JGit 8.0.0 parses the commit the reference stands on ({@code safeParseOld}) and
      * the new one ({@code safeParseNew}) with {@code RevWalk.parseAny}, so a malformed commit would escape it as JGit's
      * unchecked parse failure, such as {@code InvalidObjectIdException}. {@link ReferenceUpdates#run} parses both first
      * through the one reader ({@link RepositoryReader#parseAny}) on the walk of the hold, so a malformed commit ends the
@@ -586,7 +586,7 @@ final class BranchHold {
      * the swap.
      */
     private RefUpdate.Result update(RefUpdate update, boolean delete) throws IOException {
-        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
+        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = RepositoryReader.walk(headers)) {
             return ReferenceUpdates.run(clone.repository(), walk, update, delete);
         }
     }
@@ -603,7 +603,7 @@ final class BranchHold {
      */
     private Decision decide(ObjectId fetched, @Nullable ObjectId base, AllowedSigners signers) throws IOException {
         Repository repository = clone.repository();
-        try (var headers = new HeaderOnlyReader(repository); RevWalk walk = new RevWalk(headers);
+        try (var headers = new HeaderOnlyReader(repository); RevWalk walk = RepositoryReader.walk(headers);
              RevWalk checks = SignatureVerification.walk(repository)) {
             walk.setRetainBody(false);
             List<RevCommit> chain = new ArrayList<>();
@@ -752,7 +752,7 @@ final class BranchHold {
 
         /**
          * Whether a commit holds every file of an offense as restored. A file its tree holds twice restores nothing,
-         * whichever entry matches: a reader takes the first (JGit 7.8.1 {@code TreeWalk.forPath}), so a second entry
+         * whichever entry matches: a reader takes the first (JGit 8.0.0 {@code TreeWalk.forPath}), so a second entry
          * of the restored state would release the hold while readers still get the offending content.
          */
         private boolean restores(RevCommit commit, @Nullable Offense offense) throws IOException {
@@ -856,7 +856,7 @@ final class BranchHold {
             if (bases.isEmpty()) {
                 return Map.of();
             }
-            try (RevWalk walk = new RevWalk(reader)) {
+            try (RevWalk walk = RepositoryReader.walk(reader)) {
                 return entries(RepositoryReader.parseCommit(walk, bases.getFirst()).getTree(), paths);
             }
         }
@@ -871,7 +871,7 @@ final class BranchHold {
 
         /** The merge bases of two commits, possibly none or several. */
         private List<ObjectId> mergeBases(RevCommit ours, RevCommit theirs) throws IOException {
-            try (RevWalk walk = new RevWalk(reader)) {
+            try (RevWalk walk = RepositoryReader.walk(reader)) {
                 walk.setRevFilter(RevFilter.MERGE_BASE);
                 walk.markStart(RepositoryReader.parseCommit(walk, ours));
                 walk.markStart(RepositoryReader.parseCommit(walk, theirs));
@@ -896,7 +896,7 @@ final class BranchHold {
      * itself ({@link InCoreMerger#attempt}, which maps each of them in {@code git-core}). It is given the trees alone,
      * so it reads no commit beyond the merge base.
      * <p>
-     * The merger reads the trees with JGit 7.8.1 {@code CanonicalTreeParser}, which reads a tree that ends inside an
+     * The merger reads the trees with JGit 8.0.0 {@code CanonicalTreeParser}, which reads a tree that ends inside an
      * entry past its end with an unchecked {@link ArrayIndexOutOfBoundsException}; no check of a commit reads a tree of
      * the merge base, so the whole read runs through {@link RepositoryReader#read}, which converts it into the
      * {@link CorruptObjectException} it means, named by our commit, with the JGit exception as its cause.
@@ -915,7 +915,7 @@ final class BranchHold {
             RevCommit theirs) throws IOException {
         ThreeWayMerger trees = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
         return RepositoryReader.read(ours, "tree", () -> {
-            try (RevWalk walk = new RevWalk(reader); ObjectInserter inserter = repository.newObjectInserter()) {
+            try (RevWalk walk = RepositoryReader.walk(reader); ObjectInserter inserter = repository.newObjectInserter()) {
                 ObjectId base = bases.isEmpty()
                         ? inserter.insert(Constants.OBJ_TREE, new byte[0])
                         : RepositoryReader.parseCommit(walk, bases.getFirst()).getTree();
@@ -929,12 +929,12 @@ final class BranchHold {
     /**
      * The state of each of the paths in a tree, {@link #ABSENT} for one it lacks, adding to {@code twice} every one of
      * the paths the tree holds more than one file entry of. The paths are compared byte for byte, so a name that is not
-     * UTF-8, and an empty name, which JGit 7.8.1 {@code PathFilter.create} refuses, are found. Every path is that of a
+     * UTF-8, and an empty name, which JGit 8.0.0 {@code PathFilter.create} refuses, are found. Every path is that of a
      * file, so a directory of the name is not taken for it: a tree may hold both, and an empty one added beside a file
-     * changes no file. A file the tree holds twice takes its first entry, the one a reader gets (JGit 7.8.1
+     * changes no file. A file the tree holds twice takes its first entry, the one a reader gets (JGit 8.0.0
      * {@code TreeWalk.forPath}).
      * <p>
-     * The walk runs through {@link RepositoryReader#read}: JGit 7.8.1 {@code CanonicalTreeParser.parseEntry} reads a
+     * The walk runs through {@link RepositoryReader#read}: JGit 8.0.0 {@code CanonicalTreeParser.parseEntry} reads a
      * tree that ends inside an entry past its end with an unchecked {@link ArrayIndexOutOfBoundsException}, which the one
      * reader converts into the {@link CorruptObjectException} it means, named by the tree, with the JGit exception as its
      * cause.

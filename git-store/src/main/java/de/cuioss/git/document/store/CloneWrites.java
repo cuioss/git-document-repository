@@ -204,8 +204,8 @@ final class CloneWrites {
             Repository repository = clone.repository();
             ObjectReader reader = repository.newObjectReader();
             boolean handedOver = false;
-            // a walk on the caller's reader leaves the reader open when it closes (JGit 7.8.1 RevWalk(ObjectReader))
-            try (RevWalk walk = new RevWalk(reader)) {
+            // a walk on the caller's reader leaves the reader open when it closes (JGit 8.0.0 RevWalk(ObjectReader))
+            try (RevWalk walk = RepositoryReader.walk(reader)) {
                 var start = start(repository, key, at);
                 if (!start.isOk()) {
                     return new StoreResult<BinaryContent>(start.outcome(), null, start.detail());
@@ -223,7 +223,7 @@ final class CloneWrites {
                 handedOver = true;
                 return StoreResult.ok(new BinaryContent(repository, clone.guard(), limit, reader,
                         Objects.requireNonNull(opened.value())));
-            } catch (MissingObjectException | IncorrectObjectTypeException e) {
+            } catch (MissingObjectException | IncorrectObjectTypeException _) {
                 return notFound();
             } catch (IOException e) {
                 return StoreResult.<BinaryContent>passOn(GitResult.of(GitOutcome.FAILED,
@@ -251,7 +251,7 @@ final class CloneWrites {
      * ({@link StoreReferences#version(DocumentKey, int)}), matched whole by
      * {@link StoreReferences#versionNumber(DocumentKey, String)}. Anything else is {@link StoreOutcome#MALFORMED}
      * before a reference is read, a name below the versions with another last segment, a further segment or a
-     * {@code ..} segment included: JGit 7.8.1 {@code RefDirectory} resolves a loose reference as a file below the git
+     * {@code ..} segment included: JGit 8.0.0 {@code RefDirectory} resolves a loose reference as a file below the git
      * directory without refusing {@code ..}, so such a name could reach another reference.
      */
     private static StoreResult<ObjectId> start(Repository repository, DocumentKey key, String at) throws IOException {

@@ -68,6 +68,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.RefStorageFormat;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
@@ -316,7 +317,7 @@ class StoreWriterDraftTest {
 
     /**
      * A repository whose first updates of one reference meet its lock file held, as by a writer outside the process,
-     * and whose later updates find it released: JGit 7.8.1 then reports {@link RefUpdate.Result#LOCK_FAILURE} for a
+     * and whose later updates find it released: JGit 8.0.0 then reports {@link RefUpdate.Result#LOCK_FAILURE} for a
      * creation although the reference does not exist.
      */
     private static final class LockingRepository extends FileRepository {
@@ -547,7 +548,8 @@ class StoreWriterDraftTest {
         /** Creates an empty bare repository and returns its git directory. */
         private Path bareRepository() throws IOException {
             var gitDir = temp.resolve(word() + ".git");
-            try (Repository created = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setBare().build()) {
+            try (Repository created = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setBare()
+                         .setRefStorageFormat(RefStorageFormat.FILES).build()) {
                 created.create(true);
             }
             return gitDir;
@@ -594,7 +596,7 @@ class StoreWriterDraftTest {
         }
 
         /**
-         * A draft commit whose committer time lies beyond {@link Instant#MAX}: JGit 7.8.1
+         * A draft commit whose committer time lies beyond {@link Instant#MAX}: JGit 8.0.0
          * {@code RawParseUtils.parsePersonIdent} hands the seconds to {@code Instant.ofEpochSecond}
          * ({@code DateTimeException}), which {@code RepositoryReader.committer} converts into a
          * {@code CorruptObjectException}, so the listing is the passed-on {@code FAILED}, no exception.
@@ -728,7 +730,7 @@ class StoreWriterDraftTest {
             var author = Author.of(pseudonym());
             var key = key(Kind.PER_DOCUMENT);
             var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
-            // 40 characters that are no hexadecimal digits: JGit 7.8.1 RefDirectory.scanRef takes a shorter file for no
+            // 40 characters that are no hexadecimal digits: JGit 8.0.0 RefDirectory.scanRef takes a shorter file for no
             // reference, and throws an IOException (notARef) for one whose first 40 characters are no object id
             var garbage = "z".repeat(Constants.OBJECT_ID_STRING_LENGTH);
 

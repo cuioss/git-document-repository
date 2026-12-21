@@ -43,7 +43,7 @@ import org.jspecify.annotations.Nullable;
  * transport failure, a refusal of the policy, an invalid input or configuration value, each caught by its specific
  * type. Any other exception, an unexpected unchecked one of JGit or a programming error, is not turned into an outcome:
  * it propagates unchanged to the caller of the operation, and {@code git-core} catches none on the caller's behalf.
- * {@link JGitRepositoryOperations} behaves this way, checked against JGit 7.8.1.
+ * {@link JGitRepositoryOperations} behaves this way, checked against JGit 8.0.0.
  *
  * @since 0.1
  */
@@ -102,7 +102,7 @@ public interface RepositoryOperations {
      * order the history: a commit missing further back does not matter, and a missing parent of a listed commit ends
      * {@link GitOutcome#FAILED}.
      * <p>
-     * Every commit the walk reads is read through {@link RepositoryReader}, so a commit JGit 7.8.1 parses unchecked, the
+     * Every commit the walk reads is read through {@link RepositoryReader}, so a commit JGit 8.0.0 parses unchecked, the
      * start commit or a parent the walk reaches (one that ends within its header lines, or whose tree or parent line
      * names an object the walk holds as another type), ends {@link GitOutcome#FAILED} with the detail
      * {@code CorruptObjectException}. The author and the committer of every commit the log lists are read through
@@ -126,6 +126,14 @@ public interface RepositoryOperations {
      * Fetches from a configured remote. Every reference update of the fetch is checked: the result is
      * {@link GitOutcome#OK} only when every one was written, and the first one that was not ends the fetch, its detail
      * naming the local reference and the update's result.
+     * <p>
+     * An explicit destination, one of a reference specification without a wildcard, must be a valid reference name
+     * below {@code refs/}. A fetch with another one, {@code HEAD}, {@code FETCH_HEAD} and a name that climbs out of
+     * {@code refs/} included, is {@link GitOutcome#REFUSED_BY_POLICY} before the remote is contacted and writes
+     * nothing; the detail is {@code refSpecs: not a fetch to a valid reference below refs/}, with the prefix
+     * {@code configured} when the destination is one of the remote's configured specifications. Those are checked
+     * when the fetch uses them: all of them for an input without specifications, otherwise the ones whose source is a
+     * requested source.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the updated references, {@link GitOutcome#REJECTED} for a reference update
@@ -166,7 +174,7 @@ public interface RepositoryOperations {
      * whatever its cause. A caller that retries on {@link GitOutcome#LEASE_REFUSED} bounds its attempts.
      * <p>
      * A refusal by the policy or by more than one push destination happens before any contact, so nothing is sent. A
-     * refused pre-push hook is different: JGit 7.8.1 {@code PushProcess} runs the hook after it read the remote's
+     * refused pre-push hook is different: JGit 8.0.0 {@code PushProcess} runs the hook after it read the remote's
      * reference advertisement, so the remote was contacted, but before any reference update or object is sent.
      *
      * @param input the input
@@ -253,7 +261,7 @@ public interface RepositoryOperations {
 
         /**
          * Renders the cache, the commit and the URL, the URL through its display without user information, query and
-         * fragment (GDR-NFR-3); a URL that cannot be parsed is not rendered at all, and neither is one that JGit 7.8.1
+         * fragment (GDR-NFR-3); a URL that cannot be parsed is not rendered at all, and neither is one that JGit 8.0.0
          * parses as a local path although it carries an authority, such as one with an upper-case scheme.
          *
          * @return the rendering
@@ -263,8 +271,8 @@ public interface RepositoryOperations {
             String shownUrl;
             try {
                 shownUrl = JGitRepositoryOperations.display(new URIish(url));
-            } catch (URISyntaxException | IllegalArgumentException e) {
-                // a port beyond int range is a NumberFormatException of JGit 7.8.1 URIish
+            } catch (URISyntaxException | IllegalArgumentException _) {
+                // a port beyond int range is a NumberFormatException of JGit 8.0.0 URIish
                 shownUrl = JGitRepositoryOperations.NOT_A_URL;
             }
             return "GitFetchCommitInput[cache=" + cache + ", commit=" + commit + ", url=" + shownUrl + "]";
@@ -422,10 +430,12 @@ public interface RepositoryOperations {
      *
      * @param root        a working-tree root or the git directory of a bare repository
      * @param remote      the configured remote name, e.g. {@code origin}
-     * @param refSpecs    the reference specifications; empty for the remote's configured ones
+     * @param refSpecs    the reference specifications; empty for the remote's configured ones. An explicit
+     *                    destination must be a valid reference name below {@code refs/}, see
+     *                    {@link #fetch(FetchInput)}
      * @param credentials the credentials of this call; {@code null} when none
      * @param prune       whether the fetch also deletes every local reference that lies in the destination of one of
-     *                    its reference specifications and whose source the remote no longer advertises (JGit 7.8.1
+     *                    its reference specifications and whose source the remote no longer advertises (JGit 8.0.0
      *                    {@code FetchCommand.setRemoveDeletedRefs}, carried out by
      *                    {@code FetchProcess.deleteStaleTrackingRefs}); a reference outside every destination is never
      *                    deleted; {@code false} by default

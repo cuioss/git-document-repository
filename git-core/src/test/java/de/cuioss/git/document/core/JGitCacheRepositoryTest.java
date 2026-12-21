@@ -40,6 +40,7 @@ import de.cuioss.git.document.core.RepositoryOperations.ReadFileInput;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -63,6 +64,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The cache repository operations (GDR-CORE-8) against a bare source repository of the {@code git-testing} fixtures,
@@ -434,6 +436,29 @@ class JGitCacheRepositoryTest {
                         () -> assertEquals(commit, Objects.requireNonNull(ref, "the pin is written again")
                                 .getObjectId().name(), "the pin points at the commit"));
             }
+        }
+
+        @ParameterizedTest(name = "pin exists: {0}")
+        @ValueSource(booleans = {true, false})
+        @DisplayName("GDR-CORE-8: a cached commit JGit cannot parse is FAILED, with and without its pin")
+        void malformedCachedCommit(boolean pinExists) throws Exception {
+            String malformed;
+            try (Repository repository = new FileRepositoryBuilder().setGitDir(cache.toFile()).setBare().build()) {
+                ObjectId id = MalformedObjects.endsAfterTreeLineCommit(repository,
+                        MalformedObjects.emptyTree(repository));
+                malformed = id.name();
+                if (pinExists) {
+                    MalformedObjects.writeLooseRef(repository, JGitRepositoryOperations.PINNED_REFS + malformed, id);
+                }
+            }
+
+            // a gone remote: the commit is in the cache, so the remote is not contacted
+            var fetched = fetch(goneUrl(), malformed, RemotePolicy.localOnly());
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.FAILED, fetched.outcome(), "the malformed commit is a failure"),
+                    () -> assertTrue(Objects.requireNonNull(fetched.detail()).endsWith("CorruptObjectException"),
+                            "the detail names the exception class of the one reader"));
         }
 
         @Test

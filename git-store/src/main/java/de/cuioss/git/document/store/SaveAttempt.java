@@ -143,7 +143,7 @@ final class SaveAttempt {
                 return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED, held.get()));
             }
             Base base = base(repository, request.target());
-            try (RevWalk walk = new RevWalk(repository)) {
+            try (RevWalk walk = RepositoryReader.walk(repository)) {
                 RevCommit draftCommit = RepositoryReader.parseCommit(walk, drafted.draft());
                 @Nullable ObjectId baseId = base.commit();
                 @Nullable RevCommit baseCommit = baseId == null ? null : RepositoryReader.parseCommit(walk, baseId);
@@ -407,7 +407,7 @@ final class SaveAttempt {
         update.setExpectedOldObjectId(expected);
         update.setNewObjectId(commit);
         update.disableRefLog();
-        RefUpdate.Result result = update.update();
+        RefUpdate.Result result = RepositoryReader.update(clone.repository(), update);
         if (result != RefUpdate.Result.NEW && result != RefUpdate.Result.FAST_FORWARD) {
             LOGGER.debug("A local branch in %s was not moved after the accepted save: %s", clone.alias(), result);
         }
@@ -448,10 +448,10 @@ final class SaveAttempt {
             update.disableRefLog();
             RefUpdate.Result result;
             if (commit == null) {
-                result = update.delete();
+                result = RepositoryReader.delete(repository, update);
             } else {
                 update.setNewObjectId(commit);
-                result = update.update();
+                result = RepositoryReader.update(repository, update);
             }
             LOGGER.debug("The applied-draft reference was written: %s", result);
         } catch (IOException e) {

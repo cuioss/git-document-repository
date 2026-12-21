@@ -78,6 +78,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.RefStorageFormat;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
@@ -233,7 +234,8 @@ class DraftExpiryTest {
     /** Creates an empty bare repository and returns its git directory. */
     private Path bareRepository() throws IOException {
         var gitDir = temp.resolve(word() + ".git");
-        try (Repository created = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setBare().build()) {
+        try (Repository created = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setBare()
+                     .setRefStorageFormat(RefStorageFormat.FILES).build()) {
             created.create(true);
         }
         return gitDir;
@@ -282,7 +284,7 @@ class DraftExpiryTest {
 
     /**
      * A repository in which another process takes {@value DraftExpiry#GC_PID} after the expiry has written its
-     * {@code gc.pruneExpire} into the configuration and before JGit takes that file: JGit 7.8.1
+     * {@code gc.pruneExpire} into the configuration and before JGit takes that file: JGit 8.0.0
      * {@code GarbageCollectCommand} reads the configuration in its constructor, before {@code GC.doGc} takes its
      * {@code GC.PidLock}.
      */
@@ -739,7 +741,7 @@ class DraftExpiryTest {
         }
 
         /**
-         * A draft commit whose committer time lies beyond {@link Instant#MAX}: JGit 7.8.1
+         * A draft commit whose committer time lies beyond {@link Instant#MAX}: JGit 8.0.0
          * {@code RawParseUtils.parsePersonIdent} hands the seconds to {@code Instant.ofEpochSecond}
          * ({@code DateTimeException}), which {@code RepositoryReader.committer} converts into a
          * {@code CorruptObjectException}, so the expiry is the passed-on {@code FAILED}, no exception, and the

@@ -251,7 +251,7 @@ final class AnchorNotes {
             return Optional.of(new Tip(null, new byte[0]));
         }
         Repository repository = clone.repository();
-        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
+        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = RepositoryReader.walk(reader)) {
             @Nullable RevCommit step = RepositoryReader.parseCommit(walk, commit);
             while (step != null) {
                 @Nullable RevCommit parent = step.getParentCount() == 0 ? null
@@ -290,7 +290,7 @@ final class AnchorNotes {
         if (tip == null) {
             return annotated;
         }
-        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
+        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = RepositoryReader.walk(reader)) {
             annotated.addAll(notes(reader, RepositoryReader.parseCommit(walk, tip)).keySet());
         }
         return annotated;
@@ -298,12 +298,12 @@ final class AnchorNotes {
 
     /**
      * Reads the notes of a notes commit by a recursive walk of its tree: every blob whose path, without the fan-out
-     * directories of two hex digits each, is a full object id is the note on that object. JGit 7.8.1 {@code NoteMap}
+     * directories of two hex digits each, is a full object id is the note on that object. JGit 8.0.0 {@code NoteMap}
      * is not iterated, since its iterator ({@code NoteMap.iterator}, {@code FanoutBucket}) wraps an
      * {@link IOException} of a lazily loaded fan-out bucket in a raw {@link RuntimeException}; the walk reports it as
      * the {@link IOException} it is.
      * <p>
-     * A notes tree is fetched from the remote, so it may be malformed. JGit 7.8.1 {@code CanonicalTreeParser.parseEntry}
+     * A notes tree is fetched from the remote, so it may be malformed. JGit 8.0.0 {@code CanonicalTreeParser.parseEntry}
      * reads the mode and the name of an entry without a bound and sets the end of the entry 20 bytes after the name
      * without checking that the object id is there, so a tree that ends inside an entry raises
      * {@link ArrayIndexOutOfBoundsException} at the next entry or at {@code getObjectId}; it means the tree is corrupt
@@ -355,7 +355,7 @@ final class AnchorNotes {
     static byte @Nullable [] decode(byte[] note) {
         try {
             return Base64.getDecoder().decode(new String(note, US_ASCII).strip());
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             LOGGER.debug("An anchor note is no base64");
             return null;
         }
@@ -409,7 +409,7 @@ final class AnchorNotes {
         update.setForceUpdate(true);
         update.setNewObjectId(blob);
         update.disableRefLog();
-        RefUpdate.Result result = update.update();
+        RefUpdate.Result result = RepositoryReader.update(repository, update);
         Ref written = repository.exactRef(name);
         boolean kept = switch (result) {
             case NEW, FORCED, FAST_FORWARD, NO_CHANGE -> written != null && blob.equals(written.getObjectId());
@@ -435,7 +435,7 @@ final class AnchorNotes {
         RefUpdate update = clone.repository().updateRef(name);
         update.setForceUpdate(true);
         update.disableRefLog();
-        RefUpdate.Result result = update.delete();
+        RefUpdate.Result result = RepositoryReader.delete(clone.repository(), update);
         LOGGER.debug("The kept proof reference was deleted: %s", result);
     }
 
@@ -515,10 +515,10 @@ final class AnchorNotes {
         update.setForceUpdate(true);
         RefUpdate.Result result;
         if (fetched == null) {
-            result = update.delete();
+            result = RepositoryReader.delete(clone.repository(), update);
         } else {
             update.setNewObjectId(fetched);
-            result = update.update();
+            result = RepositoryReader.update(clone.repository(), update);
         }
         if (result == RefUpdate.Result.LOCK_FAILURE || result == RefUpdate.Result.IO_FAILURE) {
             LOGGER.debug("The local notes reference was not set back: %s", result);
@@ -527,7 +527,7 @@ final class AnchorNotes {
 
     /** Whether a notes commit has the given tip as its only parent, or no parent when there was no tip. */
     private boolean follows(ObjectId commit, @Nullable ObjectId basis) throws IOException {
-        try (RevWalk walk = new RevWalk(clone.repository())) {
+        try (RevWalk walk = RepositoryReader.walk(clone.repository())) {
             RevCommit parsed = RepositoryReader.parseCommit(walk, commit);
             if (basis == null) {
                 return parsed.getParentCount() == 0;
@@ -538,7 +538,7 @@ final class AnchorNotes {
 
     /** The first parent of a notes commit; {@code null} for none. */
     private @Nullable ObjectId parent(ObjectId commit) throws IOException {
-        try (RevWalk walk = new RevWalk(clone.repository())) {
+        try (RevWalk walk = RepositoryReader.walk(clone.repository())) {
             RevCommit parsed = RepositoryReader.parseCommit(walk, commit);
             return parsed.getParentCount() == 0 ? null : parsed.getParent(0).copy();
         }

@@ -64,6 +64,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.RefStorageFormat;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
@@ -176,7 +177,8 @@ class DebugRecordReferencesTest {
     /** Creates an empty bare repository and returns its git directory. */
     private Path bareRepository() throws IOException {
         var gitDir = temp.resolve(word() + ".git");
-        try (Repository created = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setBare().build()) {
+        try (Repository created = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setBare()
+                     .setRefStorageFormat(RefStorageFormat.FILES).build()) {
             created.create(true);
         }
         return gitDir;
@@ -419,7 +421,7 @@ class DebugRecordReferencesTest {
             var missing = new ObjectInserter.Formatter().idFor(Constants.OBJ_COMMIT, content());
             var dispatch = new ListenerDispatch(alias, repository);
 
-            try (var subscription = dispatch.subscribe(branch, (name, commitId) -> delivered.add(commitId))) {
+            try (var _ = dispatch.subscribe(branch, (name, commitId) -> delivered.add(commitId))) {
                 dispatch.moved(List.of(StoreEvents.Update.pushed(branch, tip.name(), missing.name())));
             }
 

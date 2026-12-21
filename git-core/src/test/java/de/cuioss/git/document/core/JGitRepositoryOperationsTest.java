@@ -81,9 +81,12 @@ import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectDatabase;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectIdRef;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.SymbolicRef;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.storage.file.FileBasedConfig;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
@@ -322,7 +325,7 @@ class JGitRepositoryOperationsTest {
         @DisplayName("GDR-CORE-9: a commit JGit parses unchecked ends log as FAILED, also as a parent below the first listed commit")
         void malformedCommitsInTheWalk(@LocalRepository Repository repository) throws Exception {
             var tree = MalformedObjects.emptyTree(repository);
-            // JGit 7.8.1 RevCommit.parseCanonical: ArrayIndexOutOfBoundsException for a commit that ends after its
+            // JGit 8.0.0 RevCommit.parseCanonical: ArrayIndexOutOfBoundsException for a commit that ends after its
             // tree line, ClassCastException for a parent line naming the commit's own tree
             var endsAfterTreeLine = MalformedObjects.endsAfterTreeLineCommit(repository, tree);
             var parentIsItsTree = MalformedObjects.parentIsItsTreeCommit(repository, tree);
@@ -344,7 +347,7 @@ class JGitRepositoryOperationsTest {
         @DisplayName("GDR-CORE-9: a commit whose author or committer cannot be read ends log as FAILED, also as a parent below the first listed commit")
         void unreadableIdentitiesInTheWalk(@LocalRepository Repository repository) throws Exception {
             var tree = MalformedObjects.emptyTree(repository);
-            // JGit 7.8.1 RevCommit.getAuthorIdent and getCommitterIdent return null for a missing or malformed line,
+            // JGit 8.0.0 RevCommit.getAuthorIdent and getCommitterIdent return null for a missing or malformed line,
             // and RawParseUtils.parsePersonIdent raises DateTimeException for seconds beyond Instant.MAX
             var withoutAuthor = MalformedObjects.withoutAuthorCommit(repository, tree);
             var withoutCommitter = MalformedObjects.withoutCommitterCommit(repository, tree);
@@ -416,7 +419,7 @@ class JGitRepositoryOperationsTest {
         @DisplayName("GDR-CORE-11: a short prefix and an expression on an abbreviated base are never resolved")
         void unsupportedRevisions(@LocalRepository Repository repository) throws Exception {
             var commit = TestCommits.commitOn(repository, branchRef());
-            // JGit 7.8.1 resolves an abbreviation from two digits on and an expression on an abbreviated base
+            // JGit 8.0.0 resolves an abbreviation from two digits on and an expression on an abbreviated base
             var shortPrefix = commit.name().substring(0, 3);
             var expression = commit.name().substring(0, 8) + "~0";
 
@@ -631,6 +634,75 @@ class JGitRepositoryOperationsTest {
                     () -> assertEquals(GitOutcome.OK, result.outcome(), "the existing clone is opened"),
                     () -> assertEquals(commit.name(), Objects.requireNonNull(result.value()).head(),
                             "the existing clone's head is reported"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-3: HEAD of a new clone points at the branch the remote's HEAD points to")
+        void headFollowsTheRemote(@Remote LocalRemote remote) throws Exception {
+            var source = remote.repository();
+            var other = branchRef();
+            var selected = branchRef();
+            TestCommits.commitOn(source, other);
+            TestCommits.commitOn(source, selected);
+            source.updateRef(Constants.HEAD).link(selected);
+            var gitDir = temp.resolve(TestCommits.name() + ".git");
+
+            var result = operations.cloneIfMissing(input(gitDir, remote.uri().toString()));
+
+            assertEquals(GitOutcome.OK, result.outcome(), "the clone is created");
+            try (Repository clone = openBare(gitDir)) {
+                assertEquals(selected, headTarget(clone), "HEAD of the clone follows the remote's HEAD");
+            }
+        }
+
+        /**
+         * The target of an advertised symbolic {@code HEAD} is a name the remote sent. JGit 8.0.0
+         * {@code RefUpdate.link} throws {@link IllegalArgumentException} for a target outside {@code refs/} and, new
+         * in 8.0.0, for one {@code Repository.isValidRefName} rejects, while {@code RefDirectory.exactRef} reads a
+         * name with a {@code ..} component as the file it resolves to: the test shows both with JGit alone, then that
+         * the clone leaves such a target out and keeps its {@code HEAD}.
+         */
+        @ParameterizedTest
+        @ValueSource(strings = {"refs/heads/../heads/{branch}", "refs/../refs/heads/{branch}", "refs/../HEAD", "HEAD"})
+        @DisplayName("GDR-CORE-3: an advertised HEAD target that is no valid reference name below refs/ is not linked")
+        void hostileHeadTargetNotLinked(String shape, @LocalRepository Repository clone) throws Exception {
+            var branch = branchRef();
+            var commit = TestCommits.commitOn(clone, branch);
+            var target = shape.replace("{branch}", Repository.shortenRefName(branch));
+            var before = headTarget(clone);
+            assertNotNull(clone.exactRef(target), "JGit alone reads the name as the file it resolves to");
+            var jgitAlone = clone.updateRef(Constants.HEAD);
+            assertThrows(IllegalArgumentException.class, () -> jgitAlone.link(target),
+                    "JGit alone refuses to link the name");
+            var advertised = new SymbolicRef(Constants.HEAD,
+                    new ObjectIdRef.Unpeeled(Ref.Storage.NETWORK, target, commit));
+
+            assertDoesNotThrow(() -> JGitRepositoryOperations.linkHead(clone, advertised),
+                    "the target is left out, as a branch the clone does not hold");
+
+            assertEquals(before, headTarget(clone), "HEAD stays as the repository was created");
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-3: an advertised HEAD target the clone holds is linked, a detached or absent HEAD is not")
+        void headTargetLinked(@LocalRepository Repository clone) throws Exception {
+            var branch = branchRef();
+            var commit = TestCommits.commitOn(clone, branch);
+            var absent = branchRef();
+            var before = headTarget(clone);
+
+            JGitRepositoryOperations.linkHead(clone, null);
+            JGitRepositoryOperations.linkHead(clone, new ObjectIdRef.Unpeeled(Ref.Storage.NETWORK, Constants.HEAD, commit));
+            JGitRepositoryOperations.linkHead(clone, new SymbolicRef(Constants.HEAD,
+                    new ObjectIdRef.Unpeeled(Ref.Storage.NETWORK, absent, commit)));
+            var unlinked = headTarget(clone);
+            JGitRepositoryOperations.linkHead(clone, new SymbolicRef(Constants.HEAD,
+                    new ObjectIdRef.Unpeeled(Ref.Storage.NETWORK, branch, commit)));
+
+            assertAll(
+                    () -> assertEquals(before, unlinked,
+                            "no HEAD, a detached HEAD and a branch the clone does not hold leave HEAD as it was"),
+                    () -> assertEquals(branch, headTarget(clone), "a branch the clone holds is linked"));
         }
 
         @Test
@@ -980,7 +1052,7 @@ class JGitRepositoryOperationsTest {
             assertTrue(operations.fetch(fetch(client)).isOk(), "the client fetches the remote head");
             TestCommits.setRef(client, ref, remoteHead);
             var next = TestCommits.commitOn(client, ref);
-            // another writer holds the lock of the remote reference: JGit 7.8.1 ReceivePack answers the update of the
+            // another writer holds the lock of the remote reference: JGit 8.0.0 ReceivePack answers the update of the
             // advertised id with "failed to lock", as it does when the reference moved after the advertisement
             Path lock = dir(remote.repository()).resolve(ref + ".lock");
             Files.createFile(lock);
@@ -1014,8 +1086,8 @@ class JGitRepositoryOperationsTest {
         @DisplayName("GDR-CORE-7: a leased push a remote refuses with a lost-race wording is LEASE_REFUSED, a plain one REJECTED")
         void lostRaceWordingOnRemote(String message, @Remote LocalRemote remote, @LocalRepository Repository client)
                 throws Exception {
-            // JGit 7.8.1 ReceivePack answers "failed to lock", native Git 2.56.1 receive-pack the next four and native
-            // Git 2.49.0 "failed to update ref" (sources at the constants of JGitRepositoryOperations); JGit 7.8.1
+            // JGit 8.0.0 ReceivePack answers "failed to lock", native Git 2.56.1 receive-pack the next four and native
+            // Git 2.49.0 "failed to update ref" (sources at the constants of JGitRepositoryOperations); JGit 8.0.0
             // BasePackPushConnection.readStatusReport makes the rest of the line "ng <ref> <message>" the message of
             // REJECTED_OTHER_REASON
             var refused = refusedPushes(remote, client, ReceiveCommand.Result.REJECTED_OTHER_REASON, message);
@@ -1093,7 +1165,7 @@ class JGitRepositoryOperationsTest {
             config.setString(ConfigConstants.CONFIG_REMOTE_SECTION, ORIGIN, ConfigConstants.CONFIG_KEY_URL,
                     temp.resolve(marker).toUri().toString());
             config.save();
-            try (var refusing = new RefusingReceiveProtocol(marker, remote.repository(), result, message)) {
+            try (var _ = new RefusingReceiveProtocol(marker, remote.repository(), result, message)) {
                 return new RefusedPushes(ref, remoteHead, operations.push(push(client, ref, remoteHead.name())),
                         operations.push(push(client, ref, null)));
             }
@@ -1618,7 +1690,7 @@ class JGitRepositoryOperationsTest {
 
             // the https URL is served by the local remote, so the clone's fetch runs through the stored origin
             GitResult<?> result;
-            try (var intercepting = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
+            try (var _ = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
                  })) {
                 result = httpsOnly.cloneIfMissing(input);
             }
@@ -1664,7 +1736,7 @@ class JGitRepositoryOperationsTest {
             var credential = GitGenerators.credentials().next();
             var parent = Files.createDirectories(temp.resolve(TestCommits.name()));
             var gitDir = parent.resolve(TestCommits.name() + ".git");
-            // JGit 7.8.1 URIish matches its scheme in lower case only, so this URL is a local path holding the secret
+            // JGit 8.0.0 URIish matches its scheme in lower case only, so this URL is a local path holding the secret
             var url = "HTTPS://" + credential.username() + ":" + new String(credential.token()) + "@" + FOREIGN_HOST
                     + "/" + TestCommits.name() + ".git";
 
@@ -1701,7 +1773,7 @@ class JGitRepositoryOperationsTest {
         @DisplayName("GDR-CORE-7: a reference update without a result is FAILED, never taken as written")
         void updateWithoutResult() {
             var localName = branchRef();
-            // JGit 7.8.1 TrackingRefUpdate holds no result until its command was applied
+            // JGit 8.0.0 TrackingRefUpdate holds no result until its command was applied
             TrackingRefUpdate update = EasyMock.mock(TrackingRefUpdate.class);
             EasyMock.expect(update.getResult()).andStubReturn(null);
             EasyMock.expect(update.getLocalName()).andStubReturn(localName);
@@ -1775,18 +1847,21 @@ class JGitRepositoryOperationsTest {
             return temp.resolve(marker).toUri().toString();
         }
 
-        @Test
-        @DisplayName("PLAN-02 (c), GDR-CORE-1: a native pre-receive hook of the remote is never run by a push")
-        void remotePreReceiveHookNeverRun(@Remote LocalRemote remote, @LocalRepository Repository client)
-                throws Exception {
-            // JGit 7.8.1 runs native hooks only through GitHook (FS.runHookIfPresent), whose subclasses are the
-            // client-side pre-commit, commit-msg, post-commit and pre-push hooks; ReceivePack runs Java hooks only
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"pre-receive", "update", "post-receive"})
+        @DisplayName("PLAN-02 (c), GDR-CORE-1: a native receive hook of the remote is never run by a push")
+        void remoteReceiveHookNeverRun(String hookName, @Remote LocalRemote remote,
+                @LocalRepository Repository client) throws Exception {
+            // JGit 8.0.0 runs native hooks only through GitHook (FS.runHookIfPresent). The library itself creates the
+            // client-side pre-commit, commit-msg, post-commit and pre-push hooks only; the native post-receive hook
+            // 8.0.0 adds (hooks.PostReceiveHook, Hooks.postReceive) is created by the command-line program
+            // org.eclipse.jgit.pgm alone. ReceivePack runs Java hooks only
             assumePosix();
             TestCommits.addRemote(client, ORIGIN, remote.uri().toString());
             var ref = branchRef();
             var commit = TestCommits.commitOn(client, ref);
             var marker = temp.resolve(TestCommits.name());
-            Path hook = dir(remote.repository()).resolve("hooks/pre-receive");
+            Path hook = dir(remote.repository()).resolve("hooks").resolve(hookName);
             markerScript(hook, marker);
             var config = remote.repository().getConfig();
             config.setString(ConfigConstants.CONFIG_CORE_SECTION, null, ConfigConstants.CONFIG_KEY_HOOKS_PATH,
@@ -1799,14 +1874,14 @@ class JGitRepositoryOperationsTest {
             assertAll(
                     () -> assertEquals(GitOutcome.OK, result.outcome(), "the push is accepted"),
                     () -> assertEquals(commit, refId(remote.repository(), ref), "the remote holds the commit"),
-                    () -> assertFalse(Files.exists(marker), "the remote's pre-receive hook is never run"));
+                    () -> assertFalse(Files.exists(marker), "the remote's hook is never run"));
         }
 
         @Test
         @DisplayName("PLAN-02 (c), GDR-CORE-1: a configured receive-pack program of a local remote is never run")
         void receivePackProgramNeverRun(@Remote LocalRemote remote, @LocalRepository Repository client)
                 throws Exception {
-            // JGit 7.8.1 PushCommand keeps its own receivePack, RemoteConfig.DEFAULT_RECEIVE_PACK unless set, and
+            // JGit 8.0.0 PushCommand keeps its own receivePack, RemoteConfig.DEFAULT_RECEIVE_PACK unless set, and
             // passes it to Transport.setOptionReceivePack, which replaces remote.<name>.receivepack; TransportLocal
             // therefore pushes through its in-process ReceivePack and forks nothing
             assumePosix();
@@ -1833,7 +1908,7 @@ class JGitRepositoryOperationsTest {
         @DisplayName("PLAN-02 (c), GDR-CORE-1: a configured upload-pack program of a local remote is refused, never run")
         void uploadPackProgramRefused(@Remote LocalRemote remote, @LocalRepository Repository client)
                 throws Exception {
-            // JGit 7.8.1 FetchCommand keeps remote.<name>.uploadpack (Transport.applyConfig), and TransportLocal.openFetch
+            // JGit 8.0.0 FetchCommand keeps remote.<name>.uploadpack (Transport.applyConfig), and TransportLocal.openFetch
             // forks it through local.getFS().runInShell when it is anything but git-upload-pack; RefusingFS refuses that
             assumePosix();
             TestCommits.addRemote(client, ORIGIN, remote.uri().toString());
@@ -1861,7 +1936,7 @@ class JGitRepositoryOperationsTest {
         @Test
         @DisplayName("PLAN-02 (e): http.extraHeader and http.cookieFile of the repository configuration reach the remote")
         void extraHeaderAndCookieFileReachRemote(@LocalRepository Repository repository) throws Exception {
-            // pins JGit 7.8.1 TransportHttp: every request carries http.getExtraHeaders() and the cookies of
+            // pins JGit 8.0.0 TransportHttp: every request carries http.getExtraHeaders() and the cookies of
             // http.cookieFile that match the URL; the library neither strips nor refuses them
             var headerName = "X-" + TestCommits.name();
             var headerValue = TestCommits.name();
@@ -1908,7 +1983,7 @@ class JGitRepositoryOperationsTest {
             var concurrentRef = branchRef();
             var concurrentCommit = new AtomicReference<ObjectId>();
 
-            try (var intercepting = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
+            try (var _ = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
                      try (Git concurrent = Git.init().setBare(true).setGitDir(gitDir.toFile()).call()) {
                          concurrentCommit.set(TestCommits.commitOn(concurrent.getRepository(), concurrentRef));
                      } catch (GitAPIException e) {
@@ -1944,10 +2019,10 @@ class JGitRepositoryOperationsTest {
             var parent = Files.createDirectories(temp.resolve(TestCommits.name()));
             var gitDir = parent.resolve(TestCommits.name() + ".git");
 
-            // a held lock of the one mirrored reference makes its update end LOCK_FAILURE (JGit 7.8.1
+            // a held lock of the one mirrored reference makes its update end LOCK_FAILURE (JGit 8.0.0
             // PackedBatchRefUpdate updates a single reference one by one, RefDirectoryUpdate), while FetchProcess
             // still returns its FetchResult
-            try (var intercepting = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
+            try (var _ = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
                      var lock = local.getDirectory().toPath().resolve(ref + ".lock");
                      Files.createDirectories(lock.getParent());
                      Files.createFile(lock);
@@ -1975,7 +2050,7 @@ class JGitRepositoryOperationsTest {
             var marker = TestCommits.name();
             TestCommits.addRemote(client, ORIGIN, markerUrl(marker));
 
-            try (var intercepting = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
+            try (var _ = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
                      // what PolicyCheckedConnectionFactory throws for a redirect to a host outside the policy
                      throw new JGitRepositoryOperations.RemoteRefusedException(redirect, true);
                  })) {
@@ -2005,7 +2080,7 @@ class JGitRepositoryOperationsTest {
 
         /**
          * Damages the reference database on disk: a {@code packed-refs} line without the space between id and name,
-         * which JGit 7.8.1 {@code RefDirectory.parsePackedRefs} reads as an {@link java.io.IOException}
+         * which JGit 8.0.0 {@code RefDirectory.parsePackedRefs} reads as an {@link java.io.IOException}
          * ({@code packedRefsCorruptionDetected}) on every read of all references. Opening the repository reads no
          * reference, so the damage strikes first at the lookup.
          *

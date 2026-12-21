@@ -20,6 +20,7 @@ import java.lang.annotation.Annotation;
 import java.nio.file.Path;
 import java.util.List;
 import org.eclipse.jgit.lib.ConfigConstants;
+import org.eclipse.jgit.lib.RefStorageFormat;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
@@ -134,8 +135,9 @@ public final class LocalRepositoryExtension implements ParameterResolver {
     }
 
     /**
-     * Creates a bare repository in a fresh temporary directory. A repository and a directory created before a
-     * failure, an unchecked one included, are closed and deleted again.
+     * Creates a bare repository in a fresh temporary directory, in the {@code files} reference format whatever the
+     * host sets as its default. A repository and a directory created before a failure, an unchecked one included, are
+     * closed and deleted again.
      *
      * @param annotation the qualifier annotation the repository is created for, named in a failure
      * @return the repository together with its directory, closed and deleted by {@link TemporaryRepository#close()}
@@ -151,7 +153,10 @@ public final class LocalRepositoryExtension implements ParameterResolver {
         }
         Repository repository = null;
         try {
-            repository = new FileRepositoryBuilder().setGitDir(directory.toFile()).setBare().build();
+            // the format is requested: JGit 8.0.0 FileRepository would otherwise take it from the environment variable
+            // GIT_DEFAULT_REF_FORMAT or init.defaultRefFormat of the user configuration of the host
+            repository = new FileRepositoryBuilder().setGitDir(directory.toFile()).setBare()
+                    .setRefStorageFormat(RefStorageFormat.FILES).build();
             repository.create(true);
             keepGarbageCollectionInForeground(repository);
             return new TemporaryRepository(repository, directory);
@@ -170,7 +175,7 @@ public final class LocalRepositoryExtension implements ParameterResolver {
     /**
      * Configures a new repository so that no automatic garbage collection writes into its directory after the call
      * that triggered it has returned, which would race the deletion of the directory when the test ends. Checked
-     * against JGit 7.8.1:
+     * against JGit 8.0.0:
      * <ul>
      * <li>{@code ReceivePack#service} runs an automatic garbage collection after every push that carried commands,
      * unless {@code receive.autogc} is {@code false}. The repository of an in-process push is opened afresh from this

@@ -67,6 +67,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.RefStorageFormat;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
@@ -816,7 +817,7 @@ class BinariesTest {
             Files.writeString(userFile, "[core]\n\tbigFileThreshold = " + Uploads.DELTA_BOUND_BYTES + "\n");
             var gitDir = temp.resolve(word() + ".git");
 
-            try (var user = UserConfiguration.install(userFile.toFile());
+            try (var _ = UserConfiguration.install(userFile.toFile());
                  var fixture = open(remote, gitDir, TestKeys.ed25519().source(), 1)) {
                 assertTrue(ownConfiguration(fixture.gitDir())
                         .getNames(ConfigConstants.CONFIG_CORE_SECTION, null, false)
@@ -1175,7 +1176,7 @@ class BinariesTest {
 
         private Repository bareClone() throws IOException {
             Repository repository = new FileRepositoryBuilder().setGitDir(temp.resolve(word() + ".git").toFile())
-                    .build();
+                    .setRefStorageFormat(RefStorageFormat.FILES).build();
             repository.create(true);
             return repository;
         }

@@ -41,6 +41,7 @@ import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -142,7 +143,7 @@ class JGitWorktreeOperationsTest {
     }
 
     /**
-     * The branch names the guard refuses beyond JGit 7.8.1 {@code Repository.isValidRefName}, which accepts each of them
+     * The branch names the guard refuses beyond JGit 8.0.0 {@code Repository.isValidRefName}, which accepts each of them
      * under {@code refs/heads/}, in this order: the three git refuses as a branch name ({@code HEAD}, a leading
      * {@code -}, a component ending {@code .lock}), {@code @}, which git accepts but reads as {@code HEAD}, and a name
      * starting {@code refs/}, which the guard refuses on its own.
@@ -350,6 +351,23 @@ class JGitWorktreeOperationsTest {
             config.setString(ConfigConstants.CONFIG_FILTER_SECTION, driver, command, "cat");
             config.save();
         }
+    }
+
+    /** The identity, without its time, and the message of a reflog entry. */
+    private record ReflogEntry(String identity, String message) {
+    }
+
+    /**
+     * Reads the one entry of a reflog that records a commit as its new id. The log is split at LF only, so a CR or a
+     * NUL an entry carries stays in it.
+     */
+    private static ReflogEntry reflogEntry(Path log, String newId) throws IOException {
+        var lines = Arrays.stream(Files.readString(log).split("\n"))
+                .filter(line -> line.startsWith(newId, Constants.OBJECT_ID_STRING_LENGTH + 1)).toList();
+        assertEquals(1, lines.size(), "the log has one line for the commit");
+        String entry = lines.getFirst().substring(2 * (Constants.OBJECT_ID_STRING_LENGTH + 1));
+        int tab = entry.indexOf('\t');
+        return new ReflogEntry(entry.substring(0, entry.lastIndexOf('>', tab) + 1), entry.substring(tab + 1));
     }
 
     private static Identity identity() {
@@ -640,7 +658,7 @@ class JGitWorktreeOperationsTest {
                 + "addition, and only looked up by a release")
         void gitBranchNamesRefused(@LocalRepository Repository source) throws Exception {
             var main = mainTree(source, temp);
-            // JGit 7.8.1 Repository.isValidRefName accepts each of them under refs/heads/
+            // JGit 8.0.0 Repository.isValidRefName accepts each of them under refs/heads/
             var guarded = guardedBranchNames();
             var before = tree(main.root());
 
@@ -1181,7 +1199,7 @@ class JGitWorktreeOperationsTest {
             }
             try {
                 return FileSystemException.class.isAssignableFrom(Class.forName("java.nio.file." + detail));
-            } catch (ClassNotFoundException e) {
+            } catch (ClassNotFoundException _) {
                 return false;
             }
         }
@@ -1490,7 +1508,7 @@ class JGitWorktreeOperationsTest {
             var main = mainTree(source, temp);
             var branch = name();
             var worktree = added(main, branch);
-            // the hook name is git's own; JGit 7.8.1 would run it only after the branch moved
+            // the hook name is git's own; JGit 8.0.0 would run it only after the branch moved
             var marker = installHook(main, "post-commit");
             var file = name();
             Files.writeString(worktree.path().resolve(file), content());
@@ -1556,6 +1574,56 @@ class JGitWorktreeOperationsTest {
                     () -> assertTrue(Files.readString(linkedLog).contains(id),
                             "the linked working tree's HEAD reflog records the commit"),
                     () -> assertTrue(Files.readString(branchLog).contains(id), "the branch reflog records the commit"));
+        }
+
+        /**
+         * A reflog entry is one line. JGit 8.0.0 {@code ReflogWriter.encode} drops CR, LF and NUL from the identity
+         * ({@code appendSanitizedIdent}), writes one space for each CR, CRLF and LF of the message and drops its NUL
+         * ({@code appendSanitizedMessage}); JGit 8.0.0 {@code PersonIdent.appendSanitized} keeps a CR inside a name,
+         * so a commit can carry one. The entries of a linked working tree are written by the library, with the
+         * committer of the commit: the test lets JGit write an entry with the same identity and message, through a
+         * {@code RefUpdate} of another branch, and the entries read the same.
+         */
+        @Test
+        @DisplayName("GDR-CORE-13: the reflog entries of a linked working tree are sanitised as JGit sanitises its own")
+        void linkedReflogSanitisedAsJGit(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            var worktree = added(main, branch);
+            var nameStart = name();
+            var nameEnd = name();
+            var mailbox = name();
+            var committer = new Identity(nameStart + "\r" + nameEnd, mailbox + "\r@example.invalid");
+            var first = name();
+            var second = name();
+            var third = name();
+            var message = first + "\r" + second + "\0" + third;
+            Files.writeString(worktree.path().resolve(name()), content());
+
+            var result = operations.commit(GitCommitInput.builder().root(worktree.path()).message(message)
+                    .author(identity()).committer(committer).build());
+
+            var id = Objects.requireNonNull(result.value(), "the commit is created: " + result.detail()).id();
+            var logs = main.root().resolve(Constants.DOT_GIT).resolve(Constants.LOGS);
+            var control = Constants.R_HEADS + name();
+            try (Repository repository = open(main.root()); RevWalk walk = new RevWalk(repository)) {
+                RevCommit commit = walk.parseCommit(ObjectId.fromString(id));
+                RefUpdate update = repository.updateRef(control);
+                update.setNewObjectId(commit);
+                update.setRefLogIdent(commit.getCommitterIdent());
+                update.setRefLogMessage("commit: " + commit.getShortMessage(), false);
+                assertEquals(RefUpdate.Result.NEW, update.update(), "JGit writes the control branch and its reflog");
+            }
+            var byJGit = reflogEntry(logs.resolve(control), id);
+            var linkedHead = reflogEntry(main.admin(Objects.requireNonNull(worktree.name())).resolve(Constants.LOGS)
+                    .resolve(Constants.HEAD), id);
+            var linkedBranch = reflogEntry(logs.resolve(Constants.R_HEADS + branch), id);
+            var expected = new ReflogEntry(nameStart + nameEnd + " <" + mailbox + "@example.invalid>",
+                    "commit: " + first + " " + second + third);
+            assertAll(
+                    () -> assertEquals(expected, byJGit, "JGit writes its own entry without CR and NUL"),
+                    () -> assertEquals(byJGit, linkedHead, "the HEAD entry of the linked working tree reads the same"),
+                    () -> assertEquals(byJGit, linkedBranch, "its branch entry reads the same"));
         }
 
         @Test
@@ -1744,7 +1812,7 @@ class JGitWorktreeOperationsTest {
 
     /**
      * A refusing file system whose checkout of the working tree at {@code armed} fails once with an unchecked
-     * exception, after running {@code before}: JGit 7.8.1 {@code Checkout.checkout} reads the modification time of
+     * exception, after running {@code before}: JGit 8.0.0 {@code Checkout.checkout} reads the modification time of
      * every file it wrote through {@link org.eclipse.jgit.util.FS#lastModifiedInstant(File)}, so the failure strikes
      * after the branch was created and the administration directory was written. By default the failure is a
      * {@link JGitInternalException}, one the addition reports as {@code FAILED}; a test of the propagation passes an
@@ -1817,7 +1885,7 @@ class JGitWorktreeOperationsTest {
     }
 
     /**
-     * A refusing file system that runs {@code action} once, when JGit 7.8.1 {@code CommitCommand} looks up the
+     * A refusing file system that runs {@code action} once, when JGit 8.0.0 {@code CommitCommand} looks up the
      * {@code post-commit} hook, which it does after it updated the branch; the first lookup of that hook is the
      * operation's own check before anything is staged.
      */
@@ -2144,7 +2212,7 @@ class JGitWorktreeOperationsTest {
             }));
             var currentBranch = name();
             var currentPath = main.root().resolve(name());
-            // the branch becomes the main working tree's own branch, which JGit 7.8.1 RefUpdate.delete rejects
+            // the branch becomes the main working tree's own branch, which JGit 8.0.0 RefUpdate.delete rejects
             var checkingOut = new JGitWorktreeOperations(new FailingCheckoutFS(currentPath, () -> {
                 try (Repository repository = open(main.root())) {
                     var link = repository.updateRef(Constants.HEAD).link(Constants.R_HEADS + currentBranch);
@@ -2263,7 +2331,7 @@ class JGitWorktreeOperationsTest {
             var main = mainTree(source, temp);
             var branch = name();
             var worktree = added(main, branch);
-            // the generated letters spell none of the values JGit 7.8.1 Config.getEnum accepts for LogRefUpdates
+            // the generated letters spell none of the values JGit 8.0.0 Config.getEnum accepts for LogRefUpdates
             var invalid = name();
             try (Repository repository = open(main.root())) {
                 var config = repository.getConfig();
@@ -2293,7 +2361,7 @@ class JGitWorktreeOperationsTest {
             var linked = added(main, name());
             pinEmptyHooks(main);
             Files.writeString(main.root().resolve(name()), content());
-            // the hyphen keeps the value off every name JGit 7.8.1 Config.getEnum accepts for AutoCRLF or a boolean
+            // the hyphen keeps the value off every name JGit 8.0.0 Config.getEnum accepts for AutoCRLF or a boolean
             var invalid = "invalid-" + name();
             try (Repository repository = open(main.root())) {
                 var config = repository.getConfig();
@@ -2758,7 +2826,7 @@ class JGitWorktreeOperationsTest {
             Files.writeString(worktree.path().resolve(name()), content());
             var config = main.root().resolve(Constants.DOT_GIT).resolve(Constants.CONFIG);
             var original = Files.readString(config);
-            // an unterminated section after the branch was updated: JGit 7.8.1 FileRepository.getConfig reloads the
+            // an unterminated section after the branch was updated: JGit 8.0.0 FileRepository.getConfig reloads the
             // outdated configuration in the reflog step and wraps its ConfigInvalidException in a plain
             // RuntimeException, which no catch by type can tell from a programming error
             var committing = new JGitWorktreeOperations(new PostCommitActionFS(
@@ -2848,7 +2916,7 @@ class JGitWorktreeOperationsTest {
         /**
          * GDR-GEN-3: the start point is looked up after every guard that reads no reference, so a reference database
          * damaged on disk is the lookup's {@code FAILED} with its own detail, and nothing is claimed. The damage is a
-         * {@code packed-refs} line without the space between id and name, which JGit 7.8.1
+         * {@code packed-refs} line without the space between id and name, which JGit 8.0.0
          * {@code RefDirectory.parsePackedRefs} reads as an {@link IOException} on every read of all references.
          * <p>
          * The lookup of an existing branch ({@code existingBranchStart}) reads the same reference database a moment

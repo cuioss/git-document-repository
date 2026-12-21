@@ -55,7 +55,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The signature verification of GDR-STORE-14: lists every commit reachable from a reference that has no signature valid
- * at its committer time under the {@link AllowedSigners} (checked against JGit 7.8.1).
+ * at its committer time under the {@link AllowedSigners} (checked against JGit 8.0.0).
  * <p>
  * A commit is valid when its {@code gpgsig} header holds a signature in the SSH signature format
  * (<a href="https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig">PROTOCOL.sshsig</a>) that
@@ -75,7 +75,7 @@ import org.jspecify.annotations.Nullable;
  * commit changes every file. A path is inside when it equals a listed file or lies below a listed directory. Stock
  * {@code git verify-commit} knows no such restriction and refuses the line of the file that carries it.
  * <p>
- * A walk that reaches a shallow commit (JGit 7.8.1 {@code ObjectDatabase.getShallowCommits}, whose parents
+ * A walk that reaches a shallow commit (JGit 8.0.0 {@code ObjectDatabase.getShallowCommits}, whose parents
  * {@code RevWalk} treats as absent) is {@link StoreOutcome#INCOMPLETE}, never a success, because the commits beyond
  * the boundary cannot be checked. The shallow commits are read again after the walk; a boundary that changed while the
  * walk ran is {@link StoreOutcome#INCOMPLETE} as well.
@@ -84,7 +84,7 @@ import org.jspecify.annotations.Nullable;
  * one from the signed payload, so a second header would travel along unverified.
  * <p>
  * The verification walks the history itself, newest commit time first like {@code RevWalk}, and reads every commit
- * once: its size is asked first ({@link ObjectReader#getObjectSize}, the object header only in JGit 7.8.1), a commit
+ * once: its size is asked first ({@link ObjectReader#getObjectSize}, the object header only in JGit 8.0.0), a commit
  * within {@link ExplicitSave#BLOB_LIMIT} is read bounded, parsed ({@code RevCommit.parse}), checked, and its body,
  * which that parse keeps in the pool of the walk, is released ({@code RevCommit.disposeBody}), so no commit body is
  * retained beyond its check and no commit above that limit is parsed. The walk itself still keeps one
@@ -98,12 +98,12 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The one reader of the walk, through which every commit and every annotated tag of the walk is read, carries a stream
  * threshold just above {@link ExplicitSave#BLOB_LIMIT} ({@link ObjectReader#setStreamFileThreshold}, for this reader
- * only; checked against JGit 7.8.1.202611041320-r). In a repository on disk a larger commit stored as a loose object
+ * only; checked against JGit 8.0.0.202612020050-r). In a repository on disk a larger commit stored as a loose object
  * is therefore streamed instead of loaded ({@code UnpackedObject.open}), and so is one stored as a whole object of a
  * pack when it is read itself ({@code Pack.load}). Two cases still load a larger commit whole: one stored as a delta in
  * a pack, and one stored whole in a pack that is the delta base of an object the walk reads, since loading a delta
  * loads its base. Source checked: {@code org/eclipse/jgit/internal/storage/file/Pack.java} of the sources jar of
- * JGit 7.8.1.202611041320-r (tag {@code v7.8.1.202611041320-r}), method {@code load(WindowCursor, long)}: a whole
+ * JGit 8.0.0.202612020050-r (tag {@code v8.0.0.202612020050-r}), method {@code load(WindowCursor, long)}: a whole
  * object is inflated only when {@code delta != null || sz < curs.getStreamFileThreshold()}, so a delta base is
  * inflated whatever the threshold, and each delta is applied into a new {@code byte[]} of the result size, which fails
  * with {@code LargeObjectException.OutOfMemory} when that array cannot be allocated. The repository on disk keeps
@@ -263,7 +263,7 @@ public final class SignatureVerification {
         }
         // a repository that cannot be read ends the verification as a result, naming the class of the failure only
         // (GDR-STORE-14, GDR-NFR-3): an IOException of a read, a malformed commit or tree and an object too large to
-        // load included (every read goes through RepositoryReader, which converts JGit 7.8.1's unchecked parse
+        // load included (every read goes through RepositoryReader, which converts JGit 8.0.0's unchecked parse
         // failures and its LargeObjectException into a CorruptObjectException); every other exception propagates
         catch (IOException e) {
             return new StoreResult<>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
@@ -324,7 +324,7 @@ public final class SignatureVerification {
         }
 
         /**
-         * The paths outside the key's paths, decoded as JGit 7.8.1 {@code TreeWalk.getPathString} decodes a path
+         * The paths outside the key's paths, decoded as JGit 8.0.0 {@code TreeWalk.getPathString} decodes a path
          * ({@code RawParseUtils.decode}: UTF-8, else the platform default, else ISO-8859-1), sorted. A decoded path
          * does not identify a file.
          *
@@ -342,7 +342,7 @@ public final class SignatureVerification {
     }
 
     /**
-     * A walk set up as the verification reads: it retains no body (JGit 7.8.1 {@code RevWalk.setRetainBody(false)})
+     * A walk set up as the verification reads: it retains no body (JGit 8.0.0 {@code RevWalk.setRetainBody(false)})
      * and its reader streams every object above {@link ExplicitSave#BLOB_LIMIT}, never raising a lower threshold the
      * repository already sets. {@link #check(RevWalk, ObjectId, AllowedSigners)} expects such a walk.
      *
@@ -350,7 +350,7 @@ public final class SignatureVerification {
      * @return the walk, to be closed by the caller
      */
     static RevWalk walk(Repository repository) {
-        RevWalk walk = new RevWalk(repository);
+        RevWalk walk = RepositoryReader.walk(repository);
         walk.setRetainBody(false);
         ObjectReader reader = walk.getObjectReader();
         reader.setStreamFileThreshold(Math.min(reader.getStreamFileThreshold(), ExplicitSave.BLOB_LIMIT + 1));
@@ -384,7 +384,7 @@ public final class SignatureVerification {
      * a pack, from being loaded. It does not cover the delta-base case: a larger commit that a pack stores as a delta,
      * or that is the delta base of an object this method reads, is loaded whole, because {@code Pack.load(WindowCursor,
      * long)} inflates a delta base and applies a delta into one array whatever the threshold (source checked in the
-     * class comment: {@code Pack.java} of JGit 7.8.1.202611041320-r; GDR-STORE-21, the limit accepted by the owner on
+     * class comment: {@code Pack.java} of JGit 8.0.0.202612020050-r; GDR-STORE-21, the limit accepted by the owner on
      * 2026-12-03).
      *
      * @param walk           a walk of {@link #walk(Repository)}, through whose reader the commit is read
@@ -413,11 +413,11 @@ public final class SignatureVerification {
                 }
             });
         }
-        // JGit 7.8.1 ObjectLoader.getBytes(int) raises LargeObjectException for a commit it cannot hold in memory, the
+        // JGit 8.0.0 ObjectLoader.getBytes(int) raises LargeObjectException for a commit it cannot hold in memory, the
         // delta-base case; read through the one reader, which converts it
         byte[] raw = RepositoryReader.read(id, COMMIT,
                 () -> reader.open(id, Constants.OBJ_COMMIT).getBytes(ExplicitSave.BLOB_LIMIT));
-        // JGit 7.8.1 RevCommit.parse looks the commit up in the pool of the walk and keeps the raw buffer on it,
+        // JGit 8.0.0 RevCommit.parse looks the commit up in the pool of the walk and keeps the raw buffer on it,
         // whatever setRetainBody says; the body is released once the commit is checked. A malformed commit is a
         // CorruptObjectException (RepositoryReader)
         RevCommit commit = RepositoryReader.parseRaw(walk, id, raw);
@@ -457,7 +457,7 @@ public final class SignatureVerification {
     }
 
     /**
-     * A commit of any size reduced to the header lines JGit 7.8.1 {@code RevCommit.parseCanonical} reads: its tree, its
+     * A commit of any size reduced to the header lines JGit 8.0.0 {@code RevCommit.parseCanonical} reads: its tree, its
      * parents and its commit time, with an author and a committer of no name. The commit is read as a stream, its
      * header only.
      *
@@ -567,7 +567,7 @@ public final class SignatureVerification {
     /** The changed paths of a commit given by its id, its tree and its parents, as for a parsed commit. */
     private static Set<ByteBuffer> changedRawPaths(ObjectReader reader, AnyObjectId commit, AnyObjectId commitTree,
             List<? extends AnyObjectId> parents) throws IOException {
-        // JGit 7.8.1 CanonicalTreeParser.parseEntry reads a tree that ends inside an entry past its end; the one reader
+        // JGit 8.0.0 CanonicalTreeParser.parseEntry reads a tree that ends inside an entry past its end; the one reader
         // converts that into the CorruptObjectException it is
         return RepositoryReader.read(commit, "tree", () -> {
             Set<ByteBuffer> changed = new HashSet<>();
@@ -760,7 +760,7 @@ public final class SignatureVerification {
             String[] tokens = end.toString().strip().split(" ");
             try {
                 return tokens.length < 2 ? 0 : Long.parseLong(tokens[tokens.length - 2]);
-            } catch (NumberFormatException e) {
+            } catch (NumberFormatException _) {
                 return 0;
             }
         }

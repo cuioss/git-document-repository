@@ -176,13 +176,13 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The finalize copies no blob stored whole through memory: every path it takes from the fetched working or collection
  * branch is a {@link GitTreeEdit.PutBlob} by the blob id the source holds, so such a binary of any size is finalized
- * without its bytes being read (GDR-CORE-16). A blob stored as a pack delta is rebuilt in memory by JGit 7.8.1
- * {@code Pack.load} for the type check of {@link RepositoryReader#findBlobSize} (GDR-STORE-27). A fetched commit that JGit 7.8.1 cannot parse, and a tree of one that ends inside an
+ * without its bytes being read (GDR-CORE-16). A blob stored as a pack delta is rebuilt in memory by JGit 8.0.0
+ * {@code Pack.load} for the type check of {@link RepositoryReader#findBlobSize} (GDR-STORE-27). A fetched commit that JGit 8.0.0 cannot parse, and a tree of one that ends inside an
  * entry, end the attempt as the passed-on {@link GitOutcome#FAILED} naming the class of the exception: every commit
  * parse, commit walk and tree walk of an attempt, the in-core
  * merge of {@code git-core} included, goes through {@link RepositoryReader}, which turns JGit's unchecked parse failure
  * into a {@link org.eclipse.jgit.errors.CorruptObjectException} keeping it as the cause. The version commit is written
- * by {@link InCoreWriter#write}, whose {@code DirCache.read} of JGit 7.8.1 reads every subtree of the first parent
+ * by {@link InCoreWriter#write}, whose {@code DirCache.read} of JGit 8.0.0 reads every subtree of the first parent
  * ({@code main}, or the source when there is no {@code main}); it runs that read through {@link RepositoryReader}
  * too, so a truncated subtree of it outside the paths the finalize reads ends the finalize as the passed-on
  * {@link GitOutcome#FAILED} with the same exception as cause.
@@ -325,7 +325,7 @@ final class DocumentFinalization {
         var request = new Request(author, identity, key, source, pinned, new ArrayList<>(), receipt);
         RepositoryGuard guard = clone.guard();
         // the moves the fetch of an attempt made reach the observers also when the signing key source throws
-        try (var emission = events.emission(request.updates())) {
+        try (var _ = events.emission(request.updates())) {
             StoreResult<Version> result = report(source, guard.shared(() -> attempts(request)));
             // recorded before the emission closes, so the caller holds the version when an observer throws there
             if (result.isOk()) {
@@ -731,7 +731,7 @@ final class DocumentFinalization {
     }
 
     /**
-     * Whether a tree holds a gitlink (mode {@code 160000}) at any depth. A recursive {@link TreeWalk} of JGit 7.8.1
+     * Whether a tree holds a gitlink (mode {@code 160000}) at any depth. A recursive {@link TreeWalk} of JGit 8.0.0
      * enters only subtrees and returns a gitlink as an entry; no blob is read and no change list is built.
      */
     private static boolean holdsGitlink(Repository repository, ObjectId tree) throws IOException {
@@ -798,7 +798,7 @@ final class DocumentFinalization {
      */
     private static @Nullable ObjectId mergedVersion(Repository repository, ObjectId main, @Nullable ObjectId previous,
             String subject, DocumentKey key, ObjectId source) throws IOException {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevCommit commit = RepositoryReader.parseCommit(walk, main);
             while (commit != null && !commit.equals(previous)) {
                 walk.parseBody(commit);
@@ -886,7 +886,7 @@ final class DocumentFinalization {
      */
     private static boolean movedOn(Repository repository, ObjectId version, DocumentKey key, ObjectId source)
             throws IOException {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevCommit commit = RepositoryReader.parseCommit(walk, version);
             if (key.collection().kind() == DocumentCollection.Kind.NUMBERED) {
                 @Nullable ObjectId sourceTree = heldCommitTree(repository, source);
@@ -932,7 +932,7 @@ final class DocumentFinalization {
 
     /** Whether the commit is the tip or an ancestor of it. */
     private static boolean reachable(Repository repository, AnyObjectId commit, ObjectId tip) throws IOException {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             return RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, commit),
                     RepositoryReader.parseCommit(walk, tip));
         }
@@ -1000,7 +1000,7 @@ final class DocumentFinalization {
         update.setExpectedOldObjectId(ObjectId.zeroId());
         update.setNewObjectId(commit);
         update.disableRefLog();
-        RefUpdate.Result result = update.update();
+        RefUpdate.Result result = RepositoryReader.update(repository, update);
         if (result != RefUpdate.Result.NEW) {
             LOGGER.debug("A local version reference in %s was not created: %s", clone.alias(), result);
             return false;
@@ -1019,7 +1019,7 @@ final class DocumentFinalization {
             update.setExpectedOldObjectId(commit);
             update.setForceUpdate(true);
             update.disableRefLog();
-            RefUpdate.Result result = update.delete();
+            RefUpdate.Result result = RepositoryReader.delete(repository, update);
             if (result != RefUpdate.Result.FORCED) {
                 LOGGER.debug("A local version reference in %s was not deleted: %s", clone.alias(), result);
             }
@@ -1039,7 +1039,7 @@ final class DocumentFinalization {
             update.setExpectedOldObjectId(expected);
             update.setNewObjectId(commit);
             update.disableRefLog();
-            RefUpdate.Result result = update.update();
+            RefUpdate.Result result = RepositoryReader.update(repository, update);
             if (result != RefUpdate.Result.NEW && result != RefUpdate.Result.FAST_FORWARD) {
                 LOGGER.debug("The local main was not moved after the accepted version commit: %s", result);
             }
@@ -1055,7 +1055,7 @@ final class DocumentFinalization {
     }
 
     private static ObjectId commitTree(Repository repository, AnyObjectId commit) throws IOException {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             return RepositoryReader.parseCommit(walk, commit).getTree().copy();
         }
     }

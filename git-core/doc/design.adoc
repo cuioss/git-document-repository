@@ -3,7 +3,7 @@
 :toclevels: 2
 :toc-title: Table of Contents
 :source-highlighter: highlight.js
-:jgit-src: https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit
+:jgit-src: https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit
 
 This document describes how `git-core`, the JGit level all other modules build on, meets its requirements, and the
 design shared by all modules.
@@ -15,7 +15,7 @@ JGit, `cui-java-tools`, Lombok and JSpecify (<<GDR-GEN-1>>).
 The code is a copy of the repository part of `pm-provider-git`
 (xref:../../doc/clients/pm-mcp-core.adoc#_what_moves_where[Client: `pm-mcp-core`, What Moves Where]). <<GDR-CORE-2>>
 to <<GDR-CORE-16>> are implemented; <<GDR-CORE-1>> is met with the one limit stated there. The JGit APIs named here are
-checked against JGit 7.8.1 (tag `v7.8.1.202611041320-r` of https://github.com/eclipse-jgit/jgit). Requirements:
+checked against JGit 8.0.0 (tag `v8.0.0.202612020050-r` of https://github.com/eclipse-jgit/jgit). Requirements:
 xref:../../doc/requirements/git-core.adoc[`git-core` Requirements]. Rationale:
 xref:../../doc/concepts/module-structure.adoc#_the_foundation_modules[Module Structure, The Foundation Modules] and
 xref:../../doc/concepts/storage-engine.adoc[Storage Engine].
@@ -76,7 +76,7 @@ process-wide `SystemReader.getInstance()` whenever it constructs a `FileReposito
 `SystemReader` locates the system configuration with `FS.DETECTED`, which runs `git --version` and `git config --system`
 once per JVM (link:{jgit-src}/internal/storage/file/FileRepository.java[`FileRepository`],
 link:{jgit-src}/util/SystemReader.java[`SystemReader`], link:{jgit-src}/util/FS.java[`FS.discoverGitSystemConfig`]).
-JGit 7.8.1 offers no configuration source per repository, and `SystemReader.setInstance` changes every JGit user of the
+JGit 8.0.0 offers no configuration source per repository, and `SystemReader.setInstance` changes every JGit user of the
 JVM, so the operations leave the `SystemReader` untouched.
 
 `RefusingFS.systemReader(SystemReader)` returns a reader that opens the configuration files through a `RefusingFS`. It
@@ -85,6 +85,20 @@ in process. The limit of GDR-CORE-1: the JVM-wide process start is closed only w
 with `SystemReader.setInstance` at its start, before it constructs a repository. This is the recommended setup;
 `git-core` does not perform it, because it would change every other JGit user of the JVM.
 
+Every repository the operations create, by `init`, for the staged clone and as the cache repository, has the reference
+format `files`, whatever the host sets as its default. JGit 8.0.0 `FileRepository` takes the format of a repository it
+creates from the environment variable `GIT_DEFAULT_REF_FORMAT` or, without it, from `init.defaultRefFormat` of the user
+configuration, unless its builder names one
+(link:{jgit-src}/internal/storage/file/FileRepository.java[`FileRepository`]). `InitCommand` builds its own builder
+and offers no option for the format (link:{jgit-src}/api/InitCommand.java[`InitCommand`]). The operations therefore
+drive the builder themselves, as `InitCommand.call` does, and request `files` with
+`BaseRepositoryBuilder.setRefStorageFormat` when the common directory holds no `config` file, the condition under
+which `FileRepository` creates. The common directory is the git directory unless the environment
+(`GIT_COMMON_DIR`) or a `commondir` file names another. An existing repository of either format is opened as it is:
+a requested format that differs from the stored one would fail its opening. `ReferenceFormatTest` sets each of the two
+host settings to `reftable` and checks `init`, the clone and the cache repository, that a `config` file in the git
+directory does not decide for a new common directory, and that an existing `reftable` repository is opened unchanged.
+
 `CapabilityRefusedException` is public and extends JGit's unchecked `org.eclipse.jgit.api.errors.JGitInternalException`,
 so JGit propagates it unchanged through its callers of `FS`. Its reason names the refused capability (`repository_hook`
 or `process_execution`); its message carries no secret. `RepositoryOperations` maps it to `REFUSED_BY_POLICY` with the
@@ -92,10 +106,14 @@ capability as detail.
 
 A remote reached over the local transport runs no hook or program either:
 
-* *Native hooks.* JGit runs one only through `GitHook`, which calls `FS.runHookIfPresent`; its hooks are the client-side
-  `pre-commit`, `commit-msg`, `post-commit` and `pre-push`. `ReceivePack` runs Java hooks only, so a push never runs a
-  native `pre-receive` hook of a local remote (link:{jgit-src}/hooks/GitHook.java[`GitHook`],
-  link:{jgit-src}/transport/ReceivePack.java[`ReceivePack`]).
+* *Native hooks.* JGit runs one only through `GitHook`, which calls `FS.runHookIfPresent`. The hooks JGit
+  creates itself are the client-side `pre-commit`, `commit-msg`, `post-commit` and `pre-push` (`CommitCommand`,
+  `Transport.push`). JGit 8.0.0 adds a native `post-receive` hook, `org.eclipse.jgit.hooks.PostReceiveHook`, which only
+  `Hooks.postReceive` creates and only the command-line program `org.eclipse.jgit.pgm` calls, a module the libraries
+  do not depend on. `ReceivePack` runs Java hooks only, so a push never runs a native `pre-receive`, `update` or
+  `post-receive` hook of a local remote (link:{jgit-src}/hooks/GitHook.java[`GitHook`],
+  link:{jgit-src}/hooks/Hooks.java[`Hooks`], link:{jgit-src}/transport/ReceivePack.java[`ReceivePack`];
+  `JGitRepositoryOperationsTest`).
 * *`remote.<name>.receivepack`* never runs. `PushCommand` sets its own receive-pack program, the default
   `git-receive-pack`, on every transport it opens, replacing the configured one
   (link:{jgit-src}/api/PushCommand.java#L71[`PushCommand`, line 71] and
@@ -107,7 +125,7 @@ A remote reached over the local transport runs no hook or program either:
   link:{jgit-src}/transport/TransportLocal.java[`TransportLocal`]). `RefusingFS` refuses the start; the fetch ends
   `REFUSED_BY_POLICY` and fetches nothing.
 
-`remotePreReceiveHookNeverRun`, `receivePackProgramNeverRun` and `uploadPackProgramRefused` of
+`remoteReceiveHookNeverRun`, `receivePackProgramNeverRun` and `uploadPackProgramRefused` of
 `JGitRepositoryOperationsTest` cover the three cases.
 
 [#GDR-CORE-2]
@@ -168,13 +186,13 @@ The fetch refspecs are `+refs/heads/*:refs/heads/*`, `+refs/tags/*:refs/tags/*` 
 only source is the public unmodifiable list `JGitRepositoryOperations.MIRROR_FETCH_REF_SPECS`. A caller that prunes a
 clone passes that list to `fetch`, so the prune of <<GDR-CORE-7>> deletes only references below the mirrored namespaces,
 and below the destination of a configured refspec whose source is a mirrored one: in a clone this method created, the
-mirrored namespaces again. JGit 7.8.1 `Transport.fetch` falls back to the configured refspecs for an empty list; to a
+mirrored namespaces again. JGit 8.0.0 `Transport.fetch` falls back to the configured refspecs for an empty list; to a
 non-empty list it adds, for each requested refspec, the first configured refspec, in configuration order, that has a
 destination and whose source equals the requested one's, and no further one for that requested refspec.
 `FetchProcess` writes a remote reference only to the destination of the first refspec of the list that matches it, a
 requested one before an added one, and `FetchProcess.deleteStaleTrackingRefs` deletes the references matching the
 destination of any refspec of the list, the added ones included (checked in the sources of JGit
-7.8.1.202611041320-r).
+8.0.0.202612020050-r).
 
 The stored origin is built from an allowlist of the URL's components, scheme, host, port and path, as a URL is rendered
 for a detail (<<GDR-CORE-7>>). No user information, query data or fragment reaches the clone's configuration, and the
@@ -232,14 +250,22 @@ or a complete clone, never a partial one.
 * A clone that could not be completed leaves the git directory as it was. Transport failures are reported, and the fetch
   is timed out, as in <<GDR-CORE-7>>.
 
+`HEAD` of a new clone is linked to the branch the remote's `HEAD` points to, when the remote advertises one and the
+clone holds that branch. The target is a name the remote sent, so it is linked only when it is a valid reference name
+below `refs/`. JGit 8.0.0 `RefUpdate.link` throws `IllegalArgumentException` for any other target
+(link:{jgit-src}/lib/RefUpdate.java[`RefUpdate`]), and `RefDirectory.exactRef` checks no name, so a name with a `..`
+component would be read as the file it resolves to. Such a target is left out like a branch the clone does not hold:
+the clone succeeds and `HEAD` stays as the repository was created (`headFollowsTheRemote`, `headTargetLinked` and
+`hostileHeadTargetNotLinked` of `JGitRepositoryOperationsTest`).
+
 `publishLosesRace` and `mirroredRefsNotWritten` of `JGitRepositoryOperationsTest` cover both branches: a concurrently
 published clone is opened and the own staging directory removed; a fetch that could not write a mirrored reference ends
 `FAILED`, publishes nothing and removes the staging directory.
 
 Accepted exception: `Files.createTempDirectory` creates the staging directory, on a POSIX file system with mode
 `rwx------`
-(link:https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/classes/java/nio/file/TempFileHelper.java[JDK 21
-`TempFileHelper`]). The move publishes that directory as the git directory, so the clone is readable by its owner only.
+(link:https://github.com/openjdk/jdk25u/blob/jdk-25.0.3-ga/src/java.base/share/classes/java/nio/file/TempFileHelper.java[JDK
+25.0.3 `TempFileHelper`]). The move publishes that directory as the git directory, so the clone is readable by its owner only.
 A caller serving it to another operating-system user adjusts the permissions itself.
 
 [#GDR-CORE-4]
@@ -292,7 +318,7 @@ normalization to NFC and without case:
   refused: `DirCacheEditor` applies the edits of one path in list order, so the result would depend on it. Two puts or
   two deletes of one key stay refused.
 * Two edits where one names a directory of the other's path, such as puts of `a` and `a/b`, are refused (`edits:
-  overlapping path`). JGit 7.8.1 `DirCacheEditor` keeps only one of them (`deleteOverlappingSubtree`), silently losing
+  overlapping path`). JGit 8.0.0 `DirCacheEditor` keeps only one of them (`deleteOverlappingSubtree`), silently losing
   the other.
 * One overlap is allowed: a delete of a directory of a put's path, such as a delete of `a` with a put of `a/b`.
   `DirCacheEditor` applies both, the file replaced by the directory. Every other overlap stays refused, a put of `a`
@@ -322,9 +348,9 @@ upper-case `I` and back to `i`, so `ı.txt` and `i.txt` share one key and the se
 path`. The refusal errs on the safe side: it never writes two names one platform folds together, but it refuses a pair
 some platform keeps apart. The mapping is that of `Character.toUpperCase(int)` and `Character.toLowerCase(int)` on the
 running JDK, whose character data follows the Unicode version of that release
-(link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Character.html[JDK 21 `Character`,
+(link:https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Character.html[JDK 25 `Character`,
 _Unicode Conformance_]). A code point that a later Unicode version assigns or maps anew can thus fold differently on
-the JDKs CI builds with (21, 25 and 27).
+the JDKs CI builds with (25 and 27).
 
 The comparison costs two normalizations and one fold per name. A write computes the key of every edit path, of every
 directory of a put's path and, when it holds a put, of every entry and directory of the first parent's tree; a
@@ -362,7 +388,7 @@ reference is <<GDR-CORE-5>>, which writes no reflog. The outcomes:
   signer is not called.
 
 The `Signer` is caller code on the caller's contract and maps to no outcome: its unchecked exceptions propagate
-unchanged. The exception is a `JGitInternalException`, for any cause, which is `FAILED`; JGit 7.8.1 `Signer.signObject`
+unchanged. The exception is a `JGitInternalException`, for any cause, which is `FAILED`; JGit 8.0.0 `Signer.signObject`
 wraps an encoding failure in one. A checked exception of the `Signer` (`IOException`, a `GitAPIException`) is a signing
 failure, `FAILED`. Nothing is inserted in either case.
 
@@ -416,7 +442,7 @@ character git forbids (link:{jgit-src}/lib/Repository.java[`Repository`]).
 A name read as absent that overlaps an existing reference (`RefDatabase.isNameConflicting`: `refs/heads/a/b` while
 `refs/heads/a` exists, or the reverse) is `REJECTED` with the detail `refName: name conflict`. A compare-and-swap
 decides it after reading the reference, before the operation runs; a compare-and-delete in the re-read after its
-`LOCK_FAILURE`. Otherwise JGit 7.8.1 `RefUpdate.updateImpl` answers the name with `LOCK_FAILURE` (lines 714-718), and
+`LOCK_FAILURE`. Otherwise JGit 8.0.0 `RefUpdate.updateImpl` answers the name with `LOCK_FAILURE` (lines 717-721), and
 the loop would re-run the operation every attempt and end in `CONFLICT`, a race no retry can win.
 
 An attempt parses the reference's target as it is (`RevWalk.parseAny`). An annotated tag, or any other object that is no
@@ -481,7 +507,9 @@ commands, a writer that retargeted a middle link while the base reference stayed
   `LOCK_FAILURE` with the message `io error`, which the updater maps to `IO_FAILURE`, ending `FAILED` without retry.
 * The expected id is never replaced by the zero id, and the check is never dropped. A backend that cannot run the batch
   atomically writes nothing, such as the file backend's `PackedBatchRefUpdate`, which refuses a symbolic command in an
-  atomic batch.
+  atomic batch of two or more commands before it packs or locks a reference
+  (link:{jgit-src}/internal/storage/file/PackedBatchRefUpdate.java[`PackedBatchRefUpdate`], lines 117-127;
+  `fileBackendRefusesBatch` of `ReferenceUpdaterTest`).
 
 A dangling symbolic reference has no resolved id, so the attempt expects none. `DfsRefUpdate.tryLock(false)` sets no old
 id for a symbolic reference, whether or not its target was written since. There the zero expected id always matches, and
@@ -519,11 +547,24 @@ three-way merge over the merge base and both tips at path level only, never merg
 xref:../../doc/adr/0001-Documents_are_written_in_core_without_working_trees_and_references_move_by_compare-and-swap.adoc[ADR-0001]
 rejects.
 
-The merge base is the one merge base of the two commits (`Merger.getBaseCommit` with `RevFilter.MERGE_BASE`;
-link:{jgit-src}/merge/Merger.java[`Merger`]). Commits without a common ancestor merge against the empty tree; JGit
-refuses more than one merge base with a `NoMergeBaseException` of reason `MULTIPLE_MERGE_BASES_NOT_SUPPORTED`. A clean
-merge inserts the merged tree through the merger's own inserter but writes no commit and moves no reference; the caller
-builds the merge commit from the tree id.
+The merge base is the one merge base of the two commits, selected as `Merger.getBaseCommit` selects it
+(`RevFilter.MERGE_BASE`; link:{jgit-src}/merge/Merger.java[`Merger`]), but on a walk of the reader (<<one-reader>>).
+Commits without a common ancestor merge against the empty tree; more than one merge base is a conflict. The merger is
+handed the tree of the merge base (`ThreeWayMerger.setBase`) and the trees of both tips, so it reads no commit. Left to
+itself, `Merger` parses the tips and walks to the merge base on a `RevWalk` of its own, which answers a commit that a
+commit-graph file lists from that file: the parents the file names would select the merge base, and the tree the file
+names would be merged (`InCoreMergerTest.malformedMergeBaseInACommitGraph` and `mergeBaseFromTheCommitObjects` show
+both with JGit's own merger). A clean merge inserts the merged tree through the merger's inserter but writes no
+commit and moves no reference; the caller builds the merge commit from the tree id. The empty tree of a merge without a
+common ancestor is inserted the same way.
+
+Before the merger runs, each of the three trees is opened as a tree. A commit is parsed without a look at the object
+its tree line names, and `RevWalk.parseTree`, with which the merger parses its base and its tips, takes the tree of a
+commit it is given instead (link:{jgit-src}/revwalk/RevWalk.java[`RevWalk`]); so a tip or a merge base whose tree line
+names a commit would be merged as that commit's tree (`treeLineNamesACommit`). The inserter of the merger and the
+reader of that inserter belong to `merge`, which closes both: `Merger` closes them only at the end of `mergeImpl`,
+so neither when `ThreeWayMerger.setBase` fails nor when `Merger.merge` fails to parse a tip
+(`closesTheMergerWhenItsBaseCannotBeSet`).
 
 The merger reports no conflicting paths, so on failure the library computes them with a `NameConflictTreeWalk` over base
 and tips that applies the merger's rule: a path conflicts when its entry (object id or file mode) differs from the base
@@ -545,7 +586,9 @@ on both sides and between the sides.
 ** `FAILED`, the detail naming the exception class, for an I/O failure; for a base or tip tree that reads but that the
    merger refuses; and for a tree too large to read in one piece (the `LargeObjectException` of
    `ObjectLoader.getCachedBytes()` above the streaming threshold, as in <<GDR-CORE-4>> and <<GDR-CORE-10>>); and, with
-   the detail `CorruptObjectException`, for a tip or merge base JGit cannot parse (<<one-reader>>).
+   the detail `CorruptObjectException`, for a tip, a merge base or a commit between them that JGit cannot parse
+   (<<one-reader>>; `malformedTip`, `malformedMergeBase`); and, with the detail `IncorrectObjectTypeException`, for a
+   tip or a merge base whose tree line names an object that is no tree.
    `StrategySimpleTwoWayInCore` builds a `DirCacheEntry` per taken entry and adds it to a `DirCacheBuilder`, which
    refuses three kinds of tree with an unchecked exception:
 *** a path JGit refuses, such as `.GIT` or `git~1`: the entry's path check throws an `InvalidPathException`;
@@ -591,7 +634,7 @@ Credentials are a `@Nullable org.eclipse.jgit.transport.CredentialsProvider` per
 * `CREDENTIALS_INVALID`: the remote refuses the authentication, HTTP 401 or 403, recognised by the wordings of JGit's
   `JGitText` and `TransportHttp`: `notAuthorized`, `noCredentialsProvider`, `authenticationNotSupported`,
   `serviceNotPermitted`
-  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/resources/org/eclipse/jgit/internal/JGitText.properties[`JGitText.properties`]).
+  (link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/resources/org/eclipse/jgit/internal/JGitText.properties[`JGitText.properties`]).
 * `UNREACHABLE`: every other transport failure.
 * `REFUSED_BY_POLICY`: the effective URL after `insteadOf` rewriting is outside the remote policy, or a push names a
   remote with more than one push URL; nothing is sent. A refused pre-push hook is `REFUSED_BY_POLICY` too, but later:
@@ -609,7 +652,7 @@ line into `REJECTED_OTHER_REASON`, the rest of the line after the reference name
 A native Git remote answers that race, a reference no longer at the old id the push sent, with `ng <ref> incorrect old
 value provided`. The reason naming both ids (`cannot lock ref '<ref>': is at <id> but expected <id>`) reaches the client
 only as a sideband error line, never as the message. This was observed with native Git 2.56.1 as the remote (files
-backend) and a JGit 7.8.0 client, not repeated with 7.8.1, and is checked in the Git sources below. Native Git words
+backend) and a JGit 7.8.0 client, the release in use then, not repeated with 7.8.1 or 8.0.0, and is checked in the Git sources below. Native Git words
 other lost races of a lease, and the same race in other versions or backends, with further texts, each read from the
 source at its release tag:
 
@@ -660,6 +703,40 @@ accepted (owner's decision of 2026-12-09):
   `save.max-attempts` runs out and then reports the lost lease; the failure does not go away on a retry. Recognising the
   wording as a lost race is kept, because without it a real lost race on a Git 2.49.0 remote would not be retried.
 
+A fetch writes an explicit destination, one of a refspec without a wildcard, only below `refs/`. JGit 8.0.0
+`FetchProcess` checks a destination only where the remote chooses part of it: `expandWildcard` and `wantTag` call
+`isValidFetchDestination`, while `expandSingle` hands the destination of an explicit refspec to `want` unchecked
+(link:{jgit-src}/transport/FetchProcess.java[`FetchProcess`]). Nothing further down checks the name:
+`RefDirectory.fileFor` resolves it as it is, `HEAD` below the git directory and every other name below the common
+directory, so a destination `refs/../x` is written as the file `x` beside `refs`, and the destination `HEAD` moves
+the branch `HEAD` points to (`FetchDestinationGuardTest.JGitAlone` shows both with JGit's own fetch). `fetch` therefore
+refuses such a fetch before the transport is opened:
+
+* An explicit destination that does not start with `refs/` or is no valid reference name
+  (`Repository.isValidRefName`) ends the fetch `REFUSED_BY_POLICY`, detail
+  `refSpecs: not a fetch to a valid reference below refs/`. `HEAD` and `FETCH_HEAD` are such destinations. Nothing is
+  written and the remote is not contacted.
+* The refspecs checked are the ones `Transport.fetch` hands to `FetchProcess`: those of `FetchInput.refSpecs`; for an
+  empty input the configured refspecs of the remote; and for a non-empty input also, per requested source, the first
+  configured refspec with a destination whose source equals it, the one `Transport.fetch` adds. A refused configured
+  refspec has the detail prefix `configured`. A configured refspec that is not handed over is not checked.
+  `FetchProcess` then writes a remote reference through the first refspec that matches it, so one that is handed over
+  can still go unused; the guard does not follow that and checks every one handed over.
+* The fetch runs on the configured refspecs that were checked. `FetchCommand` opens its transport with
+  `Transport.open(Repository, String)`, which reads the remote from the repository's configuration again, and
+  `FileRepository.getConfig()` reloads a configuration saved since the check. So the remote configuration the guard
+  read is applied to the transport before it connects (`Transport.applyConfig`), and a refspec saved in between is
+  neither checked nor used (`configuredAfterTheCheck`).
+* A wildcard refspec is left to JGit's check of each expanded destination. A negative refspec and one without a
+  destination write no reference.
+
+`FetchDestinationGuardTest` covers each case: `refusedFromInput`, `climbingDestinationWritesNothing`, `headRefused`,
+`refusedFromConfiguration`, `refusedWhenAddedToRequested` and `firstConfiguredWithADestinationRefused`, and
+`explicitValidDestination`, `wildcardAndNegative`, `hostileWildcardDropped`, `sourceOnly`,
+`unusedConfiguredDestination` and `laterConfiguredDestinationUnused` for the refspecs the guard lets pass, and
+`configuredAfterTheCheck` for a refspec saved after the check. Its
+nested class `JGitAlone` holds the premise: JGit's own fetch writes a climbing destination and the destination `HEAD`.
+
 A fetch checks every reference update it reports, because JGit's `FetchProcess` returns the `FetchResult` also when an
 update was not written (link:{jgit-src}/transport/FetchProcess.java[`FetchProcess`]). The detail names the local
 reference and the result:
@@ -672,7 +749,7 @@ reference and the result:
 
 The fetch of a clone checks its mirrored references by the same rule (<<GDR-CORE-3>>). With `FetchInput.prune` set
 (`false` by default), a fetch also deletes, through `FetchCommand.setRemoveDeletedRefs`, every local reference in the
-destination of one of its refspecs whose source the remote no longer advertises. JGit 7.8.1
+destination of one of its refspecs whose source the remote no longer advertises. JGit 8.0.0
 `FetchProcess.deleteStaleTrackingRefs` considers only local references matching a destination of the fetch's refspecs,
 so a reference outside every destination, such as a draft below `refs/drafts/` of `git-store`, is never deleted.
 
@@ -688,8 +765,8 @@ they open.
 
 Accepted exception: `http.extraHeader` and the cookies of `http.cookieFile` in the repository or user configuration
 reach the remote. JGit's `TransportHttp` reads the cookie file on construction and adds the extra headers and matching
-cookies to every request (link:{jgit-src}/transport/TransportHttp.java#L294[`TransportHttp`, line 294] and
-link:{jgit-src}/transport/TransportHttp.java#L1093-L1097[lines 1093-1097]). The library neither strips nor refuses them:
+cookies to every request (link:{jgit-src}/transport/TransportHttp.java#L293[`TransportHttp`, line 293] and
+link:{jgit-src}/transport/TransportHttp.java#L1091-L1095[lines 1091-1095]). The library neither strips nor refuses them:
 the repository owner wrote them, the library writes neither, and every connection carrying them goes to a URL the policy
 admits, because the connection factory checks each connection, redirects included. `extraHeaderAndCookieFileReachRemote`
 of `JGitRepositoryOperationsTest` records that both reach the remote.
@@ -730,7 +807,9 @@ The operations are `initCache` (create or open a bare cache repository), `fetchC
 
 * `fetchCommit` fetches one commit by full id from a URL the call's remote policy admits, within a transport timeout,
   and keeps it reachable under `refs/pinned/<id>`. A commit already cached is not fetched again; its pin is rewritten if
-  an earlier fetch stored the object but not the pin. The fetch is anonymous: user information is removed from the URL
+  an earlier fetch stored the object but not the pin. The pin is written through `RepositoryReader.update`
+  (<<one-reader>>), so a cached commit JGit cannot parse is `FAILED` with the detail `CorruptObjectException`, with and
+  without its pin (`JGitCacheRepositoryTest.malformedCachedCommit`). The fetch is anonymous: user information is removed from the URL
   before the transport sees it, and no credentials provider is set. A commit the remote does not serve is `UNSERVED`, a
   URL outside the policy or a process start `REFUSED_BY_POLICY`, a silent remote `UNREACHABLE`.
 * `readFile` reads the raw blob of a path at a cached commit, without any filter. A commit not in the cache or a path
@@ -760,7 +839,7 @@ heap. The value lies far above the configuration files and documents the cache s
 
 The bound covers the requested object only. For a blob stored as a pack delta, `getObjectSize` answers the size of the
 delta's result, while opening it loads the objects of its delta chain whole, whatever the streaming threshold (JGit
-7.8.1.202611041320-r, `Pack.getObjectSize` and `Pack.load`, read in the sources, not reproduced in a run). A blob within
+8.0.0.202612020050-r, `Pack.getObjectSize` and `Pack.load`, read in the sources, not reproduced in a run). A blob within
 the bound stored as a delta against a larger object thus still loads that object. `git-store` records the same limit for
 its blob reads (xref:../../git-store/doc/design.adoc[`git-store` Design]); no test covers it.
 
@@ -805,7 +884,7 @@ commit whose tree differs at the path from at least one parent's tree, compared 
 at the path does not; a directory changes when a path below it changes; no rename is followed.
 
 A merge equal to one parent at the path and different from another is kept. A `RevWalk` tree filter would drop it,
-because for such a merge JGit 7.8.1 `TreeRevFilter` reports no change and follows only the equal parent
+because for such a merge JGit 8.0.0 `TreeRevFilter` reports no change and follows only the equal parent
 (link:{jgit-src}/revwalk/TreeRevFilter.java[`TreeRevFilter`]). Without a tree filter the walk rewrites no parent, so a
 returned commit's parents are its real parents.
 
@@ -819,7 +898,7 @@ is `NOT_FOUND` with the detail `path: not a valid path`; a path no commit change
 A malformed commit or tree is `FAILED` too, with the detail `CorruptObjectException`, in `snapshot`, `history` and
 `changes` alike: each reads its commits and trees through the conversion described in <<one-reader>>, the parse of the
 resolved commit included. A commit `history` returns is described with both identities read through `author` and
-`committer` of <<one-reader>>: `RevCommit.getAuthorIdent` and `getCommitterIdent` of JGit 7.8.1 return `null` for a
+`committer` of <<one-reader>>: `RevCommit.getAuthorIdent` and `getCommitterIdent` of JGit 8.0.0 return `null` for a
 missing or malformed line, and their parse raises `DateTimeException` for a time beyond the range of `Instant`; each is
 a `CorruptObjectException`, which as an `IOException` is `FAILED` with the same detail. The resolution of
 the revision, shared with `snapshot` and `log`, parses the object the revision selects through the same conversion
@@ -847,6 +926,47 @@ unchecked failure of that open is a `CorruptObjectException` and the operation `
 (`typeProbeReadsThroughTheOneReader` of `JGitRepositoryOperationsTest`, whose double of the repository raises the
 failure).
 
+`RepositoryReader.walk(Repository)` and `walk(ObjectReader)` give the one walk every module walks with. It reads every
+commit from its object and never from a commit-graph file. JGit 8.0.0 reads such a file, `objects/info/commit-graph`,
+while `core.commitGraph` is `true` (default `false`): `RevWalk.createCommit` gives a commit the file lists its position
+in it, and `RevCommit.parseHeaders` and `parseCanonical` then fill the tree, the parents and the commit time from the
+file (`parseInGraph`) without parsing the commit object; `parseHeaders` reads the object at all only when the walk
+retains bodies (link:{jgit-src}/revwalk/RevCommit.java[`RevCommit`], link:{jgit-src}/revwalk/RevWalk.java[`RevWalk`],
+link:{jgit-src}/internal/storage/file/ObjectDirectory.java[`ObjectDirectory`]). Such a walk answers a commit that is
+missing, too large or malformed from the file and follows the parents the file names, not those the commit names. The
+file is no part of what a signature covers, and a writer other than JGit can list a commit JGit cannot parse: Git
+2.52.0 reads a line after the tree line as a parent only when it starts with `parent`, JGit every line that starts
+with `p` (link:https://github.com/git/git/blob/v2.52.0/commit.c[`commit.c`, `parse_commit_buffer`]).
+
+* The walk of the reader overrides `RevWalk.createCommit(AnyObjectId, int)`, the one method through which JGit 8.0.0
+  creates the commits of a walk, and gives every commit the position `-1`, so every commit is parsed from its object.
+* `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto` and `next` refuse another walk with
+  `IllegalArgumentException` when its reader has a commit-graph file in use (`ObjectReader.getCommitGraph`). Without
+  such a file any walk is read as before.
+* Every walk of the main sources is made by `walk`. A reference update runs on one too: `RefUpdate.update()` and
+  `delete()` open a `RevWalk` of their own, on which `RefUpdate.updateImpl` decides whether the new commit descends
+  from the old one, so the main sources call `RepositoryReader.update` and `delete`, which pass a walk of the reader
+  to `RefUpdate.update(RevWalk)` and `delete(RevWalk)` (link:{jgit-src}/lib/RefUpdate.java[`RefUpdate`]).
+  `RefUpdate.updateImpl` parses the new object and the one the reference stands on with `RevWalk.parseAny`, the force
+  flag notwithstanding, and catches only a missing object; the walk the two members pass converts the unchecked
+  failure of those parses and of `isMergedInto` into the `CorruptObjectException` of every other read. A revision
+  is resolved to its commit through `parseCommit`, not through `Repository.resolve`, which opens its own walk.
+* `InCoreMerger` selects the merge base on a walk of the reader and hands JGit's merger trees only (<<GDR-CORE-6>>),
+  so the `RevWalk` JGit's `Merger` opens walks no commit.
+* Walks JGit opens inside a command or an operation that takes no walk stay outside the reader: those of a transport,
+  and of `CommitCommand` and the `Repository.resolve` beside it in the commit from a working tree (<<GDR-CORE-13>>).
+
+`RepositoryReaderCommitGraphTest` writes a commit-graph file with `CommitGraphs` of `git-testing` and shows each read
+refusing a listed commit that is missing, above the load limit or one of three malformed shapes, with and without
+retained bodies (`refusedWhereReached`, `rawRefused`), the object winning where the file names another parent
+(`objectWinsOverTheFile`), a reference update that is no fast-forward by the commit objects rejected although the
+file makes it one (`updateDecidesOnTheObjects`), a reference update and a deletion refusing a malformed commit the
+file answers for (`updateRefusesAnUnparseableCommit`), a revision that names a malformed commit refused where it is resolved
+(`revisionRefusedWhereResolved`), the refusal of a walk that reads through the file (`foreignWalkRefused`) and an
+intact history read as without the file (`intactHistory`). Each refusal is preceded by its premise: a plain `RevWalk`
+without retained bodies fills the damaged commit from the file and does not raise. `CommitGraphRefusalTest` of
+`git-store` shows the same for the signature verification and the branch hold.
+
 Reads that JGit makes inside an API the reader does not wrap stay outside it. Each keeps its own documented mapping of
 `LargeObjectException` to a result, and none is a conversion:
 
@@ -861,6 +981,11 @@ The members:
 |===
 |Member |Reads
 
+|`walk(Repository)`, `walk(ObjectReader)` |Nothing: the walk the other members read with, which parses every commit
+from its object
+|`update(Repository, RefUpdate)`, `delete(Repository, RefUpdate)` |The objects a reference update parses and the
+ancestry it decides a fast-forward on, on a walk of the reader (`RefUpdate.update(RevWalk)`, `delete(RevWalk)`), with
+JGit's unchecked parse failures converted as in every other member
 |`parseCommit(RevWalk, AnyObjectId)` |A commit, an annotated tag peeled to its commit (`RevWalk.parseCommit`)
 |`parseAny(RevWalk, AnyObjectId)` |An object of any type as it is (`RevWalk.parseAny`)
 |`parseRaw(RevWalk, AnyObjectId, byte[])` |The raw bytes of a commit already read (`RevCommit.parse`)
@@ -871,7 +996,7 @@ The members:
 |`readBlob(ObjectReader, AnyObjectId, int)` |A blob of at most a limit, empty above it: the size is asked first
 (`ObjectReader.getObjectSize`, the header of a loose object), and the blob is opened only within the limit, since
 `ObjectReader.open` inflates a loose blob below the streaming threshold whole (`UnpackedObject.open`). The size does not
-check the type (JGit 7.8.1 `WindowCursor` and `DfsReader`), so an object that is no blob is
+check the type (JGit 8.0.0 `WindowCursor` and `DfsReader`), so an object that is no blob is
 `IncorrectObjectTypeException` within the limit and empty above it
 |`openBlob(ObjectReader, AnyObjectId, long, int)` |A blob of at most a limit as an `ObjectStream`, empty above it
 (<<GDR-CORE-16>>). The size is asked first, then the blob is opened with the reader's stream-file threshold lowered for
@@ -895,19 +1020,19 @@ as a resource, under the conversion. `findMode`, `findRawMode` and `findObjectId
 decision of 2026-12-15). `findEntry` and its record `PathEntry` were added for the edits of a save in `git-store`, which
 read both fields of every added or modified path (the operator's decision of 2026-12-16 to fix the review finding that
 each such path cost three walks): it reads both in one walk. Another caller that needs both, such as `readFile`, still
-asks each, since it reads the id only once the mode is that of a file. JGit 7.8.1 `CanonicalTreeParser` reads an
+asks each, since it reads the id only once the mode is that of a file. JGit 8.0.0 `CanonicalTreeParser` reads an
 entry's object id only when asked, so `findMode` and `findRawMode` return the mode of an entry whose id is cut off, and
 only `findObjectId` and `findEntry` read that id and convert its failure (`RepositoryReaderTest`,
 `pathLookupsOnMalformedTrees`, `rawModeLookupOnMalformedTrees` and `entryLookupOnMalformedTrees`; the file, directory,
 gitlink and raw-mode cases in `entryLookup`).
 
-`findMode` canonicalises: JGit 7.8.1 `FileMode.fromBits` makes every regular-file mode without an executable bit the
+`findMode` canonicalises: JGit 8.0.0 `FileMode.fromBits` makes every regular-file mode without an executable bit the
 regular file `100644`, so a raw mode such as `100666` reads as `100644` (`RepositoryReaderTest`, `rawModeLookup`, on
 `MalformedObjects.rawModeTree` of `git-testing`). A caller that compares two entries by their mode, as the numbered
 finalize of `git-store` compares a path on `main` with the previous version, compares `findRawMode`, so a change of
 only the permission bits is a change.
 
-The conversion was checked against the sources of JGit 7.8.1 (`v7.8.1.202611041320-r`):
+The conversion was checked against the sources of JGit 8.0.0 (`v8.0.0.202612020050-r`):
 
 * `RevCommit.parseCanonical`, which `RevWalk.parseCommit`, `parseAny`, `RevCommit.parse`, `RevWalk.next` and the walk of
   `RevWalk.isMergedInto` reach for every commit they parse, raises `InvalidObjectIdException` for a tree or parent line
@@ -921,7 +1046,7 @@ The conversion was checked against the sources of JGit 7.8.1 (`v7.8.1.2026110413
   `DateTimeException` beyond the range of `Instant`; `author` and `committer` convert it, and a `null` identity, the
   same way, through one private read of an identity line.
 
-Each becomes a `CorruptObjectException` naming the object, with the JGit or JDK exception as its cause: JGit 7.8.1
+Each becomes a `CorruptObjectException` naming the object, with the JGit or JDK exception as its cause: JGit 8.0.0
 `CorruptObjectException(AnyObjectId, String)` sets none, so the cause is set by `initCause`. As an `IOException` it
 takes the path every caller already maps to a result, and a caller names its class only, never its message or the
 message of its cause (<<GDR-NFR-3>>). Every other exception propagates; nothing catches `Exception`,
@@ -942,9 +1067,9 @@ The other classes of `git-core` read through it:
 * `GitNotes.read` parses the notes commit through it. Its catch of `IOException` and `LargeObjectException` stays a
   result mapping, not a conversion: the remaining `LargeObjectException` is the size refusal of `NoteMap.read`,
   `NoteMap.readTree` and the note blob's `getBytes()`.
-* `InCoreMerger.merge` parses both tips and the merge base through it, so a malformed tip or merge base ends
-  `NotMerged` `FAILED` with the detail `CorruptObjectException`. Its catches of `LargeObjectException` stay for the tree
-  reads inside `StrategySimpleTwoWayInCore` (`CanonicalTreeParser.reset`, JGit 7.8.1), which `attempt` maps as a
+* `InCoreMerger.merge` parses both tips through it and walks to the merge base through it, so a malformed tip, merge
+  base or commit between them ends `NotMerged` `FAILED` with the detail `CorruptObjectException`. Its catches of `LargeObjectException` stay for the tree
+  reads inside `StrategySimpleTwoWayInCore` (`CanonicalTreeParser.reset`, JGit 8.0.0), which `attempt` maps as a
   refusal, so a caller asking the same of trees (the hold of `git-store`) needs no catch of its own, and for the walk of
   the conflicting paths in `merge`.
 * `worktreeAdd` of `JGitWorktreeOperations` resolves the start point to its commit (peeling a tag, as
@@ -1058,9 +1183,9 @@ trees, natively and without starting a process.
 It builds on `de.cuioss.git.document.core` and adds no third-party dependency (<<GDR-GEN-1>>). The document store does
 not use it; clients that work on files on disk do. <<GDR-CORE-12>> to <<GDR-CORE-15>> are implemented.
 
-JGit 7.8.1 has no command that creates a linked working tree; its `api` package holds no worktree command
-(link:https://github.com/eclipse-jgit/jgit/tree/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api[JGit
-7.8.1 `api` package]). So the package reads and writes Git's administration files itself. `LinkedWorktrees` is taken
+JGit 8.0.0 has no command that creates a linked working tree; its `api` package holds no worktree command
+(link:https://github.com/eclipse-jgit/jgit/tree/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/api[JGit
+8.0.0 `api` package]). So the package reads and writes Git's administration files itself. `LinkedWorktrees` is taken
 from `pm-provider-git` and changed where <<GDR-CORE-12>> demands
 (xref:../../doc/clients/pm-mcp-core.adoc#_what_the_worktrees_package_took_and_changed[Client: `pm-mcp-core`, What the
 Worktrees Package Took and Changed]). Rationale:
@@ -1114,7 +1239,7 @@ Before an addition claims anything it passes these guards in order; only then is
 target claimed:
 
 . The root must be the main working tree, not a linked one (`PATH_REFUSED`).
-. The branch, new or existing, must form a valid `refs/heads/<branch>` by JGit 7.8.1 `Repository.isValidRefName` and be
+. The branch, new or existing, must form a valid `refs/heads/<branch>` by JGit 8.0.0 `Repository.isValidRefName` and be
 a branch name git accepts (`REFUSED_BY_POLICY`, the detail naming the field, never the string).
 . The target must lie inside the root, outside the common directory with its administration area `worktrees/`, and
 outside every registered linked working tree, compared by real paths (`PATH_REFUSED`).
@@ -1181,7 +1306,7 @@ Concurrent additions on one repository do not interfere:
 
 A refused or failed addition removes what it created and nothing else, so a retry succeeds: the target directory it
 created or what it wrote into a caller-supplied one, its administration directory, its reservation, and its created
-branch, the latter only while still at the start commit. JGit 7.8.1 `RefUpdate.delete` returns `LOCK_FAILURE` both for a
+branch, the latter only while still at the start commit. JGit 8.0.0 `RefUpdate.delete` returns `LOCK_FAILURE` both for a
 held lock and for a branch no longer at the expected commit, so after a lock failure or a rejection the branch is read
 again. An absent branch was deleted; a branch at another commit was advanced by another writer and is kept; a branch
 still at the start commit is left behind and logged as an incomplete rollback, `GIT_CORE-104`, never silently.
@@ -1208,7 +1333,7 @@ such suppressed exception that is neither an `IOException` nor an `UncheckedIOEx
 branch name or message, and does not propagate it. Suppressed I/O failures are summarised by `GIT_CORE-104` and logged
 no further.
 
-An invalid configuration value a working-tree operation reads ends `FAILED` with the failure class only. JGit 7.8.1
+An invalid configuration value a working-tree operation reads ends `FAILED` with the failure class only. JGit 8.0.0
 reads `core.autocrlf` and the other `WorkingTreeOptions` keys with `Config.getEnum`, which throws
 `IllegalArgumentException` for a value naming no constant
 (link:{jgit-src}/treewalk/WorkingTreeOptions.java[`WorkingTreeOptions`]). That happens wherever a `FileTreeIterator` or
@@ -1221,7 +1346,7 @@ listed. A relative `gitdir` is resolved against the administration directory.
 
 The administration area is read through a `DirectoryStream`, whose iterator reports an I/O error as the unchecked
 `DirectoryIteratorException`
-(link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/DirectoryStream.html[JDK 21
+(link:https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/DirectoryStream.html[JDK 25
 `DirectoryStream`]). `LinkedWorktrees.list` throws the wrapped `IOException`, so a failed listing ends `worktreeList`,
 `worktreeAdd` (rolled back) and `worktreeRemove` as `FAILED`, and no such exception escapes.
 `LinkedWorktreesTest.failedIterationIsIOException` forces the failure through a test file system;
@@ -1285,25 +1410,28 @@ working tree's branch, never signed, whatever the configuration asks. Its outcom
 `FAILED`. `FAILED` includes a repository without a working tree and an invalid configuration value the staging reads
 before anything is committed, such as `core.autocrlf` (<<GDR-CORE-12>>).
 
-* *Hooks.* JGit 7.8.1 `CommitCommand` runs the `post-commit` hook after updating the branch and only logs its failure
+* *Hooks.* JGit 8.0.0 `CommitCommand` runs the `post-commit` hook after updating the branch and only logs its failure
   (link:{jgit-src}/api/CommitCommand.java[`CommitCommand`]). So `commit` first looks up the `pre-commit`, `commit-msg`
   and `post-commit` hooks with `FS.findHook` of the repository's `RefusingFS`; a present one ends `REFUSED_BY_POLICY`
   before anything is staged. `RefusingFS` stays the guard against running one.
-* *Linked roots.* JGit 7.8.1 `FileTreeIterator` reports a directory holding a `.git` entry as a gitlink, which
+* *Linked roots.* JGit 8.0.0 `FileTreeIterator` reports a directory holding a `.git` entry as a gitlink, which
   `AddCommand` stages (link:{jgit-src}/treewalk/FileTreeIterator.java[`FileTreeIterator`]). So `commit` removes the root
   of every registered linked working tree inside the committing one from its index before committing. The roots are
   resolved as real paths by the rule of <<GDR-CORE-12>>; an unresolvable segment (access denied, symbolic-link loop)
   ends the commit `FAILED` with the exception class. No commit is created and the branch does not move, but the
   changes staged before the roots are resolved stay in the index: the staging is not rolled back, so a later `git
   status` shows them staged (`commitWithLinkedRootThroughLoopFails`).
-* *Reflog.* JGit 7.8.1 `RefDirectory.logFor("HEAD")` resolves to `logs/HEAD` of the common directory, the main working
+* *Reflog.* JGit 8.0.0 `RefDirectory.logFor("HEAD")` resolves to `logs/HEAD` of the common directory, the main working
   tree's reflog (link:{jgit-src}/internal/storage/file/RefDirectory.java[`RefDirectory`]). A commit in a linked working
   tree therefore runs without JGit's reflog and writes its `HEAD` entry to `logs/HEAD` of the linked working tree's own
   git directory, its branch entry to the branch's log in the common directory: `HEAD` is per working tree, branches are
-  shared (link:https://git-scm.com/docs/git-worktree[git-worktree(1)], REFS).
+  shared (link:https://git-scm.com/docs/git-worktree[git-worktree(1)], REFS). An entry is written as JGit 8.0.0
+  `ReflogWriter.encode` writes one: the identity without CR, LF and NUL, the message with one space for each CR, CRLF
+  and LF and without NUL (link:{jgit-src}/internal/storage/file/ReflogWriter.java[`ReflogWriter`];
+  `linkedReflogSanitisedAsJGit`). So a committer name or a message cannot add a line to a reflog.
 
 The commit and its branch are stored before the reflog entries are appended, so an entry's expected failures do not fail
-the commit: an `IOException` of a log file, and the `IllegalArgumentException` JGit 7.8.1 `Config.getEnum` throws for a
+the commit: an `IOException` of a log file, and the `IllegalArgumentException` JGit 8.0.0 `Config.getEnum` throws for a
 `core.logAllRefUpdates` value naming no constant of `CoreConfig.LogRefUpdates`. The result stays `OK`, and the omission
 is logged as `GIT_CORE-103` with the commit id only. Any other exception propagates (<<failure-analysis>>) with commit
 and branch already stored, so the commit exists while the caller gets no result; the Javadoc of
@@ -1325,7 +1453,7 @@ separators, sorted by path. Its outcomes are `OK`, `REFUSED_BY_POLICY` for a ref
 (<<GDR-CORE-1>>), `NOT_A_REPOSITORY` and `FAILED`, the latter also for a repository without a working tree and an
 invalid configuration value the status reads, such as `core.autocrlf` (<<GDR-CORE-12>>).
 
-The sets map the categories of JGit 7.8.1 `Status` by its definitions
+The sets map the categories of JGit 8.0.0 `Status` by its definitions
 (link:{jgit-src}/api/Status.java[`org.eclipse.jgit.api.Status`]):
 
 [cols="1,3"]
@@ -1342,7 +1470,7 @@ Ignored files are in no set. The sets are not disjoint: a file removed from the 
 and in `untracked`. The union of the three sets is the path union of the seven categories, the digest input a consumer
 such as `WorktreeShaDigest` of `pm-provider-git` builds on.
 
-Two behaviours of JGit 7.8.1 are settled by observation, each pinned by a test of `WorktreeStatusTest`:
+Two behaviours of JGit 8.0.0 are settled by observation, each pinned by a test of `WorktreeStatusTest`:
 
 * *Clean filter.* `StatusCommand` runs the clean filter of a driver configured in the repository's own `.gitattributes`
   when it compares a tracked file whose modification time no longer matches the index. The refusal of that process thus
@@ -1374,7 +1502,7 @@ given to `worktreeAdd`; both are required. It opens the repository on `RefusingF
 deriving any path from it, and deletes the reservation file in the real common directory with one atomic `Files.delete`,
 so of two concurrent releases exactly one reports it.
 
-The release guard is narrower than an addition's: `refs/heads/<branch>` must be a valid reference name by JGit 7.8.1
+The release guard is narrower than an addition's: `refs/heads/<branch>` must be a valid reference name by JGit 8.0.0
 `Repository.isValidRefName`, nothing more. Read from its source, that refuses
 (link:{jgit-src}/lib/Repository.java[`Repository.isValidRefName`]):
 
@@ -1395,7 +1523,7 @@ guard lets no caller string reach a path outside the reservation area.
 
 |`OK` |The reservation was deleted; the value is the full branch name `refs/heads/<branch>`
 |`NOT_FOUND` |The branch has no reservation; the detail is `branch: no reservation`
-|`REFUSED_BY_POLICY` |`refs/heads/<branch>` is no valid reference name by JGit 7.8.1 `Repository.isValidRefName`; the
+|`REFUSED_BY_POLICY` |`refs/heads/<branch>` is no valid reference name by JGit 8.0.0 `Repository.isValidRefName`; the
 detail names the field only, and no file is deleted. `HEAD`, `@`, a leading `-` and a name starting `refs/` are not
 refused here
 |`NOT_A_REPOSITORY` |The root holds no repository
@@ -1427,7 +1555,7 @@ memory (<<blob-stream-read>>, <<blob-put-by-id>>).
 
 `BlobStreams` is a public final class without state, one instance serving every repository and thread. It takes a JGit
 `Repository` or `ObjectReader`, as `InCoreWriter` and `RepositoryReader` do; the path-based `RepositoryOperations` is
-unchanged. The JGit statements of this section were read in the sources of JGit 7.8.1.202611041320-r.
+unchanged. The JGit statements of this section were read in the sources of JGit 8.0.0.202612020050-r.
 
 === Write
 
@@ -1541,7 +1669,7 @@ closes.
 |`OK` |`open`: the open blob; `copy`: the number of bytes copied
 |`REFUSED_BY_POLICY` |`blob: larger than the limit`, not opened, nothing written into the target. This holds for any
 object above the limit, also one that is no blob, such as a non-empty tree with limit 0. The size is asked before the
-type is checked, and JGit 7.8.1 `WindowCursor.getObjectSize` and `DfsReader.getObjectSize` ignore the type hint
+type is checked, and JGit 8.0.0 `WindowCursor.getObjectSize` and `DfsReader.getObjectSize` ignore the type hint
 |`NOT_FOUND` |`blob: not found`: no object under the id, or one within the limit that is no blob
 |`FAILED` |An I/O failure, or an object JGit cannot open (`CorruptObjectException`, <<one-reader>>); the detail names the
 exception class only
@@ -1555,7 +1683,7 @@ blob is inserted it finds the size of every such blob through `RepositoryReader.
 object at threshold 0 to check its type and reads only its header. The entry takes that size as its length. An id that
 names no blob refuses the whole write, nothing inserted.
 
-A blob stored as a pack delta is rebuilt in memory by JGit 7.8.1 `Pack.load` for that type check. A blob written by
+A blob stored as a pack delta is rebuilt in memory by JGit 8.0.0 `Pack.load` for that type check. A blob written by
 `BlobStreams` is packed whole, so this does not apply to it.
 
 === Tests
@@ -1612,7 +1740,7 @@ Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
 
 `git-core` ships `reflect-config.json` and `resource-config.json` (<<native-image-layout>>) under
 `META-INF/native-image/de.cuioss/git-core/`, for the one JGit translation bundle its code reaches. JGit
-7.8.1.202611041320-r ships no native-image metadata: its jar holds no `META-INF/native-image/` entry. Its
+8.0.0.202612020050-r ships no native-image metadata: its jar holds no `META-INF/native-image/` entry. Its
 `TranslationBundle` fills a translation class's public fields reflectively from the same-named resource bundle
 (link:{jgit-src}/nls/TranslationBundle.java[`TranslationBundle`]).
 
@@ -1642,7 +1770,7 @@ Under the owner's rule of 2026-12-07 (`AGENTS.md`, _Conventions_), a catch or th
 type, and returns them as its `GitResult`. Every other exception, a programming error among them, propagates unchanged
 to the caller.
 
-The unchecked exceptions below were read from the JGit 7.8.1 sources (tag `v7.8.1.202611041320-r`):
+The unchecked exceptions below were read from the JGit 8.0.0 sources (tag `v8.0.0.202612020050-r`):
 
 * `JGitInternalException`, also `CapabilityRefusedException` of `RefusingFS` (<<GDR-CORE-1>>), which a command raises
   for an internal failure.
@@ -1710,7 +1838,7 @@ earlier one threw; the first exception propagates unchanged, with those of the l
 `commit`, the commit and its branch being stored already
 |===
 
-One failure of JGit cannot be caught by type. JGit 7.8.1 `FileRepository.getConfig` wraps an `IOException` or a
+One failure of JGit cannot be caught by type. JGit 8.0.0 `FileRepository.getConfig` wraps an `IOException` or a
 `ConfigInvalidException` of reloading a changed repository configuration in a `RuntimeException` of exactly that class
 (link:{jgit-src}/internal/storage/file/FileRepository.java[`FileRepository`]). It propagates from every operation that
 reads the configuration. This includes `commit` when the configuration became invalid after the branch was updated: the
@@ -1795,10 +1923,10 @@ adding no plugin and no dependency:
 The closure of `consumer-isolation` is:
 
 * `org.jspecify:jspecify`;
-* JGit with the compile dependencies its 7.8.1 POM declares: `com.googlecode.javaewah:JavaEWAH`, `org.slf4j:slf4j-api`
+* JGit with the compile dependencies its 8.0.0 POM declares: `com.googlecode.javaewah:JavaEWAH`, `org.slf4j:slf4j-api`
   and `commons-codec:commons-codec`
-  (link:https://repo1.maven.org/maven2/org/eclipse/jgit/org.eclipse.jgit/7.8.1.202611041320-r/org.eclipse.jgit-7.8.1.202611041320-r.pom[JGit
-  7.8.1.202611041320-r POM]);
+  (link:https://repo1.maven.org/maven2/org/eclipse/jgit/org.eclipse.jgit/8.0.0.202612020050-r/org.eclipse.jgit-8.0.0.202612020050-r.pom[JGit
+  8.0.0.202612020050-r POM]);
 * `de.cuioss:cui-java-tools`, whose 2.7.0 POM declares no compile dependency beyond JSpecify
   (link:https://repo1.maven.org/maven2/de/cuioss/cui-java-tools/2.7.0/cui-java-tools-2.7.0.pom[`cui-java-tools` 2.7.0
   POM]).
@@ -1893,22 +2021,58 @@ section GDR-GEN-1 of each module's document lists the dependencies that module d
 alternatives and the owner's approvals (`git-core`: <<GDR-GEN-1>>). A dependency that is declared or decided in none of
 these sections is open (xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]).
 
-The owner approved JGit 7.8.0, `cui-java-tools`, Lombok, `cui-test-generator`, JUnit 5, EasyMock and
-`cui-test-juli-logger` on 2026-11-17, and `com.tngtech.archunit:archunit` in scope `test` of every module, for the rule
-of <<reactor-build-checks>>, on 2026-12-04.
+The owner approved JGit, then in version 7.8.0, `cui-java-tools`, Lombok, `cui-test-generator`, JUnit 5, EasyMock and
+`cui-test-juli-logger` on 2026-11-17, `com.tngtech.archunit:archunit` in scope `test` of every module, for the rule
+of <<reactor-build-checks>>, on 2026-12-04, and the change of the JGit version to 8.0.0 with the compile target Java 25
+on 2026-12-20.
 
 The `<dependencyManagement>` of the root POM manages five versions; `cui-java-parent` manages the others, and
 `cui-java-bom` that of ArchUnit:
 
-* JGit `7.8.1.202611041320-r`;
+* JGit `8.0.0.202612020050-r`;
 * `org.openjdk.jol:jol-core` 0.17;
 * `org.snakeyaml:snakeyaml-engine` 3.2;
 * `dev.harrel:json-schema` 1.9.1;
 * `org.slf4j:slf4j-api` 2.0.20, which no module declares, so that every module builds and tests against one version.
 
-The JGit citations of this document name 7.8.1, the release they were checked against. No difference from 7.8.0 in a
-source file they cite touches a statement made here, compared between the source jars of `7.8.0.202609011348-r` and
-`7.8.1.202611041320-r` on 2026-12-04 and again on 2026-12-09.
+[#jgit-version-comparison]
+The JGit citations of every document and source file of this repository name 8.0.0, the managed release. They were
+written against 7.8.1 and carried over on 2026-12-21 by comparing the tags `v7.8.1.202611041320-r` and
+`v8.0.0.202612020050-r` of https://github.com/eclipse-jgit/jgit (`git diff --name-only` over `org.eclipse.jgit/`). A
+statement about a source file that is identical in both tags stands by that comparison. A statement about a file that
+differs was read again in the 8.0.0 source. The differences that touch a statement or the code of these modules:
+
+* `FetchProcess` checks a fetch destination only where the remote chooses part of it, in `expandWildcard` and
+  `wantTag`; 7.8.1 checked it in `want`, for every refspec. The fetch refuses an explicit destination itself
+  (<<GDR-CORE-7>>). `expandSingle` and `deleteStaleTrackingRefs` are unchanged.
+* `FileRepository` takes the reference format of a repository it creates from `GIT_DEFAULT_REF_FORMAT` or
+  `init.defaultRefFormat` unless the builder names one (`BaseRepositoryBuilder.setRefStorageFormat`, new). Every
+  repository the operations create has the format `files` (<<GDR-CORE-1>>).
+* `RevCommit.parseHeaders` fills a commit that a commit-graph file lists from that file before it reads the object,
+  and reads the object only when the walk retains bodies. The reader walks without the file (<<one-reader>>).
+* `RefUpdate.link` throws `IllegalArgumentException` for a target that is no valid reference name. The clone links
+  `HEAD` only to a valid name (<<GDR-CORE-3>>). The three added lines move `RefUpdate.updateImpl` down by three.
+* `ReflogWriter` drops CR, LF and NUL from the identity of an entry and writes one space for each CR, CRLF and LF of
+  its message. The reflog entries of a linked working tree are written the same way (<<GDR-CORE-13>>).
+* `PackedBatchRefUpdate` packs the loose references of a batch first only when the batch deletes one or does not lock
+  them. It still refuses a symbolic command in an atomic batch of two or more commands (<<GDR-CORE-5>>).
+* `org.eclipse.jgit.hooks` gains the native hook `PostReceiveHook`, which only the command-line program creates
+  (<<GDR-CORE-1>>).
+* `TransportHttp` lost two lines above the cited ones (the decoding of user information takes a `Charset`); the cited
+  line numbers follow (<<GDR-CORE-7>>).
+* `JGitText` and its bundle gain `cannotChangeRefStorageFormat` and lose `unableToReadPackfile`; no wording the
+  operations compare changed (<<GDR-CORE-7>>, <<GDR-NFR-4>>).
+
+Without effect on a statement, though the file differs: `Config` (a NUL byte in a value or subsection is a
+`ConfigInvalidException`), `Constants` and `ConfigConstants` (new constants), `GC` (the expiry ages are kept as
+`Duration`; see the design of `git-store`), `ObjectChecker` and `PackParser` (`newBlobObjectChecker(long)`), `Pack`
+(the size index is read buffered, a flag of `copyAsIs` renamed; `load` and `getObjectSize` unchanged), `DfsPackFile`
+(commit-graph and index sizes; `load` unchanged), `PersonIdent` (`appendSanitized` drops NUL too), `RefDirectory`,
+`LooseObjects` and `PackDirectory` (the read that refreshes a directory listing ignores every `IOException`;
+`PackDirectory` handles a pack it cannot read in one method), `RepositoryCache` (a variable renamed;
+`FileKey.isGitRepository` unchanged), `ReceivePack`, `FileUtils`, `FS`, `FS_POSIX` and `GitHook` (unused variables and
+charset arguments), `ObjectDirectory` (alternates are reread when their file changes) and `UploadPack` (a validator
+says whether it needs the advertised references).
 
 [#GDR-GEN-2]
 === GDR-GEN-2: Java Platform Modules and Null Safety
@@ -1918,6 +2082,11 @@ Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-2[GDR-GEN-2].
 The suffixes of the module names are `core`, `testing`, `store`, `forms`, `timestamp` and `directory`; the module `core`
 holds a second package, `de.cuioss.git.document.core.worktrees`. An `exports` directive is added together with the first
 public class of a package. `org.jspecify` is `requires static`.
+
+The compile target is Java 25, the release JGit 8.0.0 is compiled for (its manifest names `JavaSE-25`). The root POM
+sets it with `maven.compiler-plugin.release`, the property with which `cui-parent-pom` 1.8.0 configures the compiler
+and the Javadoc plugin, and repeats it in `maven.compiler.release`. CI builds on Java 25 and 27
+(`.github/project.yml`).
 
 [#GDR-GEN-3]
 === GDR-GEN-3: Results Instead of Exceptions
@@ -1986,4 +2155,4 @@ xref:../../doc/clients/pm-mcp-core.adoc[`pm-mcp-core`].
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-5[GDR-GEN-5].
 
-Build: `./mvnw clean verify`; CI runs on Java 21, 25 and 27.
+Build: `./mvnw clean verify`; CI runs on Java 25 and 27.

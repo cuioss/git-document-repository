@@ -46,7 +46,7 @@ import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.revwalk.RevWalk;
 
 /**
- * The expiry of the drafts of one bare clone (GDR-STORE-7; checked against JGit 7.8.1).
+ * The expiry of the drafts of one bare clone (GDR-STORE-7; checked against JGit 8.0.0).
  * <p>
  * Every draft below {@code refs/drafts/} whose tip has a committer time at or before {@code now} minus
  * {@code drafts.expiry}, computed in UTC, is deleted by {@link ReferenceUpdater#compareAndDelete} expecting the tip
@@ -69,14 +69,14 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * Then, still under the exclusive side of that lock, so that no in-process write holds objects not yet referenced, a
  * garbage collection removes the objects reachable only from deleted references: {@code Git.wrap(repository).gc()}, JGit's
  * {@code GarbageCollectCommand}, with {@code gc.pruneExpire} and {@code gc.prunePackExpire} set to {@code now} in the
- * clone's configuration in memory. JGit 7.8.1 {@code GarbageCollectCommand.call} runs {@code GC.gc().get()}, which is
+ * clone's configuration in memory. JGit 8.0.0 {@code GarbageCollectCommand.call} runs {@code GC.gc().get()}, which is
  * synchronous unless {@code GC.setBackground(true)}; {@code GC.doGc} packs the references, repacks the reachable
  * objects into a new pack, deletes the old packs older than the pack expiry, and prunes the unreferenced loose objects
  * older than the expiry ({@code GC.prune}), both read from that configuration ({@code GC.getExpireDate},
  * {@code GC.getPackExpireDate}); with the expiry {@code now} it loosens no object of an old pack
  * ({@code GC.deleteOldPacks}), so nothing unreachable survives in a fresh loose object. It runs no hook and starts no
  * process: the repository's {@code FS} is asked for file times only. Every reference update of the store disables the
- * reflog, so no reflog keeps an object of a deleted draft alive. JGit 7.8.1 {@code GC.doGc} returns without collecting
+ * reflog, so no reflog keeps an object of a deleted draft alive. JGit 8.0.0 {@code GC.doGc} returns without collecting
  * and without an error while another collection holds {@code gc.pid} ({@code GC.PidLock}), and calls
  * {@code ProgressMonitor.start} only after it took that file; the expiry gives the command a progress monitor
  * ({@code GarbageCollectCommand.setProgressMonitor}, passed on to {@code GC.setProgressMonitor}) and, when that monitor
@@ -84,7 +84,7 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * reported as a successful expiry, however late the other collection took {@code gc.pid}. The drafts it deleted stay
  * deleted.
  * <p>
- * The expiry {@code now} is kept, with no grace period (decision recorded in GDR-STORE-7, checked against JGit 7.8.1
+ * The expiry {@code now} is kept, with no grace period (decision recorded in GDR-STORE-7, checked against JGit 8.0.0
  * {@code GC.prune}, {@code GC.getExpireDate} and {@code GC.PidLock}). {@code GC.prune} deletes a loose object only when
  * it is unreferenced and its file time lies before the expiry instant, and checks the file time once more right before
  * the delete, so an object written after the collection started is never pruned. An unreferenced older object belongs
@@ -104,7 +104,7 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * and does not end the expiry.
  * <p>
  * A draft commit JGit cannot parse, or whose committer line it cannot read or whose committer time lies outside the
- * range of {@link Instant} (checked against JGit 7.8.1.202611041320-r), is read through {@link RepositoryReader} as a
+ * range of {@link Instant} (checked against JGit 8.0.0.202612020050-r), is read through {@link RepositoryReader} as a
  * {@code CorruptObjectException}: it ends the expiry as the passed-on {@link GitOutcome#FAILED} with the detail
  * {@code refs/drafts/: CorruptObjectException}, the drafts deleted before it in name order stay deleted and no garbage is
  * collected. The store never pushes or fetches a draft (ADR 0003), so such a commit is written into the clone only by
@@ -120,7 +120,7 @@ final class DraftExpiry {
     /** The expiry of the garbage collection: every unreferenced object and old pack, git's own word. */
     private static final String NOW = "now";
 
-    /** The file a running JGit garbage collection holds in the git directory (JGit 7.8.1 {@code GC.PidLock}). */
+    /** The file a running JGit garbage collection holds in the git directory (JGit 8.0.0 {@code GC.PidLock}). */
     static final String GC_PID = "gc.pid";
 
     /** The detail of a skipped garbage collection. */
@@ -265,7 +265,7 @@ final class DraftExpiry {
 
     /** Deletes every draft whose tip lies at or before the cutoff, expecting that tip. */
     private StoreResult<List<String>> deleteStale(Instant cutoff) {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             List<Ref> refs = new ArrayList<>(repository.getRefDatabase().getRefsByPrefix(StoreReferences.DRAFTS));
             refs.sort(Comparator.comparing(Ref::getName));
             List<String> deleted = new ArrayList<>();
@@ -345,7 +345,7 @@ final class DraftExpiry {
     }
 
     /**
-     * A progress monitor that records whether the collection started: JGit 7.8.1 {@code GC.doGc} calls
+     * A progress monitor that records whether the collection started: JGit 8.0.0 {@code GC.doGc} calls
      * {@link #start(int)} only after it took {@value #GC_PID}, so a monitor never started marks a skipped collection.
      */
     private static final class StartRecordingMonitor implements ProgressMonitor {

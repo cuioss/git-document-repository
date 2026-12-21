@@ -50,6 +50,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.RefStorageFormat;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TagBuilder;
@@ -67,15 +68,15 @@ import org.junit.jupiter.params.provider.ValueSource;
  * A commit larger than the read bound in the history of a verified reference, or named by that reference through
  * annotated tags (GDR-STORE-14): it is one {@link Reason#MALFORMED} finding, never loaded, and the commits behind it
  * are verified as well. The repository streams
- * every object above 1 MiB (JGit 7.8.1 {@code DfsReaderOptions.setStreamFileThreshold}), so a walk that loaded the
+ * every object above 1 MiB (JGit 8.0.0 {@code DfsReaderOptions.setStreamFileThreshold}), so a walk that loaded the
  * oversized commit would fail with JGit's {@code LargeObjectException} instead of reporting it. The reference
  * {@code refs/heads/main} is the specified layout and kept as a literal; names and contents are generated. A
  * repository on disk is covered for a commit stored as a loose object and as a whole object of a pack that no delta is
  * based on. The delta-base case is not covered: a commit stored as a delta in a pack, or stored whole in a pack as the
  * delta base of an object the walk reads, is loaded whole, because {@code Pack.load(WindowCursor, long)} inflates a
  * delta base and applies a delta into one array whatever the stream threshold (source checked: {@code Pack.java},
- * package {@code org.eclipse.jgit.internal.storage.file}, of the sources jar of JGit 7.8.1.202611041320-r, tag
- * {@code v7.8.1.202611041320-r}; GDR-STORE-21, the limit accepted by the owner on 2026-12-03).
+ * package {@code org.eclipse.jgit.internal.storage.file}, of the sources jar of JGit 8.0.0.202612020050-r, tag
+ * {@code v8.0.0.202612020050-r}; GDR-STORE-21, the limit accepted by the owner on 2026-12-03).
  */
 @EnableGeneratorController
 @DisplayName("Signature verification of an oversized commit (GDR-STORE-14)")
@@ -127,7 +128,7 @@ class SignatureVerificationOversizedTest {
     /**
      * Streams every object above 1 MiB from here on, so that loading the oversized commit fails. Called once the
      * references are written, because a reference update itself parses what it points at. The threshold is set on the
-     * reader options of the object database: JGit 7.8.1 {@code InMemoryRepository} gives that database options of its
+     * reader options of the object database: JGit 8.0.0 {@code InMemoryRepository} gives that database options of its
      * own and ignores those of the builder.
      */
     private static void streamLargeObjects(InMemoryRepository repository, ObjectId oversized) throws IOException {
@@ -242,9 +243,9 @@ class SignatureVerificationOversizedTest {
 
     /**
      * A repository on disk, read through JGit's file object database, whose stream threshold is that of the JVM, 50
-     * MiB by default (JGit 7.8.1.202611041320-r {@code WindowCacheConfig},
+     * MiB by default (JGit 8.0.0.202612020050-r {@code WindowCacheConfig},
      * {@code PackConfig.DEFAULT_BIG_FILE_THRESHOLD}). The oversized commit declares {@link #DECLARED_SIZE} bytes but stores a complete zlib stream of its header and a
-     * short message only, so a reader that loads it whole fails (JGit 7.8.1.202611041320-r {@code UnpackedObject.open}
+     * short message only, so a reader that loads it whole fails (JGit 8.0.0.202612020050-r {@code UnpackedObject.open}
      * reads the declared size fully, {@code Pack.load} throws when the inflated size differs), while a reader that
      * streams it reads its header, which comes first, without reaching the end. The verification can therefore only
      * report the commit if it streams it. A delta packed commit is not covered: JGit inflates it whole whatever the
@@ -260,7 +261,8 @@ class SignatureVerificationOversizedTest {
         ObjectId oversized;
         List<UnverifiedCommit> newer;
         String reference;
-        try (Repository repository = FileRepositoryBuilder.create(directory.toFile())) {
+        try (Repository repository = new FileRepositoryBuilder().setGitDir(directory.toFile())
+                     .setRefStorageFormat(RefStorageFormat.FILES).build()) {
             repository.create(true);
             root = commit(repository, word(), time);
             byte[] object = oversizedCommit(repository, root, time + 1);

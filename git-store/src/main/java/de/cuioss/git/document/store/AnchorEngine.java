@@ -326,12 +326,12 @@ final class AnchorEngine {
      * derive the pending subjects with the notes tip.
      * <p>
      * Every read of the clone after the fetch, of a commit, a notes or checkpoint tree or a blob, goes through
-     * {@link RepositoryReader} of {@code git-core}, which converts JGit 7.8.1's unchecked parse failures and its
+     * {@link RepositoryReader} of {@code git-core}, which converts JGit 8.0.0's unchecked parse failures and its
      * {@code LargeObjectException} for an object too large to load into a {@code CorruptObjectException}, an
      * {@link IOException} this method ends as {@link StoreOutcome#INCOMPLETE} naming its class; the engine keeps no
      * conversion of its own. The reference updates of the checkpoints that can stand on such a commit, the deletion and
      * the forced update of a kept checkpoint reference, parse their targets through that reader first
-     * ({@link ReferenceUpdates}), because JGit 7.8.1 {@code RefUpdate} parses the object a reference stands on even for
+     * ({@link ReferenceUpdates}), because JGit 8.0.0 {@code RefUpdate} parses the object a reference stands on even for
      * a forced update or a deletion; a kept reference at a commit JGit cannot load or parse thus ends the due check as
      * {@code INCOMPLETE} naming {@code CorruptObjectException}. A commit the hold of the fetch reads first ends the due
      * check with the non-success of the hold. The due check then ends with a result and the updates its fetch collected are still emitted. Every other
@@ -469,7 +469,7 @@ final class AnchorEngine {
     private Map<ObjectId, Instant> subjects() throws IOException {
         Map<ObjectId, Instant> subjects = new LinkedHashMap<>();
         Repository repository = clone.repository();
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.GIT_TAGS)) {
                 boolean subject = StoreReferences.checkpointNumber(ref.getName()).isPresent()
                         || configuration.versions() && StoreReferences.isVersionReference(ref.getName());
@@ -494,7 +494,7 @@ final class AnchorEngine {
     private static Optional<RevCommit> commit(RevWalk walk, ObjectId target) throws IOException {
         try {
             return Optional.of(RepositoryReader.parseCommit(walk, target));
-        } catch (IncorrectObjectTypeException e) {
+        } catch (IncorrectObjectTypeException _) {
             return Optional.empty();
         }
     }

@@ -12,8 +12,13 @@ scope that depends on no other module and passes its compile dependencies on (<<
   Modules]
 * xref:usage.adoc[Using `git-testing`], xref:extending.adoc[Extending `git-testing`]
 
-The JGit citations name JGit 7.8.1 (tag `v7.8.1.202611041320-r`), the managed release. Every cited source file is
-unchanged from 7.8.0 (source jars compared on 2026-12-04).
+The JGit citations name JGit 8.0.0 (tag `v8.0.0.202612020050-r`), the managed release. They were carried over from
+7.8.1 by the comparison of the two tags that the design of `git-core` records
+(xref:../../git-core/doc/design.adoc#jgit-version-comparison[design of `git-core`, GDR-GEN-1]). Of the cited source
+files, `FileRepository`, `GC`, `ReceivePack`, `FileUtils`, `RefUpdate` and `RevCommit` differ between the tags; the
+statements about them were read again in the 8.0.0 source. `FileRepository` now takes the reference format of a
+repository it creates from the host, which the fixtures answer (<<GDR-TEST-1>>, <<GDR-TEST-4>>), and `RevCommit` reads
+a commit a commit-graph file lists from that file (<<commit-graphs>>).
 
 [#GDR-TEST-1]
 == GDR-TEST-1: Repository Fixtures
@@ -29,13 +34,18 @@ annotated parameter receives its own.
 |Fixture |Annotation |Extension |Contract
 
 |local repository |`@LocalRepository` |`LocalRepositoryExtension` |A bare repository in a temporary directory, per
-annotated parameter, closed and deleted when the test ends, also when it fails
+annotated parameter, closed and deleted when the test ends, also when it fails. It has the reference format `files`
+whatever the host sets as its default: the fixture requests it (`BaseRepositoryBuilder.setRefStorageFormat`), since
+JGit 8.0.0 `FileRepository` would otherwise take the format from the environment variable `GIT_DEFAULT_REF_FORMAT` or
+from `init.defaultRefFormat` of the user configuration
+(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[JGit 8.0.0, `FileRepository`];
+`ReferenceFormatFixtureTest`)
 |in-memory repository |`@InMemory` |`InMemoryRepositoryExtension` |A repository of JGit's DFS (distributed file
 system) storage
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/package-info.java[JGit 7.8.1, package `dfs`]: "Distributed file system based repository storage").
+(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/package-info.java[JGit 8.0.0, package `dfs`]: "Distributed file system based repository storage").
 JGit's `InMemoryRepository` is internal, so the fixture exposes only `org.eclipse.jgit.lib.Repository`. `create(true)`
 initialises it like the bare fixtures, with `HEAD` linked to the unborn branch `refs/heads/master`
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/DfsRepository.java[JGit 7.8.1, `DfsRepository#create`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/DfsRepository.java[JGit 8.0.0, `DfsRepository#create`]).
 No directory is created; the repository is closed when the test ends
 |local remote |`@Remote` |`LocalRemoteExtension` |A `LocalRemote` record: a second bare repository and its `file:` URL
 (`URIish`), the form the local-only remote policy admits; cleaned up like the local repository
@@ -49,13 +59,13 @@ cleanup is suppressed in it, while an `Error` propagates (<<failure-analysis>>).
 The bare repositories of `@LocalRepository` and `@Remote` are created with `receive.autogc` and `gc.autoDetach` set to
 `false` in their configuration file. Without them, a push that leaves more than 51 packs starts a garbage collection
 that JGit runs in the background, and its repacking into `objects/pack` can race the deletion of the directory, which
-then fails with `DirectoryNotEmptyException` on `objects/pack`. JGit 7.8.1 checked:
+then fails with `DirectoryNotEmptyException` on `objects/pack`. JGit 8.0.0 checked:
 `ReceivePack#service` calls `autoGc()` after every push with commands unless `receive.autogc` is `false`;
 `FileRepository#autoGC` passes `gc.autoDetach` (default `true`) to `GC#setBackground`, and `GC#gc` then submits the
 work to its executor and returns; `GC#tooManyPacks` starts it above `gc.autopacklimit` (default 50) plus one packs
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/ReceivePack.java[`ReceivePack`],
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[`FileRepository`],
-link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/GC.java[`GC`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/ReceivePack.java[`ReceivePack`],
+link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[`FileRepository`],
+link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/GC.java[`GC`]).
 With `gc.autoDetach` `false`, an automatic collection another call starts on a fixture, such as a fetch into it, runs
 in the calling thread and has ended when that call returns. `LocalRepositoryExtensionTest` pushes 52 times into a
 fixture with `GC`'s executor replaced by a mock that expects no task; without the setting the 52nd push submits one.
@@ -113,8 +123,12 @@ on a test class or method, registers `HermeticGitConfigurationExtension`:
 
 * Before each test method it installs a `SystemReader.Delegate` that delegates to the previous reader but opens an
   empty user, system and JGit configuration, backed by no file
-  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
-  7.8.1 `SystemReader`]).
+  (link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
+  8.0.0 `SystemReader`]).
+* The reader also hides the environment variable `GIT_DEFAULT_REF_FORMAT` (`SystemReader.getenv`): JGit 8.0.0
+  `FileRepository` reads it before `init.defaultRefFormat` of the user configuration, so the empty user configuration
+  alone would not keep a repository a test creates from following the host. Every other environment variable is read
+  from the previous reader (`ReferenceFormatFixtureTest`).
 * After the test method it restores the previous reader.
 * A repository's own configuration is read as before.
 * `@BeforeEach` and `@AfterEach` methods run inside the isolation, `@BeforeAll` and `@AfterAll` methods outside it.
@@ -172,28 +186,32 @@ the requirement; one that pins an older Jupiter must check it.
 A test reads the host's configuration when it opens a repository on disk. JGit's `FileRepository` bases the
 repository configuration on `SystemReader.getInstance().getUserConfig()`, in its constructor and in `getConfig()`; the
 user configuration is based on the system configuration
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[JGit
-7.8.1, `FileRepository`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/file/FileRepository.java[JGit
+8.0.0, `FileRepository`]).
 
 The `@LocalRepository` and `@Remote` fixtures, `Git.init`, a clone, a `FileRepositoryBuilder` and the `git-core`
 operations that open a repository on disk construct one. JGit's `DfsRepository` does not: it holds a `DfsConfig`
 without a base configuration and makes no `SystemReader` call
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/DfsRepository.java[JGit
-7.8.1, `DfsRepository`]). A test on `@InMemory` alone reads nothing of the host.
+(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/internal/storage/dfs/DfsRepository.java[JGit
+8.0.0, `DfsRepository`]). A test on `@InMemory` alone reads nothing of the host.
 
 Every test class of `git-core` and `git-testing` that opens a repository on disk carries `@HermeticGitConfiguration`,
 so a setting such as `init.defaultBranch`, `commit.gpgSign` or `http.followRedirects` cannot change what it observes:
 
-* `git-core`, package `de.cuioss.git.document.core`: `AbsenceContractsTest`, `GitNotesTest`, `InCoreMergerTest`,
-  `InCoreWriterTest`, `JGitCacheRepositoryTest`, `JGitRepositoryOperationsTest`, `RedirectEndToEndTest`,
-  `ReferenceUpdaterTest` and `RefusingFSTest`.
+* `git-core`, package `de.cuioss.git.document.core`: `AbsenceContractsTest`, `BlobStreamsTest`,
+  `FetchDestinationGuardTest`, `GitNotesTest`, `InCoreMergerTest`, `InCoreWriterTest`, `JGitCacheRepositoryTest`,
+  `JGitRepositoryOperationsTest`, `RedirectEndToEndTest`, `ReferenceFormatTest`, `ReferenceUpdaterTest`,
+  `RefusingFSTest` and `RepositoryReaderCommitGraphTest`.
 * `git-core`, package `de.cuioss.git.document.core.worktrees`: `AbsenceContractsTest`,
   `GitWorktreeListCompatibilityTest`, `JGitWorktreeOperationsTest`, `LinkedWorktreesTest` and `WorktreeStatusTest`.
-* `git-testing`: `CombinedFixturesTest`, `InMemoryRepositoryExtensionTest` (its comparison with a bare local
-  repository), `LocalRemoteExtensionTest`, `LocalRepositoryExtensionTest`, `MalformedObjectsTest` (its tests on a
-  local repository) and `PerClassLifecycleTest`.
+* `git-testing`: `CombinedFixturesTest`, `CommitGraphsTest`, `InMemoryRepositoryExtensionTest` (its comparison with a
+  bare local repository), `LocalRemoteExtensionTest`, `LocalRepositoryExtensionTest`, `MalformedObjectsTest` (its
+  tests on a local repository) and `PerClassLifecycleTest`.
 
-The other test classes of both modules open none and carry none. Special cases:
+The other test classes of both modules open none and carry none. The test classes of the other modules carry none
+either: they read the host's configuration where they open a repository on disk. The reference format is kept from
+them all the same, since the fixtures request `files` and a repository one of their tests creates with JGit alone
+requests it on its builder (`BaseRepositoryBuilder.setRefStorageFormat`). Special cases:
 
 * `HermeticGitConfigurationTest` carries no class annotation: it drives the extension directly around a stand-in host
   reader. Its nested classes `Annotated` and `AnnotatedConstructor` carry it to show what a test under it observes,
@@ -214,11 +232,11 @@ A remote may send commits and trees that JGit stores but cannot read. Every modu
 failure, and its tests need such objects. `MalformedObjects` is the one set of them: the modules keep no copies of
 their own. Each factory inserts its objects through an `ObjectInserter` of the repository it is given and returns the
 id of the object it wrote; none moves a reference. The reads in the table were checked against the sources jar of JGit
-7.8.1 on 2026-12-15.
+8.0.0 on 2026-12-21.
 
 [cols="2,3,3"]
 |===
-|Factory |Shape |JGit 7.8.1 read and its failure
+|Factory |Shape |JGit 8.0.0 read and its failure
 
 |`invalidTreeIdCommit`, `invalidParentIdCommit`
 |The tree or the parent line holds no object id
@@ -287,6 +305,34 @@ is `builtAt` and throws `IllegalArgumentException` for another. The class uses J
 reads a shape without it turns the test red. The large commit is read once on a local repository, through
 `ObjectReader.setStreamFileThreshold`, and once in memory, through the reader options.
 
+[#commit-graphs]
+== Commit-Graph Files
+
+`CommitGraphs` puts a repository on disk into the state in which JGit answers the tree, the parents and the commit
+time of a commit from a commit-graph file instead of from the commit object, so that a test can show a reader refusing
+a listed commit that is missing, too large or malformed. Checked against the sources of JGit 8.0.0.202612020050-r:
+
+* `ObjectDirectory.getCommitGraph` gives the graph only while `core.commitGraph` is `true` (default `false`) and reads
+  it from `objects/info/commit-graph`. `enable` sets the key in the repository's configuration file and writes the
+  file for every commit reachable from the given tips, as `GC.writeCommitGraph` writes it: with `CommitGraphWriter`
+  over `GraphCommits.fromWalk`.
+* `RevWalk.createCommit` gives a commit the file lists its position in it, and `RevCommit.parseHeaders` then fills the
+  commit from the file (`parseInGraph`); it reads the object only when the walk retains bodies.
+* The walk that writes the file parses every commit from its object, so JGit cannot write a file that lists a commit
+  it cannot parse. Another writer can: Git 2.52.0 takes a line after the tree line as a parent only when it starts with
+  `parent`, JGit 8.0.0 every line that starts with `p`
+  (link:https://github.com/git/git/blob/v2.52.0/commit.c[`commit.c`, `parse_commit_buffer`];
+  link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/revwalk/RevCommit.java[JGit
+  8.0.0, `RevCommit.parseFromObject`]). `enable(repository, standIns, tips)` therefore writes the file through a reader
+  that answers such a commit with a stand-in JGit can parse (`standIn`), which gives the state of a file that lists
+  it: its id, with the tree and the parents of the stand-in. The objects stay as they are stored.
+* `removeLoose` deletes the loose object file of a commit the file lists.
+
+`CommitGraphsTest` shows both states on a walk of JGit alone without retained bodies: it fills a removed commit and a
+malformed one from the file without raising, while a walk that retains bodies misses the removed object. The class
+uses JGit and JDK types only; `CommitGraph`, `CommitGraphWriter` and `GraphCommits` are internal types of JGit
+(`org.eclipse.jgit.internal.storage.commitgraph`), used in the fixture and exposed by none of its signatures.
+
 [#failure-analysis]
 == Failure Analysis
 
@@ -338,8 +384,8 @@ requires static org.jspecify;
 JGit and `cui-test-generator` ship no descriptor; both are automatic modules named by their manifest's
 `Automatic-Module-Name`:
 
-* The manifest of `org.eclipse.jgit-7.8.1.202611041320-r.jar` names `org.eclipse.jgit`, and the jar holds no
-  `module-info.class` (read from the jar on 2026-12-04).
+* The manifest of `org.eclipse.jgit-8.0.0.202612020050-r.jar` names `org.eclipse.jgit`, and the jar holds no
+  `module-info.class` (read from the jar on 2026-12-21).
 * `cui-test-generator-3.0.2.jar` describes as `de.cuioss.test.generator@3.0.2 automatic` (`jar --describe-module` of
   JDK 25.0.3).
 
@@ -398,8 +444,8 @@ needed, since one instance serves the class.
 `TemporaryDirectoriesTest` asserts that a tree holding a dangling symbolic link is deleted completely. JGit's
 `FileUtils#delete` with `SKIP_MISSING` returns early only for a path reported missing by an existence check that does
 not follow symbolic links
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/FileUtils.java[JGit
-7.8.1, `FileUtils#delete` and `#exists`, which tests with `LinkOption.NOFOLLOW_LINKS`]). The test confirms it on
+(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/util/FileUtils.java[JGit
+8.0.0, `FileUtils#delete` and `#exists`, which tests with `LinkOption.NOFOLLOW_LINKS`]). The test confirms it on
 Linux and is skipped only where the platform refuses to create a symbolic link.
 
 === Accepted Exceptions to EasyMock
@@ -426,8 +472,8 @@ for `TemporaryDirectoriesTest` through `TemporaryDirectories.delete`. EasyMock w
 |Both replace JGit's global `SystemReader` through `SystemReader.Delegate`. `FailingPlatformQuery` must stay silent
 while `SystemReader.setInstance` queries the platform and fail only afterwards. A strict EasyMock mock could express
 that only by pinning the number of platform queries JGit makes internally
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
-7.8.1, `SystemReader#setInstance`, which initialises the new reader, and `#setPlatformChecker`, which asks
+(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/util/SystemReader.java[JGit
+8.0.0, `SystemReader#setInstance`, which initialises the new reader, and `#setPlatformChecker`, which asks
 `isWindows()` and `isMacOS()`]). That would tie the test to one JGit release.
 
 |`InMemoryClosingObserver`, `CountingClosing` (in `PerClassLifecycleTest`)

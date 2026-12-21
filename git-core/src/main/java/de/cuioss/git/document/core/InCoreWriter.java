@@ -54,7 +54,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Writes blobs, trees and commits from in-memory content, without a working tree (GDR-CORE-4; checked against JGit
- * 7.8.1).
+ * 8.0.0).
  * <p>
  * The new tree is built from the first parent's tree, read into an in-core {@link DirCache} through
  * {@code DirCache.read(ObjectReader, AnyObjectId)} (an empty {@code DirCache.newInCore()} for a root commit). The edits
@@ -62,7 +62,7 @@ import org.jspecify.annotations.Nullable;
  * {@link GitTreeEdit.Mode} (mode {@code 100644}, {@code 100755} or {@code 120000}), a {@link GitTreeEdit.PutBlob} as
  * the same {@link PathEdit} set to the existing blob, whose type is checked and whose length is taken from the object
  * database through {@link RepositoryReader#findBlobSize}, a {@link GitTreeEdit.Delete} as a {@link DeletePath}. The
- * content of a blob stored whole is not read; JGit 7.8.1 {@code Pack.load} rebuilds a blob stored as a pack delta in
+ * content of a blob stored whole is not read; JGit 8.0.0 {@code Pack.load} rebuilds a blob stored as a pack delta in
  * memory for that type check. Blobs, the tree
  * ({@code DirCache.writeTree(ObjectInserter)}) and the commit go through one {@link ObjectInserter}, which is flushed
  * once, after the commit was inserted. With a {@link GitCommitSigning}, the commit is signed through JGit's
@@ -75,10 +75,10 @@ import org.jspecify.annotations.Nullable;
  * The path a {@link GitTreeEdit.Put} or a {@link GitTreeEdit.PutBlob} creates is checked with one strictness on every
  * host, a {@code PutBlob} in every check below exactly as a {@code Put}: a JGit {@link ObjectChecker}
  * with {@code setSafeForWindows(true)} and {@code setSafeForMacOS(true)}, whatever the platform the library runs on, so
- * a tree written on Linux checks out on Windows and macOS too; JGit 7.8.1 {@code SystemReader.checkPath} would apply
+ * a tree written on Linux checks out on Windows and macOS too; JGit 8.0.0 {@code SystemReader.checkPath} would apply
  * the checks of the running platform only. A put that overwrites an existing entry whose name is invalid on one of the
  * platforms is refused as well, since the put names the created name. The path a {@link GitTreeEdit.Delete} removes is
- * checked with a plain {@link ObjectChecker} only, the rules JGit 7.8.1 applies on every host (an empty segment,
+ * checked with a plain {@link ObjectChecker} only, the rules JGit 8.0.0 applies on every host (an empty segment,
  * {@code .}, {@code ..}, {@code .git} and {@code git~1} in any case), so a name that is valid on Linux and invalid on
  * Windows, such as {@code aux.txt}, {@code trailing.} or {@code a:b}, which another writer left in the tree, can be
  * deleted. {@link GitTreeEdit} has no rename, so no other edit creates a name.
@@ -88,13 +88,13 @@ import org.jspecify.annotations.Nullable;
  * refused, except a delete and a put that spell the path differently, a rename that changes only case or composition
  * (a delete of {@code readme} with a put of {@code README}); and so are two edits of which one is a directory of the
  * other's path, except a delete of a directory of a
- * put's path (a delete of the file {@code a} with a put of {@code a/b}, which JGit 7.8.1 {@code DirCacheEditor} applies
+ * put's path (a delete of the file {@code a} with a put of {@code a/b}, which JGit 8.0.0 {@code DirCacheEditor} applies
  * as a file replaced by a directory). Two puts that name one directory in two spellings are refused as well (a put of
  * {@code Docs/x} with a put of {@code docs/y}), also below a deleted file. A put whose path, or a directory of it,
  * equals an entry or a directory of the first parent's tree in this comparison but is spelled differently is refused
  * too (a put of {@code README} onto a tree holding {@code readme}), unless a delete of the same write names that entry
  * in its exact spelling; this comparison runs on every write against the
- * tree that write reads, so in a compare-and-swap on every attempt. JGit 7.8.1 {@code DirCacheEditor} keeps only one of two equal paths, and a tree
+ * tree that write reads, so in a compare-and-swap on every attempt. JGit 8.0.0 {@code DirCacheEditor} keeps only one of two equal paths, and a tree
  * holding two names that differ in case or only in their composition cannot be checked out on a file system that folds
  * them, such as HFS+, which stores names decomposed.
  * <p>
@@ -142,7 +142,7 @@ public final class InCoreWriter {
      * first parent JGit cannot parse, a subtree that ends inside an entry or a tree too large to be read in one piece
      * included ({@code CorruptObjectException}, converted by {@link RepositoryReader} with the JGit exception as its
      * cause), or an invalid {@code gpg.format} of the configuration when the commit is signed
-     * ({@code IllegalArgumentException} of JGit 7.8.1 {@code GpgConfig}); the detail names the exception class, by its
+     * ({@code IllegalArgumentException} of JGit 8.0.0 {@code GpgConfig}); the detail names the exception class, by its
      * binary name for an anonymous class.</li>
      * </ul>
      * <p>
@@ -171,7 +171,7 @@ public final class InCoreWriter {
             return GitResult.of(GitOutcome.NOT_FOUND, invalidEdits.get());
         }
         return writeCommit(repository, parentIds, metadata, (reader, inserter, firstParentTree) -> {
-            // JGit 7.8.1 DirCache.read walks every subtree with a CanonicalTreeParser, which reads a tree that ends
+            // JGit 8.0.0 DirCache.read walks every subtree with a CanonicalTreeParser, which reads a tree that ends
             // inside an entry past its end; the reader converts that into CorruptObjectException
             DirCache tree = firstParentTree == null ? DirCache.newInCore()
                     : RepositoryReader.read(firstParentTree, "tree", () -> DirCache.read(reader, firstParentTree));
@@ -189,13 +189,13 @@ public final class InCoreWriter {
     }
 
     /**
-     * Writes a commit whose tree is the finished tree a {@link GitTreeSource} inserts (checked against JGit 7.8.1).
+     * Writes a commit whose tree is the finished tree a {@link GitTreeSource} inserts (checked against JGit 8.0.0).
      * <p>
      * The parents are parsed as {@link #write(Repository, List, GitCommitMetadata, List)} parses them; the source is then
      * called once with the reader and the inserter of the commit and the tree of the first parent, and the id it
      * returns becomes the commit's tree as it is. The source's objects, the commit and its signature go through the one
      * inserter, which is flushed once, after the commit was inserted. A source that fails prevents that flush and the
-     * caller's reference update, but it does not undo an insertion: JGit 7.8.1 {@code ObjectDirectoryInserter} writes
+     * caller's reference update, but it does not undo an insertion: JGit 8.0.0 {@code ObjectDirectoryInserter} writes
      * each object of a file-backed repository as a loose object when it is inserted, so the objects the source had
      * already inserted may stay in the object database, unreferenced.
      * <p>
@@ -203,7 +203,7 @@ public final class InCoreWriter {
      * full id of the new commit; {@link GitOutcome#NOT_FOUND} for a parent that is no full commit id or no commit of the
      * repository, the detail naming the field {@code parents}; {@link GitOutcome#FAILED} for an I/O failure, of the
      * source included ({@code JGitRepositoryOperations.failure}), an {@code InvalidPathException} or a
-     * {@code LargeObjectException} of the source (JGit 7.8.1 {@code DirCache.read} and {@code NoteMap.readTree} read a
+     * {@code LargeObjectException} of the source (JGit 8.0.0 {@code DirCache.read} and {@code NoteMap.readTree} read a
      * tree in one piece through {@code ObjectLoader.getCachedBytes()} and build a {@code DirCacheEntry} per path), an
      * invalid {@code gpg.format} or a signing failure, the detail naming the exception class only. Any other unchecked
      * exception of the source propagates unchanged.
@@ -235,11 +235,11 @@ public final class InCoreWriter {
     private static GitResult<String> writeCommit(Repository repository, List<String> parentIds,
             GitCommitMetadata metadata, GitTreeBuilder builder) {
         try (ObjectReader reader = repository.newObjectReader();
-             RevWalk walk = new RevWalk(reader);
+             RevWalk walk = RepositoryReader.walk(reader);
              ObjectInserter inserter = repository.newObjectInserter()) {
             List<RevCommit> parentCommits = new ArrayList<>(parentIds.size());
             for (String parentId : parentIds) {
-                // parsed as it is and required to be a commit: JGit 7.8.1 RevWalk.parseCommit would peel the id of an
+                // parsed as it is and required to be a commit: JGit 8.0.0 RevWalk.parseCommit would peel the id of an
                 // annotated tag and write the tagged commit as the parent
                 Optional<RevCommit> parent = JGitRepositoryOperations.parseCommit(walk, parentId);
                 if (parent.isEmpty()) {
@@ -291,7 +291,7 @@ public final class InCoreWriter {
     /**
      * Checks every path of the edits before anything is read or written: the path of a {@link GitTreeEdit.Put} with a
      * strict {@link ObjectChecker}, the checks for Windows and macOS included on every host, the path of a
-     * {@link GitTreeEdit.Delete} with a plain {@link ObjectChecker}, which applies only the rules JGit 7.8.1 applies on
+     * {@link GitTreeEdit.Delete} with a plain {@link ObjectChecker}, which applies only the rules JGit 8.0.0 applies on
      * every host; then the paths against each other, compared after Unicode normalization and without case: a path
      * named twice is refused, unless by a delete and a put in two spellings (a rename of case or composition), and so is
      * a path that is a directory of another edit's path, unless the directory is the path of a delete only and the
@@ -339,7 +339,7 @@ public final class InCoreWriter {
         }
         try {
             checker.checkPath(edit.path());
-        } catch (CorruptObjectException e) {
+        } catch (CorruptObjectException _) {
             return Optional.of(EDITS + ": invalid path");
         }
         boolean delete = edit instanceof GitTreeEdit.Delete;
@@ -397,10 +397,10 @@ public final class InCoreWriter {
      * Compares the path of every {@link GitTreeEdit.Put}, and each directory of it, with the entries and directories of
      * the first parent's tree by the comparison key: a path whose key an entry or a directory of the tree shares
      * under another spelling is refused as {@code edits: duplicate path}. An entry a {@link GitTreeEdit.Delete} of the
-     * same write names in its exact spelling is left out, since JGit 7.8.1 {@code DirCacheEditor} removes it, so a
+     * same write names in its exact spelling is left out, since JGit 8.0.0 {@code DirCacheEditor} removes it, so a
      * case-only rename ({@code readme} deleted, {@code README} put) passes. The spelling is compared as the bytes the
      * editor compares: the raw path of the entry with the UTF-8 bytes of the delete's path ({@code Constants.encode},
-     * as {@link DeletePath} encodes it), not with the entry's decoded string, which JGit 7.8.1 decodes with a
+     * as {@link DeletePath} encodes it), not with the entry's decoded string, which JGit 8.0.0 decodes with a
      * replacement character for bytes that are no UTF-8, so a delete of that string removes nothing. A delete in
      * another spelling removes nothing and leaves the entry in the comparison. A tree that keeps two spellings of one
      * key refuses a put of either.
@@ -468,7 +468,7 @@ public final class InCoreWriter {
     /**
      * The length of the blob of every {@link GitTreeEdit.PutBlob}, by its id, read through
      * {@link RepositoryReader#findBlobSize(ObjectReader, org.eclipse.jgit.lib.AnyObjectId)}, which reads no content of
-     * a blob stored whole; JGit 7.8.1 {@code Pack.load} rebuilds a blob stored as a pack delta in memory for its type
+     * a blob stored whole; JGit 8.0.0 {@code Pack.load} rebuilds a blob stored as a pack delta in memory for its type
      * check;
      * empty when an id names no blob of the repository. It runs before any blob is inserted, so a refused write inserts
      * nothing.
@@ -527,7 +527,7 @@ public final class InCoreWriter {
 
     /**
      * Signs the commit when the metadata carries a signing; empty when it was signed or carries none, the failure
-     * when the configuration names an invalid {@code gpg.format}: JGit 7.8.1 {@code GpgConfig} reads it through
+     * when the configuration names an invalid {@code gpg.format}: JGit 8.0.0 {@code GpgConfig} reads it through
      * {@code Config.getEnum}, which throws an {@link IllegalArgumentException} for an unknown value. Only that
      * construction is guarded, so an unchecked exception of the caller's signer propagates.
      */
@@ -549,7 +549,7 @@ public final class InCoreWriter {
     }
 
     /**
-     * Produces the finished tree of a commit the writer writes (checked against JGit 7.8.1).
+     * Produces the finished tree of a commit the writer writes (checked against JGit 8.0.0).
      * <p>
      * The writer calls the source once per commit, with the reader and the inserter of that commit, and takes the
      * returned id as the commit's tree as it is. The source inserts every object of the tree through the given

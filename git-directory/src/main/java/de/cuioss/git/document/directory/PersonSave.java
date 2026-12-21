@@ -54,7 +54,6 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevTree;
-import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -554,7 +553,7 @@ final class PersonSave {
         var step = new Step(check, index, target.repository());
         SaveResult saved = writer.save(expecting, attestation, key, Map.of(), message, step);
         return switch (saved) {
-            case SaveResult.Saved ignored when !step.applied -> Optional.empty();
+            case SaveResult.Saved _ when !step.applied -> Optional.empty();
             case SaveResult.Saved(String commitId) -> Optional.of(new Saved(commitId, step.wrote(commitId)));
             case SaveResult.NotSaved notSaved when notSaved.outcome() == StoreOutcome.REFUSED
                     && step.refusal() instanceof Refuse(Reason reason, String holder) ->
@@ -599,7 +598,7 @@ final class PersonSave {
         for (GitTreeEdit edit : edits) {
             boolean unchanged = switch (edit) {
                 // for a put of content, an entry file, the mode is not compared: an unchanged content keeps the file
-                case GitTreeEdit.Put(String path, byte[] content, GitTreeEdit.Mode mode) -> tip.has(path)
+                case GitTreeEdit.Put(String path, byte[] content, _) -> tip.has(path)
                         && tip.content(path).map(held -> Arrays.equals(held, content)).orElse(false);
                 // the same blob at the path is the same content: putting it again is no change
                 // and of the same mode: a symbolic link to the bytes of an image is no image file, so it is replaced
@@ -782,7 +781,7 @@ final class PersonSave {
         GitTreeEdit.@Nullable Mode mode(String commitId, String path);
 
         /**
-         * The objects of a clone, read through one reader. The size is read with JGit 7.8.1
+         * The objects of a clone, read through one reader. The size is read with JGit 8.0.0
          * {@code ObjectReader.getObjectSize}, which opens a loader by default and which the reader of a repository on
          * disk ({@code org.eclipse.jgit.internal.storage.file.WindowCursor}) overrides to read the size without
          * inflating the content; the content is read by {@link RepositoryReader#readBlob} of {@code git-core} with the
@@ -792,7 +791,7 @@ final class PersonSave {
          * by {@link RepositoryReader#parseCommit} on a {@code RevWalk} over the same reader, so a commit or a tree JGit
          * cannot parse fails the read as a {@link org.eclipse.jgit.errors.CorruptObjectException}. The statements on
          * {@code ObjectReader} and {@code WindowCursor} are checked against the sources of {@code org.eclipse.jgit}
-         * 7.8.1.202611041320-r.
+         * 8.0.0.202612020050-r.
          *
          * @param reader the reader of the clone, open for as long as the objects are asked
          * @return the objects
@@ -821,7 +820,7 @@ final class PersonSave {
 
                 @Override
                 public @Nullable String blobId(String commitId, String path) {
-                    try (var walk = new RevWalk(reader)) {
+                    try (var walk = RepositoryReader.walk(reader)) {
                         RevTree tree = RepositoryReader.parseCommit(walk, ObjectId.fromString(commitId)).getTree();
                         Optional<FileMode> mode = RepositoryReader.findMode(reader, path, tree);
                         if (mode.isEmpty() || FileMode.TREE.equals(mode.get().getBits())
@@ -836,7 +835,7 @@ final class PersonSave {
 
                 @Override
                 public GitTreeEdit.@Nullable Mode mode(String commitId, String path) {
-                    try (var walk = new RevWalk(reader)) {
+                    try (var walk = RepositoryReader.walk(reader)) {
                         RevTree tree = RepositoryReader.parseCommit(walk, ObjectId.fromString(commitId)).getTree();
                         return RepositoryReader.findMode(reader, path, tree).map(found -> fileMode(found.getBits()))
                                 .orElse(null);
