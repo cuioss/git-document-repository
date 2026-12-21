@@ -34,16 +34,6 @@
         <url>https://github.com/cuioss/git-document-repository/issues</url>
         <system>GitHub Issues</system>
     </issueManagement>
-    <properties>
-        <!-- The compile target is Java 25, which JGit 8.0.0 requires (owner's decision of 2026-12-20).
-             maven.compiler-plugin.release is the property that sets it: cui-parent-pom 1.8.0 configures the
-             maven-compiler-plugin and the maven-javadoc-plugin with <release>${maven.compiler-plugin.release}</release>
-             and defaults it to 21 (its POM, lines 136 and 187, read 2026-12-21). maven.compiler.release is the
-             plugin's own user property, which that explicit configuration overrides; it is kept at the same value
-             for the tools that read it. -->
-        <maven.compiler-plugin.release>25</maven.compiler-plugin.release>
-        <maven.compiler.release>25</maven.compiler.release>
-    </properties>
     <dependencyManagement>
         <dependencies>
             <!-- JGit 8.0.0: the Maven version string of the tag v8.0.0.202612020050-r, as served by Maven Central

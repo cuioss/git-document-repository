@@ -24,13 +24,13 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -267,7 +267,7 @@ class GitWorktreeListCompatibilityTest {
         var output = Files.createTempFile(temp, "git", ".out");
         var process = git(arguments).redirectOutput(output.toFile()).start();
         try {
-            if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            if (!process.waitFor(Duration.ofSeconds(TIMEOUT_SECONDS))) {
                 return Optional.empty();
             }
         } finally {
