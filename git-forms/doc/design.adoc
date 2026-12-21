@@ -33,9 +33,10 @@ xref:../../doc/requirements/git-forms.adoc[`git-forms` Requirements]. Usage: xre
 Extension points: xref:extending.adoc[Extending `git-forms`]. The libraries and the template-engine decision are in
 <<GDR-GEN-1>>.
 
-The JGit citations of this document name JGit 7.8.1 (tag `v7.8.1.202611041320-r`). The cited classes `RefDatabase`,
-`ObjectLoader`, `URIish`, `RevFilter` and `RevWalk` were compared between the source jars of 7.8.0 and 7.8.1 on
-2026-12-04 and are unchanged.
+The JGit citations of this document name JGit 8.0.0 (tag `v8.0.0.202612020050-r`). The cited classes `RefDatabase`,
+`ObjectLoader`, `URIish`, `RevFilter` and `RevWalk` are identical in the tags `v7.8.1.202611041320-r` and
+`v8.0.0.202612020050-r`, and `RevCommit.getFooterLines` is unchanged in a file that differs
+(xref:../../git-core/doc/design.adoc#jgit-version-comparison[design of `git-core`, GDR-GEN-1]).
 
 The tests run on the class path, not the module path. `git-testing` requires `org.junit.jupiter.api` transitively, so
 on the module path Surefire would put `org.junit.platform.commons` in a named module and its launcher in the unnamed
@@ -101,8 +102,8 @@ list of kinds with the keys of the example:
   pair would share one branch namespace. A numbered collection's branch `refs/heads/x` would also conflict with the
   document branches `refs/heads/x/<ulid>` of a per-document collection of the same name: a reference cannot have a
   value and contain other references
-  (link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefDatabase.java[JGit
-  7.8.1, `RefDatabase.isNameConflicting`]). The same collection in two repositories stays allowed; the comparison of
+  (link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefDatabase.java[JGit
+  8.0.0, `RefDatabase.isNameConflicting`]). The same collection in two repositories stays allowed; the comparison of
   repositories follows below.
 * `template` is required for a per-document kind and optional for a numbered kind.
 * `numbering` holds `prefix` and `digits`. `prefix` must match `[A-Za-z0-9_-]{0,16}` and may be empty. The number,
@@ -119,12 +120,12 @@ Repositories are compared as physical repositories: the remote the registry hold
 (`StoreRepository.remote()`), normalised. The normal form derives from JGit's `URIish`, the parser the registry and
 `RemotePolicy.permits` use, never from `java.net.URI`. A remote `java.net.URI` rejects, such as one with a space in its
 path, is therefore normalised like any other
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit
-7.8.1, `URIish`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/transport/URIish.java[JGit
+8.0.0, `URIish`]).
 
 * A local repository, a plain path or a `file` URL without a host, is one repository with its `file` URL: `/repos/x`
   and `file:///repos/x` are the same.
-* A plain path is taken literally, as Git takes a local path. JGit 7.8.1 matches it with its pattern `LOCAL_FILE` and
+* A plain path is taken literally, as Git takes a local path. JGit 8.0.0 matches it with its pattern `LOCAL_FILE` and
   does not unescape it: a `#` or `?` is part of the path, so `/repos/a#b` and `/repos/a` are two repositories. The
   path of a `file` URL is unescaped.
 * No whitespace is stripped: the registry holds a remote verbatim and `URIish` trims nothing, so `/repos/x` and
@@ -162,10 +163,10 @@ larger file without reading it whole. It refuses a `kinds.yaml` that is a symbol
 `NOFOLLOW_LINKS`, so the directory cannot point the loader outside itself.
 
 `fromRepository` compares
-`ObjectLoader.getSize()` with the bound before reading the blob: in JGit 7.8.1, `ObjectLoader.getBytes(int)` refuses
+`ObjectLoader.getSize()` with the bound before reading the blob: in JGit 8.0.0, `ObjectLoader.getBytes(int)` refuses
 only a large object above its limit and returns an object held in memory whole
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/ObjectLoader.java[JGit
-7.8.1, `ObjectLoader`]).
+(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/ObjectLoader.java[JGit
+8.0.0, `ObjectLoader`]).
 
 Every refusal is the passed-on `MALFORMED` of `git-store`:
 
@@ -836,9 +837,9 @@ with its bounds. `Workflow.defaultWorkflow()` is the example above, available wi
   optional condition `when` (<<GDR-FORMS-6>>). Each is read into the record `Deadline` and evaluated by `Deadlines`.
   `within` and `review-interval` must be positive ISO 8601 durations, read by `java.time.Period.parse` and, with a time
   part, by `java.time.Duration.parse`
-  (link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Period.html#parse(java.lang.CharSequence)[Java
-  SE 21, `Period.parse`];
-  link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Duration.html#parse(java.lang.CharSequence)[`Duration.parse`]).
+  (link:https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/Period.html#parse(java.lang.CharSequence)[Java
+  SE 25, `Period.parse`];
+  link:https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/Duration.html#parse(java.lang.CharSequence)[`Duration.parse`]).
 * `stages`, optional (<<stages>>).
 
 The loader refuses as the passed-on `MALFORMED`:
@@ -986,7 +987,7 @@ on its tip, or when that readable file's `state` is not the transition's `to`.
 Completeness is decided per kind of key:
 
 * *Per-document key*, by commit ancestry: the finalize is complete when a version of the key points at a commit with
-  the working branch's tip in its history (`RevWalk.isMergedInto` of JGit 7.8.1). The store writes a version commit
+  the working branch's tip in its history (`RevWalk.isMergedInto` of JGit 8.0.0). The store writes a version commit
   with the saved tip as its second parent, or onto an absent `main` as its only parent
   (xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]). So the version of exactly that saved
   commit is recognised, and file content is not compared. A cycle back to data byte-identical to an earlier version,
@@ -995,7 +996,7 @@ Completeness is decided per kind of key:
 * *Numbered key*, by the trailer `Source-Commit`, since its version commit has `main` as its only parent and so its
   ancestry does not name the saved commit. The store writes the trailer with the full id of the finalized source
   commit (xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]); `CloneReader.trailerValues` reads it
-  with `RevCommit.getFooterLines` of JGit 7.8.1, which compares the key without regard to case. The collection branch
+  with `RevCommit.getFooterLines` of JGit 8.0.0, which compares the key without regard to case. The collection branch
   is shared by every entry, so its tip moves without the entry changing. The finalize is complete when the newest
   commit of the tip's history that changed the entry's file (`RepositoryReader.history` of `git-core`) is in the
   history of the commit the trailer of the key's highest version names (`TransitionContext.versionHolds`, the rule a
@@ -1030,7 +1031,7 @@ another writer's change on the tip. Its inputs:
 * TIP: the decoded file on the attempt's tip;
 * DRAFT: the file the draft stages, with the new state;
 * BASE: the file at the commit the draft started from. That is the merge base of the draft reference and the target
-  branch, else `main`, in the bare clone (`RevFilter.MERGE_BASE` of JGit 7.8.1), read once before the save. Without a
+  branch, else `main`, in the bare clone (`RevFilter.MERGE_BASE` of JGit 8.0.0), read once before the save. Without a
   draft yet, or without a common commit, BASE is the file of the branch the draft's copy is read from, so the draft
   has changed nothing.
 
@@ -1258,7 +1259,7 @@ Draft writes take no lock against a running save, so the author may write the dr
 The restore does not overwrite a write it sees:
 
 * When the draft's tip is still the commit the operation wrote, every path is restored.
-* When it is a later draft commit with that commit in its history (`RevWalk.isMergedInto` of JGit 7.8.1), a path is
+* When it is a later draft commit with that commit in its history (`RevWalk.isMergedInto` of JGit 8.0.0), a path is
   restored only when the draft still holds exactly what the operation staged there, same content and mode. A path a
   later write of the author changed, in content or mode, is left as that write left it.
 * A draft whose tip lacks that commit in its history started elsewhere: the author wrote it again after a save deleted
@@ -1295,7 +1296,7 @@ what the operation staged; the Git state decides (`DraftStaging.restoreUnapplied
   pushed commit, not the operation's. It is left as that write left it and keeps the pushed commit's `completion`.
 * A draft the save kept, because the author wrote it again while the save ran, has its applied-draft reference
   (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]) at the operation's commit or at a later
-  draft commit with it in its history (`RevWalk.isMergedInto` of JGit 7.8.1). It is left as it is and keeps the pushed
+  draft commit with it in its history (`RevWalk.isMergedInto` of JGit 8.0.0). It is left as it is and keeps the pushed
   commit's `completion`, or its removal after a `reopen`. The author's next save is not refused for a `completion`
   an ordinary save wrote.
 * Only a draft no save applied, its applied-draft reference absent or at an earlier commit, is restored. The store
@@ -1910,7 +1911,7 @@ is written (<<GDR-FORMS-5>>).
 finalized and no stale output rewritten (<<GDR-FORMS-5>>).
 
 | `CloneReader`, every read of the clone for a transition
-| A fetched commit or tree JGit 7.8.1 cannot parse: a tree or parent line that is no object id, a commit that ends
+| A fetched commit or tree JGit 8.0.0 cannot parse: a tree or parent line that is no object id, a commit that ends
 within its header lines, a tree that ends inside an entry, a line naming an object of another type; a blob too large to
 load in one piece.
 | Every commit parse, merge-base walk, path lookup, tree walk and blob read goes through `RepositoryReader` of

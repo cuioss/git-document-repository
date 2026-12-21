@@ -336,7 +336,7 @@ class SaveStepTest {
      * A gitlink (mode {@code 160000}) a foreign tool wrote into a draft, saved with a step: the gitlink is refused
      * before the blobs of the draft are read, which is before the step would run, so the step is never called. The
      * draft tree is rewritten with {@link TreeFormatter}, whose entries are appended in name order as it requires for
-     * flat names (JGit 7.8.1).
+     * flat names (JGit 8.0.0).
      */
     @Test
     @DisplayName("GDR-STORE-3: a draft holding a gitlink saved with a step is MALFORMED; the step never runs")
@@ -1141,7 +1141,7 @@ class SaveStepTest {
 
         try (var fixture = open(remote)) {
             fixture.draft(author, key, puts(Map.of(word(), content())));
-            try (var subscription = fixture.writer().subscribe(target, (branch, commitId) -> {
+            try (var _ = fixture.writer().subscribe(target, (branch, commitId) -> {
                      delivered.add(commitId);
                      fixture.writer().close();
                  })) {
@@ -1328,7 +1328,7 @@ class SaveStepTest {
 
         try (var fixture = open(remote)) {
             fixture.draft(author, key, puts(Map.of(word() + "x", content())));
-            // the fetch of JGit 7.8.1 refuses such a tree itself, so it is written into the clone and not fetched
+            // the fetch of JGit 8.0.0 refuses such a tree itself, so it is written into the clone and not fetched
             try (Repository clone = new FileRepositoryBuilder().setGitDir(fixture.gitDir().toFile()).setMustExist(true)
                          .build()) {
                 FixtureRefs.truncatedDirectoryCommit(clone, target, directory, name, shape, start);

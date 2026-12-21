@@ -510,7 +510,7 @@ public final class Workflow {
 
     /**
      * A positive ISO 8601 duration, a {@link Period} or, with a time part, a {@link Duration}. A text whose arithmetic
-     * overflows is refused like any other: on Java 21, {@link Period#parse(CharSequence)} throws an
+     * overflows is refused like any other: on Java 25, {@link Period#parse(CharSequence)} throws an
      * {@link ArithmeticException}, not a {@link DateTimeParseException}, when it converts weeks to days or adds them to
      * the days ({@code P306783379W}, {@code P1W2147483647D}).
      */
@@ -523,9 +523,9 @@ public final class Workflow {
                 throw new Malformed(problem);
             }
             return period;
-        } catch (DateTimeParseException notAPeriod) {
+        } catch (DateTimeParseException _) {
             return timeBased(text, problem);
-        } catch (ArithmeticException overflow) {
+        } catch (ArithmeticException _) {
             throw new Malformed(problem);
         }
     }
@@ -538,7 +538,7 @@ public final class Workflow {
                 throw new Malformed(problem);
             }
             return duration;
-        } catch (DateTimeParseException | ArithmeticException notADuration) {
+        } catch (DateTimeParseException | ArithmeticException _) {
             throw new Malformed(problem);
         }
     }

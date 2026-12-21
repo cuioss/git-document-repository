@@ -39,22 +39,22 @@ A branch is a *reference*, a pointer to a commit, and any number of them can exi
 
 Git refuses to check a branch out in a second working tree unless
 `git worktree add --force` is used (link:https://git-scm.com/docs/git-worktree[git-worktree(1)]). JGit 7.0 added read
-support for linked working trees; 7.8.1 has none that creates one
-(link:https://github.com/eclipse-jgit/jgit/tree/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/api[JGit
-7.8.1.202611041320-r, `api` package], checked on 2026-12-04).
+support for linked working trees; 8.0.0 has none that creates one
+(link:https://github.com/eclipse-jgit/jgit/tree/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/api[JGit
+8.0.0.202612020050-r, `api` package], checked on 2026-12-21).
 
 The new tree is built from the parent's tree in an in-core index: `DirCache.read(ObjectReader, AnyObjectId)` returns
 "a new cache which has no backing store file"
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/dircache/DirCache.java[`DirCache.java`],
-JGit 7.8.1.202611041320-r, checked on 2026-12-04). One `ObjectInserter` inserts blob, tree and the signed commit.
+(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/dircache/DirCache.java[`DirCache.java`],
+JGit 8.0.0.202612020050-r, checked on 2026-12-21). One `ObjectInserter` inserts blob, tree and the signed commit.
 Author, committer, trailers and signature: see xref:identity-and-signing.adoc[Identity and Signing].
 
 === Compare-and-Swap
 
 A reference moves only if it still points to the commit the change was built on. `RefUpdate.update(RevWalk)` takes
 the lock, reads the reference again and returns `LOCK_FAILURE` when it differs from the expected old id
-(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefUpdate.java[`RefUpdate.updateImpl`],
-JGit 7.8.1.202611041320-r, checked on 2026-12-04). On the remote the push with lease does the same.
+(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/RefUpdate.java[`RefUpdate.updateImpl`],
+JGit 8.0.0.202612020050-r, checked on 2026-12-21). On the remote the push with lease does the same.
 
 Of two concurrent writers the loser fetches and re-applies its *operation* ("set file X to content Y") onto
 the new state, without a textual merge. A remembered blob id turns a concurrent change of the same file into a

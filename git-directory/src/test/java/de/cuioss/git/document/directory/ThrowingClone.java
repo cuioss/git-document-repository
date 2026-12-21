@@ -26,10 +26,10 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A second JGit repository over the bare clone of a writer whose reference reads throw a planted unchecked exception
- * on demand, so that an unchecked exception arises inside the read of the tip of {@code main} itself. JGit 7.8.1
+ * on demand, so that an unchecked exception arises inside the read of the tip of {@code main} itself. JGit 8.0.0
  * {@code org.eclipse.jgit.lib.Repository.exactRef(String)} is final and returns
  * {@code getRefDatabase().exactRef(name)}, so overriding {@link #getRefDatabase()} reaches every such read (checked
- * against the sources of {@code org.eclipse.jgit} 7.8.1.202611041320-r). It stays written by hand: it is a real repository over the clone's directory that reads every object and reference as
+ * against the sources of {@code org.eclipse.jgit} 8.0.0.202612020050-r). It stays written by hand: it is a real repository over the clone's directory that reads every object and reference as
  * the clone does until the exception is planted, and a mock of {@code FileRepository} would answer none of those reads.
  */
 final class ThrowingClone extends FileRepository {

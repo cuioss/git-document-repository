@@ -185,7 +185,7 @@ public final class KindConfiguration {
         try (SeekableByteChannel channel = Files.newByteChannel(file, StandardOpenOption.READ,
                      LinkOption.NOFOLLOW_LINKS); InputStream in = Channels.newInputStream(channel)) {
             content = in.readNBytes(MAX_FILE_BYTES + 1);
-        } catch (NoSuchFileException e) {
+        } catch (NoSuchFileException _) {
             return malformed("missing file");
         } catch (IOException e) {
             return failed(e);
@@ -228,7 +228,7 @@ public final class KindConfiguration {
         byte[] content;
         try (ObjectReader reader = repository.newObjectReader()) {
             ObjectLoader loader = reader.open(ObjectId.fromString(file.get().blobId()), Constants.OBJ_BLOB);
-            // JGit 7.8.1 ObjectLoader.getBytes(int) refuses only a large object above the limit and returns a cached
+            // JGit 8.0.0 ObjectLoader.getBytes(int) refuses only a large object above the limit and returns a cached
             // one whole, so the size is checked first.
             if (loader.getSize() > MAX_FILE_BYTES) {
                 return malformed(TOO_LARGE);
@@ -308,7 +308,7 @@ public final class KindConfiguration {
      * registry holds none.
      * <p>
      * A local repository, a plain path or a {@code file} URL without a host, has the key {@code file:} and its path, so
-     * {@code /repos/x} and {@code file:///repos/x} are one repository. JGit 7.8.1 takes a plain path literally (its
+     * {@code /repos/x} and {@code file:///repos/x} are one repository. JGit 8.0.0 takes a plain path literally (its
      * pattern {@code LOCAL_FILE}, no unescaping), so a {@code #} or {@code ?} in it is part of the path, and
      * {@code /repos/a#b} and {@code /repos/a} stay two repositories; it unescapes the path of a {@code file} URL
      * ({@code %20} is a space), as Git does. Any other remote has the key {@code <scheme>://<host>[:<port>]<path>}: the
@@ -321,12 +321,12 @@ public final class KindConfiguration {
      * which costs a configuration a rename, while the opposite error would let two kinds share the branches of one
      * repository.
      * <p>
-     * JGit 7.8.1 recognises a scheme in lower case only ({@code SCHEME_P} {@code [a-z][a-z0-9+-]+}) and would read
+     * JGit 8.0.0 recognises a scheme in lower case only ({@code SCHEME_P} {@code [a-z][a-z0-9+-]+}) and would read
      * {@code HTTPS://host/x} as a relative local path, so the scheme is lower-cased before the remote is parsed. A remote
      * {@code URIish} does not parse, which the registry never holds, is compared lower-cased as it is.
      * <p>
      * The remote is not stripped: the registry holds it verbatim and parses it with {@code new URIish(remote)}, and the
-     * key follows what the registry holds. JGit 7.8.1 {@code URIish(String)} trims nothing either, so whitespace stays
+     * key follows what the registry holds. JGit 8.0.0 {@code URIish(String)} trims nothing either, so whitespace stays
      * part of the remote: {@code /repos/x} and {@code "/repos/x "} are two local paths (its pattern {@code LOCAL_FILE}
      * keeps the trailing space in the path) and two repositories; {@code "https://host/x "} keeps the space in its path
      * (pattern {@code FULL_URI}); a remote with leading whitespace never matches {@code FULL_URI}, whose scheme starts at
@@ -342,8 +342,8 @@ public final class KindConfiguration {
         URIish uri;
         try {
             uri = new URIish(spelled);
-        } catch (URISyntaxException | NumberFormatException e) {
-            // JGit 7.8.1 throws NumberFormatException, not URISyntaxException, for a port beyond int
+        } catch (URISyntaxException | NumberFormatException _) {
+            // JGit 8.0.0 throws NumberFormatException, not URISyntaxException, for a port beyond int
             return trimmedPath(spelled.toLowerCase(Locale.ROOT));
         }
         @Nullable String scheme = uri.getScheme();
@@ -360,7 +360,7 @@ public final class KindConfiguration {
                         uri.setRawPath(withoutQueryAndFragment(Objects.requireNonNullElse(uri.getRawPath(), "")))
                                 .getPath(),
                         "");
-            } catch (URISyntaxException e) {
+            } catch (URISyntaxException _) {
                 // the raw path parsed once already; a cut prefix of it unescapes as well
                 return trimmedPath(spelled.toLowerCase(Locale.ROOT));
             }
@@ -375,7 +375,7 @@ public final class KindConfiguration {
         return effective + "://" + authority + trimmedPath(path.toLowerCase(Locale.ROOT));
     }
 
-    /** A remote whose leading {@code <scheme>://} is lower-cased, as JGit 7.8.1 {@link URIish} requires. */
+    /** A remote whose leading {@code <scheme>://} is lower-cased, as JGit 8.0.0 {@link URIish} requires. */
     private static String withLowerCaseScheme(String remote) {
         var scheme = SCHEME.matcher(remote);
         if (!scheme.lookingAt()) {

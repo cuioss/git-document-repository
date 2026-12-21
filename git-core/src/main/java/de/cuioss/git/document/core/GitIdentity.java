@@ -44,8 +44,11 @@ import org.jspecify.annotations.Nullable;
  * A name that resolves both as a reference and as an object id, or as two references, is ambiguous and is reported
  * as {@link GitOutcome#AMBIGUOUS}, with the {@link #candidates(Repository, String)} in the detail. Only a
  * {@linkplain Lookup#isSupported() supported identity} is resolved: exactly one reference or a full commit id. JGit
- * 7.8.1 {@code Repository.resolve} accepts an abbreviation of two or more digits and a revision expression on an
- * abbreviated base ({@code <prefix>~0}), so everything else is refused before it reaches JGit.
+ * 8.0.0 {@code Repository.resolve} accepts an abbreviation of two or more digits and a revision expression on an
+ * abbreviated base ({@code <prefix>~0}). The one string handed to it is a plain prefix of 4 to 39 hexadecimal digits
+ * that names no reference, and only to classify it: a prefix it resolves or reports as ambiguous is
+ * {@link Resolution#ABBREVIATED_COMMIT_ID}, which is no supported identity. Every other string is classified without
+ * {@code Repository.resolve}, so no revision expression reaches it.
  * <p>
  * The methods that read the repository return a {@link GitResult} (GDR-GEN-3) and declare no checked exception: an
  * {@link IOException} of the reference or object database is {@link GitOutcome#FAILED}, with a detail that names the
@@ -149,7 +152,7 @@ public final class GitIdentity {
 
     /**
      * Produces the shortest unique abbreviation of an object id in the repository, through JGit's
-     * {@link ObjectReader#abbreviate(AnyObjectId)} (checked against JGit 7.8.1). The abbreviation is for display; it
+     * {@link ObjectReader#abbreviate(AnyObjectId)} (checked against JGit 8.0.0). The abbreviation is for display; it
      * is never resolved back as an identity.
      * <p>
      * An {@link IOException} of the object reader is {@link GitOutcome#FAILED}; its detail names the object database
@@ -348,7 +351,7 @@ public final class GitIdentity {
     private static boolean resolvesAbbreviated(Repository repository, String name) throws IOException {
         try {
             return repository.resolve(name) != null;
-        } catch (AmbiguousObjectException ambiguous) {
+        } catch (AmbiguousObjectException _) {
             return true;
         }
     }

@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -62,6 +63,7 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.internal.storage.file.FileRepository;
 import org.eclipse.jgit.lib.CommitBuilder;
+import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
@@ -77,6 +79,7 @@ import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.PushResult;
 import org.eclipse.jgit.transport.RemoteRefUpdate;
+import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
@@ -793,6 +796,45 @@ class StoreWriterDraftTest {
             } finally {
                 if (reused.isOk()) {
                     Objects.requireNonNull(reused.value()).close();
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-2: a clone whose origin URL cannot be parsed is refused as a clone of another repository")
+        void refusesCloneWithUnparsableOrigin(@Remote LocalRemote remote) throws Exception {
+            var gitDir = temp.resolve(word() + ".git");
+            var operations = new JGitRepositoryOperations(RemotePolicy.localOnly());
+            var clock = Clock.fixed(time(), ZoneOffset.UTC);
+            var configuration = configuration(null);
+            var user = user(null);
+            var mine = registered(remote);
+            var providers = new StoreProviders(TestKeys.ed25519().source(), persons, null);
+            value(StoreWriter.open(mine, gitDir, user, configuration, List.of(), providers, operations, clock)).close();
+            // JGit 8.0.0 URIish throws URISyntaxException for an escape that is no hex pair, and RemoteConfig parses
+            // every URL of the remote it reads
+            var unparsable = "https://git.example/" + word() + "%zz";
+            try (Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build()) {
+                var config = clone.getConfig();
+                config.setString(ConfigConstants.CONFIG_REMOTE_SECTION, Constants.DEFAULT_REMOTE_NAME,
+                        ConfigConstants.CONFIG_KEY_URL, unparsable);
+                config.save();
+            }
+
+            var refused = StoreWriter.open(mine, gitDir, user, configuration, List.of(), providers, operations, clock);
+
+            try {
+                var detail = Objects.requireNonNull(refused.detail(), "a refusal carries a detail");
+                assertAll(
+                        () -> assertThrows(URISyntaxException.class, () -> new URIish(unparsable), "the premise"),
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_A_REPOSITORY), refused.outcome(),
+                                "the clone is refused"),
+                        () -> assertEquals(mine.alias() + ": " + StoreWriter.FOREIGN_CLONE, detail,
+                                "the detail names the alias"),
+                        () -> assertFalse(detail.contains(unparsable), "no URL of the clone"));
+            } finally {
+                if (refused.isOk()) {
+                    Objects.requireNonNull(refused.value()).close();
                 }
             }
         }

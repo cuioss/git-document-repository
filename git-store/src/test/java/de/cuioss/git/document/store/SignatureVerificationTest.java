@@ -374,7 +374,7 @@ class SignatureVerificationTest {
     @DisplayName("GDR-STORE-14: a commit JGit cannot parse is the passed-on FAILED naming CorruptObjectException")
     void malformedCommit(String shape, @Remote LocalRemote remote) throws Exception {
         var reference = "refs/heads/" + word();
-        // JGit 7.8.1 RevCommit.parseFromObject reads a tree line that is no object id as InvalidObjectIdException, and
+        // JGit 8.0.0 RevCommit.parseFromObject reads a tree line that is no object id as InvalidObjectIdException, and
         // reads past the end of a commit that holds its tree line only (ArrayIndexOutOfBoundsException)
         String raw = shape.startsWith("tree id") ? "tree " + "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n\n"
                 : "tree " + ObjectId.zeroId().name() + "\n";
@@ -395,7 +395,7 @@ class SignatureVerificationTest {
     }
 
     /**
-     * A commit whose tree header and parent header name one object: JGit 7.8.1 {@code RevCommit.parseCanonical} looks
+     * A commit whose tree header and parent header name one object: JGit 8.0.0 {@code RevCommit.parseCanonical} looks
      * the tree up first ({@code RevWalk.lookupTree}), which puts a {@code RevTree} of that id into the pool of the walk,
      * and then casts the pooled object of the parent id to {@code RevCommit} ({@code RevWalk.lookupCommit}), a
      * {@link ClassCastException}. {@code RepositoryReader} of {@code git-core} turns it into a {@code CorruptObjectException}, so the
@@ -440,7 +440,7 @@ class SignatureVerificationTest {
     }
 
     @Test
-    // JGit 7.8.1 RawParseUtils.parsePersonIdent hands the seconds of the committer line to Instant.ofEpochSecond, which
+    // JGit 8.0.0 RawParseUtils.parsePersonIdent hands the seconds of the committer line to Instant.ofEpochSecond, which
     // throws DateTimeException beyond Instant.MAX; the committer is read only for a signature that verifies, at whose
     // time the validity of the key is checked, and RepositoryReader.committer of git-core converts it into a
     // CorruptObjectException

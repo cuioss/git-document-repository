@@ -64,7 +64,7 @@ import org.jspecify.annotations.Nullable;
  * system property when it is set and otherwise the default of {@code conf/net.properties} under {@code java.home}.</li>
  * <li>{@value #TLS_DEBUG_PROPERTY} set to a value that can print the plaintext of TLS records ({@value #TLS_DEBUG}),
  * read as the system property on every credentialed request, the only source {@code sun.security.ssl.SSLLogger} reads
- * (OpenJDK 21 and 25). The plaintext of a record, the request with its {@code Authorization} header included, is
+ * (OpenJDK 25.0.3). The plaintext of a record, the request with its {@code Authorization} header included, is
  * printed under the checkpoint {@code plaintext} ({@code SSLCipher}, OpenJDK 25), which {@code SSLLogger} turns on
  * for an empty value (every checkpoint, through {@code System.getLogger("javax.net.ssl")}), for a value containing
  * {@code all} and for a value containing {@code plaintext}; these are refused. A value containing {@code ssl} or
@@ -260,20 +260,20 @@ final class TimestampTransport {
     StoreResult<byte[]> post(byte[] request) {
         // the JDK HttpClient writes the complete request headers, Authorization included and not redacted, to its
         // logger when jdk.httpclient.HttpClient.log names headers or all (Log and Http1Request of java.net.http,
-        // OpenJDK 21 and 25); a bearer token must never reach a log (GDR-NFR-3)
+        // OpenJDK 25.0.3); a bearer token must never reach a log (GDR-NFR-3)
         if (bearer != null
                 && headerLoggingEnabled(effectiveClientLog(System.getProperty(CLIENT_LOG_PROPERTY), javaHome))) {
             return StoreResult.of(StoreOutcome.REFUSED, HEADER_LOGGING);
         }
         // the JDK TLS implementation prints the plaintext of every record, the request headers included, when
-        // javax.net.debug turns on its checkpoint plaintext (SSLLogger, OpenJDK 21 and 25; SSLCipher, OpenJDK 25)
+        // javax.net.debug turns on its checkpoint plaintext (SSLLogger and SSLCipher, OpenJDK 25.0.3)
         if (bearer != null && tlsDebugEnabled(System.getProperty(TLS_DEBUG_PROPERTY))) {
             return StoreResult.of(StoreOutcome.REFUSED, TLS_DEBUG);
         }
         HttpClient client;
         try {
             client = clients.apply(url);
-        } catch (IllegalStateException | IllegalArgumentException e) {
+        } catch (IllegalStateException | IllegalArgumentException _) {
             // SharedHttpClient: the default TLS context is not available (IllegalStateException), or the builder of
             // cui-http 3.2 refuses (IllegalArgumentException); the holder published nothing, so the next request
             // tries again. The message is not kept: it may name the URL (GDR-NFR-3)
@@ -302,12 +302,12 @@ final class TimestampTransport {
         } catch (IOException e) {
             if (interruption(e)) {
                 // ResponseSubscribers.HttpResponseInputStream turns an interrupt of the blocking body read into an
-                // IOException caused by the InterruptedException (OpenJDK 21); the interrupt is the caller's
+                // IOException caused by the InterruptedException (OpenJDK 25.0.3); the interrupt is the caller's
                 Thread.currentThread().interrupt();
                 return StoreResult.of(StoreOutcome.UNAVAILABLE, INTERRUPTED);
             }
             return StoreResult.of(StoreOutcome.UNAVAILABLE, UNREACHABLE);
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             return StoreResult.of(StoreOutcome.UNAVAILABLE, INTERRUPTED);
         }
@@ -315,7 +315,7 @@ final class TimestampTransport {
 
     /**
      * Reads the reply body within the deadline of the request. {@link HttpRequest.Builder#timeout(Duration)} covers
-     * the wait for the response headers only (its Javadoc in OpenJDK 21 and 25: "If the response is not received
+     * the wait for the response headers only (its Javadoc in OpenJDK 25: "If the response is not received
      * within the specified timeout"), and a body read through {@link HttpResponse.BodyHandlers#ofInputStream()} blocks
      * as long as the authority stalls; so the body is closed when the deadline passes, which ends the blocked read.
      * <p>
@@ -385,7 +385,7 @@ final class TimestampTransport {
      * Returns the value of {@value #CLIENT_LOG_PROPERTY} the JDK {@link HttpClient} reads when it initialises its
      * logging: {@code jdk.internal.net.http.common.Log} takes it through {@code sun.net.NetProperties}, which returns
      * the system property when it is set and otherwise the default of {@code conf/net.properties} under
-     * {@code java.home} (OpenJDK 21). A missing or unreadable file gives no default.
+     * {@code java.home} (OpenJDK 25.0.3). A missing or unreadable file gives no default.
      *
      * @param systemValue the system property, or {@code null} when it is not set
      * @param javaHome    the {@code java.home} directory, or {@code null} for none
@@ -398,7 +398,7 @@ final class TimestampTransport {
         var defaults = new Properties();
         try (InputStream in = Files.newInputStream(javaHome.resolve("conf").resolve("net.properties"))) {
             defaults.load(in);
-        } catch (IOException | IllegalArgumentException e) {
+        } catch (IOException | IllegalArgumentException _) {
             // a file the JDK cannot read either holds no default
             return null;
         }
@@ -408,7 +408,7 @@ final class TimestampTransport {
     private static void closeQuietly(InputStream body) {
         try {
             body.close();
-        } catch (IOException e) {
+        } catch (IOException _) {
             // the read that waits on the body ends either way; the outcome is UNAVAILABLE
         }
     }
@@ -436,7 +436,7 @@ final class TimestampTransport {
 
     /**
      * Tells whether a value of {@value #TLS_DEBUG_PROPERTY} is refused for a credentialed request: set and empty
-     * ({@code sun.security.ssl.SSLLogger} then turns on every checkpoint, OpenJDK 21 and 25), or containing
+     * ({@code sun.security.ssl.SSLLogger} then turns on every checkpoint, OpenJDK 25.0.3), or containing
      * {@code all}, {@code plaintext}, {@code ssl} or {@code keygen}, compared case-insensitively. {@code SSLLogger}
      * matches the options as substrings of the whole value, as here; {@code all} and {@code plaintext} turn on the
      * checkpoint that prints the plaintext of a record, {@code ssl} and {@code keygen} are refused as well because the

@@ -796,7 +796,7 @@ class AnchorEngineTest {
         }
 
         /**
-         * Writes a commit JGit 7.8.1 cannot parse into a repository, a shape of {@link MalformedObjects}, and points a
+         * Writes a commit JGit 8.0.0 cannot parse into a repository, a shape of {@link MalformedObjects}, and points a
          * reference at it through an annotated tag: a tree line that is no object id ({@code InvalidObjectIdException}
          * of {@code RevCommit.parseCanonical}), a commit that ends after its tree line
          * ({@code ArrayIndexOutOfBoundsException}), or a parent line naming the id of the tree line, which the walk
@@ -873,7 +873,7 @@ class AnchorEngineTest {
         }
 
         /**
-         * A notes tree that ends inside an entry ends phase one of a due check as {@code INCOMPLETE}: JGit 7.8.1
+         * A notes tree that ends inside an entry ends phase one of a due check as {@code INCOMPLETE}: JGit 8.0.0
          * {@code CanonicalTreeParser} reads past its end ({@code ArrayIndexOutOfBoundsException}), which
          * {@code AnchorNotes.notes} converts into a {@code CorruptObjectException}. JGit's transport walks every tree it
          * packs, so the notes commit is written into the clone itself, and the fetch of the due check is scripted to
@@ -900,7 +900,7 @@ class AnchorEngineTest {
 
         /**
          * A newest checkpoint whose tree ends inside its one entry {@code refs} ends phase one of a due check as
-         * {@code INCOMPLETE}: JGit 7.8.1 {@code CanonicalTreeParser} reads past its end
+         * {@code INCOMPLETE}: JGit 8.0.0 {@code CanonicalTreeParser} reads past its end
          * ({@code ArrayIndexOutOfBoundsException}), which {@code Checkpoints.refsFileBlob} converts into a
          * {@code CorruptObjectException}. JGit's transport walks every tree it packs, so the checkpoint is written into
          * the clone itself, and the fetch of the due check is scripted to leave the clone unchanged.
@@ -928,7 +928,7 @@ class AnchorEngineTest {
 
         /**
          * A version commit whose committer time lies beyond {@link Instant#MAX} ends phase one of a due check as
-         * {@code INCOMPLETE}: JGit 7.8.1 {@code RawParseUtils.parsePersonIdent} hands the seconds to
+         * {@code INCOMPLETE}: JGit 8.0.0 {@code RawParseUtils.parsePersonIdent} hands the seconds to
          * {@code Instant.ofEpochSecond} ({@code DateTimeException}), which {@code RepositoryReader.committer} converts
          * into a {@code CorruptObjectException}. JGit's transport does not read the committer line, so the commit
          * reaches the clone through the fetch.
@@ -1005,7 +1005,7 @@ class AnchorEngineTest {
                 fixture.anchors().beforeNextObtain(() -> {
                     try {
                         awaited.set(release.await(WAIT.toSeconds(), TimeUnit.SECONDS));
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         awaited.set(false);
                         Thread.currentThread().interrupt();
                     }
@@ -1058,7 +1058,7 @@ class AnchorEngineTest {
             try (var fixture = open(remote)) {
                 List<String> received = new CopyOnWriteArrayList<>();
                 var observer = observe(fixture.writer());
-                try (var subscription = fixture.writer().subscribe(StoreReferences.MAIN,
+                try (var _ = fixture.writer().subscribe(StoreReferences.MAIN,
                              (branch, commitId) -> received.add(commitId))) {
                     var moved = commit(repository, StoreReferences.MAIN, main);
                     var thrown = new IllegalStateException(word());
@@ -1349,7 +1349,7 @@ class AnchorEngineTest {
                     occupied.countDown();
                     try {
                         assertTrue(busy.await(WAIT.toSeconds(), TimeUnit.SECONDS), "the test frees the executor");
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     }
                 });
@@ -1483,7 +1483,7 @@ class AnchorEngineTest {
                     occupied.countDown();
                     try {
                         assertTrue(busy.await(WAIT.toSeconds(), TimeUnit.SECONDS), "the test frees the executor");
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     }
                 });
@@ -1541,7 +1541,7 @@ class AnchorEngineTest {
                     try {
                         // ends when shutdownNow interrupts it
                         new CountDownLatch(1).await(WAIT.toSeconds(), TimeUnit.SECONDS);
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     }
                 });

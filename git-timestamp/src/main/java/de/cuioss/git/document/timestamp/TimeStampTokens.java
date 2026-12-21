@@ -90,7 +90,7 @@ import org.jspecify.annotations.Nullable;
  * (<a href="https://www.rfc-editor.org/rfc/rfc5280#section-6">RFC 5280, 6</a>): the module assembles the candidate
  * paths itself from the exact signer through the certificates the token carries, by issuer and subject name, so two
  * intermediates of one subject name are both tried, and {@link CertPathValidator} of the type PKIX validates each.
- * {@code CertPathBuilder} is not used, because its PKIX implementation in OpenJDK (checked in OpenJDK 21) retrieves
+ * {@code CertPathBuilder} is not used, because its PKIX implementation in OpenJDK (checked in OpenJDK 25.0.3) retrieves
  * missing issuers over the Authority Information Access extension when the JVM enables it; no such retrieval takes
  * place. A signer of {@code timestamp.trust} that is self-issued (its subject is its issuer, RFC 5280, 6.1) is
  * validated the same way, as a path of itself alone anchored at itself, so the algorithm constraints of the JVM
@@ -240,7 +240,7 @@ final class TimeStampTokens {
      * <p>
      * The checks catch the exceptions the JDK documents for them by type and return the broken rule. An unchecked
      * exception of the platform that the JDK does not document is not caught and propagates unchanged. The one known,
-     * the {@code RuntimeException} "IPAddress cannot be parsed" OpenJDK 21 and 25 throw from
+     * the {@code RuntimeException} "IPAddress cannot be parsed" OpenJDK 25 throws from
      * {@link X509Certificate#getSubjectAlternativeNames()} for a signer certificate whose iPAddress of 32 octets has a
      * mask that is not contiguous, is not reached: the alternative names are read with {@link Der} first, and such a
      * certificate names nothing, so a token whose {@code tsa} is not a {@code directoryName} is
@@ -257,7 +257,7 @@ final class TimeStampTokens {
         Objects.requireNonNull(trust, "trust");
         try {
             return StoreResult.ok(check(token, trust));
-        } catch (Der.DerException e) {
+        } catch (Der.DerException _) {
             return StoreResult.of(StoreOutcome.SIGNATURE_INVALID, UNREADABLE);
         } catch (Rejected e) {
             return StoreResult.of(StoreOutcome.SIGNATURE_INVALID, e.detail());
@@ -334,7 +334,7 @@ final class TimeStampTokens {
                         instanceof X509Certificate x509) {
                     certificates.add(x509);
                 }
-            } catch (CertificateException e) {
+            } catch (CertificateException _) {
                 throw new Der.DerException("certificate unreadable");
             }
         }
@@ -432,7 +432,7 @@ final class TimeStampTokens {
         byte[] encoded;
         try {
             encoded = candidate.getEncoded();
-        } catch (CertificateException e) {
+        } catch (CertificateException _) {
             return false;
         }
         for (EssCertId identifier : identifiers) {
@@ -459,9 +459,9 @@ final class TimeStampTokens {
             if (!verifier.verify(signer.signature())) {
                 throw new Rejected(SIGNATURE_MISMATCH);
             }
-        } catch (NoSuchAlgorithmException e) {
+        } catch (NoSuchAlgorithmException _) {
             throw new Rejected(ALGORITHM_UNSUPPORTED);
-        } catch (GeneralSecurityException e) {
+        } catch (GeneralSecurityException _) {
             // a key that does not fit the algorithm, or a signature value that is no valid encoding
             throw new Rejected(SIGNATURE_MISMATCH);
         }
@@ -523,7 +523,7 @@ final class TimeStampTokens {
         Collection<List<?>> alternatives;
         try {
             alternatives = certificate.getSubjectAlternativeNames();
-        } catch (CertificateParsingException e) {
+        } catch (CertificateParsingException _) {
             // the one exception X509Certificate.getSubjectAlternativeNames() documents: an extension that cannot be
             // decoded names nothing; an unchecked exception of the provider propagates (see verify)
             return false;
@@ -542,11 +542,11 @@ final class TimeStampTokens {
 
     /**
      * Whether the platform can render every subject alternative name of the certificate, read with {@link Der} before
-     * {@link X509Certificate#getSubjectAlternativeNames()} is called. OpenJDK 21 {@code X509CertImpl.makeAltNames}
+     * {@link X509Certificate#getSubjectAlternativeNames()} is called. OpenJDK 25.0.3 {@code X509CertImpl.makeAltNames}
      * renders an {@code iPAddress} through {@code IPAddressName.getName()}, which throws an {@code IOException} for an
      * address of 32 octets, an IPv6 address with a mask, whose mask bits are not contiguous ones followed by zeros, and
      * wraps it in a raw {@link RuntimeException} ("IPAddress cannot be parsed"; checked against
-     * {@code sun/security/x509/X509CertImpl.java} and {@code IPAddressName.java} of openjdk/jdk21u, and the same in
+     * {@code sun/security/x509/X509CertImpl.java} and {@code IPAddressName.java} of
      * OpenJDK 25.0.3). Such a name, like an extension that cannot be read, names nothing, so the token's {@code tsa} does
      * not name the signer and the proof is {@link StoreOutcome#SIGNATURE_INVALID}, with no unchecked exception to catch.
      * Every other length of an {@code iPAddress} is rendered or refused as a {@link CertificateParsingException} by the
@@ -569,14 +569,14 @@ final class TimeStampTokens {
                 }
             }
             return true;
-        } catch (Der.DerException e) {
+        } catch (Der.DerException _) {
             return false;
         }
     }
 
     /**
      * Whether the mask of an IPv6 {@code iPAddress} with a mask (32 octets) is a run of ones followed by zeros only,
-     * the check of OpenJDK 21 {@code IPAddressName.getName()}; an address of another length has no such check.
+     * the check of OpenJDK 25.0.3 {@code IPAddressName.getName()}; an address of another length has no such check.
      */
     private static boolean contiguousMask(byte[] address) {
         if (address.length != 2 * IPV6_OCTETS) {
@@ -609,7 +609,7 @@ final class TimeStampTokens {
                 return false;
             }
             return new X500Principal(inner.encoded()).equals(certificate.getSubjectX500Principal());
-        } catch (Der.DerException | IllegalArgumentException e) {
+        } catch (Der.DerException | IllegalArgumentException _) {
             return false;
         }
     }
@@ -734,7 +734,7 @@ final class TimeStampTokens {
             try {
                 one = new URI(first);
                 two = new URI(second);
-            } catch (URISyntaxException e) {
+            } catch (URISyntaxException _) {
                 return false;
             }
             if (one.getScheme() == null || two.getScheme() == null || one.getHost() == null
@@ -785,7 +785,7 @@ final class TimeStampTokens {
             try {
                 // an address of octets is never looked up
                 return InetAddress.getByAddress(content).getHostAddress();
-            } catch (UnknownHostException e) {
+            } catch (UnknownHostException _) {
                 return null;
             }
         }
@@ -794,7 +794,7 @@ final class TimeStampTokens {
         private static @Nullable String registeredId(byte[] content) {
             try {
                 return Der.parse(Der.tlv(Der.TAG_OID, content)).oid();
-            } catch (Der.DerException e) {
+            } catch (Der.DerException _) {
                 return null;
             }
         }
@@ -803,7 +803,7 @@ final class TimeStampTokens {
         private static byte @Nullable [] content(byte[] encoded) {
             try {
                 return Der.parse(encoded.clone()).content();
-            } catch (Der.DerException e) {
+            } catch (Der.DerException _) {
                 return null;
             }
         }
@@ -818,7 +818,7 @@ final class TimeStampTokens {
         List<String> purposes;
         try {
             purposes = certificate.getExtendedKeyUsage();
-        } catch (CertificateParsingException e) {
+        } catch (CertificateParsingException _) {
             throw new Rejected(NOT_TIMESTAMPING);
         }
         if (critical == null || !critical.contains(EXTENDED_KEY_USAGE)
@@ -857,7 +857,7 @@ final class TimeStampTokens {
             try {
                 signer.checkValidity(date);
                 return;
-            } catch (CertificateException e) {
+            } catch (CertificateException _) {
                 throw new Rejected(UNTRUSTED);
             }
         }
@@ -890,7 +890,7 @@ final class TimeStampTokens {
         PKIXParameters parameters;
         try {
             parameters = new PKIXParameters(trustAnchors);
-        } catch (InvalidAlgorithmParameterException e) {
+        } catch (InvalidAlgorithmParameterException _) {
             // only an empty set of anchors is refused, and timestamp.trust is never empty
             throw new Rejected(UNTRUSTED);
         }
@@ -905,7 +905,7 @@ final class TimeStampTokens {
      * certificates the token carries. {@code CertPathBuilder} is not used: the PKIX builder of OpenJDK fetches a
      * missing issuer from the {@code caIssuers} URI of the Authority Information Access extension when the JVM runs
      * with {@code com.sun.security.enableAIAcaIssuers=true}, a flag {@code sun.security.provider.certpath.Builder}
-     * reads once into a static final field (checked in OpenJDK 21), so it cannot be switched off for one call; newer
+     * reads once into a static final field (checked in OpenJDK 25.0.3), so it cannot be switched off for one call; newer
      * updates fetch only from a URI {@code com.sun.security.allowedAIALocations} admits (observed in OpenJDK 25.0.3),
      * which an application may set as well. {@link CertPathValidator} validates each candidate and fetches nothing.
      * <p>
@@ -985,7 +985,7 @@ final class TimeStampTokens {
             try {
                 validator.validate(factory.generateCertPath(List.copyOf(path)), parameters);
                 return true;
-            } catch (CertificateException | CertPathValidatorException | InvalidAlgorithmParameterException e) {
+            } catch (CertificateException | CertPathValidatorException | InvalidAlgorithmParameterException _) {
                 return false;
             }
         }
@@ -1097,7 +1097,7 @@ final class TimeStampTokens {
                             && Arrays.equals(Der.parse(Der.parse(extension).octets()).octets(), sid.content());
                 }
                 return false;
-            } catch (Der.DerException e) {
+            } catch (Der.DerException _) {
                 return false;
             }
         }
@@ -1105,7 +1105,7 @@ final class TimeStampTokens {
         private static boolean sameName(byte[] encoded, X500Principal name) {
             try {
                 return new X500Principal(encoded).equals(name);
-            } catch (IllegalArgumentException e) {
+            } catch (IllegalArgumentException _) {
                 return false;
             }
         }

@@ -62,7 +62,7 @@ import org.openjdk.jol.info.GraphLayout;
  * {@code DfsBlockCache}, is shared with the writer and not retained by the entries. The figure is relative to the value
  * type of the contributor, here a field map per document. A lower bound, two strings per field, checks that JOL reached
  * the entries at all. JOL 0.17 cannot read the field offsets of record classes through
- * {@code Unsafe.objectFieldOffset} on Java 21 or 25, so the Surefire configuration of {@code git-store} sets
+ * {@code Unsafe.objectFieldOffset} on Java 25, so the Surefire configuration of {@code git-store} sets
  * {@code jol.magicFieldOffset=true}.
  */
 @EnableGeneratorController

@@ -42,7 +42,7 @@ import org.eclipse.jgit.util.sha1.Sha1CollisionException;
 
 /**
  * Writes a blob from a stream and reads one back as a stream, bounded by a limit (GDR-CORE-16; checked against JGit
- * 7.8.1.202611041320-r). A blob stored whole is never held whole in memory, unless it is smaller than
+ * 8.0.0.202612020050-r). A blob stored whole is never held whole in memory, unless it is smaller than
  * {@link #STREAM_FILE_THRESHOLD_BYTES}; a blob stored as a pack delta is rebuilt in memory on a read (see
  * <b>Read</b>).
  * <p>
@@ -53,7 +53,7 @@ import org.eclipse.jgit.util.sha1.Sha1CollisionException;
  * {@code ObjectInserter.newPackParser(InputStream)} and {@code PackParser.parse}: the pack header (version 2, one
  * object), the type-and-size header of the blob for the declared length, the content deflated through one
  * {@link Deflater} in buffer-sized steps, and the SHA-1 trailer over everything before it. No thread, no temporary file
- * of its own and no {@code org.eclipse.jgit.internal} type is involved. JGit 7.8.1 {@code PackParser} streams a whole
+ * of its own and no {@code org.eclipse.jgit.internal} type is involved. JGit 8.0.0 {@code PackParser} streams a whole
  * blob through its digest in buffer-sized reads and verifies the pack checksum, and the parser of a repository on disk
  * ({@code ObjectDirectoryPackParser}) writes the pack into its own temporary file, which it deletes on every failure,
  * before it moves pack and index into {@code objects/pack}; the parser of an in-memory repository
@@ -65,7 +65,7 @@ import org.eclipse.jgit.util.sha1.Sha1CollisionException;
  * what it received, so nothing is written or referenced. The generator computes the blob id while it streams
  * ({@code org.eclipse.jgit.util.sha1.SHA1}, collision detection on) and, before the trailer, asks the repository
  * whether it holds the blob ({@code ObjectReader.has(AnyObjectId)}, which reads no content); an existing blob ends the parse and its
- * id is returned, no second copy written. This mirrors JGit 7.8.1 {@code ObjectDirectoryInserter.insert}, which skips
+ * id is returned, no second copy written. This mirrors JGit 8.0.0 {@code ObjectDirectoryInserter.insert}, which skips
  * an existing object by its id, and keeps the parser's collision check from opening the existing copy, which it would
  * do on the parser's own reader with the process-wide stream-file threshold (50 MiB by default) and so hold a duplicate
  * below that size in memory. Two writes of the same content racing each other may both pass the check and reach the
@@ -76,7 +76,7 @@ import org.eclipse.jgit.util.sha1.Sha1CollisionException;
  * {@link RepositoryReader#openBlob(ObjectReader, AnyObjectId, long, int)} with the stream-file threshold of the
  * caller's reader lowered to {@link #STREAM_FILE_THRESHOLD_BYTES} for that open only; no process-wide setting, such as
  * JGit's {@code WindowCacheConfig}, is changed. A loose object or a whole packed object of at least that threshold
- * streams; a deltified packed object is rebuilt in memory by JGit 7.8.1 {@code Pack.load} whatever the threshold, and
+ * streams; a deltified packed object is rebuilt in memory by JGit 8.0.0 {@code Pack.load} whatever the threshold, and
  * an object below the threshold is held whole. An exception JGit raises while the caller reads the returned stream
  * surfaces as an {@link IOException} of the stream.
  * <p>
@@ -88,7 +88,7 @@ import org.eclipse.jgit.util.sha1.Sha1CollisionException;
 public final class BlobStreams {
 
     /**
-     * The largest blob this class writes, in bytes: {@code Integer.MAX_VALUE - 8}, the cap of JGit 7.8.1
+     * The largest blob this class writes, in bytes: {@code Integer.MAX_VALUE - 8}, the cap of JGit 8.0.0
      * {@code PackParser.checkIfTooLarge}, which refuses any larger object in a pack even with no size limit set.
      *
      * @since 0.1
@@ -225,7 +225,7 @@ public final class BlobStreams {
      * <li>{@link GitOutcome#OK}: the value is the open blob, which the caller closes;</li>
      * <li>{@link GitOutcome#REFUSED_BY_POLICY} with detail {@code blob: larger than the limit}: the object under the id
      * is larger than the limit and was not opened, also when it is no blob, such as a non-empty tree with limit 0,
-     * because the size is asked before the type is checked (JGit 7.8.1 {@code WindowCursor.getObjectSize} and
+     * because the size is asked before the type is checked (JGit 8.0.0 {@code WindowCursor.getObjectSize} and
      * {@code DfsReader.getObjectSize} ignore the type hint);</li>
      * <li>{@link GitOutcome#NOT_FOUND} with detail {@code blob: not found}: the reader's repository holds no object
      * under the id, or one within the limit that is no blob;</li>
@@ -251,7 +251,7 @@ public final class BlobStreams {
             }
             ObjectStream opened = stream.get();
             return GitResult.ok(new OpenBlob(blob.name(), opened.getSize(), opened));
-        } catch (MissingObjectException | IncorrectObjectTypeException e) {
+        } catch (MissingObjectException | IncorrectObjectTypeException _) {
             return GitResult.of(GitOutcome.NOT_FOUND, BLOB + ": not found");
         } catch (IOException e) {
             return JGitRepositoryOperations.failure(e);
@@ -293,7 +293,7 @@ public final class BlobStreams {
      * of the declared length, the content deflated in buffer-sized steps and the SHA-1 trailer of the pack. It checks
      * the declared length and, before the trailer, whether the repository already holds the blob; each ends the stream
      * with one of the private exceptions below, which {@code write} maps to its outcome. The pack format is the one
-     * JGit 7.8.1 {@code PackParser.readPackHeader}, {@code indexOneObject} and {@code readPackFooter} read.
+     * JGit 8.0.0 {@code PackParser.readPackHeader}, {@code indexOneObject} and {@code readPackFooter} read.
      */
     static final class PackStream extends InputStream {
 
@@ -430,7 +430,7 @@ public final class BlobStreams {
 
         /**
          * Ends the parse for a blob the repository holds, or emits the pack checksum. The lookup is the existence-only
-         * {@code ObjectReader.has(AnyObjectId)}: JGit 7.8.1.202611041320-r {@code WindowCursor} and {@code DfsReader}
+         * {@code ObjectReader.has(AnyObjectId)}: JGit 8.0.0.202612020050-r {@code WindowCursor} and {@code DfsReader}
          * override it to look the id up in the indexes, while {@code has(AnyObjectId, int)} opens the object and would
          * load a whole packed duplicate below the stream-file threshold. The id is that of a blob header, so an object
          * under it is the blob; a colliding content is caught by the collision detection of the blob digest.

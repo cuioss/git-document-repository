@@ -46,7 +46,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * A file system of directories only, whose every directory opens for listing and then fails while its entries are
  * iterated: the iterator of the {@link DirectoryStream} throws {@link DirectoryIteratorException} wrapping the given
- * {@link IOException}, as the {@code DirectoryStream} contract of JDK 21 specifies for an I/O error during the
+ * {@link IOException}, as the {@code DirectoryStream} contract of JDK 25 specifies for an I/O error during the
  * iteration. A real file system reports such an error only on a failing device, so it is forced here.
  * <p>
  * Every path of the file system is a directory; resolving a name returns another directory. Every operation a listing

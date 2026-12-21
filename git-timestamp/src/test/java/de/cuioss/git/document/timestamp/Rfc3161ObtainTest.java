@@ -363,6 +363,35 @@ class Rfc3161ObtainTest {
     }
 
     @Test
+    @DisplayName("GDR-TSA-1: a request of a thread that is already interrupted is UNAVAILABLE as interrupted, the flag kept")
+    void shouldReportInterruptBeforeTheReply() throws Exception {
+        var transport = new TimestampTransport(authority.url(), null, client, Duration.ofSeconds(20));
+        AtomicReference<StoreResult<byte[]>> result = new AtomicReference<>();
+        var flagAfterwards = new AtomicBoolean();
+        // HttpClient.send waits for the reply interruptibly, so it throws InterruptedException for a thread whose flag
+        // is set when the wait begins (OpenJDK 25.0.3)
+        var sender = new Thread(() -> {
+            Thread.currentThread().interrupt();
+            try {
+                result.set(transport.post(encodedRequest()));
+                flagAfterwards.set(Thread.currentThread().isInterrupted());
+            } finally {
+                // the flag belongs to this thread alone; it is cleared so nothing else of the thread sees it
+                Thread.interrupted();
+            }
+        }, "interrupted before the reply");
+
+        sender.start();
+        sender.join(Duration.ofSeconds(10).toMillis());
+
+        assertFalse(sender.isAlive(), "the request ended");
+        assertAll(
+                () -> assertEquals(StoreOutcome.UNAVAILABLE, result.get().outcome(), "outcome"),
+                () -> assertEquals(TimestampTransport.INTERRUPTED, result.get().detail(), "detail"),
+                () -> assertTrue(flagAfterwards.get(), "the interrupt flag is set afterwards"));
+    }
+
+    @Test
     @DisplayName("GDR-TSA-1: an interrupt during the stalled body read is UNAVAILABLE as interrupted, the flag kept")
     void shouldReportInterruptedBodyRead() throws Exception {
         var transport = new TimestampTransport(authority.url(), null, client, Duration.ofSeconds(20));
@@ -451,7 +480,7 @@ class Rfc3161ObtainTest {
     private static void awaitQuietly(CountDownLatch latch) {
         try {
             latch.await();
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }
     }
@@ -477,7 +506,7 @@ class Rfc3161ObtainTest {
         var release = new CountDownLatch(1);
         // the scheduler closes last: its close awaits termination, so the blocked thread is released before it
         try (var scheduler = new ScheduledThreadPoolExecutor(1);
-             AutoCloseable unblock = () -> {
+             var _ = (AutoCloseable) () -> {
                  release.countDown();
                  scheduler.shutdownNow();
              }) {

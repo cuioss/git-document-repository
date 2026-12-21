@@ -83,7 +83,7 @@ import org.junit.jupiter.api.io.TempDir;
  * is seen, so the measurement cannot pass for want of events. The assertion depends on no heap size, so it holds under
  * the heap settings of every CI Java version.
  * <p>
- * The content is below the 50 MiB process-wide stream-file threshold of JGit 7.8.1, below which JGit loads a loose object
+ * The content is below the 50 MiB process-wide stream-file threshold of JGit 8.0.0, below which JGit loads a loose object
  * into memory when a push or a read opens it, so the test fails for an upload that stores the blob loose; the limit is
  * raised above it.
  * <p>
@@ -94,7 +94,7 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("StoreWriter binary streaming (GDR-STORE-27)")
 class BinaryStreamingTest {
 
-    /** The size of the content: 40 MiB, below the 50 MiB stream-file threshold of JGit 7.8.1. */
+    /** The size of the content: 40 MiB, below the 50 MiB stream-file threshold of JGit 8.0.0. */
     static final int CONTENT_BYTES = 40 * 1024 * 1024;
 
     /** The largest single allocation a phase may make: a quarter of the content. */

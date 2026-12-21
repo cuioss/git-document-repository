@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -63,6 +64,7 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
+import org.eclipse.jgit.transport.URIish;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -849,7 +851,29 @@ class KindConfigurationTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-1: no whitespace is stripped from a remote, as the registry and JGit 7.8.1 URIish keep it")
+        @DisplayName("GDR-FORMS-1: a remote JGit 8.0.0 URIish cannot parse is compared as its spelling in lower case")
+        void unparsableRemoteIsComparedAsSpelled() {
+            // JGit 8.0.0 URIish throws URISyntaxException for an escape that is no hex pair and NumberFormatException
+            // for a port beyond int
+            var badEscape = ORIGIN + "/" + name() + "%zz";
+            var badPort = "https://git.example:99999999999/" + name();
+
+            assertAll(
+                    () -> assertThrows(URISyntaxException.class, () -> new URIish(badEscape), "the premise: an escape"),
+                    () -> assertThrows(NumberFormatException.class, () -> new URIish(badPort), "the premise: a port"),
+                    () -> assertEquals(badEscape.toLowerCase(Locale.ROOT), KindConfiguration.normalisedRemote(badEscape),
+                            "an escape URIish refuses"),
+                    () -> assertEquals(KindConfiguration.normalisedRemote(badEscape),
+                            KindConfiguration.normalisedRemote(badEscape.toUpperCase(Locale.ROOT)),
+                            "its case does not make it another repository"),
+                    () -> assertEquals(badPort.toLowerCase(Locale.ROOT), KindConfiguration.normalisedRemote(badPort),
+                            "a port beyond int"),
+                    () -> assertNotEquals(KindConfiguration.normalisedRemote(badEscape),
+                            KindConfiguration.normalisedRemote(badPort), "two such remotes stay two repositories"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-1: no whitespace is stripped from a remote, as the registry and JGit 8.0.0 URIish keep it")
         void whitespaceIsPartOfTheRemote() {
             var path = "/" + name() + "/" + name();
             var key = KindConfiguration.normalisedRemote(path);

@@ -372,8 +372,8 @@ class CommitListenerTest {
         var onMain = new Recording();
         var text = content();
 
-        try (var writer = open(remote); var working = writer.subscribe(layout.working(), onWorking);
-             var main = writer.subscribe("main", onMain)) {
+        try (var writer = open(remote); var _ = writer.subscribe(layout.working(), onWorking);
+             var _ = writer.subscribe("main", onMain)) {
             var commit = saved(save(writer, author, layout.key(), layout.file(), text));
             var version = value(writer.finalizeVersion(persons.caller(author), ATTESTATION, layout.key()));
 
@@ -398,7 +398,7 @@ class CommitListenerTest {
         var layout = layout(remote.repository());
         var listener = new Recording();
 
-        try (var writer = open(remote); var subscription = writer.subscribe(layout.working(), listener)) {
+        try (var writer = open(remote); var _ = writer.subscribe(layout.working(), listener)) {
             List<String> outside = new ArrayList<>();
             ObjectId parent = layout.workingTip();
             for (int i = 0; i < 3; i++) {
@@ -425,7 +425,7 @@ class CommitListenerTest {
         var source = new LockingOnSign();
 
         try (var writer = open(remote, temp.resolve(word() + ".git"), source);
-             var subscription = writer.subscribe(layout.working(), listener)) {
+             var _ = writer.subscribe(layout.working(), listener)) {
             Path lock = writer.repository().getDirectory().toPath().resolve(layout.working() + ".lock");
             source.lockOnNextSign(lock);
             var commit = saved(save(writer, author, layout.key(), layout.file(), content()));
@@ -461,7 +461,7 @@ class CommitListenerTest {
                     throw thrown;
                 }
             };
-            try (var subscription = writer.subscribe(layout.working(), listener)) {
+            try (var _ = writer.subscribe(layout.working(), listener)) {
                 Map<String, String> second = new TreeMap<>(first);
                 second.put(layout.file(), content());
                 var unhanded = commit(remote.repository(), layout.working(), second, throwingOn);
@@ -494,7 +494,7 @@ class CommitListenerTest {
         var onMain = new Recording();
         var closed = new Recording();
 
-        try (var writer = open(remote); var main = writer.subscribe(StoreReferences.MAIN, onMain)) {
+        try (var writer = open(remote); var _ = writer.subscribe(StoreReferences.MAIN, onMain)) {
             writer.subscribe(layout.working(), closed).close();
 
             saved(save(writer, author, layout.key(), layout.file(), content()));
@@ -519,7 +519,7 @@ class CommitListenerTest {
 
         try (var writer = open(remote)) {
             var first = writer.subscribe(layout.working(), throwing);
-            try (var second = writer.subscribe(layout.working(), after)) {
+            try (var _ = writer.subscribe(layout.working(), after)) {
                 var key = layout.key();
                 var file = layout.file();
                 var text = content();
@@ -585,7 +585,7 @@ class CommitListenerTest {
         var thrown = new IllegalStateException(content());
         var onWorking = new Recording();
 
-        try (var writer = open(remote); var subscription = writer.subscribe(layout.working(), onWorking)) {
+        try (var writer = open(remote); var _ = writer.subscribe(layout.working(), onWorking)) {
             value(writer.draft(persons.caller(author), layout.key(),
                     List.of(new GitTreeEdit.Put(layout.file(), content().getBytes(StandardCharsets.UTF_8))), word()));
             Map<String, String> tree = new TreeMap<>(layout.workingTree());
@@ -624,7 +624,7 @@ class CommitListenerTest {
             throw listenerFailure;
         };
 
-        try (var writer = open(remote); var subscription = writer.subscribe(layout.working(), throwing)) {
+        try (var writer = open(remote); var _ = writer.subscribe(layout.working(), throwing)) {
             value(writer.draft(persons.caller(author), layout.key(),
                     List.of(new GitTreeEdit.Put(layout.file(), content().getBytes(StandardCharsets.UTF_8))), word()));
             Map<String, String> tree = new TreeMap<>(layout.workingTree());
@@ -663,7 +663,7 @@ class CommitListenerTest {
             Map<String, String> mainTree = new TreeMap<>(Map.of(word() + ".txt", content()));
             var moved = commit(remote.repository(), StoreReferences.MAIN, mainTree, layout.mainTip());
             source.fail();
-            try (var subscription = writer.subscribe(StoreReferences.MAIN, onMain)) {
+            try (var _ = writer.subscribe(StoreReferences.MAIN, onMain)) {
                 var key = layout.key();
                 var caller = persons.caller(author);
                 var failure = assertThrows(IllegalStateException.class,
@@ -696,7 +696,7 @@ class CommitListenerTest {
                 }
                 calls.add("end " + commitId);
             };
-            try (var subscription = writer.subscribe(layout.working(), saving)) {
+            try (var _ = writer.subscribe(layout.working(), saving)) {
                 var outer = saved(save(writer, author, layout.key(), layout.file(), content()));
 
                 var innerCommit = saved(inner.getFirst());
@@ -724,7 +724,7 @@ class CommitListenerTest {
         var dispatch = new ListenerDispatch(word(), repository);
         var listener = new Recording();
 
-        try (var subscription = dispatch.subscribe(branch, listener)) {
+        try (var _ = dispatch.subscribe(branch, listener)) {
             var first = commit(repository, branch, files(), mainTip);
             var second = commit(repository, branch, files(), first);
 
@@ -737,7 +737,7 @@ class CommitListenerTest {
     }
 
     /**
-     * A move onto a commit whose tree line is no object id: JGit 7.8.1 parses it with an unchecked exception, which
+     * A move onto a commit whose tree line is no object id: JGit 8.0.0 parses it with an unchecked exception, which
      * {@code RepositoryReader} converts into a {@code CorruptObjectException}, so the walk delivers nothing instead of
      * the exception reaching the caller of the operation.
      */
@@ -752,7 +752,7 @@ class CommitListenerTest {
         var listener = new Recording();
         var malformed = MalformedObjects.invalidTreeIdCommit(repository);
 
-        try (var subscription = dispatch.subscribe(branch, listener)) {
+        try (var _ = dispatch.subscribe(branch, listener)) {
             var updates = List.of(new StoreEvents.Update(branch, first.name(), malformed.name()));
 
             assertDoesNotThrow(() -> dispatch.moved(updates), "the walk throws nothing");
@@ -770,7 +770,7 @@ class CommitListenerTest {
         var dispatch = new ListenerDispatch(word(), repository);
         var listener = new Recording();
 
-        try (var subscription = dispatch.subscribe(branch, listener)) {
+        try (var _ = dispatch.subscribe(branch, listener)) {
             var saved = commit(repository, branch, files(), mainTip);
             commit(repository, StoreReferences.MAIN, files(), mainTip, saved);
 
@@ -792,14 +792,14 @@ class CommitListenerTest {
         Thread[] trigger = new Thread[1];
         Thread.State[] waiting = new Thread.State[1];
 
-        try (var subscription = dispatch.subscribe(branch, listener, () -> {
+        try (var _ = dispatch.subscribe(branch, listener, () -> {
                  moved[0] = commit(repository, branch, files(), tip);
                  trigger[0] = new Thread(() -> dispatch.moved(List.of(new StoreEvents.Update(branch, tip.name(),
                          moved[0].name()))));
                  trigger[0].start();
                  try {
                      ThreadStates.awaitParkedOrEnded(trigger[0], WAIT_SECONDS);
-                 } catch (InterruptedException e) {
+                 } catch (InterruptedException _) {
                      Thread.currentThread().interrupt();
                  }
                  waiting[0] = trigger[0].getState();
@@ -835,7 +835,7 @@ class CommitListenerTest {
             }
         };
 
-        try (var first = dispatch.subscribe(branch, failingOnce); var second = dispatch.subscribe(branch, after)) {
+        try (var _ = dispatch.subscribe(branch, failingOnce); var _ = dispatch.subscribe(branch, after)) {
             var one = commit(repository, branch, files(), tip);
             var two = commit(repository, branch, files(), one);
             var firstMove = List.of(new StoreEvents.Update(branch, tip.name(), two.name()));
@@ -884,7 +884,7 @@ class CommitListenerTest {
             }
         };
 
-        try (var subscription = dispatch.subscribe(branch, failingOnce)) {
+        try (var _ = dispatch.subscribe(branch, failingOnce)) {
             var one = commit(repository, branch, files(), tip);
             var two = commit(repository, branch, files(), one);
             var three = commit(repository, branch, files(), two);
@@ -950,9 +950,9 @@ class CommitListenerTest {
                 }
                 events.add("end " + commitId);
             };
-            try (var calling = writer.subscribe(StoreReferences.target(other), saving);
-                 var first = writer.subscribe(layout.working(), throwing);
-                 var second = writer.subscribe(layout.working(), skipped)) {
+            try (var _ = writer.subscribe(StoreReferences.target(other), saving);
+                 var _ = writer.subscribe(layout.working(), throwing);
+                 var _ = writer.subscribe(layout.working(), skipped)) {
                 var key = layout.key();
                 var file = layout.file();
                 var text = content();
@@ -1011,9 +1011,9 @@ class CommitListenerTest {
                 }
                 events.add("end " + commitId);
             };
-            try (var calling = writer.subscribe(StoreReferences.target(other), saving)) {
+            try (var _ = writer.subscribe(StoreReferences.target(other), saving)) {
                 var first = writer.subscribe(layout.working(), throwing);
-                try (var second = writer.subscribe(layout.working(), throwingOnce)) {
+                try (var _ = writer.subscribe(layout.working(), throwingOnce)) {
                     var key = layout.key();
                     var file = layout.file();
                     var text = content();
@@ -1105,7 +1105,7 @@ class CommitListenerTest {
             }
         };
 
-        try (var subscription = dispatch.subscribe(branch, failingOnSecond)) {
+        try (var _ = dispatch.subscribe(branch, failingOnSecond)) {
             point(repository, branch, merge);
             var mergeMove = List.of(new StoreEvents.Update(branch, tip.name(), merge.name()));
             var failure = assertThrows(IllegalStateException.class, () -> dispatch.moved(mergeMove),
@@ -1136,7 +1136,7 @@ class CommitListenerTest {
             throw new StackOverflowError();
         };
 
-        try (var subscription = dispatch.subscribe(branch, exhausted)) {
+        try (var _ = dispatch.subscribe(branch, exhausted)) {
             var next = commit(repository, branch, files(), tip);
             var updates = List.of(new StoreEvents.Update(branch, tip.name(), next.name()));
 
@@ -1163,9 +1163,9 @@ class CommitListenerTest {
         var onX = new Recording();
         var onY = new Recording();
 
-        try (var xSubscription = dispatch.subscribe(xBranch, crossing(onX, xInside, bothInside, dispatch,
+        try (var _ = dispatch.subscribe(xBranch, crossing(onX, xInside, bothInside, dispatch,
                      new StoreEvents.Update(yBranch, y1.name(), y2.name())));
-             var ySubscription = dispatch.subscribe(yBranch, crossing(onY, yInside, bothInside, dispatch,
+             var _ = dispatch.subscribe(yBranch, crossing(onY, yInside, bothInside, dispatch,
                      new StoreEvents.Update(xBranch, x1.name(), x2.name())))) {
             point(repository, xBranch, x2);
             point(repository, yBranch, y2);
@@ -1205,7 +1205,7 @@ class CommitListenerTest {
                 bothInside.countDown();
                 try {
                     assertTrue(bothInside.await(WAIT_SECONDS, TimeUnit.SECONDS), "both listeners are inside");
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
                 dispatch.moved(List.of(other));
@@ -1238,7 +1238,7 @@ class CommitListenerTest {
                 inside.countDown();
                 try {
                     assertTrue(release.await(WAIT_SECONDS, TimeUnit.SECONDS), "released");
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
             }
@@ -1247,7 +1247,7 @@ class CommitListenerTest {
         var healthy = new Recording();
         List<IllegalStateException> failures = Collections.synchronizedList(new ArrayList<>());
 
-        try (var first = dispatch.subscribe(branch, throwing); var second = dispatch.subscribe(branch, healthy)) {
+        try (var _ = dispatch.subscribe(branch, throwing); var _ = dispatch.subscribe(branch, healthy)) {
             point(repository, branch, c3);
             var one = new Thread(() -> moveCatching(dispatch, branch, tip, c1, failures));
             one.start();
@@ -1317,8 +1317,8 @@ class CommitListenerTest {
         List<IllegalStateException> failures = Collections.synchronizedList(new ArrayList<>());
 
         // y is subscribed first, so of equal numbers its turn comes before the one of x
-        try (var ySubscription = dispatch.subscribe(yBranch, throwingOnce);
-             var xSubscription = dispatch.subscribe(xBranch, blockingOnce(onX, xInside, xRelease))) {
+        try (var _ = dispatch.subscribe(yBranch, throwingOnce);
+             var _ = dispatch.subscribe(xBranch, blockingOnce(onX, xInside, xRelease))) {
             point(repository, xBranch, x2);
             point(repository, yBranch, y2);
             var busy = new Thread(() -> dispatch.moved(List.of(new StoreEvents.Update(xBranch, x0.name(),
@@ -1385,8 +1385,8 @@ class CommitListenerTest {
         var xRelease = new CountDownLatch(1);
         var onX = new Recording();
 
-        try (var xSubscription = dispatch.subscribe(xBranch, blockingOnce(onX, xInside, xRelease));
-             var ySubscription = dispatch.subscribe(yBranch, throwingOnce)) {
+        try (var _ = dispatch.subscribe(xBranch, blockingOnce(onX, xInside, xRelease));
+             var _ = dispatch.subscribe(yBranch, throwingOnce)) {
             point(repository, xBranch, x2);
             point(repository, yBranch, y3);
             List<StoreEvents.Update> yFirstMove = List.of(new StoreEvents.Update(yBranch, y0.name(), y1.name()));
@@ -1427,7 +1427,7 @@ class CommitListenerTest {
         inside.countDown();
         try {
             assertTrue(release.await(WAIT_SECONDS, TimeUnit.SECONDS), "released");
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }
     }
@@ -1459,7 +1459,7 @@ class CommitListenerTest {
             inside.countDown();
             try {
                 assertTrue(version.await(WAIT_SECONDS, TimeUnit.SECONDS), "finalized");
-            } catch (InterruptedException e) {
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }
         });
@@ -1495,7 +1495,7 @@ class CommitListenerTest {
         }
         var listener = new Recording();
 
-        try (var second = open(remote, gitDir); var subscription = second.subscribe(layout.working(), listener)) {
+        try (var second = open(remote, gitDir); var _ = second.subscribe(layout.working(), listener)) {
             var nothingMoved = value(second.fetch());
             var commit = saved(save(second, author, layout.key(), layout.file(), content()));
 
@@ -1524,8 +1524,8 @@ class CommitListenerTest {
             throw thrown;
         };
 
-        try (var writer = open(remote); var first = writer.subscribe(layout.working(), throwing);
-             var second = writer.subscribe(layout.working(), skipped)) {
+        try (var writer = open(remote); var _ = writer.subscribe(layout.working(), throwing);
+             var _ = writer.subscribe(layout.working(), skipped)) {
             var key = layout.key();
             var file = layout.file();
             var text = content();
@@ -1564,8 +1564,8 @@ class CommitListenerTest {
         var listener = new Recording();
 
         try (var writer = open(remote);
-             var index = value(StoreIndex.open(writer, Map.of(layout.key().collection(), contributor)));
-             var subscription = writer.subscribe(layout.working(), listener)) {
+             var _ = value(StoreIndex.open(writer, Map.of(layout.key().collection(), contributor)));
+             var _ = writer.subscribe(layout.working(), listener)) {
             failing.set(true);
             var key = layout.key();
             var file = layout.file();
@@ -1616,11 +1616,11 @@ class CommitListenerTest {
         var listener = new Recording();
 
         try (var writer = open(remote);
-             var first = value(StoreIndex.open(writer,
+             var _ = value(StoreIndex.open(writer,
                      Map.of(key.collection(), throwingOn(key, failing, "first", calls, firstThrown))));
-             var second = value(StoreIndex.open(writer,
+             var _ = value(StoreIndex.open(writer,
                      Map.of(key.collection(), throwingOn(key, failing, "second", calls, secondThrown))));
-             var subscription = writer.subscribe(layout.working(), listener)) {
+             var _ = writer.subscribe(layout.working(), listener)) {
             failing.set(true);
             var file = layout.file();
             var text = content();
@@ -1665,9 +1665,9 @@ class CommitListenerTest {
         var thrown = new IllegalStateException(content());
 
         try (var writer = open(remote);
-             var first = value(StoreIndex.open(writer,
+             var _ = value(StoreIndex.open(writer,
                      Map.of(key.collection(), throwingOn(key, failing, "first", calls, thrown))));
-             var second = value(StoreIndex.open(writer,
+             var _ = value(StoreIndex.open(writer,
                      Map.of(key.collection(), throwingOn(key, failing, "second", calls, thrown))))) {
             failing.set(true);
             var file = layout.file();
@@ -1694,8 +1694,8 @@ class CommitListenerTest {
             throw thrown;
         };
 
-        try (var writer = open(remote); var first = writer.subscribe(layout.working(), throwing);
-             var second = writer.subscribe(layout.working(), later)) {
+        try (var writer = open(remote); var _ = writer.subscribe(layout.working(), throwing);
+             var _ = writer.subscribe(layout.working(), later)) {
             var key = layout.key();
             var file = layout.file();
             var firstContent = content();
@@ -1748,8 +1748,8 @@ class CommitListenerTest {
         String[] commits = new String[2];
 
         try (var writer = open(remote);
-             var index = value(StoreIndex.open(writer, Map.of(layout.key().collection(), contributor)));
-             var subscription = writer.subscribe(layout.working(), blockingOnFirst)) {
+             var _ = value(StoreIndex.open(writer, Map.of(layout.key().collection(), contributor)));
+             var _ = writer.subscribe(layout.working(), blockingOnFirst)) {
             var key = layout.key();
             var file = layout.file();
             var firstText = content();
@@ -1784,7 +1784,7 @@ class CommitListenerTest {
     private static void await(CountDownLatch latch) {
         try {
             assertTrue(latch.await(WAIT_SECONDS, TimeUnit.SECONDS), "released in time");
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }
     }

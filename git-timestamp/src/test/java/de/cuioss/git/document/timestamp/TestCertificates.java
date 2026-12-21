@@ -408,6 +408,23 @@ final class TestCertificates {
     }
 
     /**
+     * Issues a signer certificate whose subject key identifier extension holds a given value in place of the
+     * {@code KeyIdentifier}, such as one that is no OCTET STRING.
+     *
+     * @param issuer the issuing CA
+     * @param name   the common name
+     * @param value  the DER the extension holds
+     * @return the signer
+     */
+    static Issued signerWithKeyIdentifierExtension(Issued issuer, String name, byte[] value) {
+        KeyPair keys = keyPair();
+        return new Issued(keys, sign(name(issuer), name(name), keys, issuer.keys(), Der.sequence(
+                extension(KEY_USAGE, true, Der.tlv(Der.BIT_STRING, SIGNING_KEY_USAGE)),
+                extension(EXTENDED_KEY_USAGE, true, Der.sequence(Der.oid(ID_KP_TIME_STAMPING))),
+                extension(SUBJECT_KEY_IDENTIFIER, false, value))));
+    }
+
+    /**
      * Issues a signer certificate with a given extended key usage extension, such as one that is not critical or one
      * that carries a purpose beside {@code id-kp-timeStamping}.
      *

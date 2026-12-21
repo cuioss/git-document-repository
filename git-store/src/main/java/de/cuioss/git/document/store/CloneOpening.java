@@ -364,7 +364,7 @@ final class CloneOpening {
 
     /**
      * Tells whether every fetch and push of the clone's {@code origin} goes to the registered remote: exactly one
-     * fetch URL, and every push URL (the fetch URL when none is configured), equal to it. JGit 7.8.1
+     * fetch URL, and every push URL (the fetch URL when none is configured), equal to it. JGit 8.0.0
      * {@code RemoteConfig} applies {@code url.<base>.insteadOf} to the fetch URLs and {@code pushInsteadOf} to the
      * push URLs it derives, so the comparison sees the destinations a transport would contact.
      *
@@ -379,7 +379,7 @@ final class CloneOpening {
             List<URIish> fetch = origin.getURIs();
             List<URIish> push = origin.getPushURIs().isEmpty() ? fetch : origin.getPushURIs();
             return fetch.size() == 1 && expected.equals(fetch.getFirst()) && push.stream().allMatch(expected::equals);
-        } catch (URISyntaxException e) {
+        } catch (URISyntaxException _) {
             return false;
         }
     }
