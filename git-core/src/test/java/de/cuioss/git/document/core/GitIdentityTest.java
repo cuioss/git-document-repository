@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -37,6 +38,7 @@ import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.easymock.EasyMock;
+import org.eclipse.jgit.errors.AmbiguousObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -151,6 +153,34 @@ class GitIdentityTest {
                 () -> assertEquals(List.of(GitIdentity.remoteBranchRef(ORIGIN, remoteBranch)),
                         value(GitIdentity.candidates(repository, remoteName)),
                         "the remote branch's candidate is its full reference"));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-11: an abbreviation two objects share is an abbreviated commit id, not a failure")
+    void ambiguousAbbreviation(@InMemory Repository repository) throws Exception {
+        // the shortest abbreviation the rule accepts; blobs of a fixed sequence until two ids share it
+        int shortest = 4;
+        var seen = new HashSet<String>();
+        String shared = null;
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            for (int i = 0; shared == null; i++) {
+                var prefix = inserter.insert(Constants.OBJ_BLOB, Integer.toString(i).getBytes(StandardCharsets.UTF_8)).name()
+                        .substring(0, shortest);
+                if (!seen.add(prefix)) {
+                    shared = prefix;
+                }
+            }
+            inserter.flush();
+        }
+        var abbreviation = shared;
+
+        var resolution = value(GitIdentity.resolution(repository, abbreviation));
+
+        assertAll(
+                () -> assertThrows(AmbiguousObjectException.class, () -> repository.resolve(abbreviation),
+                        "the premise: JGit 8.0.0 Repository.resolve throws for an abbreviation of two objects"),
+                () -> assertEquals(Resolution.ABBREVIATED_COMMIT_ID, resolution, "it is an abbreviated id"),
+                () -> assertFalse(GitIdentity.isAmbiguous(resolution), "and no pair of a reference and an id"));
     }
 
     @Test

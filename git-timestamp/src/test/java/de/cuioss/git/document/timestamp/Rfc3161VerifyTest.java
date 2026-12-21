@@ -853,6 +853,58 @@ class Rfc3161VerifyTest {
                         "detail of another key identifier"));
     }
 
+    @Test
+    @DisplayName("GDR-TSA-2: a subject key identifier extension that holds no key identifier names no signer")
+    void shouldNotIdentifySignerByMalformedKeyIdentifierExtension() throws Exception {
+        var subject = subject();
+        byte[] tstInfo = tstInfo(subject);
+        byte[] keyIdentifier = GitGenerators.distinctTexts().next().getBytes(US_ASCII);
+        // RFC 5280, 4.2.1.2: the extension value is the KeyIdentifier, an OCTET STRING; this one is a NULL. The
+        // extension is not critical, so the JDK reads the certificate and keeps the value as it is (OpenJDK 25.0.3)
+        var malformed = TestCertificates.signerWithKeyIdentifierExtension(ca, "tsa with a malformed key identifier",
+                Der.nullValue());
+        byte[] token = TestTimestampAuthority.builder(malformed, tstInfo)
+                .middle(List.of(TestTimestampAuthority.certificatesField(malformed)))
+                .sidKeyIdentifier(keyIdentifier).build();
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.SIGNER_UNKNOWN, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a certificates field holding a SEQUENCE that is no certificate makes the token unreadable")
+    void shouldRejectUnreadableCarriedCertificate() throws Exception {
+        var subject = subject();
+        // RFC 5652, 10.2.3: the plain Certificate of CertificateChoices is a SEQUENCE; this one holds an INTEGER alone
+        byte[] certificates = Der.tlv(Der.contextConstructed(0),
+                Der.concat(signer.certificate().getEncoded(), Der.sequence(Der.integer(1))));
+        byte[] token = TestTimestampAuthority.builder(signer, tstInfo(subject)).middle(List.of(certificates)).build();
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertAll(
+                () -> assertFalse(result.isOk(), "the token is not verified"),
+                () -> assertEquals(TimeStampTokens.UNREADABLE, result.detail(), "detail of an unreadable token"));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a signature algorithm the signer's key does not fit is SIGNATURE_INVALID")
+    void shouldRejectSignatureAlgorithmTheKeyDoesNotFit() throws Exception {
+        var subject = subject();
+        // the signer holds an EC key and signs with ECDSA; the token names sha256WithRSAEncryption, whose JCA
+        // Signature refuses an EC key with an InvalidKeyException (OpenJDK 25.0.3)
+        byte[] token = TestTimestampAuthority.builder(signer, tstInfo(subject))
+                .middle(List.of(TestTimestampAuthority.certificatesField(signer)))
+                .signatureAlgorithm(TestTimestampAuthority.algorithmIdentifier(TestCertificates.SHA256_WITH_RSA,
+                        Der.nullValue()), TestCertificates.SIGNATURE_ALGORITHM)
+                .build();
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.SIGNATURE_MISMATCH, result);
+    }
+
     // ---------------------------------------------------------------- key size of a directly trusted signer
 
     /**
@@ -918,6 +970,30 @@ class Rfc3161VerifyTest {
                 () -> assertTrue(selfSignedResult.isOk(), () -> "self-signed EC: " + selfSignedResult.detail()),
                 () -> assertTrue(selfSignedRsaResult.isOk(), () -> "self-signed RSA: " + selfSignedRsaResult.detail()),
                 () -> assertTrue(caIssuedResult.isOk(), () -> "issued by a CA: " + caIssuedResult.detail()));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a directly trusted signer issued by a CA is UNTRUSTED for a time outside its validity")
+    void shouldRejectDirectlyTrustedSignerOutsideItsValidity() throws Exception {
+        var subject = subject();
+        // the token states a time long before the certificate of the fixture was issued
+        var before = Instant.parse("2001-01-01T00:00:00Z");
+        byte[] tstInfo = Der.sequence(Der.integer(1), Der.oid(TestTimestampAuthority.POLICY),
+                TimeStampRequests.messageImprint(TimeStampRequests.imprint(subject)), Der.integer(1),
+                Der.generalizedTime(before));
+        byte[] early = TestTimestampAuthority.token(signer, tstInfo, true);
+        byte[] current = TestTimestampAuthority.token(signer, tstInfo(subject), true);
+        var provider = provider(signer.certificate());
+
+        var earlyResult = provider.verify(subject, early, new byte[0]);
+        var currentResult = provider.verify(subject, current, new byte[0]);
+
+        assertAll(
+                () -> assertTrue(signer.certificate().getNotBefore().toInstant().isAfter(before),
+                        "the premise: the stated time is before the validity of the certificate"),
+                () -> assertTrue(currentResult.isOk(), () -> "the control, a current time: " + currentResult.detail()),
+                () -> assertEquals(StoreOutcome.SIGNATURE_INVALID, earlyResult.outcome(), "outcome"),
+                () -> assertEquals(TimeStampTokens.UNTRUSTED, earlyResult.detail(), "detail"));
     }
 
     @Test
