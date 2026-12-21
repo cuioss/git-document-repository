@@ -315,7 +315,9 @@ Source: the owner's request of 2026-12-07, the owner's decisions of 2026-12-08 a
   write, and must replace and remove it the same way.
 * An image must be PNG, JPEG or WebP, never SVG, at most 256 KiB, its width and height at most 4096 pixels each, read
   from its header. The module must neither decode nor re-encode it.
-* Before storing, the module must remove the image's metadata (location, camera) losslessly in its own code.
+* Before storing, the module must remove the image's metadata (location, camera) in its own code, without decoding or
+  re-encoding the image data. A JPEG must keep its colour segments and an Exif segment holding only its orientation,
+  and must lose its thumbnail.
 * The image must be the file `persons/<pseudonym>.<format>` beside the entry, versioned and signed like it; the entry
   holds only its reference, format and blob id. The person index must hold no image byte.
 * `image(pseudonym)` of `PersonDirectory` must return the image as a stream, read bounded.
