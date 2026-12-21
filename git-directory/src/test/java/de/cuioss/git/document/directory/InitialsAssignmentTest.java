@@ -585,4 +585,26 @@ class InitialsAssignmentTest {
                             "the file is unchanged, its values unquoted"));
         }
     }
+
+    @Test
+    @DisplayName("GDR-DIR-18: a change to initials only an entry file that is a symbolic link holds is saved, not refused on the tip, as the published index reads no link")
+    void shouldSaveInitialsOnlyASymbolicLinkEntryHolds(@Remote LocalRemote remote) throws Exception {
+        String link = path(new Pseudonyms().next());
+        commitOnMain(remote.repository(), Map.of(link, handWritten(word(), "QZX")), Set.of(link));
+        var alias = word();
+        var persons = directoryOf(alias);
+
+        try (var ignored = attached(remote, alias, persons)) {
+            var administrator = boundAdministrator(persons, AUTHORITY);
+            String grace = value(persons.saveUnbound(administrator, attestation(), "Grace Hopper", MEMBERSHIPS,
+                    List.of()));
+
+            var chosen = persons.saveInitials(administrator, attestation(), grace, "QZX");
+
+            assertAll(
+                    () -> assertTrue(chosen.isOk(),
+                            () -> "saved, not refused: " + chosen.outcome() + " " + chosen.detail()),
+                    () -> assertEquals("QZX", initialsOf(persons, grace), "and held"));
+        }
+    }
 }

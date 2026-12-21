@@ -589,7 +589,11 @@ entry's pseudonym. A step's refusal carries no text, so the step records its las
 outcome.
 
 *Cost per attempt.* The step lists the entry files of the attempt's tip once, with their blob ids, in one call of
-`Attempt.tipBlobIds("persons")`, which reads the trees and no blob. An entry file whose blob id the published index
+`Attempt.tipBlobIds("persons")`, which reads the trees and no blob. As the read of `main`, the holder checks read an
+entry only from a regular or an executable file: the modes of the entry files on the attempt's tip come from one call
+of `Attempt.tipModes("persons")`, looked at before the published index answers and before a blob is sized or read, so
+a symbolic link holds no entry, subject hash or initials (`TipViewTest#shouldLeaveOutSymbolicLinkEntry`). An entry file
+whose blob id the published index
 parsed, as entry or as a file it left out, is answered from the index: it is neither read, nor sized, nor hashed. Only
 another file is sized, from its object header by its blob id with the one `ObjectReader` of the clone the attempt uses
 (JGit 7.8.1 `ObjectReader.getObjectSize`), and then read by the same blob id through the same reader (JGit 7.8.1

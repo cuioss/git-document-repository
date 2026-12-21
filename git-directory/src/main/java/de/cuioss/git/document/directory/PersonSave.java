@@ -28,6 +28,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -877,15 +878,17 @@ final class PersonSave {
         private final Function<String, Optional<byte[]>> files;
         private final Function<String, List<String>> listing;
         private final BlobIds blobIds;
+        private final Predicate<String> entryFiles;
         private final ToLongFunction<String> sizes;
         private final @Nullable PersonIndex index;
 
         private TipView(Function<String, Optional<byte[]>> files, Function<String, List<String>> listing,
-                BlobIds blobIds, ToLongFunction<String> sizes,
+                BlobIds blobIds, Predicate<String> entryFiles, ToLongFunction<String> sizes,
                 @Nullable PersonIndex index) {
             this.files = files;
             this.listing = listing;
             this.blobIds = blobIds;
+            this.entryFiles = entryFiles;
             this.sizes = sizes;
             this.index = index;
         }
@@ -898,8 +901,12 @@ final class PersonSave {
          * file whose blob id the published index parsed is answered from the index; only another file is sized, from
          * its object header. Every file read, the entry file an edit writes its keys into included, is read by that blob
          * id from the objects of the clone, never with {@link SaveStep.Attempt#tipContent(String)}, which would find it
-         * with a walk of its own. A blob that cannot be read throws an {@link UncheckedIOException} from the check that
-         * reads it.
+         * with a walk of its own. As the published index, the view reads an entry only from a regular or an executable
+         * file: the modes of the entry files on the tip come from one call of
+         * {@link SaveStep.Attempt#tipModes(String)}, made the first time an entry is asked about, and the mode of a file
+         * is looked at before the published index answers for it and before its blob is sized or parsed, so a symbolic
+         * link holds no entry, no subject hash and no initials. A blob that cannot be read throws an
+         * {@link UncheckedIOException} from the check that reads it.
          *
          * @param attempt the attempt
          * @param index   the published index, or {@code null}
@@ -909,13 +916,14 @@ final class PersonSave {
         static TipView of(SaveStep.Attempt attempt, @Nullable PersonIndex index, TipObjects objects) {
             var ids = new AttemptBlobIds(attempt, objects);
             return new TipView(path -> Optional.ofNullable(ids.blobId(path)).map(objects::content), attempt::paths,
-                    ids::blobId, objects::size, index);
+                    ids::blobId, ids::isFile, objects::size, index);
         }
 
         /**
          * The view of the tip of {@code main} of the clone, read with {@link PersonIndex#SCOPE}. The blob id of a file
-         * is {@link MainTip#blobId(String)}. A blob that cannot be read throws an {@link UncheckedIOException} from the
-         * check that reads it.
+         * is {@link MainTip#blobId(String)}; the tip holds regular and executable files only, so every entry file it
+         * holds is read. A blob that cannot be read throws an {@link UncheckedIOException} from the check that reads
+         * it.
          *
          * @param tip   the tip
          * @param index the published index, or {@code null}
@@ -932,7 +940,7 @@ final class PersonSave {
                     throw new UncheckedIOException(e);
                 }
             }, directory -> tip.files().keySet().stream().filter(path -> path.startsWith(directory + "/")).sorted()
-                    .toList(), tip::blobId, blobId -> {
+                    .toList(), tip::blobId, path -> true, blobId -> {
                 try (ObjectReader reader = tip.repository().newObjectReader()) {
                     return TipObjects.of(reader).size(blobId);
                 }
@@ -982,12 +990,14 @@ final class PersonSave {
          *
          * @param pseudonym the pseudonym
          * @return the entry, or empty when the tip holds none or one the reading leaves out, a file larger than
-         *         {@value DirectoryYaml#MAX_FILE_BYTES} bytes included
+         *         {@value DirectoryYaml#MAX_FILE_BYTES} bytes and one that is neither a regular nor an executable file
+         *         included
          */
         Optional<PersonIndex.Entry> entry(String pseudonym) {
             String path = path(pseudonym);
             String blobId = blobIds.of(path);
-            if (blobId == null) {
+            // the mode is asked before the published index answers and before the blob is sized or parsed
+            if (blobId == null || !entryFiles.test(path)) {
                 return Optional.empty();
             }
             PersonIndex published = index;
@@ -1096,7 +1106,8 @@ final class PersonSave {
     /**
      * The tip blob ids of one attempt: those of the entry files from one call of
      * {@link SaveStep.Attempt#tipBlobIds(String)} for {@value PersonSave#COLLECTION}, made on the first ask; that of a
-     * file outside it from the objects of the clone, looked up once per path.
+     * file outside it from the objects of the clone, looked up once per path; and the modes of the entry files from one
+     * call of {@link SaveStep.Attempt#tipModes(String)}, also made on the first ask.
      */
     private static final class AttemptBlobIds {
 
@@ -1104,6 +1115,7 @@ final class PersonSave {
         private final TipObjects objects;
         private final Map<String, Optional<String>> others = new HashMap<>();
         private @Nullable Map<String, String> entries;
+        private @Nullable Map<String, GitTreeEdit.Mode> modes;
 
         AttemptBlobIds(SaveStep.Attempt attempt, TipObjects objects) {
             this.attempt = attempt;
@@ -1127,6 +1139,22 @@ final class PersonSave {
             }
             // computeIfAbsent records no null, so a file the tip lacks is remembered as an empty value
             return others.computeIfAbsent(path, asked -> Optional.ofNullable(objects.blobId(tip, asked))).orElse(null);
+        }
+
+        /**
+         * Whether the tip of the attempt holds an entry file at a path as a regular or an executable file, as the
+         * published index reads them; a symbolic link and a path the tip lacks are not. The modes come from one call of
+         * {@link SaveStep.Attempt#tipModes(String)} for {@value PersonSave#COLLECTION}, made on the first ask, which
+         * walks the trees once and reads no blob.
+         */
+        boolean isFile(String path) {
+            Map<String, GitTreeEdit.Mode> listed = modes;
+            if (listed == null) {
+                listed = attempt.tipModes(COLLECTION);
+                modes = listed;
+            }
+            GitTreeEdit.Mode mode = listed.get(path);
+            return mode == GitTreeEdit.Mode.REGULAR_FILE || mode == GitTreeEdit.Mode.EXECUTABLE_FILE;
         }
     }
 }
