@@ -1766,7 +1766,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     });
             return switch (result) {
                 case PersonSave.Saved _ -> DirectoryResult.ok(pseudonym);
-                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
+                case PersonSave.Refused(PersonSave.Reason reason, _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -1858,7 +1858,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     tip -> prefilledOnTip(tip, pseudonym, author, source, entered, written));
             return switch (result) {
                 case PersonSave.Saved _ -> DirectoryResult.ok(written.get());
-                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
+                case PersonSave.Refused(PersonSave.Reason reason, _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -2100,7 +2100,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     tip -> confirmedOnTip(tip, pseudonym, authorPseudonym, source, today, written));
             return switch (result) {
                 case PersonSave.Saved _ -> DirectoryResult.ok(pseudonym);
-                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
+                case PersonSave.Refused(PersonSave.Reason reason, _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -2227,7 +2227,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     });
             return switch (result) {
                 case PersonSave.Saved _ -> DirectoryResult.ok(pseudonym);
-                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
+                case PersonSave.Refused(PersonSave.Reason reason, _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -2307,7 +2307,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     tip -> initialsOnTip(tip, pseudonym, authorPseudonym, initials));
             return switch (result) {
                 case PersonSave.Saved _ -> DirectoryResult.ok(pseudonym);
-                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
+                case PersonSave.Refused(PersonSave.Reason reason, _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -2425,7 +2425,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     uploads, attestation, tip -> imageOnTip(tip, pseudonym, write.author(), reference, otherFormats));
             return switch (result) {
                 case PersonSave.Saved _ -> DirectoryResult.ok(reference);
-                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
+                case PersonSave.Refused(PersonSave.Reason reason, _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -2471,7 +2471,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     attestation, tip -> imageOnTip(tip, pseudonym, write.author(), null, imageFiles));
             return switch (result) {
                 case PersonSave.Saved _ -> DirectoryResult.ok(pseudonym);
-                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
+                case PersonSave.Refused(PersonSave.Reason reason, _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -2727,7 +2727,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     });
             return switch (result) {
                 case PersonSave.Saved _ -> DirectoryResult.ok(pseudonym);
-                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
+                case PersonSave.Refused(PersonSave.Reason reason, _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }

@@ -581,16 +581,17 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
          *
          * @throws IOException if the first step that failed failed with an {@link IOException}
          */
-        // the resources are the steps themselves and are never referenced in the body (javac lint "try")
+        // the resources are the steps themselves and are never referenced in the body (javac lint "try"); an unnamed
+        // variable declared with var takes its type from the cast, a method reference having none of its own
         @SuppressWarnings("try")
         void rollBack() throws IOException {
             Path written = admin;
             admin = null;
             boolean complete = false;
             try {
-                try (Step _ = this::releaseReservation;
-                     Step _ = this::deleteCreatedBranch;
-                     Step _ = this::releaseTarget) {
+                try (var _ = (Step) this::releaseReservation;
+                     var _ = (Step) this::deleteCreatedBranch;
+                     var _ = (Step) this::releaseTarget) {
                     if (written != null) {
                         LinkedWorktrees.deleteTree(written);
                     }

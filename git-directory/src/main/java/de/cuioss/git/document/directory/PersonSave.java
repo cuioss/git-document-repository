@@ -598,7 +598,7 @@ final class PersonSave {
         for (GitTreeEdit edit : edits) {
             boolean unchanged = switch (edit) {
                 // for a put of content, an entry file, the mode is not compared: an unchanged content keeps the file
-                case GitTreeEdit.Put(String path, byte[] content, GitTreeEdit.Mode _) -> tip.has(path)
+                case GitTreeEdit.Put(String path, byte[] content, _) -> tip.has(path)
                         && tip.content(path).map(held -> Arrays.equals(held, content)).orElse(false);
                 // the same blob at the path is the same content: putting it again is no change
                 // and of the same mode: a symbolic link to the bytes of an image is no image file, so it is replaced
