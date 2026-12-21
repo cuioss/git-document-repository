@@ -782,7 +782,7 @@ final class PersonSave {
         GitTreeEdit.@Nullable Mode mode(String commitId, String path);
 
         /**
-         * The objects of a clone, read through one reader. The size is read with JGit 7.8.1
+         * The objects of a clone, read through one reader. The size is read with JGit 8.0.0
          * {@code ObjectReader.getObjectSize}, which opens a loader by default and which the reader of a repository on
          * disk ({@code org.eclipse.jgit.internal.storage.file.WindowCursor}) overrides to read the size without
          * inflating the content; the content is read by {@link RepositoryReader#readBlob} of {@code git-core} with the
@@ -792,7 +792,7 @@ final class PersonSave {
          * by {@link RepositoryReader#parseCommit} on a {@code RevWalk} over the same reader, so a commit or a tree JGit
          * cannot parse fails the read as a {@link org.eclipse.jgit.errors.CorruptObjectException}. The statements on
          * {@code ObjectReader} and {@code WindowCursor} are checked against the sources of {@code org.eclipse.jgit}
-         * 7.8.1.202611041320-r.
+         * 8.0.0.202612020050-r.
          *
          * @param reader the reader of the clone, open for as long as the objects are asked
          * @return the objects

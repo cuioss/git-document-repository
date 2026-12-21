@@ -53,7 +53,7 @@ import org.jspecify.annotations.Nullable;
  * after the start was read is delivered, one it moved to before is part of the start and not delivered again. Its
  * <em>delivered tips</em> are the new ids it has walked, an ancestor of a later one
  * dropped. When an event moves the branch to a new id, the dispatch walks the commits reachable from that id and from
- * neither the start nor a delivered tip, oldest first ({@code RevSort.TOPO} with {@code RevSort.REVERSE}, JGit 7.8.1),
+ * neither the start nor a delivered tip, oldest first ({@code RevSort.TOPO} with {@code RevSort.REVERSE}, JGit 8.0.0),
  * and calls the listener with each. Every commit reachable from the branch that was not reachable from the start
  * therefore reaches the listener exactly once, oldest first, whatever order the events of two operations arrive in: a
  * later move dispatched first delivers the earlier commits with it, and the earlier move then finds them delivered. A
@@ -119,7 +119,7 @@ import org.jspecify.annotations.Nullable;
  * {@code subscribe} is closed before the exception propagates, since no handle reaches its caller: it stays registered
  * for no later move, and the commits still queued are never delivered. A walk that fails to read the clone delivers
  * nothing and keeps the delivered tips; every commit of the walk is parsed through {@link RepositoryReader}, so a
- * malformed fetched commit, which JGit 7.8.1 reads with an unchecked exception, is such a failure
+ * malformed fetched commit, which JGit 8.0.0 reads with an unchecked exception, is such a failure
  * ({@code CorruptObjectException}) and never reaches the caller of the operation. The dispatch reads neither a
  * committer time nor a tree.
  */

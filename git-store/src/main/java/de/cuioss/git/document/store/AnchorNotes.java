@@ -298,12 +298,12 @@ final class AnchorNotes {
 
     /**
      * Reads the notes of a notes commit by a recursive walk of its tree: every blob whose path, without the fan-out
-     * directories of two hex digits each, is a full object id is the note on that object. JGit 7.8.1 {@code NoteMap}
+     * directories of two hex digits each, is a full object id is the note on that object. JGit 8.0.0 {@code NoteMap}
      * is not iterated, since its iterator ({@code NoteMap.iterator}, {@code FanoutBucket}) wraps an
      * {@link IOException} of a lazily loaded fan-out bucket in a raw {@link RuntimeException}; the walk reports it as
      * the {@link IOException} it is.
      * <p>
-     * A notes tree is fetched from the remote, so it may be malformed. JGit 7.8.1 {@code CanonicalTreeParser.parseEntry}
+     * A notes tree is fetched from the remote, so it may be malformed. JGit 8.0.0 {@code CanonicalTreeParser.parseEntry}
      * reads the mode and the name of an entry without a bound and sets the end of the entry 20 bytes after the name
      * without checking that the object id is there, so a tree that ends inside an entry raises
      * {@link ArrayIndexOutOfBoundsException} at the next entry or at {@code getObjectId}; it means the tree is corrupt

@@ -32,7 +32,7 @@ import org.junit.jupiter.api.extension.TestInstancePreConstructCallback;
  * Installs, for each test method, a JGit {@link SystemReader} that delegates to the reader installed before but opens
  * an empty user, system and JGit configuration and hides the environment variable {@code GIT_DEFAULT_REF_FORMAT}, and
  * restores the previous reader after the test method (checked against
- * JGit 7.8.1: {@code SystemReader.Delegate} forwards host name, environment, properties and clock calls and inherits
+ * JGit 8.0.0: {@code SystemReader.Delegate} forwards host name, environment, properties and clock calls and inherits
  * the rest, such as {@code getLocale}, from {@code SystemReader}; {@code SystemReader.setInstance} replaces the JVM-wide
  * reader). It is registered by {@link HermeticGitConfiguration}, whose documentation states its limits.
  * <p>
@@ -105,7 +105,7 @@ public final class HermeticGitConfigurationExtension
      * or {@link #preConstructTestInstance(TestInstanceFactoryContext, ExtensionContext)} stored one; it restores it
      * once, however often the reader was requested. Jupiter calls this method also when an earlier
      * {@code BeforeEachCallback} failed and this extension's {@code beforeEach} never ran; the store then holds no
-     * reader and the installed one is left as it is, because JGit 7.8.1 {@code SystemReader.setInstance(null)} would
+     * reader and the installed one is left as it is, because JGit 8.0.0 {@code SystemReader.setInstance(null)} would
      * install JGit's default reader and discard a reader an enclosing fixture installed.
      *
      * @param context the context of the test method
@@ -191,7 +191,7 @@ public final class HermeticGitConfigurationExtension
         }
 
         /**
-         * An empty configuration backed by no file, as JGit 7.8.1 opens the system configuration when
+         * An empty configuration backed by no file, as JGit 8.0.0 opens the system configuration when
          * {@code GIT_CONFIG_NOSYSTEM} is set: loading reads nothing and it is never outdated.
          */
         private static FileBasedConfig empty(Config parent, FS fs) {

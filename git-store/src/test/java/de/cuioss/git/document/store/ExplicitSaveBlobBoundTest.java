@@ -54,7 +54,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The read bound of every blob of the store ({@link ExplicitSave#readBlob}, GDR-STORE-3): the size is asked before the
  * blob is opened, so a blob above {@link ExplicitSave#BLOB_LIMIT} is refused before any of its content is loaded. A
- * reader that counts its {@code open} calls observes it (JGit 7.8.1 {@link ObjectReader.Filter}). A blob within the
+ * reader that counts its {@code open} calls observes it (JGit 8.0.0 {@link ObjectReader.Filter}). A blob within the
  * bound stored as a delta against a larger base is read with its base loaded, the limit GDR-STORE-21 accepts.
  */
 @EnableGeneratorController
@@ -127,7 +127,7 @@ class ExplicitSaveBlobBoundTest {
     }
 
     /**
-     * Pins the limit of JGit 7.8.1.202611041320-r that GDR-STORE-21 accepts for blobs: a blob within the bound that is
+     * Pins the limit of JGit 8.0.0.202612020050-r that GDR-STORE-21 accepts for blobs: a blob within the bound that is
      * packed as a delta against a base above the bound passes the size check, since its object header gives the size of
      * the result, and is read; resolving the delta inflates the whole base ({@code Pack.load} decompresses the end of a
      * delta chain whatever its size). The pack is written by hand, so the small blob has no other representation than

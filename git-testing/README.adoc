@@ -2,7 +2,8 @@
 
 `git-testing` gives a JUnit 5 test the Git repositories and test data it needs, and cleans the repositories up when
 the test ends. It provides three repository fixtures, the hermetic Git configuration, `cui-test-generator`
-generators and `MalformedObjects`, the one set of malformed commits and trees every module's tests write. A consumer adds it in test scope; it depends on no other module, so `git-core` and every module above it
+generators, `MalformedObjects`, the one set of malformed commits and trees every module's tests write, and
+`CommitGraphs`, which makes a repository read its commits through a commit-graph file. A consumer adds it in test scope; it depends on no other module, so `git-core` and every module above it
 test against it. Module `de.cuioss.git.document.testing`.
 
 Each fixture is a parameter annotation; the test receives a new repository and the fixture cleans it up:
@@ -35,7 +36,9 @@ All public types are in the package `de.cuioss.git.document.testing`.
 |`GitCredential` |A user name and a `char[]` token, masked in `toString()`
 |`DistinctTextGenerator` |Text values distinct by construction
 |`MalformedObjects` |Writes the malformed commits and trees a remote may send into a repository, each named with the
-JGit 7.8.1 exception it raises
+JGit 8.0.0 exception it raises
+|`CommitGraphs` |Sets `core.commitGraph` of a repository on disk and writes its commit-graph file, also one that lists
+a commit JGit cannot parse
 |===
 
 == Documentation

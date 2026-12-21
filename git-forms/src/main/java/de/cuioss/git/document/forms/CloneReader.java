@@ -158,7 +158,7 @@ final class CloneReader {
     }
 
     /**
-     * Whether a commit is a given commit or one of its ancestors: {@link RevWalk#isMergedInto} of JGit 7.8.1 (checked
+     * Whether a commit is a given commit or one of its ancestors: {@link RevWalk#isMergedInto} of JGit 8.0.0 (checked
      * against its source), which peels an annotated tag to its commit and answers {@code true} for the commit itself.
      *
      * @param tipCommitId the full id of the commit whose history is searched, or of an annotated tag of it
@@ -237,7 +237,7 @@ final class CloneReader {
     }
 
     /**
-     * The values of a trailer of a commit: {@link RevCommit#getFooterLines(String)} of JGit 7.8.1 (checked against its
+     * The values of a trailer of a commit: {@link RevCommit#getFooterLines(String)} of JGit 8.0.0 (checked against its
      * source), which reads the footer lines of the last paragraph of the message and compares the key without regard
      * to case, as Git compares trailer keys; {@link RevWalk#parseCommit} peels an annotated tag to its commit.
      *
@@ -321,7 +321,7 @@ final class CloneReader {
 
     /**
      * Reads the file the draft started from: the file at the merge base of the draft and the branch
-     * ({@code RevFilter.MERGE_BASE} of JGit 7.8.1) when the draft exists and they have a common commit, else the file on
+     * ({@code RevFilter.MERGE_BASE} of JGit 8.0.0) when the draft exists and they have a common commit, else the file on
      * the branch, so that a draft that does not exist yet has changed nothing.
      *
      * @param draft  the full name of the draft reference
@@ -527,12 +527,12 @@ final class CloneReader {
                     tree.addTree(root);
                     tree.setRecursive(true);
                     if (!directory.isEmpty()) {
-                        // JGit 7.8.1 PathFilter.create matches the directory and every path below it
+                        // JGit 8.0.0 PathFilter.create matches the directory and every path below it
                         tree.setFilter(PathFilter.create(directory));
                     }
                     while (tree.next()) {
                         String path = tree.getPathString();
-                        // JGit 7.8.1 FileMode.GITLINK: a submodule entry, a commit of another repository and no file
+                        // JGit 8.0.0 FileMode.GITLINK: a submodule entry, a commit of another repository and no file
                         if (path.startsWith(prefix) && !FileMode.GITLINK.equals(tree.getRawMode(0))) {
                             files.put(path, read.apply(tree));
                         }

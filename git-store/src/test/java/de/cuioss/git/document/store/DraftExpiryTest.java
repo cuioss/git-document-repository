@@ -282,7 +282,7 @@ class DraftExpiryTest {
 
     /**
      * A repository in which another process takes {@value DraftExpiry#GC_PID} after the expiry has written its
-     * {@code gc.pruneExpire} into the configuration and before JGit takes that file: JGit 7.8.1
+     * {@code gc.pruneExpire} into the configuration and before JGit takes that file: JGit 8.0.0
      * {@code GarbageCollectCommand} reads the configuration in its constructor, before {@code GC.doGc} takes its
      * {@code GC.PidLock}.
      */
@@ -739,7 +739,7 @@ class DraftExpiryTest {
         }
 
         /**
-         * A draft commit whose committer time lies beyond {@link Instant#MAX}: JGit 7.8.1
+         * A draft commit whose committer time lies beyond {@link Instant#MAX}: JGit 8.0.0
          * {@code RawParseUtils.parsePersonIdent} hands the seconds to {@code Instant.ofEpochSecond}
          * ({@code DateTimeException}), which {@code RepositoryReader.committer} converts into a
          * {@code CorruptObjectException}, so the expiry is the passed-on {@code FAILED}, no exception, and the

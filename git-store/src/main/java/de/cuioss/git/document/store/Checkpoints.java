@@ -197,7 +197,7 @@ final class Checkpoints {
     /** The commit a tag points at, an annotated tag peeled; {@code null} when it points at no commit. */
     private @Nullable ObjectId peeled(ObjectId target) throws IOException {
         try (RevWalk walk = RepositoryReader.walk(clone.repository())) {
-            // JGit 7.8.1 RevWalk.parseCommit peels annotated tags until it reaches a commit; a malformed commit is a
+            // JGit 8.0.0 RevWalk.parseCommit peels annotated tags until it reaches a commit; a malformed commit is a
             // CorruptObjectException (RepositoryReader)
             return RepositoryReader.parseCommit(walk, target).copy();
         } catch (IncorrectObjectTypeException e) {
@@ -390,7 +390,7 @@ final class Checkpoints {
     /**
      * Finds the file {@value #REFS_FILE} in the tree of a checkpoint commit.
      * <p>
-     * A checkpoint tree is fetched, so it may be malformed. JGit 7.8.1 {@code CanonicalTreeParser.parseEntry} reads the
+     * A checkpoint tree is fetched, so it may be malformed. JGit 8.0.0 {@code CanonicalTreeParser.parseEntry} reads the
      * mode and the name of an entry without a bound and sets the end of the entry 20 bytes after the name without
      * checking that the object id is there, so a tree that ends inside an entry raises
      * {@link ArrayIndexOutOfBoundsException} at the next entry or at {@code getObjectId}; it means the tree is corrupt
@@ -478,7 +478,7 @@ final class Checkpoints {
     }
 
     /**
-     * Runs a reference update of the anchoring through {@link ReferenceUpdates#run}: JGit 7.8.1 {@code RefUpdate}
+     * Runs a reference update of the anchoring through {@link ReferenceUpdates#run}: JGit 8.0.0 {@code RefUpdate}
      * parses the object a reference stands on even for a forced update or a deletion, so a kept checkpoint reference
      * at a commit JGit cannot load or parse is the {@link CorruptObjectException} of the one reader, never JGit's
      * unchecked failure.

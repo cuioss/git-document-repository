@@ -202,7 +202,7 @@ public final class Binaries {
     /**
      * Opens the content of a file of a document as a stream (GDR-STORE-27): at the tip of its target branch, at a
      * commit, or at one of its versions. The size of the blob is checked before it is opened, and a blob of at least
-     * 64 KiB stored whole is read piece by piece; JGit 7.8.1 rebuilds a blob stored as a delta in memory. The caller
+     * 64 KiB stored whole is read piece by piece; JGit 8.0.0 rebuilds a blob stored as a delta in memory. The caller
      * closes the returned content.
      *
      * @param key  the document or entry

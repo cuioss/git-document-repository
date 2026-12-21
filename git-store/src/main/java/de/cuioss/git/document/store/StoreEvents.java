@@ -57,7 +57,7 @@ import org.jspecify.annotations.Nullable;
  * observer that threw before it, by the semantics of try-with-resources, so every one is reachable from the one that
  * propagates, unless that earlier exception was created with suppression disabled
  * ({@link Throwable#Throwable(String, Throwable, boolean, boolean)}), which drops what {@link Throwable#addSuppressed}
- * adds (Java SE 21 API). Where an observer throws the very same instance as the next observer that threw, the JDK
+ * adds (Java SE 25 API). Where an observer throws the very same instance as the next observer that threw, the JDK
  * refuses that, since no exception may suppress itself ({@link Throwable#addSuppressed}): an
  * {@link IllegalArgumentException} with that instance as its cause stands for both. An exception the listener dispatch throws, one of a
  * {@link CommitListener}, ends the emission and propagates unchanged. Since the moves are queued for the subscriptions

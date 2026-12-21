@@ -707,7 +707,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * The failures of reading the tip are results: {@link MainTip#read(Repository, MainTip.Scope)} returns those of the
      * reference, the commit and the trees, a tip commit or tree JGit cannot parse included, and the blob read of
      * {@link MainTip#content(String)} fails with an {@link IOException}: {@link RepositoryReader#readBlob} of
-     * {@code git-core} turns the unchecked {@code LargeObjectException} JGit 7.8.1 raises for a blob it cannot hold in
+     * {@code git-core} turns the unchecked {@code LargeObjectException} JGit 8.0.0 raises for a blob it cannot hold in
      * memory into a {@link org.eclipse.jgit.errors.CorruptObjectException}. Each becomes the passed-on
      * {@link GitOutcome#FAILED} naming the exception class. A malformed YAML file is a result as well:
      * {@code DirectoryYaml} turns every {@code YamlEngineException} of snakeyaml-engine into
@@ -767,7 +767,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (tipId.equals(commitId)) {
             return true;
         }
-        // JGit 7.8.1 RevWalk.isMergedInto(base, tip): true when a path of commits leads from tip to base, the merge
+        // JGit 8.0.0 RevWalk.isMergedInto(base, tip): true when a path of commits leads from tip to base, the merge
         // base walk; it throws MissingObjectException, IncorrectObjectTypeException or IOException, caught here, and
         // RepositoryReader turns an unchecked parse failure of a commit on the way into CorruptObjectException, an
         // IOException; ObjectId.fromString throws an IllegalArgumentException for an id that is no object id
@@ -2480,7 +2480,7 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Computes the id the blob of an image has in Git, without writing it. The formatter is closed after use, as every
-     * {@link ObjectInserter} is {@link AutoCloseable}; in JGit 7.8.1.202611041320-r its {@code close()} declares no
+     * {@link ObjectInserter} is {@link AutoCloseable}; in JGit 8.0.0.202612020050-r its {@code close()} declares no
      * checked exception and releases nothing.
      *
      * @param content the bytes of the blob

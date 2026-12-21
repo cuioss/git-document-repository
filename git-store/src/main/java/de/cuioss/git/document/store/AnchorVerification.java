@@ -52,7 +52,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The anchor verification of GDR-STORE-17 and GDR-STORE-18: checks the checkpoints, the versions and the stored
- * proofs of one anchor provider in a repository, read only (checked against JGit 7.8.1).
+ * proofs of one anchor provider in a repository, read only (checked against JGit 8.0.0).
  * <p>
  * {@link #verifyAnchors(Repository, AnchorProvider)} walks the checkpoint tags from {@code refs/tags/checkpoints/1}
  * upward and every version, stored as the Git tag {@code refs/tags/<collection>/<id>/v<n>}, and reports, as
@@ -73,11 +73,11 @@ import org.jspecify.annotations.Nullable;
  * before it ({@link Kind#CHECKPOINT_CHAIN_BROKEN}), so a moved checkpoint tag or a history rewritten between two
  * checkpoints is reported; a checkpoint tag on the commit of a lower one ({@link Kind#CHECKPOINT_DUPLICATE}); and a
  * checkpoint that cannot be read as one, by its tag, its message, its tree or a line of its file
- * ({@link Kind#CHECKPOINT_UNREADABLE}); a checkpoint tree that ends inside an entry, which JGit 7.8.1 reads with an
+ * ({@link Kind#CHECKPOINT_UNREADABLE}); a checkpoint tree that ends inside an entry, which JGit 8.0.0 reads with an
  * unchecked {@link ArrayIndexOutOfBoundsException} converted into a {@link CorruptObjectException}, is such a tree, once
  * by its tag and once by its file {@value Checkpoints#REFS_FILE}.</li>
  * </ul>
- * A repository with a shallow boundary (JGit 7.8.1 {@code ObjectDatabase.getShallowCommits}) is
+ * A repository with a shallow boundary (JGit 8.0.0 {@code ObjectDatabase.getShallowCommits}) is
  * {@link StoreOutcome#INCOMPLETE}, never a success, because the reachability of a listed object cannot be decided
  * beyond it. A version-shaped Git tag on a blob or a tree is no subject, as the due check of the anchoring skips it. A
  * checkpoint tag or version reference that points at a missing object cannot be verified and ends the verification as
@@ -96,7 +96,7 @@ import org.jspecify.annotations.Nullable;
  * class of the exception only; every other exception propagates. A commit JGit cannot parse (in the notes chain, the
  * checkpoint chain, behind a version reference or in the history a reachability check walks), a notes tree that ends
  * inside an entry and an object too large to load are such an exception: every read goes through
- * {@link RepositoryReader} of {@code git-core}, which converts JGit 7.8.1's unchecked failure into a
+ * {@link RepositoryReader} of {@code git-core}, which converts JGit 8.0.0's unchecked failure into a
  * {@code CorruptObjectException} with the JGit exception as its cause, so the verification keeps no conversion of its
  * own.
  *
@@ -490,7 +490,7 @@ public final class AnchorVerification {
     /**
      * Whether the tree of a checkpoint holds the regular file {@value Checkpoints#REFS_FILE} and nothing else; a
      * malformed tree does not, so its checkpoint is {@link Kind#CHECKPOINT_UNREADABLE}. A checkpoint tree is fetched, so
-     * it may be malformed: JGit 7.8.1 {@code CanonicalTreeParser.parseEntry} raises
+     * it may be malformed: JGit 8.0.0 {@code CanonicalTreeParser.parseEntry} raises
      * {@link ArrayIndexOutOfBoundsException} for a tree that ends inside an entry, which means the tree is corrupt;
      * {@link RepositoryReader#read} converts it into the {@link CorruptObjectException} it is.
      *
@@ -618,7 +618,7 @@ public final class AnchorVerification {
         if (target == null) {
             throw new MissingObjectException(ObjectId.zeroId(), "tag target");
         }
-        // JGit 7.8.1 RevWalk.parseCommit peels annotated tags and throws IncorrectObjectTypeException for a blob or
+        // JGit 8.0.0 RevWalk.parseCommit peels annotated tags and throws IncorrectObjectTypeException for a blob or
         // tree, MissingObjectException for an absent object; RepositoryReader adds CorruptObjectException for a
         // malformed commit
         return RepositoryReader.parseCommit(walk, target);

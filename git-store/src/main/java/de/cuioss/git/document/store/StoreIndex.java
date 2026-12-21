@@ -108,7 +108,7 @@ import org.jspecify.annotations.Nullable;
  * a contributor is read bounded by {@link ExplicitSave#BLOB_LIMIT}, so a document with a larger blob makes its source
  * unreadable in that sense, and makes a snapshot the passed-on {@link GitOutcome#FAILED}. A source commit JGit cannot
  * parse, or a source tree that ends inside an entry, is read as a {@code CorruptObjectException} (checked against JGit
- * 7.8.1.202611041320-r) and makes its source unreadable the same way.
+ * 8.0.0.202612020050-r) and makes its source unreadable the same way.
  * <p>
  * Refreshes are serialised by the lock of the index, the one lock of the writer's {@link StoreEvents} shared by every
  * index of that writer, and always rebuild from the tips read under that lock, so a refresh
@@ -823,7 +823,7 @@ public final class StoreIndex<E> implements AutoCloseable {
     /**
      * The regular and executable files of a tree below the directories of the collections, by path.
      * <p>
-     * A tree of a source branch is fetched, so it may be malformed: JGit 7.8.1 {@code CanonicalTreeParser.parseEntry}
+     * A tree of a source branch is fetched, so it may be malformed: JGit 8.0.0 {@code CanonicalTreeParser.parseEntry}
      * raises {@link ArrayIndexOutOfBoundsException} for a tree that ends inside an entry, which means the tree is
      * corrupt; {@link RepositoryReader#read} converts it into the {@link CorruptObjectException} it is, keeping it as
      * the cause, and the source is then unread ({@code GIT_STORE-113}).

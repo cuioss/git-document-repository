@@ -51,9 +51,13 @@ Package `de.cuioss.git.document.core`, copied from `pm-provider-git`: `RefusingF
 `RemotePolicy`, `GitIdentity`, `GitResult` with `GitOutcome`, and `RepositoryOperations` with
 `JGitRepositoryOperations` (open, init, clone, log, fetch, leased push, cache repository, `readFile` bounded at 16 MiB).
 A leased push is `LEASE_REFUSED` when the advertised reference differs from the lease or the refusal is worded as in
-`LOST_RACE_MESSAGES`; any other refusal is `REJECTED`. In core: `InCoreWriter`, `ReferenceUpdater` (compare-and-swap),
+`LOST_RACE_MESSAGES`; any other refusal is `REJECTED`. A fetch with an explicit destination outside `refs/` or of no
+valid reference name is `REFUSED_BY_POLICY` before the transport, and every repository the operations create has the
+`files` reference format whatever the host sets. In core: `InCoreWriter`, `ReferenceUpdater` (compare-and-swap),
 `InCoreMerger`, `RepositoryReader`, `GitNotes`. `RepositoryReader` is the one reader of the commits, objects, blobs and
-paths every module reads itself (static members on the caller's `RevWalk` or `ObjectReader`; `JGitRepositoryOperations`
+paths every module reads itself (static members on the caller's `RevWalk` or `ObjectReader`; its `walk` gives the one
+walk every module walks with, which reads every commit from its object and never from a commit-graph file, and the
+members that take a walk refuse another one whose reader has such a file in use; `JGitRepositoryOperations`
 reads `log` and `readFile` through it, `log` also the author and committer of every listed commit through `author` and
 `committer`, so a listed commit without an author or committer line, with one that is no identity or with a time beyond
 `Instant` ends `log` as `FAILED`) and holds the one conversion of JGit's unchecked parse failures,
@@ -73,10 +77,12 @@ with `JGitWorktreeOperations` and `WorktreeStatus`. The only `LogRecord` holder 
 Package `de.cuioss.git.document.testing`. Generators: `GitCredentialGenerator` and `DistinctTextGenerator`, both
 reached through `GitGenerators`. `GitGenerators.distinctTexts()` gives a value asserted absent from a text, or two
 values that must differ. Fixtures: `@LocalRepository`, `@InMemory` and `@Remote`, and `MalformedObjects`, the one set
-of malformed commit and tree shapes every module's tests use, each named with the JGit 7.8.1 exception it raises.
-`@HermeticGitConfiguration` with
-`HermeticGitConfigurationExtension` isolates a test from the host's Git configuration; it does not support tests that
-run concurrently in one JVM. Details: [`git-testing/README.adoc`](git-testing/README.adoc).
+of malformed commit and tree shapes every module's tests use, each named with the JGit 8.0.0 exception it raises.
+`CommitGraphs` makes a repository on disk read its commits through a commit-graph file, also one that lists a commit
+JGit cannot parse. `@LocalRepository` and `@Remote` create their repository in the `files` reference format whatever
+the host sets. `@HermeticGitConfiguration` with
+`HermeticGitConfigurationExtension` isolates a test from the host's Git configuration and from its
+`GIT_DEFAULT_REF_FORMAT`; it does not support tests that run concurrently in one JVM. Details: [`git-testing/README.adoc`](git-testing/README.adoc).
 
 ### `git-store`
 
@@ -225,7 +231,7 @@ rules.
 ```
 
 Build and test through Maven and JUnit only: do not call `javac` directly, and add no ad-hoc debug or verification
-classes outside JUnit. CI builds on Java 21, 25 and 27; the compile target is Java 21.
+classes outside JUnit. CI builds on Java 25 and 27; the compile target is Java 25, which JGit 8.0.0 requires.
 
 ## Conventions
 

@@ -82,7 +82,7 @@ import org.jspecify.annotations.Nullable;
  * refused with {@link GitOutcome#LEASE_REFUSED} or {@link GitOutcome#REJECTED} published nothing and leaves its
  * handles usable.
  * <p>
- * <b>Reference updates without reading the blob.</b> JGit 7.8.1 {@code RefUpdate.update} and {@code RefUpdate.delete}
+ * <b>Reference updates without reading the blob.</b> JGit 8.0.0 {@code RefUpdate.update} and {@code RefUpdate.delete}
  * parse the old and the new object with {@code RevWalk.parseAny} ({@code safeParseOld}, {@code safeParseNew}), which
  * opens the object ({@code ObjectReader.open}); a packed whole blob below the process-wide stream-file threshold is
  * loaded into memory that way. Every update here therefore runs on a {@link RevWalk} in whose pool the blob was looked
@@ -91,13 +91,13 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * <b>Delta search per clone.</b> {@link #boundDeltaSearch} sets {@code core.bigFileThreshold} of the clone's
  * configuration to {@value #DELTA_BOUND_BYTES} bytes and saves it in the clone's own configuration file, never in a
- * process-wide setting. JGit 7.8.1 reads it from the repository's configuration in both places that search deltas: a
+ * process-wide setting. JGit 8.0.0 reads it from the repository's configuration in both places that search deltas: a
  * push builds its pack with {@code Transport.getPackConfig()}, which is {@code new PackConfig(local)}
  * ({@code BasePackPushConnection.writePack}), and the collection of the draft expiry with the {@code PackConfig} that
  * {@code GarbageCollectCommand} creates from the repository ({@code new PackConfig(repo)}, passed to
  * {@code GC.setPackConfig}); {@code PackConfig.fromConfig} reads {@code core.bigFileThreshold}. A blob above it is
  * never a candidate of a new delta this clone searches, so neither the push nor the collection loads it for a delta
- * search. The bound does not promise whole-blob storage: JGit 7.8.1 {@code PackWriter} reuses an existing delta
+ * search. The bound does not promise whole-blob storage: JGit 8.0.0 {@code PackWriter} reuses an existing delta
  * ({@code PackConfig.isReuseDeltas}, on by default), so a fetched blob stored as a delta can stay one after a repack.
  * The push of {@code git-core} opens its own repository on the git directory, which reads the saved file, and a
  * {@code FileRepository} reloads its configuration when the file changed, so both see the bound.
@@ -590,7 +590,7 @@ final class Uploads {
      * {@value #CONSUMED}. A handle whose reference stays, younger than the cutoff, moved or locked, keeps its record,
      * which refuses it before its reference is read.
      * <p>
-     * JGit 7.8.1.202611041320-r {@code RefUpdate.delete} answers {@code LOCK_FAILURE} both for a reference that no
+     * JGit 8.0.0.202612020050-r {@code RefUpdate.delete} answers {@code LOCK_FAILURE} both for a reference that no
      * longer holds the expected blob and for one another process holds locked on the same clone. The reference is read
      * again to tell them apart: one that moved or is gone is skipped, as the consumer that moved it owns it; one that
      * still holds the blob is tried once more and, still locked, counted in {@link Stale#locked()}, the rest of the
@@ -654,9 +654,9 @@ final class Uploads {
     /**
      * Sets {@code core.bigFileThreshold} of the clone to {@value #DELTA_BOUND_BYTES} and saves it in the clone's
      * configuration file, unless the clone's own configuration holds that value already; see the class description for
-     * where JGit 7.8.1 reads it.
+     * where JGit 8.0.0 reads it.
      * <p>
-     * Only the clone's own configuration counts (checked against JGit 7.8.1.202611041320-r: {@code Config.getNames}
+     * Only the clone's own configuration counts (checked against JGit 8.0.0.202612020050-r: {@code Config.getNames}
      * with {@code recursive} false lists the names of the file itself, not those of the user or system configuration it
      * inherits). An equal value inherited from a base configuration is therefore pinned in the clone, so a later change
      * of the base does not change the clone. A value of the clone that {@code Config.getInt} cannot parse, such as

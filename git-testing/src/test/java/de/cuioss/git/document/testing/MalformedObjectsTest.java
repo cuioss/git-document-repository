@@ -51,7 +51,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * Each shape of {@link MalformedObjects} raises, on a raw JGit 7.8.1.202611041320-r read, the exception its Javadoc
+ * Each shape of {@link MalformedObjects} raises, on a raw JGit 8.0.0.202612020050-r read, the exception its Javadoc
  * names, so a JGit that stops failing on a shape turns this test red. Names are generated.
  */
 @HermeticGitConfiguration

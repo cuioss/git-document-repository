@@ -314,7 +314,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-20[GDR-STORE-20].
 * A document file above 16 MiB can be written to a draft, saved and finalized, but not indexed or read by a save
   step.
 
-NOTE: Met in part, a limit of JGit 7.8.1.202611041320-r. A blob within the bound stored as a delta against a larger
+NOTE: Met in part, a limit of JGit 8.0.0.202612020050-r. A blob within the bound stored as a delta against a larger
 object loads that object. The signature verification, and the hold of <<GDR-STORE-26>>, load a larger commit whole when
 it is packed as a delta or is the delta base of an object they read. On 2026-12-03 the owner accepted this for commits and recorded it
 for blobs. `ExplicitSaveBlobBoundTest` pins the blob case, so a change of the JGit behaviour shows.
@@ -479,7 +479,7 @@ Q18 of 2026-12-08.
 * Upload, save with its push and download must allocate no buffer of the content's size.
 * Each refusal must be a result, not an exception.
 
-NOTE: Met in part, limits of JGit 7.8.1.202611041320-r and of two reads above. A binary another clone or the server sends
+NOTE: Met in part, limits of JGit 8.0.0.202612020050-r and of two reads above. A binary another clone or the server sends
 deltified is held whole on download, and by each save and finalize that copies it. The index (<<GDR-STORE-9>>) and the
 restore of earlier files by `git-forms` hold every file whole, binaries included, bounded at 16 MiB. ADR-0015 records
 these costs, the last two as open questions to the owner.

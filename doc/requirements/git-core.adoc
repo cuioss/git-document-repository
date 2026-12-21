@@ -171,7 +171,7 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-15[GDR-CORE-15].
 * No process-wide setting may change to achieve this.
 * Each refusal must be an outcome, not an exception.
 
-NOTE: Met in part, a limit of JGit 7.8.1.202611041320-r. A put by id reads only the header of a blob stored whole. JGit
+NOTE: Met in part, a limit of JGit 8.0.0.202612020050-r. A put by id reads only the header of a blob stored whole. JGit
 rebuilds a blob stored as a pack delta in memory to check its type
 (xref:../../git-core/doc/design.adoc#GDR-CORE-16[GDR-CORE-16]). A blob written from a stream is stored whole.
 

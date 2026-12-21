@@ -143,7 +143,7 @@ class JGitWorktreeOperationsTest {
     }
 
     /**
-     * The branch names the guard refuses beyond JGit 7.8.1 {@code Repository.isValidRefName}, which accepts each of them
+     * The branch names the guard refuses beyond JGit 8.0.0 {@code Repository.isValidRefName}, which accepts each of them
      * under {@code refs/heads/}, in this order: the three git refuses as a branch name ({@code HEAD}, a leading
      * {@code -}, a component ending {@code .lock}), {@code @}, which git accepts but reads as {@code HEAD}, and a name
      * starting {@code refs/}, which the guard refuses on its own.
@@ -658,7 +658,7 @@ class JGitWorktreeOperationsTest {
                 + "addition, and only looked up by a release")
         void gitBranchNamesRefused(@LocalRepository Repository source) throws Exception {
             var main = mainTree(source, temp);
-            // JGit 7.8.1 Repository.isValidRefName accepts each of them under refs/heads/
+            // JGit 8.0.0 Repository.isValidRefName accepts each of them under refs/heads/
             var guarded = guardedBranchNames();
             var before = tree(main.root());
 
@@ -1508,7 +1508,7 @@ class JGitWorktreeOperationsTest {
             var main = mainTree(source, temp);
             var branch = name();
             var worktree = added(main, branch);
-            // the hook name is git's own; JGit 7.8.1 would run it only after the branch moved
+            // the hook name is git's own; JGit 8.0.0 would run it only after the branch moved
             var marker = installHook(main, "post-commit");
             var file = name();
             Files.writeString(worktree.path().resolve(file), content());
@@ -1812,7 +1812,7 @@ class JGitWorktreeOperationsTest {
 
     /**
      * A refusing file system whose checkout of the working tree at {@code armed} fails once with an unchecked
-     * exception, after running {@code before}: JGit 7.8.1 {@code Checkout.checkout} reads the modification time of
+     * exception, after running {@code before}: JGit 8.0.0 {@code Checkout.checkout} reads the modification time of
      * every file it wrote through {@link org.eclipse.jgit.util.FS#lastModifiedInstant(File)}, so the failure strikes
      * after the branch was created and the administration directory was written. By default the failure is a
      * {@link JGitInternalException}, one the addition reports as {@code FAILED}; a test of the propagation passes an
@@ -1885,7 +1885,7 @@ class JGitWorktreeOperationsTest {
     }
 
     /**
-     * A refusing file system that runs {@code action} once, when JGit 7.8.1 {@code CommitCommand} looks up the
+     * A refusing file system that runs {@code action} once, when JGit 8.0.0 {@code CommitCommand} looks up the
      * {@code post-commit} hook, which it does after it updated the branch; the first lookup of that hook is the
      * operation's own check before anything is staged.
      */
@@ -2212,7 +2212,7 @@ class JGitWorktreeOperationsTest {
             }));
             var currentBranch = name();
             var currentPath = main.root().resolve(name());
-            // the branch becomes the main working tree's own branch, which JGit 7.8.1 RefUpdate.delete rejects
+            // the branch becomes the main working tree's own branch, which JGit 8.0.0 RefUpdate.delete rejects
             var checkingOut = new JGitWorktreeOperations(new FailingCheckoutFS(currentPath, () -> {
                 try (Repository repository = open(main.root())) {
                     var link = repository.updateRef(Constants.HEAD).link(Constants.R_HEADS + currentBranch);
@@ -2331,7 +2331,7 @@ class JGitWorktreeOperationsTest {
             var main = mainTree(source, temp);
             var branch = name();
             var worktree = added(main, branch);
-            // the generated letters spell none of the values JGit 7.8.1 Config.getEnum accepts for LogRefUpdates
+            // the generated letters spell none of the values JGit 8.0.0 Config.getEnum accepts for LogRefUpdates
             var invalid = name();
             try (Repository repository = open(main.root())) {
                 var config = repository.getConfig();
@@ -2361,7 +2361,7 @@ class JGitWorktreeOperationsTest {
             var linked = added(main, name());
             pinEmptyHooks(main);
             Files.writeString(main.root().resolve(name()), content());
-            // the hyphen keeps the value off every name JGit 7.8.1 Config.getEnum accepts for AutoCRLF or a boolean
+            // the hyphen keeps the value off every name JGit 8.0.0 Config.getEnum accepts for AutoCRLF or a boolean
             var invalid = "invalid-" + name();
             try (Repository repository = open(main.root())) {
                 var config = repository.getConfig();
@@ -2826,7 +2826,7 @@ class JGitWorktreeOperationsTest {
             Files.writeString(worktree.path().resolve(name()), content());
             var config = main.root().resolve(Constants.DOT_GIT).resolve(Constants.CONFIG);
             var original = Files.readString(config);
-            // an unterminated section after the branch was updated: JGit 7.8.1 FileRepository.getConfig reloads the
+            // an unterminated section after the branch was updated: JGit 8.0.0 FileRepository.getConfig reloads the
             // outdated configuration in the reflog step and wraps its ConfigInvalidException in a plain
             // RuntimeException, which no catch by type can tell from a programming error
             var committing = new JGitWorktreeOperations(new PostCommitActionFS(
@@ -2916,7 +2916,7 @@ class JGitWorktreeOperationsTest {
         /**
          * GDR-GEN-3: the start point is looked up after every guard that reads no reference, so a reference database
          * damaged on disk is the lookup's {@code FAILED} with its own detail, and nothing is claimed. The damage is a
-         * {@code packed-refs} line without the space between id and name, which JGit 7.8.1
+         * {@code packed-refs} line without the space between id and name, which JGit 8.0.0
          * {@code RefDirectory.parsePackedRefs} reads as an {@link IOException} on every read of all references.
          * <p>
          * The lookup of an existing branch ({@code existingBranchStart}) reads the same reference database a moment

@@ -176,13 +176,13 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The finalize copies no blob stored whole through memory: every path it takes from the fetched working or collection
  * branch is a {@link GitTreeEdit.PutBlob} by the blob id the source holds, so such a binary of any size is finalized
- * without its bytes being read (GDR-CORE-16). A blob stored as a pack delta is rebuilt in memory by JGit 7.8.1
- * {@code Pack.load} for the type check of {@link RepositoryReader#findBlobSize} (GDR-STORE-27). A fetched commit that JGit 7.8.1 cannot parse, and a tree of one that ends inside an
+ * without its bytes being read (GDR-CORE-16). A blob stored as a pack delta is rebuilt in memory by JGit 8.0.0
+ * {@code Pack.load} for the type check of {@link RepositoryReader#findBlobSize} (GDR-STORE-27). A fetched commit that JGit 8.0.0 cannot parse, and a tree of one that ends inside an
  * entry, end the attempt as the passed-on {@link GitOutcome#FAILED} naming the class of the exception: every commit
  * parse, commit walk and tree walk of an attempt, the in-core
  * merge of {@code git-core} included, goes through {@link RepositoryReader}, which turns JGit's unchecked parse failure
  * into a {@link org.eclipse.jgit.errors.CorruptObjectException} keeping it as the cause. The version commit is written
- * by {@link InCoreWriter#write}, whose {@code DirCache.read} of JGit 7.8.1 reads every subtree of the first parent
+ * by {@link InCoreWriter#write}, whose {@code DirCache.read} of JGit 8.0.0 reads every subtree of the first parent
  * ({@code main}, or the source when there is no {@code main}); it runs that read through {@link RepositoryReader}
  * too, so a truncated subtree of it outside the paths the finalize reads ends the finalize as the passed-on
  * {@link GitOutcome#FAILED} with the same exception as cause.
@@ -731,7 +731,7 @@ final class DocumentFinalization {
     }
 
     /**
-     * Whether a tree holds a gitlink (mode {@code 160000}) at any depth. A recursive {@link TreeWalk} of JGit 7.8.1
+     * Whether a tree holds a gitlink (mode {@code 160000}) at any depth. A recursive {@link TreeWalk} of JGit 8.0.0
      * enters only subtrees and returns a gitlink as an entry; no blob is read and no change list is built.
      */
     private static boolean holdsGitlink(Repository repository, ObjectId tree) throws IOException {

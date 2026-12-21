@@ -54,7 +54,7 @@ stays in the object database, unreferenced.
 
 === JGit `Signer`
 
-*Contract.* JGit's interface `org.eclipse.jgit.lib.Signer` (since JGit 7.0; checked against JGit 7.8.1).
+*Contract.* JGit's interface `org.eclipse.jgit.lib.Signer` (since JGit 7.0; checked against JGit 8.0.0).
 `InCoreWriter` calls `signObject` with the repository, its `GpgConfig`, the commit, the committer, and the `signingKey`
 and `credentials` of the `GitCommitSigning`.
 

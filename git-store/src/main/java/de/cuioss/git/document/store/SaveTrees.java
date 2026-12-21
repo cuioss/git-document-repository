@@ -107,7 +107,7 @@ final class SaveTrees {
     /**
      * Every entry of a tree but a directory, each as an added path: a regular or executable file, a symbolic link and
      * a gitlink alike, so {@link #edits} sees a gitlink and keeps the mode of a symbolic link. A recursive
-     * {@link TreeWalk} of JGit 7.8.1 enters only subtrees (mode {@code 040000}); a gitlink (mode {@code 160000}) is
+     * {@link TreeWalk} of JGit 8.0.0 enters only subtrees (mode {@code 040000}); a gitlink (mode {@code 160000}) is
      * returned as an entry and never entered. No blob is read.
      */
     private static List<PathChange> entries(Repository repository, RevTree tree) throws IOException {
@@ -283,7 +283,7 @@ final class SaveTrees {
      * id the draft holds and with the mode the draft holds it in, so an executable file or a symbolic link stays one
      * ({@link DocumentFinalization#mode}), and a delete of every other. No blob is read here: the save commit references
      * the draft's blobs as they are, so a binary stored whole of any size is saved without being held in memory; JGit
-     * 7.8.1 {@code Pack.load} rebuilds one stored as a pack delta for the type check of the commit writer
+     * 8.0.0 {@code Pack.load} rebuilds one stored as a pack delta for the type check of the commit writer
      * ({@code RepositoryReader.findBlobSize}). A blob above
      * {@link ExplicitSave#BLOB_LIMIT} fails only a step that reads its content ({@link View#content}). A gitlink among
      * the added or modified paths (mode {@code 160000}, a submodule entry a foreign tool wrote into the draft) names a
@@ -324,10 +324,10 @@ final class SaveTrees {
     /**
      * Whether the commit of the edits would hold the tree the tip already holds: every put sets a file of the tip to
      * the content and mode the tip holds it in, and every delete names a path the tip holds no file at, a directory
-     * included (JGit 7.8.1 {@code DirCacheEditor.DeletePath} removes a single file entry). An edit whose path
+     * included (JGit 8.0.0 {@code DirCacheEditor.DeletePath} removes a single file entry). An edit whose path
      * {@code InCoreWriter.write} refuses is never taken as unchanged, so the writer refuses it; the rules between two
      * paths apply only to a commit that is written. No blob is read: the id of the content of a put is computed by
-     * {@link ObjectInserter.Formatter}, which writes no object (JGit 7.8.1).
+     * {@link ObjectInserter.Formatter}, which writes no object (JGit 8.0.0).
      *
      * @param repository the clone
      * @param tip        the tip of the existing target branch
@@ -396,7 +396,7 @@ final class SaveTrees {
      * and its modes from one walk overlaid with the modes of those puts; no blob is read for them. A read failure
      * surfaces as an {@link UncheckedIOException}, which ends the save with the passed-on
      * {@link de.cuioss.git.document.core.GitOutcome#FAILED}. That includes a tree of the base that ends inside an entry,
-     * for which the {@code CanonicalTreeParser} of JGit 7.8.1 raises {@link ArrayIndexOutOfBoundsException}.
+     * for which the {@code CanonicalTreeParser} of JGit 8.0.0 raises {@link ArrayIndexOutOfBoundsException}.
      */
     static final class View implements SaveStep.Attempt {
 
@@ -521,7 +521,7 @@ final class SaveTrees {
             Objects.requireNonNull(directory, DIRECTORY);
             String prefix = directory.isEmpty() ? "" : directory + "/";
             Map<String, String> ids = baseFiles(directory, true, View::blobId);
-            // JGit 7.8.1 ObjectInserter.Formatter computes the id a blob of the content would have, writing nothing
+            // JGit 8.0.0 ObjectInserter.Formatter computes the id a blob of the content would have, writing nothing
             try (var formatter = new ObjectInserter.Formatter()) {
                 for (GitTreeEdit edit : edits.values()) {
                     if (!edit.path().startsWith(prefix)) {
@@ -593,19 +593,19 @@ final class SaveTrees {
                 return files;
             }
             // a tree of the base that ends inside an entry is the CorruptObjectException of the one reader, with the
-            // ArrayIndexOutOfBoundsException of JGit 7.8.1 CanonicalTreeParser as its cause
+            // ArrayIndexOutOfBoundsException of JGit 8.0.0 CanonicalTreeParser as its cause
             try {
                 RepositoryReader.read(commit.getTree(), TREE, () -> {
                     try (TreeWalk walk = new TreeWalk(repository)) {
                         walk.addTree(commit.getTree());
                         walk.setRecursive(true);
                         if (!directory.isEmpty()) {
-                            // JGit 7.8.1 PathFilter.create matches the directory and every path below it
+                            // JGit 8.0.0 PathFilter.create matches the directory and every path below it
                             walk.setFilter(PathFilter.create(directory));
                         }
                         while (walk.next()) {
                             String path = walk.getPathString();
-                            // JGit 7.8.1 FileMode.GITLINK: a submodule entry, a commit of another repository, no file
+                            // JGit 8.0.0 FileMode.GITLINK: a submodule entry, a commit of another repository, no file
                             boolean file = !FileMode.GITLINK.equals(walk.getRawMode(0));
                             boolean kept = !overlaid
                                     || !edits.containsKey(path) && !replaced(path) && !becameDirectory(path);

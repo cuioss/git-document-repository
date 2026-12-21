@@ -38,10 +38,10 @@ import org.eclipse.jgit.treewalk.NameConflictTreeWalk;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Merges two commits at path level, in core, without a working tree (GDR-CORE-6; checked against JGit 7.8.1).
+ * Merges two commits at path level, in core, without a working tree (GDR-CORE-6; checked against JGit 8.0.0).
  * <p>
  * The merge runs JGit's {@code MergeStrategy.SIMPLE_TWO_WAY_IN_CORE} on a {@link ThreeWayMerger}, never the recursive
- * strategy (ADR-0001): no textual content is merged. JGit 7.8.1 {@code StrategySimpleTwoWayInCore.InCoreMerger} walks
+ * strategy (ADR-0001): no textual content is merged. JGit 8.0.0 {@code StrategySimpleTwoWayInCore.InCoreMerger} walks
  * the merge base and both tips with a {@code NameConflictTreeWalk}: an entry equal on both sides, or unchanged on one
  * side, is taken as it is, a whole subtree included; a subtree changed on both sides is entered; any other entry that
  * is no tree on one of the three sides is a conflict, a file on one side and a directory on the other included.
@@ -96,16 +96,16 @@ public final class InCoreMerger {
      * <li>{@link MergeResult.NotMerged} with {@link GitOutcome#CONFLICT}: the commits have more than one merge base;
      * detail {@code merge base: more than one}, no paths, because none were computed;</li>
      * <li>{@link MergeResult.NotMerged} with {@link GitOutcome#FAILED}: an I/O failure; a tree of the merge base or a
-     * tip that the merger refuses, which JGit 7.8.1 {@code StrategySimpleTwoWayInCore} reports with an unchecked
+     * tip that the merger refuses, which JGit 8.0.0 {@code StrategySimpleTwoWayInCore} reports with an unchecked
      * exception while it builds a {@code DirCacheEntry} per entry it takes: a path JGit refuses, such as {@code .GIT}
      * or {@code git~1} (the entry's path check throws an {@code InvalidPathException}), an entry of a mode without a
      * file type, such as {@code 644} ({@code DirCacheEntry.setFileMode} throws an {@code IllegalArgumentException}),
      * or two entries of one name, two files or a file and a directory ({@code DirCacheBuilder} throws an
      * {@code IllegalStateException}, for a file and a directory its subclass
      * {@code DirCacheNameConflictException}); or a tree too large to be read in one piece
-     * ({@code LargeObjectException}: JGit 7.8.1 {@code CanonicalTreeParser.reset} reads a tree through
+     * ({@code LargeObjectException}: JGit 8.0.0 {@code CanonicalTreeParser.reset} reads a tree through
      * {@code ObjectLoader.getCachedBytes()}, which throws it above the streaming threshold: {@link #attempt} maps it
-     * for the tree reads of JGit 7.8.1 {@code StrategySimpleTwoWayInCore}, and the catch of
+     * for the tree reads of JGit 8.0.0 {@code StrategySimpleTwoWayInCore}, and the catch of
      * {@code LargeObjectException} here for those of the walk of the conflicting paths, neither of which
      * {@link RepositoryReader} wraps); or a tip or merge base JGit cannot parse, read through
      * {@link RepositoryReader} ({@code CorruptObjectException}, with the JGit exception as its cause). The detail names
@@ -202,8 +202,8 @@ public final class InCoreMerger {
 
     /**
      * Runs a merger over two tips and reads a refusal as a result: the one place that names which failures of JGit
-     * 7.8.1's merger on trees that read normally are a refusal, shared by this merger and by a caller that asks the
-     * same question of trees alone (checked against JGit 7.8.1).
+     * 8.0.0's merger on trees that read normally are a refusal, shared by this merger and by a caller that asks the
+     * same question of trees alone (checked against JGit 8.0.0).
      * <p>
      * The refusals are the unchecked failures of {@code DirCacheBuilder} and {@code DirCacheEntry}: an
      * {@code IllegalStateException} for two entries of one name, two files ("Duplicate stages not allowed") or a file
@@ -234,7 +234,7 @@ public final class InCoreMerger {
     }
 
     /**
-     * Computes the conflicting paths of a merge with the walk JGit 7.8.1 {@code StrategySimpleTwoWayInCore} runs.
+     * Computes the conflicting paths of a merge with the walk JGit 8.0.0 {@code StrategySimpleTwoWayInCore} runs.
      * <p>
      * A {@link NameConflictTreeWalk} over the merge base and both tips, so a file on one side and a directory of the
      * same name on the other meet as one entry: an entry equal on both sides, or equal to the base on one side, is

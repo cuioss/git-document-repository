@@ -38,7 +38,7 @@ import org.eclipse.jgit.lib.TreeFormatter;
  * set of such shapes. Each factory inserts its objects through an {@link ObjectInserter} of the given repository, moves
  * no reference and returns the id of the object it wrote.
  * <p>
- * The exception each shape raises is named on its factory and was checked against JGit 7.8.1.202611041320-r;
+ * The exception each shape raises is named on its factory and was checked against JGit 8.0.0.202612020050-r;
  * {@code MalformedObjectsTest} asserts each of them on a raw JGit read, so a shape that a later JGit reads without the
  * named failure turns that test red.
  * <ul>
@@ -77,7 +77,7 @@ public final class MalformedObjects {
     public static final String OUT_OF_RANGE_SECONDS = "99999999999999999";
 
     /**
-     * The size up to which JGit 7.8.1 {@code RevWalk} loads a streamed object whole, 5 MiB; {@link #largeCommit} fails
+     * The size up to which JGit 8.0.0 {@code RevWalk} loads a streamed object whole, 5 MiB; {@link #largeCommit} fails
      * a walk only above it.
      */
     public static final int WALK_LOAD_LIMIT = 5 * 1024 * 1024;
@@ -216,7 +216,7 @@ public final class MalformedObjects {
 
     /**
      * Writes a tree with one entry of the given name whose mode is the given raw mode as written, such as
-     * {@code 0100666}, a regular file with other permission bits than {@code 100644}. JGit 7.8.1 {@code TreeFormatter}
+     * {@code 0100666}, a regular file with other permission bits than {@code 100644}. JGit 8.0.0 {@code TreeFormatter}
      * writes the canonical modes of {@link FileMode} only and {@code FileMode.fromBits} canonicalises, so the tree is
      * written byte for byte. A {@code TreeWalk} over it reads the entry without an exception: {@code getRawMode} returns
      * the raw mode, while {@code getFileMode} returns the canonical mode, {@link FileMode#REGULAR_FILE} for
@@ -269,7 +269,7 @@ public final class MalformedObjects {
      * Writes a commit whose committer line, the last line of its header, carries no e-mail address in angle brackets,
      * so it is no identity; the commit parse reads it without an exception, its commit time 0.
      * <p>
-     * A malformed identity line is {@code null} only as the last line of the header: JGit 7.8.1
+     * A malformed identity line is {@code null} only as the last line of the header: JGit 8.0.0
      * {@code RawParseUtils.parsePersonIdent} that finds no {@code <} up to the end of the line reads the e-mail address
      * from the start of the next line, and returns {@code null} only when that line is empty.
      *
@@ -330,7 +330,7 @@ public final class MalformedObjects {
      * Writes a commit whose message makes its raw form longer than the given number of bytes. A {@code RevWalk} fails
      * on it when its {@code ObjectReader} streams the commit ({@code ObjectReader.setStreamFileThreshold} at or below
      * its size, or the reader options of an in-memory object database) and the commit is above
-     * {@link #WALK_LOAD_LIMIT}, up to which JGit 7.8.1 {@code RevWalk.getCachedBytes} loads a streamed object whole.
+     * {@link #WALK_LOAD_LIMIT}, up to which JGit 8.0.0 {@code RevWalk.getCachedBytes} loads a streamed object whole.
      *
      * @param repository the repository
      * @param tree       the tree of the commit
@@ -386,7 +386,7 @@ public final class MalformedObjects {
 
     /**
      * Points a reference of a repository on disk at an object by writing its loose reference file, without the parse
-     * of the new target a {@code RefUpdate} of JGit 7.8.1 makes ({@code RefUpdate.safeParseNew}), so a reference can
+     * of the new target a {@code RefUpdate} of JGit 8.0.0 makes ({@code RefUpdate.safeParseNew}), so a reference can
      * name a commit JGit cannot parse. A loose reference takes precedence over a packed one of the same name.
      *
      * @param repository the repository, stored in its git directory

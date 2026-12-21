@@ -44,7 +44,7 @@ requires de.cuioss.git.document.core;
 |===
 |Dependency |Scope and reason
 
-|`org.eclipse.jgit:org.eclipse.jgit` (7.8.1.202611041320-r) |`compile`; `requires transitive`, since JGit types
+|`org.eclipse.jgit:org.eclipse.jgit` (8.0.0.202612020050-r) |`compile`; `requires transitive`, since JGit types
 (`Repository`, `PersonIdent`, `CredentialsProvider`, `Signer`) appear in the public API. A consumer reads them without
 a further `requires`.
 |`de.cuioss:cui-java-tools` |`compile`; logging through `CuiLogger`
@@ -54,6 +54,19 @@ a further `requires`.
 
 Beyond these and JGit's own compile dependencies, a consumer of `git-core` alone receives no artifact. The build
 enforces this (xref:design.adoc#reactor-build-checks[Design, build checks], which names JGit's dependencies).
+
+The modules need Java 25 and JGit 8.0.0:
+
+* *Java 25.* The modules are compiled for Java 25
+  (xref:../../doc/requirements/general.adoc#GDR-GEN-2[GDR-GEN-2]), and JGit 8.0.0 is compiled for it as well: its
+  manifest names the execution environment `JavaSE-25`
+  (link:https://repo1.maven.org/maven2/org/eclipse/jgit/org.eclipse.jgit/8.0.0.202612020050-r/[`org.eclipse.jgit-8.0.0.202612020050-r.jar`],
+  `META-INF/MANIFEST.MF`, read on 2026-12-21).
+* *JGit 8.0.0.* `git-core` is written and tested against JGit `8.0.0.202612020050-r` and calls API that 7.x does not
+  have, such as `BaseRepositoryBuilder.setRefStorageFormat`. The dependency management of a consumer takes precedence
+  over the version `git-core` declares, so a consumer that manages JGit 7.x, itself or through an imported BOM, must
+  raise that version to 8.0.0. `RefStorageFormat` and that builder method are new in 8.0.0 (`@since 8.0`), so against
+  7.x the creation of a repository cannot link, and nothing this guide states was checked against 7.x.
 
 === Configuration
 
@@ -285,7 +298,7 @@ Source: `RepositoryReaderTest`, `branch`.
 
 [source,java]
 ----
-try (RevWalk walk = new RevWalk(repository)) {
+try (RevWalk walk = RepositoryReader.walk(repository)) {
     RevCommit commit = RepositoryReader.parseCommit(walk, commitId);
     ObjectReader objects = walk.getObjectReader();
     Optional<FileMode> mode = RepositoryReader.findMode(objects, path, commit.getTree());
@@ -301,6 +314,11 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
   `readBlob`, `openBlob`, `findBlobSize`, `findMode`, `findRawMode`, `findObjectId`, `findEntry`, and `read` for any
   other walk. Each takes the caller's `RevWalk` or `ObjectReader`, `author` and `committer` the parsed `RevCommit`.
   `JGitRepositoryOperations.log` and `readFile` read through them too.
+* Create the walk with `RepositoryReader.walk(repository)`, or `walk(reader)` over a reader of the caller's own. It
+  reads every commit from its object, never from a commit-graph file, so a commit that is missing, too large or
+  malformed is refused also in a repository with `core.commitGraph` set. `parseCommit`, `parseAny`, `parseRaw`,
+  `isMergedInto` and `next` refuse a walk made with `new RevWalk(...)` with `IllegalArgumentException` while its reader
+  has a commit-graph file in use (`RepositoryReaderCommitGraphTest`); without such a file they read any walk.
 * `log` reads the author and committer of every commit it lists through `author` and `committer`. A listed commit, the
   start commit or a parent below it, without an author or committer line, with one that is no identity or with a time
   beyond the range of `Instant` ends `log` as `FAILED` with the detail `CorruptObjectException`; the shapes are
@@ -310,10 +328,10 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 * Reads JGit makes inside an API the reader does not wrap stay outside it, each with its own documented result for a
   `LargeObjectException`: the note map and note blob of `GitNotes`, the merge and the walk of conflicting paths of
   `InCoreMerger`, the `GitTreeSource` of `InCoreWriter` and the `DirCacheCheckout` of `JGitWorktreeOperations`.
-* A commit, tree or blob JGit 7.8.1 cannot parse or hold in memory throws `CorruptObjectException`, an `IOException`,
+* A commit, tree or blob JGit 8.0.0 cannot parse or hold in memory throws `CorruptObjectException`, an `IOException`,
   with the JGit exception as its cause. Report its class only, never its message.
 * `readBlob` asks the size (`ObjectReader.getObjectSize`) before it opens the blob, returns empty for a blob above the
-  limit and never opens it. The size check does not check the type in JGit 7.8.1, so an object that is no blob is
+  limit and never opens it. The size check does not check the type in JGit 8.0.0, so an object that is no blob is
   `IncorrectObjectTypeException` within the limit and empty above it. `findMode` gives the canonical JGit `FileMode`
   of the entry at a path, `findRawMode` its raw mode as the tree holds it, `findObjectId` the id of the object it
   names, and `findEntry` the raw mode and the id together in one walk, as a `PathEntry`, for a caller that reads both
@@ -356,7 +374,7 @@ names the class of the failure, or the reference and what was reported for it.
 `PATH_REFUSED` |Outcomes of the `worktrees` package; see the design.
 |===
 
-An operation returns as `FAILED` only the failures its called code is known to raise (JGit 7.8.1, listed in
+An operation returns as `FAILED` only the failures its called code is known to raise (JGit 8.0.0, listed in
 xref:design.adoc#failure-analysis[Design, Failure Analysis]). Any other exception, from JGit or a programming error,
 propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd` it interrupts is rolled back first.
 
@@ -373,7 +391,7 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   `LEASE_REFUSED`. A race the remote reports with a message is `LEASE_REFUSED` only for a wording
   `JGitRepositoryOperations` recognises, otherwise `REJECTED` (xref:design.adoc#GDR-CORE-7[Design, GDR-CORE-7]).
 * *Blob streams.* `BlobStreams.write` accepts at most `BlobStreams.MAX_BLOB_BYTES` (`Integer.MAX_VALUE - 8`), the cap
-  of the JGit 7.8.1 pack parser. A read holds a blob below `BlobStreams.STREAM_FILE_THRESHOLD_BYTES`, 64 KiB,
+  of the JGit 8.0.0 pack parser. A read holds a blob below `BlobStreams.STREAM_FILE_THRESHOLD_BYTES`, 64 KiB,
   whole (xref:design.adoc#GDR-CORE-16[Design, GDR-CORE-16]).
 * *Transport timeout.* `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS` (60 seconds) bounds the connect and every
   read of fetch, push, clone and `fetchCommit`, not their total duration.
@@ -382,7 +400,7 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 
 == Known gaps
 
-* *Deltified blobs.* JGit 7.8.1 `Pack.load` rebuilds a blob stored as a pack delta in memory, whatever the threshold.
+* *Deltified blobs.* JGit 8.0.0 `Pack.load` rebuilds a blob stored as a pack delta in memory, whatever the threshold.
   `BlobStreams.open` and `copy` therefore hold such a blob whole, and so does the type check of a
   `GitTreeEdit.PutBlob`. A blob `BlobStreams.write` stored is packed whole; a blob another tool packed as a delta is
   not.

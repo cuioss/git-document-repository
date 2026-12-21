@@ -175,7 +175,7 @@ public final class LocalRepositoryExtension implements ParameterResolver {
     /**
      * Configures a new repository so that no automatic garbage collection writes into its directory after the call
      * that triggered it has returned, which would race the deletion of the directory when the test ends. Checked
-     * against JGit 7.8.1:
+     * against JGit 8.0.0:
      * <ul>
      * <li>{@code ReceivePack#service} runs an automatic garbage collection after every push that carried commands,
      * unless {@code receive.autogc} is {@code false}. The repository of an in-process push is opened afresh from this

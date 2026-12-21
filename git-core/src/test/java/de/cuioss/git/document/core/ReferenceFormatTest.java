@@ -50,7 +50,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * The reference format of the repositories the operations create (GDR-CORE-2). JGit 8.0.0 {@code FileRepository}
+ * The reference format of the repositories the operations create (GDR-CORE-1). JGit 8.0.0 {@code FileRepository}
  * takes the format of a repository it creates from the environment variable {@code GIT_DEFAULT_REF_FORMAT} or, without
  * it, from {@code init.defaultRefFormat} of the user configuration, unless its builder requests one. A reader standing
  * in for the host sets one of the two to {@code reftable}; every test first shows that a repository JGit creates
@@ -157,7 +157,7 @@ class ReferenceFormatTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(HostSetting.class)
-    @DisplayName("GDR-CORE-2: init creates the files format with a host setting at reftable")
+    @DisplayName("GDR-CORE-1: init creates the files format with a host setting at reftable")
     void init(HostSetting setting) throws Exception {
         installHost(setting);
         assertTrue(isReftable(createdByJGitAlone()), "the host setting takes effect on a repository JGit creates");
@@ -178,7 +178,7 @@ class ReferenceFormatTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(HostSetting.class)
-    @DisplayName("GDR-CORE-2: the clone is created in the files format with a host setting at reftable")
+    @DisplayName("GDR-CORE-1: the clone is created in the files format with a host setting at reftable")
     void cloneIfMissing(HostSetting setting, @Remote LocalRemote remote) throws Exception {
         String ref = GitIdentity.branchRef(TestCommits.name());
         ObjectId commit = TestCommits.commitOn(remote.repository(), ref);
@@ -203,7 +203,7 @@ class ReferenceFormatTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(HostSetting.class)
-    @DisplayName("GDR-CORE-2: the cache repository is created in the files format with a host setting at reftable")
+    @DisplayName("GDR-CORE-1: the cache repository is created in the files format with a host setting at reftable")
     void initCache(HostSetting setting) throws Exception {
         installHost(setting);
         assertTrue(isReftable(createdByJGitAlone()), "the host setting takes effect on a repository JGit creates");
@@ -218,7 +218,7 @@ class ReferenceFormatTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(HostSetting.class)
-    @DisplayName("GDR-CORE-2: an existing repository of the reftable format is opened as it is, also by init and the cache")
+    @DisplayName("GDR-CORE-1: an existing repository of the reftable format is opened as it is, also by init and the cache")
     void existingReftableUnchanged(HostSetting setting) throws Exception {
         installHost(setting);
         Path bare = createdByJGitAlone();

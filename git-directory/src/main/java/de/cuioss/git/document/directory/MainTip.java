@@ -50,14 +50,14 @@ import org.jspecify.annotations.Nullable;
  * {@link PathFilterGroup#createFromStrings(java.util.Collection)} to the scope's files and directories, enters only the
  * directories of the scope and those on the way to them, and takes from a directory of the scope only its direct entry
  * files {@code <name>.yaml}, at most one beyond the directory's bound. A file nested deeper or outside the scope is never
- * walked, so the cost of a read is bounded by the scope, not by the tree (checked against JGit 7.8.1: a
+ * walked, so the cost of a read is bounded by the scope, not by the tree (checked against JGit 8.0.0: a
  * {@code PathFilterGroup} includes a path that is a scope path, lies below one, or is a directory on the way to one;
  * {@code TreeWalk.isSubtree} and {@code TreeWalk.enterSubtree} descend into a directory only when called).
  * <p>
  * A clone without {@code main} has an empty tip: no commit and no file. Every commit, tree and blob is read through
  * {@link RepositoryReader} of {@code git-core}, which converts JGit's unchecked parse failures into a
  * {@link org.eclipse.jgit.errors.CorruptObjectException}; a blob is read by {@link RepositoryReader#readBlob} only after
- * its size showed at most {@value DirectoryYaml#MAX_FILE_BYTES} bytes, since JGit 7.8.1
+ * its size showed at most {@value DirectoryYaml#MAX_FILE_BYTES} bytes, since JGit 8.0.0
  * {@code ObjectLoader.getBytes(int)} returns a cached object whole whatever its limit.
  * <p>
  * The tip read with the scope of {@link CatalogSnapshot#scope(DirectoryConfiguration)} is the
@@ -156,7 +156,7 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
     /**
      * Walks the scope of a tree: enters the directories of the scope and those on the way to its paths only, takes a
      * single file of the scope and, per directory of the scope, its direct entry files up to one beyond the bound. The
-     * calls are those of JGit 7.8.1: {@code TreeWalk.setFilter} with {@code PathFilterGroup.createFromStrings}, and in a
+     * calls are those of JGit 8.0.0: {@code TreeWalk.setFilter} with {@code PathFilterGroup.createFromStrings}, and in a
      * walk that is not recursive {@code TreeWalk.isSubtree} and {@code TreeWalk.enterSubtree}.
      *
      * @return the blob id of every file taken, by path, in the order of the walk
