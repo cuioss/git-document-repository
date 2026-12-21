@@ -737,7 +737,7 @@ class CommitListenerTest {
     }
 
     /**
-     * A move onto a commit whose tree line is no object id: JGit 8.0.0 parses it with an unchecked exception, which
+     * A move onto a commit whose tree line is no object id: JGit 7.8.1 parses it with an unchecked exception, which
      * {@code RepositoryReader} converts into a {@code CorruptObjectException}, so the walk delivers nothing instead of
      * the exception reaching the caller of the operation.
      */

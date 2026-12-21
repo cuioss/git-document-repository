@@ -367,7 +367,7 @@ class LocalRepositoryExtensionTest {
     }
 
     /**
-     * A push into a local repository fixture starts no garbage collection that outlives the push. JGit 8.0.0
+     * A push into a local repository fixture starts no garbage collection that outlives the push. JGit 7.8.1
      * {@code ReceivePack#service} calls {@code autoGc()} after every push that carried commands, unless
      * {@code receive.autogc} is {@code false}; {@code FileRepository#autoGC} runs it in the background unless
      * {@code gc.autoDetach} is {@code false}, and {@code GC#gc} then hands the work to {@code GC}'s executor and
@@ -408,7 +408,7 @@ class LocalRepositoryExtensionTest {
                     assertEquals(RemoteRefUpdate.Status.OK, push(source, uri), "push " + push + " is accepted");
                 }
             } finally {
-                // null restores JGit's own WorkQueue executor (JGit 8.0.0, GC#setExecutor)
+                // null restores JGit's own WorkQueue executor (JGit 7.8.1, GC#setExecutor)
                 GC.setExecutor(null);
             }
 

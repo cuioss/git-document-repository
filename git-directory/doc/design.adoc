@@ -15,7 +15,7 @@ its schema and to offer the catalogs as its `CatalogResolver`. Person entries ar
 * Requirements: xref:../../doc/requirements/git-directory.adoc[`git-directory` Requirements]
 * Use and extension: xref:usage.adoc[Using `git-directory`] and xref:extending.adoc[Extending `git-directory`]
 
-The statements here rest on the JGit 8.0.0 API: the exceptions of a blob read (<<failure-analysis>>), the reads of an
+The statements here rest on the JGit 7.8.1 API: the exceptions of a blob read (<<failure-analysis>>), the reads of an
 object by id and the tree walks that find the files.
 
 <<GDR-DIR-1>>, <<GDR-DIR-3>> to <<GDR-DIR-6>> and <<GDR-DIR-8>> are implemented; <<GDR-DIR-2>>, <<GDR-DIR-7>> and
@@ -144,7 +144,7 @@ again leaves a later attachment in place.
 *`ServiceLoader`.* The module provides `GitPersonDirectory` by the `provides` directive of its `module-info` and by the
 file `META-INF/services/de.cuioss.git.document.store.PersonDirectory`: the module path reads the directive, the class
 path only the file
-(link:https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/ServiceLoader.html[ServiceLoader, Java 25]:
+(link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ServiceLoader.html[ServiceLoader, Java 21]:
 "Deploying service providers on the class path"). So it is found on both (operator's decision).
 
 The loaded instance is unconfigured: every read is `UNAVAILABLE` and its attach `REFUSED` with `directory: not
@@ -375,7 +375,7 @@ counted towards the 10000 entry files, so the index holds no image byte (`Profil
 `TreeWalk` filtered by `PathFilterGroup.createFromStrings` to those paths. Not recursive, it enters only a directory of
 the scope or one on the way to a path of the scope, and takes from a directory of the scope only its direct entry files
 `<name>.yaml`, at most one beyond the bound. A file nested deeper or outside the scope is never walked (checked against
-the JGit 8.0.0 sources of `TreeWalk`, `PathFilterGroup` and `TreeWalk.isPathPrefix`). The cost of a read is thus
+the JGit 7.8.1 sources of `TreeWalk`, `PathFilterGroup` and `TreeWalk.isPathPrefix`). The cost of a read is thus
 bounded by its scope, and a tip beyond a bound still reads as beyond it.
 
 * The persons' scope (`PersonIndex.SCOPE`): the entry files directly below `persons/`, bound 10000, and
@@ -600,7 +600,7 @@ refusal overwrites nothing, and replacing a link with an entry file is left to a
 An entry file whose blob id the published index
 parsed, as entry or as a file it left out, is answered from the index: it is neither read, nor sized, nor hashed. Only
 another file is sized, from its object header by its blob id with the one `ObjectReader` of the clone the attempt uses
-(JGit 8.0.0 `ObjectReader.getObjectSize`), and then read by the same blob id through the same reader (JGit 8.0.0
+(JGit 7.8.1 `ObjectReader.getObjectSize`), and then read by the same blob id through the same reader (JGit 7.8.1
 `ObjectReader.open(AnyObjectId, int)`), not with `Attempt.tipContent`, which finds a file with a `TreeWalk` of its
 own. So the holder checks of an attempt read only the entry files that changed since the published index, and open no
 `RevWalk` or `TreeWalk` per file. Besides them, `save`, `bind`, `confirm`, `saveContacts`, `saveImage`, `removeImage`
@@ -815,7 +815,7 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-16[GDR-DIR-1
 *The catalog.* `communication-type` is a built-in catalog like roles and teams, read from the list file
 `catalog/communication-types.yaml` of the directory's repository (<<GDR-DIR-1>>). An entry holds the common fields and
 the required `pattern`, a string that compiles as a `java.util.regex.Pattern`
-(link:https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/regex/Pattern.html[Pattern, Java 25]).
+(link:https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/regex/Pattern.html[Pattern, Java 21]).
 A missing pattern, one that is no string, one that does not compile and any further key make the catalog unreadable;
 the logged rule is `.pattern: missing key`, `.pattern: not a string` or `.pattern: not a Java regular expression that
 compiles` with the entry's position, never the pattern (`CatalogsTest`). The module ships no type and gives no id a
@@ -1213,9 +1213,9 @@ Two rules keep a failed read from being served as current, without a catch:
   completed, before the unchecked exception propagates. Every later read answers `UNAVAILABLE` with the fixed detail
   `Catalogs.STALE` or `GitPersonDirectory.STALE`, until the next commit of `main` is read successfully. The read and the
   mark are one operation under the monitor of the instance, so no other read publishes between them.
-* *Malformed commits.* A commit, tree or blob a remote may send that JGit 8.0.0 reads with an unchecked exception
+* *Malformed commits.* A commit, tree or blob a remote may send that JGit 7.8.1 reads with an unchecked exception
   (`InvalidObjectIdException`, `ArrayIndexOutOfBoundsException`, `ClassCastException`, `LargeObjectException`, checked
-  against the sources of `org.eclipse.jgit` 8.0.0.202612020050-r) is converted by `RepositoryReader` of `git-core`
+  against the sources of `org.eclipse.jgit` 7.8.1.202611041320-r) is converted by `RepositoryReader` of `git-core`
   (xref:../../git-core/doc/design.adoc[`git-core`, design]) into a `CorruptObjectException`, an `IOException`, that
   keeps the JGit exception as its cause. The module keeps no conversion of its own: `MainTip.read` and
   `MainTip.content`, `PersonSave.TipObjects.content` and `blobId`, and `GitPersonDirectory.contains` parse, walk and
@@ -1233,9 +1233,9 @@ a|Reading the tip of `main` and its blobs, and parsing the YAML files:
   of the scope JGit cannot parse (`MainTipTest`); an unchecked exception of the reference read propagates.
 * `MainTip.content` reads a blob through `RepositoryReader.readBlob`, which asks the size before it reads and throws
   `IOException`, `MissingObjectException` (an `IOException`) or, for the unchecked `LargeObjectException` that JGit
-  8.0.0 `ObjectLoader.getBytes(int)` declares for an object it cannot hold in memory, a `CorruptObjectException` with
+  7.8.1 `ObjectLoader.getBytes(int)` declares for an object it cannot hold in memory, a `CorruptObjectException` with
   that exception as its cause (checked against `org/eclipse/jgit/lib/ObjectLoader.java` of `org.eclipse.jgit`
-  8.0.0.202612020050-r).
+  7.8.1.202611041320-r).
 * `DirectoryYaml` turns every `YamlEngineException` of snakeyaml-engine 3.2 into `MALFORMED`; it is the superclass of
   `ReaderException`, and through `MarkedYamlEngineException` of `ScannerException` and `ParserException` (checked
   against the 3.2 classes), so none escapes.

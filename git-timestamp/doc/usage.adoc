@@ -142,7 +142,7 @@ that time to a certificate of `timestamp.trust`, built only from the certificate
 The TLS connection is separate: it is checked against the JVM's default trust, not `timestamp.trust`, with TLS 1.2 or
 1.3 and the host name verified. A private CA of the authority's TLS certificate must be in the JVM's trust store, for
 example through `javax.net.ssl.trustStore`
-(link:https://docs.oracle.com/en/java/javase/25/security/java-secure-socket-extension-jsse-reference-guide.html[Java SE
+(link:https://docs.oracle.com/en/java/javase/21/security/java-secure-socket-extension-jsse-reference-guide.html[Java SE
 21, JSSE Reference Guide]).
 
 === Read what an obtain answers
@@ -264,7 +264,7 @@ due check replaces a stored proof.
 |As `SIGNATURE_INVALID`: a `PROOF_REJECTED` finding with this outcome.
 |===
 
-An exception is no outcome. A signer certificate with an `iPAddress` alternative name OpenJDK 25 cannot
+An exception is no outcome. A signer certificate with an `iPAddress` alternative name OpenJDK 21 and 25 cannot
 render does not throw: such a certificate names nothing, so a token whose `tsa` is not a distinguished name is
 `SIGNATURE_INVALID`. An unchecked exception of the platform that is not known propagates to the caller of the due check
 or of `AnchorVerification.verifyAnchors`, as the store passes on every exception of an anchor provider

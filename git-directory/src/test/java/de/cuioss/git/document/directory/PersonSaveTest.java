@@ -236,7 +236,7 @@ class PersonSaveTest {
     }
 
     @Test
-    // a loose draft reference whose first 40 characters are no object id: JGit 8.0.0 RefDirectory.scanRef reads it as an
+    // a loose draft reference whose first 40 characters are no object id: JGit 7.8.1 RefDirectory.scanRef reads it as an
     // IOException (notARef), so the discard the first run makes before its draft fails
     @DisplayName("GDR-DIR-3: a save whose discard of the author's draft fails ends as FAILED and writes nothing")
     void shouldWriteNothingWhenTheDiscardFails(@Remote LocalRemote remote) throws Exception {
@@ -398,7 +398,7 @@ class PersonSaveTest {
         assertInstanceOf(jgitCause, corrupt.getCause(), message);
     }
 
-    /** The malformed commit shapes of {@link MalformedObjects}, each with the exception JGit 8.0.0 raises on it. */
+    /** The malformed commit shapes of {@link MalformedObjects}, each with the exception JGit 7.8.1 raises on it. */
     enum CommitShape {
 
         /** A tree line that is no object id. */
@@ -410,7 +410,7 @@ class PersonSaveTest {
         /** A commit that ends right after its tree line. */
         ENDS_AFTER_TREE_LINE(ArrayIndexOutOfBoundsException.class),
 
-        /** A parent line naming its own tree, which JGit 8.0.0 {@code RevWalk.lookupCommit} casts. */
+        /** A parent line naming its own tree, which JGit 7.8.1 {@code RevWalk.lookupCommit} casts. */
         PARENT_IS_ITS_TREE(ClassCastException.class),
 
         /** A commit above the stream threshold of the in-memory object database and the walk load limit. */

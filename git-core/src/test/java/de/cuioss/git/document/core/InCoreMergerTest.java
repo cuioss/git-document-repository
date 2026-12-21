@@ -528,7 +528,7 @@ class InCoreMergerTest {
         }
 
         /**
-         * Two entries of one name in a tree taken from a tip: JGit 8.0.0 {@code DirCacheBuilder} throws an
+         * Two entries of one name in a tree taken from a tip: JGit 7.8.1 {@code DirCacheBuilder} throws an
          * {@code IllegalStateException} for two files ("Duplicate stages not allowed"), and its subclass
          * {@code DirCacheNameConflictException} for a file and a directory.
          */
@@ -556,7 +556,7 @@ class InCoreMergerTest {
         }
 
         /**
-         * An entry of the mode {@code 644}, which has no file type, in a tree taken from a tip: JGit 8.0.0
+         * An entry of the mode {@code 644}, which has no file type, in a tree taken from a tip: JGit 7.8.1
          * {@code DirCacheEntry.setFileMode} throws an {@code IllegalArgumentException} for it.
          */
         @Test
@@ -621,7 +621,7 @@ class InCoreMergerTest {
         }
 
         /**
-         * JGit 8.0.0 {@code StrategySimpleTwoWayInCore} reads every tree through {@code CanonicalTreeParser.reset},
+         * JGit 7.8.1 {@code StrategySimpleTwoWayInCore} reads every tree through {@code CanonicalTreeParser.reset},
          * whose {@code getCachedBytes()} throws a {@code LargeObjectException} above the streaming threshold:
          * {@link InCoreMerger#attempt} reads it as a refusal, so a caller asking the same of trees needs no catch.
          */
@@ -666,7 +666,7 @@ class InCoreMergerTest {
 
     /**
      * Writes a loose tree object whose header announces {@link Integer#MAX_VALUE} bytes, followed by a few bytes only.
-     * JGit 8.0.0 {@code UnpackedObject.open} returns a loose object of a file-backed repository at or above the
+     * JGit 7.8.1 {@code UnpackedObject.open} returns a loose object of a file-backed repository at or above the
      * streaming threshold as a {@code LargeObject} without reading its content, and its {@code getCachedBytes()} throws
      * a {@code LargeObjectException}; no threshold is above {@code Integer.MAX_VALUE}, so the object is large whatever
      * the process-wide {@code WindowCacheConfig} says.

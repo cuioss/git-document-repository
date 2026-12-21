@@ -27,7 +27,7 @@ parsed anyway.
 
 *The decision:* binary content streams from the caller's `InputStream` into the object database and back out as an
 `InputStream`. A limit, checked before the first byte, bounds it both ways. The JGit facts below were read in the
-sources of JGit 8.0.0.202612020050-r on 2026-12-21.
+sources of JGit 7.8.1.202611041320-r on 2026-12-16.
 
 === Layering
 
@@ -132,7 +132,7 @@ temporary file lies unencrypted outside Git and outside erasure (Q15).
 
 Each upload is written as a loose object, the default of JGit's inserter.
 
-*Rejected because* the push of a save then holds every such blob below 50 MiB in memory. JGit 8.0.0
+*Rejected because* the push of a save then holds every such blob below 50 MiB in memory. JGit 7.8.1
 `PackWriter.writeWholeObjectDeflate` opens a loose object on a reader with the process-wide threshold, and
 `UnpackedObject.open` inflates it into a `byte[]` below it.
 
@@ -170,7 +170,7 @@ The application lowers JGit's JVM-wide stream-file threshold, so every read stre
 
 * Every binary stays in every clone and in the remote's history. An erasure cannot remove it from history.
 * Each upload is one pack until the next collection of the draft expiry consolidates them.
-* JGit 8.0.0 `Pack.load` rebuilds a deltified packed object in memory whatever the threshold. A binary another writer's
+* JGit 7.8.1 `Pack.load` rebuilds a deltified packed object in memory whatever the threshold. A binary another writer's
   clone or the server sends deltified is therefore held whole on download. Each save and finalize that copies it holds
   it whole once (`RepositoryReader.findBlobSize`).
 * An object below the 64 KiB threshold of a read is held whole, at most that size.

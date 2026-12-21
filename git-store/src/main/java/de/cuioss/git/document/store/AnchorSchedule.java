@@ -24,7 +24,7 @@ import java.util.concurrent.ScheduledFuture;
  * GDR-STORE-17), returned by {@link StoreSchedules#anchorPeriodically}: every {@code anchor.retry-interval} it runs one due
  * check, which creates a due checkpoint and retries every pending subject.
  * <p>
- * It wraps the {@link ScheduledFuture} that {@code ScheduledExecutorService.scheduleWithFixedDelay} returns (Java SE 25
+ * It wraps the {@link ScheduledFuture} that {@code ScheduledExecutorService.scheduleWithFixedDelay} returns (Java SE 21
  * API), as {@link FetchSchedule} does, and offers ending the schedule and telling whether it ended. Ending it also ends
  * the due checks the writer hands to the executor after a save, a finalize or a fetch, those already handed over and not
  * started yet included. Each schedule ends only its own registration: cancelling an earlier schedule, also again and on

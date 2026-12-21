@@ -49,7 +49,7 @@ import org.jspecify.annotations.Nullable;
  * with its {@link GitOutcome}, caught by its specific type: an I/O failure, an invalid configuration value, a refused
  * capability, a repository without a working tree. Any other exception, an unexpected unchecked one of JGit or a
  * programming error, is not turned into {@link GitOutcome#FAILED}: it propagates unchanged to the caller of the
- * operation. {@link JGitWorktreeOperations} names the exceptions it reports, checked against JGit 8.0.0, and rolls back
+ * operation. {@link JGitWorktreeOperations} names the exceptions it reports, checked against JGit 7.8.1, and rolls back
  * an addition before such an exception leaves {@link #worktreeAdd(WorktreeAddInput)}.
  *
  * @since 0.1
@@ -173,7 +173,7 @@ public interface WorktreeOperations {
      * reservation file, so of two concurrent releases exactly one reports it. The operation deletes the reservation
      * file and nothing else, and starts no process.
      * <p>
-     * The branch is checked only for a valid reference name {@code refs/heads/<branch>} (JGit 8.0.0
+     * The branch is checked only for a valid reference name {@code refs/heads/<branch>} (JGit 7.8.1
      * {@code Repository.isValidRefName}), not for the branch-name rules an addition applies on top, so a reservation
      * left for {@code HEAD}, {@code @}, a name with a leading {@code -} or one starting {@code refs/} can be released.
      *

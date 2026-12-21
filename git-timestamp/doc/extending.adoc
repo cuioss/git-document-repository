@@ -62,7 +62,7 @@ the configured instance, never together with the one `ServiceLoader` created.
 to the caller of the due check or of `AnchorVerification.verifyAnchors` (see the link under _Contract_).
 
 `rfc3161` throws no exception for a token it can read. It avoids the one known unchecked exception of the platform, the
-`RuntimeException` of `X509Certificate.getSubjectAlternativeNames()` in OpenJDK 25 for an `iPAddress` it cannot
+`RuntimeException` of `X509Certificate.getSubjectAlternativeNames()` in OpenJDK 21 and 25 for an `iPAddress` it cannot
 render, by reading the alternative names with its own DER reader first. Such a token is `SIGNATURE_INVALID`
 (xref:design.adoc#failure-analysis[`git-timestamp` Design, Failure analysis]).
 

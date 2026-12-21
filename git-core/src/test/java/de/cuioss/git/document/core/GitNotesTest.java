@@ -72,7 +72,7 @@ import org.junit.jupiter.api.function.Executable;
  * no commit; after the note map fanned out, an overwrite leaves exactly one entry for the commit; a symbolic notes
  * reference is replaced by the update; and two writers on one notes reference never lose a note.
  * <p>
- * The two writer tests follow the two reference databases (checked against JGit 8.0.0, see
+ * The two writer tests follow the two reference databases (checked against JGit 7.8.1, see
  * {@code ReferenceUpdaterTest}): the in-memory database loses an attempt only to a writer that advanced the reference,
  * so with as many attempts as writers both succeed (liveness); the file-based database also fails an attempt while
  * another writer merely holds the lock file, so on the local fixture the test asserts the safety invariant only.
@@ -82,7 +82,7 @@ import org.junit.jupiter.api.function.Executable;
 @DisplayName("GitNotes (GDR-CORE-10)")
 class GitNotesTest {
 
-    /** The notes of the fan-out test: more than the 256 notes JGit 8.0.0 {@code LeafBucket} holds before it splits. */
+    /** The notes of the fan-out test: more than the 256 notes JGit 7.8.1 {@code LeafBucket} holds before it splits. */
     private static final int FANNED_OUT_NOTES = 300;
 
     /** The number of concurrent writers. */
@@ -343,7 +343,7 @@ class GitNotesTest {
             var commit = TestCommits.commit(repository, null);
             var notesRef = notesRef();
             var broken = MalformedObjects.invalidTreeIdCommit(repository);
-            // a RefUpdate of JGit 8.0.0 parses its new target, so the reference file is written directly
+            // a RefUpdate of JGit 7.8.1 parses its new target, so the reference file is written directly
             MalformedObjects.writeLooseRef(repository, notesRef, broken);
             var failed = GitResult.of(GitOutcome.FAILED, "CorruptObjectException");
 
@@ -582,7 +582,7 @@ class GitNotesTest {
         /**
          * A notes tree too large to be read in one piece, through the real JGit path: the in-memory database streams
          * every object at or above its reader's stream threshold ({@code DfsReaderOptions.setStreamFileThreshold}), and
-         * JGit 8.0.0 {@code NoteMap.readTree} parses the tree through {@code CanonicalTreeParser.reset}, whose
+         * JGit 7.8.1 {@code NoteMap.readTree} parses the tree through {@code CanonicalTreeParser.reset}, whose
          * {@code ObjectLoader.getCachedBytes()} throws a {@code LargeObjectException} for a streamed object.
          */
         @Test

@@ -108,7 +108,7 @@ final class LinkedWorktrees {
      * complete is listed, locked.
      * <p>
      * An I/O error while the entries of {@code worktrees} are iterated surfaces from the iterator of the
-     * {@link DirectoryStream} as the unchecked {@link DirectoryIteratorException} (JDK 25 {@code DirectoryStream}); it is
+     * {@link DirectoryStream} as the unchecked {@link DirectoryIteratorException} (JDK 21 {@code DirectoryStream}); it is
      * thrown here as the {@link IOException} it wraps, so every caller sees the failure as an I/O failure.
      *
      * @param commonDir the common git directory

@@ -34,13 +34,13 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The content is read piece by piece from the clone's object database through {@link BlobStreams#open} of
  * {@code git-core}, never held whole in memory for a blob of at least {@link BlobStreams#STREAM_FILE_THRESHOLD_BYTES}
- * stored whole; JGit 8.0.0 still rebuilds a blob stored as a delta in memory ({@code Pack.load}). The caller closes
+ * stored whole; JGit 7.8.1 still rebuilds a blob stored as a delta in memory ({@code Pack.load}). The caller closes
  * the content, which releases the stream and the object reader it was opened on; one that is never closed keeps them.
  * It is confined to the thread that reads it.
  * <p>
  * The content stays readable while the writer works on, and no maintenance lock is held while the caller reads it, so
  * an open content never keeps {@link StoreWriter#expireDrafts} from running. A garbage collection of the expiry that
- * repacks the clone meanwhile closes and deletes the pack the stream reads from (JGit 8.0.0.202612020050-r
+ * repacks the clone meanwhile closes and deletes the pack the stream reads from (JGit 7.8.1.202611041320-r
  * {@code GC.deleteOldPacks}), and the next read of the stream fails with an {@link IOException}. The content then
  * reopens the blob by its id on a new object reader, under the shared side of the maintenance lock for the reopen
  * only, skips to the position read so far and goes on reading; the skip reads the content again piece by piece,

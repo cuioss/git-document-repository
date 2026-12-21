@@ -58,7 +58,7 @@ import org.jspecify.annotations.Nullable;
  * applied with the expectations and the message of this save. An attempt fetches through the {@link BranchHold} of the
  * clone, with the reference specifications {@link StoreReferences#FETCH_REF_SPECS}, passed explicitly, and the
  * credentials of the technical user, pruning every reference below {@code refs/fetched/heads/}, {@code refs/tags/} and
- * {@code refs/notes/} the remote deleted, and below {@code refs/heads/}: JGit 8.0.0 {@code Transport.fetch} adds, for
+ * {@code refs/notes/} the remote deleted, and below {@code refs/heads/}: JGit 7.8.1 {@code Transport.fetch} adds, for
  * each given specification, the first configured one with a destination whose source equals the given one's, here
  * one of the clone's {@code remote.origin.fetch} specifications, which write nothing a given one matched first, and
  * prunes the destinations of all of them. None of
@@ -159,7 +159,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The save copies the draft's files into the save commit by their blob ids ({@link GitTreeEdit.PutBlob}), reading no
  * content of a blob of the draft stored whole, so such a binary of any size is saved without being held in memory
- * (GDR-STORE-27). A blob stored as a pack delta is rebuilt in memory by JGit 8.0.0 {@code Pack.load} for the type
+ * (GDR-STORE-27). A blob stored as a pack delta is rebuilt in memory by JGit 7.8.1 {@code Pack.load} for the type
  * check of {@link RepositoryReader#findBlobSize}. A step's binaries,
  * uploads of the writer ({@link SaveStep.Edits#binaries()}), become puts by blob id the same way; a
  * {@link GitTreeEdit.PutBlob} among a step's edits, a handle of another writer and a consumed one end the save as
@@ -170,11 +170,11 @@ import org.jspecify.annotations.Nullable;
  * through its view and one of the fetched history, is read bounded by {@link #BLOB_LIMIT}; a larger one ends the
  * attempt like an unreadable object, as the passed-on {@link GitOutcome#FAILED} naming the class of the exception
  * only. So does a commit of the draft or of the
- * fetched history that JGit 8.0.0 cannot parse, and a tree of the draft or of the fetched base that ends inside an
+ * fetched history that JGit 7.8.1 cannot parse, and a tree of the draft or of the fetched base that ends inside an
  * entry where the save reads it: every commit parse and commit walk of an attempt, and every read of those trees by the
  * save itself, goes through {@link RepositoryReader}, which turns JGit's unchecked parse failure into a
  * {@link CorruptObjectException} keeping it as the cause. The save commit is written by {@link InCoreWriter#write},
- * whose {@code DirCache.read} of JGit 8.0.0 reads every subtree of the fetched base; it runs that read through
+ * whose {@code DirCache.read} of JGit 7.8.1 reads every subtree of the fetched base; it runs that read through
  * {@link RepositoryReader} as well, so a truncated subtree of the base outside the paths the save reads ends the save
  * as the passed-on {@link GitOutcome#FAILED} with the same {@link CorruptObjectException}.
  * <p>
@@ -234,10 +234,10 @@ final class ExplicitSave {
 
     /**
      * Reads a blob of at most {@link #BLOB_LIMIT} bytes. The size is asked first with
-     * {@link ObjectReader#getObjectSize}, which reads the object header only (JGit 8.0.0), and a larger blob is refused
+     * {@link ObjectReader#getObjectSize}, which reads the object header only (JGit 7.8.1), and a larger blob is refused
      * before {@link ObjectReader#open} could load its content: opening a loose object below the stream threshold of
      * JGit inflates it whole. The content is then read by {@link RepositoryReader#readBlob} of {@code git-core}, the one
-     * reader of a blob, bounded by the same limit as the second check; a {@link LargeObjectException} JGit 8.0.0 still
+     * reader of a blob, bounded by the same limit as the second check; a {@link LargeObjectException} JGit 7.8.1 still
      * raises there, for a blob it cannot hold in memory, is the {@link CorruptObjectException} that reader converts it
      * into, with the JGit exception as its cause.
      *

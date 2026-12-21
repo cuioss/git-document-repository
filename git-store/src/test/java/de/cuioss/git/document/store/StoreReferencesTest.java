@@ -60,7 +60,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /**
  * The reference layout of GDR-STORE-2: the target branch of each collection kind, the draft reference of a user, the
  * refusal of invalid and reserved collection names, of invalid ids and pseudonyms and of a name declared twice, the push
- * reference specifications without {@code refs/drafts/*}, and the JGit 8.0.0 fact behind "per-document or numbered,
+ * reference specifications without {@code refs/drafts/*}, and the JGit 7.8.1 fact behind "per-document or numbered,
  * never both": {@code RefUpdate.updateImpl} answers a new reference whose name conflicts with an existing one
  * ({@code RefDatabase.isNameConflicting}) with {@code LOCK_FAILURE}.
  * <p>
@@ -385,7 +385,7 @@ class StoreReferencesTest {
     }
 
     @Nested
-    @DisplayName("JGit refuses conflicting reference names (JGit 8.0.0)")
+    @DisplayName("JGit refuses conflicting reference names (JGit 7.8.0)")
     class NameConflict {
 
         private ObjectId commit(Repository repository) throws IOException {

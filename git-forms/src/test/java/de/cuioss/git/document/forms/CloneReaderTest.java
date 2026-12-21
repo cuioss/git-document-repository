@@ -68,7 +68,7 @@ import org.junit.jupiter.params.provider.EnumSource;
  * an executable file and a symbolic link by their mode and a gitlink or a directory by none; the tip of a reference
  * and the version references of a key with the one of its highest version, and whether a commit is in the history of
  * another, the reads the resumption of a finalize needs (GDR-FORMS-5). Each malformed commit and tree shape of
- * {@link MalformedObjects} of {@code git-testing} that JGit 8.0.0 reads unchecked ends every read of the reader as its
+ * {@link MalformedObjects} of {@code git-testing} that JGit 7.8.1 reads unchecked ends every read of the reader as its
  * {@link CloneReader.ReadFailure}, through the conversion of {@code RepositoryReader} of {@code git-core}.
  * <p>
  * The modes and the reference layout are the contract and kept as literals; paths and contents are generated.
@@ -303,7 +303,7 @@ class CloneReaderTest {
     }
 
     /**
-     * The commit shapes of {@link MalformedObjects} whose parse JGit 8.0.0 fails unchecked, each with the exception it
+     * The commit shapes of {@link MalformedObjects} whose parse JGit 7.8.1 fails unchecked, each with the exception it
      * raises.
      */
     enum CommitShape {
@@ -318,7 +318,7 @@ class CloneReaderTest {
         ENDS_AFTER_TREE_LINE(ArrayIndexOutOfBoundsException.class),
 
         /**
-         * A parent line naming its own tree: the parse reads the tree line first, so JGit 8.0.0
+         * A parent line naming its own tree: the parse reads the tree line first, so JGit 7.8.1
          * {@code RevWalk.lookupCommit} finds a {@code RevTree} for the parent and casts it.
          */
         PARENT_IS_ITS_TREE(ClassCastException.class),

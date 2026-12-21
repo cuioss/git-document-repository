@@ -88,8 +88,8 @@ No known Java library offers drafts per user with merge on save, in memory, agai
 |Git in Java: commits without a working tree (`ObjectInserter`, in-core `DirCache`), in-core merge, atomic reference
 updates, pluggable object storage (DFS, `InMemoryRepository`). `InMemoryRepository` lies in the internal package
 `org.eclipse.jgit.internal.storage.dfs`, exported only to JGit's friend bundles
-(link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/META-INF/MANIFEST.MF[`MANIFEST.MF`,
-`x-friends`], JGit 8.0.0.202612020050-r, checked on 2026-12-21), with no API stability promise; `git-testing` uses it.
+(link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/META-INF/MANIFEST.MF[`MANIFEST.MF`,
+`x-friends`], JGit 7.8.1.202611041320-r, checked on 2026-12-04), with no API stability promise; `git-testing` uses it.
 |Foundation
 
 |Gerrit NoteDb
@@ -171,8 +171,8 @@ xref:../requirements/git-core.adoc[`git-core`]:
 * *JGit's LFS support needs a working tree*, so evidence files stay links, not blobs. The separate bundle
   `org.eclipse.jgit.lfs` (it uses Gson) works through a clean filter that writes a pointer file on add, a smudge filter
   that restores content on checkout, and a pre-push hook that uploads the media
-  (link:https://github.com/eclipse-jgit/jgit/tree/v8.0.0.202612020050-r/org.eclipse.jgit.lfs/src/org/eclipse/jgit/lfs[`org.eclipse.jgit.lfs`, JGit 8.0.0.202612020050-r],
-  checked on 2026-12-21). The in-core write path passes none, so the store would have to write pointers and upload
+  (link:https://github.com/eclipse-jgit/jgit/tree/v7.8.1.202611041320-r/org.eclipse.jgit.lfs/src/org/eclipse/jgit/lfs[`org.eclipse.jgit.lfs`, JGit 7.8.1.202611041320-r],
+  checked on 2026-12-04). The in-core write path passes none, so the store would have to write pointers and upload
   objects itself.
 
 [CAUTION]

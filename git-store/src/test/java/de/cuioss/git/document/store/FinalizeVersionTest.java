@@ -1134,7 +1134,7 @@ class FinalizeVersionTest {
         /**
          * A numbered entry whose finalize merged v1 without its reference is repeated pinned to a commit of the clone
          * whose root tree holds one directory with a tree cut off inside its one entry: the comparison of the pinned
-         * commit with v1 enters that directory, whose tree the {@code CanonicalTreeParser} of JGit 8.0.0 reads with
+         * commit with v1 enters that directory, whose tree the {@code CanonicalTreeParser} of JGit 7.8.1 reads with
          * {@link ArrayIndexOutOfBoundsException} and
          * {@code RepositoryReader} converts. The repeat ends as the passed-on {@code FAILED}, and its receipt still holds
          * the version commit it found on {@code main}, recorded before the comparison, and no version.
@@ -1565,7 +1565,7 @@ class FinalizeVersionTest {
         /**
          * Commits onto {@code main}, with the given commit as its parent, the tree of that commit in which the one entry
          * of a directory of the root has the given raw mode, the blob kept. The directory tree is the one-entry tree of
-         * {@link MalformedObjects#rawModeTree}, since JGit 8.0.0 writes canonical modes only.
+         * {@link MalformedObjects#rawModeTree}, since JGit 7.8.1 writes canonical modes only.
          */
         private static ObjectId withRawMode(Repository repository, ObjectId parent, String directory, String name,
                 int rawMode) throws IOException {
@@ -2038,9 +2038,9 @@ class FinalizeVersionTest {
         /**
          * A fetched working branch whose tree holds a directory that ends inside its one entry, with no {@code main}: the
          * version commit keeps the tree of the working branch, so the finalize walks it for a gitlink, and the
-         * {@code CanonicalTreeParser} of JGit 8.0.0 reads the truncated tree with {@link ArrayIndexOutOfBoundsException}.
+         * {@code CanonicalTreeParser} of JGit 7.8.1 reads the truncated tree with {@link ArrayIndexOutOfBoundsException}.
          * The finalize ends as the passed-on {@code FAILED} naming the class of the converted exception, and nothing
-         * escapes raw. The fetch of JGit 8.0.0 refuses such a tree itself, so the tip is written into the clone, as the
+         * escapes raw. The fetch of JGit 7.8.1 refuses such a tree itself, so the tip is written into the clone, as the
          * branch and as its fetched tip, and the fetch of the attempt changes nothing.
          */
         @ParameterizedTest(name = "{0}")
@@ -2074,7 +2074,7 @@ class FinalizeVersionTest {
 
         /**
          * A working branch in the writer's clone that names a commit whose tree line is no object id: the finalize
-         * parses the source commit, which JGit 8.0.0 {@code RevCommit.parseCanonical} reads with an unchecked
+         * parses the source commit, which JGit 7.8.1 {@code RevCommit.parseCanonical} reads with an unchecked
          * {@code InvalidObjectIdException}, and {@code RepositoryReader} converts it. The finalize ends as the
          * passed-on {@code FAILED} naming the class of the converted exception, and nothing escapes raw. A fetch never
          * brings such a commit in, so the reference is written into the clone directly, as the branch and as its

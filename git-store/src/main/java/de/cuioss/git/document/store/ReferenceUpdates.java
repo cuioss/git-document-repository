@@ -31,7 +31,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * Runs a reference update of the clone with the objects it parses read through the one reader.
  * <p>
- * Checked against JGit 8.0.0.202612020050-r ({@code RefUpdate.updateImpl}): {@code RefUpdate.update} and
+ * Checked against JGit 7.8.1.202611041320-r ({@code RefUpdate.updateImpl}): {@code RefUpdate.update} and
  * {@code RefUpdate.delete} parse the object the reference stands on ({@code safeParseOld}) and the new one
  * ({@code safeParseNew}) with {@code RevWalk.parseAny}, the force flag notwithstanding, so a commit JGit cannot load or
  * parse would escape the update as its unchecked failure, such as {@code LargeObjectException} or
@@ -80,7 +80,7 @@ final class ReferenceUpdates {
         try {
             RepositoryReader.parseAny(walk, id);
         } catch (MissingObjectException e) {
-            // RefUpdate.safeParseOld and safeParseNew of JGit 8.0.0 read a missing object themselves
+            // RefUpdate.safeParseOld and safeParseNew of JGit 7.8.1 read a missing object themselves
             LOGGER.debug("An object of a reference update is missing: %s", e.getClass().getSimpleName());
         }
     }

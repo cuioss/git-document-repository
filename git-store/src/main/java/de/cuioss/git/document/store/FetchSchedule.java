@@ -25,7 +25,7 @@ import java.util.concurrent.ScheduledFuture;
  * The schedule of the periodic fetch of a {@link StoreWriter} on the caller's executor (GDR-STORE-9), returned by
  * {@link StoreSchedules#fetchPeriodically}.
  * <p>
- * It wraps the {@link ScheduledFuture} that {@code ScheduledExecutorService.scheduleWithFixedDelay} returns (Java SE 25
+ * It wraps the {@link ScheduledFuture} that {@code ScheduledExecutorService.scheduleWithFixedDelay} returns (Java SE 21
  * API), so the store exposes no wildcard type, and offers the operations a caller needs: ending the schedule, telling
  * whether it ended and reading why it ended. A run that throws, for example through an exception of a
  * {@link CommitListener} or an {@link IndexContributor}, ends the schedule; the store logs that once
@@ -78,7 +78,7 @@ public final class FetchSchedule {
     }
 
     /**
-     * Reads the exception that ended a schedule from its future (Java SE 25 {@link Future}): empty while the future is
+     * Reads the exception that ended a schedule from its future (Java SE 21 {@link Future}): empty while the future is
      * not done or when it was cancelled; otherwise the cause of the {@link ExecutionException} {@link Future#get()}
      * throws for a future whose task threw. A future of {@code scheduleWithFixedDelay} completes normally never, so a
      * done future that was not cancelled always threw. {@code get()} is called only on a done future, which it does not

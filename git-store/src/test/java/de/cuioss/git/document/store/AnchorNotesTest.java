@@ -792,7 +792,7 @@ class AnchorNotesTest {
     }
 
     /**
-     * Notes written by JGit itself: JGit 8.0.0 {@code LeafBucket} splits a bucket of more than 256 notes into fan-out
+     * Notes written by JGit itself: JGit 7.8.1 {@code LeafBucket} splits a bucket of more than 256 notes into fan-out
      * directories when it writes the tree, so a map of more notes than that is stored fanned out, as JGit and Git
      * write a large notes reference.
      */
@@ -853,7 +853,7 @@ class AnchorNotesTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(TreeCut.class)
-    // JGit 8.0.0 CanonicalTreeParser.parseEntry reads the mode and name of an entry without a bound and sets its end
+    // JGit 7.8.1 CanonicalTreeParser.parseEntry reads the mode and name of an entry without a bound and sets its end
     // 20 bytes after the name unchecked, so a tree that ends inside an entry raises ArrayIndexOutOfBoundsException
     @DisplayName("GDR-STORE-17: a notes tree that ends inside an entry is a CorruptObjectException, named by the notes commit")
     void truncatedNotesTreeIsCorrupt(TreeCut shape, @Remote LocalRemote remote) throws Exception {

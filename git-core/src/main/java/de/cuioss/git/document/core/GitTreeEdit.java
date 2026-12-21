@@ -151,7 +151,7 @@ public sealed interface GitTreeEdit permits GitTreeEdit.Put, GitTreeEdit.PutBlob
      * <p>
      * The edit carries no content: {@link InCoreWriter} references the blob as it is and takes its length from the
      * object database, so a blob stored whole, of any size, is written into a tree without being held in memory
-     * (GDR-CORE-16). A blob stored as a pack delta is rebuilt in memory by JGit 8.0.0 {@code Pack.load} for the type
+     * (GDR-CORE-16). A blob stored as a pack delta is rebuilt in memory by JGit 7.8.1 {@code Pack.load} for the type
      * check of {@link RepositoryReader#findBlobSize}; one written through {@link BlobStreams} is packed whole. The blob
      * is written beforehand, for a large one through {@link BlobStreams}. The id is a full,
      * 40-digit hexadecimal object id, the syntax of {@link GitIdentity#isFullCommitId(String)}; the writer refuses any

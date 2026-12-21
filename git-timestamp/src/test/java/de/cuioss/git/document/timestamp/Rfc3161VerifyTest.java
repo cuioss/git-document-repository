@@ -1248,7 +1248,7 @@ class Rfc3161VerifyTest {
         var untrustedCa = TestCertificates.ca("untrusted ca of an unrenderable name");
         byte[] brokenMask = TestTimestampAuthority.ipAddress(ipv6WithBrokenMask());
         byte[] dnsName = TestTimestampAuthority.dnsName(TSA_DNS_NAME);
-        // the certificate parser accepts the entry; OpenJDK 25 cannot render it (IPAddressName.getName checks the
+        // the certificate parser accepts the entry; OpenJDK 21 and 25 cannot render it (IPAddressName.getName checks the
         // mask of an address of 32 octets, see TimeStampTokens.renderableAlternativeNames). How a platform renders the
         // name is not asserted here: the module's result below holds on every JDK, whether it renders the name or not
         var named = TestCertificates.signerWithAlternativeNames(untrustedCa, "tsa with a broken mask", brokenMask,

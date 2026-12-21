@@ -141,7 +141,7 @@ class RemotePolicyTest {
             "https://github.com:65536/cuioss/x.git, false",
             "https://github.com:443/cuioss/x.git, true"
     })
-    @DisplayName("GDR-CORE-2: refuses an explicit remote port outside 1 to 65535 (JGit 8.0.0 sends port 0 to 443)")
+    @DisplayName("GDR-CORE-2: refuses an explicit remote port outside 1 to 65535 (JGit 7.8.0 sends port 0 to 443)")
     void remotePortRange(String remote, boolean permitted) throws Exception {
         var policy = RemotePolicy.httpsOrigin(ORIGIN);
 

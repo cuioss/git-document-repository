@@ -250,8 +250,8 @@ The signature holds only when the operator gets five things right.
 . *Separate responsibilities.* When Git administration and operation of the application or KMS lie with different
   people, a forgery needs both, and auditors can be shown that.
 . *JGit.* Signing runs through an own implementation of `org.eclipse.jgit.lib.Signer` (`@since 7.0`;
-  link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Signer.java[`Signer.java`],
-  checked in JGit 8.0.0.202612020050-r on 2026-12-21), so any key source can sign. `git-store` encodes
+  link:https://github.com/eclipse-jgit/jgit/blob/v7.8.1.202611041320-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/Signer.java[`Signer.java`],
+  checked in JGit 7.8.1.202611041320-r on 2026-12-04), so any key source can sign. `git-store` encodes
   link:https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig[PROTOCOL.sshsig] over the JDK's Ed25519
   instead of using `org.eclipse.jgit.ssh.apache`, so signing adds no dependency (decided 2026-11-23;
   xref:../../git-store/doc/design.adoc#GDR-STORE-12[design of GDR-STORE-12]).

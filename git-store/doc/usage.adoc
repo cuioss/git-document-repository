@@ -777,7 +777,7 @@ configuration report the finding again; the stored proof is the operator's to ex
 * *Bounded reads.* Every blob the store reads into memory is bounded by 16 MiB (`ExplicitSave.BLOB_LIMIT`). A larger
   document file can be written to a draft, saved and finalized, which copy it by id. It cannot be indexed or read by a
   save step. A blob within the bound stored as a delta against a larger object still loads that object, and the
-  signature verification and the hold load a larger commit stored as a delta or delta base whole (JGit 8.0.0, accepted
+  signature verification and the hold load a larger commit stored as a delta or delta base whole (JGit 7.8.1, accepted
   by the owner on 2026-12-03, xref:design.adoc#GDR-STORE-21[GDR-STORE-21]).
 * *Drafts live in the clone only.* A draft is lost with the clone unless the operator backs up its storage.
 * *Validity at the committer time.* The signature verification checks a key at the committer time the commit states,
@@ -823,7 +823,7 @@ configuration report the finding again; the stored proof is the operator's to ex
 * The cross-checks of the signature format against stock `ssh-keygen` and `git` are skipped where those tools are not
   on the `PATH`; whether they run in CI is open (xref:design.adoc#GDR-STORE-14[GDR-STORE-14]).
 * A binary another clone or the server sends deltified is materialised whole in memory on download, and by each save
-  and finalize that copies it: JGit 8.0.0 `Pack.load` rebuilds a delta in one array. A clone packs its own uploads whole
+  and finalize that copies it: JGit 7.8.1 `Pack.load` rebuilds a delta in one array. A clone packs its own uploads whole
   and never deltifies a blob above 1 MiB (xref:design.adoc#GDR-STORE-27[GDR-STORE-27]).
 * The index and the restore of earlier files by `git-forms` read every file whole, binaries included, bounded at
   16 MiB. With `store.binaries.max-size` above 16 MiB, a larger binary leaves the index of its source stale and ends

@@ -147,7 +147,7 @@ class MainTipTest {
 
     /**
      * The malformed commit shapes of {@link MalformedObjects} a repository on disk can hold: a tip commit of each makes
-     * JGit 8.0.0 raise an unchecked exception in the commit parse, which {@code RepositoryReader} of {@code git-core}
+     * JGit 7.8.1 raise an unchecked exception in the commit parse, which {@code RepositoryReader} of {@code git-core}
      * converts.
      */
     enum CommitShape {
@@ -161,7 +161,7 @@ class MainTipTest {
         /** A commit that ends right after its tree line. */
         ENDS_AFTER_TREE_LINE,
 
-        /** A parent line naming its own tree, which JGit 8.0.0 {@code RevWalk.lookupCommit} casts. */
+        /** A parent line naming its own tree, which JGit 7.8.1 {@code RevWalk.lookupCommit} casts. */
         PARENT_IS_ITS_TREE;
 
         /** Writes the shape into the repository and returns its id. */

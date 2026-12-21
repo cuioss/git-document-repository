@@ -733,7 +733,7 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
      * {@link de.cuioss.git.document.store.Binaries#open}). The configuration sets no upper bound of its own; the bound
      * below it is that of {@code git-core}: {@link de.cuioss.git.document.core.BlobStreams} refuses a declared length
      * above {@link de.cuioss.git.document.core.BlobStreams#MAX_BLOB_BYTES} ({@code Integer.MAX_VALUE - 8}, the cap of
-     * the JGit 8.0.0 pack parser), whatever the configured size. A kind of document or a use lowers the limit for its own
+     * the JGit 7.8.1 pack parser), whatever the configured size. A kind of document or a use lowers the limit for its own
      * uploads and never raises it
      * ({@link de.cuioss.git.document.store.Binaries#upload(java.io.InputStream, long, long, BinaryCheck)}).
      *

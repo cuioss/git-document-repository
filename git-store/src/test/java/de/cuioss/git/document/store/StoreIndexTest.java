@@ -476,7 +476,7 @@ class StoreIndexTest {
 
         /**
          * A tree that ends inside its one entry, named as the directory of the collection so the walk's filter reaches
-         * it: JGit 8.0.0 {@code CanonicalTreeParser} reads past its end ({@code ArrayIndexOutOfBoundsException}), which
+         * it: JGit 7.8.1 {@code CanonicalTreeParser} reads past its end ({@code ArrayIndexOutOfBoundsException}), which
          * the index converts into a {@code CorruptObjectException}, so the new source is unread instead of throwing.
          */
         @ParameterizedTest(name = "{0}")
@@ -549,7 +549,7 @@ class StoreIndexTest {
         }
 
         /**
-         * A working branch moved onto a commit JGit 8.0.0 cannot parse, each shape of {@link MalformedObjects} with
+         * A working branch moved onto a commit JGit 7.8.1 cannot parse, each shape of {@link MalformedObjects} with
          * the exception its parse raises: the read of the source parses the tip through {@code RepositoryReader}, which
          * converts every one of them into a {@code CorruptObjectException}, so the source keeps its previous entries
          * instead of the refresh throwing JGit's unchecked exception.
@@ -585,7 +585,7 @@ class StoreIndexTest {
         }
 
         /**
-         * A snapshot of a commit JGit 8.0.0 cannot parse: {@code RepositoryReader.snapshot} returns the passed-on
+         * A snapshot of a commit JGit 7.8.1 cannot parse: {@code RepositoryReader.snapshot} returns the passed-on
          * {@code FAILED} for every shape, so the snapshot is a result naming the class of the failure, never JGit's
          * unchecked exception.
          */
@@ -2296,7 +2296,7 @@ class StoreIndexTest {
         }
     }
 
-    /** The malformed commit shapes of {@link MalformedObjects}, each with the JGit 8.0.0 exception it raises. */
+    /** The malformed commit shapes of {@link MalformedObjects}, each with the JGit 7.8.1 exception it raises. */
     private enum MalformedCommitShape {
 
         /** A commit whose tree line is no object id: {@code InvalidObjectIdException}. */
