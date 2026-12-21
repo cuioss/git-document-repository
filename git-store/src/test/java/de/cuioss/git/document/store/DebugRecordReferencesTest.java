@@ -64,8 +64,8 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
-import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.RefStorageFormat;
+import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
@@ -178,7 +178,7 @@ class DebugRecordReferencesTest {
     private Path bareRepository() throws IOException {
         var gitDir = temp.resolve(word() + ".git");
         try (Repository created = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setBare()
-                .setRefStorageFormat(RefStorageFormat.FILES).build()) {
+                     .setRefStorageFormat(RefStorageFormat.FILES).build()) {
             created.create(true);
         }
         return gitDir;

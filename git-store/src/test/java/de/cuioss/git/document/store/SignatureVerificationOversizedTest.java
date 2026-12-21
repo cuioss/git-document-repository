@@ -50,8 +50,8 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
-import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.RefStorageFormat;
+import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TagBuilder;
 import org.eclipse.jgit.lib.TreeFormatter;
@@ -262,7 +262,7 @@ class SignatureVerificationOversizedTest {
         List<UnverifiedCommit> newer;
         String reference;
         try (Repository repository = new FileRepositoryBuilder().setGitDir(directory.toFile())
-                .setRefStorageFormat(RefStorageFormat.FILES).build()) {
+                     .setRefStorageFormat(RefStorageFormat.FILES).build()) {
             repository.create(true);
             root = commit(repository, word(), time);
             byte[] object = oversizedCommit(repository, root, time + 1);
