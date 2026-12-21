@@ -835,9 +835,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         List<RefSpec> configured = new RemoteConfig(repository.getConfig(), remote).getFetchRefSpecs();
         Stream<RefSpec> used = requested.isEmpty() ? configured.stream()
                 : requested.stream().map(RefSpec::getSource).filter(Objects::nonNull).distinct()
-                        .flatMap(source -> configured.stream()
-                                .filter(spec -> source.equals(spec.getSource()) && spec.getDestination() != null)
-                                .limit(1));
+                .flatMap(source -> configured.stream()
+                        .filter(spec -> source.equals(spec.getSource()) && spec.getDestination() != null)
+                        .limit(1));
         boolean configuredHostile = used.anyMatch(JGitRepositoryOperations::hasHostileDestination);
         return configuredHostile
                 ? Optional.of(GitResult.of(GitOutcome.REFUSED_BY_POLICY, "configured " + REFUSED_FETCH_DESTINATION))

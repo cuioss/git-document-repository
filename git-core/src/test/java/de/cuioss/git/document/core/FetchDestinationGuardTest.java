@@ -418,7 +418,7 @@ class FetchDestinationGuardTest {
             assertAll(
                     () -> assertEquals(GitOutcome.OK, fetched.outcome(), "the second configured one is never used"),
                     () -> assertEquals(commit, Objects.requireNonNull(client.exactRef(destination),
-                            "the requested destination is written").getObjectId(),
+                                    "the requested destination is written").getObjectId(),
                             "the requested destination holds the remote's commit"),
                     // JGit 8.0.0 FetchProcess gives a remote reference to the first specification that matches it
                     () -> assertNull(client.exactRef(tracking),

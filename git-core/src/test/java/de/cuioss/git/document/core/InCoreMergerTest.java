@@ -41,8 +41,8 @@ import java.util.stream.Stream;
 import java.util.zip.DeflaterOutputStream;
 
 
-import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.CommitGraphs;
+import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
@@ -500,10 +500,10 @@ class InCoreMergerTest {
             assertAll(Stream.of(MalformedObjects.endsAfterTreeLineCommit(repository, tree),
                     MalformedObjects.invalidParentIdCommit(repository, tree),
                     MalformedObjects.parentIsItsTreeCommit(repository, tree)).<Executable>map(base -> () -> {
-                        var ours = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
-                        var theirs = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
-                        assertEquals(failed, merge(repository, ours, theirs), "the merge base is malformed");
-                    }));
+                var ours = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
+                var theirs = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
+                assertEquals(failed, merge(repository, ours, theirs), "the merge base is malformed");
+            }));
         }
 
         @Test
