@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HexFormat;
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 
@@ -41,12 +43,15 @@ import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.errors.ConfigInvalidException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.transport.RefSpec;
 import org.eclipse.jgit.transport.RemoteConfig;
+import org.eclipse.jgit.transport.Transport;
+import org.eclipse.jgit.util.SystemReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -104,8 +109,14 @@ class FetchDestinationGuardTest {
         return files;
     }
 
+    /** Whether the calling thread is inside JGit's {@code Transport.open}, of any of its signatures. */
+    private static boolean openingTransport() {
+        return StackWalker.getInstance().walk(frames -> frames.anyMatch(frame ->
+                Transport.class.getName().equals(frame.getClassName()) && "open".equals(frame.getMethodName())));
+    }
+
     /** Replaces the fetch reference specifications of the remote with the given ones. */
-    private static void configureFetch(Repository client, String... specs) throws Exception {
+    private static void configureFetch(Repository client, String... specs) throws IOException, URISyntaxException {
         StoredConfig config = client.getConfig();
         var remote = new RemoteConfig(config, ORIGIN);
         remote.setFetchRefSpecs(Stream.of(specs).map(RefSpec::new).toList());
@@ -269,6 +280,52 @@ class FetchDestinationGuardTest {
                     () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, fetched.outcome(), "the fetch is refused"),
                     () -> assertEquals(REFUSED_CONFIGURED, fetched.detail(), "the detail names the configuration"),
                     () -> assertEquals(before, files(client), "no file of the git directory is written or changed"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-7: a hostile destination saved to the configuration after the check, while JGit opens the transport, is not written")
+        void configuredAfterTheCheck(@Remote LocalRemote remote, @LocalRepository Repository client) throws Exception {
+            TestCommits.addRemote(client, ORIGIN, remote.uri().toString());
+            var branch = GitIdentity.branchRef(TestCommits.name());
+            var commit = TestCommits.commitOn(remote.repository(), branch);
+            var checked = "+" + Constants.R_HEADS + "*:" + Constants.R_REMOTES + ORIGIN + "/*";
+            var tracking = Constants.R_REMOTES + ORIGIN + "/" + Repository.shortenRefName(branch);
+            configureFetch(client, checked);
+            var outside = TestCommits.name();
+            var saved = new AtomicBoolean();
+            var previous = SystemReader.getInstance();
+            // JGit 8.0.0 Transport.open(Repository, String) reads the remote from FileRepository.getConfig(), which asks
+            // the SystemReader for the user configuration and then reloads a repository configuration saved since its
+            // last read. The specification saved here is the first, so the reference would be written through it.
+            SystemReader.setInstance(new SystemReader.Delegate(previous) {
+
+                @Override
+                public StoredConfig getUserConfig() throws ConfigInvalidException, IOException {
+                    if (openingTransport() && saved.compareAndSet(false, true)) {
+                        try {
+                            configureFetch(client, "+" + branch + ":refs/../" + outside, checked);
+                        } catch (URISyntaxException e) {
+                            throw new IOException(e);
+                        }
+                    }
+                    return super.getUserConfig();
+                }
+            });
+
+            GitResult<List<RefUpdate>> fetched;
+            try {
+                fetched = operations.fetch(fetch(client, List.of()));
+            } finally {
+                SystemReader.setInstance(previous);
+            }
+
+            assertAll(
+                    () -> assertTrue(saved.get(), "the configuration was saved while JGit opened the transport"),
+                    () -> assertEquals(GitOutcome.OK, fetched.outcome(), "the fetch runs on the checked configuration"),
+                    () -> assertFalse(Files.exists(dir(client).resolve(outside)),
+                            "the destination saved after the check is not written"),
+                    () -> assertEquals(commit, Objects.requireNonNull(client.exactRef(tracking)).getObjectId(),
+                            "the reference is written through the checked specification"));
         }
 
         @Test

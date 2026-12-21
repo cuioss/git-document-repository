@@ -554,9 +554,17 @@ handed the tree of the merge base (`ThreeWayMerger.setBase`) and the trees of bo
 itself, `Merger` parses the tips and walks to the merge base on a `RevWalk` of its own, which answers a commit that a
 commit-graph file lists from that file: the parents the file names would select the merge base, and the tree the file
 names would be merged (`InCoreMergerTest.malformedMergeBaseInACommitGraph` and `mergeBaseFromTheCommitObjects` show
-both with JGit's own merger). A clean merge inserts the merged tree through the merger's own inserter but writes no
+both with JGit's own merger). A clean merge inserts the merged tree through the merger's inserter but writes no
 commit and moves no reference; the caller builds the merge commit from the tree id. The empty tree of a merge without a
 common ancestor is inserted the same way.
+
+Before the merger runs, each of the three trees is opened as a tree. A commit is parsed without a look at the object
+its tree line names, and `RevWalk.parseTree`, with which the merger parses its base and its tips, takes the tree of a
+commit it is given instead (link:{jgit-src}/revwalk/RevWalk.java[`RevWalk`]); so a tip or a merge base whose tree line
+names a commit would be merged as that commit's tree (`treeLineNamesACommit`). The inserter of the merger and the
+reader of that inserter belong to `merge`, which closes both: `Merger` closes them only at the end of `mergeImpl`,
+so neither when `ThreeWayMerger.setBase` fails nor when `Merger.merge` fails to parse a tip
+(`closesTheMergerWhenItsBaseCannotBeSet`).
 
 The merger reports no conflicting paths, so on failure the library computes them with a `NameConflictTreeWalk` over base
 and tips that applies the merger's rule: a path conflicts when its entry (object id or file mode) differs from the base
@@ -579,7 +587,8 @@ on both sides and between the sides.
    merger refuses; and for a tree too large to read in one piece (the `LargeObjectException` of
    `ObjectLoader.getCachedBytes()` above the streaming threshold, as in <<GDR-CORE-4>> and <<GDR-CORE-10>>); and, with
    the detail `CorruptObjectException`, for a tip, a merge base or a commit between them that JGit cannot parse
-   (<<one-reader>>; `malformedTip`, `malformedMergeBase`).
+   (<<one-reader>>; `malformedTip`, `malformedMergeBase`); and, with the detail `IncorrectObjectTypeException`, for a
+   tip or a merge base whose tree line names an object that is no tree.
    `StrategySimpleTwoWayInCore` builds a `DirCacheEntry` per taken entry and adds it to a `DirCacheBuilder`, which
    refuses three kinds of tree with an unchecked exception:
 *** a path JGit refuses, such as `.GIT` or `git~1`: the entry's path check throws an `InvalidPathException`;
@@ -712,16 +721,20 @@ refuses such a fetch before the transport is opened:
   configured refspec with a destination whose source equals it, the one `Transport.fetch` adds. A refused configured
   refspec has the detail prefix `configured`. A configured refspec that is not handed over is not checked.
   `FetchProcess` then writes a remote reference through the first refspec that matches it, so one that is handed over
-  can still go unused; the guard does not follow that and checks every one handed over. The
-  configured refspecs are read at the call; JGit reads the configuration again when it opens the transport, and a
-  refspec another writer of the repository configures in between is not checked.
+  can still go unused; the guard does not follow that and checks every one handed over.
+* The fetch runs on the configured refspecs that were checked. `FetchCommand` opens its transport with
+  `Transport.open(Repository, String)`, which reads the remote from the repository's configuration again, and
+  `FileRepository.getConfig()` reloads a configuration saved since the check. So the remote configuration the guard
+  read is applied to the transport before it connects (`Transport.applyConfig`), and a refspec saved in between is
+  neither checked nor used (`configuredAfterTheCheck`).
 * A wildcard refspec is left to JGit's check of each expanded destination. A negative refspec and one without a
   destination write no reference.
 
 `FetchDestinationGuardTest` covers each case: `refusedFromInput`, `climbingDestinationWritesNothing`, `headRefused`,
 `refusedFromConfiguration`, `refusedWhenAddedToRequested` and `firstConfiguredWithADestinationRefused`, and
 `explicitValidDestination`, `wildcardAndNegative`, `hostileWildcardDropped`, `sourceOnly`,
-`unusedConfiguredDestination` and `laterConfiguredDestinationUnused` for the refspecs the guard lets pass. Its
+`unusedConfiguredDestination` and `laterConfiguredDestinationUnused` for the refspecs the guard lets pass, and
+`configuredAfterTheCheck` for a refspec saved after the check. Its
 nested class `JGitAlone` holds the premise: JGit's own fetch writes a climbing destination and the destination `HEAD`.
 
 A fetch checks every reference update it reports, because JGit's `FetchProcess` returns the `FetchResult` also when an
@@ -971,8 +984,8 @@ The members:
 |`walk(Repository)`, `walk(ObjectReader)` |Nothing: the walk the other members read with, which parses every commit
 from its object
 |`update(Repository, RefUpdate)`, `delete(Repository, RefUpdate)` |The objects a reference update parses and the
-ancestry it decides a fast-forward on, on a walk of the reader (`RefUpdate.update(RevWalk)`, `delete(RevWalk)`); JGit's
-unchecked parse failures are not converted here
+ancestry it decides a fast-forward on, on a walk of the reader (`RefUpdate.update(RevWalk)`, `delete(RevWalk)`), with
+JGit's unchecked parse failures converted as in every other member
 |`parseCommit(RevWalk, AnyObjectId)` |A commit, an annotated tag peeled to its commit (`RevWalk.parseCommit`)
 |`parseAny(RevWalk, AnyObjectId)` |An object of any type as it is (`RevWalk.parseAny`)
 |`parseRaw(RevWalk, AnyObjectId, byte[])` |The raw bytes of a commit already read (`RevCommit.parse`)

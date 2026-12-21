@@ -35,6 +35,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.stream.Stream;
@@ -52,11 +53,15 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.internal.storage.file.FileRepository;
+import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.ObjectLoader;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TagBuilder;
 import org.eclipse.jgit.lib.TreeFormatter;
@@ -543,6 +548,47 @@ class InCoreMergerTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-6: a tip or merge base whose tree line names a commit is FAILED, its tree not taken instead")
+        void treeLineNamesACommit(@InMemory Repository repository) throws Exception {
+            var files = Map.of(TestCommits.name(), file());
+            var base = commit(repository, files);
+            // JGit 8.0.0 RevWalk.parseTree, which the merger parses its tips and its base with, takes a commit's tree
+            var other = commit(repository, Map.of(TestCommits.name(), file()));
+            var malformedTip = MalformedObjects.commit(repository, other, "tip", base);
+            var intactTip = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
+            var malformedBase = MalformedObjects.commit(repository, other, "base");
+            var ours = commit(repository, with(files, Map.of(TestCommits.name(), file())), malformedBase);
+            var theirs = commit(repository, with(files, Map.of(TestCommits.name(), file())), malformedBase);
+            var failed = new MergeResult.NotMerged(GitOutcome.FAILED, "IncorrectObjectTypeException");
+
+            assertAll(
+                    () -> assertEquals(failed, merge(repository, malformedTip, intactTip), "ours names a commit"),
+                    () -> assertEquals(failed, merge(repository, intactTip, malformedTip), "theirs names a commit"),
+                    () -> assertEquals(failed, merge(repository, ours, theirs), "the merge base names a commit"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-6: a merger whose base cannot be set leaves no inserter and no reader open")
+        void closesTheMergerWhenItsBaseCannotBeSet(@LocalRepository Repository repository) throws Exception {
+            var files = Map.of(TestCommits.name(), file());
+            var base = commit(repository, files);
+            var ours = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
+            var theirs = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
+            List<String> closed = new ArrayList<>();
+
+            MergeResult result;
+            try (Repository unreadable = new UnreadableToTheMerger(repository, closed)) {
+                result = merger.merge(unreadable, ours.name(), theirs.name());
+            }
+
+            assertAll(
+                    () -> assertEquals(new MergeResult.NotMerged(GitOutcome.FAILED, "IOException"), result,
+                            "the read of the base by JGit's merger fails"),
+                    () -> assertTrue(closed.contains("inserter"), "the inserter of the merger is closed"),
+                    () -> assertTrue(closed.contains("reader"), "the reader of the merger is closed"));
+        }
+
+        @Test
         @DisplayName("GDR-CORE-6: more than one merge base is a conflict without paths")
         void multipleMergeBases(@InMemory Repository repository) throws Exception {
             var files = Map.of(TestCommits.name(), file());
@@ -744,6 +790,64 @@ class InCoreMergerTest {
     }
 
     /** One raw entry of a tree. */
+    /**
+     * A second handle on a local repository whose inserter gives a reader that cannot open an object without a type
+     * hint, and records the closing of both. JGit 8.0.0 {@code ThreeWayMerger.setBase} parses the base tree with
+     * {@code RevWalk.parseAny}, which opens it with {@code ObjectReader.open(AnyObjectId)} on the reader of the merger's
+     * inserter; the other reads of the merge go through {@link Repository#newObjectReader()} or name a type and stay
+     * intact.
+     */
+    private static final class UnreadableToTheMerger extends FileRepository {
+
+        private final List<String> closed;
+
+        UnreadableToTheMerger(Repository repository, List<String> closed) throws IOException {
+            super(Objects.requireNonNull(repository.getDirectory(), "a local repository has a directory"));
+            this.closed = closed;
+        }
+
+        @Override
+        public ObjectInserter newObjectInserter() {
+            ObjectInserter inserter = super.newObjectInserter();
+            return new ObjectInserter.Filter() {
+
+                @Override
+                protected ObjectInserter delegate() {
+                    return inserter;
+                }
+
+                @Override
+                public ObjectReader newReader() {
+                    ObjectReader reader = inserter.newReader();
+                    return new ObjectReader.Filter() {
+
+                        @Override
+                        protected ObjectReader delegate() {
+                            return reader;
+                        }
+
+                        @Override
+                        public ObjectLoader open(AnyObjectId id) throws IOException {
+                            throw new IOException("unreadable to the merger");
+                        }
+
+                        @Override
+                        public void close() {
+                            closed.add("reader");
+                            super.close();
+                        }
+                    };
+                }
+
+                @Override
+                public void close() {
+                    closed.add("inserter");
+                    super.close();
+                }
+            };
+        }
+    }
+
     private record RawEntry(byte[] name, FileMode mode, ObjectId id) {
     }
 

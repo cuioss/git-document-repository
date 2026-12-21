@@ -27,6 +27,7 @@ import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.merge.MergeStrategy;
@@ -114,7 +115,9 @@ public final class InCoreMerger {
      * {@code LargeObjectException} here for those of the walk of the conflicting paths, neither of which
      * {@link RepositoryReader} wraps); or a tip, a merge base or a commit between them that JGit cannot parse, read
      * through {@link RepositoryReader} before the merger runs ({@code CorruptObjectException}, with the JGit exception
-     * as its cause). The detail names the exception class only, never its message, which names the path.</li>
+     * as its cause); or a tip or a merge base whose tree line names an object that is no tree
+     * ({@code IncorrectObjectTypeException}), which JGit 8.0.0 {@code RevWalk.parseTree} would replace by the tree of
+     * the commit it names. The detail names the exception class only, never its message, which names the path.</li>
      * </ul>
      *
      * @param repository the repository holding both commits
@@ -167,22 +170,72 @@ public final class InCoreMerger {
         }
         @Nullable ObjectId baseTree = bases.isEmpty() ? null
                 : RepositoryReader.parseCommit(walk, bases.getFirst()).getTree();
-        ThreeWayMerger merger = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
-        // the merger's own inserter: its reader sees the empty tree before the flush of a clean merge
-        merger.setBase(baseTree != null ? baseTree
-                : merger.getObjectInserter().insert(Constants.OBJ_TREE, new byte[0]));
-        Attempt attempt = attempt(merger, oursCommit.getTree(), theirsCommit.getTree());
-        @Nullable String refusedAs = attempt.refusedAs();
-        if (refusedAs != null) {
-            return new MergeResult.NotMerged(GitOutcome.FAILED, refusedAs);
-        }
-        if (attempt.clean()) {
-            return new MergeResult.Merged(merger.getResultTreeId().name());
+        // the inserter and its reader are closed here, also when the merger never reaches its own cleanup; the reader
+        // of the inserter sees the empty tree before the flush of a clean merge
+        try (ObjectInserter inserter = repository.newObjectInserter(); ObjectReader reader = inserter.newReader()) {
+            if (baseTree != null) {
+                requireTree(reader, baseTree);
+            }
+            requireTree(reader, oursCommit.getTree());
+            requireTree(reader, theirsCommit.getTree());
+            // JGit 8.0.0 StrategySimpleTwoWayInCore.newMerger(ObjectInserter, Config) returns a ThreeWayMerger, which
+            // the type of the constant, ThreeWayMergeStrategy, declares for a repository only
+            ThreeWayMerger merger = (ThreeWayMerger) MergeStrategy.SIMPLE_TWO_WAY_IN_CORE
+                    .newMerger(new MergerInserter(inserter, reader), repository.getConfig());
+            merger.setBase(baseTree != null ? baseTree : inserter.insert(Constants.OBJ_TREE, new byte[0]));
+            Attempt attempt = attempt(merger, oursCommit.getTree(), theirsCommit.getTree());
+            @Nullable String refusedAs = attempt.refusedAs();
+            if (refusedAs != null) {
+                return new MergeResult.NotMerged(GitOutcome.FAILED, refusedAs);
+            }
+            if (attempt.clean()) {
+                return new MergeResult.Merged(merger.getResultTreeId().name());
+            }
         }
         try (ObjectReader reader = repository.newObjectReader()) {
             List<String> paths = conflictingPathsOf(reader, baseTree, oursCommit.getTree(), theirsCommit.getTree());
             return paths.isEmpty() ? new MergeResult.NotMerged(GitOutcome.CONFLICT, "merge: no conflicting path")
                     : new MergeResult.Conflicting(paths);
+        }
+    }
+
+    /**
+     * Refuses an id a commit names as its tree that is no tree. A commit is parsed without a look at the object its
+     * tree line names, and JGit 8.0.0 {@code RevWalk.parseTree}, with which the merger parses its base and its tips,
+     * takes the tree of a commit it is given instead, so the merger would merge a tree the commit does not name.
+     *
+     * @param reader the reader of the merge
+     * @param tree   the id a commit names as its tree
+     * @throws IOException if the object is missing, is no tree ({@code IncorrectObjectTypeException}) or cannot be read
+     */
+    private static void requireTree(ObjectReader reader, AnyObjectId tree) throws IOException {
+        RepositoryReader.read(tree, Constants.TYPE_TREE, () -> reader.open(tree, Constants.OBJ_TREE));
+    }
+
+    /**
+     * The inserter of a merger whose resources {@link #mergeParsed} owns: it gives the merger the one reader that
+     * method closes. JGit 8.0.0 {@code Merger} takes its reader from {@code ObjectInserter.newReader()} and closes
+     * inserter and reader only at the end of {@code mergeImpl}, so neither when {@code ThreeWayMerger.setBase} fails
+     * nor when {@code Merger.merge} fails to parse a tip; closing them a second time changes nothing.
+     */
+    private static final class MergerInserter extends ObjectInserter.Filter {
+
+        private final ObjectInserter inserter;
+        private final ObjectReader reader;
+
+        MergerInserter(ObjectInserter inserter, ObjectReader reader) {
+            this.inserter = inserter;
+            this.reader = reader;
+        }
+
+        @Override
+        protected ObjectInserter delegate() {
+            return inserter;
+        }
+
+        @Override
+        public ObjectReader newReader() {
+            return reader;
         }
     }
 

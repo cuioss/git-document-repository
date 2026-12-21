@@ -763,7 +763,8 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             }
             target = describeRemote(repository, input.remote(), false);
             List<RefSpec> refSpecs = input.refSpecs().stream().map(RefSpec::new).toList();
-            Optional<GitResult<List<RefUpdate>>> hostile = refusedDestination(repository, input.remote(), refSpecs);
+            var checked = new RemoteConfig(repository.getConfig(), input.remote());
+            Optional<GitResult<List<RefUpdate>>> hostile = refusedDestination(checked, refSpecs);
             if (hostile.isPresent()) {
                 return hostile.get();
             }
@@ -775,7 +776,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                     // remote that the policy check above never saw
                     .setRecurseSubmodules(FetchRecurseSubmodulesMode.NO)
                     .setTimeout(TRANSPORT_TIMEOUT_SECONDS)
-                    .setTransportConfigCallback(guardedTransport(input.credentials()))
+                    .setTransportConfigCallback(checkedTransport(checked, input.credentials()))
                     .call();
             var updates = new ArrayList<RefUpdate>();
             for (TrackingRefUpdate update : result.getTrackingRefUpdates()) {
@@ -818,21 +819,18 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * still go unused; the guard does not follow that and checks every one handed over. A wildcard
      * specification is left to JGit's own check of each expanded destination, and a specification without a
      * destination writes none. The
-     * configured specifications are those the repository's configuration holds at this call; JGit reads the
-     * configuration again when it opens the transport, and one that another writer changes in between is not checked.
+     * configured specifications are those of the remote configuration the caller read; the fetch runs on the same
+     * ones, because its transport is bound to that configuration ({@link #checkedTransport}).
      *
-     * @param repository the repository the fetch writes to
-     * @param remote     the configured remote name
-     * @param requested  the reference specifications of the input
+     * @param checked   the remote's configuration as the caller read it, which the transport of the fetch is bound to
+     * @param requested the reference specifications of the input
      * @return the refusal, or empty when every explicit destination is a valid reference name below {@code refs/}
-     * @throws URISyntaxException if a URL of the remote's configuration cannot be parsed
      */
-    private static <V> Optional<GitResult<V>> refusedDestination(Repository repository, String remote,
-            List<RefSpec> requested) throws URISyntaxException {
+    private static <V> Optional<GitResult<V>> refusedDestination(RemoteConfig checked, List<RefSpec> requested) {
         if (requested.stream().anyMatch(JGitRepositoryOperations::hasHostileDestination)) {
             return Optional.of(GitResult.of(GitOutcome.REFUSED_BY_POLICY, REFUSED_FETCH_DESTINATION));
         }
-        List<RefSpec> configured = new RemoteConfig(repository.getConfig(), remote).getFetchRefSpecs();
+        List<RefSpec> configured = checked.getFetchRefSpecs();
         Stream<RefSpec> used = requested.isEmpty() ? configured.stream()
                 : requested.stream().map(RefSpec::getSource).filter(Objects::nonNull).distinct()
                 .flatMap(source -> configured.stream()
@@ -1577,6 +1575,32 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         return transport -> {
             guard(transport, remotePolicy);
             transport.setCredentialsProvider(credentials);
+        };
+    }
+
+    /**
+     * The configuration of the transport of a fetch from a named remote: {@link #guardedTransport}, on a transport
+     * bound to the remote configuration whose destinations {@link #refusedDestination} checked.
+     * <p>
+     * JGit 8.0.0 {@code FetchCommand} opens its transport with {@code Transport.open(Repository, String)}, which reads
+     * the remote from {@code FileRepository.getConfig()} again, and that reloads a configuration saved since the
+     * check; {@code Transport.fetch} then takes the configured reference specifications from the transport. So the
+     * checked configuration is applied to the transport before it connects ({@code Transport.applyConfig}, which sets
+     * its reference specifications, its tag option, its pack commands and its timeout), and the fetch writes through
+     * the specifications that were checked whatever was saved in between. {@code applyConfig} replaces the timeout
+     * {@code TransportCommand.configure} set, so it is set again. The destination the transport connects to is the one
+     * it was opened with, which {@link #guard} checks.
+     *
+     * @param checked     the remote's configuration whose destinations were checked
+     * @param credentials the caller's credentials, or {@code null}
+     * @return the configuration of the transport
+     */
+    private TransportConfigCallback checkedTransport(RemoteConfig checked, @Nullable CredentialsProvider credentials) {
+        TransportConfigCallback guarded = guardedTransport(credentials);
+        return transport -> {
+            transport.applyConfig(checked);
+            transport.setTimeout(TRANSPORT_TIMEOUT_SECONDS);
+            guarded.configure(transport);
         };
     }
 
