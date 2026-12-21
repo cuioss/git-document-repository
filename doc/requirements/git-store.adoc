@@ -176,6 +176,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-12[GDR-STORE-12].
 * `Actor`, `Identity-Verification` and `Source-Commit` are reserved to the store: an attestation using one of them is
   malformed.
 
+Source: the owner's confirmation of 2026-12-16 of the trailer `Source-Commit` last on every version commit and of the
+three reserved keys.
+
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-13[GDR-STORE-13].
 
 [#GDR-STORE-14]
