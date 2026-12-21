@@ -1346,7 +1346,6 @@ class CatalogsTest {
     }
 
     @Test
-    // no data the reader accepts makes the validator of git-forms throw, so the failure is forced through the
     // the one definition of the built-in catalogs drives the scope; the literal paths are the contract it must keep
     @DisplayName("GDR-DIR-1: the scope of a read holds the list file of every built-in catalog")
     void shouldScopeTheListFileOfEveryBuiltInCatalog() {
@@ -1364,6 +1363,7 @@ class CatalogsTest {
     }
 
     @Test
+    // no data the reader accepts makes the validator of git-forms throw, so the failure is forced through the
     // package-private seam CatalogSnapshot.read(tip, configuration, alias, previous, validation)
     @DisplayName("GDR-DIR-1 and GDR-NFR-3: the IllegalArgumentException the validator declares refuses only its catalog, logged without the exception text")
     void shouldRefuseOnlyCatalogWhoseValidationFails(@Remote LocalRemote remote) throws Exception {

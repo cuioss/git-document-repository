@@ -488,11 +488,6 @@ final class CatalogSnapshot {
             this.shape = shape;
         }
 
-        /** The name of the catalog. */
-        String catalog() {
-            return catalog;
-        }
-
         /** The repository-relative path of its list file. */
         String listFile() {
             return listFile;
