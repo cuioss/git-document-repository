@@ -47,6 +47,9 @@ Done when every staged plan has landed and nothing the first epic left open is u
   what the short runbook missed. **Usage baseline (operator, 2026-12-21):** the run is exclusive, so its cost is read as
   a before/after difference of the account usage, not from a `/cost` request: Fable usage **0** and weekly usage
   **29%** before the run. The landing's `total_tokens` stays `unknown`; the operator reads the figures after the run.
+  **Started 2026-12-21 (operator: "is running"; worktree `27-jgit-8-java-25`, branch `feature/27-jgit-8-java-25`, no commit yet
+  at 17:19 UTC):** the row is `running` on the operator's word. Weekly usage read **30%** shortly after the start (baseline 29%).
+  The run is exclusive; nothing else is emitted while it runs.
 - **PLAN-07** — **Shipped 2026-12-21** (#174, `0e1620d9`, landings/PLAN-07.md). Was: after PLAN-06, PLAN-17 and PLAN-21
   (same files of `git-directory`; its image goes through PLAN-21's binary content service). PLAN-19, PLAN-26, PLAN-09
   and PLAN-10 change the same person and directory files: they are read again at `main` before each emit.
