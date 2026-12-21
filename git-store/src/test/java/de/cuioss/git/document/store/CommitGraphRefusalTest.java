@@ -32,6 +32,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
@@ -175,8 +176,8 @@ class CommitGraphRefusalTest {
                 assertAll(
                         () -> assertTrue(result.isOk(), () -> "the verification ends with a report: " + result.detail()),
                         () -> assertEquals(Set.of(new UnverifiedCommit(tip.name(), Reason.UNSIGNED),
-                                new UnverifiedCommit(victim.name(), Reason.MALFORMED),
-                                new UnverifiedCommit(below.name(), Reason.UNSIGNED)),
+                                        new UnverifiedCommit(victim.name(), Reason.MALFORMED),
+                                        new UnverifiedCommit(below.name(), Reason.UNSIGNED)),
                                 Set.copyOf(Objects.requireNonNull(result.value())),
                                 "the oversized commit is one finding, and the commit behind it is verified"));
             } else {

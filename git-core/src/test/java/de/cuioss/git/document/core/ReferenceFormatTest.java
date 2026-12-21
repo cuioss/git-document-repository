@@ -27,6 +27,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 
+
 import de.cuioss.git.document.core.RepositoryOperations.CloneInput;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -130,7 +131,7 @@ class ReferenceFormatTest {
 
     private static boolean isReftable(Path gitDir) throws IOException {
         try (Repository repository = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
-                .build()) {
+                     .build()) {
             boolean configured = REFTABLE.equals(repository.getConfig().getString(
                     ConfigConstants.CONFIG_EXTENSIONS_SECTION, null, ConfigConstants.CONFIG_KEY_REF_STORAGE));
             boolean tables = Files.isDirectory(gitDir.resolve(REFTABLE_DIRECTORY));
@@ -142,7 +143,7 @@ class ReferenceFormatTest {
     /** Asserts the {@code files} layout of a git directory: version 0, no extension, loose references, no tables. */
     private static void assertFilesFormat(Path gitDir, String created) throws IOException {
         try (Repository repository = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
-                .build()) {
+                     .build()) {
             Config config = repository.getConfig();
             assertAll(created,
                     () -> assertNull(config.getString(ConfigConstants.CONFIG_EXTENSIONS_SECTION, null,
@@ -194,7 +195,7 @@ class ReferenceFormatTest {
                 () -> assertFilesFormat(gitDir, "the clone"),
                 () -> {
                     try (Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
-                            .build()) {
+                                 .build()) {
                         assertEquals(commit, Objects.requireNonNull(clone.exactRef(ref)).getObjectId(),
                                 "the clone holds the mirrored branch");
                     }

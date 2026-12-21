@@ -471,7 +471,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         try {
             builder.setInitialBranch(initialBranch == null || initialBranch.isEmpty()
                     ? SystemReader.getInstance().getUserConfig().getString(ConfigConstants.CONFIG_INIT_SECTION, null,
-                            ConfigConstants.CONFIG_KEY_DEFAULT_BRANCH)
+                    ConfigConstants.CONFIG_KEY_DEFAULT_BRANCH)
                     : initialBranch);
             repository = builder.build();
             if (!repository.getObjectDatabase().exists()) {
