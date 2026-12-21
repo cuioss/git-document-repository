@@ -25,8 +25,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 /**
  * Isolates a test from the git configuration of the host: while each test method runs, JGit reads an empty user, system
  * and JGit configuration, so a setting in {@code ~/.gitconfig}, the system {@code gitconfig} or {@code ~/.jgitconfig}
- * of the machine that runs the build cannot change what the test observes. The configuration of a repository itself is
- * read as before.
+ * of the machine that runs the build cannot change what the test observes. The environment variable
+ * {@code GIT_DEFAULT_REF_FORMAT} of the host is hidden as well: JGit 8.0.0 takes the reference format of a repository
+ * it creates from it before it reads the user configuration. The configuration of a repository itself is read as
+ * before, and so is every other environment variable.
  * <p>
  * Placed on a test class it applies to every test method of the class, its nested classes included; placed on a method
  * it applies to that method. {@link HermeticGitConfigurationExtension} installs the isolating JGit {@code SystemReader}

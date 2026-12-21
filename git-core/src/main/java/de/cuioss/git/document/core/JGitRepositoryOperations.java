@@ -18,6 +18,7 @@ package de.cuioss.git.document.core;
 import static de.cuioss.git.document.core.GitCoreLogMessages.INFO;
 import static de.cuioss.git.document.core.GitCoreLogMessages.WARN;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.Serial;
 import java.net.Proxy;
@@ -42,14 +43,17 @@ import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.TransportConfigCallback;
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.api.errors.InvalidRefNameException;
 import org.eclipse.jgit.api.errors.InvalidRemoteException;
 import org.eclipse.jgit.api.errors.JGitInternalException;
+import org.eclipse.jgit.errors.ConfigInvalidException;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.errors.NoRemoteRepositoryException;
 import org.eclipse.jgit.errors.RepositoryNotFoundException;
 import org.eclipse.jgit.errors.TransportException;
+import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.NullProgressMonitor;
@@ -57,6 +61,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.RefStorageFormat;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.RepositoryCache;
 import org.eclipse.jgit.lib.StoredConfig;
@@ -81,6 +86,7 @@ import org.eclipse.jgit.transport.http.HttpConnectionFactory;
 import org.eclipse.jgit.transport.http.HttpConnectionFactory2;
 import org.eclipse.jgit.util.FS;
 import org.eclipse.jgit.util.FileUtils;
+import org.eclipse.jgit.util.SystemReader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -335,11 +341,11 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     public GitResult<RepositoryInfo> init(Path root, String initialBranch) {
         Objects.requireNonNull(root, "root");
         Objects.requireNonNull(initialBranch, "initialBranch");
-        try (Git git = Git.init().setDirectory(root.toFile()).setInitialBranch(initialBranch).setFs(fs).call()) {
-            return GitResult.ok(info(git.getRepository()));
+        try (Repository repository = createRepository(root.toFile(), false, initialBranch)) {
+            return GitResult.ok(info(repository));
         } catch (CapabilityRefusedException e) {
             return refusedCapability(e);
-        } catch (GitAPIException | IOException | JGitInternalException e) {
+        } catch (InvalidRefNameException | IOException | JGitInternalException e) {
             return failure(e);
         }
     }
@@ -411,6 +417,74 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             return transportFailure(e, ORIGIN, display(uri));
         } finally {
             removeStaging(staging);
+        }
+    }
+
+    /**
+     * Creates the repository of {@code init}, of a clone and of the cache, or opens the one already there, as JGit
+     * 8.0.0 {@code InitCommand.call} does, with one difference: a repository that is created has the {@code files}
+     * reference format, whatever the host says (GDR-CORE-2). JGit 8.0.0 {@code FileRepository} takes the format of a
+     * repository it creates from the environment variable {@code GIT_DEFAULT_REF_FORMAT} or, without it, from
+     * {@code init.defaultRefFormat} of the user configuration, unless its builder requests one
+     * ({@code BaseRepositoryBuilder.setRefStorageFormat}); {@code InitCommand} builds its own builder and offers no
+     * option for the format, so the builder is driven here.
+     * <p>
+     * The format is requested only for a git directory without a {@code config} file, the condition under which
+     * {@code FileRepository} creates: a requested format that differs from the stored one of an existing repository
+     * fails its opening, and an existing repository of either format is opened as it is.
+     * <p>
+     * Everything else follows {@code InitCommand.call}, so that only the format differs from what
+     * {@code Git.init()} did: the builder reads the environment ({@code readEnvironment}) before the directories are
+     * set; a repository with a working tree keeps a git directory the environment names and otherwise takes
+     * {@code .git} below the working tree; without an initial branch, {@code init.defaultBranch} of the user
+     * configuration names it; the repository is created only when its object directory does not exist; and an
+     * {@link IOException} or a {@link ConfigInvalidException} is rethrown as {@link JGitInternalException}.
+     *
+     * @param directory     the working-tree root of a repository with a working tree, the git directory of a bare one
+     * @param bare          whether the repository is bare
+     * @param initialBranch the initial branch; {@code null} or empty for the one of the user configuration
+     * @return the repository, open; the caller closes it
+     * @throws InvalidRefNameException if the initial branch is no valid branch name
+     * @throws JGitInternalException   if the repository cannot be built or created or the user configuration is
+     *                                 invalid
+     */
+    private Repository createRepository(File directory, boolean bare, @Nullable String initialBranch)
+            throws InvalidRefNameException {
+        var builder = new FileRepositoryBuilder().setFS(fs);
+        if (bare) {
+            builder.setBare();
+        }
+        builder.readEnvironment();
+        if (bare) {
+            builder.setGitDir(directory);
+        } else {
+            builder.setWorkTree(directory);
+            if (builder.getGitDir() == null) {
+                builder.setGitDir(new File(directory, Constants.DOT_GIT));
+            }
+        }
+        if (!new File(builder.getGitDir(), Constants.CONFIG).exists()) {
+            builder.setRefStorageFormat(RefStorageFormat.FILES);
+        }
+        Repository repository = null;
+        boolean complete = false;
+        try {
+            builder.setInitialBranch(initialBranch == null || initialBranch.isEmpty()
+                    ? SystemReader.getInstance().getUserConfig().getString(ConfigConstants.CONFIG_INIT_SECTION, null,
+                            ConfigConstants.CONFIG_KEY_DEFAULT_BRANCH)
+                    : initialBranch);
+            repository = builder.build();
+            if (!repository.getObjectDatabase().exists()) {
+                repository.create(bare);
+            }
+            complete = true;
+            return repository;
+        } catch (IOException | ConfigInvalidException e) {
+            throw new JGitInternalException(e.getMessage(), e);
+        } finally {
+            if (!complete && repository != null) {
+                repository.close();
+            }
         }
     }
 
@@ -553,8 +627,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     /** Builds the complete clone in its staging directory: the bare repository, origin, and the fetch. */
     private GitResult<RepositoryInfo> createClone(Path staging, URIish uri, List<RefSpec> pushRefSpecs,
             CloneInput input) throws GitAPIException, IOException, URISyntaxException {
-        try (Git git = Git.init().setBare(true).setGitDir(staging.toFile()).setFs(fs).call()) {
-            Repository repository = git.getRepository();
+        try (Repository repository = createRepository(staging.toFile(), true, null); Git git = Git.wrap(repository)) {
             StoredConfig config = repository.getConfig();
             var remote = new RemoteConfig(config, ORIGIN);
             remote.addURI(uri);
@@ -832,13 +905,13 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 }
             }
             Files.createDirectories(cache);
-            Git.init().setBare(true).setGitDir(cache.toFile()).setFs(fs).call().close();
+            createRepository(cache.toFile(), true, null).close();
             return GitResult.ok(cache.toRealPath());
         } catch (RepositoryNotFoundException e) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(cache));
         } catch (CapabilityRefusedException e) {
             return refusedCapability(e);
-        } catch (GitAPIException | IOException | JGitInternalException e) {
+        } catch (InvalidRefNameException | IOException | JGitInternalException e) {
             return failure(e);
         }
     }
