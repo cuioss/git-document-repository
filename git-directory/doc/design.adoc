@@ -592,8 +592,12 @@ outcome.
 `Attempt.tipBlobIds("persons")`, which reads the trees and no blob. As the read of `main`, the holder checks read an
 entry only from a regular or an executable file: the modes of the entry files on the attempt's tip come from one call
 of `Attempt.tipModes("persons")`, looked at before the published index answers and before a blob is sized or read, so
-a symbolic link holds no entry, subject hash or initials (`TipViewTest#shouldLeaveOutSymbolicLinkEntry`). An entry file
-whose blob id the published index
+a symbolic link holds no entry, subject hash or initials (`TipViewTest#shouldLeaveOutSymbolicLinkEntry`) and counts
+for none of the entry files against the limit, as the read of `main` counts them (`TipViewTest#shouldReadEntryFileByItsMode`).
+The refusals of `create` and `saveUnbound` for a pseudonym that already has a file ask for the file, not for an entry,
+so a symbolic link `persons/<pseudonym>.yaml` that a manual edit left refuses both until it is removed by hand: the
+refusal overwrites nothing, and replacing a link with an entry file is left to an operator.
+An entry file whose blob id the published index
 parsed, as entry or as a file it left out, is answered from the index: it is neither read, nor sized, nor hashed. Only
 another file is sized, from its object header by its blob id with the one `ObjectReader` of the clone the attempt uses
 (JGit 7.8.1 `ObjectReader.getObjectSize`), and then read by the same blob id through the same reader (JGit 7.8.1
@@ -1046,8 +1050,10 @@ the commit of the published index and returns a `BinaryContent`:
   end as `MALFORMED` (`ProfileImageWritesTest`). An upload no draft consumes, the draft refused, stays in the writer's
   clone until `StoreWriter.expireDrafts` deletes it.
 * *`PutBlob` compared by blob id.* `PersonSave.changesNothing` treats a `PutBlob` whose blob id the tip holds at that
-  path as no change, so the same image put again on an entry that holds initials, also with other metadata stripped to
-  the same bytes, writes no commit and leaves no upload (`ProfileImageWritesTest`, `PersonSaveTest`).
+  path, in the same file mode, as no change, so the same image put again on an entry that holds initials, also with
+  other metadata stripped to the same bytes, writes no commit and leaves no upload (`ProfileImageWritesTest`,
+  `PersonSaveTest`). A symbolic link to the bytes of an image holds the same blob id in another mode: it is no image
+  file and is replaced.
 * *A bound of 256 KiB below the store's 16 MiB.* The upload lowers `store.binaries.max-size` to 262144 bytes, so an
   image never reaches the 16 MiB read bound of the index (xref:../../doc/adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015]).
 

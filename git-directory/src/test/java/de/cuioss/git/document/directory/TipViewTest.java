@@ -261,11 +261,14 @@ class TipViewTest {
             var holders = view.holdersOtherThan(subjectHash, other).stream()
                     .map(found -> found.member().pseudonym()).toList();
             var initials = view.initialsOtherThan(other);
+            int counted = view.entryFileCount();
 
             assertAll(
                     () -> assertEquals(read, entry.isPresent(), "the entry is read by its mode"),
                     () -> assertEquals(read ? List.of(pseudonym) : List.of(), holders, "the holder of the hash"),
                     () -> assertEquals(read ? Set.of("AB") : Set.of(), initials, "the initials it holds"),
+                    () -> assertEquals(read ? 1 : 0, counted,
+                            "the file counts against the limit of entry files as the reading counts it"),
                     () -> assertEquals(List.of(), objects.reads(), "the published index answers, nothing is read"),
                     () -> assertEquals(0, objects.sizes(), "nothing is sized"));
         }

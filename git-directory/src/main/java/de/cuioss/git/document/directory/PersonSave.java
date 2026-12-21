@@ -1076,12 +1076,16 @@ final class PersonSave {
 
         /**
          * Returns the number of entry files on the tip, the files the reading counts against
-         * {@value PersonIndex#MAX_ENTRY_FILES}.
+         * {@value PersonIndex#MAX_ENTRY_FILES}: a regular or an executable file, never a symbolic link.
          *
-         * @return the number of files {@code <name>.yaml} directly below {@value PersonIndex#PERSONS}
+         * @return the number of regular or executable files {@code <name>.yaml} directly below
+         *         {@value PersonIndex#PERSONS}
          */
         int entryFileCount() {
-            return (int) listing.apply(COLLECTION).stream().filter(PersonIndex::isEntryFile).count();
+            return (int) listing.apply(COLLECTION).stream()
+                    .filter(PersonIndex::isEntryFile)
+                    .filter(entryFiles)
+                    .count();
         }
 
         /**
