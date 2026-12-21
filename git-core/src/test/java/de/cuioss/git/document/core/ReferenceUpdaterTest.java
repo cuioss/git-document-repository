@@ -305,7 +305,9 @@ class ReferenceUpdaterTest {
             EasyMock.expectLastCall().times(attempts);
             update.disableRefLog();
             EasyMock.expectLastCall().times(attempts);
-            EasyMock.expect(update.update()).andReturn(RefUpdate.Result.LOCK_FAILURE).times(attempts);
+            // the update runs on a walk of the reader (RepositoryReader.update)
+            EasyMock.expect(update.update(EasyMock.anyObject(RevWalk.class))).andReturn(RefUpdate.Result.LOCK_FAILURE)
+                    .times(attempts);
             try (Repository observed = updatingThrough(repository, refName, false, update, attempts)) {
                 EasyMock.replay(update, observed);
 
@@ -912,7 +914,8 @@ class ReferenceUpdaterTest {
             delete.setExpectedOldObjectId(initial);
             delete.setForceUpdate(true);
             delete.disableRefLog();
-            EasyMock.expect(delete.delete()).andReturn(RefUpdate.Result.FORCED);
+            // the deletion runs on a walk of the reader (RepositoryReader.delete)
+            EasyMock.expect(delete.delete(EasyMock.anyObject(RevWalk.class))).andReturn(RefUpdate.Result.FORCED);
             try (Repository observed = updatingThrough(repository, refName, true, delete, 1)) {
                 EasyMock.replay(delete, observed);
 

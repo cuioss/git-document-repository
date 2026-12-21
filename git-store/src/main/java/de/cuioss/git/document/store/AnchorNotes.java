@@ -409,7 +409,7 @@ final class AnchorNotes {
         update.setForceUpdate(true);
         update.setNewObjectId(blob);
         update.disableRefLog();
-        RefUpdate.Result result = update.update();
+        RefUpdate.Result result = RepositoryReader.update(repository, update);
         Ref written = repository.exactRef(name);
         boolean kept = switch (result) {
             case NEW, FORCED, FAST_FORWARD, NO_CHANGE -> written != null && blob.equals(written.getObjectId());
@@ -435,7 +435,7 @@ final class AnchorNotes {
         RefUpdate update = clone.repository().updateRef(name);
         update.setForceUpdate(true);
         update.disableRefLog();
-        RefUpdate.Result result = update.delete();
+        RefUpdate.Result result = RepositoryReader.delete(clone.repository(), update);
         LOGGER.debug("The kept proof reference was deleted: %s", result);
     }
 
@@ -515,10 +515,10 @@ final class AnchorNotes {
         update.setForceUpdate(true);
         RefUpdate.Result result;
         if (fetched == null) {
-            result = update.delete();
+            result = RepositoryReader.delete(clone.repository(), update);
         } else {
             update.setNewObjectId(fetched);
-            result = update.update();
+            result = RepositoryReader.update(clone.repository(), update);
         }
         if (result == RefUpdate.Result.LOCK_FAILURE || result == RefUpdate.Result.IO_FAILURE) {
             LOGGER.debug("The local notes reference was not set back: %s", result);

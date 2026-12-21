@@ -309,7 +309,7 @@ final class BranchHold {
         update.setNewObjectId(commit);
         update.setForceUpdate(true);
         update.disableRefLog();
-        RefUpdate.Result result = update.update();
+        RefUpdate.Result result = RepositoryReader.update(clone.repository(), update);
         if (result == RefUpdate.Result.IO_FAILURE || result == RefUpdate.Result.LOCK_FAILURE
                 || result == RefUpdate.Result.REJECTED) {
             throw new IOException("the fetched reference of a branch was not written: " + result);

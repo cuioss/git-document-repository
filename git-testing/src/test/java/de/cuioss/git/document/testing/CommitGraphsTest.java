@@ -18,17 +18,22 @@ package de.cuioss.git.document.testing;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.ConfigConstants;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
@@ -124,5 +129,31 @@ class CommitGraphsTest {
                 () -> assertThrows(NullPointerException.class, () -> CommitGraphs.standIn(null), "no tree"),
                 () -> assertThrows(NoSuchFileException.class, () -> CommitGraphs.removeLoose(repository, absent),
                         "an object the repository does not hold loose"));
+    }
+
+    @Test
+    @DisplayName("Should leave the repository as it was when a tip cannot be read, and count a repeated tip once")
+    void shouldWalkBeforeItWrites(@LocalRepository Repository repository) throws Exception {
+        var tree = MalformedObjects.emptyTree(repository);
+        var commit = MalformedObjects.commit(repository, tree, word());
+        ObjectId absent = ObjectId.fromString("1".repeat(40));
+        Path file = repository.getDirectory().toPath().resolve(Constants.OBJECTS).resolve(Constants.INFO_COMMIT_GRAPH);
+
+        assertThrows(MissingObjectException.class, () -> CommitGraphs.enable(repository, commit, absent),
+                "a tip the repository does not hold");
+
+        assertAll(
+                () -> assertFalse(Files.exists(file), "no commit-graph file is left"),
+                () -> assertFalse(repository.getConfig().getBoolean(ConfigConstants.CONFIG_CORE_SECTION,
+                        ConfigConstants.CONFIG_COMMIT_GRAPH, false), "core.commitGraph is not set"),
+                () -> assertFalse(Files.readString(repository.getDirectory().toPath().resolve(Constants.CONFIG))
+                        .contains(ConfigConstants.CONFIG_COMMIT_GRAPH), "nor written to the configuration file"));
+
+        CommitGraphs.enable(repository, commit, commit);
+
+        try (ObjectReader reader = repository.newObjectReader()) {
+            assertTrue(reader.getCommitGraph().orElseThrow().findGraphPosition(commit) >= 0,
+                    "the file lists the commit given twice");
+        }
     }
 }

@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -44,6 +45,7 @@ import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
+import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
@@ -266,6 +268,74 @@ class RepositoryReaderCommitGraphTest {
                             RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, other), parsedTip),
                             "the parent only the file names is not merged into the tip"));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-9: a reference update through the reader decides the fast-forward on the commit objects")
+    void updateDecidesOnTheObjects(@LocalRepository Repository repository) throws Exception {
+        ObjectId tree = MalformedObjects.emptyTree(repository);
+        ObjectId below = MalformedObjects.commit(repository, tree, "below");
+        ObjectId other = MalformedObjects.commit(repository, tree, "other");
+        ObjectId victim = MalformedObjects.commit(repository, tree, "victim", below);
+        ObjectId tip = MalformedObjects.commit(repository, tree, "tip", victim);
+        CommitGraphs.enable(repository, Map.of(victim, CommitGraphs.standIn(tree, other)), tip);
+        String jgitAlone = Constants.R_HEADS + "jgit-alone";
+        String throughReader = Constants.R_HEADS + "through-reader";
+        for (String branch : List.of(jgitAlone, throughReader)) {
+            RefUpdate create = repository.updateRef(branch);
+            create.setNewObjectId(other);
+            assertEquals(RefUpdate.Result.NEW, create.update(), "the branch starts at the parent only the file names");
+        }
+        RefUpdate plain = repository.updateRef(jgitAlone);
+        plain.setNewObjectId(tip);
+        assertEquals(RefUpdate.Result.FAST_FORWARD, plain.update(),
+                "JGit alone follows the file and takes the update for a fast-forward");
+
+        RefUpdate update = repository.updateRef(throughReader);
+        update.setNewObjectId(tip);
+        RefUpdate.Result result = RepositoryReader.update(repository, update);
+
+        assertAll(
+                () -> assertEquals(RefUpdate.Result.REJECTED, result,
+                        "by the commit objects the tip does not descend from the branch"),
+                () -> assertEquals(other, repository.exactRef(throughReader).getObjectId(),
+                        "the branch stays where it was"));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-9: a deletion through the reader deletes the reference")
+    void deleteThroughTheReader(@LocalRepository Repository repository) throws Exception {
+        ObjectId tree = MalformedObjects.emptyTree(repository);
+        ObjectId tip = MalformedObjects.commit(repository, tree, "tip");
+        CommitGraphs.enable(repository, tip);
+        String branch = Constants.R_HEADS + "to-delete";
+        RefUpdate create = repository.updateRef(branch);
+        create.setNewObjectId(tip);
+        assertEquals(RefUpdate.Result.NEW, create.update(), "the branch exists");
+
+        RefUpdate delete = repository.updateRef(branch);
+        delete.setForceUpdate(true);
+        RefUpdate.Result result = RepositoryReader.delete(repository, delete);
+
+        assertAll(
+                () -> assertEquals(RefUpdate.Result.FORCED, result, "the deletion is JGit's forced one"),
+                () -> assertNull(repository.exactRef(branch), "the branch is gone"),
+                () -> assertThrows(NullPointerException.class, () -> RepositoryReader.update(repository, null),
+                        "an update is required"),
+                () -> assertThrows(NullPointerException.class, () -> RepositoryReader.delete(null, delete),
+                        "a repository is required"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unparseable")
+    @DisplayName("GDR-CORE-11: a revision that names a commit JGit cannot parse is refused where it is resolved")
+    void revisionRefusedWhereResolved(Damage damage, @LocalRepository Repository repository) throws Exception {
+        History history = history(repository, damage);
+        assertEquals(history.victim(), repository.resolve(history.victim().name() + "^{commit}"),
+                "JGit alone resolves the commit from the file, without parsing its object");
+
+        assertRefused(damage, "resolveRevision", () -> JGitRepositoryOperations.resolveRevision(repository,
+                history.victim().name(), "revision"));
     }
 
     @ParameterizedTest(name = "retainBody={0}")

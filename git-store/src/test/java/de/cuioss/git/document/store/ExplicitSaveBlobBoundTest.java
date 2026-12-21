@@ -45,6 +45,7 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
+import org.eclipse.jgit.lib.RefStorageFormat;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.junit.jupiter.api.DisplayName;
@@ -147,7 +148,8 @@ class ExplicitSaveBlobBoundTest {
         }
 
         try (FileRepository repository = (FileRepository) new FileRepositoryBuilder()
-                     .setGitDir(temp.resolve(word() + ".git").toFile()).setBare().build()) {
+                     .setGitDir(temp.resolve(word() + ".git").toFile()).setBare()
+                     .setRefStorageFormat(RefStorageFormat.FILES).build()) {
             repository.create(true);
             try (ObjectInserter inserter = repository.newObjectInserter()) {
                 inserter.newPackParser(new ByteArrayInputStream(pack)).parse(NullProgressMonitor.INSTANCE);

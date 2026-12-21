@@ -208,7 +208,10 @@ so a setting such as `init.defaultBranch`, `commit.gpgSign` or `http.followRedir
   bare local repository), `LocalRemoteExtensionTest`, `LocalRepositoryExtensionTest`, `MalformedObjectsTest` (its
   tests on a local repository) and `PerClassLifecycleTest`.
 
-The other test classes of both modules open none and carry none. Special cases:
+The other test classes of both modules open none and carry none. The test classes of the other modules carry none
+either: they read the host's configuration where they open a repository on disk. The reference format is kept from
+them all the same, since the fixtures request `files` and a repository one of their tests creates with JGit alone
+requests it on its builder (`BaseRepositoryBuilder.setRefStorageFormat`). Special cases:
 
 * `HermeticGitConfigurationTest` carries no class annotation: it drives the extension directly around a stand-in host
   reader. Its nested classes `Annotated` and `AnnotatedConstructor` carry it to show what a test under it observes,

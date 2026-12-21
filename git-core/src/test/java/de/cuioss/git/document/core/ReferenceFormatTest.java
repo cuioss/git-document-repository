@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 
@@ -101,12 +102,20 @@ class ReferenceFormatTest {
 
     /** Installs a reader of a host with the given setting at {@code reftable}, on top of the one installed. */
     private void installHost(HostSetting setting) throws IOException {
+        installHost(setting, Map.of());
+    }
+
+    /** As {@link #installHost(HostSetting)}, with further environment variables of the host. */
+    private void installHost(HostSetting setting, Map<String, String> environment) throws IOException {
         Path userConfiguration = temp.resolve(TestCommits.name() + ".gitconfig");
         Files.writeString(userConfiguration, "[init]\n\tdefaultRefFormat = " + REFTABLE + "\n");
         SystemReader.setInstance(new SystemReader.Delegate(previous) {
 
             @Override
             public String getenv(String variable) {
+                if (environment.containsKey(variable)) {
+                    return environment.get(variable);
+                }
                 return setting == HostSetting.ENVIRONMENT_VARIABLE
                         && Constants.GIT_DEFAULT_REF_FORMAT_KEY.equals(variable) ? REFTABLE : super.getenv(variable);
             }
@@ -175,6 +184,26 @@ class ReferenceFormatTest {
                         Files.readString(root.resolve(Constants.DOT_GIT).resolve(Constants.HEAD)),
                         "HEAD is the symbolic reference file of the files format"),
                 () -> assertFilesFormat(root.resolve(Constants.DOT_GIT), "the repository of init"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(HostSetting.class)
+    @DisplayName("GDR-CORE-1: a config file in the git directory leaves the format of a new common directory at files")
+    void commonDirectoryDecides(HostSetting setting) throws Exception {
+        Path common = Files.createDirectory(temp.resolve(TestCommits.name() + ".common"));
+        installHost(setting, Map.of(Constants.GIT_COMMON_DIR_KEY, common.toString()));
+        assertTrue(isReftable(createdByJGitAlone()), "the host setting takes effect on a repository JGit creates");
+        Path root = temp.resolve(TestCommits.name());
+        Path gitDir = root.resolve(Constants.DOT_GIT);
+        Files.createDirectories(gitDir);
+        // JGit 8.0.0 FileRepository reads the configuration of the common directory, so this file decides nothing
+        Files.writeString(gitDir.resolve(Constants.CONFIG), "");
+
+        var created = operations.init(root, TestCommits.name());
+
+        assertAll(
+                () -> assertEquals(GitOutcome.OK, created.outcome(), "init succeeds"),
+                () -> assertFilesFormat(common, "the common directory of the repository of init"));
     }
 
     @ParameterizedTest(name = "{0}")

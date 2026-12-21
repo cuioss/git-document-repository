@@ -92,10 +92,12 @@ configuration, unless its builder names one
 (link:{jgit-src}/internal/storage/file/FileRepository.java[`FileRepository`]). `InitCommand` builds its own builder
 and offers no option for the format (link:{jgit-src}/api/InitCommand.java[`InitCommand`]). The operations therefore
 drive the builder themselves, as `InitCommand.call` does, and request `files` with
-`BaseRepositoryBuilder.setRefStorageFormat` for a git directory without a `config` file, the condition under which
-`FileRepository` creates. An existing repository of either format is opened as it is: a requested format that differs
-from the stored one would fail its opening. `ReferenceFormatTest` sets each of the two host settings to `reftable` and
-checks `init`, the clone and the cache repository, and that an existing `reftable` repository is opened unchanged.
+`BaseRepositoryBuilder.setRefStorageFormat` when the common directory holds no `config` file, the condition under
+which `FileRepository` creates. The common directory is the git directory unless the environment
+(`GIT_COMMON_DIR`) or a `commondir` file names another. An existing repository of either format is opened as it is:
+a requested format that differs from the stored one would fail its opening. `ReferenceFormatTest` sets each of the two
+host settings to `reftable` and checks `init`, the clone and the cache repository, that a `config` file in the git
+directory does not decide for a new common directory, and that an existing `reftable` repository is opened unchanged.
 
 `CapabilityRefusedException` is public and extends JGit's unchecked `org.eclipse.jgit.api.errors.JGitInternalException`,
 so JGit propagates it unchanged through its callers of `FS`. Its reason names the refused capability (`repository_hook`
@@ -104,7 +106,7 @@ capability as detail.
 
 A remote reached over the local transport runs no hook or program either:
 
-* *Native hooks.* JGit runs one only through `GitHook`, which calls `FS.runHookIfPresent`. The hooks the library
+* *Native hooks.* JGit runs one only through `GitHook`, which calls `FS.runHookIfPresent`. The hooks JGit
   creates itself are the client-side `pre-commit`, `commit-msg`, `post-commit` and `pre-push` (`CommitCommand`,
   `Transport.push`). JGit 8.0.0 adds a native `post-receive` hook, `org.eclipse.jgit.hooks.PostReceiveHook`, which only
   `Hooks.postReceive` creates and only the command-line program `org.eclipse.jgit.pgm` calls, a module the libraries
@@ -262,8 +264,8 @@ published clone is opened and the own staging directory removed; a fetch that co
 
 Accepted exception: `Files.createTempDirectory` creates the staging directory, on a POSIX file system with mode
 `rwx------`
-(link:https://github.com/openjdk/jdk25u/blob/master/src/java.base/share/classes/java/nio/file/TempFileHelper.java[JDK 25
-`TempFileHelper`], read in the sources of JDK 25.0.3). The move publishes that directory as the git directory, so the clone is readable by its owner only.
+(link:https://github.com/openjdk/jdk25u/blob/jdk-25.0.3-ga/src/java.base/share/classes/java/nio/file/TempFileHelper.java[JDK
+25.0.3 `TempFileHelper`]). The move publishes that directory as the git directory, so the clone is readable by its owner only.
 A caller serving it to another operating-system user adjusts the permissions itself.
 
 [#GDR-CORE-4]
@@ -690,9 +692,10 @@ A fetch writes an explicit destination, one of a refspec without a wildcard, onl
 `FetchProcess` checks a destination only where the remote chooses part of it: `expandWildcard` and `wantTag` call
 `isValidFetchDestination`, while `expandSingle` hands the destination of an explicit refspec to `want` unchecked
 (link:{jgit-src}/transport/FetchProcess.java[`FetchProcess`]). Nothing further down checks the name:
-`RefDirectory.fileFor` resolves it below the git directory as it is, so a destination `refs/../config` or `config`
-would be written over the repository's configuration, and `HEAD` would move the branch `HEAD` points to. `fetch`
-therefore refuses such a fetch before the transport is opened:
+`RefDirectory.fileFor` resolves it as it is, `HEAD` below the git directory and every other name below the common
+directory, so a destination `refs/../x` is written as the file `x` beside `refs`, and the destination `HEAD` moves
+the branch `HEAD` points to (`FetchDestinationGuardTest.JGitAlone` shows both with JGit's own fetch). `fetch` therefore
+refuses such a fetch before the transport is opened:
 
 * An explicit destination that does not start with `refs/` or is no valid reference name
   (`Repository.isValidRefName`) ends the fetch `REFUSED_BY_POLICY`, detail
@@ -701,13 +704,16 @@ therefore refuses such a fetch before the transport is opened:
 * The refspecs checked are the ones `Transport.fetch` hands to `FetchProcess`: those of `FetchInput.refSpecs`; for an
   empty input the configured refspecs of the remote; and for a non-empty input every configured refspec with a
   destination whose source equals a requested source, of which `Transport.fetch` adds the first. A refused configured
-  refspec has the detail prefix `configured`. A configured refspec the fetch does not use is not checked.
+  refspec has the detail prefix `configured`. A configured refspec the fetch does not use is not checked. The
+  configured refspecs are read at the call; JGit reads the configuration again when it opens the transport, and a
+  refspec another writer of the repository configures in between is not checked.
 * A wildcard refspec is left to JGit's check of each expanded destination. A negative refspec and one without a
   destination write no reference.
 
 `FetchDestinationGuardTest` covers each case: `refusedFromInput`, `climbingDestinationWritesNothing`, `headRefused`,
 `refusedFromConfiguration` and `refusedWhenAddedToRequested`, and `explicitValidDestination`, `wildcardAndNegative`,
-`sourceOnly` and `unusedConfiguredDestination` for the refspecs that behave as before.
+`hostileWildcardDropped`, `sourceOnly` and `unusedConfiguredDestination` for the refspecs the guard lets pass. Its
+nested class `JGitAlone` holds the premise: JGit's own fetch writes a climbing destination and the destination `HEAD`.
 
 A fetch checks every reference update it reports, because JGit's `FetchProcess` returns the `FetchResult` also when an
 update was not written (link:{jgit-src}/transport/FetchProcess.java[`FetchProcess`]). The detail names the local
@@ -913,14 +919,22 @@ with `p` (link:https://github.com/git/git/blob/v2.52.0/commit.c[`commit.c`, `par
 * `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto` and `next` refuse another walk with
   `IllegalArgumentException` when its reader has a commit-graph file in use (`ObjectReader.getCommitGraph`). Without
   such a file any walk is read as before.
-* Every walk of the main sources is made by `walk`. Walks JGit makes inside an API the reader does not wrap, such as
-  the one of a `RefUpdate`, a merge or a transport, stay outside it.
+* Every walk of the main sources is made by `walk`. A reference update runs on one too: `RefUpdate.update()` and
+  `delete()` open a `RevWalk` of their own, on which `RefUpdate.updateImpl` decides whether the new commit descends
+  from the old one, so the main sources call `RepositoryReader.update` and `delete`, which pass a walk of the reader
+  to `RefUpdate.update(RevWalk)` and `delete(RevWalk)` (link:{jgit-src}/lib/RefUpdate.java[`RefUpdate`]). A revision
+  is resolved to its commit through `parseCommit`, not through `Repository.resolve`, which opens its own walk.
+* Walks JGit opens inside a command or an operation that takes no walk stay outside the reader: those of a merge, of
+  a transport, and of `CommitCommand` and the `Repository.resolve` beside it in the commit from a working tree
+  (<<GDR-CORE-13>>).
 
 `RepositoryReaderCommitGraphTest` writes a commit-graph file with `CommitGraphs` of `git-testing` and shows each read
 refusing a listed commit that is missing, above the load limit or one of three malformed shapes, with and without
 retained bodies (`refusedWhereReached`, `rawRefused`), the object winning where the file names another parent
-(`objectWinsOverTheFile`), the refusal of a walk that reads through the file (`foreignWalkRefused`) and an intact
-history read as without the file (`intactHistory`). Each refusal is preceded by its premise: a plain `RevWalk`
+(`objectWinsOverTheFile`), a reference update that is no fast-forward by the commit objects rejected although the
+file makes it one (`updateDecidesOnTheObjects`), a revision that names a malformed commit refused where it is resolved
+(`revisionRefusedWhereResolved`), the refusal of a walk that reads through the file (`foreignWalkRefused`) and an
+intact history read as without the file (`intactHistory`). Each refusal is preceded by its premise: a plain `RevWalk`
 without retained bodies fills the damaged commit from the file and does not raise. `CommitGraphRefusalTest` of
 `git-store` shows the same for the signature verification and the branch hold.
 
@@ -940,6 +954,9 @@ The members:
 
 |`walk(Repository)`, `walk(ObjectReader)` |Nothing: the walk the other members read with, which parses every commit
 from its object
+|`update(Repository, RefUpdate)`, `delete(Repository, RefUpdate)` |The objects a reference update parses and the
+ancestry it decides a fast-forward on, on a walk of the reader (`RefUpdate.update(RevWalk)`, `delete(RevWalk)`); JGit's
+unchecked parse failures are not converted here
 |`parseCommit(RevWalk, AnyObjectId)` |A commit, an annotated tag peeled to its commit (`RevWalk.parseCommit`)
 |`parseAny(RevWalk, AnyObjectId)` |An object of any type as it is (`RevWalk.parseAny`)
 |`parseRaw(RevWalk, AnyObjectId, byte[])` |The raw bytes of a commit already read (`RevCommit.parse`)
@@ -2022,9 +2039,11 @@ Without effect on a statement, though the file differs: `Config` (a NUL byte in 
 `Duration`; see the design of `git-store`), `ObjectChecker` and `PackParser` (`newBlobObjectChecker(long)`), `Pack`
 (the size index is read buffered, a flag of `copyAsIs` renamed; `load` and `getObjectSize` unchanged), `DfsPackFile`
 (commit-graph and index sizes; `load` unchanged), `PersonIdent` (`appendSanitized` drops NUL too), `RefDirectory`,
-`ReceivePack`, `FileUtils`, `FS`, `FS_POSIX` and `GitHook` (unused variables and charset arguments), `ObjectDirectory`
-(alternates are reread when their file changes) and `UploadPack` (a validator says whether it needs the advertised
-references).
+`LooseObjects` and `PackDirectory` (the read that refreshes a directory listing ignores every `IOException`;
+`PackDirectory` handles a pack it cannot read in one method), `RepositoryCache` (a variable renamed;
+`FileKey.isGitRepository` unchanged), `ReceivePack`, `FileUtils`, `FS`, `FS_POSIX` and `GitHook` (unused variables and
+charset arguments), `ObjectDirectory` (alternates are reread when their file changes) and `UploadPack` (a validator
+says whether it needs the advertised references).
 
 [#GDR-GEN-2]
 === GDR-GEN-2: Java Platform Modules and Null Safety

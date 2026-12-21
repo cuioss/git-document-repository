@@ -63,9 +63,10 @@ import org.junit.jupiter.params.provider.EnumSource;
  * commits through a commit-graph file. JGit 8.0.0 fills a commit the file lists from the file
  * ({@code RevCommit.parseInGraph}) and does not parse its object, and {@code RevCommit.parseHeaders} reads the object
  * only when the walk retains bodies; both walk without retained bodies. Their walks are those of
- * {@code RepositoryReader.walk}, which read every commit from its object, so a missing, an oversized and a malformed
- * commit end as they end without the file. Each test first shows, with a walk of JGit alone, that the file answers for
- * the damaged commit.
+ * {@code RepositoryReader.walk}, which read every commit from its object, so a missing and a malformed commit end as
+ * they end without the file. Each test first shows, with a walk of JGit alone, that the file answers for the damaged
+ * commit. An oversized commit is refused by its size, which the verification asks of the object database before it
+ * reads the commit, so that case does not depend on the walk: it guards that the file changes nothing there.
  */
 @EnableGeneratorController
 @DisplayName("Signature verification and branch hold over a commit-graph file")

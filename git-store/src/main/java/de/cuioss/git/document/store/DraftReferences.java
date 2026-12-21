@@ -211,7 +211,7 @@ final class DraftReferences {
         publish.setExpectedOldObjectId(ObjectId.zeroId());
         publish.setNewObjectId(ObjectId.fromString(commit));
         publish.disableRefLog();
-        RefUpdate.Result result = publish.update();
+        RefUpdate.Result result = RepositoryReader.update(repository, publish);
         return switch (result) {
             case NEW -> Optional.of(StoreResult.ok(commit));
             case LOCK_FAILURE -> {

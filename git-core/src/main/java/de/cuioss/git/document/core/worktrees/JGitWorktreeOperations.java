@@ -471,7 +471,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             update.setNewObjectId(start);
             update.setExpectedOldObjectId(ObjectId.zeroId());
             update.setRefLogMessage("branch: Created from " + startLookup.target().orElseThrow(), false);
-            Result result = update.update();
+            Result result = RepositoryReader.update(main, update);
             if (result == Result.NEW) {
                 createdBranchRef = branchRef;
                 createdBranchId = start;
@@ -542,7 +542,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             RefUpdate delete = main.updateRef(branchRef);
             delete.setExpectedOldObjectId(id);
             delete.setForceUpdate(true);
-            Result result = delete.delete();
+            Result result = RepositoryReader.delete(main, delete);
             switch (result) {
                 case FORCED, NO_CHANGE -> {
                     // deleted

@@ -409,7 +409,7 @@ public final class ReferenceUpdater {
         delete.setExpectedOldObjectId(expected);
         delete.setForceUpdate(true);
         delete.disableRefLog();
-        RefUpdate.Result result = delete.delete();
+        RefUpdate.Result result = RepositoryReader.delete(repository, delete);
         if (unresolvedUnderLock(delete, result)) {
             return resultOf(guardedUnlink(repository, delete.getRef(), expected, ObjectId.zeroId()),
                     RefUpdate.Result.FORCED, result);
@@ -474,7 +474,7 @@ public final class ReferenceUpdater {
                 return resultOf(batch, RefUpdate.Result.NEW, RefUpdate.Result.LOCK_FAILURE);
             }
         }
-        RefUpdate.Result result = update.update();
+        RefUpdate.Result result = RepositoryReader.update(repository, update);
         if (detach && expected != null && unresolvedUnderLock(update, result)) {
             return resultOf(guardedUnlink(repository, update.getRef(), expected, commit), RefUpdate.Result.NEW,
                     result);

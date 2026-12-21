@@ -1000,7 +1000,7 @@ final class DocumentFinalization {
         update.setExpectedOldObjectId(ObjectId.zeroId());
         update.setNewObjectId(commit);
         update.disableRefLog();
-        RefUpdate.Result result = update.update();
+        RefUpdate.Result result = RepositoryReader.update(repository, update);
         if (result != RefUpdate.Result.NEW) {
             LOGGER.debug("A local version reference in %s was not created: %s", clone.alias(), result);
             return false;
@@ -1019,7 +1019,7 @@ final class DocumentFinalization {
             update.setExpectedOldObjectId(commit);
             update.setForceUpdate(true);
             update.disableRefLog();
-            RefUpdate.Result result = update.delete();
+            RefUpdate.Result result = RepositoryReader.delete(repository, update);
             if (result != RefUpdate.Result.FORCED) {
                 LOGGER.debug("A local version reference in %s was not deleted: %s", clone.alias(), result);
             }
@@ -1039,7 +1039,7 @@ final class DocumentFinalization {
             update.setExpectedOldObjectId(expected);
             update.setNewObjectId(commit);
             update.disableRefLog();
-            RefUpdate.Result result = update.update();
+            RefUpdate.Result result = RepositoryReader.update(repository, update);
             if (result != RefUpdate.Result.NEW && result != RefUpdate.Result.FAST_FORWARD) {
                 LOGGER.debug("The local main was not moved after the accepted version commit: %s", result);
             }

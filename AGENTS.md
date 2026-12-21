@@ -57,7 +57,8 @@ valid reference name is `REFUSED_BY_POLICY` before the transport, and every repo
 `InCoreMerger`, `RepositoryReader`, `GitNotes`. `RepositoryReader` is the one reader of the commits, objects, blobs and
 paths every module reads itself (static members on the caller's `RevWalk` or `ObjectReader`; its `walk` gives the one
 walk every module walks with, which reads every commit from its object and never from a commit-graph file, and the
-members that take a walk refuse another one whose reader has such a file in use; `JGitRepositoryOperations`
+members that take a walk refuse another one whose reader has such a file in use; its `update` and `delete` run a
+reference update on that walk, as every reference update of the main sources runs; `JGitRepositoryOperations`
 reads `log` and `readFile` through it, `log` also the author and committer of every listed commit through `author` and
 `committer`, so a listed commit without an author or committer line, with one that is no identity or with a time beyond
 `Instant` ends `log` as `FAILED`) and holds the one conversion of JGit's unchecked parse failures,

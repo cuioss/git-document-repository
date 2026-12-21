@@ -41,6 +41,7 @@ import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.ObjectStream;
 import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevObject;
@@ -113,8 +114,12 @@ import org.jspecify.annotations.Nullable;
  * instead of those the commit names. The walk of this class gives every commit the position {@code -1}, so none of
  * that applies to it. {@link #parseCommit}, {@link #parseAny}, {@link #parseRaw}, {@link #isMergedInto} and
  * {@link #next} refuse another walk with {@link IllegalArgumentException} when its reader has a commit-graph file in
- * use; without such a file any walk is read as before. Walks JGit makes inside an API this class does not wrap, such
- * as the one of a {@code RefUpdate}, a merge or a transport, stay outside it.
+ * use; without such a file any walk is read as before. The reader is asked at the time of the call
+ * ({@code ObjectReader.getCommitGraph}); what another walk read from such a file before, JGit does not expose.
+ * {@link #update(Repository, RefUpdate)} and {@link #delete(Repository, RefUpdate)} run a reference update on a walk of
+ * this class, since {@code RefUpdate.update()} and {@code delete()} open one of JGit's own. Walks JGit opens inside a
+ * command or an operation that takes no walk, such as those of a merge, a transport or {@code Repository.resolve},
+ * stay outside it.
  *
  * @since 0.1
  */
@@ -149,6 +154,7 @@ public final class RepositoryReader {
 
     /** The input field of the caller's walk. */
     private static final String WALK = "walk";
+    private static final String UPDATE = "update";
 
     /** Creates the reader. It holds no state, so one instance may serve every repository and thread. */
     public RepositoryReader() {
@@ -338,6 +344,49 @@ public final class RepositoryReader {
      */
     public static RevWalk walk(ObjectReader reader) {
         return new CommitObjectWalk(Objects.requireNonNull(reader, READER));
+    }
+
+    /**
+     * Runs a reference update on a walk of the reader, so that the objects the update parses and its decision whether
+     * the new commit descends from the old one are read from the commit objects. JGit 8.0.0 {@code RefUpdate.update()}
+     * opens a {@code RevWalk} of its own, which answers a commit that a commit-graph file lists from that file, and
+     * {@code RefUpdate.updateImpl} decides between {@code FAST_FORWARD} and {@code REJECTED} with
+     * {@code RevWalk.isMergedInto} on it. As in {@code RefUpdate.update()}, the walk retains no bodies. A commit JGit
+     * cannot parse leaves the update as JGit's unchecked exception, as it leaves {@code RefUpdate.update()}; a caller
+     * that must refuse such a commit parses the objects first through {@link #parseAny} on a walk it passes to
+     * {@code RefUpdate.update(RevWalk)}.
+     *
+     * @param repository the repository of the reference
+     * @param update     the prepared update
+     * @return the result of {@code RefUpdate.update(RevWalk)}
+     * @throws IOException          as {@code RefUpdate.update(RevWalk)}
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public static RefUpdate.Result update(Repository repository, RefUpdate update) throws IOException {
+        Objects.requireNonNull(update, UPDATE);
+        try (RevWalk walk = walk(repository)) {
+            walk.setRetainBody(false);
+            return update.update(walk);
+        }
+    }
+
+    /**
+     * Deletes a reference on a walk of the reader, as {@link #update(Repository, RefUpdate)} updates one: JGit 8.0.0
+     * {@code RefUpdate.delete()} opens a {@code RevWalk} of its own, with which it parses the object the reference
+     * stands on.
+     *
+     * @param repository the repository of the reference
+     * @param update     the prepared deletion
+     * @return the result of {@code RefUpdate.delete(RevWalk)}
+     * @throws IOException          as {@code RefUpdate.delete(RevWalk)}
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public static RefUpdate.Result delete(Repository repository, RefUpdate update) throws IOException {
+        Objects.requireNonNull(update, UPDATE);
+        try (RevWalk walk = walk(repository)) {
+            walk.setRetainBody(false);
+            return update.delete(walk);
+        }
     }
 
     /**

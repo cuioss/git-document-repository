@@ -432,7 +432,7 @@ final class Checkpoints {
         update.setNewObjectId(commit);
         update.disableRefLog();
         // no old object to parse; the commit was parsed through the one reader by follows() or written by create()
-        RefUpdate.Result result = update.update();
+        RefUpdate.Result result = RepositoryReader.update(clone.repository(), update);
         if (result != RefUpdate.Result.NEW) {
             LOGGER.debug("The local checkpoint tag was not created: %s", result);
             return false;

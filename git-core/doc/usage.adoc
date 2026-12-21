@@ -319,6 +319,9 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
   malformed is refused also in a repository with `core.commitGraph` set. `parseCommit`, `parseAny`, `parseRaw`,
   `isMergedInto` and `next` refuse a walk made with `new RevWalk(...)` with `IllegalArgumentException` while its reader
   has a commit-graph file in use (`RepositoryReaderCommitGraphTest`); without such a file they read any walk.
+* Run a reference update of your own with `RepositoryReader.update(repository, update)` or
+  `delete(repository, update)` instead of `RefUpdate.update()` or `delete()`: JGit's own walk there would decide a
+  fast-forward on the parents a commit-graph file names (`RepositoryReaderCommitGraphTest.updateDecidesOnTheObjects`).
 * `log` reads the author and committer of every commit it lists through `author` and `committer`. A listed commit, the
   start commit or a parent below it, without an author or committer line, with one that is no identity or with a time
   beyond the range of `Instant` ends `log` as `FAILED` with the detail `CorruptObjectException`; the shapes are

@@ -40,6 +40,7 @@ import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.LocalRepository;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
@@ -57,9 +58,10 @@ import org.junit.jupiter.params.provider.MethodSource;
  * The guard of {@link JGitRepositoryOperations#fetch(FetchInput)} on explicit fetch destinations (GDR-CORE-7). JGit
  * 8.0.0 {@code FetchProcess} checks a destination only where it expands a wildcard ({@code expandWildcard}) or follows
  * a tag ({@code wantTag}); {@code expandSingle} passes an explicit one to {@code want} unchecked, and
- * {@code RefDirectory} resolves the name below the git directory as it is. So a destination that climbs out of
- * {@code refs/}, or one that names a file of the git directory, would be written there. Names and contents are
- * generated; reference prefixes and the names of git's own files are git's vocabulary and kept as literals.
+ * {@code RefDirectory.fileFor} resolves the name as it is. So a destination that climbs out of {@code refs/} is
+ * written beside it, and the destination {@code HEAD} moves the branch {@code HEAD} points to; the nested class
+ * {@code JGitAlone} shows both with JGit's own fetch. Names and contents are generated; reference prefixes and the
+ * names of git's own files are git's vocabulary and kept as literals.
  */
 @HermeticGitConfiguration
 @EnableGeneratorController
@@ -119,6 +121,49 @@ class FetchDestinationGuardTest {
         return Stream.of("refs/../{n}", "refs/heads/../../{n}", "refs/heads/../../../{n}", "config", "HEAD",
                 "FETCH_HEAD", "packed-refs", "{n}", "objects/{n}", "refs/heads/{n}.lock", "refs/heads/{n}..{n}",
                 "refs/heads/.{n}");
+    }
+
+    @Nested
+    @DisplayName("the premise: JGit's own fetch writes an explicit destination it does not check")
+    class JGitAlone {
+
+        @Test
+        @DisplayName("JGit 8.0.0 alone writes a destination that climbs out of refs/ beside it")
+        void climbingDestinationWritten(@Remote LocalRemote remote, @LocalRepository Repository client)
+                throws Exception {
+            TestCommits.addRemote(client, ORIGIN, remote.uri().toString());
+            var branch = GitIdentity.branchRef(TestCommits.name());
+            ObjectId commit = TestCommits.commitOn(remote.repository(), branch);
+            var escaped = TestCommits.name();
+
+            try (Git git = Git.wrap(client)) {
+                git.fetch().setRemote(ORIGIN).setRefSpecs(branch + ":refs/../" + escaped).call();
+            }
+
+            Path written = dir(client).resolve(escaped);
+            assertAll(
+                    () -> assertTrue(Files.isRegularFile(written), "the file beside refs/ is written"),
+                    () -> assertEquals(commit.name(), Files.readString(written).strip(),
+                            "it holds the id the remote advertised"));
+        }
+
+        @Test
+        @DisplayName("JGit 8.0.0 alone writes the destination HEAD to the branch HEAD points to")
+        void headDestinationWritten(@Remote LocalRemote remote, @LocalRepository Repository client)
+                throws Exception {
+            TestCommits.addRemote(client, ORIGIN, remote.uri().toString());
+            var branch = GitIdentity.branchRef(TestCommits.name());
+            ObjectId commit = TestCommits.commitOn(remote.repository(), branch);
+            var headTarget = Objects.requireNonNull(client.exactRef(Constants.HEAD)).getTarget().getName();
+            assertNull(client.exactRef(headTarget), "the branch HEAD points to does not exist yet");
+
+            try (Git git = Git.wrap(client)) {
+                git.fetch().setRemote(ORIGIN).setRefSpecs("+" + branch + ":" + Constants.HEAD).call();
+            }
+
+            assertEquals(commit, Objects.requireNonNull(client.exactRef(headTarget)).getObjectId(),
+                    "the branch HEAD points to holds the remote's commit");
+        }
     }
 
     @Nested
@@ -270,6 +315,28 @@ class FetchDestinationGuardTest {
                     () -> assertEquals(commit, Objects.requireNonNull(client.exactRef(namespace + kept)).getObjectId(),
                             "the wildcard destination holds the remote's commit"),
                     () -> assertNull(client.exactRef(namespace + skipped), "the negative source is not written"));
+        }
+
+        @Test
+        @DisplayName("a wildcard destination that climbs out of refs/ is left to JGit, which drops each expanded one")
+        void hostileWildcardDropped(@Remote LocalRemote remote, @LocalRepository Repository client) throws Exception {
+            TestCommits.addRemote(client, ORIGIN, remote.uri().toString());
+            var name = TestCommits.name();
+            TestCommits.commitOn(remote.repository(), GitIdentity.branchRef(name));
+
+            // JGit 8.0.0 FetchProcess.expandWildcard drops an expanded destination that is no valid reference name
+            // below refs/ ("Ignoring funny ref") and goes on; Transport.fetch adds the remote's configured
+            // specification for the requested source, so its tracking reference is the one update
+            var fetched = operations.fetch(fetch(client, List.of("+" + Constants.R_HEADS + "*:refs/../*")));
+
+            var updates = Objects.requireNonNull(fetched.value(), "the fetch is not refused");
+            assertAll(
+                    () -> assertEquals(GitOutcome.OK, fetched.outcome(), "the fetch is not refused"),
+                    () -> assertEquals(List.of(Constants.R_REMOTES + ORIGIN + "/" + name),
+                            updates.stream().map(RefUpdate::ref).toList(),
+                            "only the configured tracking reference is updated, none for the hostile destination"),
+                    () -> assertFalse(Files.exists(dir(client).resolve(name)),
+                            "nothing is written beside refs/, where the expanded destination resolves to"));
         }
 
         @Test

@@ -20,6 +20,7 @@ import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -76,8 +77,10 @@ public final class CommitGraphs {
      * commit reachable from the tips. The objects stay as they are stored.
      *
      * @param repository a repository on disk
-     * @param tips       the commits whose history the file lists; at least one
-     * @throws IOException              if the configuration or the file cannot be written, or a commit cannot be read
+     * @param tips       the commits whose history the file lists; at least one, a repeated one counts once
+     * @throws IOException              if the configuration or the file cannot be written, or a commit cannot be read;
+     *                                  a commit that cannot be read leaves the repository as it was, since the history
+     *                                  is walked before the file and then the configuration are written
      * @throws IllegalArgumentException if no tip is given
      * @throws NullPointerException     if an argument is {@code null}
      */
@@ -94,8 +97,10 @@ public final class CommitGraphs {
      * @param repository a repository on disk
      * @param standIns   for the id of a commit JGit cannot parse, a raw commit it can parse, naming the same tree and
      *                   parents
-     * @param tips       the commits whose history the file lists; at least one
-     * @throws IOException              if the configuration or the file cannot be written, or a commit cannot be read
+     * @param tips       the commits whose history the file lists; at least one, a repeated one counts once
+     * @throws IOException              if the configuration or the file cannot be written, or a commit cannot be read;
+     *                                  a commit that cannot be read leaves the repository as it was, since the history
+     *                                  is walked before the file and then the configuration are written
      * @throws IllegalArgumentException if no tip is given
      * @throws NullPointerException     if an argument is {@code null}
      */
@@ -103,21 +108,22 @@ public final class CommitGraphs {
             throws IOException {
         Objects.requireNonNull(repository, "repository");
         Map<ObjectId, byte[]> replaced = Map.copyOf(standIns);
-        Set<ObjectId> wants = Set.of(tips);
+        Set<ObjectId> wants = Set.copyOf(List.of(tips));
         if (wants.isEmpty()) {
             throw new IllegalArgumentException("at least one tip");
+        }
+        Path file = repository.getDirectory().toPath().resolve(Constants.OBJECTS).resolve(FILE);
+        try (ObjectReader objects = repository.newObjectReader();
+             RevWalk walk = new RevWalk(new StandIns(objects, replaced))) {
+            GraphCommits commits = GraphCommits.fromWalk(NullProgressMonitor.INSTANCE, wants, walk);
+            Files.createDirectories(Objects.requireNonNull(file.getParent(), "the commit-graph file has a directory"));
+            try (OutputStream out = Files.newOutputStream(file)) {
+                new CommitGraphWriter(commits).write(NullProgressMonitor.INSTANCE, out);
+            }
         }
         StoredConfig config = repository.getConfig();
         config.setBoolean(ConfigConstants.CONFIG_CORE_SECTION, null, ConfigConstants.CONFIG_COMMIT_GRAPH, true);
         config.save();
-        Path file = repository.getDirectory().toPath().resolve(Constants.OBJECTS).resolve(FILE);
-        Files.createDirectories(Objects.requireNonNull(file.getParent(), "the commit-graph file has a directory"));
-        try (ObjectReader objects = repository.newObjectReader();
-             RevWalk walk = new RevWalk(new StandIns(objects, replaced));
-             OutputStream out = Files.newOutputStream(file)) {
-            new CommitGraphWriter(GraphCommits.fromWalk(NullProgressMonitor.INSTANCE, wants, walk))
-                    .write(NullProgressMonitor.INSTANCE, out);
-        }
     }
 
     /**

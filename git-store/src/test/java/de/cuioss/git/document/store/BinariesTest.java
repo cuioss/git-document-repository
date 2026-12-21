@@ -68,6 +68,7 @@ import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
+import org.eclipse.jgit.lib.RefStorageFormat;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevWalk;
@@ -1175,7 +1176,7 @@ class BinariesTest {
 
         private Repository bareClone() throws IOException {
             Repository repository = new FileRepositoryBuilder().setGitDir(temp.resolve(word() + ".git").toFile())
-                    .build();
+                    .setRefStorageFormat(RefStorageFormat.FILES).build();
             repository.create(true);
             return repository;
         }

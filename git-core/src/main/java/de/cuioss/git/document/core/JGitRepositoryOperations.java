@@ -429,9 +429,11 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * ({@code BaseRepositoryBuilder.setRefStorageFormat}); {@code InitCommand} builds its own builder and offers no
      * option for the format, so the builder is driven here.
      * <p>
-     * The format is requested only for a git directory without a {@code config} file, the condition under which
-     * {@code FileRepository} creates: a requested format that differs from the stored one of an existing repository
-     * fails its opening, and an existing repository of either format is opened as it is.
+     * The format is requested only when the common directory holds no {@code config} file, the condition under which
+     * {@code FileRepository} creates; the common directory is the git directory unless the environment or a
+     * {@code commondir} file names another ({@code BaseRepositoryBuilder.setup}). A requested format that differs from
+     * the stored one of an existing repository fails its opening, and an existing repository of either format is
+     * opened as it is.
      * <p>
      * Everything else follows {@code InitCommand.call}, so that only the format differs from what
      * {@code Git.init()} did: the builder reads the environment ({@code readEnvironment}) before the directories are
@@ -463,12 +465,13 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 builder.setGitDir(new File(directory, Constants.DOT_GIT));
             }
         }
-        if (!new File(builder.getGitDir(), Constants.CONFIG).exists()) {
-            builder.setRefStorageFormat(RefStorageFormat.FILES);
-        }
         Repository repository = null;
         boolean complete = false;
         try {
+            builder.setup();
+            if (!fs.resolve(builder.getGitCommonDir(), Constants.CONFIG).exists()) {
+                builder.setRefStorageFormat(RefStorageFormat.FILES);
+            }
             builder.setInitialBranch(initialBranch == null || initialBranch.isEmpty()
                     ? SystemReader.getInstance().getUserConfig().getString(ConfigConstants.CONFIG_INIT_SECTION, null,
                     ConfigConstants.CONFIG_KEY_DEFAULT_BRANCH)
@@ -801,14 +804,17 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * the remote chooses part of it: {@code expandWildcard} and {@code wantTag} call {@code isValidFetchDestination},
      * while {@code expandSingle} passes the destination of an explicit specification to {@code want} unchecked (JGit
      * 7.8.1 checked it in {@code want}, for every specification). Nothing further down checks the name:
-     * {@code RefDirectory.fileFor} resolves it below the git directory as it is, so {@code refs/../config} or
-     * {@code config} would be written over the repository's configuration.
+     * {@code RefDirectory.fileFor} resolves it as it is, {@code HEAD} below the git directory and every other name
+     * below the common directory, so a destination {@code refs/../x} is written as the file {@code x} beside
+     * {@code refs}, and the destination {@code HEAD} moves the branch {@code HEAD} points to.
      * <p>
      * The specifications checked are the ones JGit 8.0.0 {@code Transport.fetch} hands to {@code FetchProcess}: the
      * requested ones; for an empty request the remote's configured ones; and for a non-empty request also every
      * configured one with a destination whose source equals a requested source, of which {@code Transport.fetch} adds
      * the first. A configured specification the fetch does not use is not checked. A wildcard specification is left
-     * to JGit's own check of each expanded destination, and a specification without a destination writes none.
+     * to JGit's own check of each expanded destination, and a specification without a destination writes none. The
+     * configured specifications are those the repository's configuration holds at this call; JGit reads the
+     * configuration again when it opens the transport, and one that another writer changes in between is not checked.
      *
      * @param repository the repository the fetch writes to
      * @param remote     the configured remote name
@@ -1060,7 +1066,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         var update = repository.updateRef(PINNED_REFS + commit.name(), true);
         update.setNewObjectId(commit);
         update.setForceUpdate(true);
-        var result = update.update();
+        var result = RepositoryReader.update(repository, update);
         if (result != org.eclipse.jgit.lib.RefUpdate.Result.NEW && result != org.eclipse.jgit.lib.RefUpdate.Result.FORCED
                 && result != org.eclipse.jgit.lib.RefUpdate.Result.NO_CHANGE) {
             throw new IOException("pinned reference not written: " + result);
@@ -1143,10 +1149,11 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
 
     /**
      * Resolves a supported identity to its commit. A full commit id whose object is absent from the repository is not
-     * found: JGit 8.0.0 {@code Repository.resolve("<id>^{commit}")} throws {@link MissingObjectException} for it. The
-     * resolution parses the selected object, and a tag on the way to its commit, through
-     * {@link RepositoryReader#read(org.eclipse.jgit.lib.AnyObjectId, String, RepositoryReader.ObjectRead)}, so an object
-     * JGit cannot parse is a {@link org.eclipse.jgit.errors.CorruptObjectException} named by the selected object.
+     * found ({@link MissingObjectException}). The selected object, and a tag on the way to its commit, is parsed
+     * through {@link RepositoryReader#parseCommit} on a walk of the reader, which peels as JGit 8.0.0
+     * {@code Repository.resolve("<id>^{commit}")} does, so a commit JGit cannot parse is a
+     * {@link org.eclipse.jgit.errors.CorruptObjectException}, also in a repository whose commit-graph file lists it:
+     * {@code Repository.resolve} opens a walk of its own, which would answer such a commit from the file.
      *
      * @return the commit, or empty when the identity names no commit of the repository
      * @throws org.eclipse.jgit.errors.CorruptObjectException if JGit cannot parse an object of the resolution, with the
@@ -1159,10 +1166,8 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         if (selected.isEmpty()) {
             return Optional.empty();
         }
-        ObjectId object = selected.get();
-        try {
-            return Optional.ofNullable(RepositoryReader.read(object, COMMIT,
-                    () -> repository.resolve(object.name() + "^{commit}")));
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            return Optional.of(RepositoryReader.parseCommit(walk, selected.get()).copy());
         } catch (MissingObjectException e) {
             return Optional.empty();
         }
