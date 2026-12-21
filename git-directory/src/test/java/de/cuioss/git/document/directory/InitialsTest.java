@@ -207,10 +207,10 @@ class InitialsTest {
                     () -> assertEquals("ZZ", Initials.assign(ADA, PSEUDONYM, allButZz),
                             "every 2 letters up to ZZ are asked, so the alphabet ends at Z"),
                     () -> assertEquals(Initials.assign(ADA, PSEUDONYM, everyTwoAndAve, Initials.ALPHABET,
-                            Initials.MAX_LENGTH), Initials.assign(ADA, PSEUDONYM, everyTwoAndAve),
+                                    Initials.MAX_LENGTH), Initials.assign(ADA, PSEUDONYM, everyTwoAndAve),
                             "the same candidate as the production domain passed explicitly"),
                     () -> assertEquals(Initials.assign(ADA, PSEUDONYM, everyTwo, Initials.ALPHABET,
-                            Initials.MAX_LENGTH), Initials.assign(ADA, PSEUDONYM, everyTwo),
+                                    Initials.MAX_LENGTH), Initials.assign(ADA, PSEUDONYM, everyTwo),
                             "the same spread as the production domain passed explicitly"),
                     () -> assertEquals("AAOEAE", reduced(ADA, everyShorterThan(6)),
                             "the reduced domain reaches the production longest length"));

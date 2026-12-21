@@ -327,7 +327,7 @@ class PersonSaveTest {
         try (var persons = attached(remote)) {
             PersonSave.Uploads upload = () -> StoreResult.ok(Map.of(imagePath, value(persons.opened().writer()
                     .binaries().upload(new ByteArrayInputStream(image), image.length, ProfileImage.MAX_BYTES,
-                            ProfileImage.uploadCheck(ProfileImage.Format.PNG)))));
+                    ProfileImage.uploadCheck(ProfileImage.Format.PNG)))));
             List<GitTreeEdit> edits = List.of(new GitTreeEdit.PutBlob(imagePath, blobId));
 
             var first = PersonSave.save(persons.opened().writer(), persons.opened().repository(), persons.caller(),

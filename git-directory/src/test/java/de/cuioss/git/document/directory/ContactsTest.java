@@ -238,7 +238,7 @@ class ContactsTest {
         var noAt = "a".repeat(Contacts.MAX_VALUE_LENGTH);
 
         var matching = Contacts.check(List.of(new PersonEntry.Contact("email", email, false),
-                new PersonEntry.Contact("phone", phone, false), new PersonEntry.Contact("wide", email, false)),
+                        new PersonEntry.Contact("phone", phone, false), new PersonEntry.Contact("wide", email, false)),
                 List.of(), snapshot);
         var missingEmail = Contacts.check(List.of(new PersonEntry.Contact("email", noAt, false)), List.of(),
                 snapshot);

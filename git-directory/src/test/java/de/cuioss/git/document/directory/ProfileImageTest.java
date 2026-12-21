@@ -330,7 +330,7 @@ class ProfileImageTest {
                 () -> assertTrue(check(ProfileImages.extendedWebp(width, height, lossless)).isOk(),
                         "the control: a VP8X with a VP8L"),
                 () -> assertTrue(check(ProfileImages.extendedWebp(width, height,
-                        ProfileImages.animationFrame(width, height, lossy))).isOk(),
+                                ProfileImages.animationFrame(width, height, lossy))).isOk(),
                         "the control: a VP8X with a frame that holds a VP8"));
     }
 
@@ -359,7 +359,7 @@ class ProfileImageTest {
                                 ProfileImages.losslessChunk(canvas, canvas + 1, data())))),
                         "a bitstream higher than its frame"),
                 () -> assertTrue(check(ProfileImages.extendedWebp(canvas, canvas,
-                        ProfileImages.losslessChunk(canvas, canvas, data()))).isOk(),
+                                ProfileImages.losslessChunk(canvas, canvas, data()))).isOk(),
                         "the control: a VP8L of the canvas size"));
     }
 
