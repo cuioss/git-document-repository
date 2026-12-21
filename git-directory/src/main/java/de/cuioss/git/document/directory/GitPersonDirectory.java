@@ -15,13 +15,18 @@
  */
 package de.cuioss.git.document.directory;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.Period;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -38,8 +43,11 @@ import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.Attestation;
+import de.cuioss.git.document.store.BinaryContent;
+import de.cuioss.git.document.store.BinaryRef;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.CommitListener;
+import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
@@ -47,7 +55,9 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.tools.logging.CuiLogger;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
@@ -56,21 +66,42 @@ import org.jspecify.annotations.Nullable;
  * The person directory {@value #PROVIDER_ID} (GDR-DIR-2), the default provider of the {@link PersonDirectory} of
  * {@code git-store}, with the resolution of a pseudonym to its entry and of a role in a team to its holders (GDR-DIR-4),
  * and the first login with its binding (GDR-DIR-3): {@link #login(String, String)}, {@link #unbound(Set)},
- * {@link #create} and {@link #bind(String, String, String, String, Set, Attestation)}, and the prefilled entries
- * (GDR-DIR-7): {@link #saveUnbound(Caller, Attestation, String, Set)} and
- * {@link #save(Caller, Attestation, PersonEntry.Member)}, the periodic confirmation (GDR-DIR-5): {@link #unconfirmed()}
- * and {@link #confirm(String, Caller, Attestation)}, and the erasure (GDR-DIR-6):
+ * {@link #create} and {@link #bind(String, String, String, String, Set, List, Attestation)}, and the prefilled entries
+ * (GDR-DIR-7): {@link #saveUnbound(Caller, Attestation, String, Set, List)} and
+ * {@link #save(Caller, Attestation, PersonEntry.Member)}, the periodic confirmation (GDR-DIR-5): {@link #unconfirmed()},
+ * {@link #confirm(String, Caller, Attestation)} and {@link #confirm(String, Caller, Attestation, List)}, which confirms
+ * the contacts as well, the change of the contacts of a bound entry (GDR-DIR-16):
+ * {@link #saveContacts(Caller, Attestation, String, List)}, the profile image (GDR-DIR-17):
+ * {@link #saveImage(Caller, Attestation, String, InputStream, long)}, {@link #removeImage(Caller, Attestation, String)}
+ * and its read {@link #image(String)}, the change of the initials (GDR-DIR-18):
+ * {@link #saveInitials(Caller, Attestation, String, String)}, and the erasure (GDR-DIR-6):
  * {@link #erase(String, Caller, Attestation)}. Every write is an attested method of this class that saves
  * onto {@code main} of the persons' repository through the attached writer, which takes the {@link Caller} and resolves
  * the author pseudonym through its active person directory: the pair of the first login, without an address, for a
- * first login, and the administrator for a prefilled entry, one write of the instance at a time; after a save the
- * published index is read again, so the next resolution returns the entry.
+ * first login, the administrator for a prefilled entry and an erasure, and the person or an administrator for a
+ * confirmation, the contacts of a bound entry, the image and the initials, one write of the instance at a time; after a
+ * save the published index is read again, so the next resolution returns the entry. Every write that sets contacts checks them against the communication types of the catalogs
+ * ({@link Contacts}) before the save and on the tip of every attempt; no detail, log line or commit message names a
+ * contact value. The name and the memberships of a bound entry are changed by no write. A profile image is checked and
+ * stripped of its metadata in memory ({@link ProfileImage}), uploaded through {@link StoreWriter#binaries()} and saved
+ * as the file {@code persons/<pseudonym>.<format>} beside the entry, which references it as {@code image: {format, id}}
+ * only; the index never holds an image byte.
+ * <p>
+ * Every entry holds initials unique among the current members (GDR-DIR-18), 2 to 6 letters A-Z: {@link #create} and
+ * {@link #saveUnbound} assign them at creation by the order of {@link Initials}, against the published index before
+ * the save and anew against the tip of an attempt that finds them taken meanwhile, so an assignment never fails and two
+ * concurrent writes never end with the same initials; a bind keeps those of the prefilled entry. Every other attested
+ * write of an entry that holds none, a file written by hand, assigns them on the tip of its attempt. A value the user
+ * chooses is checked for the form and for a holder among the current members before the save and on the tip of every
+ * attempt; an erasure frees the initials of the erased entry, since only current members count.
  * <p>
  * An application builds the provider with {@link #from(Map)} from the section {@code directory} of the shared
  * configuration map, passes it to {@code StoreProviders.select} as a candidate, where
- * {@code directory.persons.provider = git} selects it, and attaches it with {@link #attach(StoreWriter, Repository)}
- * to the writer of the persons' repository ({@code directory.persons.repository}, default {@code directory.repository})
- * and the JGit repository of its bare clone, {@link StoreWriter#repository()}. The provider reads the entries {@code persons/<pseudonym>.yaml} and
+ * {@code directory.persons.provider = git} selects it, and attaches it with
+ * {@link #attach(StoreWriter, Repository, Catalogs)} to the writer of the persons' repository
+ * ({@code directory.persons.repository}, default {@code directory.repository}), the JGit repository of its bare clone,
+ * {@link StoreWriter#repository()}, and the catalogs of the directory's repository. The provider reads the entries
+ * {@code persons/<pseudonym>.yaml} and
  * {@code erasures.yaml} of the tip of {@code main} at the attach and again whenever the store delivers a new commit of
  * {@code main}, through a {@link CommitListener}; each read is published whole as an immutable index and reuses what the
  * previous index parsed of every unchanged file. A read that fails, a tip with more than
@@ -89,17 +120,27 @@ import org.jspecify.annotations.Nullable;
  * the subscription {@code attach} returns detaches the provider, so it can be attached again. The instance {@link java.util.ServiceLoader} creates
  * through the public no-argument constructor is unconfigured and cannot be attached.
  * <p>
- * Resolving a pseudonym assigns none: only {@link #login(String, String)} holds a new pseudonym in memory for a pair
- * without a bound entry, at most {@value #MAX_HELD_IN_MEMORY} at once, and {@link #drop(String, String)} releases one.
- * A pair with neither a bound entry nor a held pseudonym is refused with the detail {@value #NO_LOGIN}, so a write the
- * writer authors for it writes nothing.
+ * Resolving a pseudonym assigns none and answers an entry only, but for the saves of {@link #create} and
+ * {@link #bind} described below: {@link #pseudonym(String, String)} refuses a pair without an entry with the detail
+ * {@value #NO_BOUND_ENTRY}, which names no value, on every thread, so a write the writer authors for such a pair writes
+ * nothing. {@link #login(String, String)} holds a new pseudonym in memory for a
+ * pair without a bound entry, at most {@value #MAX_HELD_IN_MEMORY} at once, and {@link #drop(String, String)} releases
+ * one; that pseudonym authors the save of {@link #create} only, and a {@link #bind} authors its save under the chosen
+ * pseudonym, each through a hold only the thread of the call sees. {@link #pseudonym(String, String)},
+ * {@link #login(String, String)}, {@link #bind} and {@link #create} refuse in one order: an unavailable directory
+ * first, then malformed input (the subject hash, the form of a pseudonym, the name, the memberships, the contacts),
+ * then the state.
  * <p>
  * Before the attach every read answers {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED}. A
  * write refused or failed before its draft is written, by the checks before the save, a failed read of the tip, an
  * end on the fetched tip or a failed resolution of the author, leaves no draft. One refused or failed after the draft
  * was written leaves that draft in the writer's clone, never pushed; the store schedules no expiry, so it stays until
  * the application calls {@code StoreWriter.expireDrafts} and the draft is unchanged for {@code drafts.expiry}
- * (GDR-STORE-7), or until a later save of the same entry by the same pseudonym is saved. No detail, log or
+ * (GDR-STORE-7), or until a later write of the same entry by the same pseudonym discards it
+ * ({@code StoreWriter.discardDraft}) before it writes its own draft. A write therefore commits only what it changes
+ * itself: a draft a failed image save or erasure left, with the deletion of an image file or of the entry, adds
+ * nothing to a later write of that entry, also when the process that left it ended before it could settle it. No
+ * detail, log or
  * rendering names a name, an authority, a subject or a subject hash (GDR-NFR-3).
  *
  * @since 0.1
@@ -109,7 +150,10 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The id of the provider, the value of {@code directory.persons.provider} that selects it. */
     public static final String PROVIDER_ID = "git";
 
-    /** The detail of a read before {@link #attach(StoreWriter, Repository)}. */
+    /** The unit that ends the details naming a size in bytes. */
+    private static final String BYTES = " bytes";
+
+    /** The detail of a read before {@link #attach(StoreWriter, Repository, Catalogs)}. */
     public static final String NOT_ATTACHED = Catalogs.NOT_ATTACHED;
 
     /** The detail of a read after the last read of {@code main} failed. */
@@ -121,8 +165,11 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The detail of a first login whose new pseudonym would be held beyond {@value #MAX_HELD_IN_MEMORY}. */
     static final String TOO_MANY_HELD = "pseudonym: too many held in memory";
 
-    /** The detail of a pair with neither a bound entry nor a first login in progress; it names no value. */
+    /** The detail of a create for a pair without a first login in progress; it names no value. */
     static final String NO_LOGIN = "pseudonym: no entry and no login in progress";
+
+    /** The detail of a resolution of a pair without an entry; it names no value. */
+    static final String NO_BOUND_ENTRY = "pseudonym: the pair has no entry";
 
     /** The detail of an attach of the unconfigured instance. */
     static final String NOT_CONFIGURED = "directory: not configured";
@@ -149,7 +196,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * The detail of an entry whose file would be larger than the reading reads, so that it would be left out; it names
      * no value.
      */
-    static final String ENTRY_TOO_LARGE = "entry: larger than " + DirectoryYaml.MAX_FILE_BYTES + " bytes";
+    static final String ENTRY_TOO_LARGE = "entry: larger than " + DirectoryYaml.MAX_FILE_BYTES + BYTES;
 
     /**
      * The detail of a write into an entry file that cannot be edited line by line and whose rewrite in the canonical
@@ -183,14 +230,14 @@ public final class GitPersonDirectory implements PersonDirectory {
      * former member would stop resolving.
      */
     static final String ERASURES_FULL_DETAIL = PersonIndex.ERASURES + ": larger than "
-            + DirectoryYaml.MAX_FILE_BYTES + " bytes with the item";
+            + DirectoryYaml.MAX_FILE_BYTES + BYTES + " with the item";
 
     /**
      * The detail of a new entry while {@code erasures.yaml} on the tip does not read as a sequence, so that whether it
      * records the pseudonym of the entry cannot be told; it names no value.
      */
     static final String ERASURES_UNREADABLE_DETAIL = PersonIndex.ERASURES + ": does not read as a sequence of at most "
-            + DirectoryYaml.MAX_FILE_BYTES + " bytes";
+            + DirectoryYaml.MAX_FILE_BYTES + BYTES;
 
     /**
      * The detail of a new entry that would bring the entry files on the tip above the most the reading takes, so that
@@ -198,6 +245,44 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     static final String TOO_MANY_ENTRIES_DETAIL = PersonIndex.PERSONS + ": more than " + PersonIndex.MAX_ENTRY_FILES
             + " entry files with the new entry";
+
+    /**
+     * The detail of a write whose contacts break a rule of the check against the communication types the catalogs
+     * publish at an attempt of the save; it names no position, type or value.
+     */
+    static final String CONTACTS_REFUSED_DETAIL = PersonIndex.CONTACTS
+            + ": refused by the communication types at the save";
+
+    /**
+     * The detail of a write that sets contacts while the catalogs that hold the communication types are detached or
+     * stale at an attempt of the save.
+     */
+    static final String CONTACTS_UNAVAILABLE_DETAIL = PersonIndex.CONTACTS
+            + ": the communication types are not available at the save";
+
+    /** The detail of an author whose pseudonym names no bound entry, so neither the entry's pair nor an administrator. */
+    static final String AUTHOR_NOT_BOUND_DETAIL = "author: names no bound entry";
+
+    /** The detail of an image read of an entry that references no image, or none of an accepted format. */
+    static final String NO_IMAGE = "image: none";
+
+    /** The detail of an image read whose file does not hold the blob the entry references. */
+    static final String IMAGE_MISMATCH = "image: the file does not hold the referenced image";
+
+    /** The detail of an image read whose file is larger than {@value ProfileImage#MAX_BYTES} bytes, not opened. */
+    static final String IMAGE_FILE_TOO_LARGE = "image: the file is larger than " + ProfileImage.MAX_BYTES + BYTES;
+
+    /** The detail of an image upload with a negative declared length. */
+    static final String IMAGE_LENGTH_NEGATIVE = "image: the declared length is negative";
+
+    /** The detail of an image upload whose stream ends before the declared length. */
+    static final String IMAGE_STREAM_SHORT = "image: the stream is shorter than the declared length";
+
+    /** The detail of an image upload whose stream holds more than the declared length. */
+    static final String IMAGE_STREAM_LONG = "image: the stream is longer than the declared length";
+
+    /** The detail of chosen initials another current member holds; it names no value. */
+    static final String INITIALS_TAKEN_DETAIL = "initials: taken";
 
     private static final CuiLogger LOGGER = new CuiLogger(GitPersonDirectory.class);
 
@@ -222,29 +307,55 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The name of the administrator argument, for its null check. */
     private static final String ADMINISTRATOR_ARGUMENT = "administrator";
 
+    /** The name of the contacts argument, for its null check. */
+    private static final String CONTACTS_ARGUMENT = "contacts";
+
+    /** The name of the author argument, for its null check. */
+    private static final String AUTHOR_ARGUMENT = "author";
+
     /** The keys a bind writes into the unbound entry; every other line of the file stays. */
-    private static final Set<PersonYaml.Key> BIND_KEYS = Set.of(
-            PersonYaml.Key.SUBJECT_HASH, PersonYaml.Key.CONFIRMED, PersonYaml.Key.NAME, PersonYaml.Key.MEMBERSHIPS);
+    private static final Set<PersonYaml.Key> BIND_KEYS = Set.of(PersonYaml.Key.SUBJECT_HASH,
+            PersonYaml.Key.CONFIRMED, PersonYaml.Key.NAME, PersonYaml.Key.MEMBERSHIPS, PersonYaml.Key.CONTACTS);
 
     /** The keys the administrator's change writes into an unbound entry; every other line of the file stays. */
-    private static final Set<PersonYaml.Key> SAVE_KEYS = Set.of(PersonYaml.Key.NAME, PersonYaml.Key.MEMBERSHIPS);
+    private static final Set<PersonYaml.Key> SAVE_KEYS = Set.of(PersonYaml.Key.NAME, PersonYaml.Key.MEMBERSHIPS,
+            PersonYaml.Key.CONTACTS);
 
     /** The key a confirmation writes into a bound entry; every other line of the file stays. */
     private static final Set<PersonYaml.Key> CONFIRM_KEYS = Set.of(PersonYaml.Key.CONFIRMED);
+
+    /** The keys a confirmation with contacts writes into a bound entry; every other line of the file stays. */
+    private static final Set<PersonYaml.Key> CONFIRM_CONTACTS_KEYS = Set.of(PersonYaml.Key.CONFIRMED,
+            PersonYaml.Key.CONTACTS);
+
+    /** The key a change of the contacts writes into a bound entry; every other line of the file stays. */
+    private static final Set<PersonYaml.Key> CONTACTS_KEYS = Set.of(PersonYaml.Key.CONTACTS);
+
+    /** The key a change of the profile image writes into an entry; every other line of the file stays. */
+    private static final Set<PersonYaml.Key> IMAGE_KEYS = Set.of(PersonYaml.Key.IMAGE);
+
+    /**
+     * The key a change of the initials writes into an entry, and the key every other attested write adds to those it
+     * owns when it assigns initials to an entry that holds none; every other line of the file stays.
+     */
+    private static final Set<PersonYaml.Key> INITIALS_KEYS = Set.of(PersonYaml.Key.INITIALS);
 
     private final @Nullable DirectoryConfiguration configuration;
 
     /** The source of a new pseudonym held in memory. */
     private final Supplier<String> newPseudonym;
 
-    /** The pseudonyms a first login holds in memory for pairs without a bound entry, by subject hash. */
+    /**
+     * The pseudonyms a first login holds in memory for pairs without a bound entry, by subject hash; {@link #create}
+     * saves under it, and {@link #pseudonym(String, String)} answers it only to that save, through the hold below.
+     */
     private final Map<String, String> heldInMemory = new ConcurrentHashMap<>();
 
     /**
-     * The pseudonym of the chosen entry a bind holds for its pair while its save runs, by subject hash, together with
-     * the thread that runs the bind. Only a resolution on that thread, the one the writer resolves the author of the
-     * bind's save on, answers it, taking precedence over the pseudonym a first login holds without replacing it; a
-     * resolution on any other thread does not see it.
+     * The pseudonym a bind or a create holds for its pair while its save runs, by subject hash, together with the
+     * thread that runs the call: the chosen one of a bind, the one a login holds of a create. Only a resolution on that
+     * thread, the one the writer resolves the author of the save on, answers it; a resolution on any other thread does
+     * not see it and refuses the pair.
      */
     private final Map<String, BindHold> heldForBind = new ConcurrentHashMap<>();
 
@@ -255,8 +366,8 @@ public final class GitPersonDirectory implements PersonDirectory {
     private @Nullable Attachment attachment;
 
     /**
-     * Runs in {@link #attach(StoreWriter, Repository)} between the subscription and the first read; nothing outside a
-     * test, which uses it to move {@code main} in that window.
+     * Runs in {@link #attach(StoreWriter, Repository, Catalogs)} between the subscription and the first read; nothing
+     * outside a test, which uses it to move {@code main} in that window.
      */
     private final Runnable afterSubscribe;
 
@@ -265,6 +376,9 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /** The writer the directory writes through; {@code null} until attached. */
     private @Nullable StoreWriter writer;
+
+    /** The catalogs of the directory's repository, the source of the communication types; {@code null} until attached. */
+    private @Nullable Catalogs catalogs;
 
     /**
      * The commit a save of this instance reported saved that no read of {@code main} has observed yet, because the
@@ -287,8 +401,8 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Creates the unconfigured instance {@link java.util.ServiceLoader} needs: every read answers
-     * {@link StoreOutcome#UNAVAILABLE} and {@link #attach(StoreWriter, Repository)} refuses it. Use {@link #from(Map)}
-     * for a configured provider.
+     * {@link StoreOutcome#UNAVAILABLE} and {@link #attach(StoreWriter, Repository, Catalogs)} refuses it. Use
+     * {@link #from(Map)} for a configured provider.
      */
     public GitPersonDirectory() {
         this.configuration = null;
@@ -338,7 +452,7 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Builds the provider from the configuration, unattached, with the source of its new pseudonyms and what runs in
-     * {@link #attach(StoreWriter, Repository)} between the subscription and the first read; the seam of a test that
+     * {@link #attach(StoreWriter, Repository, Catalogs)} between the subscription and the first read; the seam of a test that
      * moves {@code main} in that window.
      *
      * @param tree           the root of the configuration
@@ -402,9 +516,15 @@ public final class GitPersonDirectory implements PersonDirectory {
      * {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} again, and allows a new attach. A
      * {@code clone} that is not the very repository {@link StoreWriter#repository()} returns for {@code writer} is
      * refused before anything is reserved or subscribed.
+     * <p>
+     * The catalogs are the source of the communication types every write checks the contacts it sets against, before
+     * the save and on the tip of every attempt (GDR-DIR-16); the persons' and the directory's repository are separate
+     * (ADR 0012), so they are passed here and read in memory. A write that sets contacts while the catalogs are
+     * detached or stale answers {@link StoreOutcome#UNAVAILABLE}; one that sets none does not read them.
      *
-     * @param writer the writer of the repository {@code directory.persons.repository} names
-     * @param clone  the JGit repository of the writer's bare clone, {@link StoreWriter#repository()} of {@code writer}
+     * @param writer   the writer of the repository {@code directory.persons.repository} names
+     * @param clone    the JGit repository of the writer's bare clone, {@link StoreWriter#repository()} of {@code writer}
+     * @param catalogs the catalogs attached to the directory's repository ({@code directory.repository})
      * @return {@link DirectoryOutcome#OK} with the subscription, for the caller to close; the passed-on
      *         {@link StoreOutcome#MALFORMED} with the detail {@value Catalogs#FOREIGN_CLONE} for a {@code clone} that
      *         is not the writer's own; the passed-on
@@ -422,29 +542,33 @@ public final class GitPersonDirectory implements PersonDirectory {
      *                              published and a later attach is possible; an exception of the rollback itself is
      *                              added to it as suppressed, never in its place
      */
-    public DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone) {
+    public DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone,
+            Catalogs catalogs) {
         Objects.requireNonNull(writer, "writer");
         Objects.requireNonNull(clone, "clone");
+        Objects.requireNonNull(catalogs, "catalogs");
         if (clone != writer.repository()) {
             return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, Catalogs.FOREIGN_CLONE));
         }
-        return attach(writer, clone, listener -> writer.subscribe(MainTip.MAIN, listener));
+        return attach(writer, clone, catalogs, listener -> writer.subscribe(MainTip.MAIN, listener));
     }
 
     /**
-     * Attaches the provider like {@link #attach(StoreWriter, Repository)}, subscribing through the given function; the
-     * seam of a test whose subscription delivers a commit of {@code main} before it returns, as the store does with a
-     * commit queued while the subscription started, which no test of this module can queue in that window.
+     * Attaches the provider like {@link #attach(StoreWriter, Repository, Catalogs)}, subscribing through the given
+     * function; the seam of a test whose subscription delivers a commit of {@code main} before it returns, as the store
+     * does with a commit queued while the subscription started, which no test of this module can queue in that window.
      *
      * @param writer    the writer of the repository {@code directory.persons.repository} names
      * @param clone     the JGit repository of the writer's bare clone
+     * @param catalogs  the catalogs attached to the directory's repository
      * @param subscribe subscribes the listener to {@code main} of the writer and returns the subscription
-     * @return as {@link #attach(StoreWriter, Repository)}
+     * @return as {@link #attach(StoreWriter, Repository, Catalogs)}
      */
-    DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone,
+    DirectoryResult<CommitListener.Subscription> attach(StoreWriter writer, Repository clone, Catalogs catalogs,
             Function<CommitListener, CommitListener.Subscription> subscribe) {
         Objects.requireNonNull(writer, "writer");
         Objects.requireNonNull(clone, "clone");
+        Objects.requireNonNull(catalogs, "catalogs");
         Objects.requireNonNull(subscribe, "subscribe");
         DirectoryConfiguration section = configuration;
         if (section == null) {
@@ -460,6 +584,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             this.clone = clone;
             this.writer = writer;
+            this.catalogs = catalogs;
         }
         // the rollback covers the subscription as well: it may deliver a commit of main queued while it started and
         // throw with the read of that commit, after it published an index; a failed attachment, a failed result or a
@@ -481,12 +606,12 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * The rollback of one {@link #attach(StoreWriter, Repository, Function)}, the resource of its try-with-resources
-     * statement: on success the subscription passes to the caller and {@link #close()} does nothing; otherwise it
-     * closes the subscription once made, which detaches the provider, or releases the reservation when no subscription
-     * was made. Since it runs as the close of a resource, an exception of the rollback itself is added as suppressed to
-     * an exception that propagates from the attach and never replaces it (JLS 21, 14.20.3.1); the propagating exception
-     * is not caught.
+     * The rollback of one {@link #attach(StoreWriter, Repository, Catalogs, Function)}, the resource of its
+     * try-with-resources statement: on success the subscription passes to the caller and {@link #close()} does
+     * nothing; otherwise it closes the subscription once made, which detaches the provider, or releases the reservation
+     * when no subscription was made. Since it runs as the close of a resource, an exception of the rollback itself is
+     * added as suppressed to an exception that propagates from the attach and never replaces it (JLS 21, 14.20.3.1);
+     * the propagating exception is not caught.
      */
     private final class AttachRollback implements AutoCloseable {
 
@@ -518,6 +643,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             synchronized (GitPersonDirectory.this) {
                 clone = null;
                 writer = null;
+                catalogs = null;
                 awaited = null;
                 state.set(null);
             }
@@ -719,23 +845,24 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Returns the pseudonym of an authority and a subject: that of the bound entry holding their subject hash, or else
-     * the one held in memory for the pair: on the thread that runs a bind of the pair, while its save runs, the chosen
-     * pseudonym, so the writer authors the bind's own save under it; otherwise the one a {@link #login(String, String)}
-     * of the pair holds until an entry holds its subject hash, {@link #drop(String, String)} releases it or a
-     * {@link #create} is refused because {@code erasures.yaml} records it. A call on any other thread while a bind runs
-     * answers as if no bind ran, so no other write of the pair is authored under the chosen pseudonym before its
-     * binding commit. It assigns none: a pair with neither a bound entry nor a held pseudonym is refused. An entry bound
-     * while the call runs wins: a held pseudonym is never returned for a pair whose entry the index read after the held
-     * lookup holds.
+     * Returns the pseudonym of an authority and a subject: that of the entry holding their subject hash, and nothing
+     * else on any thread but one: on the thread that runs a {@link #bind} or a {@link #create} of the pair, while its
+     * save runs, the pseudonym that save writes, so the writer authors that save, and only that save, under it. A pair
+     * without an entry is refused, also while a {@link #login(String, String)} of it holds a pseudonym in memory and
+     * on any other thread while a bind or create of it runs, so no write of the pair is authored under a pseudonym
+     * that names no entry. It assigns none. An entry bound while the call runs wins: its pseudonym is returned.
+     * <p>
+     * The refusals come in one order, shared with {@link #login(String, String)}, {@link #bind} and {@link #create}:
+     * an unavailable directory first, then a malformed pair, then the state.
      *
      * @param authority the authority the subject belongs to, without a line feed
      * @param subject   the subject within that authority
-     * @return {@link StoreOutcome#OK} with the pseudonym; {@link StoreOutcome#MALFORMED} with the detail
+     * @return {@link StoreOutcome#OK} with the pseudonym; {@link StoreOutcome#UNAVAILABLE} with the detail
+     *         {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository, Catalogs)}, or with the detail
+     *         {@value #STALE} after a failed read, whatever the pair; {@link StoreOutcome#MALFORMED} with the detail
      *         {@code authority: contains a line feed}, or for an authority or a subject that contains an unpaired
-     *         surrogate; {@link StoreOutcome#REFUSED} with the detail {@value #NO_LOGIN} for a pair with neither a bound
-     *         entry nor a held pseudonym; {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
-     *         {@link #attach(StoreWriter, Repository)}, or with the detail {@value #STALE} after a failed read
+     *         surrogate; {@link StoreOutcome#REFUSED} with the detail {@value #NO_BOUND_ENTRY}, which names no value,
+     *         for a pair without an entry
      * @throws NullPointerException if an argument is {@code null}
      */
     @Override
@@ -756,16 +883,18 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (bound.isPresent()) {
             return StoreResult.ok(bound.get());
         }
-        String forBind = heldForThisBind(subjectHash);
-        String held = forBind != null ? forBind : heldInMemory.get(subjectHash);
-        StoreResult<String> boundMeanwhile = boundMeanwhile(subjectHash, held);
+        // only the thread-bound hold of a bind or a create answers for a pair without an entry; the pseudonym a login
+        // holds in memory is not answered from there, so no write but that save, which writes the entry, is authored
+        // under a pseudonym that names no entry
+        String forSave = heldForThisBind(subjectHash);
+        StoreResult<String> boundMeanwhile = boundMeanwhile(subjectHash, null);
         if (boundMeanwhile != null) {
             return boundMeanwhile;
         }
-        if (held == null) {
-            return StoreResult.of(StoreOutcome.REFUSED, NO_LOGIN);
+        if (forSave == null) {
+            return StoreResult.of(StoreOutcome.REFUSED, NO_BOUND_ENTRY);
         }
-        return StoreResult.ok(held);
+        return StoreResult.ok(forSave);
     }
 
     /**
@@ -833,7 +962,7 @@ public final class GitPersonDirectory implements PersonDirectory {
     /**
      * Releases the pseudonym held in memory for an authority and a subject, for example when the application ends the
      * first login of the pair without an entry; until a later {@link #login(String, String)} of the pair holds a new
-     * one, {@link #pseudonym(String, String)} refuses the pair. A bound entry is not touched.
+     * one, {@link #create} refuses the pair. A bound entry is not touched.
      *
      * @param authority the authority the subject belongs to, without a line feed
      * @param subject   the subject within that authority
@@ -859,7 +988,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @return {@link StoreOutcome#OK} with the entry; {@link StoreOutcome#MALFORMED} with the detail
      *         {@value #NOT_A_PSEUDONYM}; the passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY};
      *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
-     *         {@link #attach(StoreWriter, Repository)}, or with the detail {@value #STALE} after a failed read
+     *         {@link #attach(StoreWriter, Repository, Catalogs)}, or with the detail {@value #STALE} after a failed read
      * @throws NullPointerException if {@code pseudonym} is {@code null}
      */
     @Override
@@ -887,7 +1016,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param role the role, as the entries record it
      * @return {@link StoreOutcome#OK} with the pseudonyms in ascending order, possibly empty;
      *         {@link StoreOutcome#MALFORMED} with the detail {@value #BLANK_MEMBERSHIP}; {@link StoreOutcome#UNAVAILABLE}
-     *         with the detail {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}, or with the
+     *         with the detail {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository, Catalogs)}, or with the
      *         detail {@value #STALE} after a failed read
      * @throws NullPointerException if an argument is {@code null}
      */
@@ -907,6 +1036,88 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
+     * Returns the profile image of the entry of a pseudonym (GDR-DIR-17): the file {@code persons/<pseudonym>.<format>}
+     * the entry references, opened as a stream through {@link StoreWriter#binaries()} at the commit the published index
+     * was read at, so the image belongs to the entry the index serves. The file is refused, closed again, when it is
+     * larger than {@value ProfileImage#MAX_BYTES} bytes or does not hold the blob the entry references, as a file an
+     * operator replaced by hand may. The caller closes the returned content.
+     *
+     * @param pseudonym the pseudonym
+     * @return {@link StoreOutcome#OK} with the open content; {@link StoreOutcome#MALFORMED} with the detail
+     *         {@value #NOT_A_PSEUDONYM}, or with {@value #IMAGE_MISMATCH} for a file that does not hold the referenced
+     *         blob; the passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY} for a pseudonym
+     *         without a current entry, a former member included, with {@value #NO_IMAGE} for an entry without an image
+     *         or with one of a format that is not accepted, or with the detail of the store for a referenced file the
+     *         commit lacks; the passed-on {@link GitOutcome#REFUSED_BY_POLICY} with the detail
+     *         {@value #IMAGE_FILE_TOO_LARGE}, or that of the store for a file above {@code store.binaries.max-size};
+     *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
+     *         {@link #attach(StoreWriter, Repository, Catalogs)}, or with the detail {@value #STALE} after a failed read;
+     *         the passed-on {@link GitOutcome#FAILED} for an I/O failure, naming the class of the exception only
+     * @throws NullPointerException if {@code pseudonym} is {@code null}
+     */
+    @Override
+    public StoreResult<BinaryContent> image(String pseudonym) {
+        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
+        Published current = state.get();
+        StoreResult<BinaryContent> unavailable = unavailable(current);
+        if (unavailable != null) {
+            return unavailable;
+        }
+        if (!Pseudonyms.isValid(pseudonym)) {
+            return StoreResult.of(StoreOutcome.MALFORMED, NOT_A_PSEUDONYM);
+        }
+        PersonIndex published = Objects.requireNonNull(current).index();
+        Optional<PersonIndex.Entry> entry = published.member(pseudonym);
+        if (entry.isEmpty()) {
+            return StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_ENTRY));
+        }
+        PersonEntry.Image reference = entry.get().member().image();
+        Optional<ProfileImage.Format> format = reference == null ? Optional.empty()
+                : ProfileImage.Format.of(reference.format());
+        String commitId = published.commitId();
+        if (reference == null || format.isEmpty() || commitId == null) {
+            return StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_IMAGE));
+        }
+        StoreWriter target = attachedWriter();
+        if (target == null) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
+        }
+        StoreResult<BinaryContent> opened = target.binaries().open(new DocumentKey(PersonSave.PERSONS, pseudonym),
+                ProfileImage.path(pseudonym, format.get()), commitId);
+        if (!opened.isOk()) {
+            return opened;
+        }
+        BinaryContent content = Objects.requireNonNull(opened.value());
+        if (content.size() > ProfileImage.MAX_BYTES) {
+            return closedRefusal(content,
+                    StoreResult.passOn(GitResult.of(GitOutcome.REFUSED_BY_POLICY, IMAGE_FILE_TOO_LARGE)));
+        }
+        if (!content.id().equals(reference.id())) {
+            return closedRefusal(content, StoreResult.of(StoreOutcome.MALFORMED, IMAGE_MISMATCH));
+        }
+        return StoreResult.ok(content);
+    }
+
+    /**
+     * Closes an opened image that is refused and returns the refusal, or the passed-on {@link GitOutcome#FAILED} naming
+     * the class of the exception when it cannot be closed.
+     */
+    private static StoreResult<BinaryContent> closedRefusal(BinaryContent content,
+            StoreResult<BinaryContent> refusal) {
+        try {
+            content.close();
+        } catch (IOException e) {
+            return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, "image: " + e.getClass().getSimpleName()));
+        }
+        return refusal;
+    }
+
+    /** Returns the writer of the attachment, or {@code null} before the attach. */
+    private synchronized @Nullable StoreWriter attachedWriter() {
+        return writer;
+    }
+
+    /**
      * Returns the binding candidates of a first login (GDR-DIR-3): the unbound entries holding at least one of the
      * memberships, from the published index only.
      *
@@ -914,7 +1125,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @return {@link StoreOutcome#OK} with the entries in ascending order of their pseudonyms, possibly none;
      *         {@link StoreOutcome#MALFORMED} with the detail {@value #BLANK_MEMBERSHIP};
      *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
-     *         {@link #attach(StoreWriter, Repository)}, or with the detail {@value #STALE} after a failed read
+     *         {@link #attach(StoreWriter, Repository, Catalogs)}, or with the detail {@value #STALE} after a failed read
      * @throws NullPointerException if {@code memberships} is {@code null}
      */
     public StoreResult<List<PersonEntry.Member>> unbound(Set<Membership> memberships) {
@@ -934,11 +1145,14 @@ public final class GitPersonDirectory implements PersonDirectory {
      * The first login of a user (GDR-DIR-3): the pseudonym of the bound entry holding the subject hash of the pair, or
      * the report that an entry is required. For a pair without a bound entry the login holds a new pseudonym in memory,
      * the same one for every login of the pair until an entry holds its subject hash, {@link #drop(String, String)}
-     * releases it or a {@link #create} is refused because {@code erasures.yaml} records it. Once it is held,
-     * {@link #pseudonym(String, String)} returns it, so the writer can author the first login's save. The user gets the binding candidates from {@link #unbound(Set)} and completes the first login with
-     * {@link #create}, under the held pseudonym, or {@link #bind(String, String, String, String, Set, Attestation)};
-     * the application keeps its own prefill. An entry bound while the call runs wins: its pseudonym is returned and the
-     * pseudonym held for the pair is dropped.
+     * releases it or a {@link #create} is refused because {@code erasures.yaml} records it. The held pseudonym authors
+     * nothing but the save of {@link #create}: {@link #pseudonym(String, String)} answers it only to that save, so every
+     * other write of the pair is refused until the pair has an entry. The user gets the binding candidates from
+     * {@link #unbound(Set)} and completes the first login with {@link #create}, under the held pseudonym, or
+     * {@link #bind(String, String, String, String, Set, List, Attestation)}; the application keeps its own prefill. An
+     * entry bound while the call runs wins: its pseudonym is returned and the pseudonym held for the pair is dropped.
+     * The refusals come in the order of {@link #pseudonym(String, String)}: an unavailable directory first, then a
+     * malformed pair, then the state.
      *
      * @param authority the authority the subject belongs to, without a line feed
      * @param subject   the subject within that authority
@@ -983,59 +1197,87 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Completes a first login by a new bound entry (GDR-DIR-3): saves {@code persons/<pseudonym>.yaml} onto
-     * {@code main} with the subject hash of the pair, the entered name and memberships, and {@code since} and
-     * {@code confirmed} today, under the pseudonym the {@link #login(String, String)} of the pair holds in memory; the
-     * pair is the caller of the commit, whose author and {@code Actor} is the pseudonym the writer resolves for it
-     * through its person directory. Without a login of the pair in progress nothing is written. When an entry holds the
+     * {@code main} with the subject hash of the pair, the entered name and memberships, the initials assigned to it
+     * (GDR-DIR-18), and {@code since} and {@code confirmed} today, under the pseudonym the
+     * {@link #login(String, String)} of the pair holds in memory, which the create reads directly; the pair is the
+     * caller of the commit, and from before its save until the save ends the create holds that pseudonym for the pair
+     * on its own thread, the one the writer resolves the author of the save on, so the writer resolves it through its
+     * person directory as the author and {@code Actor} of the commit, while a resolution of the pair on any other
+     * thread is refused. Without a login of the pair in progress nothing is written. When an entry holds the
      * subject hash already, in the index published before the save
      * or on the tip of an attempt, nothing is written and the pseudonym of that entry is returned. When
      * {@code erasures.yaml} on the tip of an attempt records the pseudonym, an erasure published meanwhile, nothing is
-     * written either, so an erased pseudonym never gets an entry again, and the held pseudonym is dropped: the pair is
-     * refused with {@value #NO_LOGIN} until its next {@link #login(String, String)} holds a new pseudonym, which
-     * nothing links to the erased one. While {@code erasures.yaml} on the tip of an attempt does not read as a
+     * written either, so an erased pseudonym never gets an entry again, and the held pseudonym is dropped: a create of
+     * the pair is refused with {@value #NO_LOGIN} until its next {@link #login(String, String)} holds a new pseudonym,
+     * which nothing links to the erased one. While {@code erasures.yaml} on the tip of an attempt does not read as a
      * sequence, nothing is written and the held pseudonym is kept, so a create after an operator has repaired the file
      * saves under it. A new entry file is
      * refused when the tip of an attempt holds {@value PersonIndex#MAX_ENTRY_FILES} entry files already, since every
      * read of the directory would fail with one more; it may take the last of them.
+     * <p>
+     * The refusals come in the order of {@link #pseudonym(String, String)}: an unavailable directory first, then
+     * malformed input (the subject hash, the name, the memberships, the contacts), then the state.
      *
      * @param authority   the authority the subject belongs to, without a line feed
      * @param subject     the subject within that authority
      * @param name        the name the user entered, non-blank
      * @param memberships the memberships the user entered
+     * @param contacts    the contacts the user entered, possibly none, checked against the communication types before
+     *                    the save and on the tip of every attempt
      * @param attestation what the application attests about the user
      * @return {@link DirectoryOutcome#OK} with the pseudonym of the entry; the passed-on {@link StoreOutcome#MALFORMED}
-     *         with the detail {@value #BLANK_NAME}, {@value #BLANK_MEMBERSHIP}, {@value #ENTRY_TOO_LARGE} or
-     *         {@value #ERASURES_UNREADABLE_DETAIL}, or as
-     *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#REFUSED} with the detail
+     *         with the detail {@value #BLANK_NAME}, {@value #BLANK_MEMBERSHIP}, {@value #ENTRY_TOO_LARGE},
+     *         {@value #ERASURES_UNREADABLE_DETAIL} or {@value #CONTACTS_REFUSED_DETAIL}, with the detail of a contact
+     *         {@link Contacts} refuses, or for a pair as {@link #pseudonym(String, String)} refuses it as malformed; the
+     *         passed-on {@link StoreOutcome#REFUSED} with the detail
      *         {@value #NO_LOGIN} for a pair without a login in progress, with {@value #ERASED_DETAIL} for an erased
-     *         pseudonym, which is no longer held then, or with {@value #TOO_MANY_ENTRIES_DETAIL}, nothing written; the
-     *         passed-on
-     *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
-     *         failed or conflicted
+     *         pseudonym, which is no longer held then, or with {@value #TOO_MANY_ENTRIES_DETAIL}, nothing written;
+     *         {@link DirectoryOutcome#NOT_BINDABLE} with the detail {@value #NOT_BINDABLE_DETAIL} when the tip of an
+     *         attempt holds an entry file under the held pseudonym already, bound or not, which a manual edit or a
+     *         restore can leave, nothing written; the passed-on
+     *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale, the directory or, for contacts, the
+     *         catalogs; or the passed-on outcome of a save that failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<String> create(String authority, String subject, String name, Set<Membership> memberships,
-            Attestation attestation) {
+            List<PersonEntry.Contact> contacts, Attestation attestation) {
         Objects.requireNonNull(authority, AUTHORITY_ARGUMENT);
         Objects.requireNonNull(subject, SUBJECT_ARGUMENT);
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(memberships, MEMBERSHIPS_ARGUMENT);
+        Objects.requireNonNull(contacts, CONTACTS_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
         synchronized (writeLock) {
-            StoreResult<String> refusal = checkEntered(name, memberships);
-            if (refusal != null) {
-                return DirectoryResult.passOn(refusal);
+            // one refusal order: an unavailable directory, then malformed input, then the state
+            Published published = state.get();
+            StoreResult<String> unavailable = unavailable(published);
+            if (unavailable != null) {
+                return DirectoryResult.passOn(unavailable);
             }
             StoreResult<String> hash = SubjectHash.of(authority, subject);
             if (!hash.isOk()) {
                 return DirectoryResult.passOn(hash);
             }
             String subjectHash = Objects.requireNonNull(hash.value());
-            StoreResult<String> held = pseudonym(authority, subject);
-            if (!held.isOk()) {
-                return DirectoryResult.passOn(held);
+            StoreResult<String> refusal = checkEntered(name, memberships);
+            if (refusal != null) {
+                return DirectoryResult.passOn(refusal);
             }
-            String pseudonym = Objects.requireNonNull(held.value());
+            Catalogs source = catalogs();
+            StoreResult<List<PersonEntry.Contact>> checked = checkedContacts(source, contacts, List.of());
+            if (!checked.isOk()) {
+                return DirectoryResult.passOn(checked);
+            }
+            List<PersonEntry.Contact> entered = Objects.requireNonNull(checked.value());
+            Optional<String> boundBefore = Objects.requireNonNull(published).index().pseudonymOf(subjectHash);
+            if (boundBefore.isPresent()) {
+                return DirectoryResult.ok(boundBefore.get());
+            }
+            // the hold of the login is read directly: pseudonym(...) does not answer it before the save holds it
+            String pseudonym = heldInMemory.get(subjectHash);
+            if (pseudonym == null) {
+                return DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, NO_LOGIN));
+            }
             LocalDate today = LocalDate.now(clock);
             // an index published since the held lookup may hold the subject hash under another pseudonym: answer that
             PersonIndex current = index();
@@ -1043,7 +1285,10 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (holder.isPresent()) {
                 return DirectoryResult.ok(holder.get());
             }
-            byte[] content = PersonYaml.entry(subjectHash, today, name, memberships, today);
+            var created = new PersonIndex.Entry(subjectHash, today, today, new PersonEntry.Member(pseudonym, name,
+                    memberships, entered, assigned(current, name, pseudonym), null));
+            byte[] content = PersonYaml.entry(created.subjectHash(), created.confirmed(), created.member(),
+                    created.since());
             if (tooLarge(content)) {
                 return entryTooLarge();
             }
@@ -1060,7 +1305,8 @@ public final class GitPersonDirectory implements PersonDirectory {
                         return switch (tip.erasure(pseudonym)) {
                             case RECORDED -> new PersonSave.Refuse(PersonSave.Reason.PSEUDONYM_ERASED, null);
                             case UNREADABLE -> new PersonSave.Refuse(PersonSave.Reason.ERASURES_UNREADABLE, null);
-                            case NOT_RECORDED -> newEntryAdmitted(tip);
+                            case NOT_RECORDED -> contactsOnTip(source, entered, List.of())
+                                    .orElseGet(() -> newEntryAdmitted(tip, created));
                         };
                     });
         }
@@ -1068,8 +1314,10 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Completes a first login by binding a chosen unbound entry (GDR-DIR-3): writes the subject hash of the pair, the
-     * entered name and memberships and {@code confirmed} today into {@code persons/<pseudonym>.yaml} in one commit,
-     * keeping its {@code since} and every other line of the file, so the keys and comments an operator added stay; a
+     * entered name, memberships and contacts and {@code confirmed} today into {@code persons/<pseudonym>.yaml} in one
+     * commit,
+     * keeping its {@code since}, its initials and every other line of the file, so the keys and comments an operator
+     * added stay, and assigning initials to an entry written by hand without them (GDR-DIR-18); a
      * file that would then be larger than the reading reads is refused as {@value #ENTRY_TOO_LARGE}, and one that can
      * neither be edited line by line nor be rewritten in the canonical form without dropping a further key or a comment
      * as {@value #ENTRY_NOT_EDITABLE_DETAIL}. The pair is the caller of the commit: from before its save until the save
@@ -1079,33 +1327,46 @@ public final class GitPersonDirectory implements PersonDirectory {
      * of the pair on another thread meanwhile does not get the chosen pseudonym. After a save that binds, the pseudonym
      * a login held for the pair is dropped. The step
      * checks the entry on the tip of every attempt: it must
-     * exist, be unbound and hold at least one of the entered memberships, and no other entry may hold the subject hash.
+     * exist, be unbound and hold at least one of the entered memberships, no other entry may hold the subject hash,
+     * and the contacts must pass the check against the communication types, those the entry holds counting as kept.
+     * <p>
+     * The refusals come in the order of {@link #pseudonym(String, String)}: an unavailable directory first, then
+     * malformed input (the subject hash, the form of the pseudonym, the name, the memberships, the contacts), then the
+     * state. Every rule of the contacts that needs no entry is checked before the chosen entry is looked up; only
+     * whether a type is retired is state, judged against the chosen entry, since the contacts it holds count as kept.
      *
      * @param pseudonym   the pseudonym of the chosen unbound entry
      * @param authority   the authority the subject belongs to, without a line feed
      * @param subject     the subject within that authority
      * @param name        the name the user entered, non-blank
      * @param memberships the memberships the user entered
+     * @param contacts    the contacts the user entered, possibly none, which replace those of the entry; the
+     *                    application offers those of the entry as its prefill
      * @param attestation what the application attests about the user
      * @return {@link DirectoryOutcome#OK} with the pseudonym the pair is bound to: the chosen one, or that of the entry
      *         that held the subject hash already, in which case nothing is written;
      *         {@link DirectoryOutcome#NOT_BINDABLE} with the detail {@value #NOT_BINDABLE_DETAIL} for an entry that is
      *         bound or holds none of the memberships; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
      *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#MALFORMED} with the detail
-     *         {@value #NOT_A_PSEUDONYM}, {@value #BLANK_NAME}, {@value #BLANK_MEMBERSHIP} or {@value #ENTRY_TOO_LARGE},
-     *         nothing written and the unbound entry kept as it is, or as
+     *         {@value #NOT_A_PSEUDONYM}, {@value #BLANK_NAME}, {@value #BLANK_MEMBERSHIP}, {@value #ENTRY_TOO_LARGE} or
+     *         {@value #CONTACTS_REFUSED_DETAIL}, or with the detail of a contact {@link Contacts} refuses, nothing
+     *         written and the unbound entry kept as it is, or as
      *         {@link #pseudonym(String, String)} answers it; the passed-on {@link StoreOutcome#REFUSED} with the detail
      *         {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written; the passed-on {@link StoreOutcome#UNAVAILABLE}
-     *         before the attach or while stale; or the passed-on outcome of a save that failed or conflicted
+     *         before the attach or while stale, the directory or, for contacts, the catalogs; or the passed-on outcome
+     *         of a save that failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
      */
+    // the seven arguments are the chosen entry, the pair, what the user entered and the attestation, none derived
+    @SuppressWarnings("java:S107")
     public DirectoryResult<String> bind(String pseudonym, String authority, String subject, String name,
-            Set<Membership> memberships, Attestation attestation) {
+            Set<Membership> memberships, List<PersonEntry.Contact> contacts, Attestation attestation) {
         Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
         Objects.requireNonNull(authority, AUTHORITY_ARGUMENT);
         Objects.requireNonNull(subject, SUBJECT_ARGUMENT);
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(memberships, MEMBERSHIPS_ARGUMENT);
+        Objects.requireNonNull(contacts, CONTACTS_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
         synchronized (writeLock) {
             Published current = state.get();
@@ -1113,6 +1374,12 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (unavailable != null) {
                 return DirectoryResult.passOn(unavailable);
             }
+            // one refusal order: an unavailable directory, then malformed input, then the state
+            StoreResult<String> hash = SubjectHash.of(authority, subject);
+            if (!hash.isOk()) {
+                return DirectoryResult.passOn(hash);
+            }
+            String subjectHash = Objects.requireNonNull(hash.value());
             if (!Pseudonyms.isValid(pseudonym)) {
                 return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NOT_A_PSEUDONYM));
             }
@@ -1120,11 +1387,13 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (refusal != null) {
                 return DirectoryResult.passOn(refusal);
             }
-            StoreResult<String> hash = SubjectHash.of(authority, subject);
-            if (!hash.isOk()) {
-                return DirectoryResult.passOn(hash);
+            // every rule that needs no entry, so all entered contacts count as kept here; a retired type is state and
+            // is judged against the chosen entry below
+            Catalogs source = catalogs();
+            StoreResult<List<PersonEntry.Contact>> wellFormed = checkedContacts(source, contacts, contacts);
+            if (!wellFormed.isOk()) {
+                return DirectoryResult.passOn(wellFormed);
             }
-            String subjectHash = Objects.requireNonNull(hash.value());
             PersonIndex published = Objects.requireNonNull(current).index();
             Optional<String> holder = published.pseudonymOf(subjectHash);
             if (holder.isPresent()) {
@@ -1137,15 +1406,22 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (bindRefusal(chosen.get(), memberships) != null) {
                 return DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
             }
+            StoreResult<List<PersonEntry.Contact>> checked = checkedContacts(source, contacts,
+                    chosen.get().member().contacts());
+            if (!checked.isOk()) {
+                return DirectoryResult.passOn(checked);
+            }
+            var entered = new Entered(name, memberships, Objects.requireNonNull(checked.value()));
             LocalDate today = LocalDate.now(clock);
-            byte[] content = PersonYaml.entry(subjectHash, today, name, memberships, chosen.get().since());
+            byte[] content = PersonYaml.entry(subjectHash, today, entered.applyTo(chosen.get().member()),
+                    chosen.get().since());
             if (tooLarge(content)) {
                 return entryTooLarge();
             }
             String path = PersonSave.path(pseudonym);
             List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(path, content));
             return writtenUnderHold("bind", Caller.of(authority, subject), subjectHash, pseudonym, edits, attestation,
-                    tip -> boundOnTip(tip, subjectHash, path, pseudonym, name, memberships, today));
+                    tip -> boundOnTip(tip, subjectHash, pseudonym, entered, source, today));
         }
     }
 
@@ -1173,25 +1449,104 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * The decision of a bind on one attempt: the entry must exist on the tip, be unbound and hold at least one of the
-     * entered memberships, and no other entry may hold the subject hash.
+     * entered memberships, no other entry may hold the subject hash, and the entered contacts must pass the check
+     * against the communication types, those the entry holds on the tip counting as kept.
      */
-    private static PersonSave.Decision boundOnTip(PersonSave.TipView tip, String subjectHash, String path,
-            String pseudonym, String name, Set<Membership> memberships, LocalDate today) {
+    private static PersonSave.Decision boundOnTip(PersonSave.TipView tip, String subjectHash, String pseudonym,
+            Entered entered, @Nullable Catalogs source, LocalDate today) {
         Optional<String> bound = tip.holderOf(subjectHash);
         if (bound.isPresent()) {
             return new PersonSave.Refuse(PersonSave.Reason.SUBJECT_HASH_BOUND, bound.get());
         }
+        String path = PersonSave.path(pseudonym);
         Optional<byte[]> file = tip.content(path);
         Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
         if (file.isEmpty() || onTip.isEmpty()) {
             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
         }
-        PersonSave.Reason refused = bindRefusal(onTip.get(), memberships);
+        PersonSave.Reason refused = bindRefusal(onTip.get(), entered.memberships());
         if (refused != null) {
             return new PersonSave.Refuse(refused, null);
         }
-        return ownedKeysWritten(path, file.get(), new PersonIndex.Entry(subjectHash, today,
-                onTip.get().since(), new PersonEntry.Member(pseudonym, name, memberships)), BIND_KEYS);
+        PersonEntry.Member member = onTip.get().member();
+        return contactsOnTip(source, entered.contacts(), member.contacts())
+                .orElseGet(() -> ownedKeysWrittenOn(tip, path, file.get(), new PersonIndex.Entry(subjectHash, today,
+                        onTip.get().since(), entered.applyTo(member)), BIND_KEYS));
+    }
+
+    /**
+     * What a write enters into an entry: the name, the memberships and the contacts, the contacts checked already.
+     *
+     * @param name        the name
+     * @param memberships the memberships
+     * @param contacts    the contacts, in their given order
+     */
+    private record Entered(String name, Set<Membership> memberships, List<PersonEntry.Contact> contacts) {
+
+        /** Returns the member with what was entered, keeping the pseudonym, initials and image reference it holds. */
+        PersonEntry.Member applyTo(PersonEntry.Member member) {
+            return new PersonEntry.Member(member.pseudonym(), name, memberships, contacts, member.initials(),
+                    member.image());
+        }
+    }
+
+    /** Returns a member with new contacts, keeping everything else it holds. */
+    private static PersonEntry.Member withContacts(PersonEntry.Member member, List<PersonEntry.Contact> contacts) {
+        return new PersonEntry.Member(member.pseudonym(), member.name(), member.memberships(), contacts,
+                member.initials(), member.image());
+    }
+
+    /** Returns the catalogs of the attachment, or {@code null} before the attach. */
+    private synchronized @Nullable Catalogs catalogs() {
+        return catalogs;
+    }
+
+    /**
+     * Checks the contacts a write sets before its save, against the communication types of the attached catalogs; a
+     * write that sets none does not read them.
+     *
+     * @param source   the catalogs, or {@code null} before the attach
+     * @param contacts the contacts the write sets
+     * @param kept     the contacts the entry holds, whose types may be retired since
+     * @return {@link StoreOutcome#OK} with an immutable copy of the contacts; the refusal of {@link Contacts}, naming
+     *         the position and the rule and never a value; or {@link StoreOutcome#UNAVAILABLE} while the catalogs are
+     *         detached or stale
+     */
+    private static StoreResult<List<PersonEntry.Contact>> checkedContacts(@Nullable Catalogs source,
+            List<PersonEntry.Contact> contacts, List<PersonEntry.Contact> kept) {
+        if (contacts.isEmpty()) {
+            return StoreResult.ok(List.of());
+        }
+        if (source == null) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
+        }
+        StoreResult<CatalogSnapshot> snapshot = source.current();
+        if (!snapshot.isOk()) {
+            return new StoreResult<>(snapshot.outcome(), null, snapshot.detail());
+        }
+        return Contacts.check(contacts, kept, Objects.requireNonNull(snapshot.value()));
+    }
+
+    /**
+     * Checks the contacts a write sets on the tip of an attempt, against the communication types the catalogs publish
+     * then, so a type retired or removed since the check before the save is caught; the check reads the published
+     * snapshot in memory, without a lock, as befits a save step.
+     *
+     * @param source   the catalogs the write took before its save, or {@code null}
+     * @param contacts the contacts the write sets, checked before the save
+     * @param kept     the contacts the entry holds on the tip, none for a new entry
+     * @return the refusal {@link PersonSave.Reason#CONTACTS_REFUSED} or {@link PersonSave.Reason#CONTACTS_UNAVAILABLE},
+     *         or empty when the contacts pass
+     */
+    private static Optional<PersonSave.Decision> contactsOnTip(@Nullable Catalogs source,
+            List<PersonEntry.Contact> contacts, List<PersonEntry.Contact> kept) {
+        StoreResult<List<PersonEntry.Contact>> checked = checkedContacts(source, contacts, kept);
+        if (checked.isOk()) {
+            return Optional.empty();
+        }
+        PersonSave.Reason reason = checked.outcome() == StoreOutcome.UNAVAILABLE
+                ? PersonSave.Reason.CONTACTS_UNAVAILABLE : PersonSave.Reason.CONTACTS_REFUSED;
+        return Optional.of(new PersonSave.Refuse(reason, null));
     }
 
     /**
@@ -1213,17 +1568,82 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
+     * Like {@link #ownedKeysWritten}, assigning initials first to an entry that holds none, a file written by hand
+     * (GDR-DIR-18): they are assigned against the initials the other entries on the tip hold, and the key
+     * {@code initials} joins the keys the operation owns. An entry that holds initials keeps them.
+     */
+    private static PersonSave.Decision ownedKeysWrittenOn(PersonSave.TipView tip, String path, byte[] file,
+            PersonIndex.Entry entry, Set<PersonYaml.Key> owned) {
+        if (entry.member().initials() != null) {
+            return ownedKeysWritten(path, file, entry, owned);
+        }
+        Set<PersonYaml.Key> keys = new HashSet<>(owned);
+        keys.addAll(INITIALS_KEYS);
+        return ownedKeysWritten(path, file, withAssignedInitials(tip, entry), keys);
+    }
+
+    /**
+     * Returns an entry as an attested write writes it on a tip (GDR-DIR-18): unchanged when it holds initials,
+     * otherwise, a file written by hand, with initials assigned against those the other entries on the tip hold.
+     */
+    private static PersonIndex.Entry withAssignedInitials(PersonSave.TipView tip, PersonIndex.Entry entry) {
+        PersonEntry.Member member = entry.member();
+        if (member.initials() != null) {
+            return entry;
+        }
+        String initials = Initials.assign(member.name(), member.pseudonym(),
+                tip.initialsOtherThan(member.pseudonym()));
+        return new PersonIndex.Entry(entry.subjectHash(), entry.confirmed(), entry.since(),
+                withInitials(member, initials));
+    }
+
+    /**
      * The decision about a new entry file on an attempt: refused as {@link PersonSave.Reason#TOO_MANY_ENTRIES} when the
      * entry files would exceed {@value PersonIndex#MAX_ENTRY_FILES}, so that every read of the directory would fail.
      * The listing of the view is the tree the draft's changes produce on the tip ({@code SaveStep.Attempt.paths}), so
      * it already counts the new file, which may therefore take the last entry file the reading takes; an edit of an
-     * existing entry or a deletion adds no file and is not checked here.
+     * existing entry or a deletion adds no file and is not checked here. When another entry on the tip holds the
+     * initials assigned before the save, a write saved meanwhile, the initials are assigned anew against the tip and the
+     * entry file is put with them, so two entries never end with the same initials and the assignment never fails
+     * (GDR-DIR-18); an entry file the new initials would make larger than the reading reads is refused as
+     * {@link PersonSave.Reason#ENTRY_TOO_LARGE}.
+     *
+     * @param created the new entry as the draft writes it, with the initials assigned before the save
      */
-    private static PersonSave.Decision newEntryAdmitted(PersonSave.TipView tip) {
+    private static PersonSave.Decision newEntryAdmitted(PersonSave.TipView tip, PersonIndex.Entry created) {
         if (tip.entryFileCount() > PersonIndex.MAX_ENTRY_FILES) {
             return new PersonSave.Refuse(PersonSave.Reason.TOO_MANY_ENTRIES, null);
         }
-        return new PersonSave.Proceed(List.of());
+        PersonEntry.Member member = created.member();
+        String initials = member.initials();
+        Set<String> taken = tip.initialsOtherThan(member.pseudonym());
+        if (initials != null && !taken.contains(initials)) {
+            return new PersonSave.Proceed(List.of());
+        }
+        PersonEntry.Member reassigned = withInitials(member,
+                Initials.assign(member.name(), member.pseudonym(), taken));
+        byte[] content = PersonYaml.entry(created.subjectHash(), created.confirmed(), reassigned, created.since());
+        if (tooLarge(content)) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_TOO_LARGE, null);
+        }
+        return new PersonSave.Proceed(List.of(new GitTreeEdit.Put(PersonSave.path(member.pseudonym()), content)));
+    }
+
+    /**
+     * Assigns the initials of a new entry against the initials the current members of the published index hold
+     * (GDR-DIR-18); the step of its save assigns them anew when the tip holds them meanwhile.
+     *
+     * @param published the published index, or {@code null} before the attach, when no member counts
+     */
+    private static String assigned(@Nullable PersonIndex published, String name, String pseudonym) {
+        Set<String> taken = published == null ? Set.of() : published.initialsOtherThan(pseudonym);
+        return Initials.assign(name, pseudonym, taken);
+    }
+
+    /** Returns a member with new initials, keeping everything else it holds. */
+    private static PersonEntry.Member withInitials(PersonEntry.Member member, String initials) {
+        return new PersonEntry.Member(member.pseudonym(), member.name(), member.memberships(), member.contacts(),
+                initials, member.image());
     }
 
     /** The reason an entry cannot be bound with the entered memberships, or {@code null} when it can. */
@@ -1268,7 +1688,8 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Saves an unbound entry prefilled by an administrator (GDR-DIR-7): {@code persons/<pseudonym>.yaml} under a new
-     * pseudonym, with the name and the memberships, {@code since} today, and neither {@code subject-hash} nor
+     * pseudonym, with the name, the memberships, the initials assigned to it (GDR-DIR-18), {@code since} today, and
+     * neither {@code subject-hash} nor
      * {@code confirmed}, onto {@code main}; the administrator is the author and the {@code Actor} of the commit. The
      * entry resolves like a bound one and is a binding candidate of {@link #unbound(Set)} until a first login binds it.
      * The new entry file is refused when the tip of an attempt holds {@value PersonIndex#MAX_ENTRY_FILES} entry files
@@ -1280,22 +1701,26 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param attestation   what the application attests about the administrator
      * @param name          the name of the person, non-blank
      * @param memberships   the memberships, at least one
+     * @param contacts      the contacts of the person, possibly none, checked against the communication types before
+     *                      the save and on the tip of every attempt
      * @return {@link DirectoryOutcome#OK} with the new pseudonym; the passed-on non-success of the resolution of the
      *         administrator's pseudonym, nothing written; the passed-on {@link StoreOutcome#MALFORMED} with the
-     *         detail {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP}, {@value #BLANK_MEMBERSHIP} or
-     *         {@value #ENTRY_TOO_LARGE}; the passed-on
+     *         detail {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP}, {@value #BLANK_MEMBERSHIP},
+     *         {@value #ENTRY_TOO_LARGE} or {@value #CONTACTS_REFUSED_DETAIL}, or with the detail of a contact
+     *         {@link Contacts} refuses; the passed-on
      *         {@link StoreOutcome#REFUSED} with the detail {@value #AUTHOR_UNBOUND_DETAIL}, or with
      *         {@value #TOO_MANY_ENTRIES_DETAIL}, nothing written; the passed-on
-     *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
-     *         failed or conflicted
+     *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale, the directory or, for contacts, the
+     *         catalogs; or the passed-on outcome of a save that failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<String> saveUnbound(Caller administrator, Attestation attestation, String name,
-            Set<Membership> memberships) {
+            Set<Membership> memberships, List<PersonEntry.Contact> contacts) {
         Objects.requireNonNull(administrator, ADMINISTRATOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(memberships, MEMBERSHIPS_ARGUMENT);
+        Objects.requireNonNull(contacts, CONTACTS_ARGUMENT);
         synchronized (writeLock) {
             Published current = state.get();
             StoreResult<String> unavailable = unavailable(current);
@@ -1306,6 +1731,12 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (refusal != null) {
                 return DirectoryResult.passOn(refusal);
             }
+            Catalogs source = catalogs();
+            StoreResult<List<PersonEntry.Contact>> checked = checkedContacts(source, contacts, List.of());
+            if (!checked.isOk()) {
+                return DirectoryResult.passOn(checked);
+            }
+            List<PersonEntry.Contact> entered = Objects.requireNonNull(checked.value());
             StoreResult<String> resolved = authorPseudonym(administrator);
             if (!resolved.isOk()) {
                 return DirectoryResult.passOn(resolved);
@@ -1316,7 +1747,10 @@ public final class GitPersonDirectory implements PersonDirectory {
             }
             String pseudonym = newPseudonym.get();
             String path = PersonSave.path(pseudonym);
-            byte[] content = PersonYaml.entry(null, null, name, memberships, LocalDate.now(clock));
+            var created = new PersonIndex.Entry(null, null, LocalDate.now(clock), new PersonEntry.Member(pseudonym,
+                    name, memberships, entered, assigned(Objects.requireNonNull(current).index(), name, pseudonym),
+                    null));
+            byte[] content = PersonYaml.entry(null, null, created.member(), created.since());
             if (tooLarge(content)) {
                 return entryTooLarge();
             }
@@ -1328,7 +1762,8 @@ public final class GitPersonDirectory implements PersonDirectory {
                         if (tip.content(path).isPresent()) {
                             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_EXISTS, null);
                         }
-                        return newEntryAdmitted(tip);
+                        return contactsOnTip(source, entered, List.of())
+                                .orElseGet(() -> newEntryAdmitted(tip, created));
                     });
             return switch (result) {
                 case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
@@ -1339,27 +1774,34 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Changes the name and the memberships of an unbound entry (GDR-DIR-7), keeping its pseudonym, {@code since} and
-     * every other line of the file, so the keys and comments an operator added stay, in one commit on {@code main}
-     * authored by the administrator; a file that would then be larger than the reading reads is refused as
+     * Changes the name, the memberships and the contacts of an unbound entry (GDR-DIR-7), keeping its pseudonym,
+     * {@code since} and every other line of the file, so the keys and comments an operator added stay, in one commit on
+     * {@code main} authored by the administrator; a file that would then be larger than the reading reads is refused as
      * {@value #ENTRY_TOO_LARGE}, and one that can neither be edited line by line nor be rewritten in the canonical form
      * without dropping a further key or a comment as {@value #ENTRY_NOT_EDITABLE_DETAIL}. The step checks the entry on
      * the tip of every attempt:
-     * it must exist and be unbound; the edit of a bound entry is not offered.
+     * it must exist and be unbound, and the contacts must pass the check against the communication types, those the
+     * entry holds on the tip counting as kept; the edit of a bound entry is not offered, its contacts change through
+     * {@link #saveContacts(Caller, Attestation, String, List)}.
      *
      * @param administrator the administrator who changes the entry, whose pseudonym the writer resolves through its
      *                      person directory; a pseudonym that names an unbound entry is refused
      * @param attestation   what the application attests about the administrator
-     * @param entry         the entry with its pseudonym, the new name, non-blank, and the new memberships, at least one
-     * @return {@link DirectoryOutcome#OK} with the saved entry; the passed-on non-success of the resolution of the
+     * @param entry         the entry with its pseudonym, the new name, non-blank, the new memberships, at least one, and
+     *                      the new contacts, possibly none; its initials and image reference are not written
+     * @return {@link DirectoryOutcome#OK} with the entry as the save wrote it on the tip, with the initials it holds
+     *         or, for a file written by hand without them, those the save assigned (GDR-DIR-18); the passed-on
+     *         non-success of the resolution of the
      *         administrator's pseudonym, nothing written; the passed-on {@link StoreOutcome#REFUSED} with the
      *         detail {@value #ENTRY_BOUND_DETAIL} for an entry that is bound, before the save or meanwhile, with
      *         {@value #AUTHOR_UNBOUND_DETAIL}, or with {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written and the
      *         entry kept as it is; the passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY};
      *         the passed-on {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM},
-     *         {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP}, {@value #BLANK_MEMBERSHIP} or {@value #ENTRY_TOO_LARGE},
-     *         nothing written and the entry kept as it is; the passed-on {@link StoreOutcome#UNAVAILABLE} before the
-     *         attach or while stale; or the passed-on outcome of a save that failed or conflicted
+     *         {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP}, {@value #BLANK_MEMBERSHIP}, {@value #ENTRY_TOO_LARGE} or
+     *         {@value #CONTACTS_REFUSED_DETAIL}, or with the detail of a contact {@link Contacts} refuses, nothing
+     *         written and the entry kept as it is; the passed-on {@link StoreOutcome#UNAVAILABLE} before the attach or
+     *         while stale, the directory or, for contacts, the catalogs; or the passed-on outcome of a save that failed
+     *         or conflicted
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<PersonEntry.Member> save(Caller administrator, Attestation attestation,
@@ -1397,34 +1839,60 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (before.get().bound()) {
                 return prefillRefused(PersonSave.Reason.ENTRY_BOUND);
             }
+            Catalogs source = catalogs();
+            StoreResult<List<PersonEntry.Contact>> checked = checkedContacts(source, entry.contacts(),
+                    before.get().member().contacts());
+            if (!checked.isOk()) {
+                return DirectoryResult.passOn(checked);
+            }
+            var entered = new Entered(entry.name(), entry.memberships(), Objects.requireNonNull(checked.value()));
             String path = PersonSave.path(pseudonym);
-            byte[] content = PersonYaml.entry(null, null, entry.name(), entry.memberships(), before.get().since());
+            PersonEntry.Member changed = entered.applyTo(before.get().member());
+            byte[] content = PersonYaml.entry(null, null, changed, before.get().since());
             if (tooLarge(content)) {
                 return entryTooLarge();
             }
+            // the entry as the attempt that lands writes it, its initials included when that attempt assigns them
+            AtomicReference<PersonEntry.Member> written = new AtomicReference<>(changed);
             PersonSave.Result result = saved("save", administrator.expecting(author), pseudonym,
-                    List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
-                        if (namesUnbound(tip, author)) {
-                            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
-                        }
-                        Optional<byte[]> file = tip.content(path);
-                        Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
-                        if (file.isEmpty() || onTip.isEmpty()) {
-                            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
-                        }
-                        if (onTip.get().bound()) {
-                            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
-                        }
-                        return ownedKeysWritten(path, file.get(), new PersonIndex.Entry(null, null,
-                                onTip.get().since(), entry), SAVE_KEYS);
-                    });
+                    List.of(new GitTreeEdit.Put(path, content)), attestation,
+                    tip -> prefilledOnTip(tip, pseudonym, author, source, entered, written));
             return switch (result) {
-                case PersonSave.Saved saved -> DirectoryResult.ok(new PersonEntry.Member(pseudonym, entry.name(),
-                        entry.memberships()));
+                case PersonSave.Saved saved -> DirectoryResult.ok(written.get());
                 case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
+    }
+
+    /**
+     * The decision of the administrator's change of an unbound entry on one attempt: the author's pseudonym must name
+     * no unbound entry, the entry must exist on the tip and be unbound, and the contacts must pass the check against
+     * the communication types; then the name, the memberships and the contacts are written into the entry file,
+     * keeping every other line of it, with the initials the save assigns to an entry that holds none.
+     *
+     * @param written receives the entry as this attempt writes it
+     */
+    private PersonSave.Decision prefilledOnTip(PersonSave.TipView tip, String pseudonym, String author,
+            Catalogs source, Entered entered, AtomicReference<PersonEntry.Member> written) {
+        if (namesUnbound(tip, author)) {
+            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
+        }
+        String path = PersonSave.path(pseudonym);
+        Optional<byte[]> file = tip.content(path);
+        Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
+        if (file.isEmpty() || onTip.isEmpty()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
+        }
+        if (onTip.get().bound()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
+        }
+        PersonEntry.Member member = onTip.get().member();
+        return contactsOnTip(source, entered.contacts(), member.contacts()).orElseGet(() -> {
+            var onThisTip = new PersonIndex.Entry(null, null, onTip.get().since(), entered.applyTo(member));
+            written.set(withAssignedInitials(tip, onThisTip).member());
+            return ownedKeysWrittenOn(tip, path, file.get(), onThisTip, SAVE_KEYS);
+        });
     }
 
     /** Checks the name and the memberships of a prefilled entry: as entered at a first login, and at least one. */
@@ -1486,6 +1954,14 @@ public final class GitPersonDirectory implements PersonDirectory {
                     ERASURES_UNREADABLE_DETAIL));
             case TOO_MANY_ENTRIES -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
                     TOO_MANY_ENTRIES_DETAIL));
+            case CONTACTS_REFUSED -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                    CONTACTS_REFUSED_DETAIL));
+            case CONTACTS_UNAVAILABLE -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.UNAVAILABLE,
+                    CONTACTS_UNAVAILABLE_DETAIL));
+            case AUTHOR_NOT_BOUND -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
+                    AUTHOR_NOT_BOUND_DETAIL));
+            case INITIALS_TAKEN -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
+                    INITIALS_TAKEN_DETAIL));
             case ENTRY_BOUND, SUBJECT_HASH_BOUND, NO_MATCHING_MEMBERSHIP ->
                 DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, ENTRY_BOUND_DETAIL));
         };
@@ -1543,8 +2019,48 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     public DirectoryResult<String> confirm(String pseudonym, Caller author, Attestation attestation) {
         Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
-        Objects.requireNonNull(author, "author");
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
+        return confirmed(pseudonym, author, attestation, null);
+    }
+
+    /**
+     * Confirms a bound entry together with its contacts (GDR-DIR-5): sets its {@code confirmed} to today and its
+     * {@code contacts} to the confirmed ones in one commit on {@code main}, keeping every other line of the file, so
+     * the periodic confirmation covers the contacts as well. It checks as
+     * {@link #confirm(String, Caller, Attestation)} does, and, as {@link #saveContacts} does, the author's pseudonym
+     * must name a bound entry, before the save and on the tip of every attempt, so an author whose entry was erased or
+     * removed on {@code main} changes no contacts; the contacts must pass the check against the communication types
+     * before the save and on the tip of every attempt, those the entry holds counting as kept.
+     *
+     * @param pseudonym   the pseudonym of the bound entry
+     * @param author      the caller of the commit, the person who confirms or an administrator, whose pseudonym the
+     *                    writer resolves through its person directory
+     * @param attestation what the application attests about the author
+     * @param contacts    the confirmed contacts, possibly none, which replace those of the entry
+     * @return as {@link #confirm(String, Caller, Attestation)}; and the passed-on {@link StoreOutcome#REFUSED} with
+     *         the detail {@value #AUTHOR_NOT_BOUND_DETAIL} for an author whose pseudonym names no bound entry, the
+     *         passed-on {@link StoreOutcome#MALFORMED} with the detail {@value #CONTACTS_REFUSED_DETAIL} or with the
+     *         detail of a contact {@link Contacts} refuses, or the passed-on {@link StoreOutcome#UNAVAILABLE} while the
+     *         directory or the catalogs are detached or stale, nothing written
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public DirectoryResult<String> confirm(String pseudonym, Caller author, Attestation attestation,
+            List<PersonEntry.Contact> contacts) {
+        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
+        Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
+        Objects.requireNonNull(contacts, CONTACTS_ARGUMENT);
+        return confirmed(pseudonym, author, attestation, contacts);
+    }
+
+    /**
+     * Confirms a bound entry, with the confirmed contacts or keeping those it holds.
+     *
+     * @param contacts the confirmed contacts, or {@code null} to keep those of the entry
+     */
+    private DirectoryResult<String> confirmed(String pseudonym, Caller author, Attestation attestation,
+            @Nullable List<PersonEntry.Contact> contacts) {
         synchronized (writeLock) {
             StoreResult<String> resolved = authorPseudonym(author);
             if (!resolved.isOk()) {
@@ -1559,14 +2075,142 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (!before.bound()) {
                 return prefillRefused(PersonSave.Reason.ENTRY_UNBOUND);
             }
+            if (contacts != null) {
+                PersonIndex published = index();
+                if (published == null || !namesBound(published, authorPseudonym)) {
+                    return prefillRefused(PersonSave.Reason.AUTHOR_NOT_BOUND);
+                }
+            }
+            Catalogs source = catalogs();
+            List<PersonEntry.Contact> confirmed = before.member().contacts();
+            if (contacts != null) {
+                StoreResult<List<PersonEntry.Contact>> checked = checkedContacts(source, contacts, confirmed);
+                if (!checked.isOk()) {
+                    return DirectoryResult.passOn(checked);
+                }
+                confirmed = Objects.requireNonNull(checked.value());
+            }
+            // the contacts the confirmation writes, or null when it keeps those the entry holds on the tip
+            @Nullable List<PersonEntry.Contact> written = contacts == null ? null : confirmed;
             LocalDate today = LocalDate.now(clock);
             String path = PersonSave.path(pseudonym);
-            byte[] content = PersonYaml.entry(before.subjectHash(), today, before.member().name(),
-                    before.member().memberships(), before.since());
+            byte[] content = PersonYaml.entry(before.subjectHash(), today, withContacts(before.member(), confirmed),
+                    before.since());
             PersonSave.Result result = saved("confirm", author.expecting(authorPseudonym), pseudonym,
+                    List.of(new GitTreeEdit.Put(path, content)), attestation,
+                    tip -> confirmedOnTip(tip, pseudonym, authorPseudonym, source, today, written));
+            return switch (result) {
+                case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
+                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
+            };
+        }
+    }
+
+    /**
+     * The decision of a confirmation on one attempt: with contacts the author's pseudonym must name a bound entry, it
+     * must name no unbound entry, and the entry must exist on the tip and be bound; then {@code confirmed} is set to
+     * today, and with contacts they must pass the check against the communication types, those the entry holds on the
+     * tip counting as kept, and are written with it, keeping every other line of the file.
+     *
+     * @param contacts the confirmed contacts, or {@code null} to keep those of the entry
+     */
+    private PersonSave.Decision confirmedOnTip(PersonSave.TipView tip, String pseudonym, String author,
+            Catalogs source, LocalDate today, @Nullable List<PersonEntry.Contact> contacts) {
+        if (contacts != null && !namesBound(tip, author)) {
+            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
+        }
+        if (namesUnbound(tip, author)) {
+            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
+        }
+        String path = PersonSave.path(pseudonym);
+        Optional<byte[]> file = tip.content(path);
+        Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
+        if (file.isEmpty() || onTip.isEmpty()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
+        }
+        if (!onTip.get().bound()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_UNBOUND, null);
+        }
+        PersonIndex.Entry bound = onTip.get();
+        if (contacts == null) {
+            return ownedKeysWrittenOn(tip, path, file.get(), new PersonIndex.Entry(bound.subjectHash(), today,
+                    bound.since(), bound.member()), CONFIRM_KEYS);
+        }
+        return contactsOnTip(source, contacts, bound.member().contacts())
+                .orElseGet(() -> ownedKeysWrittenOn(tip, path, file.get(), new PersonIndex.Entry(bound.subjectHash(),
+                        today, bound.since(), withContacts(bound.member(), contacts)), CONFIRM_CONTACTS_KEYS));
+    }
+
+    /**
+     * Changes the contacts of a bound entry (GDR-DIR-2, GDR-DIR-16): sets its {@code contacts} in one commit on
+     * {@code main}, keeping every other line of the file, so its name and memberships, which no write changes once it
+     * is bound, stay as they are. The person, the pair of the entry, or an administrator may call it at any time; the
+     * author's pseudonym must name a bound entry, which the pair's own pseudonym does. The contacts are checked against
+     * the communication types before the save and on the tip of every attempt, those the entry holds counting as kept.
+     * The step also checks on the tip of every attempt that the entry exists and is bound and that the author's
+     * pseudonym names a bound entry; a file that would then be larger than the reading reads is refused as
+     * {@value #ENTRY_TOO_LARGE}, and one that can neither be edited line by line nor be rewritten in the canonical form
+     * without dropping a further key or a comment as {@value #ENTRY_NOT_EDITABLE_DETAIL}. No detail, log line or
+     * commit message names a contact value.
+     *
+     * @param author      the caller of the commit, the person of the entry or an administrator, whose pseudonym the
+     *                    writer resolves through its person directory
+     * @param attestation what the application attests about the author
+     * @param pseudonym   the pseudonym of the bound entry
+     * @param contacts    the contacts, possibly none, which replace those of the entry
+     * @return {@link DirectoryOutcome#OK} with the pseudonym; the passed-on non-success of the resolution of the
+     *         author's pseudonym, nothing written; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
+     *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#REFUSED} with the detail
+     *         {@value #NOT_BOUND_DETAIL} for an unbound entry, {@value #AUTHOR_NOT_BOUND_DETAIL} for an author whose
+     *         pseudonym names no bound entry, or {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written; the passed-on
+     *         {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM}, {@value #ENTRY_TOO_LARGE} or
+     *         {@value #CONTACTS_REFUSED_DETAIL}, or with the detail of a contact {@link Contacts} refuses, nothing
+     *         written; the passed-on {@link StoreOutcome#UNAVAILABLE} before the attach or while stale, the directory
+     *         or the catalogs; or the passed-on outcome of a save that failed or conflicted
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public DirectoryResult<String> saveContacts(Caller author, Attestation attestation, String pseudonym,
+            List<PersonEntry.Contact> contacts) {
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
+        Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
+        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
+        Objects.requireNonNull(contacts, CONTACTS_ARGUMENT);
+        synchronized (writeLock) {
+            StoreResult<String> resolved = authorPseudonym(author);
+            if (!resolved.isOk()) {
+                return DirectoryResult.passOn(resolved);
+            }
+            String authorPseudonym = Objects.requireNonNull(resolved.value());
+            StoreResult<PersonIndex.Entry> found = administered(pseudonym, authorPseudonym);
+            if (!found.isOk()) {
+                return DirectoryResult.passOn(found);
+            }
+            PersonIndex.Entry before = Objects.requireNonNull(found.value());
+            if (!before.bound()) {
+                return prefillRefused(PersonSave.Reason.ENTRY_UNBOUND);
+            }
+            PersonIndex published = index();
+            if (published == null || !namesBound(published, authorPseudonym)) {
+                return prefillRefused(PersonSave.Reason.AUTHOR_NOT_BOUND);
+            }
+            Catalogs source = catalogs();
+            StoreResult<List<PersonEntry.Contact>> checked = checkedContacts(source, contacts,
+                    before.member().contacts());
+            if (!checked.isOk()) {
+                return DirectoryResult.passOn(checked);
+            }
+            List<PersonEntry.Contact> written = Objects.requireNonNull(checked.value());
+            String path = PersonSave.path(pseudonym);
+            byte[] content = PersonYaml.entry(before.subjectHash(), before.confirmed(),
+                    withContacts(before.member(), written), before.since());
+            if (tooLarge(content)) {
+                return entryTooLarge();
+            }
+            PersonSave.Result result = saved("saveContacts", author.expecting(authorPseudonym), pseudonym,
                     List.of(new GitTreeEdit.Put(path, content)), attestation, tip -> {
-                        if (namesUnbound(tip, authorPseudonym)) {
-                            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
+                        if (!namesBound(tip, authorPseudonym)) {
+                            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
                         }
                         Optional<byte[]> file = tip.content(path);
                         Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
@@ -1577,8 +2221,10 @@ public final class GitPersonDirectory implements PersonDirectory {
                             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_UNBOUND, null);
                         }
                         PersonIndex.Entry bound = onTip.get();
-                        return ownedKeysWritten(path, file.get(), new PersonIndex.Entry(bound.subjectHash(), today,
-                                bound.since(), bound.member()), CONFIRM_KEYS);
+                        return contactsOnTip(source, written, bound.member().contacts())
+                                .orElseGet(() -> ownedKeysWrittenOn(tip, path, file.get(), new PersonIndex.Entry(
+                                        bound.subjectHash(), bound.confirmed(), bound.since(),
+                                        withContacts(bound.member(), written)), CONTACTS_KEYS));
                     });
             return switch (result) {
                 case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
@@ -1589,16 +2235,451 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Erases a person (GDR-DIR-6): deletes {@code persons/<pseudonym>.yaml} and appends the item with the pseudonym,
+     * Changes the initials of an entry to a value the user chooses (GDR-DIR-18): sets its {@code initials} in one
+     * commit on {@code main}, keeping every other line of the file. The person, the pair of the entry, or an
+     * administrator may call it at any time, for a bound or an unbound entry; the author's pseudonym must name a bound
+     * entry. The value must be of the form, 2 to 6 letters A-Z, and no other current member may hold it, checked
+     * before the save against the published index and again on the tip of every attempt, so two concurrent writes
+     * never end with the same initials; the initials of an erased entry are free again, since only current members
+     * count. Setting the initials the entry holds changes nothing and writes no commit, also when a file written by hand
+     * holds them in another form, such as unquoted, which is kept as written. The step also checks on the tip
+     * of every attempt that the entry exists and that the author's pseudonym names a bound entry; a file that can
+     * neither be edited line by line nor be rewritten in the canonical form without dropping a further key or a comment
+     * is refused as {@value #ENTRY_NOT_EDITABLE_DETAIL}. No detail, log line or commit message names the initials.
+     *
+     * @param author      the caller of the commit, the person of the entry or an administrator, whose pseudonym the
+     *                    writer resolves through its person directory
+     * @param attestation what the application attests about the author
+     * @param pseudonym   the pseudonym of the entry
+     * @param initials    the chosen initials
+     * @return {@link DirectoryOutcome#OK} with the pseudonym; the passed-on {@link StoreOutcome#MALFORMED} with the
+     *         detail {@value #NOT_A_PSEUDONYM}, {@value Initials#MALFORMED} or {@value #ENTRY_TOO_LARGE}, nothing
+     *         written; the passed-on non-success of the resolution of the author's pseudonym, nothing written; the
+     *         passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY} for a missing entry; the
+     *         passed-on {@link StoreOutcome#REFUSED} with the detail {@value #INITIALS_TAKEN_DETAIL} for initials
+     *         another current member holds, before the save or meanwhile, {@value #AUTHOR_UNBOUND_DETAIL},
+     *         {@value #AUTHOR_NOT_BOUND_DETAIL} or {@value #ENTRY_NOT_EDITABLE_DETAIL}, nothing written; the passed-on
+     *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale; or the passed-on outcome of a save that
+     *         failed or conflicted
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public DirectoryResult<String> saveInitials(Caller author, Attestation attestation, String pseudonym,
+            String initials) {
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
+        Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
+        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
+        Objects.requireNonNull(initials, "initials");
+        synchronized (writeLock) {
+            StoreResult<String> unavailable = unavailable(state.get());
+            if (unavailable != null) {
+                return DirectoryResult.passOn(unavailable);
+            }
+            if (!Pseudonyms.isValid(pseudonym)) {
+                return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NOT_A_PSEUDONYM));
+            }
+            if (!Initials.isValid(initials)) {
+                return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, Initials.MALFORMED));
+            }
+            StoreResult<String> resolved = authorPseudonym(author);
+            if (!resolved.isOk()) {
+                return DirectoryResult.passOn(resolved);
+            }
+            String authorPseudonym = Objects.requireNonNull(resolved.value());
+            StoreResult<PersonIndex.Entry> found = administered(pseudonym, authorPseudonym);
+            if (!found.isOk()) {
+                return DirectoryResult.passOn(found);
+            }
+            PersonIndex published = index();
+            if (published == null || !namesBound(published, authorPseudonym)) {
+                return prefillRefused(PersonSave.Reason.AUTHOR_NOT_BOUND);
+            }
+            if (published.initialsOtherThan(pseudonym).contains(initials)) {
+                return prefillRefused(PersonSave.Reason.INITIALS_TAKEN);
+            }
+            PersonIndex.Entry before = Objects.requireNonNull(found.value());
+            String path = PersonSave.path(pseudonym);
+            byte[] content = PersonYaml.entry(before.subjectHash(), before.confirmed(),
+                    withInitials(before.member(), initials), before.since());
+            if (tooLarge(content)) {
+                return entryTooLarge();
+            }
+            PersonSave.Result result = saved("saveInitials", author.expecting(authorPseudonym), pseudonym,
+                    List.of(new GitTreeEdit.Put(path, content)), attestation,
+                    tip -> initialsOnTip(tip, pseudonym, authorPseudonym, initials));
+            return switch (result) {
+                case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
+                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
+            };
+        }
+    }
+
+    /**
+     * The decision of a change of the initials on one attempt: the author's pseudonym must name a bound entry, the
+     * entry must exist on the tip and no other entry on the tip may hold the initials; then they are written into the
+     * entry file, keeping every other line of it.
+     */
+    private static PersonSave.Decision initialsOnTip(PersonSave.TipView tip, String pseudonym, String author,
+            String initials) {
+        if (!namesBound(tip, author)) {
+            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
+        }
+        String path = PersonSave.path(pseudonym);
+        Optional<byte[]> file = tip.content(path);
+        Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
+        if (file.isEmpty() || onTip.isEmpty()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
+        }
+        if (tip.initialsOtherThan(pseudonym).contains(initials)) {
+            return new PersonSave.Refuse(PersonSave.Reason.INITIALS_TAKEN, null);
+        }
+        PersonIndex.Entry entry = onTip.get();
+        return ownedKeysWritten(path, file.get(), new PersonIndex.Entry(entry.subjectHash(), entry.confirmed(),
+                entry.since(), withInitials(entry.member(), initials)), INITIALS_KEYS);
+    }
+
+    /**
+     * Saves the profile image of an entry (GDR-DIR-17), replacing one it holds, also one of another format. The image is
+     * read, at most {@value ProfileImage#MAX_BYTES} bytes, checked and stripped of its metadata in memory by
+     * {@link ProfileImage}, and the stripped bytes are uploaded through {@link StoreWriter#binaries()} with that limit
+     * and a check of their signature. One commit on {@code main} then puts the uploaded blob at
+     * {@code persons/<pseudonym>.<format>} by its id, sets {@code image: {format, id}} in the entry file, keeping every
+     * other line of it, and deletes the image file of every other accepted format and, when the entry on the tip names
+     * an image of a format the module does not accept, such as {@code jpg} written by hand, the file of that format;
+     * the entry file is never deleted. Putting the image the entry holds again writes no commit when nothing else
+     * changes; it is a commit when an entry written by hand lacks initials, which it then gets, or when a manual edit
+     * left an image file of another accepted format beside the entry, which it deletes. The person, the pair of the
+     * entry, or an administrator may call it at any
+     * time, for a bound or an unbound entry; the author's pseudonym must name a bound entry. The step checks on the tip
+     * of every attempt that the entry exists and that the author's pseudonym names a bound entry. No detail, log line
+     * or commit message names a byte of the image.
+     * <p>
+     * The upload is made right before each draft the save writes, so a save that changes nothing, or is refused before
+     * its draft, uploads nothing, and the second run of a save, after a concurrent write left a draft the store finds
+     * unchanged, uploads again instead of reusing the upload that draft consumed. An upload the save does not consume,
+     * because the draft was refused, keeps its upload reference in the writer's clone until
+     * {@code StoreWriter.expireDrafts} deletes it.
+     *
+     * @param author      the caller of the commit, the person of the entry or an administrator, whose pseudonym the
+     *                    writer resolves through its person directory
+     * @param attestation what the application attests about the author
+     * @param pseudonym   the pseudonym of the entry
+     * @param content     the image, read up to one byte past the declared length and never closed; the caller closes it
+     * @param length      the length of the image in bytes, declared before it is read
+     * @return {@link DirectoryOutcome#OK} with the image reference the entry holds now; the passed-on
+     *         {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM}, {@value #IMAGE_LENGTH_NEGATIVE},
+     *         {@value #IMAGE_STREAM_SHORT}, {@value #IMAGE_STREAM_LONG}, {@value ProfileImage#TOO_LARGE},
+     *         {@value ProfileImage#NOT_AN_IMAGE}, {@value ProfileImage#TOO_WIDE}, {@value ProfileImage#UNREADABLE} or
+     *         {@value #ENTRY_TOO_LARGE}, nothing uploaded or written; the passed-on non-success of the resolution of the
+     *         author's pseudonym, nothing written; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
+     *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#REFUSED} with the detail
+     *         {@value #AUTHOR_UNBOUND_DETAIL}, {@value #AUTHOR_NOT_BOUND_DETAIL} or {@value #ENTRY_NOT_EDITABLE_DETAIL},
+     *         nothing written; the passed-on non-success of the upload; the passed-on {@link StoreOutcome#UNAVAILABLE}
+     *         before the attach or while stale; the passed-on {@link GitOutcome#FAILED} for an I/O failure of the
+     *         stream, naming the class of the exception only; or the passed-on outcome of a save that failed or
+     *         conflicted
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public DirectoryResult<PersonEntry.Image> saveImage(Caller author, Attestation attestation, String pseudonym,
+            InputStream content, long length) {
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
+        Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
+        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
+        Objects.requireNonNull(content, "content");
+        StoreResult<PersonEntry.Image> unavailable = unavailable(state.get());
+        if (unavailable != null) {
+            return DirectoryResult.passOn(unavailable);
+        }
+        if (!Pseudonyms.isValid(pseudonym)) {
+            return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NOT_A_PSEUDONYM));
+        }
+        // the image is read before the write lock is taken, so a slow stream holds up no other write
+        StoreResult<ProfileImage.Checked> read = readImage(content, length);
+        if (!read.isOk()) {
+            return DirectoryResult.passOn(read);
+        }
+        ProfileImage.Checked image = Objects.requireNonNull(read.value());
+        byte[] stripped = image.content();
+        var reference = new PersonEntry.Image(image.format().id(), blobId(stripped));
+        String imagePath = ProfileImage.path(pseudonym, image.format());
+        synchronized (writeLock) {
+            StoreResult<ImageWrite> prepared = imageWrite(author, pseudonym, reference);
+            if (!prepared.isOk()) {
+                return DirectoryResult.passOn(prepared);
+            }
+            ImageWrite write = Objects.requireNonNull(prepared.value());
+            // uploaded for each draft the save writes, since a draft consumes its upload: the second run of a save,
+            // after a draft the store found unchanged, uploads again rather than reuse the consumed one
+            PersonSave.Uploads uploads = () -> {
+                StoreResult<BinaryRef> uploaded = write.writer().binaries().upload(
+                        new ByteArrayInputStream(stripped), stripped.length, ProfileImage.MAX_BYTES,
+                        ProfileImage.uploadCheck(image.format()));
+                return uploaded.isOk() ? StoreResult.ok(Map.of(imagePath, Objects.requireNonNull(uploaded.value())))
+                        : new StoreResult<>(uploaded.outcome(), null, uploaded.detail());
+            };
+            List<GitTreeEdit> otherFormats = imageDeletes(pseudonym, image.format());
+            List<GitTreeEdit> edits = new ArrayList<>();
+            edits.add(new GitTreeEdit.Put(PersonSave.path(pseudonym), write.content()));
+            edits.add(new GitTreeEdit.PutBlob(imagePath, reference.id()));
+            edits.addAll(otherFormats);
+            PersonSave.Result result = saved("saveImage", author.expecting(write.author()), pseudonym, edits,
+                    uploads, attestation, tip -> imageOnTip(tip, pseudonym, write.author(), reference, otherFormats));
+            return switch (result) {
+                case PersonSave.Saved saved -> DirectoryResult.ok(reference);
+                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
+            };
+        }
+    }
+
+    /**
+     * Removes the profile image of an entry (GDR-DIR-17): one commit on {@code main} removes {@code image} from the entry
+     * file, keeping every other line of it, and deletes the image file of every accepted format and, when the entry on
+     * the tip names an image of a format the module does not accept, the file of that format; the entry file is never
+     * deleted. For an entry without an image no commit is written when nothing else changes; it is a commit when an
+     * entry written by hand lacks initials, which it then gets, or when a manual edit left an image file of an accepted
+     * format beside the entry, which it deletes. Who may call it and what the step checks are as for
+     * {@link #saveImage(Caller, Attestation, String, InputStream, long)}.
+     *
+     * @param author      the caller of the commit, the person of the entry or an administrator, whose pseudonym the
+     *                    writer resolves through its person directory
+     * @param attestation what the application attests about the author
+     * @param pseudonym   the pseudonym of the entry
+     * @return {@link DirectoryOutcome#OK} with the pseudonym; the passed-on non-success of the resolution of the
+     *         author's pseudonym, nothing written; the passed-on {@link GitOutcome#NOT_FOUND} with the detail
+     *         {@value #NO_ENTRY} for a missing entry; the passed-on {@link StoreOutcome#REFUSED} with the detail
+     *         {@value #AUTHOR_UNBOUND_DETAIL}, {@value #AUTHOR_NOT_BOUND_DETAIL} or {@value #ENTRY_NOT_EDITABLE_DETAIL},
+     *         nothing written; the passed-on {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM}
+     *         or {@value #ENTRY_TOO_LARGE}, nothing written; the passed-on {@link StoreOutcome#UNAVAILABLE} before the
+     *         attach or while stale; or the passed-on outcome of a save that failed or conflicted
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public DirectoryResult<String> removeImage(Caller author, Attestation attestation, String pseudonym) {
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
+        Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
+        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
+        synchronized (writeLock) {
+            StoreResult<ImageWrite> prepared = imageWrite(author, pseudonym, null);
+            if (!prepared.isOk()) {
+                return DirectoryResult.passOn(prepared);
+            }
+            ImageWrite write = Objects.requireNonNull(prepared.value());
+            List<GitTreeEdit> imageFiles = imageDeletes(pseudonym, null);
+            List<GitTreeEdit> edits = new ArrayList<>();
+            edits.add(new GitTreeEdit.Put(PersonSave.path(pseudonym), write.content()));
+            edits.addAll(imageFiles);
+            PersonSave.Result result = saved("removeImage", author.expecting(write.author()), pseudonym, edits,
+                    attestation, tip -> imageOnTip(tip, pseudonym, write.author(), null, imageFiles));
+            return switch (result) {
+                case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
+                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
+            };
+        }
+    }
+
+    /**
+     * Computes the id the blob of an image has in Git, without writing it. The formatter is closed after use, as every
+     * {@link ObjectInserter} is {@link AutoCloseable}; in JGit 7.8.1.202611041320-r its {@code close()} declares no
+     * checked exception and releases nothing.
+     *
+     * @param content the bytes of the blob
+     * @return the hexadecimal blob id
+     */
+    private static String blobId(byte[] content) {
+        try (var formatter = new ObjectInserter.Formatter()) {
+            return formatter.idFor(Constants.OBJ_BLOB, content).name();
+        }
+    }
+
+    /**
+     * What a change of the profile image writes, decided before its save: the writer, the author's pseudonym and the
+     * canonical entry file with the new image reference. Equality and the hash code compare the content by its bytes;
+     * the rendering names no byte of it, since it is a person's entry.
+     *
+     * @param writer  the attached writer
+     * @param author  the pseudonym of the author
+     * @param content the canonical entry file with the new image reference
+     */
+    private record ImageWrite(StoreWriter writer, String author, byte[] content) {
+
+        @Override
+        public boolean equals(@Nullable Object other) {
+            return other instanceof ImageWrite(var otherWriter, var otherAuthor, var otherContent)
+                    && writer.equals(otherWriter) && author.equals(otherAuthor)
+                    && Arrays.equals(content, otherContent);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Objects.hash(writer, author) + Arrays.hashCode(content);
+        }
+
+        @Override
+        public String toString() {
+            return "ImageWrite[author=" + author + ", content=" + content.length + BYTES + "]";
+        }
+    }
+
+    /**
+     * The checks a change of the profile image makes before its save, the caller holding the write lock: the author's
+     * pseudonym resolved and naming a bound entry, and the entry in the published index.
+     *
+     * @param image the new image reference, or {@code null} to remove it
+     * @return {@link StoreOutcome#OK} with what the change writes, or the refusal
+     */
+    private StoreResult<ImageWrite> imageWrite(Caller author, String pseudonym, PersonEntry.@Nullable Image image) {
+        StoreResult<String> resolved = authorPseudonym(author);
+        if (!resolved.isOk()) {
+            return new StoreResult<>(resolved.outcome(), null, resolved.detail());
+        }
+        String authorPseudonym = Objects.requireNonNull(resolved.value());
+        StoreResult<PersonIndex.Entry> found = administered(pseudonym, authorPseudonym);
+        if (!found.isOk()) {
+            return new StoreResult<>(found.outcome(), null, found.detail());
+        }
+        PersonIndex published = index();
+        if (published == null || !namesBound(published, authorPseudonym)) {
+            return StoreResult.of(StoreOutcome.REFUSED, AUTHOR_NOT_BOUND_DETAIL);
+        }
+        StoreWriter target = attachedWriter();
+        if (target == null) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
+        }
+        PersonIndex.Entry before = Objects.requireNonNull(found.value());
+        byte[] content = PersonYaml.entry(before.subjectHash(), before.confirmed(), withImage(before.member(), image),
+                before.since());
+        if (tooLarge(content)) {
+            return StoreResult.of(StoreOutcome.MALFORMED, ENTRY_TOO_LARGE);
+        }
+        return StoreResult.ok(new ImageWrite(target, authorPseudonym, content));
+    }
+
+    /**
+     * Reads an uploaded image of a declared length, at most {@value ProfileImage#MAX_BYTES} bytes, and checks it.
+     *
+     * @return {@link StoreOutcome#OK} with the checked image; {@link StoreOutcome#MALFORMED} for a negative length, a
+     *         length above the limit, a stream shorter or longer than declared, or the refusal of {@link ProfileImage};
+     *         the passed-on {@link GitOutcome#FAILED} for an I/O failure of the stream
+     */
+    private static StoreResult<ProfileImage.Checked> readImage(InputStream content, long length) {
+        if (length < 0) {
+            return StoreResult.of(StoreOutcome.MALFORMED, IMAGE_LENGTH_NEGATIVE);
+        }
+        if (length > ProfileImage.MAX_BYTES) {
+            return StoreResult.of(StoreOutcome.MALFORMED, ProfileImage.TOO_LARGE);
+        }
+        byte[] bytes;
+        try {
+            // the length is at most the limit of 256 KiB, so it fits an int
+            bytes = content.readNBytes((int) length);
+            if (bytes.length < length) {
+                return StoreResult.of(StoreOutcome.MALFORMED, IMAGE_STREAM_SHORT);
+            }
+            if (content.read() != -1) {
+                return StoreResult.of(StoreOutcome.MALFORMED, IMAGE_STREAM_LONG);
+            }
+        } catch (IOException e) {
+            return StoreResult.passOn(GitResult.of(GitOutcome.FAILED, "image: " + e.getClass().getSimpleName()));
+        }
+        return ProfileImage.check(bytes);
+    }
+
+    /**
+     * The decision of a change of the profile image on one attempt: the author's pseudonym must name a bound entry and
+     * the entry must exist on the tip; then the image reference is written into the entry file, keeping every other
+     * line of it, and the image files of the given deletes are deleted with it, and so is the file of a format the
+     * module does not accept that the entry on the tip names ({@link #heldImageDelete}).
+     *
+     * @param image   the new image reference, or {@code null} to remove it
+     * @param deletes the deletes of the image files that do not hold the new image
+     */
+    private static PersonSave.Decision imageOnTip(PersonSave.TipView tip, String pseudonym, String author,
+            PersonEntry.@Nullable Image image, List<GitTreeEdit> deletes) {
+        if (!namesBound(tip, author)) {
+            return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
+        }
+        String path = PersonSave.path(pseudonym);
+        Optional<byte[]> file = tip.content(path);
+        Optional<PersonIndex.Entry> onTip = tip.entry(pseudonym);
+        if (file.isEmpty() || onTip.isEmpty()) {
+            return new PersonSave.Refuse(PersonSave.Reason.ENTRY_MISSING, null);
+        }
+        PersonIndex.Entry entry = onTip.get();
+        PersonSave.Decision written = ownedKeysWrittenOn(tip, path, file.get(), new PersonIndex.Entry(
+                entry.subjectHash(), entry.confirmed(), entry.since(), withImage(entry.member(), image)), IMAGE_KEYS);
+        if (written instanceof PersonSave.Proceed(List<GitTreeEdit> edits)) {
+            List<GitTreeEdit> all = new ArrayList<>(edits);
+            all.addAll(deletes);
+            heldImageDelete(pseudonym, entry.member().image()).ifPresent(all::add);
+            return new PersonSave.Proceed(all);
+        }
+        return written;
+    }
+
+    /**
+     * The delete of the image file the entry on the tip names, when its format is none of the accepted ones, whose
+     * files the deletes of {@link #imageDeletes} cover: an entry a manual edit gave an image of another format, such as
+     * {@code jpg}, which the reading accepts as any {@code image.format} of lowercase letters and digits. A new image is
+     * always of an accepted format, so its file is never the one deleted here; neither is the entry file itself, which a
+     * format {@code yaml} would name.
+     *
+     * @param held the image reference the entry holds on the tip, or {@code null}
+     * @return the delete, or empty when the entry holds no image, its format is accepted or it names the entry file
+     */
+    private static Optional<GitTreeEdit> heldImageDelete(String pseudonym, PersonEntry.@Nullable Image held) {
+        if (held == null || ProfileImage.Format.of(held.format()).isPresent()) {
+            return Optional.empty();
+        }
+        String heldPath = PersonIndex.PERSONS + pseudonym + "." + held.format();
+        if (heldPath.equals(PersonSave.path(pseudonym))) {
+            return Optional.empty();
+        }
+        return Optional.of(new GitTreeEdit.Delete(heldPath));
+    }
+
+    /**
+     * The deletes of the image files of a pseudonym in every accepted format but one.
+     *
+     * @param kept the format whose file is kept, or {@code null} to delete every one
+     * @return the deletes, a path that holds no file leaving the tree as it is
+     */
+    private static List<GitTreeEdit> imageDeletes(String pseudonym, ProfileImage.@Nullable Format kept) {
+        return Arrays.stream(ProfileImage.Format.values()).filter(format -> format != kept)
+                .<GitTreeEdit>map(format -> new GitTreeEdit.Delete(ProfileImage.path(pseudonym, format))).toList();
+    }
+
+    /** Returns a member with a new image reference, keeping everything else it holds. */
+    private static PersonEntry.Member withImage(PersonEntry.Member member, PersonEntry.@Nullable Image image) {
+        return new PersonEntry.Member(member.pseudonym(), member.name(), member.memberships(), member.contacts(),
+                member.initials(), image);
+    }
+
+    /** Tells whether the pseudonym of an author names a bound entry of the published index. */
+    private static boolean namesBound(PersonIndex index, String author) {
+        return index.member(author).map(PersonIndex.Entry::bound).orElse(false);
+    }
+
+    /** Tells whether the pseudonym of an author names a bound entry on the tip of an attempt. */
+    private static boolean namesBound(PersonSave.TipView tip, String author) {
+        return Pseudonyms.isValid(author) && tip.entry(author).map(PersonIndex.Entry::bound).orElse(false);
+    }
+
+    /**
+     * Erases a person (GDR-DIR-6): deletes {@code persons/<pseudonym>.yaml} with every other file
+     * {@code persons/<pseudonym>.<extension>} on the tip of the attempt, its profile image file among them, also one of a
+     * format the module never writes that a manual edit left, so contacts and image leave the current record, and
+     * appends the item with
+     * the pseudonym,
      * today and the memberships the entry held, possibly none, to {@code erasures.yaml} in one commit on {@code main},
      * authored by the administrator; the commit message names the pseudonym only. Afterwards the pseudonym resolves to
      * the former member, and the pair of a bound entry gets a new pseudonym that nothing links to the erased one. The
      * history keeps the earlier versions of the entry; it is never rewritten. Every further entry that holds the subject
      * hash of a bound entry on the tip of an attempt, a duplicate a manual edit, a merge or a restore left, is erased
-     * in the same commit: its file is deleted and its item, after that of the entry, is appended as well, so the person
-     * stays bound through no entry; each of these pseudonyms resolves to its former member afterwards. An
-     * {@code erasures.yaml} larger than the reading reads, also one beyond the store's read limit, refuses the erasure
-     * before its content is read.
+     * in the same commit: every file named after its pseudonym is deleted and its item, after that of the entry, is
+     * appended as well, so the person stays bound through no entry; each of these pseudonyms resolves to its former
+     * member afterwards. An {@code erasures.yaml} larger than the reading reads, also one beyond the store's read limit,
+     * refuses the erasure before its content is read.
      *
      * @param pseudonym     the pseudonym of the entry, bound or unbound
      * @param administrator the administrator who erases, whose pseudonym the writer resolves through its person
@@ -1631,9 +2712,11 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return DirectoryResult.passOn(found);
             }
             LocalDate today = LocalDate.now(clock);
-            String path = PersonSave.path(pseudonym);
-            PersonSave.Result result = saved("erase", administrator.expecting(author), pseudonym,
-                    List.of(new GitTreeEdit.Delete(path)), attestation, tip -> {
+            List<GitTreeEdit> edits = new ArrayList<>();
+            edits.add(new GitTreeEdit.Delete(PersonSave.path(pseudonym)));
+            edits.addAll(imageDeletes(pseudonym, null));
+            PersonSave.Result result = saved("erase", administrator.expecting(author), pseudonym, edits, attestation,
+                    tip -> {
                         if (namesUnbound(tip, author)) {
                             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_UNBOUND, null);
                         }
@@ -1653,9 +2736,10 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * The decision of an erasure on one attempt: the entry and every other entry on the tip that holds its subject hash,
-     * which would keep the person bound, are erased together. Each further entry file is deleted, and the items of the
-     * entry and of each further entry, in path order, are appended to {@code erasures.yaml} in one edit, refused as
-     * {@link PersonSave#appendErasure} refuses it; an unbound entry holds no subject hash, so it is erased alone.
+     * which would keep the person bound, are erased together. Every file named after the pseudonym of one of them is
+     * deleted ({@link #fileDeletes}), and the items of the entry and of each further entry, in path order, are appended
+     * to {@code erasures.yaml} in one edit, refused as {@link PersonSave#appendErasure} refuses it; an unbound entry
+     * holds no subject hash, so it is erased alone.
      */
     private static PersonSave.Decision erasureOf(PersonSave.TipView tip, PersonIndex.Entry erased, LocalDate today) {
         String pseudonym = erased.member().pseudonym();
@@ -1664,10 +2748,10 @@ public final class GitPersonDirectory implements PersonDirectory {
                 : tip.holdersOtherThan(subjectHash, pseudonym);
         var items = new ByteArrayOutputStream();
         items.writeBytes(PersonYaml.erasureItem(pseudonym, today, erased.member().memberships()));
-        List<GitTreeEdit> edits = new ArrayList<>();
+        List<GitTreeEdit> edits = new ArrayList<>(fileDeletes(tip, pseudonym));
         for (PersonIndex.Entry other : others) {
             items.writeBytes(PersonYaml.erasureItem(other.member().pseudonym(), today, other.member().memberships()));
-            edits.add(new GitTreeEdit.Delete(PersonSave.path(other.member().pseudonym())));
+            edits.addAll(fileDeletes(tip, other.member().pseudonym()));
         }
         PersonSave.Decision appended = PersonSave.appendErasure(tip, items.toByteArray());
         if (appended instanceof PersonSave.Proceed(List<GitTreeEdit> erasures)) {
@@ -1675,6 +2759,22 @@ public final class GitPersonDirectory implements PersonDirectory {
             return new PersonSave.Proceed(edits);
         }
         return appended;
+    }
+
+    /**
+     * The deletes of every file of an erased pseudonym on the tip of an attempt: the entry file, the image file of every
+     * accepted format, and every further file {@code persons/<pseudonym>.<extension>} the tip lists, such as an image a
+     * manual edit stored under a format the module never writes, so no file named after the pseudonym stays on
+     * {@code main} (GDR-DIR-6).
+     *
+     * @return the deletes, each path once; a path that holds no file leaves the tree as it is
+     */
+    private static List<GitTreeEdit> fileDeletes(PersonSave.TipView tip, String pseudonym) {
+        Set<String> paths = new LinkedHashSet<>();
+        paths.add(PersonSave.path(pseudonym));
+        imageDeletes(pseudonym, null).forEach(delete -> paths.add(delete.path()));
+        paths.addAll(tip.filesOf(pseudonym));
+        return paths.stream().<GitTreeEdit>map(GitTreeEdit.Delete::new).toList();
     }
 
     /**
@@ -1752,6 +2852,19 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     private PersonSave.Result saved(String operation, Caller caller, String pseudonym, List<GitTreeEdit> edits,
             Attestation attestation, PersonSave.Check check) {
+        return saved(operation, caller, pseudonym, edits, PersonSave.Uploads.NONE, attestation, check);
+    }
+
+    /**
+     * Saves the edits of an entry with uploads through the attached writer, as {@link #saved(String, Caller, String,
+     * List, Attestation, PersonSave.Check)} does; every {@link GitTreeEdit.PutBlob} among the edits names the blob of the
+     * upload the uploads make for its path, once for each draft the save writes ({@link PersonSave#save(StoreWriter,
+     * Repository, Caller, String, Attestation, List, PersonSave.Uploads, String, PersonIndex, PersonSave.Check)}).
+     */
+    // the seven arguments are the operation, the caller, the entry, its edits and uploads, the attestation and the check
+    @SuppressWarnings("java:S107")
+    private PersonSave.Result saved(String operation, Caller caller, String pseudonym, List<GitTreeEdit> edits,
+            PersonSave.Uploads uploads, Attestation attestation, PersonSave.Check check) {
         StoreWriter target;
         Repository repository;
         synchronized (this) {
@@ -1761,7 +2874,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (target == null || repository == null) {
             return new PersonSave.Failed(StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED));
         }
-        PersonSave.Result result = PersonSave.save(target, repository, caller, pseudonym, attestation, edits,
+        PersonSave.Result result = PersonSave.save(target, repository, caller, pseudonym, attestation, edits, uploads,
                 operation + " " + PersonSave.COLLECTION + "/" + pseudonym, index(), check);
         if (result instanceof PersonSave.Saved(String commitId, boolean written)) {
             refresh();
@@ -1791,7 +2904,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                 DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
             case ENTRY_MISSING, ENTRY_EXISTS, PSEUDONYM_ERASED, AUTHOR_UNBOUND, ENTRY_UNBOUND, ENTRY_TOO_LARGE,
                 ENTRY_NOT_EDITABLE, TOO_MANY_ENTRIES, ERASURES_NOT_A_SEQUENCE, ERASURES_TOO_LARGE,
-                ERASURES_UNREADABLE ->
+                ERASURES_UNREADABLE, CONTACTS_REFUSED, CONTACTS_UNAVAILABLE, AUTHOR_NOT_BOUND, INITIALS_TAKEN ->
                 prefillRefused(reason);
         };
     }
@@ -1840,6 +2953,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                     attachment = null;
                     clone = null;
                     writer = null;
+                    catalogs = null;
                     awaited = null;
                     state.set(null);
                 }

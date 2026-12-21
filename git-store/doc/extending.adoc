@@ -183,18 +183,26 @@ built-in provider `signed` is `SignedAnchorProvider`, built by the selection fro
 [#_persondirectory]
 === `PersonDirectory`
 
-*Contract.* A provider implements four operations, all of them reads. `String id()` is the value
+*Contract.* A provider implements five operations, all of them reads. `String id()` is the value
 `directory.persons.provider` names. `pseudonym(authority, subject)`, `entry(pseudonym)` (a `PersonEntry`: `Member` or
-`FormerMember`) and `holders(team, role)` each return a `StoreResult`. No detail carries a name, a subject or an e-mail
-address.
+`FormerMember`), `holders(team, role)` and `image(pseudonym)` (a `BinaryContent`) each return a `StoreResult`. No
+detail carries a name, a subject, an e-mail address or another contact value.
 
-`pseudonym(authority, subject)` looks a pseudonym up and creates nothing: it answers the pseudonym of the pair's entry,
-or of a first login in progress, and a non-success for a pair it does not know. The store calls it with the `Caller`'s
-authority and subject before every draft, save and finalize and writes the answer as the author; a pseudonym comes
-into being only through the directory's own writes, such as a first login or a binding.
+`pseudonym(authority, subject)` looks a pseudonym up and creates nothing: it answers the pseudonym of the pair's entry
+and a non-success for a pair without an entry, also while the pair's first login is in progress. The store calls it
+with the `Caller`'s authority and subject before every draft, save and finalize and writes the answer as the author,
+so a pair without an entry writes nothing. A pseudonym comes into being only through the directory's own writes, such
+as a first login or a binding; only the save that writes the pair's entry may resolve its author to the pseudonym it
+writes.
+
+A `Member` carries `contacts` (a list of `PersonEntry.Contact`: type, value, `preferred`; empty, never `null`, when the
+provider keeps none), `initials` and `image` (a `PersonEntry.Image`: format and blob id), both `null` when the provider
+keeps none. A provider without
+images answers `image(pseudonym)` with the passed-on `GitOutcome.NOT_FOUND` for every pseudonym, as `TestPersonDirectory`
+does; a provider with images returns a stream the caller closes, bounded as the provider states.
 
 The interface has no write. Writing entries, a first login, binding and erasure are operations of the concrete
-provider, such as `GitPersonDirectory`; a provider over the operator's own source of persons implements the four reads
+provider, such as `GitPersonDirectory`; a provider over the operator's own source of persons implements the five reads
 only.
 
 *How to implement.* A class with a public no-argument constructor for `ServiceLoader`. The person directory `git` is

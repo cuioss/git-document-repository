@@ -18,9 +18,11 @@ package de.cuioss.git.document.directory;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +31,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 
 import de.cuioss.git.document.store.Membership;
@@ -45,8 +48,16 @@ import org.jspecify.annotations.Nullable;
  * Every file {@code persons/<pseudonym>.yaml} directly below {@value #PERSONS} is an entry: a mapping with
  * {@code subject-hash} (64 lowercase hex digits) and {@code confirmed} (an ISO 8601 calendar date), present together for
  * a bound entry and absent together for an unbound one, {@code name} (a non-blank string), {@code memberships} (a
- * sequence of mappings with the non-blank strings {@code team} and {@code role}, kept verbatim) and {@code since} (an
- * ISO 8601 calendar date); further keys are ignored, since the operator may extend the schema. An entry that breaks a
+ * sequence of mappings with the non-blank strings {@code team} and {@code role}, kept verbatim), the optional
+ * {@code contacts} (a sequence of mappings with the non-blank strings {@code type} and {@code value} and the optional
+ * boolean {@code preferred}, in their order), the optional {@code initials} (2 to 6 letters A-Z), the optional
+ * {@code image} (a mapping with {@code format} and {@code id}, the 40 lowercase hex digits of the image blob; the index
+ * holds this reference only, never the bytes) and {@code since} (an ISO 8601 calendar date); an entry without
+ * {@code contacts}, {@code initials} or {@code image} reads with none. The index keeps the initials of the current
+ * members, the values {@link Initials} must not assign and a chosen value must not take (GDR-DIR-18); the reading does
+ * not refuse an entry for initials another entry holds as well, which only a hand-written file can give it. Further
+ * keys are ignored, since the operator may
+ * extend the schema. An entry that breaks a
  * rule, whose file name is no pseudonym or whose file is larger than {@value DirectoryYaml#MAX_FILE_BYTES} bytes is left
  * out and logged as {@code GIT_DIRECTORY-100} with its path and the rule, or with {@value #UNNAMED_ENTRY} in place of
  * the path of a file whose name is no pseudonym, since that name may be a person's; of two entries with one subject hash the first
@@ -59,6 +70,10 @@ import org.jspecify.annotations.Nullable;
  * it. A file that is no sequence at its root, is no YAML or is too large is logged as {@code GIT_DIRECTORY-101} and read
  * as empty. A pseudonym with both an entry and an item of {@value #ERASURES} resolves to its entry, the member. No log
  * names a name, a subject hash or another value (GDR-NFR-3).
+ * <p>
+ * The image file {@code persons/<pseudonym>.<format>} an entry references is no entry file: the read takes only the
+ * files ending in {@code .yaml}, so an image file is neither read, nor held, nor counted against
+ * {@value #MAX_ENTRY_FILES}; {@link GitPersonDirectory#image(String)} opens it through the writer on demand.
  * <p>
  * At most {@value #MAX_ENTRY_FILES} entry files are read; a tip with more is a failed read. A read given the previous
  * index reuses what that index parsed of every entry file whose blob id is unchanged, and its former members when the
@@ -128,6 +143,36 @@ final class PersonIndex {
     /** The role of a membership. */
     static final String ROLE = "role";
 
+    /** The contacts of an entry. */
+    static final String CONTACTS = "contacts";
+
+    /** The communication type of a contact. */
+    static final String TYPE = "type";
+
+    /** The value of a contact. */
+    static final String VALUE = "value";
+
+    /** Whether a contact is the preferred one of its type. */
+    static final String PREFERRED = "preferred";
+
+    /** The initials of an entry. */
+    static final String INITIALS = "initials";
+
+    /** The reference to the profile image of an entry. */
+    static final String IMAGE = "image";
+
+    /** The format of the profile image. */
+    static final String FORMAT = "format";
+
+    /** The blob id of the profile image. */
+    static final String ID = "id";
+
+    /** The form of the format of a profile image. */
+    private static final Pattern FORMAT_FORM = Pattern.compile("[a-z0-9]+");
+
+    /** The form of the blob id of a profile image: 40 lowercase hex digits. */
+    private static final Pattern BLOB_ID_FORM = Pattern.compile("[0-9a-f]{40}");
+
     /** The position of the root of an entry file, in a rule. */
     private static final String ROOT = "the root";
 
@@ -136,6 +181,9 @@ final class PersonIndex {
     private final Map<String, Entry> members;
     private final Map<String, PersonEntry.FormerMember> formerMembers;
     private final Map<Membership, List<String>> holders;
+
+    /** The initials the current members hold, by their holder; former members hold none. */
+    private final Map<String, String> initialsByHolder;
 
     /** What the read made of every entry file, by path; what a later read reuses. */
     private final Map<String, Parsed> parsed;
@@ -153,11 +201,17 @@ final class PersonIndex {
         this.parsed = Map.copyOf(parsed);
         this.erasuresBlobId = erasuresBlobId;
         Map<Membership, Set<String>> byMembership = new HashMap<>();
+        Map<String, String> initials = new HashMap<>();
         for (Entry entry : members.values()) {
             for (Membership membership : entry.member().memberships()) {
                 byMembership.computeIfAbsent(membership, key -> new TreeSet<>()).add(entry.member().pseudonym());
             }
+            String held = entry.member().initials();
+            if (held != null) {
+                initials.put(entry.member().pseudonym(), held);
+            }
         }
+        this.initialsByHolder = Map.copyOf(initials);
         Map<Membership, List<String>> sorted = new HashMap<>();
         byMembership.forEach((membership, pseudonyms) -> sorted.put(membership, List.copyOf(pseudonyms)));
         this.holders = Collections.unmodifiableMap(sorted);
@@ -315,8 +369,63 @@ final class PersonIndex {
             throw new Refused(NAME + ": not a non-blank string");
         }
         Set<Membership> memberships = memberships(keys.get(MEMBERSHIPS), MEMBERSHIPS);
+        List<PersonEntry.Contact> contacts = keys.containsKey(CONTACTS) ? contacts(keys.get(CONTACTS)) : List.of();
+        @Nullable String initials = keys.containsKey(INITIALS) ? initials(keys.get(INITIALS)) : null;
+        PersonEntry.@Nullable Image image = keys.containsKey(IMAGE) ? image(keys.get(IMAGE)) : null;
         LocalDate since = date(keys, SINCE, ROOT);
-        return new Entry(subjectHash, confirmed, since, new PersonEntry.Member(pseudonym, name, memberships));
+        return new Entry(subjectHash, confirmed, since,
+                new PersonEntry.Member(pseudonym, name, memberships, contacts, initials, image));
+    }
+
+    /**
+     * Checks a sequence of contacts, each a mapping with the strings {@code type} and {@code value} and the optional
+     * boolean {@code preferred}; the catalog of the types is checked by a write, not by the reading.
+     */
+    private static List<PersonEntry.Contact> contacts(@Nullable Object value) {
+        if (!(value instanceof List<?> items)) {
+            throw new Refused(CONTACTS + ": not a sequence");
+        }
+        List<PersonEntry.Contact> contacts = new ArrayList<>(items.size());
+        for (int index = 0; index < items.size(); index++) {
+            String at = CONTACTS + "[" + index + "]";
+            if (!(items.get(index) instanceof Map<?, ?> item)) {
+                throw new Refused(at + ": not a mapping");
+            }
+            if (!(item.get(TYPE) instanceof String type) || type.isBlank()) {
+                throw new Refused(at + "." + TYPE + ": not a non-blank string");
+            }
+            if (!(item.get(VALUE) instanceof String text) || text.isBlank()) {
+                throw new Refused(at + "." + VALUE + ": not a non-blank string");
+            }
+            @Nullable Object preferred = item.get(PREFERRED);
+            if (item.containsKey(PREFERRED) && !(preferred instanceof Boolean)) {
+                throw new Refused(at + "." + PREFERRED + ": not a boolean");
+            }
+            contacts.add(new PersonEntry.Contact(type, text, Boolean.TRUE.equals(preferred)));
+        }
+        return List.copyOf(contacts);
+    }
+
+    /** Checks the initials: 2 to 6 letters A to Z. */
+    private static String initials(@Nullable Object value) {
+        if (!(value instanceof String initials) || !Initials.isValid(initials)) {
+            throw new Refused(INITIALS + ": not 2 to 6 letters A-Z");
+        }
+        return initials;
+    }
+
+    /** Checks the reference to the profile image: a mapping with the strings {@code format} and {@code id}. */
+    private static PersonEntry.Image image(@Nullable Object value) {
+        if (!(value instanceof Map<?, ?> keys)) {
+            throw new Refused(IMAGE + ": not a mapping");
+        }
+        if (!(keys.get(FORMAT) instanceof String format) || !FORMAT_FORM.matcher(format).matches()) {
+            throw new Refused(IMAGE + "." + FORMAT + ": not of the form " + FORMAT_FORM.pattern());
+        }
+        if (!(keys.get(ID) instanceof String id) || !BLOB_ID_FORM.matcher(id).matches()) {
+            throw new Refused(IMAGE + "." + ID + ": not 40 lowercase hex digits");
+        }
+        return new PersonEntry.Image(format, id);
     }
 
     /**
@@ -578,6 +687,24 @@ final class PersonIndex {
      */
     List<String> holders(Membership membership) {
         return holders.getOrDefault(membership, List.of());
+    }
+
+    /**
+     * Returns the initials the current members hold, bound and unbound, other than those of one entry (GDR-DIR-18): the
+     * values an assignment and a chosen value must not take. Former members hold none, so an erasure frees the initials
+     * of the erased entry.
+     *
+     * @param excluded the pseudonym of the entry whose own initials are not counted
+     * @return the initials, possibly none
+     */
+    Set<String> initialsOtherThan(String excluded) {
+        Set<String> taken = HashSet.newHashSet(initialsByHolder.size());
+        initialsByHolder.forEach((holder, held) -> {
+            if (!holder.equals(excluded)) {
+                taken.add(held);
+            }
+        });
+        return Collections.unmodifiableSet(taken);
     }
 
     /**

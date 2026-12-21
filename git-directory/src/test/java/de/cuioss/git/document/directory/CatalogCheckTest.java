@@ -536,6 +536,140 @@ class CatalogCheckTest {
                         "the file " + STANDARD_SCHEMA_FILE + ": missing schema file"));
     }
 
+    @Test
+    @DisplayName("a change that gives a team itself as its parent is refused and logs the rule")
+    void shouldRefuseSelfParent(@Remote LocalRemote remote) throws Exception {
+        var outcome = save(remote, Map.of(CatalogSnapshot.TEAMS,
+                TEAMS + "- id: platform\n  name: Platform\n  parent: team:platform\n"), false);
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "[2].parent: the team itself"));
+    }
+
+    @Test
+    @DisplayName("a change that deletes a parent team, so the chain of parents of its child runs through no team, is refused")
+    void shouldRefuseChainThroughDeletedParent(@Remote LocalRemote remote) throws Exception {
+        var outcome = save(remote, Map.of(CatalogSnapshot.TEAMS, """
+                - id: payments-api
+                  name: Payments API
+                  parent: team:payments
+                """), false);
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "[0].parent: no team of the catalog"));
+    }
+
+    @Test
+    @DisplayName("a change that repairs a team catalog the tip holds unreadable, a cycle broken and every entry kept, is saved")
+    void shouldSaveRepairOfUnreadableCatalog(@Remote LocalRemote remote) throws Exception {
+        Map<String, String> files = files();
+        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: first\n  name: First\n  parent: team:second\n"
+                + "- id: second\n  name: Second\n  parent: team:first\n");
+        commitOnMain(remote.repository(), files);
+        var teams = TEAMS + "- id: first\n  name: First\n  parent: team:second\n"
+                + "- id: second\n  name: Second\n  parent: team:payments\n";
+
+        var outcome = saveOnMain(remote, List.of(new GitTreeEdit.Put(CatalogSnapshot.TEAMS, teams.getBytes(UTF_8))),
+                false);
+
+        assertAll(
+                () -> assertInstanceOf(SaveResult.Saved.class, outcome.saved(), "the repair goes through"),
+                () -> assertEquals(Optional.of(teams), fileOnMain(remote.repository(), CatalogSnapshot.TEAMS),
+                        "main holds the repaired catalog"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-16: a change that deletes a communication type is refused, a type in use being retired, never deleted")
+    void shouldRefuseDeletedCommunicationType(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), communicationFiles());
+        var types = """
+                - id: email
+                  name: E-mail
+                  pattern: '[^@\\s]+@[^@\\s]+'
+                - id: phone
+                  name: Phone
+                  pattern: '\\+?[0-9 ]+'
+                """;
+
+        var outcome = saveOnMain(remote, List.of(new GitTreeEdit.Put(CatalogSnapshot.COMMUNICATION_TYPES,
+                types.getBytes(UTF_8))), false);
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + CatalogSnapshot.COMMUNICATION_TYPES + ": " + CatalogCheck.ENTRY_DELETED));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-16: a change that adds a communication type without a pattern is refused")
+    void shouldRefuseCommunicationTypeWithoutPattern(@Remote LocalRemote remote) throws Exception {
+        var outcome = saveCommunicationTypes(remote, "- id: chat\n  name: Chat\n");
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "[3].pattern: missing key"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-16: a change that adds a communication type whose pattern does not compile is refused, naming no pattern")
+    void shouldRefuseCommunicationTypeWithPatternThatDoesNotCompile(@Remote LocalRemote remote) throws Exception {
+        String unclosed = "(" + word();
+
+        var outcome = saveCommunicationTypes(remote, "- id: chat\n  name: Chat\n  pattern: '" + unclosed + "'\n");
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "[3].pattern: not a Java regular expression that compiles"),
+                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, unclosed));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-16: a change that adds a communication type with an unknown key is refused")
+    void shouldRefuseCommunicationTypeWithUnknownKey(@Remote LocalRemote remote) throws Exception {
+        var outcome = saveCommunicationTypes(remote, "- id: chat\n  name: Chat\n  pattern: '.+'\n  channel: x\n");
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "[3]: unknown key"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-16: a change that retires a communication type and adds one is saved")
+    void shouldSaveRetiredAndAddedCommunicationType(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), communicationFiles());
+        var types = DirectoryFixtures.COMMUNICATION_TYPES.replace("  pattern: '\\+?[0-9 ]+'\n- id: fax",
+                "  pattern: '\\+?[0-9 ]+'\n  retired: true\n- id: fax") + "- id: chat\n  name: Chat\n  pattern: '.+'\n";
+
+        var outcome = saveOnMain(remote, List.of(new GitTreeEdit.Put(CatalogSnapshot.COMMUNICATION_TYPES,
+                types.getBytes(UTF_8))), true);
+
+        assertAll(
+                () -> assertTrue(types.contains("retired: true\n- id: fax"), "the phone is retired"),
+                () -> assertInstanceOf(SaveResult.Saved.class, outcome.saved(), "the save goes through"),
+                () -> assertEquals(Optional.of(types),
+                        fileOnMain(remote.repository(), CatalogSnapshot.COMMUNICATION_TYPES), "main holds the change"),
+                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-10"));
+    }
+
+    /** The files on {@code main} with the communication types of {@link DirectoryFixtures#COMMUNICATION_TYPES}. */
+    private static Map<String, String> communicationFiles() {
+        Map<String, String> files = files();
+        files.put(CatalogSnapshot.COMMUNICATION_TYPES, DirectoryFixtures.COMMUNICATION_TYPES);
+        return files;
+    }
+
+    /** Saves the communication types of the tip with one item appended, through the check of unattached catalogs. */
+    private Outcome saveCommunicationTypes(LocalRemote remote, String item) throws IOException {
+        commitOnMain(remote.repository(), communicationFiles());
+        return saveOnMain(remote, List.of(new GitTreeEdit.Put(CatalogSnapshot.COMMUNICATION_TYPES,
+                (DirectoryFixtures.COMMUNICATION_TYPES + item).getBytes(UTF_8))), false);
+    }
+
     /** A YAML text padded with a comment to exactly the given number of bytes; the text is ASCII. */
     private static String padded(String yaml, int bytes) {
         String text = yaml + "#" + "x".repeat(bytes - yaml.length() - 2) + "\n";

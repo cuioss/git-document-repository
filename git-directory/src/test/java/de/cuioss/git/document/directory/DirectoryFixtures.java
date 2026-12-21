@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
@@ -43,13 +44,16 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
+import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.SigningKeySource;
@@ -98,6 +102,23 @@ final class DirectoryFixtures {
     /** The id of the test person directory that knows nobody. */
     static final String EMPTY_DIRECTORY_ID = "test-directory";
 
+    /**
+     * The catalog {@code communication-type} of the tests of the contacts, at {@link CatalogSnapshot#COMMUNICATION_TYPES}:
+     * e-mail, phone, and the retired fax. It is a literal, being the contract the contacts are checked against.
+     */
+    static final String COMMUNICATION_TYPES = """
+            - id: email
+              name: E-mail
+              pattern: '[^@\\s]+@[^@\\s]+'
+            - id: phone
+              name: Phone
+              pattern: '\\+?[0-9 ]+'
+            - id: fax
+              name: Fax
+              pattern: '\\+?[0-9 ]+'
+              retired: true
+            """;
+
     /** How long {@link #awaitBriefly} gives a read of a small tip before it counts as blocked. */
     static final long BRIEF_WAIT_MILLIS = 2_000;
 
@@ -114,6 +135,87 @@ final class DirectoryFixtures {
     /** A generated word of lower-case letters, fit for an alias, a name or an id. */
     static String word() {
         return Generators.strings("abcdefghijklmnopqrstuvwxyz", 12, 20).next();
+    }
+
+    /**
+     * An administrator whose bound entry a test commits onto {@code main} with its other files, so the pair authors its
+     * writes from the first read on: the directory resolves no pair without an entry, and seeding the entry adds no
+     * commit of its own and assigns no initials, so tips and expected initials of the test stay as without it.
+     *
+     * @param authority the authority of the pair
+     * @param subject   the subject of the pair, a generated word
+     * @param pseudonym the pseudonym of the entry
+     * @param name      the name of the entry, a generated word
+     */
+    record SeededAdministrator(String authority, String subject, String pseudonym, String name) {
+
+        /** The confirmation date of the entry, within the period of every test's fixed today. */
+        static final String CONFIRMED = "2026-11-18";
+
+        /**
+         * A new administrator of the authority with a generated subject, pseudonym and name.
+         *
+         * @param authority the authority of the pair
+         * @return the administrator
+         */
+        static SeededAdministrator of(String authority) {
+            return new SeededAdministrator(authority, word(), new Pseudonyms().next(), word());
+        }
+
+        /** The caller of the pair. */
+        Caller caller() {
+            return Caller.of(authority, subject);
+        }
+
+        /** The path of the entry file. */
+        String path() {
+            return PersonIndex.PERSONS + pseudonym + ".yaml";
+        }
+
+        /** The content of the bound entry, without memberships, contacts, initials or image. */
+        String content() {
+            return "subject-hash: " + value(SubjectHash.of(authority, subject)) + "\nconfirmed: " + CONFIRMED
+                    + "\nname: " + name + "\nmemberships: []\nsince: 2026-11-17\n";
+        }
+
+        /**
+         * The files of a test with the entry of the administrator added.
+         *
+         * @param files the files of the test
+         * @return a new sorted map holding them and the entry
+         */
+        Map<String, String> with(Map<String, String> files) {
+            Map<String, String> all = new TreeMap<>(files);
+            all.put(path(), content());
+            return all;
+        }
+    }
+
+    /**
+     * A member with a pseudonym, a name and memberships and no contacts, initials or image, as an entry written without
+     * them reads.
+     */
+    static PersonEntry.Member member(String pseudonym, String name, Set<Membership> memberships) {
+        return new PersonEntry.Member(pseudonym, name, memberships, List.of(), null, null);
+    }
+
+    /**
+     * A generated e-mail contact, matching the pattern of {@code email} in {@link #COMMUNICATION_TYPES}.
+     *
+     * @param preferred whether the contact is the preferred one of its type
+     * @return the contact
+     */
+    static PersonEntry.Contact email(boolean preferred) {
+        return new PersonEntry.Contact("email", word() + "@" + word() + ".example", preferred);
+    }
+
+    /**
+     * A generated phone contact, matching the pattern of {@code phone} in {@link #COMMUNICATION_TYPES}.
+     *
+     * @return the contact, not preferred
+     */
+    static PersonEntry.Contact phone() {
+        return new PersonEntry.Contact("phone", "+49 30 " + Generators.integers(1_000_000, 9_999_999).next(), false);
     }
 
     /** The value of a success of the store, failing the test with the outcome and the detail otherwise. */
@@ -207,7 +309,16 @@ final class DirectoryFixtures {
         return commitBytesOnMain(repository, content, symlinks);
     }
 
-    private static ObjectId commitBytesOnMain(Repository repository, Map<String, byte[]> files, Set<String> symlinks)
+    /**
+     * Writes a commit holding exactly the files, given as bytes, onto {@code main} of a repository, those at the given
+     * paths as symbolic links whose target is their content, every other one as a regular file.
+     *
+     * @param repository the repository
+     * @param files      the content of every file by its repository-relative path
+     * @param symlinks   the paths among {@code files} written as symbolic links
+     * @return the id of the commit
+     */
+    static ObjectId commitBytesOnMain(Repository repository, Map<String, byte[]> files, Set<String> symlinks)
             throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
@@ -239,6 +350,82 @@ final class DirectoryFixtures {
                     || result == RefUpdate.Result.FAST_FORWARD, () -> "the fixture reference is written: " + result);
             return id;
         }
+    }
+
+    /**
+     * Reads every file of the tip of {@code main} of a repository.
+     *
+     * @param repository the repository, the bare repository of a local remote
+     * @return a new sorted map of the content of every file by its repository-relative path
+     */
+    static Map<String, byte[]> filesOnMain(Repository repository) throws IOException {
+        Map<String, byte[]> files = new TreeMap<>();
+        try (var walk = new TreeWalk(repository)) {
+            walk.addTree(mainCommit(repository).getTree());
+            walk.setRecursive(true);
+            while (walk.next()) {
+                files.put(walk.getPathString(), repository.open(walk.getObjectId(0)).getBytes());
+            }
+        }
+        return files;
+    }
+
+    /**
+     * A hook that moves {@code main} of a repository by one commit holding every file of its tip as an edit changes
+     * them, and records that commit: run from {@link #hookedSigning(AtomicReference)}, it changes {@code main} between
+     * the check a write makes before its save and the next attempt of that save, so the step of that attempt reads the
+     * changed tip.
+     *
+     * @param repository the repository, the bare repository of a local remote
+     * @param edit       the change of the files of the tip, which it may add to, replace or remove
+     * @param written    receives the id of the commit the hook writes
+     * @return the hook
+     */
+    static Runnable changingMain(Repository repository, Consumer<Map<String, byte[]>> edit,
+            AtomicReference<ObjectId> written) {
+        return () -> {
+            try {
+                Map<String, byte[]> files = filesOnMain(repository);
+                edit.accept(files);
+                written.set(commitBytesOnMain(repository, files));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        };
+    }
+
+    /**
+     * The content of an entry file without its binding: the lines of the keys {@code subject-hash} and
+     * {@code confirmed} removed, every other line kept, as an entry of a prefilled person reads.
+     *
+     * @param entry the content of a bound entry file
+     * @return the content of the unbound entry
+     */
+    static byte[] unbound(byte[] entry) {
+        return withoutKeys(entry, PersonIndex.SUBJECT_HASH, PersonIndex.CONFIRMED);
+    }
+
+    /**
+     * Moves {@code main} of a repository by one commit whose entry files of the pseudonyms hold no line of the key
+     * {@code initials}, every other file and line kept, as entries written by hand without initials read.
+     *
+     * @param repository the repository, the bare repository of a local remote
+     * @param pseudonyms the pseudonyms whose entry files lose their initials
+     */
+    static void withoutInitialsOnMain(Repository repository, String... pseudonyms) {
+        changingMain(repository, files -> {
+            for (String pseudonym : pseudonyms) {
+                files.computeIfPresent(PersonSave.path(pseudonym),
+                        (path, entry) -> withoutKeys(entry, PersonIndex.INITIALS));
+            }
+        }, new AtomicReference<>()).run();
+    }
+
+    /** The content of an entry file without the lines of the given keys, every other line kept. */
+    private static byte[] withoutKeys(byte[] entry, String... keys) {
+        return new String(entry, UTF_8).lines()
+                .filter(line -> Arrays.stream(keys).noneMatch(key -> line.startsWith(key + ":")))
+                .map(line -> line + "\n").reduce("", String::concat).getBytes(UTF_8);
     }
 
     /**
@@ -412,8 +599,10 @@ final class DirectoryFixtures {
     }
 
     /**
-     * Starts the first login of a new pair without an entry, an administrator for example, so that the directory holds
-     * a pseudonym for it and a writer whose directory it is can author the pair's writes.
+     * Starts the first login of a new pair without an entry, so that the directory holds a pseudonym for it in memory:
+     * the unbound state a {@link GitPersonDirectory#create} or a {@link GitPersonDirectory#bind} completes. The pair
+     * authors no write of its own, since the directory resolves no pseudonym for a pair without an entry; a test that
+     * needs an author of writes takes {@link #boundAdministrator(GitPersonDirectory, String)}.
      *
      * @param persons   the attached directory
      * @param authority the authority of the pair
@@ -425,6 +614,82 @@ final class DirectoryFixtures {
         assertEquals(DirectoryOutcome.ENTRY_REQUIRED, login.outcome(),
                 () -> "the first login of a pair without an entry: " + login.detail());
         return caller;
+    }
+
+    /**
+     * Makes an administrator bound to an entry: starts the first login of a new pair and completes it with
+     * {@link GitPersonDirectory#create}, without contacts, so that the pair's pseudonym names a bound entry. The create
+     * moves {@code main}, so a test that captures the tip captures it after this call.
+     *
+     * @param persons   the attached directory
+     * @param authority the authority of the pair
+     * @return the caller of the pair, whose subject is a generated word
+     */
+    static Caller boundAdministrator(GitPersonDirectory persons, String authority) {
+        return boundAdministrator(persons, authority, word());
+    }
+
+    /**
+     * Makes an administrator bound to an entry of the given name, as {@link #boundAdministrator(GitPersonDirectory,
+     * String)} does; a test that expects the initials other entries are assigned names the administrator with
+     * {@link #wordStartingOtherThan(String...)}, so the administrator's own initials, which begin with the first letter
+     * of its name, never take the expected ones.
+     *
+     * @param persons   the attached directory
+     * @param authority the authority of the pair
+     * @param name      the name of the administrator's entry
+     * @return the caller of the pair, whose subject is a generated word
+     */
+    static Caller boundAdministrator(GitPersonDirectory persons, String authority, String name) {
+        var caller = loggedIn(persons, authority);
+        value(persons.create(caller.authority(), caller.subject(), name, Set.of(new Membership(word(), word())),
+                List.of(), attestation()));
+        return caller;
+    }
+
+    /**
+     * A generated word whose first letter is that of none of the given words, so the initials of an entry of that name
+     * never equal those assigned to an entry of one of the given names when no other entry holds them.
+     *
+     * @param others the names to keep apart from, generated words of lower-case letters
+     * @return the word
+     */
+    static String wordStartingOtherThan(String... others) {
+        String candidate = word();
+        while (startsLikeAny(candidate, others)) {
+            candidate = word();
+        }
+        return candidate;
+    }
+
+    private static boolean startsLikeAny(String candidate, String... others) {
+        return Arrays.stream(others).anyMatch(other -> other.charAt(0) == candidate.charAt(0));
+    }
+
+    /**
+     * The catalogs of the repository a writer was opened under, built from a configuration whose
+     * {@code directory.repository} is the writer's alias and left unattached: what an attach of the person directory
+     * takes when its writes set no contacts, which never read the catalogs.
+     *
+     * @param opened the writer of the persons' repository
+     * @return the unattached catalogs
+     */
+    static Catalogs catalogs(Opened opened) {
+        return value(Catalogs.from(tree(directory(opened.writer().alias()), GitPersonDirectory.PROVIDER_ID)));
+    }
+
+    /**
+     * The catalogs of the repository a writer was opened under, attached to that writer, so that the persons and the
+     * catalogs share one repository and the communication types are read from the tip of its {@code main}; the
+     * subscription ends with the writer.
+     *
+     * @param opened the writer of the persons' repository, whose alias is {@code directory.repository}
+     * @return the attached catalogs
+     */
+    static Catalogs attachedCatalogs(Opened opened) {
+        var catalogs = catalogs(opened);
+        value(catalogs.attach(opened.writer(), opened.repository()));
+        return catalogs;
     }
 
     /**
@@ -588,6 +853,51 @@ final class DirectoryFixtures {
         public StoreResult<byte[]> sign(String keyReference, byte[] data) {
             hook.getAndSet(() -> {
             }).run();
+            return signing.sign(keyReference, data);
+        }
+
+        @Override
+        public StoreResult<String> publicKey(String keyReference) {
+            return signing.publicKey(keyReference);
+        }
+    }
+
+    /**
+     * Creates a signing key source over a newly generated Ed25519 key pair that refuses one signature when told to: a
+     * save whose signature is refused fails after its draft is written, so it leaves that draft behind.
+     *
+     * @param refuseNext set to refuse the next signature; cleared by that refusal
+     * @return the source
+     */
+    static SigningKeySource refusingSigning(AtomicBoolean refuseNext) {
+        return new RefusingSigning(signing(), refuseNext);
+    }
+
+    /**
+     * A signing key source that refuses one signature when told to and signs through a real source otherwise. It stays
+     * written by hand: it delegates to a real source, whose signatures the store checks, and adds a one-time refusal,
+     * which an EasyMock mock would have to re-implement as that delegation.
+     */
+    private static final class RefusingSigning implements SigningKeySource {
+
+        private final SigningKeySource signing;
+        private final AtomicBoolean refuseNext;
+
+        RefusingSigning(SigningKeySource signing, AtomicBoolean refuseNext) {
+            this.signing = signing;
+            this.refuseNext = refuseNext;
+        }
+
+        @Override
+        public String id() {
+            return signing.id();
+        }
+
+        @Override
+        public StoreResult<byte[]> sign(String keyReference, byte[] data) {
+            if (refuseNext.getAndSet(false)) {
+                return StoreResult.of(StoreOutcome.REFUSED, "the test source refuses this signature");
+            }
             return signing.sign(keyReference, data);
         }
 

@@ -40,6 +40,12 @@ The reasons for this cut:
 * One repository for everything that is not personal means one anchoring chain, one set of CI checks and one fetch.
 * Personal data lie in one repository, which can be rotated without touching a signed document.
 
+NOTE: Amended on 2026-12-18 (PLAN-07): `persons` also holds the profile images, one file
+`persons/<pseudonym>.<format>` beside the entry that references it
+(xref:../requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17]). The catalog `communication-type`, in
+`catalog/communication-types.yaml`, is a catalog like the others and lives in `content` (D11). A rotation keeps the
+current image files with the entries; an erased person's image leaves the history with it.
+
 The configuration needs no new key. `directory.persons.repository` names the alias of `persons`; it defaults to
 `directory.repository`, the alias that holds the catalogs.
 
@@ -52,7 +58,7 @@ A rotation replaces the history of `persons` with one new commit, so erased data
 |Aspect |Design
 
 |Kept
-|The current `persons/` entries, `erasures.yaml` and the open inbox items. Pseudonyms stay, so every reference from
+|The current `persons/` entries with their image files, `erasures.yaml` and the open inbox items. Pseudonyms stay, so every reference from
 `content` still resolves.
 
 |Dropped

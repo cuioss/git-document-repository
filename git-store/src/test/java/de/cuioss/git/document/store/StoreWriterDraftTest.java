@@ -350,6 +350,37 @@ class StoreWriterDraftTest {
         }
     }
 
+    /**
+     * A repository that moves one reference to another commit right before the first update that deletes it without
+     * dereferencing ({@code updateRef(name, true)}, the update of {@link ReferenceUpdater#compareAndDelete}), as a
+     * write between the read of the tip and the delete would.
+     */
+    private static final class MovingRepository extends FileRepository {
+
+        private final String moved;
+        private final ObjectId target;
+        private boolean done;
+
+        MovingRepository(Path gitDir, String moved, ObjectId target) throws IOException {
+            super(gitDir.toFile());
+            this.moved = moved;
+            this.target = target;
+        }
+
+        @Override
+        public RefUpdate updateRef(String ref, boolean detach) throws IOException {
+            if (detach && moved.equals(ref) && !done) {
+                done = true;
+                RefUpdate move = super.updateRef(ref, false);
+                move.setNewObjectId(target);
+                move.setForceUpdate(true);
+                move.disableRefLog();
+                assertEquals(RefUpdate.Result.FORCED, move.update(), "the fixture moves the reference");
+            }
+            return super.updateRef(ref, detach);
+        }
+    }
+
     private Fixture open(LocalRemote remote, StoreConfiguration configuration, TechnicalUser user) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var gitDir = temp.resolve(word() + ".git");
@@ -662,6 +693,61 @@ class StoreWriterDraftTest {
                         () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), result.outcome(),
                                 "the write is a retryable conflict"),
                         () -> assertNull(repository.exactRef(draftRef), "no draft is created"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-2: a discard whose draft a write moves between the read and the delete is a CONFLICT and keeps the draft")
+        void discardOfAMovedDraftIsAConflict() throws Exception {
+            var gitDir = bareRepository();
+            var author = Author.of(pseudonym());
+            var key = key(Kind.PER_DOCUMENT);
+            var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+            ObjectId other;
+            try (Repository writer = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
+                         .build()) {
+                other = commit(writer, StoreReferences.MAIN, word());
+                value(drafts(writer, Clock.fixed(time(), ZoneOffset.UTC)).write(author, key, put(word()), word()));
+            }
+
+            try (var repository = new MovingRepository(gitDir, draftRef, other)) {
+                var result = drafts(repository, Clock.fixed(time(), ZoneOffset.UTC)).discard(draftRef);
+
+                assertAll(
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), result.outcome(),
+                                () -> "the discard is a conflict: " + result),
+                        () -> assertEquals(other, Objects.requireNonNull(repository.exactRef(draftRef)).getObjectId(),
+                                "the draft is kept as the write left it"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-2: a discard whose draft reference cannot be read is FAILED, naming the reference and the class of the error only")
+        void discardOfAnUnreadableDraftIsFailed() throws Exception {
+            var gitDir = bareRepository();
+            var author = Author.of(pseudonym());
+            var key = key(Kind.PER_DOCUMENT);
+            var draftRef = value(StoreReferences.draft(author.pseudonym(), key));
+            // 40 characters that are no hexadecimal digits: JGit 7.8.1 RefDirectory.scanRef takes a shorter file for no
+            // reference, and throws an IOException (notARef) for one whose first 40 characters are no object id
+            var garbage = "z".repeat(Constants.OBJECT_ID_STRING_LENGTH);
+
+            try (Repository repository = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true)
+                         .build()) {
+                commit(repository, StoreReferences.MAIN, word());
+                Path loose = gitDir.resolve(draftRef);
+                Files.createDirectories(loose.getParent());
+                Files.writeString(loose, garbage + "\n");
+
+                var result = drafts(repository, Clock.fixed(time(), ZoneOffset.UTC)).discard(draftRef);
+
+                assertAll(
+                        () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(),
+                                () -> "the discard is a read failure: " + result),
+                        () -> assertEquals(draftRef + ": IOException", result.detail(),
+                                "the reference and the class of the error"),
+                        () -> assertEquals(garbage + "\n", Files.readString(loose),
+                                "the reference is left as it is"));
             }
         }
     }

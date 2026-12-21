@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -43,6 +44,7 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
@@ -52,6 +54,8 @@ import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * GDR-DIR-3: the view of the tip of one attempt of a person save reuses what the published index parsed
@@ -205,6 +209,77 @@ class TipViewTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-DIR-18: an entry file the tip of an attempt holds as a symbolic link holds no entry, subject hash or initials, and is neither read nor sized")
+    void shouldLeaveOutSymbolicLinkEntry(@Remote LocalRemote remote) throws Exception {
+        String linked = new Pseudonyms().next();
+        String path = PersonSave.path(linked);
+        String subjectHash = value(SubjectHash.of(AUTHORITY, word()));
+        var tip = commitOnMain(remote.repository(), Map.of(path, withInitials(subjectHash)), Set.of(path));
+        var index = value(PersonIndex.read(value(MainTip.read(remote.repository(), PersonIndex.SCOPE)), word(),
+                null));
+        String other = new Pseudonyms().next();
+
+        try (ObjectReader reader = remote.repository().newObjectReader()) {
+            var attempt = new CountingAttempt(remote.repository(), tip);
+            var objects = new CountingObjects(PersonSave.TipObjects.of(reader));
+            var view = PersonSave.TipView.of(attempt, index, objects);
+
+            var entry = view.entry(linked);
+            var holders = view.holdersOtherThan(subjectHash, other);
+            var initials = view.initialsOtherThan(other);
+
+            assertAll(
+                    () -> assertEquals(Optional.empty(), entry, "the link holds no entry"),
+                    () -> assertEquals(List.of(), holders, "no holder of its subject hash"),
+                    () -> assertEquals(Set.of(), initials, "and no initials"),
+                    () -> assertEquals(List.of(), objects.reads(), "the blob of the link is not read"),
+                    () -> assertEquals(0, objects.sizes(), "nor sized"),
+                    () -> assertEquals(1, attempt.modeListings(), "the modes are listed once per attempt"));
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(GitTreeEdit.Mode.class)
+    @DisplayName("GDR-DIR-18: the view of an attempt reads an entry file the tip holds as a regular or an executable file and leaves out a symbolic link, also one the published index parsed")
+    void shouldReadEntryFileByItsMode(GitTreeEdit.Mode mode, @Remote LocalRemote remote) throws Exception {
+        String pseudonym = new Pseudonyms().next();
+        String path = PersonSave.path(pseudonym);
+        String subjectHash = value(SubjectHash.of(AUTHORITY, word()));
+        var tip = commitOnMain(remote.repository(), Map.of(path, withInitials(subjectHash)));
+        var index = value(PersonIndex.read(value(MainTip.read(remote.repository(), PersonIndex.SCOPE)), word(),
+                null));
+        String other = new Pseudonyms().next();
+        boolean read = mode != GitTreeEdit.Mode.SYMLINK;
+
+        try (ObjectReader reader = remote.repository().newObjectReader()) {
+            var objects = new CountingObjects(PersonSave.TipObjects.of(reader));
+            var view = PersonSave.TipView.of(new CountingAttempt(remote.repository(), tip, Map.of(path, mode)), index,
+                    objects);
+
+            var entry = view.entry(pseudonym);
+            var holders = view.holdersOtherThan(subjectHash, other).stream()
+                    .map(found -> found.member().pseudonym()).toList();
+            var initials = view.initialsOtherThan(other);
+            int counted = view.entryFileCount();
+
+            assertAll(
+                    () -> assertEquals(read, entry.isPresent(), "the entry is read by its mode"),
+                    () -> assertEquals(read ? List.of(pseudonym) : List.of(), holders, "the holder of the hash"),
+                    () -> assertEquals(read ? Set.of("AB") : Set.of(), initials, "the initials it holds"),
+                    () -> assertEquals(read ? 1 : 0, counted,
+                            "the file counts against the limit of entry files as the reading counts it"),
+                    () -> assertEquals(List.of(), objects.reads(), "the published index answers, nothing is read"),
+                    () -> assertEquals(0, objects.sizes(), "nothing is sized"));
+        }
+    }
+
+    /** The content of a bound entry file holding a subject hash, a generated name and the initials {@code AB}. */
+    private static String withInitials(String subjectHash) {
+        return "subject-hash: " + subjectHash + "\nconfirmed: 2026-11-18\nname: " + word()
+                + "\nmemberships: []\ninitials: AB\nsince: 2026-11-17\n";
+    }
+
     /**
      * Three entry files on {@code main}: two bound entries and one the reading leaves out, and the subject hashes of
      * the bound ones.
@@ -272,6 +347,11 @@ class TipViewTest {
             return objects.blobId(commitId, path);
         }
 
+        @Override
+        public GitTreeEdit.@Nullable Mode mode(String commitId, String path) {
+            return objects.mode(commitId, path);
+        }
+
         int sizes() {
             return sizes.get();
         }
@@ -283,20 +363,46 @@ class TipViewTest {
 
     /**
      * An attempt without draft edits over a commit: the produced tree is the tip. It records every path whose tip
-     * content is read. It stays written by hand: it answers from the real objects of a commit, which a scripted answer
-     * would have to restate file by file.
+     * content is read and counts the listings of the tip's modes, which are those the commit holds its files in unless
+     * a test gives another mode for a path, so it reads one file as a regular file, an executable file and a symbolic
+     * link. It stays written by hand: it answers from the real objects of a commit, which a scripted answer would have
+     * to restate file by file.
      */
     private static final class CountingAttempt implements SaveStep.Attempt {
 
         private final Repository repository;
         private final String tip;
-        private final Map<String, String> files;
+        private final Map<String, String> files = new TreeMap<>();
+        private final Map<String, GitTreeEdit.Mode> fileModes = new TreeMap<>();
         private final List<String> reads = new ArrayList<>();
+        private final AtomicInteger modeListings = new AtomicInteger();
 
         CountingAttempt(Repository repository, ObjectId tip) throws IOException {
+            this(repository, tip, Map.of());
+        }
+
+        CountingAttempt(Repository repository, ObjectId tip, Map<String, GitTreeEdit.Mode> givenModes)
+                throws IOException {
             this.repository = repository;
             this.tip = tip.name();
-            this.files = blobIds(repository, tip);
+            try (var commits = new RevWalk(repository); var walk = new TreeWalk(repository)) {
+                walk.addTree(commits.parseCommit(tip).getTree());
+                walk.setRecursive(true);
+                while (walk.next()) {
+                    files.put(walk.getPathString(), walk.getObjectId(0).name());
+                    fileModes.put(walk.getPathString(), mode(walk.getRawMode(0)));
+                }
+            }
+            fileModes.putAll(givenModes);
+        }
+
+        /** The mode of a file of the bits of its tree entry. */
+        private static GitTreeEdit.Mode mode(int bits) {
+            if (FileMode.SYMLINK.equals(bits)) {
+                return GitTreeEdit.Mode.SYMLINK;
+            }
+            return FileMode.EXECUTABLE_FILE.equals(bits) ? GitTreeEdit.Mode.EXECUTABLE_FILE
+                    : GitTreeEdit.Mode.REGULAR_FILE;
         }
 
         @Override
@@ -345,8 +451,9 @@ class TipViewTest {
 
         @Override
         public Map<String, GitTreeEdit.Mode> tipModes(String directory) {
+            modeListings.incrementAndGet();
             Map<String, GitTreeEdit.Mode> modes = new TreeMap<>();
-            tipBlobIds(directory).keySet().forEach(path -> modes.put(path, GitTreeEdit.Mode.REGULAR_FILE));
+            tipBlobIds(directory).keySet().forEach(path -> modes.put(path, fileModes.get(path)));
             return modes;
         }
 
@@ -357,6 +464,11 @@ class TipViewTest {
 
         List<String> reads() {
             return List.copyOf(reads);
+        }
+
+        /** How often the modes of the tip were listed. */
+        int modeListings() {
+            return modeListings.get();
         }
 
         /** The blob id of a file of the tip. */
@@ -374,18 +486,6 @@ class TipViewTest {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-        }
-
-        private static Map<String, String> blobIds(Repository repository, ObjectId commit) throws IOException {
-            Map<String, String> ids = new TreeMap<>();
-            try (var commits = new RevWalk(repository); var walk = new TreeWalk(repository)) {
-                walk.addTree(commits.parseCommit(commit).getTree());
-                walk.setRecursive(true);
-                while (walk.next()) {
-                    ids.put(walk.getPathString(), walk.getObjectId(0).name());
-                }
-            }
-            return ids;
         }
     }
 }

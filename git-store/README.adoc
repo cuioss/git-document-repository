@@ -51,9 +51,10 @@ holds `store.binaries.max-size`
 |`FileSigningKeySource` |The built-in signing key source `file`: an OpenSSH Ed25519 key file
 |`AnchorProvider` |Service interface: obtains a proof that an object existed at a time, and verifies it
 |`SignedAnchorProvider` |The built-in anchor provider `signed`, the store's own timestamp
-|`PersonDirectory` |Service interface of the person directory: reads pseudonyms, entries and holders of a role; it
-has no write
-|`PersonEntry` |The entry of a pseudonym: `Member` or `FormerMember`
+|`PersonDirectory` |Service interface of the person directory: reads pseudonyms, entries, holders of a role and
+profile images; it has no write and answers no pair without an entry but for the save that writes it
+|`PersonEntry` |The entry of a pseudonym: `Member` (name, memberships, contacts, initials, image reference) or
+`FormerMember`
 |`Membership` |A pair of team and role of a person entry
 |`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners. Its
 binary content is reached through `binaries()`. Also `repository()`, the bare clone it opened, and `heldBranches()` with

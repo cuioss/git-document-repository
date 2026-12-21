@@ -16,11 +16,13 @@
 package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBlobOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.hookedSigning;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
+import static de.cuioss.git.document.directory.DirectoryFixtures.member;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
@@ -40,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -47,6 +50,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.store.BinaryContent;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
@@ -100,7 +104,14 @@ class IdentityScopeTest {
     void createKeepsItsPseudonymWhenTheHoldIsReplaced(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of("README.md", word()));
         var alias = word();
-        var persons = directoryOf(alias);
+        List<String> drawn = new CopyOnWriteArrayList<>();
+        var pseudonyms = new Pseudonyms();
+        var persons = value(GitPersonDirectory.from(tree(directory(alias), GitPersonDirectory.PROVIDER_ID), () -> {
+            String next = pseudonyms.next();
+            drawn.add(next);
+            return next;
+        }, () -> {
+        }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));
         String subject = word();
         AtomicReference<Runnable> beforeSign = new AtomicReference<>(() -> {
         });
@@ -108,26 +119,32 @@ class IdentityScopeTest {
                 persons, hookedSigning(beforeSign));
 
         try (opened) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             persons.login(AUTHORITY, subject);
-            String held = value(persons.pseudonym(AUTHORITY, subject));
+            // the pseudonym the login holds is never answered by pseudonym, so it is read from the source
+            String held = drawn.getLast();
             AtomicReference<String> seenByCreate = new AtomicReference<>();
-            AtomicReference<String> seenByOthers = new AtomicReference<>();
+            AtomicReference<String> replacing = new AtomicReference<>();
+            AtomicReference<StoreResult<String>> seenByOthers = new AtomicReference<>();
             beforeSign.set(() -> {
                 // another thread of the application ends the first login of the pair and starts a new one
                 value(persons.drop(AUTHORITY, subject));
                 persons.login(AUTHORITY, subject);
+                replacing.set(drawn.getLast());
                 seenByCreate.set(value(persons.pseudonym(AUTHORITY, subject)));
-                seenByOthers.set(value(CompletableFuture.supplyAsync(() -> persons.pseudonym(AUTHORITY, subject))
-                        .join()));
+                seenByOthers.set(CompletableFuture.supplyAsync(() -> persons.pseudonym(AUTHORITY, subject)).join());
             });
 
-            var created = persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, attestation());
+            var created = persons.create(AUTHORITY, subject, word(), MEMBERSHIPS, List.of(), attestation());
 
             assertAll(
                     () -> assertEquals(held, value(created), "the entry is created under the pseudonym of the create"),
                     () -> assertEquals(held, seenByCreate.get(), "the writes of the create resolve that pseudonym"),
-                    () -> assertNotEquals(held, seenByOthers.get(), "while the replaced hold names another one"),
+                    () -> assertNotEquals(held, replacing.get(), "while the replaced hold names another one"),
+                    () -> assertEquals(StoreOutcome.REFUSED, seenByOthers.get().outcome(),
+                            "which no other thread is answered"),
+                    () -> assertEquals(GitPersonDirectory.NO_BOUND_ENTRY, seenByOthers.get().detail(),
+                            "the pair has no entry for it"),
                     () -> assertEquals(held, value(persons.pseudonym(AUTHORITY, subject)), "afterwards it is bound"),
                     () -> assertTrue(
                             DirectoryFixtures.fileOnMain(remote.repository(), path(held)).isPresent(),
@@ -150,8 +167,9 @@ class IdentityScopeTest {
         try (opened) {
             var caller = Caller.of(AUTHORITY, word());
             var entry = new Pseudonyms().next();
-            // the resolution, the draft and the save are the lookups of the save: the third finds the pair bound
-            scripted.switchAfter(2);
+            // the resolution, the discard of a draft left behind, the draft and the save are the lookups of the save:
+            // the fourth finds the pair bound
+            scripted.switchAfter(3);
 
             var result = PersonSave.save(opened.writer(), opened.repository(), caller, entry, attestation(),
                     List.of(new GitTreeEdit.Put(path(entry), word().getBytes(StandardCharsets.UTF_8))), "create",
@@ -185,7 +203,7 @@ class IdentityScopeTest {
         var conflict = StoreResult.<String>passOn(GitResult.of(GitOutcome.CONFLICT, Caller.IDENTITY_CHANGED));
 
         try (opened) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             var bound = persons.failedSave(hash(subject), conflict);
             var unbound = persons.failedSave(hash(word()), conflict);
@@ -215,7 +233,7 @@ class IdentityScopeTest {
         var conflict = StoreResult.<String>passOn(GitResult.of(GitOutcome.CONFLICT, Caller.IDENTITY_CHANGED));
 
         try (opened) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             String bound = value(persons.pseudonym(AUTHORITY, subject));
             commitMissingBlobOnMain(opened.repository(), path(new Pseudonyms().next()));
 
@@ -249,15 +267,15 @@ class IdentityScopeTest {
         var opened = openPersons(remote, alias, tree(directory(alias), SCRIPTED_ID), temp, scripted);
 
         try (opened) {
-            value(persons.attach(opened.writer(), opened.repository()));
+            value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
             var administrator = Caller.of(AUTHORITY, word());
 
             // every write first resolves the administrator for the check, and the save resolves the pair again
             scripted.switchAfter(1);
-            var prefilled = persons.saveUnbound(administrator, attestation(), word(), MEMBERSHIPS);
+            var prefilled = persons.saveUnbound(administrator, attestation(), word(), MEMBERSHIPS, List.of());
             scripted.switchAfter(1);
             var changed = persons.save(administrator, attestation(),
-                    new PersonEntry.Member(unbound, word(), MEMBERSHIPS));
+                    member(unbound, word(), MEMBERSHIPS));
             scripted.switchAfter(1);
             var confirmed = persons.confirm(bound, administrator, attestation());
             scripted.switchAfter(1);
@@ -315,6 +333,11 @@ class IdentityScopeTest {
 
         @Override
         public StoreResult<List<String>> holders(String team, String role) {
+            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
+        }
+
+        @Override
+        public StoreResult<BinaryContent> image(String pseudonym) {
             return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
         }
     }

@@ -16,10 +16,10 @@
 package de.cuioss.git.document.directory;
 
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
+import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
-import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
@@ -28,17 +28,22 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static de.cuioss.git.document.directory.PersonSave.path;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -49,6 +54,7 @@ import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Draft;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -61,9 +67,13 @@ import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.InvalidObjectIdException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.treewalk.TreeWalk;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -83,6 +93,17 @@ class PersonSaveTest {
 
     @TempDir
     Path temp;
+
+    /**
+     * The caller of the saves: a pair whose bound entry every commit of a test carries, since a pair without an entry
+     * authors no write.
+     */
+    private final DirectoryFixtures.SeededAdministrator seeded = DirectoryFixtures.SeededAdministrator.of(AUTHORITY);
+
+    /** Commits the files and the caller's entry onto {@code main} of the remote. */
+    private ObjectId commit(LocalRemote remote, Map<String, String> files) throws IOException {
+        return commitOnMain(remote.repository(), seeded.with(files));
+    }
 
     private static List<GitTreeEdit> put(String path, String content) {
         return List.of(new GitTreeEdit.Put(path, content.getBytes(StandardCharsets.UTF_8)));
@@ -108,8 +129,8 @@ class PersonSaveTest {
         var persons = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {
         }));
         var opened = openPersons(remote, alias, tree, temp, persons);
-        value(persons.attach(opened.writer(), opened.repository()));
-        return new Persons(opened, loggedIn(persons, AUTHORITY));
+        value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
+        return new Persons(opened, seeded.caller());
     }
 
     @Test
@@ -119,12 +140,12 @@ class PersonSaveTest {
         String former = "name: " + word() + "\n";
         String refused = "name: " + word() + word() + "\n";
         String other = "name: " + word() + word() + word() + "\n";
-        commitOnMain(remote.repository(), Map.of(path(entry), former));
+        commit(remote, Map.of(path(entry), former));
 
         try (var persons = attached(remote)) {
             var first = persons.save(entry, refused,
                     tip -> new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null));
-            commitOnMain(remote.repository(), Map.of(path(entry), other));
+            commit(remote, Map.of(path(entry), other));
 
             var again = persons.save(entry, former, tip -> new PersonSave.Proceed(List.of()));
 
@@ -139,40 +160,206 @@ class PersonSaveTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-3: a draft another writer adds before the second run is kept and the save is a conflict")
+    // the first check, on the clone's tip before the first run writes its draft, lets another writer commit the same
+    // value on main and fetches it, so the draft is written on a tip that holds it already, the store finds the draft
+    // unchanged, asks no step and the save runs a second time; that run's
+    // edits change nothing on the clone, so it checks the fetched tip, where a draft is added and the check adds an
+    // edit, and it writes its draft with newDraft, which keeps the added one
+    @DisplayName("GDR-DIR-3: a draft another writer adds before the second run writes is kept and the save is a conflict")
     void shouldKeepADraftAddedBetweenTheTwoRuns(@Remote LocalRemote remote) throws Exception {
         String entry = new Pseudonyms().next();
         String former = "name: " + word() + "\n";
-        String refused = "name: " + word() + word() + "\n";
-        String other = "name: " + word() + word() + word() + "\n";
+        String saved = "name: " + word() + word() + "\n";
         String concurrent = "name: " + word() + word() + word() + word() + "\n";
-        commitOnMain(remote.repository(), Map.of(path(entry), former));
+        commit(remote, Map.of(path(entry), former));
 
         try (var persons = attached(remote)) {
-            persons.save(entry, refused, tip -> new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null));
-            commitOnMain(remote.repository(), Map.of(path(entry), other));
             var writer = persons.opened().writer();
             var key = new DocumentKey(PersonSave.PERSONS, entry);
             var checks = new AtomicInteger();
             var added = new AtomicReference<String>();
+            var moved = new AtomicReference<ObjectId>();
 
-            var again = persons.save(entry, former, tip -> {
-                // the second check is that of the second run, before it writes its draft
-                if (checks.incrementAndGet() == 2) {
-                    added.set(value(writer.draft(persons.caller(), key, put(path(entry), concurrent), "concurrent")));
+            var again = persons.save(entry, saved, tip -> {
+                int check = checks.incrementAndGet();
+                if (check == 1) {
+                    try {
+                        moved.set(commit(remote, Map.of(path(entry), saved)));
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                    value(writer.fetch());
+                    return new PersonSave.Proceed(List.of());
                 }
-                return new PersonSave.Proceed(List.of());
+                added.set(value(writer.draft(persons.caller(), key, put(path(entry), concurrent), "concurrent")));
+                return new PersonSave.Proceed(put("README.md", word()));
             });
 
             var author = value(writer.pseudonym(persons.caller()));
             var failed = assertInstanceOf(PersonSave.Failed.class, again, () -> "the save is a conflict: " + again);
             assertAll(
+                    () -> assertEquals(2, checks.get(), "the second run checked the fetched tip"),
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), failed.result().outcome()),
                     () -> assertEquals(List.of(added.get()),
                             value(writer.drafts(author)).stream().map(Draft::commitId).toList(),
                             "the added draft is kept as it was written"),
-                    () -> assertEquals(other, fileOnMain(remote.repository(), path(entry)).orElse(""),
-                            "main is unchanged"));
+                    () -> assertEquals(moved.get(), mainCommit(remote.repository()).getId(), "main is unchanged"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-3: a save discards the draft a refused save of the same entry left, so it commits only its own edits")
+    void shouldDiscardTheDraftARefusedSaveLeft(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String other = new Pseudonyms().next();
+        String former = "name: " + word() + "\n";
+        String changed = "name: " + word() + word() + "\n";
+        commit(remote, Map.of(path(entry), former));
+
+        try (var persons = attached(remote)) {
+            var refused = PersonSave.save(persons.opened().writer(), persons.opened().repository(), persons.caller(),
+                    entry, attestation(), List.of(new GitTreeEdit.Put(path(entry), changed.getBytes(
+                            StandardCharsets.UTF_8)), new GitTreeEdit.Put(path(other), former.getBytes(
+                            StandardCharsets.UTF_8))), "save", null,
+                    tip -> new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null));
+
+            var again = persons.save(entry, changed, tip -> new PersonSave.Proceed(List.of()));
+
+            assertInstanceOf(PersonSave.Refused.class, refused, "the refused save leaves its draft");
+            assertInstanceOf(PersonSave.Saved.class, again, () -> "the save succeeds: " + again);
+            assertAll(
+                    () -> assertEquals(changed, fileOnMain(remote.repository(), path(entry)).orElse(""),
+                            "main holds the edit of the save"),
+                    () -> assertTrue(fileOnMain(remote.repository(), path(other)).isEmpty(),
+                            "and not the other file the left draft put"));
+        }
+    }
+
+    @Test
+    // a loose draft reference whose first 40 characters are no object id: JGit 7.8.1 RefDirectory.scanRef reads it as an
+    // IOException (notARef), so the discard the first run makes before its draft fails
+    @DisplayName("GDR-DIR-3: a save whose discard of the author's draft fails ends as FAILED and writes nothing")
+    void shouldWriteNothingWhenTheDiscardFails(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String former = "name: " + word() + "\n";
+        String changed = "name: " + word() + word() + "\n";
+        ObjectId tip = commit(remote, Map.of(path(entry), former));
+
+        try (var persons = attached(remote)) {
+            var clone = persons.opened().repository();
+            String author = value(persons.opened().writer().pseudonym(persons.caller()));
+            String draftRef = value(StoreReferences.draft(author, new DocumentKey(PersonSave.PERSONS, entry)));
+            String garbage = "z".repeat(Constants.OBJECT_ID_STRING_LENGTH) + "\n";
+            Path loose = clone.getDirectory().toPath().resolve(draftRef);
+            Files.createDirectories(loose.getParent());
+            Files.writeString(loose, garbage);
+
+            var result = persons.save(entry, changed, onTip -> new PersonSave.Proceed(List.of()));
+
+            var failed = assertInstanceOf(PersonSave.Failed.class, result, () -> "the save fails: " + result);
+            assertAll(
+                    () -> assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), failed.result().outcome(),
+                            "the failure of the discard, passed on"),
+                    () -> assertEquals(draftRef + ": IOException", failed.result().detail(),
+                            "naming the reference and the class of the error only"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(former, fileOnMain(remote.repository(), path(entry)).orElse(""),
+                            "main keeps the entry"),
+                    () -> assertEquals(garbage, Files.readString(loose),
+                            "and no draft is written"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-17: a put by blob id is saved with an upload made for its draft, and putting the same blob again uploads nothing and writes nothing")
+    void shouldSavePutBlobAndCompareByBlobId(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String imagePath = ProfileImage.path(entry, ProfileImage.Format.PNG);
+        byte[] image = ProfileImages.Sample.PNG.build();
+        String blobId = new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, image).name();
+        commit(remote, Map.of(path(entry), "name: " + word() + "\n"));
+
+        try (var persons = attached(remote)) {
+            var uploads = new AtomicInteger();
+            PersonSave.Uploads upload = () -> {
+                uploads.incrementAndGet();
+                var uploaded = persons.opened().writer().binaries().upload(new ByteArrayInputStream(image),
+                        image.length, ProfileImage.MAX_BYTES, ProfileImage.uploadCheck(ProfileImage.Format.PNG));
+                return StoreResult.ok(Map.of(imagePath, value(uploaded)));
+            };
+            List<GitTreeEdit> edits = List.of(new GitTreeEdit.PutBlob(imagePath, blobId));
+
+            var first = PersonSave.save(persons.opened().writer(), persons.opened().repository(), persons.caller(),
+                    entry, attestation(), edits, upload, "save", null, tip -> new PersonSave.Proceed(List.of()));
+            ObjectId afterFirst = mainCommit(remote.repository()).getId();
+            int uploadsOfFirst = uploads.get();
+            var again = PersonSave.save(persons.opened().writer(), persons.opened().repository(), persons.caller(),
+                    entry, attestation(), edits, upload, "save", null, tip -> new PersonSave.Proceed(List.of()));
+
+            var saved = assertInstanceOf(PersonSave.Saved.class, first, () -> "the put is saved: " + first);
+            var unchanged = assertInstanceOf(PersonSave.Saved.class, again, () -> "the same put: " + again);
+            assertAll(
+                    () -> assertTrue(saved.written(), "the first save writes a commit"),
+                    () -> assertEquals(1, uploadsOfFirst, "one upload for its draft"),
+                    () -> assertEquals(ObjectId.fromString(blobId), blobOn(remote.repository(), imagePath),
+                            "main holds the blob by its id"),
+                    () -> assertFalse(unchanged.written(), "the same blob again writes nothing"),
+                    () -> assertEquals(1, uploads.get(), "and uploads nothing"),
+                    () -> assertEquals(afterFirst, mainCommit(remote.repository()).getId(), "no commit"));
+        }
+    }
+
+    @Test
+    // a symbolic link whose target is the bytes of the image has the blob id of the image, but the binaries of the store
+    // read regular and executable files only, so the link must give way to an image file of the same blob
+    @DisplayName("GDR-DIR-17: a put by blob id over a symbolic link of the same blob replaces it by a regular file, which then counts as unchanged")
+    void shouldReplaceSymbolicLinkOfTheSameBlob(@Remote LocalRemote remote) throws Exception {
+        String entry = new Pseudonyms().next();
+        String imagePath = ProfileImage.path(entry, ProfileImage.Format.PNG);
+        byte[] image = ProfileImages.Sample.PNG.build();
+        String blobId = new ObjectInserter.Formatter().idFor(Constants.OBJ_BLOB, image).name();
+        Map<String, byte[]> files = new TreeMap<>();
+        seeded.with(Map.of(path(entry), "name: " + word() + "\n"))
+                .forEach((file, text) -> files.put(file, text.getBytes(StandardCharsets.UTF_8)));
+        files.put(imagePath, image);
+        DirectoryFixtures.commitBytesOnMain(remote.repository(), files, Set.of(imagePath));
+
+        try (var persons = attached(remote)) {
+            PersonSave.Uploads upload = () -> StoreResult.ok(Map.of(imagePath, value(persons.opened().writer()
+                    .binaries().upload(new ByteArrayInputStream(image), image.length, ProfileImage.MAX_BYTES,
+                    ProfileImage.uploadCheck(ProfileImage.Format.PNG)))));
+            List<GitTreeEdit> edits = List.of(new GitTreeEdit.PutBlob(imagePath, blobId));
+
+            var first = PersonSave.save(persons.opened().writer(), persons.opened().repository(), persons.caller(),
+                    entry, attestation(), edits, upload, "save", null, tip -> new PersonSave.Proceed(List.of()));
+            ObjectId afterFirst = mainCommit(remote.repository()).getId();
+            var again = PersonSave.save(persons.opened().writer(), persons.opened().repository(), persons.caller(),
+                    entry, attestation(), edits, upload, "save", null, tip -> new PersonSave.Proceed(List.of()));
+
+            var replaced = assertInstanceOf(PersonSave.Saved.class, first, () -> "the put is saved: " + first);
+            var unchanged = assertInstanceOf(PersonSave.Saved.class, again, () -> "the same put: " + again);
+            assertAll(
+                    () -> assertTrue(replaced.written(), "the link is replaced by a commit"),
+                    () -> assertEquals(FileMode.REGULAR_FILE, modeOn(remote.repository(), imagePath),
+                            "main holds a regular file at the path"),
+                    () -> assertEquals(ObjectId.fromString(blobId), blobOn(remote.repository(), imagePath),
+                            "of the blob of the image"),
+                    () -> assertFalse(unchanged.written(), "the regular image again writes nothing"),
+                    () -> assertEquals(afterFirst, mainCommit(remote.repository()).getId(), "no commit"));
+        }
+    }
+
+    /** The mode of a file on the tip of {@code main}, or {@link FileMode#MISSING} when it holds none there. */
+    private static FileMode modeOn(Repository repository, String path) throws IOException {
+        try (var walk = TreeWalk.forPath(repository, path, mainCommit(repository).getTree())) {
+            return walk == null ? FileMode.MISSING : walk.getFileMode(0);
+        }
+    }
+
+    /** The blob id of a file on the tip of {@code main}, or the zero id when it holds none there. */
+    private static ObjectId blobOn(Repository repository, String path) throws IOException {
+        try (var walk = TreeWalk.forPath(repository, path, mainCommit(repository).getTree())) {
+            return walk == null ? ObjectId.zeroId() : walk.getObjectId(0);
         }
     }
 
@@ -188,7 +375,7 @@ class PersonSaveTest {
         var directory = value(GitPersonDirectory.from(tree, new Pseudonyms()::next, () -> {
         }));
         var opened = openPersons(remote, alias, tree, temp, directory);
-        value(directory.attach(opened.writer(), opened.repository()));
+        value(directory.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
         try (var persons = new Persons(opened, Caller.of(AUTHORITY, word()))) {
             var result = persons.save(entry, held, view -> new PersonSave.Proceed(List.of()));
@@ -294,7 +481,7 @@ class PersonSaveTest {
     void shouldWriteNoDraftForAnUnchangedSave(@Remote LocalRemote remote) throws Exception {
         String entry = new Pseudonyms().next();
         String held = "name: " + word() + "\n";
-        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(entry), held));
+        ObjectId tip = commit(remote, Map.of(path(entry), held));
 
         try (var persons = attached(remote)) {
             var author = value(persons.opened().writer().pseudonym(persons.caller()));

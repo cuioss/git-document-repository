@@ -7,8 +7,8 @@
 
 Every document needs an owner, an assessor or a responsible team. Names put personal data into the history; free
 text puts "Payments", "payments team" and "Team Payment" into three documents meaning the same. This concept describes
-the master data documents refer to by stable ids. These are catalogs of roles, teams, application entries and tags,
-and a small directory of persons under pseudonyms. It also describes how an application searches them.
+the master data documents refer to by stable ids. These are catalogs of roles, teams, communication types,
+application entries and tags, and a small directory of persons under pseudonyms. It also describes how an application searches them.
 
 == Scope of the First Iteration
 
@@ -38,11 +38,14 @@ content (repository, directory.repository)
   kinds.yaml, schemas, workflows, templates   ← configuration, not personal
   catalog/roles.yaml            ← catalog of roles, not personal
   catalog/teams.yaml            ← catalog of teams, not personal
+  catalog/communication-types.yaml  ← catalog of communication types, not personal
   catalog/…                     ← for example, catalogs and tag catalogs the application declares, not personal
   documents                     ← the documents of every kind
 
 persons (repository, directory.persons.repository)
-  persons/<pseudonym>.yaml      ← one entry per person: name, memberships, hash of the login, no authority, no subject
+  persons/<pseudonym>.yaml      ← one entry per person: name, memberships, contacts, initials, image reference,
+                                  hash of the login, no authority, no subject
+  persons/<pseudonym>.<format>  ← the person's profile image, png, jpeg or webp, optional
   erasures.yaml                 ← erased pseudonyms with their date and memberships, no name
   refs/heads/<collection>/<pseudonym>  ← planned inbox: one branch per recipient, not a path on main
 ----
@@ -50,8 +53,8 @@ persons (repository, directory.persons.repository)
 The inbox in the listing is design of the planned module `git-messaging-inbox`
 (xref:messaging.adoc#_the_local_inbox[Messaging, The Local Inbox]).
 
-* *Roles and teams* lie at the fixed paths above; an application catalog at the path its configuration names,
-  `catalog/` being only a convention.
+* *Roles, teams and communication types* lie at the fixed paths above; an application catalog at the path its
+  configuration names, `catalog/` being only a convention.
 * *Catalogs* are widely readable, without personal data. They lie in `content`; ADR-0012 gives the reasons.
 * *Person entries*, one file each against save conflicts, belong to the default person directory `git`. An organisation
   can also plug in its own source
@@ -105,7 +108,8 @@ layout of `git-forms` (xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[`git-for
 Serialisation]). Today `git-directory` reads them with its own bounded YAML reader and checks itself:
 
 * the common fields `id`, `name`, `description`, `retired`;
-* for roles and teams: no further field except a team's `parent`, which names another team without a cycle.
+* for roles and teams: no further field except a team's `parent`, which names another team without a cycle;
+* for communication types: the required `pattern` (<<_communication_types_and_contacts>>).
 
 By design, every entry gains optional fields, roles and teams included: see <<_catalog_files>>,
 <<_display_attributes>> and <<_tags_on_catalog_entries>>.
@@ -349,7 +353,7 @@ image::../resources/diagrams/tag-catalog-and-search.svg["Tags: the tag catalog i
 * *The text criterion* of `PersonQuery` matches name or initials; that of `CatalogQuery` matches the plain name or any
   per-language name. The text is contained in the value, a prefix included, ignoring case and diacritics.
 * *A blank or over-long text is `MALFORMED`.* The implementing module sets and documents the length bound.
-* *The initials* are the unique initials PLAN-07 adds to a person entry (design). The text never appears in a log line
+* *The initials* are the unique initials of a person entry (<<_initials>>). The text never appears in a log line
   (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 * *The membership criterion* `anyMembership` of `PersonQuery` takes memberships, pairs of team and role. It matches a
   person holding any of them.
@@ -372,8 +376,8 @@ Source: the design of ADR-0010 and ADR-0013.
 
 == The Directory of Persons
 
-A person entry holds a name and memberships under a pseudonym; authority and subject are never stored
-(xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]):
+A person entry holds a name, memberships, contacts, initials and the reference to a profile image under a pseudonym;
+authority and subject are never stored (xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]):
 
 [source,yaml]
 ----
@@ -385,6 +389,16 @@ memberships:                     # role per team, not global
     role: role:security-champion
   - team: team:payments
     role: role:developer
+contacts:                        # optional; each names a communication type
+  - type: email
+    value: <address>
+    preferred: true
+  - type: phone
+    value: <number>
+initials: AB                     # unique among the current members
+image:                           # optional; the file persons/<pseudonym>.png beside the entry
+  format: png
+  id: 3b18…c0de                  # the blob id of the image file
 since: 2026-11-12
 confirmed: 2026-11-12            # date of the last confirmation
 ----
@@ -394,10 +408,90 @@ team Y". Not only the name is personal: pseudonym, team and role together often 
 commits and documents carry only the pseudonym; xref:data-protection.adoc[Data Protection] covers protection and
 erasure. The field `tags` of <<_tags_on_persons>> joins the entry with PLAN-19.
 
+The name and memberships of a bound entry stay as the first login entered them. Contacts, initials and image change
+at any time, each by an attested write of its own, by the person or an administrator (owner, 2026-12-18).
+
+=== Communication Types and Contacts
+
+How a person is reached is a list of contacts, each of a communication type from the catalog `communication-type`
+(owner, 2026-12-07 and 2026-12-08; xref:../requirements/git-directory.adoc#GDR-DIR-16[GDR-DIR-16]). The catalog is the
+list file `catalog/communication-types.yaml` in `content`, edited like any other catalog. The libraries ship no type,
+only this example:
+
+[source,yaml]
+----
+# catalog/communication-types.yaml (example)
+- id: email
+  name: E-mail
+  pattern: '[^@\s]+@[^@\s]+'
+- id: phone
+  name: Phone
+  pattern: '\+?[0-9 ]+'
+- id: mobile
+  name: Mobile
+  pattern: '\+?[0-9 ]+'
+----
+
+The patterns are examples, as the types are; the tests check against the same shapes
+(`DirectoryFixtures.COMMUNICATION_TYPES` of `git-directory`).
+
+* *A pattern per type* (owner, 2026-12-18): a Java regular expression that matches a contact value whole. A type
+  without one, or with one that does not compile, makes the catalog unreadable.
+* *Several contacts of one type*, at most one of them `preferred: true`.
+* *No `internal` value.* Every person is reachable internally by pseudonym, so the address of the planned inbox is no
+  contact. An application may still name a type `internal`; the libraries give the id no meaning.
+* *Retire, not delete*, as for every catalog: a retired type is not newly set, and a contact a person already holds
+  of it stays.
+* *Read by messaging without `git-directory`.* The entry the interface `PersonDirectory` returns holds the contacts, so
+  the planned module `git-messaging` maps the type ids to its channels and reads an address through it
+  (xref:messaging.adoc[Messaging]).
+* *Confirmed with the entry.* The periodic confirmation (<<_staying_current>>) covers the contacts.
+
+=== Profile Image
+
+A person may hold one profile image, which the user provides and an application shows; how it renders, crops or falls
+back is the application's matter (owner, 2026-12-07 and 2026-12-08;
+xref:../requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17]).
+
+* *PNG, JPEG or WebP*, never SVG, which can carry script. At most 256 KiB, width and height at most 4096 pixels each,
+  read from the file header (owner, 2026-12-18). The libraries decode nothing and re-encode nothing.
+* *No location or camera data.* Before storing, the module removes the text, `EXIF` and `XMP` parts of the file in
+  its own code, losslessly. Of a JPEG it keeps what the display needs (owner, 2026-12-20): the JFIF header without its
+  thumbnail, the colour profile and the Adobe colour segment, and of the Exif part only the orientation, in a segment it
+  rebuilds
+  (xref:../../git-directory/doc/design.adoc#GDR-DIR-17[`git-directory` Design, GDR-DIR-17]).
+* *A file beside the entry*, `persons/<pseudonym>.<format>`, versioned and signed like it. The entry holds only the
+  reference `image: {format, id}`; the image is read as a stream, never into the in-memory index.
+* *Erased with the entry.* The image stays in the Git history, as an erased entry does
+  (xref:data-protection.adoc[Data Protection]).
+
+=== Initials
+
+When a person has no image, an application shows a variant built from the name. For it the directory gives every
+current member unique initials of letters `A`-`Z` (owner, 2026-12-07 and 2026-12-08;
+xref:../requirements/git-directory.adoc#GDR-DIR-18[GDR-DIR-18]):
+
+. The first letters of the first and the last part of the name, `Ada Byron` giving `AB`.
+. Three letters: the first, a middle and the last letter of the name.
+. Any free two letters, those starting with the first letter before the others.
+. Longer combinations, up to six letters, by the same rules.
+
+Diacritics are removed first: Unicode NFD splits a letter such as `É` into its base letter and its mark, the mark is
+dropped, and the few letters NFD does not decompose, such as `Ø`, `Ł`, `Æ` and `Þ`, are replaced by ASCII letters from
+a table of their own, so `Élodie Ørsted` gives `EO`. NFD is the canonical decomposition of
+link:https://www.unicode.org/reports/tr15/[Unicode Standard Annex #15, Unicode Normalization Forms] (revision 58, for
+Unicode 18.0.0), which applies the `Decomposition_Mapping` values of `UnicodeData.txt`; in that file of Unicode 18.0.0,
+`É` (U+00C9) maps to `E` (U+0045) and the combining acute accent (U+0301), while `Ø` (U+00D8), `Ł` (U+0141), `Æ`
+(U+00C6) and `Þ` (U+00DE) have no decomposition (both checked on 2026-12-20). A name without letters takes its initials
+from its pseudonym. The initials are assigned once, when the entry is created, a prefilled entry included, and stay
+when another person joins or the entry is bound. A person or an administrator may change them to free ones; an erasure
+frees them. Colours and shapes stay with the application.
+
 === Prefilled Entries
 
 An operator can prefill the directory, for example from an organisation chart, so documents name responsibilities
-before people log in. A prefilled entry is *unbound*: pseudonym, name and memberships, but no subject hash.
+before people log in. A prefilled entry is *unbound*: pseudonym, name, memberships and initials, possibly contacts and
+an image, but no subject hash.
 Documents refer to it like to any other, but it authors no save until bound. An administrator saves it on `main` with
 at least one membership and keeps it current until bound, since only a matching membership leads a first login to it
 (xref:../requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]).
@@ -412,14 +506,17 @@ xref:../requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3]):
 . *Look up.* After its own login the application calls the person directory with the user's authority and subject.
   The pair is the key, a subject being unique only within its authority; what an authority is (a token issuer or other
   identity source) is the application's choice. Without a bound entry for the pair's hash, an entry is required and a
-  random pseudonym is held in memory until it is saved.
+  random pseudonym is held in memory for the create that ends the first login. The pair has no pseudonym yet: until
+  its entry is saved, the directory refuses its pair to every write but the save that makes the entry, so the store
+  writes nothing else for it, on any thread (operator, 2026-12-16).
 . *Enter.* The application's form, prefilled with what it knows (for example the name from its login), lets the user
-  confirm the name and pick team and role; a missing catalog entry can be requested.
+  confirm the name, pick team and role and enter contacts; a missing catalog entry can be requested.
 . *Offer unbound entries.* The application lists the unbound entries holding at least one entered membership, with
   name and memberships. The user chooses *bind* to one or *create* a new entry.
 . *Save* on `main`, signed like every commit, without finalize; the entry is valid at once. Binding writes subject
-  hash and entered data into the chosen entry, whose pseudonym the user takes over. Creating saves a new entry under
-  the held pseudonym.
+  hash and entered data into the chosen entry, whose pseudonym, initials and image the user takes over. Creating saves
+  a new entry under the held pseudonym, with initials assigned. From then on the pair's writes are authored by the
+  entry's pseudonym.
 
 An instance offers a bound entry until it reads the binding commit. Binding it then is refused at the check if another
 subject holds it; if the same subject does, the answer is its pseudonym, so a retry is no error.
@@ -433,8 +530,9 @@ session end, of which the module learns nothing. At most 10000 are held: without
 after 10000 distinct interrupted ones
 (xref:../../git-directory/doc/design.adoc#GDR-DIR-2[`git-directory`, GDR-DIR-2]).
 
-No write changes the name or memberships of a bound entry. Only confirmation, erasure and, by design, the write of
-its tags change it; see <<_staying_current>> and <<_tags_on_persons>>.
+No write changes the name or memberships of a bound entry. Only confirmation, erasure, the writes of its contacts,
+initials and image and, by design, the write of its tags change it; see <<_staying_current>>,
+<<_communication_types_and_contacts>>, <<_profile_image>>, <<_initials>> and <<_tags_on_persons>>.
 
 [CAUTION]
 ====
@@ -443,8 +541,8 @@ meant for someone else and appear as the person documents name. The binding comm
 pseudonym and the application's attestation, so it can be traced and corrected, not prevented.
 ====
 
-With the operator's own source (directory service, SCIM, LDAP) there is no entry form; names and memberships are
-maintained there.
+With the operator's own source (directory service, SCIM, LDAP) there is no entry form; names, memberships and
+contacts are maintained there.
 
 === Staying Current
 
@@ -457,8 +555,8 @@ Self-entered data age as teams change. Two measures counter this:
   (link:https://learn.microsoft.com/en-us/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups[Microsoft
   Entra ID: SCIM provisioning]).
 * *Periodic confirmation*, "Is your team still right?": the default provider lists bound entries confirmed longer ago
-  than the configured interval, for example a year, and records confirmations
-  (xref:../requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5]). Asking again after a reorganisation is the
+  than the configured interval, for example a year, and records confirmations, each of which may also replace the
+  contacts (xref:../requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5]). Asking again after a reorganisation is the
   application's call.
 
 == What It Means for the Architecture

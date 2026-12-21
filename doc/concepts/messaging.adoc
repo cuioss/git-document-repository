@@ -11,9 +11,10 @@ the tasks a workflow computes. The decisions are recorded in
 xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014].
 
 Everything here is design. The two modules `git-messaging` and `git-messaging-inbox` do not exist yet. They build on
-further designs:
+the person directory of `git-directory`, which holds the contacts of a person and the catalog `communication-type`
+since PLAN-07 (xref:../requirements/git-directory.adoc#GDR-DIR-16[GDR-DIR-16]), and on further designs:
 
-* the person directory work of PLAN-03, and the contacts and communication-type catalog of PLAN-07;
+* the person directory work of PLAN-03;
 * the workflow model of PLAN-15 and PLAN-16, with its `notify` key;
 * the person search of PLAN-19;
 * the document search of PLAN-20.
@@ -78,10 +79,10 @@ D3). It replaces the signature `send(sender, attestation, body, types...)` of th
 named no recipients. The signatures are a sketch; the module fixes them.
 
 * *The sender* is `(authority, subject)`. `PersonDirectory` resolves it to its pseudonym (D4), as
-  xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19] requires of every save and `git-store` does not do
-  yet.
+  xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19] requires of every save and `git-store` does for
+  every draft, save and finalize.
 * *A technical sender*, such as the application's scheduler, needs a person entry before it sends. The application
-  creates it. Without one, its pseudonym is held in memory only and no longer resolves after a restart
+  creates it. Without one, the directory refuses its pair, also during a first login, so it can send nothing
   (xref:../requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3]).
 * *The attestation* goes with every internal delivery, which is a signed save like every other
   (xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
@@ -89,7 +90,10 @@ named no recipients. The signatures are a sketch; the module fixes them.
   nothing, with the outcome `UNKNOWN_RECIPIENT`. A recipient the directory cannot answer for receives nothing, with
   the directory's outcome, such as `UNAVAILABLE` (D17).
 * *The address* of a type is the recipient's `preferred` contact of that type, else the first in entry order (D9).
-  The contacts belong to the person entry of PLAN-07. `INTERNAL` needs none: it reaches every person by pseudonym.
+  The contacts are those of the person entry, each with a type, a value and the flag `preferred`; an entry may hold
+  several contacts of one type, at most one of them `preferred`
+  (xref:../requirements/git-directory.adoc#GDR-DIR-16[GDR-DIR-16]); `PersonDirectory.entry` returns them in entry
+  order. `INTERNAL` needs none: it reaches every person by pseudonym.
 
 === Fallback
 
@@ -109,8 +113,11 @@ The library delivers each message once (D8). A failed or unavailable channel nev
 nothing is retried. Only the application knows whether a second message is wanted, so it decides from the outcomes.
 
 For the inbox this means that a later send must not deliver the message of a failed one. The same holds for a mark done
-that failed or ended as a conflict (D24). A failed save keeps its draft, and `git-store` offers no way to discard one
-today. PLAN-10 designs how the inbox avoids reusing it.
+that failed or ended as a conflict (D24). A failed save keeps its draft. `git-store` discards one with
+`StoreWriter.discardDraft(caller, key)`, which deletes the caller's draft of a document, `OK` also where there is none,
+so a following `newDraft` writes only the edits of its own call
+(xref:../../git-store/doc/usage.adoc[`git-store` usage]). PLAN-10 designs how the inbox uses it, or otherwise avoids
+reusing the draft of a failed send, so a later send delivers no message of a failed one.
 
 == Channels and the SPI
 

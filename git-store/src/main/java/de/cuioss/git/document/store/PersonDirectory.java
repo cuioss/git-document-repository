@@ -18,7 +18,8 @@ package de.cuioss.git.document.store;
 import java.util.List;
 
 /**
- * The service interface of the person directory (GDR-STORE-19): pseudonyms, person entries and holders of a role.
+ * The service interface of the person directory (GDR-STORE-19): pseudonyms, person entries, holders of a role and
+ * profile images.
  * <p>
  * The interface only reads. Writing entries, a first login, binding and erasure are operations of a concrete provider,
  * not of this interface; a provider over the operator's own source of persons writes nothing.
@@ -34,8 +35,8 @@ import java.util.List;
  * subject receives a new pseudonym, not linked to the erased one. Outside the provider's own entries, the store writes
  * no data it obtains from the provider into a repository except pseudonyms.
  * <p>
- * Every operation returns a {@link StoreResult}. A detail never carries a name, a subject or an e-mail address
- * (GDR-NFR-3).
+ * Every operation returns a {@link StoreResult}. A detail never carries a name, a subject, an e-mail address or a
+ * contact value (GDR-NFR-3).
  * <p>
  * A provider reports every failure it expects, a source that cannot be read included, as a {@link StoreResult}, for
  * example {@link StoreOutcome#UNAVAILABLE}, and throws nothing beyond the {@link NullPointerException} of a
@@ -54,20 +55,22 @@ public interface PersonDirectory {
     String id();
 
     /**
-     * Returns the pseudonym of an authority and a subject: that of the pair's entry, or one the provider holds for a
-     * first login of the pair in progress. It assigns none. A pair with neither has no pseudonym: the provider answers a
-     * non-success, which the store passes on with nothing written.
+     * Returns the pseudonym of an authority and a subject: that of the pair's entry only. It assigns none. A pair
+     * without an entry has no pseudonym, also while a first login of the pair is in progress: the provider answers a
+     * non-success, which the store passes on with nothing written, so no save is authored under a pseudonym that names
+     * no entry. The one exception is the provider's own save that writes the pair's entry, the end of its first login,
+     * whose author the provider may resolve to the pseudonym that save writes.
      *
      * @param authority the authority the subject belongs to
      * @param subject   the subject within that authority
-     * @return {@link StoreOutcome#OK} with the pseudonym, or a non-success, among them that of a pair with neither an
-     * entry nor a first login in progress
+     * @return {@link StoreOutcome#OK} with the pseudonym of the pair's entry, or a non-success, among them that of a
+     * pair without an entry
      */
     StoreResult<String> pseudonym(String authority, String subject);
 
     /**
-     * Returns the entry of a pseudonym: a member with name and memberships, or a former-member marker with the
-     * memberships the provider still knows, possibly none.
+     * Returns the entry of a pseudonym: a member with name, memberships, contacts, initials and image reference, or a
+     * former-member marker with the memberships the provider still knows, possibly none.
      *
      * @param pseudonym the pseudonym
      * @return {@link StoreOutcome#OK} with the entry, or a non-success
@@ -82,4 +85,26 @@ public interface PersonDirectory {
      * @return {@link StoreOutcome#OK} with the pseudonyms, possibly empty, or a non-success
      */
     StoreResult<List<String>> holders(String team, String role);
+
+    /**
+     * Returns the profile image of the entry of a pseudonym: the bytes of the image file the entry references, opened
+     * as a stream at the tip the provider read its entries from, bounded by the limit of a profile image of the
+     * provider. The caller closes the returned content. The entry itself holds the reference only
+     * ({@link PersonEntry.Image}), never the bytes.
+     * <p>
+     * A provider without images answers the passed-on {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for
+     * every pseudonym, as it does for an entry without an image and for a pseudonym without an entry; a former member
+     * has no image. A provider whose source cannot be read, for instance one that is stale, answers
+     * {@link StoreOutcome#UNAVAILABLE}. No detail names a name, a subject or a byte of the image (GDR-NFR-3).
+     *
+     * @param pseudonym the pseudonym
+     * @return {@link StoreOutcome#OK} with the open content of the image; the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a pseudonym without a current entry, an entry
+     *         without an image and a provider without images; {@link StoreOutcome#MALFORMED} for a pseudonym outside
+     *         the provider's form; {@link StoreOutcome#UNAVAILABLE} when the provider cannot read its source; or another
+     *         non-success of the provider
+     * @throws NullPointerException if {@code pseudonym} is {@code null}; any other exception of the provider propagates
+     *                              unchanged, the store catches none
+     */
+    StoreResult<BinaryContent> image(String pseudonym);
 }

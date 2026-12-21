@@ -25,9 +25,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 
@@ -36,6 +39,7 @@ import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.Attestation;
+import de.cuioss.git.document.store.BinaryRef;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
@@ -58,28 +62,35 @@ import org.jspecify.annotations.Nullable;
  * entry's edits under the key {@code persons/<pseudonym>} of the collection {@value #COLLECTION} (kind
  * {@link DocumentCollection.Kind#MAIN}, file {@code persons/<pseudonym>.yaml}), on behalf of the given {@link Caller},
  * whose pseudonym the writer resolves as the author: the pair of the first login without an address (GDR-NFR-3), the
- * administrator for a prefilled entry; then the save with a {@link SaveStep} that
+ * administrator for a prefilled entry and an erasure, the person or an administrator for every other write; then the
+ * save with a {@link SaveStep} that
  * checks the tip on every attempt and may add edits of the tip, such as an item appended to {@code erasures.yaml}.
  * Edits that change nothing on the fetched tip, for which the store calls no step, are checked against that tip before
  * any draft is written, so an unchanged save never skips the check; so are edits whose form merged with the edits the
  * check adds changes nothing, which then write no draft either. A tip that holds them only after the fetch of the save
  * itself is left to the store, which writes no commit for a tree the tip already holds.
  * <p>
- * The store also calls no step for a draft it finds unchanged against the tip the draft started on, which a draft left
- * behind can be while {@code main} holds other content. The store deletes that draft, and the save runs once more, so
- * a save that is reported as saved has run its check. The second run adds onto no draft: one another writer added
- * between the two runs is kept, and the save ends as a conflict.
+ * A save commits only what its own edits and its step change. Its first run discards the author's draft of the entry
+ * before it writes its own ({@link StoreWriter#discardDraft}), so a draft a failed or refused save left behind, also one
+ * of a process that ended before it settled it, never adds a path to it, such as the deletion of an image file. The
+ * draft is then written only where none exists ({@link StoreWriter#newDraft}): one another writer of the same author
+ * and entry adds between the discard and the write is kept, and the save ends as a conflict.
+ * <p>
+ * The store calls no step for a draft it finds without changes against the tip of the attempt, which a draft can be
+ * when {@code main} took the same content after the draft was written. The store deletes that draft, and the save runs
+ * once more, so a save that is reported as saved has run its check. The second run discards nothing: a draft another
+ * writer added between the two runs is kept, and the save ends as a conflict.
  * <p>
  * A step that refuses records its {@link Reason} in itself, since a {@link SaveStep.Refusal} carries no text, and the
  * save maps it to {@link Result.Refused}.
  * <p>
- * A save that ends before {@code StoreWriter.draft} writes the draft leaves none: a failed read of the local tip, an
+ * A save that ends before {@code StoreWriter.newDraft} writes the draft leaves none: a failed read of the local tip, an
  * end decided for unchanged edits on the fetched tip (a failed fetch or read, a refusal, or a save with nothing to
  * write), a failed resolution of the author, or a draft write that fails itself. A save the step refused, or the store
  * ended otherwise, after the draft was written leaves that draft unchanged in the clone, never pushed: the store
  * schedules no expiry, so it stays until the application calls {@link StoreWriter#expireDrafts} and the draft is
- * unchanged for {@code drafts.expiry} (GDR-STORE-7), or until a later save of the same key by the same pseudonym adds
- * onto it and, once saved, deletes it. A successful save deletes its draft. The clone is the
+ * unchanged for {@code drafts.expiry} (GDR-STORE-7), or until a later save of the same key by the same pseudonym
+ * discards it before writing its own. A successful save deletes its draft. The clone is the
  * writer's own, {@link StoreWriter#repository()}, which the public {@code attach} of {@link GitPersonDirectory}
  * checks.
  */
@@ -100,7 +111,12 @@ final class PersonSave {
         /** Another entry on the tip holds the subject hash. */
         SUBJECT_HASH_BOUND,
 
-        /** The chosen entry is bound on the tip. */
+        /**
+         * The chosen entry cannot take the pair: for a bind or a save of a prefilled entry, it is bound on the tip; for
+         * a create, the tip holds an entry file under the drawn pseudonym, bound or not, which a new entry never
+         * overwrites. A first login maps it to {@code DirectoryOutcome.NOT_BINDABLE}; {@link #ENTRY_EXISTS} is the
+         * reason of {@code saveUnbound} for the same state.
+         */
         ENTRY_BOUND,
 
         /** The chosen entry holds none of the entered memberships. */
@@ -118,7 +134,7 @@ final class PersonSave {
         /** The pseudonym of the author names an unbound entry on the tip, which authors no save before its binding. */
         AUTHOR_UNBOUND,
 
-        /** The entry to confirm is unbound on the tip. */
+        /** The entry to confirm, or whose contacts to change, is unbound on the tip. */
         ENTRY_UNBOUND,
 
         /**
@@ -155,7 +171,33 @@ final class PersonSave {
          * {@code erasures.yaml} on the tip does not read as a sequence, so whether it records the pseudonym of a new
          * entry cannot be told.
          */
-        ERASURES_UNREADABLE
+        ERASURES_UNREADABLE,
+
+        /**
+         * A contact the write sets breaks a rule of {@link Contacts} against the communication types the catalogs
+         * publish at the attempt, the contacts the entry holds on the tip counting as kept: a type the catalog no
+         * longer holds or retired meanwhile, for example.
+         */
+        CONTACTS_REFUSED,
+
+        /**
+         * The write sets contacts while the catalogs that hold the communication types are detached or stale at the
+         * attempt, so the contacts cannot be checked.
+         */
+        CONTACTS_UNAVAILABLE,
+
+        /**
+         * The pseudonym of the author names no bound entry on the tip, so the author is neither the pair of the entry
+         * written nor a bound administrator.
+         */
+        AUTHOR_NOT_BOUND,
+
+        /**
+         * The initials a write chose for an entry are held by another current member on the tip of the attempt, so two
+         * concurrent writes never end with the same initials (GDR-DIR-18); an assignment the write makes itself is
+         * made anew on the tip instead and never refused for this reason.
+         */
+        INITIALS_TAKEN
     }
 
     /**
@@ -269,16 +311,21 @@ final class PersonSave {
      * Otherwise the draft is saved, its step checking the tip of every attempt. An end decided on the fetched tip
      * checks the attestation first ({@link StoreWriter#checkAttestation}), as the writer does for a save it takes.
      * <p>
-     * A draft a failed or refused save left behind can hold these edits already. The store then finds no change in the
-     * draft, calls no step and deletes it, although {@code main} may hold other content meanwhile. The save therefore
-     * runs once more. That run writes its draft only where none exists ({@link StoreWriter#newDraft}): a draft it finds
-     * is one another writer added meanwhile, which is kept as it is and ends the save as the passed-on
+     * The first run discards the author's draft of the entry before it writes its draft
+     * ({@link StoreWriter#discardDraft}), so a draft a failed or refused save left behind adds nothing to this save; a
+     * discard that fails ends the save as {@link Failed} with nothing written. The draft is written only where none
+     * exists ({@link StoreWriter#newDraft}): a draft another writer of the same author and entry adds meanwhile is kept
+     * as it is and ends the save as the passed-on {@link GitOutcome#CONFLICT}. When the store finds no change in the
+     * draft against the tip of the attempt, because {@code main} took the same content meanwhile, it calls no step and
+     * deletes the draft, and the save runs once more. That run discards nothing and writes its draft only where none
+     * exists, so a draft it finds is another writer's, kept and ending the save as the passed-on
      * {@link GitOutcome#CONFLICT}, as does a second run that ends the same way.
      *
      * @param writer      the attached writer of the persons' repository
      * @param clone       the bare clone of the writer, whose {@code main} the check of unchanged edits reads
      * @param caller      the caller of the commit, whose pseudonym the writer resolves as its author and
-     *                    {@code Actor}: the pair of the first login, the administrator for a prefilled entry
+     *                    {@code Actor}: the pair of the first login for {@code create} and {@code bind}, otherwise the
+     *                    author the operation was given, the person or an administrator
      * @param pseudonym   the pseudonym of the entry, the key of the draft
      * @param attestation what the application attests about the caller
      * @param edits       the edits of the draft, at least one
@@ -292,10 +339,58 @@ final class PersonSave {
     @SuppressWarnings("java:S107")
     static Result save(StoreWriter writer, Repository clone, Caller caller, String pseudonym, Attestation attestation,
             List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
-        Function<Target, Optional<Result>> run = target -> run(target, caller, pseudonym, attestation, edits, message,
-                index, check);
-        return run.apply(new Target(writer, clone, false))
-                .or(() -> run.apply(new Target(writer, clone, true)))
+        return save(writer, clone, caller, pseudonym, attestation, edits, Uploads.NONE, message, index, check);
+    }
+
+    /**
+     * The uploads of the puts by blob id of a save, made by the writer when a run of the save writes its draft.
+     * <p>
+     * A draft consumes the uploads it is written with, so every run that writes a draft asks for uploads of its own: the
+     * second run of a save, which follows a draft the store found unchanged and deleted, writes its draft with new
+     * uploads, never with the consumed ones. A save that ends before it writes a draft, because its edits change nothing
+     * on the fetched tip, a check refused or a read failed, makes no upload, so it leaves no upload reference behind.
+     */
+    @FunctionalInterface
+    interface Uploads {
+
+        /** No uploads, for a save without puts by blob id. */
+        Uploads NONE = () -> StoreResult.ok(Map.of());
+
+        /**
+         * Uploads the content of every put by blob id of the save.
+         *
+         * @return {@link StoreOutcome#OK} with the upload per path of every {@link GitTreeEdit.PutBlob} among the edits,
+         *         each of the blob id the put names; or the non-success of an upload, which ends the run with nothing
+         *         written
+         */
+        StoreResult<Map<String, BinaryRef>> upload();
+    }
+
+    /**
+     * Saves the edits of the entry of a pseudonym with uploads of the writer, as
+     * {@link #save(StoreWriter, Repository, Caller, String, Attestation, List, String, PersonIndex, Check)} does.
+     * <p>
+     * Every {@link GitTreeEdit.PutBlob} among the edits puts the upload made for its path, by the blob id of the
+     * uploaded content: it is compared by that id with the file the tip holds at the path, so putting the blob the tip
+     * holds there already changes nothing, and the draft is written with the binaries
+     * ({@link de.cuioss.git.document.store.Binaries#draft}) instead of the put, which the store accepts from its own
+     * uploads only. The uploads are made right before each draft is written, which consumes them, so the second run of
+     * the save writes its draft with uploads of its own ({@link Uploads}).
+     *
+     * @param uploads the uploads of every {@link GitTreeEdit.PutBlob} among the edits, made for each draft written;
+     *                {@link Uploads#NONE} for a save without one
+     * @return the result, or the passed-on non-success of an upload as {@link Failed}
+     * @see #save(StoreWriter, Repository, Caller, String, Attestation, List, String, PersonIndex, Check)
+     */
+    // the ten arguments are the independent inputs of one save of the store, none derived from another
+    @SuppressWarnings("java:S107")
+    static Result save(StoreWriter writer, Repository clone, Caller caller, String pseudonym, Attestation attestation,
+            List<GitTreeEdit> edits, Uploads uploads, String message, @Nullable PersonIndex index, Check check) {
+        Objects.requireNonNull(uploads, "uploads");
+        Function<Target, Optional<Result>> run = target -> run(target, caller, pseudonym, attestation,
+                new Changes(edits, uploads), message, index, check);
+        return run.apply(new Target(writer, clone, true))
+                .or(() -> run.apply(new Target(writer, clone, false)))
                 .orElseGet(() -> new Failed(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
                         MainTip.MAIN + ": the draft of the entry changed during the save"))));
     }
@@ -308,7 +403,8 @@ final class PersonSave {
     // the eight arguments are the independent inputs of one save of the store, none derived from another
     @SuppressWarnings("java:S107")
     private static Optional<Result> run(Target target, Caller caller, String pseudonym, Attestation attestation,
-            List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
+            Changes changes, String message, @Nullable PersonIndex index, Check check) {
+        List<GitTreeEdit> edits = changes.edits();
         List<GitTreeEdit> draftEdits = edits;
         try {
             StoreResult<MainTip> local = MainTip.read(target.repository(), PersonIndex.SCOPE);
@@ -328,18 +424,43 @@ final class PersonSave {
             return Optional.of(new Failed(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
                     MainTip.MAIN + ": " + e.getClass().getSimpleName()))));
         }
-        return saveDraft(target, caller, pseudonym, attestation, draftEdits, message, index, check);
+        return saveDraft(target, caller, pseudonym, attestation, new Changes(draftEdits, changes.uploads()), message,
+                index, check);
+    }
+
+    /**
+     * The edits of a save and the uploads of its puts by blob id.
+     *
+     * @param edits   the edits, a {@link GitTreeEdit.PutBlob} among them naming the blob id of an upload
+     * @param uploads the uploads of every {@link GitTreeEdit.PutBlob}, made for each draft written
+     */
+    private record Changes(List<GitTreeEdit> edits, Uploads uploads) {
+
+        Changes {
+            edits = List.copyOf(edits);
+        }
+
+        /** The edits the draft is written with: every edit but the puts by blob id, which the binaries put. */
+        List<GitTreeEdit> drafted() {
+            return edits.stream().filter(edit -> !(edit instanceof GitTreeEdit.PutBlob)).toList();
+        }
+
+        /** Whether the edits hold a put by blob id, so the draft is written with uploads. */
+        boolean uploading() {
+            return edits.stream().anyMatch(GitTreeEdit.PutBlob.class::isInstance);
+        }
     }
 
     /**
      * The writer a save goes through and its bare clone, which holds the tip of every attempt.
      *
-     * @param writer       the attached writer
-     * @param repository   the bare clone of the writer
-     * @param newDraftOnly whether the draft is written only where none exists: the second run, which follows a save
-     *                     that settled the draft of the first, so a draft it finds is another writer's
+     * @param writer     the attached writer
+     * @param repository the bare clone of the writer
+     * @param firstRun   whether the run discards the author's draft of the entry before it writes its own: the first
+     *                   run, which so drops a draft an earlier save left behind; the second run follows a save that
+     *                   settled the draft of the first, so a draft it finds is another writer's and is kept
      */
-    private record Target(StoreWriter writer, Repository repository, boolean newDraftOnly) {
+    private record Target(StoreWriter writer, Repository repository, boolean firstRun) {
     }
 
     /**
@@ -416,7 +537,7 @@ final class PersonSave {
     // the eight arguments are the independent inputs of one save of the store, none derived from another
     @SuppressWarnings("java:S107")
     private static Optional<Result> saveDraft(Target target, Caller caller, String pseudonym, Attestation attestation,
-            List<GitTreeEdit> edits, String message, @Nullable PersonIndex index, Check check) {
+            Changes changes, String message, @Nullable PersonIndex index, Check check) {
         var key = new DocumentKey(PERSONS, pseudonym);
         StoreWriter writer = target.writer();
         // the draft and the save are authored by the pseudonym resolved here: a binding published between them ends
@@ -426,8 +547,7 @@ final class PersonSave {
             return Optional.of(new Failed(author));
         }
         Caller expecting = caller.expecting(Objects.requireNonNull(author.value()));
-        StoreResult<String> drafted = target.newDraftOnly() ? writer.newDraft(expecting, key, edits, message)
-                : writer.draft(expecting, key, edits, message);
+        StoreResult<String> drafted = draft(writer, target.firstRun(), expecting, key, changes, message);
         if (!drafted.isOk()) {
             return Optional.of(new Failed(drafted));
         }
@@ -444,24 +564,91 @@ final class PersonSave {
     }
 
     /**
-     * Tells whether edits change nothing on a tip: every put sets a file the tip holds to the content it holds, and
-     * every delete names a path the tip holds no file at.
+     * Writes the draft of a save where none exists ({@link StoreWriter#newDraft}): when the edits hold a put by blob
+     * id, with uploads made for this draft in place of those puts, else with the edits. The first run discards the
+     * author's draft of the entry before ({@link StoreWriter#discardDraft}), so a draft an earlier save left behind,
+     * also one of a process that ended before it settled it, adds none of its paths to this save.
+     *
+     * @return the result of the draft, or the non-success of the discard or of the uploads with nothing written
+     */
+    private static StoreResult<String> draft(StoreWriter writer, boolean firstRun, Caller expecting,
+            DocumentKey key, Changes changes, String message) {
+        if (firstRun) {
+            StoreResult<Void> discarded = writer.discardDraft(expecting, key);
+            if (!discarded.isOk()) {
+                return new StoreResult<>(discarded.outcome(), null, discarded.detail());
+            }
+        }
+        if (!changes.uploading()) {
+            return writer.newDraft(expecting, key, changes.edits(), message);
+        }
+        StoreResult<Map<String, BinaryRef>> uploaded = changes.uploads().upload();
+        if (!uploaded.isOk()) {
+            return new StoreResult<>(uploaded.outcome(), null, uploaded.detail());
+        }
+        Map<String, BinaryRef> binaries = Objects.requireNonNull(uploaded.value());
+        return writer.binaries().newDraft(expecting, key, changes.drafted(), binaries, message);
+    }
+
+    /**
+     * Tells whether edits change nothing on a tip: every put sets a file the tip holds to the content it holds, every
+     * put by blob id sets a file the tip holds to the blob it holds with the mode it holds, compared by the blob id
+     * without reading the blob, and every delete names a path the tip holds no file at.
      */
     private static boolean changesNothing(MainTip tip, List<GitTreeEdit> edits) throws IOException {
         for (GitTreeEdit edit : edits) {
             boolean unchanged = switch (edit) {
-                // the mode is not compared: an unchanged content keeps the file
+                // for a put of content, an entry file, the mode is not compared: an unchanged content keeps the file
                 case GitTreeEdit.Put(String path, byte[] content, GitTreeEdit.Mode mode) -> tip.has(path)
                         && tip.content(path).map(held -> Arrays.equals(held, content)).orElse(false);
-                // the directory writes no blob by id; read as a put whose content is not compared, it counts as a change
-                case GitTreeEdit.PutBlob putBlob -> false;
-                case GitTreeEdit.Delete(String path) -> !tip.has(path);
+                // the same blob at the path is the same content: putting it again is no change
+                // and of the same mode: a symbolic link to the bytes of an image is no image file, so it is replaced
+                case GitTreeEdit.PutBlob(String path, String blobId, GitTreeEdit.Mode mode) ->
+                    blobId.equals(blobIdOn(tip, path)) && mode == modeOn(tip, path);
+                case GitTreeEdit.Delete(String path) -> blobIdOn(tip, path) == null;
             };
             if (!unchanged) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * Returns the blob id of a file on a tip: from the files the tip read with {@link PersonIndex#SCOPE} took, the entry
+     * files and {@value PersonIndex#ERASURES}; for a path outside that scope, such as an image file
+     * {@code persons/<pseudonym>.<format>}, which the scope never takes, from the tree of the tip commit, without
+     * reading the blob.
+     *
+     * @return the full blob id, or {@code null} when the tip holds no file at the path
+     * @throws UncheckedIOException if the commit or a tree of the tip cannot be read
+     */
+    private static @Nullable String blobIdOn(MainTip tip, String path) {
+        String held = tip.blobId(path);
+        String commitId = tip.commitId();
+        if (held != null || commitId == null || PersonIndex.isEntryFile(path) || PersonIndex.ERASURES.equals(path)) {
+            return held;
+        }
+        try (ObjectReader reader = tip.repository().newObjectReader()) {
+            return TipObjects.of(reader).blobId(commitId, path);
+        }
+    }
+
+    /**
+     * Returns the mode of a file on a tip, read from the tree of the tip commit.
+     *
+     * @return the mode, or {@code null} when the tip has no commit or holds no regular file, executable file or symbolic
+     *         link at the path
+     * @throws UncheckedIOException if the commit or a tree of the tip cannot be read
+     */
+    private static GitTreeEdit.@Nullable Mode modeOn(MainTip tip, String path) {
+        String commitId = tip.commitId();
+        if (commitId == null) {
+            return null;
+        }
+        try (ObjectReader reader = tip.repository().newObjectReader()) {
+            return TipObjects.of(reader).mode(commitId, path);
+        }
     }
 
     /** The edits of a draft, each replaced by the edit of the same path the check added, then the check's others. */
@@ -583,6 +770,18 @@ final class PersonSave {
         String blobId(String commitId, String path);
 
         /**
+         * Returns the mode of a file of a commit.
+         *
+         * @param commitId the full id of the commit
+         * @param path     the repository-relative path
+         * @return the mode, or {@code null} when the commit holds no regular file, executable file or symbolic link
+         *         there
+         * @throws UncheckedIOException if the commit or a tree cannot be read, also when JGit cannot parse it, as for
+         *                              {@link #blobId(String, String)}
+         */
+        GitTreeEdit.@Nullable Mode mode(String commitId, String path);
+
+        /**
          * The objects of a clone, read through one reader. The size is read with JGit 7.8.1
          * {@code ObjectReader.getObjectSize}, which opens a loader by default and which the reader of a repository on
          * disk ({@code org.eclipse.jgit.internal.storage.file.WindowCursor}) overrides to read the size without
@@ -634,7 +833,29 @@ final class PersonSave {
                         throw new UncheckedIOException(e);
                     }
                 }
+
+                @Override
+                public GitTreeEdit.@Nullable Mode mode(String commitId, String path) {
+                    try (var walk = new RevWalk(reader)) {
+                        RevTree tree = RepositoryReader.parseCommit(walk, ObjectId.fromString(commitId)).getTree();
+                        return RepositoryReader.findMode(reader, path, tree).map(found -> fileMode(found.getBits()))
+                                .orElse(null);
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
             };
+        }
+
+        /** The mode of a file of the bits of a tree entry, or {@code null} for a tree, a submodule or another entry. */
+        private static GitTreeEdit.@Nullable Mode fileMode(int bits) {
+            if (FileMode.REGULAR_FILE.equals(bits)) {
+                return GitTreeEdit.Mode.REGULAR_FILE;
+            }
+            if (FileMode.EXECUTABLE_FILE.equals(bits)) {
+                return GitTreeEdit.Mode.EXECUTABLE_FILE;
+            }
+            return FileMode.SYMLINK.equals(bits) ? GitTreeEdit.Mode.SYMLINK : null;
         }
     }
 
@@ -657,15 +878,19 @@ final class PersonSave {
         private final Function<String, Optional<byte[]>> files;
         private final Function<String, List<String>> listing;
         private final BlobIds blobIds;
+        private final Predicate<String> entryFiles;
+        private final Predicate<String> noFiles;
         private final ToLongFunction<String> sizes;
         private final @Nullable PersonIndex index;
 
         private TipView(Function<String, Optional<byte[]>> files, Function<String, List<String>> listing,
-                BlobIds blobIds, ToLongFunction<String> sizes,
+                BlobIds blobIds, Predicate<String> entryFiles, Predicate<String> noFiles, ToLongFunction<String> sizes,
                 @Nullable PersonIndex index) {
             this.files = files;
             this.listing = listing;
             this.blobIds = blobIds;
+            this.entryFiles = entryFiles;
+            this.noFiles = noFiles;
             this.sizes = sizes;
             this.index = index;
         }
@@ -678,8 +903,12 @@ final class PersonSave {
          * file whose blob id the published index parsed is answered from the index; only another file is sized, from
          * its object header. Every file read, the entry file an edit writes its keys into included, is read by that blob
          * id from the objects of the clone, never with {@link SaveStep.Attempt#tipContent(String)}, which would find it
-         * with a walk of its own. A blob that cannot be read throws an {@link UncheckedIOException} from the check that
-         * reads it.
+         * with a walk of its own. As the published index, the view reads an entry only from a regular or an executable
+         * file: the modes of the entry files on the tip come from one call of
+         * {@link SaveStep.Attempt#tipModes(String)}, made the first time an entry is asked about, and the mode of a file
+         * is looked at before the published index answers for it and before its blob is sized or parsed, so a symbolic
+         * link holds no entry, no subject hash and no initials. A blob that cannot be read throws an
+         * {@link UncheckedIOException} from the check that reads it.
          *
          * @param attempt the attempt
          * @param index   the published index, or {@code null}
@@ -689,13 +918,14 @@ final class PersonSave {
         static TipView of(SaveStep.Attempt attempt, @Nullable PersonIndex index, TipObjects objects) {
             var ids = new AttemptBlobIds(attempt, objects);
             return new TipView(path -> Optional.ofNullable(ids.blobId(path)).map(objects::content), attempt::paths,
-                    ids::blobId, objects::size, index);
+                    ids::blobId, ids::isFile, ids::isNoFile, objects::size, index);
         }
 
         /**
          * The view of the tip of {@code main} of the clone, read with {@link PersonIndex#SCOPE}. The blob id of a file
-         * is {@link MainTip#blobId(String)}. A blob that cannot be read throws an {@link UncheckedIOException} from the
-         * check that reads it.
+         * is {@link MainTip#blobId(String)}; the tip holds regular and executable files only, so every entry file it
+         * holds is read. A blob that cannot be read throws an {@link UncheckedIOException} from the check that reads
+         * it.
          *
          * @param tip   the tip
          * @param index the published index, or {@code null}
@@ -712,7 +942,7 @@ final class PersonSave {
                     throw new UncheckedIOException(e);
                 }
             }, directory -> tip.files().keySet().stream().filter(path -> path.startsWith(directory + "/")).sorted()
-                    .toList(), tip::blobId, blobId -> {
+                    .toList(), tip::blobId, path -> true, path -> false, blobId -> {
                 try (ObjectReader reader = tip.repository().newObjectReader()) {
                     return TipObjects.of(reader).size(blobId);
                 }
@@ -762,12 +992,14 @@ final class PersonSave {
          *
          * @param pseudonym the pseudonym
          * @return the entry, or empty when the tip holds none or one the reading leaves out, a file larger than
-         *         {@value DirectoryYaml#MAX_FILE_BYTES} bytes included
+         *         {@value DirectoryYaml#MAX_FILE_BYTES} bytes and one that is neither a regular nor an executable file
+         *         included
          */
         Optional<PersonIndex.Entry> entry(String pseudonym) {
             String path = path(pseudonym);
             String blobId = blobIds.of(path);
-            if (blobId == null) {
+            // the mode is asked before the published index answers and before the blob is sized or parsed
+            if (blobId == null || !entryFiles.test(path)) {
                 return Optional.empty();
             }
             PersonIndex published = index;
@@ -805,6 +1037,22 @@ final class PersonSave {
         }
 
         /**
+         * Returns the initials the entries on the tip hold, other than the entry of a pseudonym (GDR-DIR-18): the
+         * values an assignment and a chosen value must not take on this tip. Each entry is read as
+         * {@link #entry(String)} reads it, so a file whose blob id the published index parsed is neither read nor
+         * sized; an entry the reading leaves out holds none.
+         *
+         * @param excluded the pseudonym whose entry is not counted
+         * @return the initials, possibly none
+         */
+        Set<String> initialsOtherThan(String excluded) {
+            return entriesOtherThan(excluded)
+                    .map(found -> found.member().initials())
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toUnmodifiableSet());
+        }
+
+        /**
          * The entries in path order on the tip, other than that of a pseudonym, that hold a subject hash, each as
          * {@link #entry(String)} returns it: a file whose blob id the published index parsed is neither read nor sized,
          * and of every other candidate the size is asked before its content is read, so a file larger than
@@ -812,30 +1060,61 @@ final class PersonSave {
          * limit of the store never fails the check.
          */
         private Stream<PersonIndex.Entry> holders(String subjectHash, @Nullable String excluded) {
+            return entriesOtherThan(excluded).filter(found -> subjectHash.equals(found.subjectHash()));
+        }
+
+        /**
+         * The entries in path order on the tip other than that of a pseudonym, each as {@link #entry(String)} returns
+         * it; an entry file whose name is no pseudonym or that the reading leaves out is skipped.
+         */
+        private Stream<PersonIndex.Entry> entriesOtherThan(@Nullable String excluded) {
             return listing.apply(COLLECTION).stream()
                     .filter(PersonIndex::isEntryFile)
                     .map(path -> path.substring(PersonIndex.PERSONS.length(), path.length() - ".yaml".length()))
                     .filter(pseudonym -> !pseudonym.equals(excluded) && Pseudonyms.isValid(pseudonym))
                     .map(this::entry)
-                    .flatMap(Optional::stream)
-                    .filter(found -> subjectHash.equals(found.subjectHash()));
+                    .flatMap(Optional::stream);
         }
 
         /**
          * Returns the number of entry files on the tip, the files the reading counts against
-         * {@value PersonIndex#MAX_ENTRY_FILES}.
+         * {@value PersonIndex#MAX_ENTRY_FILES}: a regular or an executable file, never a symbolic link. In the view of
+         * an attempt a file the tip holds as a symbolic link is not counted, one the draft adds is.
          *
-         * @return the number of files {@code <name>.yaml} directly below {@value PersonIndex#PERSONS}
+         * @return the number of files {@code <name>.yaml} directly below {@value PersonIndex#PERSONS}, those the tip
+         *         holds as a symbolic link or another non-file left out
          */
         int entryFileCount() {
-            return (int) listing.apply(COLLECTION).stream().filter(PersonIndex::isEntryFile).count();
+            return (int) listing.apply(COLLECTION).stream()
+                    .filter(PersonIndex::isEntryFile)
+                    .filter(path -> !noFiles.test(path))
+                    .count();
+        }
+
+        /**
+         * Returns the files on the tip named after a pseudonym directly below {@value PersonIndex#PERSONS}: every file
+         * {@code persons/<pseudonym>.<extension>}, the entry file and its image files among them, also a file of an
+         * extension the module never writes, such as an image a manual edit stored as {@code .jpg}. The view of an
+         * attempt lists the tree the draft's changes produce on the tip, so a file the draft deletes is not listed; the
+         * view of the tip of {@code main} of the clone lists only the files read with {@link PersonIndex#SCOPE}.
+         *
+         * @param pseudonym the pseudonym
+         * @return the paths, sorted, possibly none
+         */
+        List<String> filesOf(String pseudonym) {
+            String prefix = PersonIndex.PERSONS + pseudonym + ".";
+            return listing.apply(COLLECTION).stream()
+                    .filter(path -> path.startsWith(prefix) && path.indexOf('/', prefix.length()) < 0)
+                    .sorted()
+                    .toList();
         }
     }
 
     /**
      * The tip blob ids of one attempt: those of the entry files from one call of
      * {@link SaveStep.Attempt#tipBlobIds(String)} for {@value PersonSave#COLLECTION}, made on the first ask; that of a
-     * file outside it from the objects of the clone, looked up once per path.
+     * file outside it from the objects of the clone, looked up once per path; and the modes of the entry files from one
+     * call of {@link SaveStep.Attempt#tipModes(String)}, also made on the first ask.
      */
     private static final class AttemptBlobIds {
 
@@ -843,6 +1122,7 @@ final class PersonSave {
         private final TipObjects objects;
         private final Map<String, Optional<String>> others = new HashMap<>();
         private @Nullable Map<String, String> entries;
+        private @Nullable Map<String, GitTreeEdit.Mode> modes;
 
         AttemptBlobIds(SaveStep.Attempt attempt, TipObjects objects) {
             this.attempt = attempt;
@@ -866,6 +1146,35 @@ final class PersonSave {
             }
             // computeIfAbsent records no null, so a file the tip lacks is remembered as an empty value
             return others.computeIfAbsent(path, asked -> Optional.ofNullable(objects.blobId(tip, asked))).orElse(null);
+        }
+
+        /**
+         * Whether the tip of the attempt holds an entry file at a path as a regular or an executable file, as the
+         * published index reads them; a symbolic link and a path the tip lacks are not. The modes come from one call of
+         * {@link SaveStep.Attempt#tipModes(String)} for {@value PersonSave#COLLECTION}, made on the first ask, which
+         * walks the trees once and reads no blob.
+         */
+        boolean isFile(String path) {
+            GitTreeEdit.Mode mode = tipModes().get(path);
+            return mode == GitTreeEdit.Mode.REGULAR_FILE || mode == GitTreeEdit.Mode.EXECUTABLE_FILE;
+        }
+
+        /**
+         * Whether the tip of the attempt holds a path as something other than a regular or an executable file, a symbolic
+         * link for one: the reading of {@code main} leaves such a file out. A path the tip lacks, one the draft adds,
+         * is not.
+         */
+        boolean isNoFile(String path) {
+            return tipModes().containsKey(path) && !isFile(path);
+        }
+
+        private Map<String, GitTreeEdit.Mode> tipModes() {
+            Map<String, GitTreeEdit.Mode> listed = modes;
+            if (listed == null) {
+                listed = attempt.tipModes(COLLECTION);
+                modes = listed;
+            }
+            return listed;
         }
     }
 }

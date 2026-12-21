@@ -15,18 +15,23 @@
  */
 package de.cuioss.git.document.directory;
 
+import static de.cuioss.git.document.directory.DirectoryFixtures.COMMUNICATION_TYPES;
+import static de.cuioss.git.document.directory.DirectoryFixtures.attachedCatalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.email;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
-import static de.cuioss.git.document.directory.DirectoryFixtures.loggedIn;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
+import static de.cuioss.git.document.directory.DirectoryFixtures.phone;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -35,6 +40,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -44,6 +50,7 @@ import java.util.function.Function;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -52,6 +59,7 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.revwalk.RevCommit;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -85,6 +93,14 @@ class ConfirmationTest {
         return PersonIndex.PERSONS + pseudonym + ".yaml";
     }
 
+    /**
+     * The initials a write assigns to a hand-written entry without them whose name is one generated word of lower-case
+     * letters, when no other entry holds them (GDR-DIR-18): its first and its last letter, in upper case.
+     */
+    private static String firstAndLast(String name) {
+        return (name.substring(0, 1) + name.substring(name.length() - 1)).toUpperCase(Locale.ROOT);
+    }
+
     /** The content of a bound entry confirmed on the date, with a further key the operator added. */
     private static String bound(String subject, LocalDate confirmed) {
         return "subject-hash: " + value(SubjectHash.of(AUTHORITY, subject)) + "\nconfirmed: " + confirmed
@@ -108,8 +124,74 @@ class ConfirmationTest {
         }, Clock.fixed(TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)));
         var clone = openPersons(remote, alias, tree, temp, persons);
         opened.add(clone);
-        value(persons.attach(clone.writer(), clone.repository()));
+        value(persons.attach(clone.writer(), clone.repository(), attachedCatalogs(clone)));
         return persons;
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5, GDR-DIR-16: a confirmation with contacts writes them together with confirmed in one commit, keeping the other lines")
+    void shouldConfirmEntryWithContacts(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        String subject = word();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(due), bound(subject, TODAY.minusYears(2)));
+        files.put(CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES);
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+        List<PersonEntry.Contact> contacts = List.of(email(true), phone());
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var confirmed = persons.confirm(due, caller(subject), attestation(), contacts);
+            RevCommit commit = mainCommit(remote.repository());
+            String file = fileOnMain(remote.repository(), path(due)).orElse("");
+
+            assertAll(
+                    () -> assertEquals(due, value(confirmed), () -> "confirmed: " + confirmed.detail()),
+                    () -> assertEquals(tip, commit.getParent(0).getId(), "one commit"),
+                    () -> assertTrue(file.contains("confirmed: \"" + TODAY + "\""), () -> "today: " + file),
+                    () -> assertTrue(file.contains("note: kept"), "a further key is kept"),
+                    () -> assertEquals(contacts, assertInstanceOf(PersonEntry.Member.class,
+                            value(persons.entry(due))).contacts(), "the confirmed contacts in their order"),
+                    () -> assertEquals(List.of(), value(persons.unconfirmed()), "no longer due"),
+                    () -> contacts.forEach(contact -> assertFalse(commit.getFullMessage().contains(contact.value()),
+                            "the commit message names no contact value")));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-5, GDR-DIR-16: a confirmation with a contact the communication types refuse is MALFORMED and writes nothing")
+    void shouldRefuseConfirmationWithInvalidContact(@Remote LocalRemote remote) throws Exception {
+        String due = new Pseudonyms().next();
+        String subject = word();
+        Map<String, String> files = new TreeMap<>();
+        files.put(path(due), bound(subject, TODAY.minusYears(2)));
+        files.put(CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES);
+        ObjectId tip = commitOnMain(remote.repository(), files);
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+        String value = word();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var confirmed = persons.confirm(due, caller(subject), attestation(),
+                    List.of(new PersonEntry.Contact("email", value, false)));
+
+            assertAll(
+                    () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), confirmed.outcome(),
+                            "the value does not match the pattern of its type"),
+                    () -> assertEquals("contacts[0]." + Contacts.NO_MATCH, confirmed.detail(),
+                            "the position and the rule"),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
+                    () -> assertEquals(List.of(due), value(persons.unconfirmed()), "and stays due"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
     }
 
     @Test
@@ -200,6 +282,33 @@ class ConfirmationTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-5: a confirmation of a hand-written entry confirmed today, its values unquoted, is OK, keeps the file byte for byte and writes no commit")
+    void shouldWriteNoCommitForConfirmationOfAHandWrittenEntryConfirmedToday(@Remote LocalRemote remote)
+            throws Exception {
+        String due = new Pseudonyms().next();
+        String subject = word();
+        // every value plain, none in the double-quoted form the module writes; the entry holds initials already
+        String written = bound(subject, TODAY) + "initials: XYZ\n";
+        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(due), written));
+        var alias = word();
+        List<DirectoryFixtures.Opened> opened = new ArrayList<>();
+
+        try {
+            var persons = attached(remote, alias, INTERVAL, opened);
+
+            var confirmed = persons.confirm(due, caller(subject), attestation());
+
+            assertAll(
+                    () -> assertEquals(due, value(confirmed), () -> "the confirmation is OK: " + confirmed.detail()),
+                    () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "no commit written"),
+                    () -> assertEquals(written, fileOnMain(remote.repository(), path(due)).orElse(""),
+                            "the file is unchanged, its values unquoted"));
+        } finally {
+            opened.forEach(DirectoryFixtures.Opened::close);
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-5: a same-day re-confirmation on a clone that has not fetched the first one is OK and writes no commit")
     void shouldWriteNoCommitForReconfirmationOnAStaleClone(@Remote LocalRemote remote) throws Exception {
         String due = new Pseudonyms().next();
@@ -258,8 +367,10 @@ class ConfirmationTest {
             assertAll(
                     () -> assertEquals(inPlace, value(inPlaceConfirmed),
                             () -> "edited in place: " + inPlaceConfirmed.detail()),
-                    () -> assertEquals(block.replace("confirmed: \"2020-01-01\"", "confirmed: \"" + TODAY + "\""),
-                            fileOnMain(remote.repository(), path(inPlace)).orElse(""), "every other line unchanged"),
+                    () -> assertEquals(block.replace("confirmed: \"2020-01-01\"", "confirmed: \"" + TODAY + "\"")
+                                    .replace("\nsince:", "\ninitials: \"" + firstAndLast(name) + "\"\nsince:"),
+                            fileOnMain(remote.repository(), path(inPlace)).orElse(""),
+                            "every other line unchanged, the initials the confirmation assigns added"),
                     () -> assertEquals(flow, value(flowConfirmed), () -> "rewritten: " + flowConfirmed.detail()),
                     () -> assertEquals(Set.of(hashed), value(persons.entry(flow)).memberships(),
                             "the memberships read back"),
@@ -275,9 +386,12 @@ class ConfirmationTest {
         String due = new Pseudonyms().next();
         String subject = word();
         String head = "subject-hash: " + value(SubjectHash.of(AUTHORITY, subject)) + "\n";
-        String tail = "name: " + word() + "\nmemberships: []\nsince: 2020-01-01\nnote: kept\n";
+        String name = word();
+        String tail = "name: " + name + "\nmemberships: []\nsince: 2020-01-01\nnote: kept\n";
         commitOnMain(remote.repository(), Map.of(path(due), head + "confirmed: 2020-01-01 # verified by payroll\n"
                 + tail));
+        String confirmedTail = "name: " + name + "\nmemberships: []\ninitials: \"" + firstAndLast(name)
+                + "\"\nsince: 2020-01-01\nnote: kept\n";
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
@@ -289,8 +403,8 @@ class ConfirmationTest {
 
             assertAll(
                     () -> assertEquals(due, value(confirmed), "confirmed"),
-                    () -> assertEquals(head + "confirmed: \"" + TODAY + "\" # verified by payroll\n" + tail, file,
-                            "the new date with the comment, every other line unchanged"));
+                    () -> assertEquals(head + "confirmed: \"" + TODAY + "\" # verified by payroll\n" + confirmedTail,
+                            file, "the new date with the comment, the assigned initials, every other line unchanged"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }
@@ -494,14 +608,16 @@ class ConfirmationTest {
     @DisplayName("GDR-DIR-5: confirming an unbound entry is REFUSED, a missing one NOT_FOUND, and nothing is written")
     void shouldRefuseConfirmationOfUnboundOrMissingEntry(@Remote LocalRemote remote) throws Exception {
         String unbound = new Pseudonyms().next();
-        ObjectId tip = commitOnMain(remote.repository(), Map.of(path(unbound), "name: " + word()
-                + "\nmemberships: []\nsince: 2020-01-01\n"));
+        // the administrator's bound entry is committed with the files: a pair without an entry authors no write
+        var seeded = DirectoryFixtures.SeededAdministrator.of(AUTHORITY);
+        ObjectId tip = commitOnMain(remote.repository(), seeded.with(Map.of(path(unbound), "name: " + word()
+                + "\nmemberships: []\nsince: 2020-01-01\n")));
         var alias = word();
         List<DirectoryFixtures.Opened> opened = new ArrayList<>();
 
         try {
             var persons = attached(remote, alias, INTERVAL, opened);
-            var administrator = loggedIn(persons, AUTHORITY);
+            var administrator = seeded.caller();
 
             var ofUnbound = persons.confirm(unbound, administrator, attestation());
             var ofMissing = persons.confirm(new Pseudonyms().next(), administrator, attestation());

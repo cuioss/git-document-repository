@@ -40,9 +40,10 @@ import org.jspecify.annotations.Nullable;
  * <li>{@value #KEY_PERSONS_REPOSITORY} is optional: the alias of the repository that holds {@code persons/} and
  * {@code erasures.yaml}; it defaults to {@value #KEY_REPOSITORY}.</li>
  * <li>{@value #KEY_CATALOGS} is optional: the list of application catalogs, each with {@code name} (the prefix of its
- * references, {@code [a-z0-9-]+}, neither {@code role} nor {@code team}, unique), exactly one of {@code file} (a list
- * file) and {@code directory} (one file {@code <id>.yaml} per entry), and {@code schema} (the JSON Schema of Draft
- * 2020-12 every entry is validated against); every path is relative to the root of the directory's repository.</li>
+ * references, {@code [a-z0-9-]+}, none of {@code role}, {@code team} and {@code communication-type}, unique), exactly
+ * one of {@code file} (a list file) and {@code directory} (one file {@code <id>.yaml} per entry), and {@code schema}
+ * (the JSON Schema of Draft 2020-12 every entry is validated against); every path is relative to the root of the
+ * directory's repository.</li>
  * <li>{@value #KEY_CONFIRMATION_INTERVAL} is optional: the confirmation interval of the bound person entries
  * (GDR-DIR-5), an ISO 8601 period as {@link Period#parse(CharSequence)} reads it, positive and no longer than the range
  * of a date ({@link LocalDate#MAX} minus it is computable); absent disables the periodic confirmation.</li>
@@ -90,6 +91,9 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
 
     /** The name of the built-in catalog of teams. */
     static final String TEAM = "team";
+
+    /** The name of the built-in catalog of communication types. */
+    static final String COMMUNICATION_TYPE = "communication-type";
 
     /** The form of an alias and of a catalog name: lower-case letters, digits and hyphens. */
     static final Pattern NAME = Pattern.compile("[a-z0-9-]+");
@@ -243,7 +247,7 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
         if (!(nameValue instanceof String name) || !NAME.matcher(name).matches()) {
             throw new Malformed(path + "." + NAME_KEY + ": not of the form [a-z0-9-]+");
         }
-        if (ROLE.equals(name) || TEAM.equals(name)) {
+        if (CatalogSnapshot.BuiltIn.named(name).isPresent()) {
             throw new Malformed(path + "." + NAME_KEY + ": a name of a built-in catalog");
         }
         boolean hasFile = keys.containsKey(FILE);

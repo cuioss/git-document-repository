@@ -66,8 +66,9 @@ only.
 
 |link:git-directory/README.adoc[`git-directory`]
 (link:git-directory/doc/usage.adoc[usage], link:git-directory/doc/extending.adoc[extending])
-|Catalogs of roles, teams and application entries, and the default person directory `git`: first login, prefilled
-entries, periodic confirmation, erasure, resolution of pseudonyms and catalog references. Optional; depends on
+|Catalogs of roles, teams, communication types and application entries, and the default person directory `git`: first
+login, prefilled entries, contacts, profile image, unique initials, periodic confirmation, erasure, resolution of
+pseudonyms and catalog references. Optional; depends on
 `git-forms` only.
 |===
 

@@ -44,25 +44,27 @@ references and responsibilities through roles stay understandable.
 
 == The Person Directory
 
-The person directory maps a login, keyed by an authority and a subject the application names, to a pseudonym, name
-and memberships (pairs of team and role). `git-store` defines it as the service interface `PersonDirectory`; exactly
+The person directory maps a login, keyed by an authority and a subject the application names, to a pseudonym and the
+person's entry: name, memberships (pairs of team and role), contacts, initials and a profile image. `git-store` defines
+it as the service interface `PersonDirectory`; exactly
 one provider is active, chosen by configuration like the anchor providers (see
 xref:evidence-and-companion-stores.adoc#_the_anchor[Evidence and Companion Stores, The Anchor]).
 
 [cols="1,2,2"]
 |===
-|Provider |Where names and memberships live |Erasure
+|Provider |Where names, memberships and contacts live |Erasure
 
 |`git` (`git-directory`), the default
 |One YAML entry per person, `persons/<pseudonym>.yaml`, in a configured repository: `persons` in the documented default
 installation (<<_repositories_of_an_installation>>). It holds only the SHA-256 of authority and subject, through which
-the login finds it. The user enters name and memberships at first login, or binds an entry an administrator prefilled,
-and confirms them periodically
+the login finds it. The user enters name, memberships and contacts at first login, or binds an entry an administrator
+prefilled, and confirms them periodically; a profile image lies beside the entry as `persons/<pseudonym>.<format>`
 (xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2])
-|A commit deletes the entry and records pseudonym, date and memberships; the history keeps earlier versions
+|A commit deletes the entry and its image and records pseudonym, date and memberships; the history keeps earlier
+versions
 
 |An operator's own source (extension point, for example LDAP, SCIM or another directory service)
-|In that source; the application keeps names and memberships in memory only. The provider maps login to pseudonym
+|In that source; the application keeps names, memberships and contacts in memory only. The provider maps login to pseudonym
 itself; no name enters Git
 |In that source, by the operator; the provider only reads, since the `PersonDirectory` interface has no write
 |===
@@ -86,14 +88,16 @@ and the login identifier only as a hash.
 
 === Erasing a Person
 
-With the default provider one commit deletes the entry and appends pseudonym, date and memberships to
-`erasures.yaml`, naming no person (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]). The pseudonym then
+With the default provider one commit deletes the entry with its contacts, deletes its profile image, frees its
+initials and appends pseudonym, date and memberships to `erasures.yaml`, naming no person
+(xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]). The pseudonym then
 resolves to those memberships: an application can show "former Security Champion, Payments" from the catalogs,
 retired entries included, so readers still see the person's function. Without memberships it resolves to "former
 member".
 
-The erasure removes the entry from the current state and every view. The persons' repository keeps earlier versions
-in its history, every clone and every Git server backup, readable by anyone who may read it. The documented default
+The erasure removes the entry and the image from the current state and every view. The persons' repository keeps
+earlier versions of both in its history, every clone and every Git server backup, readable by anyone who may read
+it. The documented default
 installation therefore gives the person entries their own repository, `persons`, with a small circle of readers.
 Without `directory.persons.repository` they lie in `directory.repository`.
 
@@ -124,10 +128,25 @@ The application and the operator observe:
   (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The libraries keep attested values out of their details,
   exceptions and logs.
 * *Data minimisation.* The entry holds the fields
-  xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] names and, by design, tags, contacts and initials. It
-  holds no other field unless the operator extends the schema. A contact, such as an email address, is stored so that
-  messaging can reach the person (xref:messaging.adoc#_sending[Messaging, Sending]). It is design of PLAN-07, and like
-  the entry it stays in the history after an erasure.
+  xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] names, contacts, initials and the reference to an image
+  among them, and, by design, tags. It holds no other field unless the operator extends the schema. A contact, such as
+  an email address, is stored so that messaging can reach the person (xref:messaging.adoc#_sending[Messaging,
+  Sending]); like the entry it stays in the history after an erasure.
+* *Contacts and the image are personal data.* They never appear in a commit message, trailer, log line, exception
+  message or result detail (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); a refusal names a contact by its
+  position at most.
+* *The image is stored without its location and camera metadata.* Before storing, the module removes: of a JPEG every
+  application segment `APPn`, Exif and XMP among them, and every comment segment `COM`, wherever they stand, and every
+  byte after the end of the image, a second image appended there among them; of a PNG the chunks `tEXt`, `zTXt`,
+  `iTXt` and `eXIf`, and every byte after `IEND`; of a WebP the chunks `EXIF` and `XMP `
+  (xref:../requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17]). A JPEG keeps what its display needs (the owner's
+  decisions of 2026-12-20): of the JFIF `APP0` its version, units and densities, without its thumbnail, before the first
+  scan the ICC profile and the Adobe colour segment, and of Exif only an orientation other than the normal one, in a
+  segment the module rebuilds, so no GPS position, camera data or thumbnail stays (xref:../../git-directory/doc/design.adoc#GDR-DIR-17[`git-directory` Design, GDR-DIR-17]).
+  Every other segment and chunk is kept; in a WebP the metadata flags of `VP8X` and the `RIFF` size change with the
+  removal. What the picture shows is the person's choice.
+* *An erased image stays in the history* like an erased entry, until the rotation of `persons`
+  (<<_repositories_of_an_installation>>) and the deletion of the old repository remove it.
 * *A membership can still identify.* A role in a team held by one person points to that person, with the erasure date
   and history even more so. A person identifiable indirectly is identifiable (GDPR Art. 4(1)), and data attributable
   with additional information remain personal data (Recital 26). `erasures.yaml` keeps the memberships of every erased
@@ -152,10 +171,11 @@ The documented default installation has two repositories
 (xref:../adr/0012-An_installation_has_a_content_and_a_persons_repository_and_the_persons_repository_is_rotated.adoc[ADR-0012]):
 
 * *`content`* holds the configuration, the catalogs and the documents.
-* *`persons`* holds the person entries, `erasures.yaml` and the planned inbox, one branch per recipient
-  (xref:messaging.adoc#_the_local_inbox[Messaging, The Local Inbox]).
+* *`persons`* holds the person entries, their profile images, `erasures.yaml` and the planned inbox, one branch per
+  recipient (xref:messaging.adoc#_the_local_inbox[Messaging, The Local Inbox]).
 
-*`persons` is rotated*: its current files and pseudonyms stay, and a new history starts. Done inbox messages are not
+*`persons` is rotated*: its current files, the profile images among them, and pseudonyms stay, and a new history
+starts. Done inbox messages are not
 carried over (xref:messaging.adoc#_retention_and_erasure[Messaging, Retention and Erasure]). The earlier history, with
 the erased entries in it, is gone only once the old repository, its clones and backups are deleted. `erasures.yaml` is one
 of the current files, so the memberships it keeps of erased entries stay. A repository holding person entries beside
@@ -216,6 +236,8 @@ with a retention period. The concrete cut beyond the default is the application'
 
 * xref:../requirements/git-store.adoc#GDR-STORE-19[`git-store`, GDR-STORE-19] and
   xref:../requirements/git-directory.adoc#GDR-DIR-2[`git-directory`, GDR-DIR-2 – GDR-DIR-8] -- the requirements.
+* xref:../requirements/git-directory.adoc#GDR-DIR-16[GDR-DIR-16], xref:../requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17]
+  and xref:../requirements/git-directory.adoc#GDR-DIR-18[GDR-DIR-18] -- contacts, the profile image and the initials.
 * xref:../requirements/general.adoc#GDR-GEN-7[GDR-GEN-7] and xref:../requirements/general.adoc#GDR-GEN-8[GDR-GEN-8]
   -- the repositories of an installation and the rotation of `persons`.
 * xref:../requirements/git-directory.adoc#GDR-DIR-12[GDR-DIR-12] -- tags on persons.

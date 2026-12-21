@@ -250,9 +250,14 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-18[GDR-STORE-18].
 
 * The store must define the service interface `PersonDirectory`:
 ** the pseudonym of an authority and a subject;
-** the entry of a pseudonym (name and memberships, pairs of team and role), or a former-member marker with the
-   memberships the provider still knows, possibly none;
-** the pseudonyms holding a role in a team.
+** the entry of a pseudonym (name, memberships, pairs of team and role, contacts, initials and a reference to an
+   image), or a former-member marker with the memberships the provider still knows, possibly none;
+** the pseudonyms holding a role in a team;
+** the image of a pseudonym, as a stream (xref:git-directory.adoc#GDR-DIR-17[GDR-DIR-17]); a provider without images
+   answers it as not found.
+* `pseudonym` must answer only the pseudonym of the pair's entry: a pair without an entry gets a non-success, also
+  while its first login is in progress. Only the provider's own save that writes the pair's entry may resolve its
+  author to that pseudonym.
 * Exactly one provider must be active, named by `directory.persons.provider` (default `git`). The author pseudonym of
   every save must come from it.
 * A pseudonym must be stable for the same authority and subject while its entry exists.

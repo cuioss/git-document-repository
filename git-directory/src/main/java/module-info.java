@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 /**
- * The directory of the store (GDR-DIR): the catalogs of roles, teams and application entries, the person directory
- * {@code git} and the resolution of references to them.
+ * The directory of the store (GDR-DIR): the catalogs of roles, teams, communication types and application entries, the
+ * person directory {@code git} and the resolution of references to them.
  * <p>
  * The module requires {@code de.cuioss.git.document.forms} transitively, because its public API implements the
  * {@code CatalogResolver} of that module, returns the store's {@code StoreResult} and takes a JGit {@code Repository};

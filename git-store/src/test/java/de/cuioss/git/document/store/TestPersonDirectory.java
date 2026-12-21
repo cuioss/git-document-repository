@@ -24,6 +24,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
 import de.cuioss.test.generator.Generators;
 import org.jspecify.annotations.Nullable;
 
@@ -32,7 +34,8 @@ import org.jspecify.annotations.Nullable;
  * {@code META-INF/services}, and a test creates it under any id. It behaves as a provider over the operator's own
  * source: {@link #pseudonym(String, String)} answers from a scripted map of authority and subject to pseudonym, filled
  * by {@link #register(String, String, String)} or {@link #caller(String)}, and {@link StoreOutcome#UNAVAILABLE} for a
- * pair the map does not hold; {@link #failWith(StoreResult)} scripts a non-success for every pair. Lookups are empty.
+ * pair the map does not hold; {@link #failWith(StoreResult)} scripts a non-success for every pair. Lookups are empty,
+ * and the directory holds no images.
  * <p>
  * The map and the scripted non-success are safe for concurrent writers.
  */
@@ -43,6 +46,9 @@ public class TestPersonDirectory implements PersonDirectory {
 
     /** The detail of a pair the scripted map does not hold. */
     public static final String UNKNOWN_PAIR = "the test directory assigns no pseudonym";
+
+    /** The detail of every image read: the directory holds no images. */
+    public static final String NO_IMAGES = "the test directory holds no images";
 
     private final String id;
 
@@ -176,6 +182,16 @@ public class TestPersonDirectory implements PersonDirectory {
     @Override
     public StoreResult<List<String>> holders(String team, String role) {
         return StoreResult.ok(List.of());
+    }
+
+    /**
+     * The profile image of a pseudonym: the directory holds no images, so it answers the passed-on
+     * {@link GitOutcome#NOT_FOUND} for every pseudonym, as a provider without images does.
+     */
+    @Override
+    public StoreResult<BinaryContent> image(String pseudonym) {
+        Objects.requireNonNull(pseudonym, "pseudonym");
+        return StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_IMAGES));
     }
 
 }

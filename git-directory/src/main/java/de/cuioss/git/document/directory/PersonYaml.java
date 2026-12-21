@@ -37,6 +37,7 @@ import java.util.regex.Pattern;
 
 
 import de.cuioss.git.document.store.Membership;
+import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreResult;
 import org.jspecify.annotations.Nullable;
 
@@ -47,7 +48,8 @@ import org.jspecify.annotations.Nullable;
  * double-quoted YAML scalar, escaped so that {@link DirectoryYaml} reads back exactly the value written; the
  * memberships are written in ascending order of team and role, so one entry has one form. The field names are the
  * constants of {@link PersonIndex}, which reads them, defined once: {@code subject-hash} and {@code confirmed} for a
- * bound entry only, then {@code name}, {@code memberships} and {@code since}.
+ * bound entry only, then {@code name}, {@code memberships}, {@code contacts} (in their given order),
+ * {@code initials} and {@code image} when the entry holds them, and {@code since}.
  */
 final class PersonYaml {
 
@@ -82,24 +84,30 @@ final class PersonYaml {
     }
 
     /**
-     * Emits a person entry.
+     * Emits a person entry: {@code contacts}, {@code initials} and {@code image} only when the member holds them.
      *
      * @param subjectHash the subject hash of a bound entry, or {@code null} for an unbound one
      * @param confirmed   the date of the last confirmation of a bound entry, or {@code null} for an unbound one
-     * @param name        the name of the person, non-blank and free of unpaired surrogates
-     * @param memberships the memberships
+     * @param member      the member: its name non-blank and free of unpaired surrogates, its memberships, contacts,
+     *                    initials and image reference; its pseudonym names the file and is not written
      * @param since       the date the entry was created
      * @return the content of the entry file, in UTF-8
      */
-    static byte[] entry(@Nullable String subjectHash, @Nullable LocalDate confirmed, String name,
-            Set<Membership> memberships, LocalDate since) {
+    static byte[] entry(@Nullable String subjectHash, @Nullable LocalDate confirmed, PersonEntry.Member member,
+            LocalDate since) {
         var text = new StringBuilder();
         if (subjectHash != null && confirmed != null) {
             appendScalar(text, Key.SUBJECT_HASH, subjectHash);
             appendScalar(text, Key.CONFIRMED, confirmed.toString());
         }
-        appendScalar(text, Key.NAME, name);
-        appendMemberships(text, memberships, "");
+        appendScalar(text, Key.NAME, member.name());
+        appendMemberships(text, member.memberships(), "");
+        appendContacts(text, member.contacts());
+        String initials = member.initials();
+        if (initials != null) {
+            appendScalar(text, Key.INITIALS, initials);
+        }
+        appendImage(text, member.image());
         appendScalar(text, Key.SINCE, since.toString());
         return text.toString().getBytes(UTF_8);
     }
@@ -120,21 +128,28 @@ final class PersonYaml {
      * level or inside an item of the memberships included. Otherwise nothing is emitted, so the caller refuses the
      * write rather than drop a key or a comment the operator added. The size of the result is not bounded here; the
      * caller checks it against {@value DirectoryYaml#MAX_FILE_BYTES}, the bound of the reading.
+     * <p>
+     * A file that reads as the entry already is returned as it is, byte for byte, however it is written: a value
+     * written by hand in a form other than the canonical one, such as {@code initials: AB} without quotes, is not
+     * rewritten, so a write that changes no value changes no byte and writes no commit.
      *
      * @param content the content of the entry file on the tip
      * @param entry   the entry the file is to hold afterwards
      * @param owned   the keys the operation writes; the others keep the value the file holds
-     * @return the content of the entry file, in UTF-8, or {@code null} when the file can neither be edited line by line
-     *         nor be rewritten in the canonical form without dropping a further key or a comment
+     * @return the content of the entry file, in UTF-8: the given content when it reads as the entry already; or
+     *         {@code null} when the file can neither be edited line by line nor be rewritten in the canonical form
+     *         without dropping a further key or a comment
      */
     static byte @Nullable [] updated(byte[] content, PersonIndex.Entry entry, Set<Key> owned) {
+        if (PersonIndex.parse(content, entry.member().pseudonym()).equals(Optional.of(entry))) {
+            return content;
+        }
         byte @Nullable [] edited = editedInPlace(new String(content, UTF_8), entry, owned);
         if (edited != null && (edited.length > DirectoryYaml.MAX_FILE_BYTES
                 || readsBack(content, edited, entry, owned))) {
             return edited;
         }
-        byte[] canonical = entry(entry.subjectHash(), entry.confirmed(), entry.member().name(),
-                entry.member().memberships(), entry.since());
+        byte[] canonical = entry(entry.subjectHash(), entry.confirmed(), entry.member(), entry.since());
         return canonical.length > DirectoryYaml.MAX_FILE_BYTES || canonicalKeepsAll(content, canonical, entry, owned)
                 ? canonical : null;
     }
@@ -169,6 +184,12 @@ final class PersonYaml {
      * comment to hold none; a text without a comment may still be taken to hold one, which makes the caller refuse
      * rather than rewrite it. The canonical form of {@link #entry} and {@link #erasureItem}, every value a single-line
      * double-quoted scalar and an empty membership list {@code []}, is always taken to hold none.
+     * <p>
+     * A byte order mark U+FEFF that starts the text is skipped before the scan, so a {@code #} right after it starts a
+     * comment as at the start of any line: a byte order mark may appear at the start of a document and is a
+     * presentation detail of the character encoding that conveys no content
+     * (<a href="https://yaml.org/spec/1.2.2/#52-character-encodings">YAML 1.2.2, 5.2 Character Encodings</a>, checked
+     * on 2026-12-20).
      *
      * @param text the text, its lines separated by line feeds, a carriage return before a line feed being part of the
      *             line it ends
@@ -179,7 +200,8 @@ final class PersonYaml {
             return true;
         }
         var scan = new CommentScan();
-        for (String line : text.split("\n", -1)) {
+        String content = startsWithByteOrderMark(text) ? text.substring(1) : text;
+        for (String line : content.split("\n", -1)) {
             if (scan.next(line) != CommentScan.NONE) {
                 return true;
             }
@@ -362,6 +384,10 @@ final class PersonYaml {
         int comment = commentStart(line);
         if (comment < 0) {
             return replacement;
+        }
+        if (replacement.isEmpty()) {
+            // the key is removed: its trailing comment stays on a line of its own
+            return line.substring(comment) + "\n";
         }
         while (comment > 0 && isSpace(line.charAt(comment - 1))) {
             comment--;
@@ -546,14 +572,26 @@ final class PersonYaml {
         }
     }
 
-    /** The block of an owned key with the value the entry holds. */
+    /**
+     * The block of an owned key with the value the entry holds; empty for {@code contacts}, {@code initials} or
+     * {@code image} the entry does not hold, so the key is removed.
+     */
     private static String block(Key key, PersonIndex.Entry entry) {
         var text = new StringBuilder();
+        PersonEntry.Member member = entry.member();
         switch (key) {
             case SUBJECT_HASH -> appendScalar(text, key, Objects.requireNonNull(entry.subjectHash()));
             case CONFIRMED -> appendScalar(text, key, Objects.requireNonNull(entry.confirmed()).toString());
-            case NAME -> appendScalar(text, key, entry.member().name());
-            case MEMBERSHIPS -> appendMemberships(text, entry.member().memberships(), "");
+            case NAME -> appendScalar(text, key, member.name());
+            case MEMBERSHIPS -> appendMemberships(text, member.memberships(), "");
+            case CONTACTS -> appendContacts(text, member.contacts());
+            case INITIALS -> {
+                String initials = member.initials();
+                if (initials != null) {
+                    appendScalar(text, key, initials);
+                }
+            }
+            case IMAGE -> appendImage(text, member.image());
             case SINCE -> appendScalar(text, key, entry.since().toString());
         }
         return text.toString();
@@ -562,6 +600,31 @@ final class PersonYaml {
     /** Appends a top-level key with a double-quoted scalar. */
     private static void appendScalar(StringBuilder text, Key key, String value) {
         text.append(key.yamlName).append(": ").append(quoted(value)).append('\n');
+    }
+
+    /** Appends the key {@code contacts} with its sequence in the given order, nothing for no contact. */
+    private static void appendContacts(StringBuilder text, List<PersonEntry.Contact> contacts) {
+        if (contacts.isEmpty()) {
+            return;
+        }
+        text.append(PersonIndex.CONTACTS).append(":\n");
+        for (PersonEntry.Contact contact : contacts) {
+            text.append("  - ").append(PersonIndex.TYPE).append(": ").append(quoted(contact.type())).append('\n');
+            text.append("    ").append(PersonIndex.VALUE).append(": ").append(quoted(contact.value())).append('\n');
+            if (contact.preferred()) {
+                text.append("    ").append(PersonIndex.PREFERRED).append(": true\n");
+            }
+        }
+    }
+
+    /** Appends the key {@code image} with its format and blob id, nothing for no image. */
+    private static void appendImage(StringBuilder text, PersonEntry.@Nullable Image image) {
+        if (image == null) {
+            return;
+        }
+        text.append(PersonIndex.IMAGE).append(":\n");
+        text.append("  ").append(PersonIndex.FORMAT).append(": ").append(quoted(image.format())).append('\n');
+        text.append("  ").append(PersonIndex.ID).append(": ").append(quoted(image.id())).append('\n');
     }
 
     /** The keys of an entry file, in the canonical order of {@link #entry}. */
@@ -578,6 +641,15 @@ final class PersonYaml {
 
         /** {@value PersonIndex#MEMBERSHIPS}. */
         MEMBERSHIPS(PersonIndex.MEMBERSHIPS),
+
+        /** {@value PersonIndex#CONTACTS}, absent for an entry without contacts. */
+        CONTACTS(PersonIndex.CONTACTS),
+
+        /** {@value PersonIndex#INITIALS}, absent for an entry without initials. */
+        INITIALS(PersonIndex.INITIALS),
+
+        /** {@value PersonIndex#IMAGE}, absent for an entry without an image. */
+        IMAGE(PersonIndex.IMAGE),
 
         /** {@value PersonIndex#SINCE}. */
         SINCE(PersonIndex.SINCE);
@@ -662,16 +734,19 @@ final class PersonYaml {
     /**
      * The content of a file whose only content, blank lines, comments, directives and the document start marker
      * aside, is the empty flow sequence {@code []} on a line of its own, with that line removed and its trailing
-     * comment kept on a line of its own; every other line stays as written.
+     * comment kept on a line of its own; every other line stays as written, and a byte order mark the file starts with
+     * stays at its start, as {@link #holdsNoContent} skips it.
      *
      * @return the content without the empty flow sequence, or {@code null} for any other file, one that is no valid
      *         UTF-8 included: rewriting it would replace its bytes
      */
     private static byte @Nullable [] withoutEmptyFlowSequence(byte[] content) {
-        @Nullable String text = decoded(content);
-        if (text == null) {
+        @Nullable String decoded = decoded(content);
+        if (decoded == null) {
             return null;
         }
+        String bom = startsWithByteOrderMark(decoded) ? String.valueOf(BYTE_ORDER_MARK) : "";
+        String text = decoded.substring(bom.length());
         String[] lines = text.split("\n", -1);
         int found = -1;
         for (int index = 0; index < lines.length; index++) {
@@ -684,7 +759,12 @@ final class PersonYaml {
                 return null;
             }
         }
-        return found < 0 ? null : withoutLine(lines, found).getBytes(UTF_8);
+        return found < 0 ? null : (bom + withoutLine(lines, found)).getBytes(UTF_8);
+    }
+
+    /** Tells whether a text starts with the byte order mark U+FEFF. */
+    private static boolean startsWithByteOrderMark(String text) {
+        return !text.isEmpty() && text.charAt(0) == BYTE_ORDER_MARK;
     }
 
     /** The lines joined again, the line of the empty flow sequence removed and its trailing comment kept. */
@@ -718,7 +798,7 @@ final class PersonYaml {
         if (text == null) {
             return false;
         }
-        if (!text.isEmpty() && text.charAt(0) == BYTE_ORDER_MARK) {
+        if (startsWithByteOrderMark(text)) {
             text = text.substring(1);
         }
         return text.lines().allMatch(PersonYaml::isOutsideContent);
@@ -747,11 +827,14 @@ final class PersonYaml {
 
     /**
      * Tells whether a file is empty of content or holds a block sequence at its root: its first line that is neither
-     * blank, nor a comment, nor a document marker starts a sequence entry with {@code -}, and the file reads as a
-     * sequence.
+     * blank, nor a comment, nor a document marker starts a sequence entry with {@code -}, after a byte order mark if the
+     * file starts with one, as {@link #holdsNoContent} skips it, and the file reads as a sequence.
      */
     private static boolean isBlockSequence(byte[] content) {
         String text = new String(content, UTF_8);
+        if (startsWithByteOrderMark(text)) {
+            text = text.substring(1);
+        }
         for (String line : text.split("\n", -1)) {
             String trimmed = line.strip();
             if (isOutsideContent(line)) {
