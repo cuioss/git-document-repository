@@ -143,7 +143,7 @@ The TLS connection is separate: it is checked against the JVM's default trust, n
 1.3 and the host name verified. A private CA of the authority's TLS certificate must be in the JVM's trust store, for
 example through `javax.net.ssl.trustStore`
 (link:https://docs.oracle.com/en/java/javase/25/security/java-secure-socket-extension-jsse-reference-guide.html[Java SE
-21, JSSE Reference Guide]).
+25, JSSE Reference Guide]).
 
 === Read what an obtain answers
 

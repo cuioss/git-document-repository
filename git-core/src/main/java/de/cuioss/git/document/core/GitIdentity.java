@@ -45,7 +45,10 @@ import org.jspecify.annotations.Nullable;
  * as {@link GitOutcome#AMBIGUOUS}, with the {@link #candidates(Repository, String)} in the detail. Only a
  * {@linkplain Lookup#isSupported() supported identity} is resolved: exactly one reference or a full commit id. JGit
  * 8.0.0 {@code Repository.resolve} accepts an abbreviation of two or more digits and a revision expression on an
- * abbreviated base ({@code <prefix>~0}), so everything else is refused before it reaches JGit.
+ * abbreviated base ({@code <prefix>~0}). The one string handed to it is a plain prefix of 4 to 39 hexadecimal digits
+ * that names no reference, and only to classify it: a prefix it resolves or reports as ambiguous is
+ * {@link Resolution#ABBREVIATED_COMMIT_ID}, which is no supported identity. Every other string is classified without
+ * {@code Repository.resolve}, so no revision expression reaches it.
  * <p>
  * The methods that read the repository return a {@link GitResult} (GDR-GEN-3) and declare no checked exception: an
  * {@link IOException} of the reference or object database is {@link GitOutcome#FAILED}, with a detail that names the
