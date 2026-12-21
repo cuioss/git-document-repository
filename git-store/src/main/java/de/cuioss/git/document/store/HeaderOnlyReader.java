@@ -33,7 +33,7 @@ import org.eclipse.jgit.lib.Repository;
  * The stream itself keeps a commit stored loose or as a whole object of a pack from being loaded; the delta-base case of
  * {@link SignatureVerification#check} loads it whole here too.
  * <p>
- * Checked against JGit 7.8.1.202611041320-r: {@code ObjectReader.Filter.open(AnyObjectId)} calls the delegate directly,
+ * Checked against JGit 8.0.0.202612020050-r: {@code ObjectReader.Filter.open(AnyObjectId)} calls the delegate directly,
  * so both {@code open} methods are overridden, and {@code RevWalk} reads a commit through them.
  */
 final class HeaderOnlyReader extends ObjectReader.Filter {

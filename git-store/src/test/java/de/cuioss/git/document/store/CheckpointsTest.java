@@ -561,7 +561,7 @@ class CheckpointsTest {
     @Test
     @DisplayName("GDR-STORE-16: a stale kept checkpoint reference at a commit JGit parses unchecked ends the due check as INCOMPLETE, and the next one anchors")
     void staleKeptReferenceAtMalformedCommit(@Remote LocalRemote remote) throws Exception {
-        // JGit 7.8.1 RevCommit.parseCanonical raises ArrayIndexOutOfBoundsException for this commit
+        // JGit 8.0.0 RevCommit.parseCanonical raises ArrayIndexOutOfBoundsException for this commit
         staleKeptReference(remote, clone -> MalformedObjects.endsAfterTreeLineCommit(clone,
                 MalformedObjects.emptyTree(clone)));
     }
@@ -569,7 +569,7 @@ class CheckpointsTest {
     @Test
     @DisplayName("GDR-STORE-16: a stale kept checkpoint reference at a commit too large to load ends the due check as INCOMPLETE, and the next one anchors")
     void staleKeptReferenceAtLargeCommit(@Remote LocalRemote remote) throws Exception {
-        // JGit 7.8.1 RevWalk.getCachedBytes raises LargeObjectException for a commit above 5 MiB that is streamed; a
+        // JGit 8.0.0 RevWalk.getCachedBytes raises LargeObjectException for a commit above 5 MiB that is streamed; a
         // repository on disk streams a loose object from the stream file threshold of the window cache on
         var streaming = new WindowCacheConfig();
         streaming.setStreamFileThreshold(MalformedObjects.WALK_LOAD_LIMIT);
@@ -591,7 +591,7 @@ class CheckpointsTest {
 
     /**
      * A kept checkpoint reference whose number does not follow the newest checkpoint is dropped by the repair, by a
-     * deletion JGit 7.8.1 {@code RefUpdate} makes only after parsing the commit the reference stands on.
+     * deletion JGit 8.0.0 {@code RefUpdate} makes only after parsing the commit the reference stands on.
      */
     private void staleKeptReference(LocalRemote remote, ObjectWrite unreadable) throws Exception {
         commit(remote.repository(), StoreReferences.MAIN);

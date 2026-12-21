@@ -90,7 +90,7 @@ import org.jspecify.annotations.Nullable;
  * (<a href="https://www.rfc-editor.org/rfc/rfc5280#section-6">RFC 5280, 6</a>): the module assembles the candidate
  * paths itself from the exact signer through the certificates the token carries, by issuer and subject name, so two
  * intermediates of one subject name are both tried, and {@link CertPathValidator} of the type PKIX validates each.
- * {@code CertPathBuilder} is not used, because its PKIX implementation in OpenJDK (checked in OpenJDK 21) retrieves
+ * {@code CertPathBuilder} is not used, because its PKIX implementation in OpenJDK (checked in OpenJDK 25.0.3) retrieves
  * missing issuers over the Authority Information Access extension when the JVM enables it; no such retrieval takes
  * place. A signer of {@code timestamp.trust} that is self-issued (its subject is its issuer, RFC 5280, 6.1) is
  * validated the same way, as a path of itself alone anchored at itself, so the algorithm constraints of the JVM
@@ -240,7 +240,7 @@ final class TimeStampTokens {
      * <p>
      * The checks catch the exceptions the JDK documents for them by type and return the broken rule. An unchecked
      * exception of the platform that the JDK does not document is not caught and propagates unchanged. The one known,
-     * the {@code RuntimeException} "IPAddress cannot be parsed" OpenJDK 21 and 25 throw from
+     * the {@code RuntimeException} "IPAddress cannot be parsed" OpenJDK 25 throws from
      * {@link X509Certificate#getSubjectAlternativeNames()} for a signer certificate whose iPAddress of 32 octets has a
      * mask that is not contiguous, is not reached: the alternative names are read with {@link Der} first, and such a
      * certificate names nothing, so a token whose {@code tsa} is not a {@code directoryName} is
@@ -542,11 +542,11 @@ final class TimeStampTokens {
 
     /**
      * Whether the platform can render every subject alternative name of the certificate, read with {@link Der} before
-     * {@link X509Certificate#getSubjectAlternativeNames()} is called. OpenJDK 21 {@code X509CertImpl.makeAltNames}
+     * {@link X509Certificate#getSubjectAlternativeNames()} is called. OpenJDK 25.0.3 {@code X509CertImpl.makeAltNames}
      * renders an {@code iPAddress} through {@code IPAddressName.getName()}, which throws an {@code IOException} for an
      * address of 32 octets, an IPv6 address with a mask, whose mask bits are not contiguous ones followed by zeros, and
      * wraps it in a raw {@link RuntimeException} ("IPAddress cannot be parsed"; checked against
-     * {@code sun/security/x509/X509CertImpl.java} and {@code IPAddressName.java} of openjdk/jdk21u, and the same in
+     * {@code sun/security/x509/X509CertImpl.java} and {@code IPAddressName.java} of
      * OpenJDK 25.0.3). Such a name, like an extension that cannot be read, names nothing, so the token's {@code tsa} does
      * not name the signer and the proof is {@link StoreOutcome#SIGNATURE_INVALID}, with no unchecked exception to catch.
      * Every other length of an {@code iPAddress} is rendered or refused as a {@link CertificateParsingException} by the
@@ -576,7 +576,7 @@ final class TimeStampTokens {
 
     /**
      * Whether the mask of an IPv6 {@code iPAddress} with a mask (32 octets) is a run of ones followed by zeros only,
-     * the check of OpenJDK 21 {@code IPAddressName.getName()}; an address of another length has no such check.
+     * the check of OpenJDK 25.0.3 {@code IPAddressName.getName()}; an address of another length has no such check.
      */
     private static boolean contiguousMask(byte[] address) {
         if (address.length != 2 * IPV6_OCTETS) {
@@ -905,7 +905,7 @@ final class TimeStampTokens {
      * certificates the token carries. {@code CertPathBuilder} is not used: the PKIX builder of OpenJDK fetches a
      * missing issuer from the {@code caIssuers} URI of the Authority Information Access extension when the JVM runs
      * with {@code com.sun.security.enableAIAcaIssuers=true}, a flag {@code sun.security.provider.certpath.Builder}
-     * reads once into a static final field (checked in OpenJDK 21), so it cannot be switched off for one call; newer
+     * reads once into a static final field (checked in OpenJDK 25.0.3), so it cannot be switched off for one call; newer
      * updates fetch only from a URI {@code com.sun.security.allowedAIALocations} admits (observed in OpenJDK 25.0.3),
      * which an application may set as well. {@link CertPathValidator} validates each candidate and fetches nothing.
      * <p>

@@ -642,7 +642,7 @@ class AnchorVerificationTest {
         }
 
         /**
-         * A checkpoint whose tree ends inside its one entry {@code refs}: JGit 7.8.1
+         * A checkpoint whose tree ends inside its one entry {@code refs}: JGit 8.0.0
          * {@code CanonicalTreeParser.parseEntry} reads past its end ({@code ArrayIndexOutOfBoundsException}), which the
          * verification converts into a {@code CorruptObjectException} and reports as an unreadable checkpoint, by its
          * tag and by its file, instead of throwing.
@@ -932,7 +932,7 @@ class AnchorVerificationTest {
         void malformedCommitInChain(String shape, @Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             start(repository);
-            // JGit 7.8.1 RevCommit.parseCanonical reads a tree line that is no object id as InvalidObjectIdException,
+            // JGit 8.0.0 RevCommit.parseCanonical reads a tree line that is no object id as InvalidObjectIdException,
             // reads past the end of a commit that holds its tree line only (ArrayIndexOutOfBoundsException), and casts
             // the tree it pooled for the tree line to a commit for a parent line naming the same id (ClassCastException)
             String raw = malformedCommit(shape);
@@ -951,7 +951,7 @@ class AnchorVerificationTest {
                     "anchors: CorruptObjectException"), result, "the corrupt commit as a read failure");
         }
 
-        /** The raw text of a commit JGit 7.8.1 cannot parse, in the shape the parameter names. */
+        /** The raw text of a commit JGit 8.0.0 cannot parse, in the shape the parameter names. */
         private static String malformedCommit(String shape) {
             String tree = ObjectId.zeroId().name();
             if (shape.startsWith("tree id")) {
@@ -969,7 +969,7 @@ class AnchorVerificationTest {
         void truncatedNotesTreeInChain(TreeCut shape, @Remote LocalRemote remote) throws Exception {
             var repository = remote.repository();
             var started = start(repository);
-            // JGit 7.8.1 CanonicalTreeParser reads past the end of a tree that ends inside an entry
+            // JGit 8.0.0 CanonicalTreeParser reads past the end of a tree that ends inside an entry
             // (ArrayIndexOutOfBoundsException); RepositoryReader.read converts it into a CorruptObjectException
             var truncated = FixtureRefs.truncatedTreeCommit(repository, "refs/heads/" + word(), started.second(),
                     shape);

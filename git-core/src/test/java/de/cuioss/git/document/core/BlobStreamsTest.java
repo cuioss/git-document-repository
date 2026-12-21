@@ -68,7 +68,7 @@ class BlobStreamsTest {
     /** The directory of the object database inside a bare repository: part of git's repository layout. */
     private static final String OBJECTS = "objects";
 
-    /** The name prefix JGit 7.8.1 {@code ObjectDirectoryPackParser} gives its temporary pack and index. */
+    /** The name prefix JGit 8.0.0 {@code ObjectDirectoryPackParser} gives its temporary pack and index. */
     private static final String INCOMING = "incoming_";
 
     private final BlobStreams streams = new BlobStreams();

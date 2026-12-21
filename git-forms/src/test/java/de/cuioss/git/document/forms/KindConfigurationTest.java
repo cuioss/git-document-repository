@@ -849,7 +849,7 @@ class KindConfigurationTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-1: no whitespace is stripped from a remote, as the registry and JGit 7.8.1 URIish keep it")
+        @DisplayName("GDR-FORMS-1: no whitespace is stripped from a remote, as the registry and JGit 8.0.0 URIish keep it")
         void whitespaceIsPartOfTheRemote() {
             var path = "/" + name() + "/" + name();
             var key = KindConfiguration.normalisedRemote(path);

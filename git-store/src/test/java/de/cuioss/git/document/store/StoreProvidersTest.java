@@ -855,8 +855,8 @@ class StoreProvidersTest {
         /**
          * A registered provider class that fails to link: the class loader answers its name with a
          * {@link NoClassDefFoundError}, as for a class whose superclass or a class it needs is missing. The
-         * {@code ServiceLoader} iterator of the running JDK decides whether that error arrives unwrapped (JDK 21 wraps
-         * only a {@code ClassNotFoundException} of {@code Class.forName}) or wrapped in a
+         * {@code ServiceLoader} iterator of the running JDK decides whether that error arrives unwrapped (the class-path lookup of JDK
+         * 25 wraps only a {@code ClassNotFoundException} of {@code Class.forName}) or wrapped in a
          * {@link ServiceConfigurationError} (observed on the Java 27 CI job). The DEBUG record names whichever of the
          * two classes arrived; either way the start is MALFORMED with the same detail, which names the service, never
          * the class, and the message of the error is not logged.

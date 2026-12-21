@@ -57,7 +57,7 @@ import org.jspecify.annotations.Nullable;
  * or trust store that cannot be read included, as {@link NoSuchAlgorithmException}: the constructor of
  * {@code SSLContextImpl.DefaultSSLContext} throws the {@code KeyManagementException} its holder kept, and
  * {@code Provider.Service.newInstance} wraps it in a {@link NoSuchAlgorithmException} that {@code GetInstance} and
- * {@code SSLContext.getInstance("Default")} pass on (checked against the sources of OpenJDK 21, {@code jdk21u}). This
+ * {@code SSLContext.getInstance("Default")} pass on (checked against the sources of OpenJDK 25.0.3). This
  * holder wraps it in an {@link IllegalStateException}. The JDK keeps that failure for the life of the JVM, so a retry
  * of the JVM-wide holder fails the same way; a holder with another context source can succeed.
  * <p>
@@ -152,7 +152,7 @@ final class SharedHttpClient {
             return contexts.context();
         } catch (NoSuchAlgorithmException e) {
             // SSLContext.getDefault reports a default context that cannot be initialised, an unreadable key store
-            // included, this way (OpenJDK 21); without a context no HTTPS is possible
+            // included, this way (OpenJDK 25.0.3); without a context no HTTPS is possible
             throw new IllegalStateException("the default SSL context is not available", e);
         }
     }

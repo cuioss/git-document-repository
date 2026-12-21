@@ -295,7 +295,7 @@ class ExplicitSaveTest {
      * commit the clone does not hold, as a child of the draft commit, and the draft reference is moved to it. The
      * entries are appended in name order, which for flat names is the order
      * {@code TreeFormatter.append(String, FileMode, AnyObjectId)} requires. A recursive {@link TreeWalk} yields a gitlink
-     * as an entry, not as a subtree: checked against the JGit 7.8.1 sources, {@code TreeWalk.next} descends into an
+     * as an entry, not as a subtree: checked against the JGit 8.0.0 sources, {@code TreeWalk.next} descends into an
      * entry only when its mode is {@code FileMode.TREE}, so the save sees the gitlink among the added paths.
      *
      * @return the draft commit holding the gitlink
@@ -2124,9 +2124,9 @@ class ExplicitSaveTest {
         /**
          * A fetched tip whose tree holds a directory that ends inside its one entry, under a draft that writes into that
          * directory: the check for a file of the tip below the written path reads the truncated tree, which the
-         * {@code CanonicalTreeParser} of JGit 7.8.1 reads with {@link ArrayIndexOutOfBoundsException}. The save ends as
+         * {@code CanonicalTreeParser} of JGit 8.0.0 reads with {@link ArrayIndexOutOfBoundsException}. The save ends as
          * the passed-on {@code FAILED} naming the class of the converted exception, and nothing escapes raw. The fetch of
-         * JGit 7.8.1 refuses such a tree itself, so the tip is written into the clone, as the branch and as its fetched
+         * JGit 8.0.0 refuses such a tree itself, so the tip is written into the clone, as the branch and as its fetched
          * tip, and the fetch of the attempt changes nothing.
          */
         @ParameterizedTest(name = "{0}")
@@ -2160,7 +2160,7 @@ class ExplicitSaveTest {
 
         /**
          * A draft reference in the writer's own bare clone that names a commit whose tree line is no object id: the save
-         * parses the draft commit, which JGit 7.8.1 {@code RevCommit.parseCanonical} reads with an unchecked
+         * parses the draft commit, which JGit 8.0.0 {@code RevCommit.parseCanonical} reads with an unchecked
          * {@code InvalidObjectIdException}, and {@code RepositoryReader} converts it. The save ends as the passed-on
          * {@code FAILED} naming the class of the converted exception, and nothing escapes raw. A fetch never brings
          * such a commit in, so the reference is written into the clone directly.

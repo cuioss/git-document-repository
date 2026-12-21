@@ -115,7 +115,7 @@ class InCoreWriterTest {
     static Signer failingSigner(String message) throws Exception {
         var failure = new IOException(message);
         Signer signer = EasyMock.niceMock(Signer.class);
-        // EasyMock mocks the default method signObject as well, which JGit 7.8.1 calls to sign an object
+        // EasyMock mocks the default method signObject as well, which JGit 8.0.0 calls to sign an object
         signer.signObject(EasyMock.anyObject(), EasyMock.anyObject(), EasyMock.anyObject(), EasyMock.anyObject(),
                 EasyMock.anyObject(), EasyMock.anyObject());
         EasyMock.expectLastCall().andStubThrow(failure);
@@ -1203,7 +1203,7 @@ class InCoreWriterTest {
         @DisplayName("GDR-CORE-4: a delete of the decoded name of a path that is no UTF-8 removes nothing and keeps it in the comparison")
         void deleteOfDecodedNonUtf8NameRemovesNothing(@InMemory Repository repository) throws Exception {
             var prefix = TestCommits.name().toLowerCase(Locale.ROOT) + "x";
-            // the byte 0xFF is no UTF-8: JGit 7.8.1 decodes the entry's path with the replacement character U+FFFD,
+            // the byte 0xFF is no UTF-8: JGit 8.0.0 decodes the entry's path with the replacement character U+FFFD,
             // which a delete encodes as the three bytes EF BF BD, so it removes nothing
             var decoded = prefix + "�";
             var parent = commitWithRawName(repository, prefix.getBytes(UTF_8), (byte) 0xFF);
@@ -1266,7 +1266,7 @@ class InCoreWriterTest {
         @EnumSource(TreeCut.class)
         @DisplayName("GDR-CORE-4: a parent whose subtree is cut off is FAILED as CorruptObjectException")
         void parentWithTruncatedSubtree(TreeCut cut, @InMemory Repository repository) throws Exception {
-            // JGit 7.8.1 DirCache.read walks every subtree with a CanonicalTreeParser, which reads past the end of the
+            // JGit 8.0.0 DirCache.read walks every subtree with a CanonicalTreeParser, which reads past the end of the
             // cut tree with ArrayIndexOutOfBoundsException; the writer reads the tree through RepositoryReader
             var parent = MalformedObjects.commit(repository,
                     MalformedObjects.truncatedDirectoryTree(repository, TestCommits.name(), TestCommits.name(), cut),

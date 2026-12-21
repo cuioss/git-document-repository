@@ -64,7 +64,7 @@ import org.junit.jupiter.api.Test;
  * a gitlink among them ends the save as {@link StoreOutcome#MALFORMED}; the check whether edits leave a tip as it is,
  * the overlap check and the step's view, each of which treats a put by blob id as a put.
  * <p>
- * Names and contents are generated; the trees are written with JGit 7.8.1 into the in-memory fixture of
+ * Names and contents are generated; the trees are written with JGit 8.0.0 into the in-memory fixture of
  * {@code git-testing}. A blob that is never inserted stands for one the save must not read: reading it would end the
  * call with a {@link MissingObjectException}.
  */
@@ -126,7 +126,7 @@ class SaveTreesTest {
 
     /**
      * Writes a root commit of a tree with one regular file at the root through a {@link TreeFormatter}, and parses
-     * it. Unlike the {@link DirCacheEntry} of {@link #commit}, which JGit 7.8.1 checks with the path checker of the
+     * it. Unlike the {@link DirCacheEntry} of {@link #commit}, which JGit 8.0.0 checks with the path checker of the
      * host ({@code SystemReader.checkPath}, safe for Windows on a Windows host), the formatter checks no name, so a
      * name the host refuses can be written on every host.
      */
@@ -275,7 +275,7 @@ class SaveTreesTest {
         @Test
         @DisplayName("a put by id whose path the commit writer refuses on Windows is never taken as unchanged")
         void unwritablePathIsNeverUnchanged(@InMemory Repository repository) throws Exception {
-            // a name JGit 7.8.1 ObjectChecker refuses with setSafeForWindows(true): a reserved device name; the tip is
+            // a name JGit 8.0.0 ObjectChecker refuses with setSafeForWindows(true): a reserved device name; the tip is
             // written without the host's path check, so the refusal is reached on every host
             var path = "aux";
             ObjectId blob = insertBlob(repository, content());
