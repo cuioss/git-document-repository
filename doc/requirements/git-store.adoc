@@ -51,6 +51,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2].
 * The result must report one of: saved, conflict, malformed, refused, unavailable, not found, failed, rejected,
   unreachable, refused by policy, credentials expired or invalid.
 
+Source: the owner's confirmation of 2026-12-16 of the rule that a save whose commit would hold the tip's tree writes no
+commit.
+
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-3[GDR-STORE-3].
 
 [#GDR-STORE-4]
