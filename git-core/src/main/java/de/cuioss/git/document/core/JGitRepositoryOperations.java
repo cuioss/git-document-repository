@@ -708,7 +708,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     public GitResult<List<GitCommitInfo>> log(Path root, String revision, int maxCount) {
         Objects.requireNonNull(root, "root");
         Objects.requireNonNull(revision, REVISION);
-        try (Repository repository = openRepository(root); RevWalk walk = new RevWalk(repository)) {
+        try (Repository repository = openRepository(root); RevWalk walk = RepositoryReader.walk(repository)) {
             GitResult<ObjectId> start = resolveRevision(repository, revision, REVISION);
             if (!start.isOk()) {
                 return withoutValue(start);
@@ -994,7 +994,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             return GitResult.of(GitOutcome.NOT_FOUND, COMMIT + NOT_A_FULL_COMMIT_ID);
         }
         var commitId = ObjectId.fromString(input.commit());
-        try (Repository repository = openCache(input.cache()); RevWalk walk = new RevWalk(repository)) {
+        try (Repository repository = openCache(input.cache()); RevWalk walk = RepositoryReader.walk(repository)) {
             if (!repository.isBare()) {
                 return noBareCache(input.cache());
             }

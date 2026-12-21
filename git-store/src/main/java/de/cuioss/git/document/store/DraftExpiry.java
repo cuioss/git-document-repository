@@ -265,7 +265,7 @@ final class DraftExpiry {
 
     /** Deletes every draft whose tip lies at or before the cutoff, expecting that tip. */
     private StoreResult<List<String>> deleteStale(Instant cutoff) {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             List<Ref> refs = new ArrayList<>(repository.getRefDatabase().getRefsByPrefix(StoreReferences.DRAFTS));
             refs.sort(Comparator.comparing(Ref::getName));
             List<String> deleted = new ArrayList<>();

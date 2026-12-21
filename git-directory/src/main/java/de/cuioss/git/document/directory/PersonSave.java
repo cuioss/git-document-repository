@@ -821,7 +821,7 @@ final class PersonSave {
 
                 @Override
                 public @Nullable String blobId(String commitId, String path) {
-                    try (var walk = new RevWalk(reader)) {
+                    try (var walk = RepositoryReader.walk(reader)) {
                         RevTree tree = RepositoryReader.parseCommit(walk, ObjectId.fromString(commitId)).getTree();
                         Optional<FileMode> mode = RepositoryReader.findMode(reader, path, tree);
                         if (mode.isEmpty() || FileMode.TREE.equals(mode.get().getBits())
@@ -836,7 +836,7 @@ final class PersonSave {
 
                 @Override
                 public GitTreeEdit.@Nullable Mode mode(String commitId, String path) {
-                    try (var walk = new RevWalk(reader)) {
+                    try (var walk = RepositoryReader.walk(reader)) {
                         RevTree tree = RepositoryReader.parseCommit(walk, ObjectId.fromString(commitId)).getTree();
                         return RepositoryReader.findMode(reader, path, tree).map(found -> fileMode(found.getBits()))
                                 .orElse(null);

@@ -374,7 +374,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
 
     /** Whether the branch of the clone reaches a commit, its tip included; {@code true} when it cannot be read. */
     private boolean reaches(String branch, ObjectId commit) {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             Ref ref = repository.exactRef(branch);
             @Nullable ObjectId tip = ref == null ? null : ref.getObjectId();
             boolean reached = tip != null && RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, commit),
@@ -714,7 +714,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /** The commits reachable from the new id and from neither the start nor a delivered tip, oldest first. */
         private List<ObjectId> commits(ObjectId newId) throws IOException {
             List<ObjectId> commits = new ArrayList<>();
-            try (RevWalk walk = new RevWalk(repository)) {
+            try (RevWalk walk = RepositoryReader.walk(repository)) {
                 walk.sort(RevSort.TOPO, true);
                 walk.sort(RevSort.REVERSE, true);
                 walk.markStart(RepositoryReader.parseCommit(walk, newId));
@@ -736,7 +736,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
         private List<ObjectId> advanced(ObjectId newId) {
             List<ObjectId> next = new ArrayList<>();
             next.add(newId);
-            try (RevWalk walk = new RevWalk(repository)) {
+            try (RevWalk walk = RepositoryReader.walk(repository)) {
                 for (ObjectId known : delivered) {
                     if (!RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, known),
                             RepositoryReader.parseCommit(walk, newId))) {

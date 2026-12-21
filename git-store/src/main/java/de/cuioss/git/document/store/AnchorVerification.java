@@ -288,7 +288,7 @@ public final class AnchorVerification {
         List<Finding> checkpointFindings = new ArrayList<>();
         Map<Integer, ObjectId> checkpoints = new TreeMap<>();
         Set<ObjectId> subjects = new LinkedHashSet<>();
-        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
+        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = RepositoryReader.walk(reader)) {
             List<ObjectId> versions = new ArrayList<>();
             for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.GIT_TAGS)) {
                 OptionalInt number = StoreReferences.checkpointNumber(ref.getName());

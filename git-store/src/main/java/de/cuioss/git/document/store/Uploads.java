@@ -33,6 +33,7 @@ import de.cuioss.git.document.core.BlobStreams;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.lib.ConfigConstants;
 import org.eclipse.jgit.lib.ObjectId;
@@ -695,7 +696,7 @@ final class Uploads {
 
     /** Creates a reference to a blob, expecting it absent, on a walk that reads no blob content. */
     private RefUpdate.Result create(String refName, ObjectId blob) throws IOException {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             walk.lookupBlob(blob);
             RefUpdate update = repository.updateRef(refName);
             update.setExpectedOldObjectId(ObjectId.zeroId());
@@ -707,7 +708,7 @@ final class Uploads {
 
     /** Deletes a reference expecting a blob, on a walk that reads no blob content. */
     private static RefUpdate.Result delete(Repository repository, String refName, ObjectId blob) throws IOException {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             walk.lookupBlob(blob);
             RefUpdate update = repository.updateRef(refName);
             update.setExpectedOldObjectId(blob);

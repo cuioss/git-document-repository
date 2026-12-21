@@ -128,7 +128,7 @@ public final class InCoreMerger {
         if (!GitIdentity.isFullCommitId(theirs)) {
             return new MergeResult.NotMerged(GitOutcome.NOT_FOUND, THEIRS + ": not a full commit id");
         }
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             Optional<RevCommit> oursCommit = JGitRepositoryOperations.parseCommit(walk, ours);
             if (oursCommit.isEmpty()) {
                 return new MergeResult.NotMerged(GitOutcome.NOT_FOUND, OURS + ": not found");

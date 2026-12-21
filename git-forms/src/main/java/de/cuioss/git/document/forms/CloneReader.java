@@ -169,7 +169,7 @@ final class CloneReader {
     boolean contains(String tipCommitId, String commitId) {
         ObjectId tipId = ObjectId.fromString(tipCommitId);
         ObjectId id = ObjectId.fromString(commitId);
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevCommit tip = RepositoryReader.parseCommit(walk, tipId);
             RevCommit commit = RepositoryReader.parseCommit(walk, id);
             return RepositoryReader.isMergedInto(walk, commit, tip);
@@ -248,7 +248,7 @@ final class CloneReader {
      */
     List<String> trailerValues(String commitId, String key) {
         ObjectId id = ObjectId.fromString(commitId);
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             return List.copyOf(RepositoryReader.parseCommit(walk, id).getFooterLines(key));
         } catch (IOException e) {
             throw new ReadFailure(e);
@@ -264,7 +264,7 @@ final class CloneReader {
      */
     Optional<String> firstParent(String commitId) {
         ObjectId id = ObjectId.fromString(commitId);
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevCommit commit = RepositoryReader.parseCommit(walk, id);
             return commit.getParentCount() == 0 ? Optional.empty() : Optional.of(commit.getParent(0).name());
         } catch (IOException e) {
@@ -279,7 +279,7 @@ final class CloneReader {
      *                     {@link OutputCheck#MAX_FILE_BYTES}
      */
     private Optional<GitTreeEdit.Put> file(ObjectId commit, String path) {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevTree tree = RepositoryReader.parseCommit(walk, commit).getTree();
             ObjectReader objects = walk.getObjectReader();
             Optional<FileMode> found = RepositoryReader.findMode(objects, path, tree);
@@ -355,7 +355,7 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure while reading the clone
      */
     private @Nullable ObjectId mergeBase(String first, String second) {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             Ref one = repository.exactRef(first);
             Ref other = repository.exactRef(second);
             @Nullable ObjectId oneId = one == null ? null : one.getObjectId();
@@ -391,7 +391,7 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure, and for a file larger than {@link OutputCheck#MAX_FILE_BYTES}
      */
     private Optional<byte[]> read(ObjectId commit, String path) {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevTree tree = RepositoryReader.parseCommit(walk, commit).getTree();
             ObjectReader objects = walk.getObjectReader();
             Optional<FileMode> mode = RepositoryReader.findMode(objects, path, tree);
@@ -459,7 +459,7 @@ final class CloneReader {
         public Optional<GitTreeEdit.Mode> mode(String path) {
             Objects.requireNonNull(path, "path");
             ObjectId id = ObjectId.fromString(commitId);
-            try (RevWalk walk = new RevWalk(repository)) {
+            try (RevWalk walk = RepositoryReader.walk(repository)) {
                 RevTree tree = RepositoryReader.parseCommit(walk, id).getTree();
                 return RepositoryReader.findMode(walk.getObjectReader(), path, tree)
                         .flatMap(found -> modeOf(found.getBits()));
@@ -473,7 +473,7 @@ final class CloneReader {
             String prefix = directory.isEmpty() ? "" : directory + "/";
             List<String> paths = new ArrayList<>();
             ObjectId id = ObjectId.fromString(commitId);
-            try (RevWalk walk = new RevWalk(repository); TreeWalk tree = new TreeWalk(repository)) {
+            try (RevWalk walk = RepositoryReader.walk(repository); TreeWalk tree = new TreeWalk(repository)) {
                 RevTree root = RepositoryReader.parseCommit(walk, id).getTree();
                 RepositoryReader.read(root, "tree", () -> {
                     tree.addTree(root);
@@ -521,7 +521,7 @@ final class CloneReader {
             String prefix = directory.isEmpty() ? "" : directory + "/";
             Map<String, V> files = new TreeMap<>();
             ObjectId id = ObjectId.fromString(commitId);
-            try (RevWalk walk = new RevWalk(repository); TreeWalk tree = new TreeWalk(repository)) {
+            try (RevWalk walk = RepositoryReader.walk(repository); TreeWalk tree = new TreeWalk(repository)) {
                 RevTree root = RepositoryReader.parseCommit(walk, id).getTree();
                 RepositoryReader.read(root, "tree", () -> {
                     tree.addTree(root);

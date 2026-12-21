@@ -205,7 +205,7 @@ final class CloneWrites {
             ObjectReader reader = repository.newObjectReader();
             boolean handedOver = false;
             // a walk on the caller's reader leaves the reader open when it closes (JGit 7.8.1 RevWalk(ObjectReader))
-            try (RevWalk walk = new RevWalk(reader)) {
+            try (RevWalk walk = RepositoryReader.walk(reader)) {
                 var start = start(repository, key, at);
                 if (!start.isOk()) {
                     return new StoreResult<BinaryContent>(start.outcome(), null, start.detail());

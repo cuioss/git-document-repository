@@ -124,7 +124,7 @@ final class SaveTrees {
 
     private static @Nullable ObjectId mergeBase(Repository repository, RevCommit draft, RevCommit base)
             throws IOException {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             walk.setRevFilter(RevFilter.MERGE_BASE);
             walk.markStart(RepositoryReader.parseCommit(walk, draft));
             walk.markStart(RepositoryReader.parseCommit(walk, base));
@@ -134,7 +134,7 @@ final class SaveTrees {
 
     /** Whether the draft commit descends from, or is, the commit a former save applied. */
     private static boolean descends(Repository repository, RevCommit draft, ObjectId applied) throws IOException {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             return RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, applied),
                     RepositoryReader.parseCommit(walk, draft));
         }
@@ -337,7 +337,7 @@ final class SaveTrees {
      */
     static boolean leavesTreeAsItIs(Repository repository, ObjectId tip, List<GitTreeEdit> edits)
             throws IOException {
-        try (RevWalk walk = new RevWalk(repository); var formatter = new ObjectInserter.Formatter()) {
+        try (RevWalk walk = RepositoryReader.walk(repository); var formatter = new ObjectInserter.Formatter()) {
             ObjectReader objects = walk.getObjectReader();
             RevTree tree = RepositoryReader.parseCommit(walk, tip).getTree();
             for (GitTreeEdit edit : edits) {

@@ -196,7 +196,7 @@ final class Checkpoints {
 
     /** The commit a tag points at, an annotated tag peeled; {@code null} when it points at no commit. */
     private @Nullable ObjectId peeled(ObjectId target) throws IOException {
-        try (RevWalk walk = new RevWalk(clone.repository())) {
+        try (RevWalk walk = RepositoryReader.walk(clone.repository())) {
             // JGit 7.8.1 RevWalk.parseCommit peels annotated tags until it reaches a commit; a malformed commit is a
             // CorruptObjectException (RepositoryReader)
             return RepositoryReader.parseCommit(walk, target).copy();
@@ -247,7 +247,7 @@ final class Checkpoints {
         if (previous == null) {
             return !latest.untargeted() && listed.length > 0;
         }
-        try (RevWalk walk = new RevWalk(clone.repository())) {
+        try (RevWalk walk = RepositoryReader.walk(clone.repository())) {
             RevCommit commit = RepositoryReader.parseCommit(walk, previous);
             Instant time = RepositoryReader.committer(commit).getWhenAsInstant();
             if (now.isBefore(time.plus(interval))) {
@@ -363,7 +363,7 @@ final class Checkpoints {
 
     /** Whether a commit's only parent is the given checkpoint, or it has none when there is no checkpoint. */
     private boolean follows(ObjectId commit, @Nullable ObjectId parent) throws IOException {
-        try (RevWalk walk = new RevWalk(clone.repository())) {
+        try (RevWalk walk = RepositoryReader.walk(clone.repository())) {
             RevCommit parsed = RepositoryReader.parseCommit(walk, commit);
             if (parent == null) {
                 return parsed.getParentCount() == 0;
@@ -484,7 +484,7 @@ final class Checkpoints {
      * unchecked failure.
      */
     private RefUpdate.Result run(RefUpdate update, boolean delete) throws IOException {
-        try (RevWalk walk = new RevWalk(clone.repository())) {
+        try (RevWalk walk = RepositoryReader.walk(clone.repository())) {
             return ReferenceUpdates.run(clone.repository(), walk, update, delete);
         }
     }

@@ -143,7 +143,7 @@ final class SaveAttempt {
                 return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED, held.get()));
             }
             Base base = base(repository, request.target());
-            try (RevWalk walk = new RevWalk(repository)) {
+            try (RevWalk walk = RepositoryReader.walk(repository)) {
                 RevCommit draftCommit = RepositoryReader.parseCommit(walk, drafted.draft());
                 @Nullable ObjectId baseId = base.commit();
                 @Nullable RevCommit baseCommit = baseId == null ? null : RepositoryReader.parseCommit(walk, baseId);

@@ -101,6 +101,20 @@ import org.jspecify.annotations.Nullable;
  * ({@link Throwable#initCause}: JGit 7.8.1 {@code CorruptObjectException(AnyObjectId, String)} sets none). A caller
  * reports the class of the converted exception only, never its message or the message of its cause (GDR-NFR-3).
  * Every other exception propagates.
+ * <h2>The one walk</h2>
+ * {@link #walk(Repository)} and {@link #walk(ObjectReader)} give the walk every module walks with. It reads every
+ * commit from its object and never from a commit-graph file. JGit 8.0.0 (checked against the sources of
+ * {@code org.eclipse.jgit} 8.0.0.202612020050-r) reads such a file while {@code core.commitGraph} is {@code true}
+ * (default {@code false}): {@code RevWalk.createCommit} gives a commit the file lists its position in it, and
+ * {@code RevCommit.parseHeaders} and {@code parseCanonical} then fill the tree, the parents and the commit time from
+ * the file ({@code parseInGraph}) without parsing the commit object, {@code RevCommit.parse(RevWalk, byte[])}
+ * included, and {@code parseHeaders} reads the object at all only when the walk retains bodies. Such a walk would
+ * answer a commit that is missing, too large or malformed from the file, and would follow the parents the file names
+ * instead of those the commit names. The walk of this class gives every commit the position {@code -1}, so none of
+ * that applies to it. {@link #parseCommit}, {@link #parseAny}, {@link #parseRaw}, {@link #isMergedInto} and
+ * {@link #next} refuse another walk with {@link IllegalArgumentException} when its reader has a commit-graph file in
+ * use; without such a file any walk is read as before. Walks JGit makes inside an API this class does not wrap, such
+ * as the one of a {@code RefUpdate}, a merge or a transport, stay outside it.
  *
  * @since 0.1
  */
@@ -132,6 +146,9 @@ public final class RepositoryReader {
 
     /** The input field of the caller's object reader. */
     private static final String READER = "reader";
+
+    /** The input field of the caller's walk. */
+    private static final String WALK = "walk";
 
     /** Creates the reader. It holds no state, so one instance may serve every repository and thread. */
     public RepositoryReader() {
@@ -300,6 +317,72 @@ public final class RepositoryReader {
     }
 
     /**
+     * A walk that reads every commit from its object, never from a commit-graph file; it closes its reader when it is
+     * closed. Every walk of the libraries is one of these (see the class description).
+     *
+     * @param repository the repository to walk
+     * @return a new walk, to be closed by the caller
+     * @throws NullPointerException if {@code repository} is {@code null}
+     */
+    public static RevWalk walk(Repository repository) {
+        return new CommitObjectWalk(Objects.requireNonNull(repository, REPOSITORY));
+    }
+
+    /**
+     * A walk over the caller's reader that reads every commit from its object, never from a commit-graph file. As
+     * JGit's {@code RevWalk(ObjectReader)}, it leaves the reader open when it is closed.
+     *
+     * @param reader the caller's reader
+     * @return a new walk, to be closed by the caller
+     * @throws NullPointerException if {@code reader} is {@code null}
+     */
+    public static RevWalk walk(ObjectReader reader) {
+        return new CommitObjectWalk(Objects.requireNonNull(reader, READER));
+    }
+
+    /**
+     * The walk of {@link #walk(Repository)} and {@link #walk(ObjectReader)}. JGit 8.0.0 creates every commit of a walk
+     * through {@code RevWalk.createCommit(AnyObjectId, int)}, with the commit's position in the commit-graph file or
+     * {@code -1}, and {@code RevCommit.parseHeaders} and {@code parseCanonical} read a commit with a position from the
+     * file; this walk gives every commit the position {@code -1}.
+     */
+    private static final class CommitObjectWalk extends RevWalk {
+
+        /** The position JGit gives a commit the commit-graph file does not list. */
+        private static final int NOT_IN_GRAPH = -1;
+
+        CommitObjectWalk(Repository repository) {
+            super(repository);
+        }
+
+        CommitObjectWalk(ObjectReader reader) {
+            super(reader);
+        }
+
+        @Override
+        protected RevCommit createCommit(AnyObjectId id, int graphPos) {
+            return super.createCommit(id, NOT_IN_GRAPH);
+        }
+    }
+
+    /**
+     * Refuses a walk that would answer a commit from a commit-graph file: one not made by {@link #walk(Repository)} or
+     * {@link #walk(ObjectReader)} whose reader has such a file in use. JGit 8.0.0 {@code ObjectReader.getCommitGraph}
+     * declares {@link IOException} for the read of the file.
+     */
+    private static RevWalk fromObjects(RevWalk walk) throws IOException {
+        Objects.requireNonNull(walk, WALK);
+        if (!(walk instanceof CommitObjectWalk)) {
+            ObjectReader reader = walk.getObjectReader();
+            if (reader != null && reader.getCommitGraph().isPresent()) {
+                throw new IllegalArgumentException(
+                        "walk: reads commits through a commit-graph file; use RepositoryReader.walk");
+            }
+        }
+        return walk;
+    }
+
+    /**
      * Parses a commit, an annotated tag peeled to its commit, as JGit 7.8.1 {@code RevWalk.parseCommit} does.
      *
      * @param walk the caller's walk, which keeps the commit in its pool
@@ -310,9 +393,10 @@ public final class RepositoryReader {
      *                                ({@link org.eclipse.jgit.errors.MissingObjectException}), one that is no commit
      *                                ({@link org.eclipse.jgit.errors.IncorrectObjectTypeException}) or an I/O failure
      * @throws NullPointerException   if an argument is {@code null}
+     * @throws IllegalArgumentException if the walk reads commits through a commit-graph file (see {@link #walk(Repository)})
      */
     public static RevCommit parseCommit(RevWalk walk, AnyObjectId id) throws IOException {
-        Objects.requireNonNull(walk, "walk");
+        fromObjects(walk);
         return read(id, COMMIT, () -> walk.parseCommit(id));
     }
 
@@ -325,9 +409,10 @@ public final class RepositoryReader {
      * @throws CorruptObjectException if JGit cannot parse the object, with the JGit exception as its cause
      * @throws IOException            as {@code RevWalk.parseAny}: a missing object or an I/O failure
      * @throws NullPointerException   if an argument is {@code null}
+     * @throws IllegalArgumentException if the walk reads commits through a commit-graph file (see {@link #walk(Repository)})
      */
     public static RevObject parseAny(RevWalk walk, AnyObjectId id) throws IOException {
-        Objects.requireNonNull(walk, "walk");
+        fromObjects(walk);
         return read(id, "object", () -> walk.parseAny(id));
     }
 
@@ -342,9 +427,10 @@ public final class RepositoryReader {
      * @throws CorruptObjectException if JGit cannot parse the commit, with the JGit exception as its cause
      * @throws IOException            as {@code RevCommit.parse}, which declares it
      * @throws NullPointerException   if an argument is {@code null}
+     * @throws IllegalArgumentException if the walk reads commits through a commit-graph file (see {@link #walk(Repository)})
      */
     public static RevCommit parseRaw(RevWalk walk, AnyObjectId id, byte[] raw) throws IOException {
-        Objects.requireNonNull(walk, "walk");
+        fromObjects(walk);
         Objects.requireNonNull(raw, "raw");
         return read(id, COMMIT, () -> RevCommit.parse(walk, raw));
     }
@@ -360,9 +446,10 @@ public final class RepositoryReader {
      * @throws CorruptObjectException if JGit cannot parse a commit of the walk, with the JGit exception as its cause
      * @throws IOException            as {@code RevWalk.isMergedInto}: a missing object or an I/O failure
      * @throws NullPointerException   if an argument is {@code null}
+     * @throws IllegalArgumentException if the walk reads commits through a commit-graph file (see {@link #walk(Repository)})
      */
     public static boolean isMergedInto(RevWalk walk, RevCommit base, RevCommit tip) throws IOException {
-        Objects.requireNonNull(walk, "walk");
+        fromObjects(walk);
         Objects.requireNonNull(base, "base");
         return read(tip, COMMIT, () -> walk.isMergedInto(base, tip));
     }
@@ -377,9 +464,10 @@ public final class RepositoryReader {
      * @throws CorruptObjectException if JGit cannot parse a commit of the walk, with the JGit exception as its cause
      * @throws IOException            as {@code RevWalk.next}: a missing object or an I/O failure
      * @throws NullPointerException   if an argument is {@code null}
+     * @throws IllegalArgumentException if the walk reads commits through a commit-graph file (see {@link #walk(Repository)})
      */
     public static Optional<RevCommit> next(RevWalk walk, AnyObjectId start) throws IOException {
-        Objects.requireNonNull(walk, "walk");
+        fromObjects(walk);
         return read(start, COMMIT, () -> Optional.ofNullable(walk.next()));
     }
 
@@ -731,7 +819,7 @@ public final class RepositoryReader {
     public GitResult<Snapshot> snapshot(Repository repository, String revision) {
         Objects.requireNonNull(repository, REPOSITORY);
         Objects.requireNonNull(revision, REVISION);
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = walk(repository)) {
             GitResult<ObjectId> resolved = JGitRepositoryOperations.resolveRevision(repository, revision, REVISION);
             if (!resolved.isOk()) {
                 return JGitRepositoryOperations.withoutValue(resolved);
@@ -807,7 +895,7 @@ public final class RepositoryReader {
         if (!isValidPath(path)) {
             return GitResult.of(GitOutcome.NOT_FOUND, PATH + ": not a valid path");
         }
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = walk(repository)) {
             GitResult<ObjectId> start = JGitRepositoryOperations.resolveRevision(repository, revision, REVISION);
             if (!start.isOk()) {
                 return JGitRepositoryOperations.withoutValue(start);
@@ -913,7 +1001,7 @@ public final class RepositoryReader {
         if (!GitIdentity.isFullCommitId(to)) {
             return GitResult.of(GitOutcome.NOT_FOUND, TO + ": not a full commit id");
         }
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = walk(repository)) {
             Optional<RevCommit> fromCommit = JGitRepositoryOperations.parseCommit(walk, from);
             if (fromCommit.isEmpty()) {
                 return GitResult.of(GitOutcome.NOT_FOUND, FROM + ": not found");

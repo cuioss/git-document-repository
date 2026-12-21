@@ -143,7 +143,7 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
             if (commitId == null) {
                 return StoreResult.ok(new MainTip(repository, null, Map.of()));
             }
-            try (ObjectReader reader = repository.newObjectReader(); RevWalk commits = new RevWalk(reader)) {
+            try (ObjectReader reader = repository.newObjectReader(); RevWalk commits = RepositoryReader.walk(reader)) {
                 RevTree tree = RepositoryReader.parseCommit(commits, commitId).getTree();
                 Map<String, String> files = RepositoryReader.read(tree, "tree", () -> walk(reader, tree, scope));
                 return StoreResult.ok(new MainTip(repository, commitId.name(), files));

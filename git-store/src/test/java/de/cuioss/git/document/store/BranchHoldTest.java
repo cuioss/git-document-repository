@@ -174,7 +174,7 @@ class BranchHoldTest {
         return file;
     }
 
-    private static StoreConfiguration configuration(@Nullable Path allowedSigners) {
+    static StoreConfiguration configuration(@Nullable Path allowedSigners) {
         Map<String, Object> tree = new LinkedHashMap<>();
         tree.put("save", Map.of("max-attempts", 3));
         tree.put("drafts", Map.of("expiry", Period.ofDays(30).toString()));
@@ -228,7 +228,7 @@ class BranchHoldTest {
     }
 
     /** The same commit with a message above {@link ExplicitSave#BLOB_LIMIT}. */
-    private static ObjectId oversized(Repository repository, String ref, TestKeys.@Nullable Ed25519 key,
+    static ObjectId oversized(Repository repository, String ref, TestKeys.@Nullable Ed25519 key,
             Map<String, String> files, ObjectId... parents) throws IOException {
         return commitTree(repository, ref,
                 Instant.ofEpochSecond(Generators.integers(1_500_000_000, 1_900_000_000).next()), key,

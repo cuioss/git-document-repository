@@ -798,7 +798,7 @@ final class DocumentFinalization {
      */
     private static @Nullable ObjectId mergedVersion(Repository repository, ObjectId main, @Nullable ObjectId previous,
             String subject, DocumentKey key, ObjectId source) throws IOException {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevCommit commit = RepositoryReader.parseCommit(walk, main);
             while (commit != null && !commit.equals(previous)) {
                 walk.parseBody(commit);
@@ -886,7 +886,7 @@ final class DocumentFinalization {
      */
     private static boolean movedOn(Repository repository, ObjectId version, DocumentKey key, ObjectId source)
             throws IOException {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevCommit commit = RepositoryReader.parseCommit(walk, version);
             if (key.collection().kind() == DocumentCollection.Kind.NUMBERED) {
                 @Nullable ObjectId sourceTree = heldCommitTree(repository, source);
@@ -932,7 +932,7 @@ final class DocumentFinalization {
 
     /** Whether the commit is the tip or an ancestor of it. */
     private static boolean reachable(Repository repository, AnyObjectId commit, ObjectId tip) throws IOException {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             return RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, commit),
                     RepositoryReader.parseCommit(walk, tip));
         }
@@ -1055,7 +1055,7 @@ final class DocumentFinalization {
     }
 
     private static ObjectId commitTree(Repository repository, AnyObjectId commit) throws IOException {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             return RepositoryReader.parseCommit(walk, commit).getTree().copy();
         }
     }

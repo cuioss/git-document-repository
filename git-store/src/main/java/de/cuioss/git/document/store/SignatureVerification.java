@@ -350,7 +350,7 @@ public final class SignatureVerification {
      * @return the walk, to be closed by the caller
      */
     static RevWalk walk(Repository repository) {
-        RevWalk walk = new RevWalk(repository);
+        RevWalk walk = RepositoryReader.walk(repository);
         walk.setRetainBody(false);
         ObjectReader reader = walk.getObjectReader();
         reader.setStreamFileThreshold(Math.min(reader.getStreamFileThreshold(), ExplicitSave.BLOB_LIMIT + 1));

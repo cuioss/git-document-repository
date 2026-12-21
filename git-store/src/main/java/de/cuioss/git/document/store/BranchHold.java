@@ -257,7 +257,7 @@ final class BranchHold {
 
     /** Whether a commit is reachable from a tip, the tip itself included; read by headers only. */
     private boolean reaches(ObjectId tip, ObjectId commit) throws IOException {
-        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
+        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = RepositoryReader.walk(headers)) {
             walk.setRetainBody(false);
             walk.markStart(RepositoryReader.parseCommit(walk, tip));
             for (Optional<RevCommit> next = RepositoryReader.next(walk, tip); next.isPresent();
@@ -316,7 +316,7 @@ final class BranchHold {
         }
         // checked before the push; its history counts as checked only when every parent is a tip this hold checked
         boolean onChecked = true;
-        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
+        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = RepositoryReader.walk(headers)) {
             for (RevCommit parent : RepositoryReader.parseCommit(walk, commit).getParents()) {
                 onChecked &= checkedTips.containsValue(parent);
             }
@@ -586,7 +586,7 @@ final class BranchHold {
      * the swap.
      */
     private RefUpdate.Result update(RefUpdate update, boolean delete) throws IOException {
-        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = new RevWalk(headers)) {
+        try (var headers = new HeaderOnlyReader(clone.repository()); RevWalk walk = RepositoryReader.walk(headers)) {
             return ReferenceUpdates.run(clone.repository(), walk, update, delete);
         }
     }
@@ -603,7 +603,7 @@ final class BranchHold {
      */
     private Decision decide(ObjectId fetched, @Nullable ObjectId base, AllowedSigners signers) throws IOException {
         Repository repository = clone.repository();
-        try (var headers = new HeaderOnlyReader(repository); RevWalk walk = new RevWalk(headers);
+        try (var headers = new HeaderOnlyReader(repository); RevWalk walk = RepositoryReader.walk(headers);
              RevWalk checks = SignatureVerification.walk(repository)) {
             walk.setRetainBody(false);
             List<RevCommit> chain = new ArrayList<>();
@@ -856,7 +856,7 @@ final class BranchHold {
             if (bases.isEmpty()) {
                 return Map.of();
             }
-            try (RevWalk walk = new RevWalk(reader)) {
+            try (RevWalk walk = RepositoryReader.walk(reader)) {
                 return entries(RepositoryReader.parseCommit(walk, bases.getFirst()).getTree(), paths);
             }
         }
@@ -871,7 +871,7 @@ final class BranchHold {
 
         /** The merge bases of two commits, possibly none or several. */
         private List<ObjectId> mergeBases(RevCommit ours, RevCommit theirs) throws IOException {
-            try (RevWalk walk = new RevWalk(reader)) {
+            try (RevWalk walk = RepositoryReader.walk(reader)) {
                 walk.setRevFilter(RevFilter.MERGE_BASE);
                 walk.markStart(RepositoryReader.parseCommit(walk, ours));
                 walk.markStart(RepositoryReader.parseCommit(walk, theirs));
@@ -915,7 +915,7 @@ final class BranchHold {
             RevCommit theirs) throws IOException {
         ThreeWayMerger trees = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
         return RepositoryReader.read(ours, "tree", () -> {
-            try (RevWalk walk = new RevWalk(reader); ObjectInserter inserter = repository.newObjectInserter()) {
+            try (RevWalk walk = RepositoryReader.walk(reader); ObjectInserter inserter = repository.newObjectInserter()) {
                 ObjectId base = bases.isEmpty()
                         ? inserter.insert(Constants.OBJ_TREE, new byte[0])
                         : RepositoryReader.parseCommit(walk, bases.getFirst()).getTree();

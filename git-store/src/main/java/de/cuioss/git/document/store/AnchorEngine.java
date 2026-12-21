@@ -469,7 +469,7 @@ final class AnchorEngine {
     private Map<ObjectId, Instant> subjects() throws IOException {
         Map<ObjectId, Instant> subjects = new LinkedHashMap<>();
         Repository repository = clone.repository();
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.GIT_TAGS)) {
                 boolean subject = StoreReferences.checkpointNumber(ref.getName()).isPresent()
                         || configuration.versions() && StoreReferences.isVersionReference(ref.getName());

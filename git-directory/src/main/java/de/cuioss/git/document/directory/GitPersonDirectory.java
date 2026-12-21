@@ -771,7 +771,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         // base walk; it throws MissingObjectException, IncorrectObjectTypeException or IOException, caught here, and
         // RepositoryReader turns an unchecked parse failure of a commit on the way into CorruptObjectException, an
         // IOException; ObjectId.fromString throws an IllegalArgumentException for an id that is no object id
-        try (var walk = new RevWalk(repository)) {
+        try (var walk = RepositoryReader.walk(repository)) {
             return RepositoryReader.isMergedInto(walk,
                     RepositoryReader.parseCommit(walk, ObjectId.fromString(commitId)),
                     RepositoryReader.parseCommit(walk, ObjectId.fromString(tipId)));

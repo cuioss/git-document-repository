@@ -403,7 +403,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             }
             Path created = LinkedWorktrees.create(commonDir, target, branchRef != null ? branchRef : start.name());
             admin = created;
-            try (Repository linked = openRepository(target); RevWalk walk = new RevWalk(linked)) {
+            try (Repository linked = openRepository(target); RevWalk walk = RepositoryReader.walk(linked)) {
                 RevCommit commit = RepositoryReader.parseCommit(walk, start);
                 var checkout = new DirCacheCheckout(linked, linked.lockDirCache(), commit.getTree());
                 checkout.setFailOnConflict(true);
@@ -784,7 +784,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         } else {
             selected = ObjectId.fromString(target);
         }
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             return Optional.of(RepositoryReader.parseCommit(walk, selected).copy());
         } catch (MissingObjectException e) {
             return Optional.empty();

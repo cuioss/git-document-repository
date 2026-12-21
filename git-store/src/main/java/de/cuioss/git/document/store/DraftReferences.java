@@ -285,7 +285,7 @@ final class DraftReferences {
             return StoreResult.of(StoreOutcome.MALFORMED, StoreReferences.INVALID_PSEUDONYM);
         }
         String prefix = StoreReferences.drafts(pseudonym);
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             List<Ref> refs = new ArrayList<>(repository.getRefDatabase().getRefsByPrefix(prefix));
             refs.sort(Comparator.comparing(Ref::getName));
             List<Draft> drafts = new ArrayList<>(refs.size());

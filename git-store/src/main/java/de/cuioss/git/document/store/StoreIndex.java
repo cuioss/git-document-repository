@@ -624,7 +624,7 @@ public final class StoreIndex<E> implements AutoCloseable {
     private Source<E> read(String source, Scope scope, @Nullable Source<E> indexed, ObjectId tip)
             throws IOException {
         RevCommit commit;
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             // a malformed fetched commit is a CorruptObjectException (RepositoryReader), so its source is unread
             commit = RepositoryReader.parseCommit(walk, tip);
         }

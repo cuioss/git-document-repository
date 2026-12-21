@@ -235,7 +235,7 @@ public final class InCoreWriter {
     private static GitResult<String> writeCommit(Repository repository, List<String> parentIds,
             GitCommitMetadata metadata, GitTreeBuilder builder) {
         try (ObjectReader reader = repository.newObjectReader();
-             RevWalk walk = new RevWalk(reader);
+             RevWalk walk = RepositoryReader.walk(reader);
              ObjectInserter inserter = repository.newObjectInserter()) {
             List<RevCommit> parentCommits = new ArrayList<>(parentIds.size());
             for (String parentId : parentIds) {

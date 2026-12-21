@@ -425,7 +425,7 @@ public final class ReferenceUpdater {
      * {@link org.eclipse.jgit.errors.CorruptObjectException}.
      */
     private static Optional<RevCommit> parseCommit(Repository repository, ObjectId id) throws IOException {
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             return RepositoryReader.parseAny(walk, id) instanceof RevCommit commit ? Optional.of(commit)
                     : Optional.empty();
         }
@@ -571,7 +571,7 @@ public final class ReferenceUpdater {
         batch.setAllowNonFastForwards(true);
         batch.disableRefLog();
         batch.addCommand(commands);
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             batch.execute(walk, NullProgressMonitor.INSTANCE);
         }
         return outcomeOf(commands);

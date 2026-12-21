@@ -251,7 +251,7 @@ final class AnchorNotes {
             return Optional.of(new Tip(null, new byte[0]));
         }
         Repository repository = clone.repository();
-        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
+        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = RepositoryReader.walk(reader)) {
             @Nullable RevCommit step = RepositoryReader.parseCommit(walk, commit);
             while (step != null) {
                 @Nullable RevCommit parent = step.getParentCount() == 0 ? null
@@ -290,7 +290,7 @@ final class AnchorNotes {
         if (tip == null) {
             return annotated;
         }
-        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
+        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = RepositoryReader.walk(reader)) {
             annotated.addAll(notes(reader, RepositoryReader.parseCommit(walk, tip)).keySet());
         }
         return annotated;
@@ -527,7 +527,7 @@ final class AnchorNotes {
 
     /** Whether a notes commit has the given tip as its only parent, or no parent when there was no tip. */
     private boolean follows(ObjectId commit, @Nullable ObjectId basis) throws IOException {
-        try (RevWalk walk = new RevWalk(clone.repository())) {
+        try (RevWalk walk = RepositoryReader.walk(clone.repository())) {
             RevCommit parsed = RepositoryReader.parseCommit(walk, commit);
             if (basis == null) {
                 return parsed.getParentCount() == 0;
@@ -538,7 +538,7 @@ final class AnchorNotes {
 
     /** The first parent of a notes commit; {@code null} for none. */
     private @Nullable ObjectId parent(ObjectId commit) throws IOException {
-        try (RevWalk walk = new RevWalk(clone.repository())) {
+        try (RevWalk walk = RepositoryReader.walk(clone.repository())) {
             RevCommit parsed = RepositoryReader.parseCommit(walk, commit);
             return parsed.getParentCount() == 0 ? null : parsed.getParent(0).copy();
         }

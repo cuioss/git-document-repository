@@ -120,7 +120,7 @@ public final class GitNotes {
             return GitResult.of(GitOutcome.NOT_FOUND, COMMIT + ": not a full commit id");
         }
         try (ObjectReader reader = repository.newObjectReader();
-             RevWalk walk = new RevWalk(reader)) {
+             RevWalk walk = RepositoryReader.walk(reader)) {
             Optional<RevCommit> commit = JGitRepositoryOperations.parseCommit(walk, commitId);
             if (commit.isEmpty()) {
                 return GitResult.of(GitOutcome.NOT_FOUND, COMMIT + NOT_FOUND_REASON);
@@ -199,7 +199,7 @@ public final class GitNotes {
             return GitResult.of(GitOutcome.NOT_FOUND, COMMIT + ": not a full commit id");
         }
         RevCommit commit;
-        try (RevWalk walk = new RevWalk(repository)) {
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
             Optional<RevCommit> parsed = JGitRepositoryOperations.parseCommit(walk, commitId);
             if (parsed.isEmpty()) {
                 return GitResult.of(GitOutcome.NOT_FOUND, COMMIT + NOT_FOUND_REASON);
