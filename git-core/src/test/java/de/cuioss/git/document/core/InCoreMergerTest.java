@@ -42,6 +42,7 @@ import java.util.zip.DeflaterOutputStream;
 
 
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.git.document.testing.CommitGraphs;
 import de.cuioss.git.document.testing.HermeticGitConfiguration;
 import de.cuioss.git.document.testing.InMemory;
 import de.cuioss.git.document.testing.LocalRepository;
@@ -60,6 +61,7 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TagBuilder;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.merge.MergeStrategy;
+import org.eclipse.jgit.merge.ThreeWayMerger;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -486,6 +488,58 @@ class InCoreMergerTest {
                     MalformedObjects.parentIsItsTreeCommit(repository, tree)).<Executable>map(id -> () -> assertAll(
                     () -> assertEquals(failed, merge(repository, id, commit), "ours malformed"),
                     () -> assertEquals(failed, merge(repository, commit, id), "theirs malformed"))));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-6: a merge base JGit cannot parse is FAILED as CorruptObjectException")
+        void malformedMergeBase(@InMemory Repository repository) throws Exception {
+            var files = Map.of(TestCommits.name(), file());
+            ObjectId tree = repository.parseCommit(commit(repository, files)).getTree().copy();
+            var failed = new MergeResult.NotMerged(GitOutcome.FAILED, "CorruptObjectException");
+
+            assertAll(Stream.of(MalformedObjects.endsAfterTreeLineCommit(repository, tree),
+                    MalformedObjects.invalidParentIdCommit(repository, tree),
+                    MalformedObjects.parentIsItsTreeCommit(repository, tree)).<Executable>map(base -> () -> {
+                        var ours = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
+                        var theirs = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
+                        assertEquals(failed, merge(repository, ours, theirs), "the merge base is malformed");
+                    }));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-6: a malformed merge base that a commit-graph file answers for is FAILED all the same")
+        void malformedMergeBaseInACommitGraph(@LocalRepository Repository repository) throws Exception {
+            var files = Map.of(TestCommits.name(), file());
+            ObjectId tree = repository.parseCommit(commit(repository, files)).getTree().copy();
+            ObjectId base = MalformedObjects.endsAfterTreeLineCommit(repository, tree);
+            var ours = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
+            var theirs = commit(repository, with(files, Map.of(TestCommits.name(), file())), base);
+            CommitGraphs.enable(repository, Map.of(base, CommitGraphs.standIn(tree)), ours, theirs);
+            assertTrue(MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository).merge(ours, theirs),
+                    "JGit alone merges on what the file answers for the merge base");
+
+            assertEquals(new MergeResult.NotMerged(GitOutcome.FAILED, "CorruptObjectException"),
+                    merge(repository, ours, theirs), "the merge base is read from its object");
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-6: the merge base is the one the commit objects name, not the one a commit-graph file names")
+        void mergeBaseFromTheCommitObjects(@LocalRepository Repository repository) throws Exception {
+            var deleted = TestCommits.name() + "-deleted";
+            var files = Map.of(TestCommits.name() + "-kept", file(), deleted, file());
+            var added = Map.of(TestCommits.name() + "-added", file());
+            var root = commit(repository, files);
+            var ours = commit(repository, with(files, Map.of(), deleted), root);
+            var theirs = commit(repository, with(files, added), root);
+            ObjectId theirsTree = repository.parseCommit(theirs).getTree().copy();
+            // the file gives their commit no parent, so by the file the two commits have no common ancestor
+            CommitGraphs.enable(repository, Map.of(theirs, CommitGraphs.standIn(theirsTree)), ours, theirs);
+            ThreeWayMerger jgitAlone = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
+            assertTrue(jgitAlone.merge(ours, theirs), "JGit alone merges against the empty tree");
+            assertTrue(files(repository, jgitAlone.getResultTreeId().name()).containsKey(deleted),
+                    "without a merge base the file our side deleted comes back from their side");
+
+            assertMerged(repository, ours, theirs, with(files, added, deleted));
         }
 
         @Test

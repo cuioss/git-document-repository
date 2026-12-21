@@ -37,6 +37,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 
 import de.cuioss.tools.logging.CuiLogger;
@@ -809,10 +810,14 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * {@code refs}, and the destination {@code HEAD} moves the branch {@code HEAD} points to.
      * <p>
      * The specifications checked are the ones JGit 8.0.0 {@code Transport.fetch} hands to {@code FetchProcess}: the
-     * requested ones; for an empty request the remote's configured ones; and for a non-empty request also every
-     * configured one with a destination whose source equals a requested source, of which {@code Transport.fetch} adds
-     * the first. A configured specification the fetch does not use is not checked. A wildcard specification is left
-     * to JGit's own check of each expanded destination, and a specification without a destination writes none. The
+     * requested ones; for an empty request the remote's configured ones; and for a non-empty request also, per
+     * requested source, the first configured one with a destination whose source equals it, the one
+     * {@code Transport.fetch} adds. A configured specification that is not handed over is not checked.
+     * {@code FetchProcess} then writes a remote reference through the first specification that matches it
+     * ({@code expandSingle} and {@code expandWildcard} add it to {@code matched} once), so one that is handed over can
+     * still go unused; the guard does not follow that and checks every one handed over. A wildcard
+     * specification is left to JGit's own check of each expanded destination, and a specification without a
+     * destination writes none. The
      * configured specifications are those the repository's configuration holds at this call; JGit reads the
      * configuration again when it opens the transport, and one that another writer changes in between is not checked.
      *
@@ -827,11 +832,13 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         if (requested.stream().anyMatch(JGitRepositoryOperations::hasHostileDestination)) {
             return Optional.of(GitResult.of(GitOutcome.REFUSED_BY_POLICY, REFUSED_FETCH_DESTINATION));
         }
-        Set<String> requestedSources = requested.stream().map(RefSpec::getSource).filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        boolean configuredHostile = new RemoteConfig(repository.getConfig(), remote).getFetchRefSpecs().stream()
-                .filter(configured -> requested.isEmpty() || requestedSources.contains(configured.getSource()))
-                .anyMatch(JGitRepositoryOperations::hasHostileDestination);
+        List<RefSpec> configured = new RemoteConfig(repository.getConfig(), remote).getFetchRefSpecs();
+        Stream<RefSpec> used = requested.isEmpty() ? configured.stream()
+                : requested.stream().map(RefSpec::getSource).filter(Objects::nonNull).distinct()
+                        .flatMap(source -> configured.stream()
+                                .filter(spec -> source.equals(spec.getSource()) && spec.getDestination() != null)
+                                .limit(1));
+        boolean configuredHostile = used.anyMatch(JGitRepositoryOperations::hasHostileDestination);
         return configuredHostile
                 ? Optional.of(GitResult.of(GitOutcome.REFUSED_BY_POLICY, "configured " + REFUSED_FETCH_DESTINATION))
                 : Optional.empty();
@@ -1060,7 +1067,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * of a fetch reference specification whose source is an object id ({@code FetchProcess.expandSingle} only wants
      * the object), so the reference is written here. The reference is written without being dereferenced
      * ({@code updateRef(name, true)}), so a symbolic {@code refs/pinned/<id>} in a cache something else modified is
-     * replaced by the pin and never moves the branch it points to.
+     * replaced by the pin and never moves the branch it points to. The update parses the commit, and the one the
+     * reference stands on, through {@link RepositoryReader#update}, so a commit JGit cannot parse is the
+     * {@link CorruptObjectException} the caller maps to {@link GitOutcome#FAILED}.
      */
     private static void pin(Repository repository, ObjectId commit) throws IOException {
         var update = repository.updateRef(PINNED_REFS + commit.name(), true);

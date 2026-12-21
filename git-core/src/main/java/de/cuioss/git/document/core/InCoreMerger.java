@@ -23,8 +23,8 @@ import java.util.Optional;
 
 
 import org.eclipse.jgit.errors.LargeObjectException;
-import org.eclipse.jgit.errors.NoMergeBaseException;
 import org.eclipse.jgit.lib.AnyObjectId;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
@@ -33,6 +33,7 @@ import org.eclipse.jgit.merge.MergeStrategy;
 import org.eclipse.jgit.merge.ThreeWayMerger;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.treewalk.EmptyTreeIterator;
 import org.eclipse.jgit.treewalk.NameConflictTreeWalk;
 import org.jspecify.annotations.Nullable;
@@ -46,11 +47,15 @@ import org.jspecify.annotations.Nullable;
  * side, is taken as it is, a whole subtree included; a subtree changed on both sides is entered; any other entry that
  * is no tree on one of the three sides is a conflict, a file on one side and a directory on the other included.
  * <p>
- * The merge base is the one merge base of the two commits ({@code Merger.getBaseCommit} with
- * {@code RevFilter.MERGE_BASE}); two commits without a common ancestor merge against the empty tree, and more than one
- * merge base is refused by JGit with a {@link NoMergeBaseException} of reason
- * {@code MULTIPLE_MERGE_BASES_NOT_SUPPORTED}. A clean merge inserts the merged tree through the merger's own inserter
- * and flushes it; no commit is written and no reference is moved.
+ * The merge base is the one merge base of the two commits, selected as JGit 8.0.0 {@code Merger.getBaseCommit} selects
+ * it ({@code RevFilter.MERGE_BASE}), on a walk of {@link RepositoryReader}; two commits without a common ancestor merge
+ * against the empty tree, and more than one merge base is a conflict. The merger is handed the tree of the merge base
+ * ({@code ThreeWayMerger.setBase}) and the trees of both tips, so it reads no commit. Left to itself, JGit 8.0.0
+ * {@code Merger} parses the tips and walks to the merge base on a {@code RevWalk} of its own, which answers a commit
+ * that a commit-graph file lists from that file: the parents the file names would select the merge base, and the tree
+ * the file names would be merged, the commit object unread. A clean merge inserts the merged tree through the merger's
+ * own inserter and flushes it; no commit is written and no reference is moved. The empty tree a merge without a common
+ * ancestor is merged against is inserted the same way.
  * <p>
  * Trees that read normally can still be refused by the merger: a path JGit refuses, an entry of a mode without a file
  * type, and two entries of one name in a tree are each a failure ({@link #merge(Repository, String, String)}).
@@ -107,9 +112,9 @@ public final class InCoreMerger {
      * {@code ObjectLoader.getCachedBytes()}, which throws it above the streaming threshold: {@link #attempt} maps it
      * for the tree reads of JGit 8.0.0 {@code StrategySimpleTwoWayInCore}, and the catch of
      * {@code LargeObjectException} here for those of the walk of the conflicting paths, neither of which
-     * {@link RepositoryReader} wraps); or a tip or merge base JGit cannot parse, read through
-     * {@link RepositoryReader} ({@code CorruptObjectException}, with the JGit exception as its cause). The detail names
-     * the exception class only, never its message, which names the path.</li>
+     * {@link RepositoryReader} wraps); or a tip, a merge base or a commit between them that JGit cannot parse, read
+     * through {@link RepositoryReader} before the merger runs ({@code CorruptObjectException}, with the JGit exception
+     * as its cause). The detail names the exception class only, never its message, which names the path.</li>
      * </ul>
      *
      * @param repository the repository holding both commits
@@ -138,11 +143,6 @@ public final class InCoreMerger {
                 return new MergeResult.NotMerged(GitOutcome.NOT_FOUND, THEIRS + ": not found");
             }
             return mergeParsed(repository, walk, oursCommit.get(), theirsCommit.get());
-        } catch (NoMergeBaseException e) {
-            if (e.getReason() == NoMergeBaseException.MergeBaseFailureReason.MULTIPLE_MERGE_BASES_NOT_SUPPORTED) {
-                return new MergeResult.NotMerged(GitOutcome.CONFLICT, "merge base: more than one");
-            }
-            return notMerged(e);
         } catch (IOException | LargeObjectException e) {
             return notMerged(e);
         }
@@ -156,14 +156,22 @@ public final class InCoreMerger {
      * @param oursCommit   our commit
      * @param theirsCommit their commit
      * @return the merged tree, the conflicting paths, or the outcome that prevented the merge
-     * @throws IOException           if an object cannot be read
-     * @throws NoMergeBaseException  if the merge base cannot be determined, more than one included
+     * @throws IOException           if an object cannot be read; a commit JGit cannot parse included
      * @throws LargeObjectException  if a tree of the conflicting paths is too large to be read in one piece
      */
     private static MergeResult mergeParsed(Repository repository, RevWalk walk, RevCommit oursCommit,
             RevCommit theirsCommit) throws IOException {
+        List<ObjectId> bases = mergeBases(walk, oursCommit, theirsCommit);
+        if (bases.size() > 1) {
+            return new MergeResult.NotMerged(GitOutcome.CONFLICT, "merge base: more than one");
+        }
+        @Nullable ObjectId baseTree = bases.isEmpty() ? null
+                : RepositoryReader.parseCommit(walk, bases.getFirst()).getTree();
         ThreeWayMerger merger = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
-        Attempt attempt = attempt(merger, oursCommit, theirsCommit);
+        // the merger's own inserter: its reader sees the empty tree before the flush of a clean merge
+        merger.setBase(baseTree != null ? baseTree
+                : merger.getObjectInserter().insert(Constants.OBJ_TREE, new byte[0]));
+        Attempt attempt = attempt(merger, oursCommit.getTree(), theirsCommit.getTree());
         @Nullable String refusedAs = attempt.refusedAs();
         if (refusedAs != null) {
             return new MergeResult.NotMerged(GitOutcome.FAILED, refusedAs);
@@ -171,12 +179,36 @@ public final class InCoreMerger {
         if (attempt.clean()) {
             return new MergeResult.Merged(merger.getResultTreeId().name());
         }
-        @Nullable ObjectId base = merger.getBaseCommitId();
-        @Nullable ObjectId baseTree = base == null ? null : RepositoryReader.parseCommit(walk, base).getTree();
         try (ObjectReader reader = repository.newObjectReader()) {
             List<String> paths = conflictingPathsOf(reader, baseTree, oursCommit.getTree(), theirsCommit.getTree());
             return paths.isEmpty() ? new MergeResult.NotMerged(GitOutcome.CONFLICT, "merge: no conflicting path")
                     : new MergeResult.Conflicting(paths);
+        }
+    }
+
+    /**
+     * The merge bases of two commits, read from the commit objects: the first two a walk of {@link RepositoryReader}
+     * set to {@code RevFilter.MERGE_BASE} gives, as JGit 8.0.0 {@code Merger.getBaseCommit} asks for them. The walk is
+     * a second one over the reader of the first, so the flags of the first stay as they are.
+     *
+     * @param walk   the walk that parsed both commits
+     * @param ours   our commit
+     * @param theirs their commit
+     * @return no id for two commits without a common ancestor, one for the merge base, two for more than one
+     * @throws IOException if a commit cannot be read; one JGit cannot parse included
+     */
+    private static List<ObjectId> mergeBases(RevWalk walk, RevCommit ours, RevCommit theirs) throws IOException {
+        try (RevWalk bases = RepositoryReader.walk(walk.getObjectReader())) {
+            bases.setRetainBody(false);
+            bases.setRevFilter(RevFilter.MERGE_BASE);
+            bases.markStart(RepositoryReader.parseCommit(bases, ours));
+            bases.markStart(RepositoryReader.parseCommit(bases, theirs));
+            Optional<RevCommit> first = RepositoryReader.next(bases, ours);
+            if (first.isEmpty()) {
+                return List.of();
+            }
+            Optional<RevCommit> second = RepositoryReader.next(bases, ours);
+            return second.isEmpty() ? List.of(first.get().copy()) : List.of(first.get().copy(), second.get().copy());
         }
     }
 

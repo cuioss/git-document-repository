@@ -116,8 +116,11 @@ class ReferenceFormatTest {
                 if (environment.containsKey(variable)) {
                     return environment.get(variable);
                 }
-                return setting == HostSetting.ENVIRONMENT_VARIABLE
-                        && Constants.GIT_DEFAULT_REF_FORMAT_KEY.equals(variable) ? REFTABLE : super.getenv(variable);
+                if (Constants.GIT_DEFAULT_REF_FORMAT_KEY.equals(variable)) {
+                    // the variable of the machine the test runs on would decide before the user configuration
+                    return setting == HostSetting.ENVIRONMENT_VARIABLE ? REFTABLE : null;
+                }
+                return super.getenv(variable);
             }
 
             @Override

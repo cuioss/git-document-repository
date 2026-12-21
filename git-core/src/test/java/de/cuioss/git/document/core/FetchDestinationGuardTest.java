@@ -270,6 +270,26 @@ class FetchDestinationGuardTest {
                     () -> assertEquals(REFUSED_CONFIGURED, fetched.detail(), "the detail names the configuration"),
                     () -> assertEquals(before, files(client), "no file of the git directory is written or changed"));
         }
+
+        @Test
+        @DisplayName("GDR-CORE-7: of the configured specifications of a requested source, the first with a destination is checked")
+        void firstConfiguredWithADestinationRefused(@Remote LocalRemote remote, @LocalRepository Repository client)
+                throws Exception {
+            TestCommits.addRemote(client, ORIGIN, remote.uri().toString());
+            var branch = GitIdentity.branchRef(TestCommits.name());
+            TestCommits.commitOn(remote.repository(), branch);
+            // JGit 8.0.0 Transport.fetch passes over a configured specification without a destination
+            configureFetch(client, branch, branch + ":refs/../" + TestCommits.name(),
+                    branch + ":refs/remotes/origin/" + TestCommits.name());
+            var before = files(client);
+
+            var fetched = operations.fetch(fetch(client, List.of(branch + ":refs/drafts/" + TestCommits.name())));
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, fetched.outcome(), "the fetch is refused"),
+                    () -> assertEquals(REFUSED_CONFIGURED, fetched.detail(), "the detail names the configuration"),
+                    () -> assertEquals(before, files(client), "no file of the git directory is written or changed"));
+        }
     }
 
     @Nested
@@ -378,6 +398,33 @@ class FetchDestinationGuardTest {
                             "the destination holds the remote's commit"),
                     () -> assertFalse(Files.exists(dir(client).resolve(escaped)),
                             "the unused configured destination is not written"));
+        }
+
+        @Test
+        @DisplayName("a hostile configured destination behind the one JGit adds does not refuse the fetch")
+        void laterConfiguredDestinationUnused(@Remote LocalRemote remote, @LocalRepository Repository client)
+                throws Exception {
+            TestCommits.addRemote(client, ORIGIN, remote.uri().toString());
+            var branch = GitIdentity.branchRef(TestCommits.name());
+            ObjectId commit = TestCommits.commitOn(remote.repository(), branch);
+            var tracking = "refs/remotes/origin/" + TestCommits.name();
+            var escaped = TestCommits.name();
+            // JGit 8.0.0 Transport.fetch adds the first configured specification of the requested source and stops
+            configureFetch(client, branch + ":" + tracking, branch + ":refs/../" + escaped);
+            var destination = "refs/drafts/" + TestCommits.name();
+
+            var fetched = operations.fetch(fetch(client, List.of(branch + ":" + destination)));
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.OK, fetched.outcome(), "the second configured one is never used"),
+                    () -> assertEquals(commit, Objects.requireNonNull(client.exactRef(destination),
+                            "the requested destination is written").getObjectId(),
+                            "the requested destination holds the remote's commit"),
+                    // JGit 8.0.0 FetchProcess gives a remote reference to the first specification that matches it
+                    () -> assertNull(client.exactRef(tracking),
+                            "the requested specification takes the reference before the configured one JGit adds"),
+                    () -> assertFalse(Files.exists(dir(client).resolve(escaped)),
+                            "the second configured destination is not written"));
         }
     }
 }

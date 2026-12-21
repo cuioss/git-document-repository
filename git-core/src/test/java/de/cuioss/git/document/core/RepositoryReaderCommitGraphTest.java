@@ -302,6 +302,42 @@ class RepositoryReaderCommitGraphTest {
                         "the branch stays where it was"));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unparseable")
+    @DisplayName("GDR-CORE-9: a reference update through the reader refuses a commit JGit cannot parse")
+    void updateRefusesAnUnparseableCommit(Damage damage, @LocalRepository Repository repository) throws Exception {
+        History history = history(repository, damage);
+        String jgitAlone = Constants.R_HEADS + "jgit-alone";
+        String onVictim = Constants.R_HEADS + "on-victim";
+        String absent = Constants.R_HEADS + "absent";
+        for (String branch : List.of(jgitAlone, onVictim)) {
+            RefUpdate create = repository.updateRef(branch);
+            create.setNewObjectId(history.victim());
+            assertEquals(RefUpdate.Result.NEW, create.update(), "JGit alone takes the new commit from the file");
+        }
+        RefUpdate plain = repository.updateRef(jgitAlone);
+        plain.setNewObjectId(history.tip());
+        assertEquals(RefUpdate.Result.FAST_FORWARD, plain.update(),
+                "JGit alone takes the commit the branch stands on from the file");
+
+        RefUpdate move = repository.updateRef(onVictim);
+        move.setNewObjectId(history.tip());
+        RefUpdate create = repository.updateRef(absent);
+        create.setNewObjectId(history.victim());
+        RefUpdate delete = repository.updateRef(onVictim);
+        delete.setForceUpdate(true);
+
+        assertAll(
+                () -> assertRefused(damage, "the commit the reference stands on",
+                        () -> RepositoryReader.update(repository, move)),
+                () -> assertRefused(damage, "the new commit", () -> RepositoryReader.update(repository, create)),
+                () -> assertRefused(damage, "the commit of the reference to delete",
+                        () -> RepositoryReader.delete(repository, delete)),
+                () -> assertEquals(history.victim(), repository.exactRef(onVictim).getObjectId(),
+                        "the reference stays where it was"),
+                () -> assertNull(repository.exactRef(absent), "no reference is created"));
+    }
+
     @Test
     @DisplayName("GDR-CORE-9: a deletion through the reader deletes the reference")
     void deleteThroughTheReader(@LocalRepository Repository repository) throws Exception {

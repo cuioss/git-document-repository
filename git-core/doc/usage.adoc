@@ -322,6 +322,8 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 * Run a reference update of your own with `RepositoryReader.update(repository, update)` or
   `delete(repository, update)` instead of `RefUpdate.update()` or `delete()`: JGit's own walk there would decide a
   fast-forward on the parents a commit-graph file names (`RepositoryReaderCommitGraphTest.updateDecidesOnTheObjects`).
+  Both throw `CorruptObjectException` for an object of the update that JGit cannot parse, the object a reference to
+  delete stands on included (`updateRefusesAnUnparseableCommit`).
 * `log` reads the author and committer of every commit it lists through `author` and `committer`. A listed commit, the
   start commit or a parent below it, without an author or committer line, with one that is no identity or with a time
   beyond the range of `Instant` ends `log` as `FAILED` with the detail `CorruptObjectException`; the shapes are

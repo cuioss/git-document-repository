@@ -547,11 +547,16 @@ three-way merge over the merge base and both tips at path level only, never merg
 xref:../../doc/adr/0001-Documents_are_written_in_core_without_working_trees_and_references_move_by_compare-and-swap.adoc[ADR-0001]
 rejects.
 
-The merge base is the one merge base of the two commits (`Merger.getBaseCommit` with `RevFilter.MERGE_BASE`;
-link:{jgit-src}/merge/Merger.java[`Merger`]). Commits without a common ancestor merge against the empty tree; JGit
-refuses more than one merge base with a `NoMergeBaseException` of reason `MULTIPLE_MERGE_BASES_NOT_SUPPORTED`. A clean
-merge inserts the merged tree through the merger's own inserter but writes no commit and moves no reference; the caller
-builds the merge commit from the tree id.
+The merge base is the one merge base of the two commits, selected as `Merger.getBaseCommit` selects it
+(`RevFilter.MERGE_BASE`; link:{jgit-src}/merge/Merger.java[`Merger`]), but on a walk of the reader (<<one-reader>>).
+Commits without a common ancestor merge against the empty tree; more than one merge base is a conflict. The merger is
+handed the tree of the merge base (`ThreeWayMerger.setBase`) and the trees of both tips, so it reads no commit. Left to
+itself, `Merger` parses the tips and walks to the merge base on a `RevWalk` of its own, which answers a commit that a
+commit-graph file lists from that file: the parents the file names would select the merge base, and the tree the file
+names would be merged (`InCoreMergerTest.malformedMergeBaseInACommitGraph` and `mergeBaseFromTheCommitObjects` show
+both with JGit's own merger). A clean merge inserts the merged tree through the merger's own inserter but writes no
+commit and moves no reference; the caller builds the merge commit from the tree id. The empty tree of a merge without a
+common ancestor is inserted the same way.
 
 The merger reports no conflicting paths, so on failure the library computes them with a `NameConflictTreeWalk` over base
 and tips that applies the merger's rule: a path conflicts when its entry (object id or file mode) differs from the base
@@ -573,7 +578,8 @@ on both sides and between the sides.
 ** `FAILED`, the detail naming the exception class, for an I/O failure; for a base or tip tree that reads but that the
    merger refuses; and for a tree too large to read in one piece (the `LargeObjectException` of
    `ObjectLoader.getCachedBytes()` above the streaming threshold, as in <<GDR-CORE-4>> and <<GDR-CORE-10>>); and, with
-   the detail `CorruptObjectException`, for a tip or merge base JGit cannot parse (<<one-reader>>).
+   the detail `CorruptObjectException`, for a tip, a merge base or a commit between them that JGit cannot parse
+   (<<one-reader>>; `malformedTip`, `malformedMergeBase`).
    `StrategySimpleTwoWayInCore` builds a `DirCacheEntry` per taken entry and adds it to a `DirCacheBuilder`, which
    refuses three kinds of tree with an unchecked exception:
 *** a path JGit refuses, such as `.GIT` or `git~1`: the entry's path check throws an `InvalidPathException`;
@@ -702,17 +708,20 @@ refuses such a fetch before the transport is opened:
   `refSpecs: not a fetch to a valid reference below refs/`. `HEAD` and `FETCH_HEAD` are such destinations. Nothing is
   written and the remote is not contacted.
 * The refspecs checked are the ones `Transport.fetch` hands to `FetchProcess`: those of `FetchInput.refSpecs`; for an
-  empty input the configured refspecs of the remote; and for a non-empty input every configured refspec with a
-  destination whose source equals a requested source, of which `Transport.fetch` adds the first. A refused configured
-  refspec has the detail prefix `configured`. A configured refspec the fetch does not use is not checked. The
+  empty input the configured refspecs of the remote; and for a non-empty input also, per requested source, the first
+  configured refspec with a destination whose source equals it, the one `Transport.fetch` adds. A refused configured
+  refspec has the detail prefix `configured`. A configured refspec that is not handed over is not checked.
+  `FetchProcess` then writes a remote reference through the first refspec that matches it, so one that is handed over
+  can still go unused; the guard does not follow that and checks every one handed over. The
   configured refspecs are read at the call; JGit reads the configuration again when it opens the transport, and a
   refspec another writer of the repository configures in between is not checked.
 * A wildcard refspec is left to JGit's check of each expanded destination. A negative refspec and one without a
   destination write no reference.
 
 `FetchDestinationGuardTest` covers each case: `refusedFromInput`, `climbingDestinationWritesNothing`, `headRefused`,
-`refusedFromConfiguration` and `refusedWhenAddedToRequested`, and `explicitValidDestination`, `wildcardAndNegative`,
-`hostileWildcardDropped`, `sourceOnly` and `unusedConfiguredDestination` for the refspecs the guard lets pass. Its
+`refusedFromConfiguration`, `refusedWhenAddedToRequested` and `firstConfiguredWithADestinationRefused`, and
+`explicitValidDestination`, `wildcardAndNegative`, `hostileWildcardDropped`, `sourceOnly`,
+`unusedConfiguredDestination` and `laterConfiguredDestinationUnused` for the refspecs the guard lets pass. Its
 nested class `JGitAlone` holds the premise: JGit's own fetch writes a climbing destination and the destination `HEAD`.
 
 A fetch checks every reference update it reports, because JGit's `FetchProcess` returns the `FetchResult` also when an
@@ -785,7 +794,9 @@ The operations are `initCache` (create or open a bare cache repository), `fetchC
 
 * `fetchCommit` fetches one commit by full id from a URL the call's remote policy admits, within a transport timeout,
   and keeps it reachable under `refs/pinned/<id>`. A commit already cached is not fetched again; its pin is rewritten if
-  an earlier fetch stored the object but not the pin. The fetch is anonymous: user information is removed from the URL
+  an earlier fetch stored the object but not the pin. The pin is written through `RepositoryReader.update`
+  (<<one-reader>>), so a cached commit JGit cannot parse is `FAILED` with the detail `CorruptObjectException`, with and
+  without its pin (`JGitCacheRepositoryTest.malformedCachedCommit`). The fetch is anonymous: user information is removed from the URL
   before the transport sees it, and no credentials provider is set. A commit the remote does not serve is `UNSERVED`, a
   URL outside the policy or a process start `REFUSED_BY_POLICY`, a silent remote `UNREACHABLE`.
 * `readFile` reads the raw blob of a path at a cached commit, without any filter. A commit not in the cache or a path
@@ -922,17 +933,22 @@ with `p` (link:https://github.com/git/git/blob/v2.52.0/commit.c[`commit.c`, `par
 * Every walk of the main sources is made by `walk`. A reference update runs on one too: `RefUpdate.update()` and
   `delete()` open a `RevWalk` of their own, on which `RefUpdate.updateImpl` decides whether the new commit descends
   from the old one, so the main sources call `RepositoryReader.update` and `delete`, which pass a walk of the reader
-  to `RefUpdate.update(RevWalk)` and `delete(RevWalk)` (link:{jgit-src}/lib/RefUpdate.java[`RefUpdate`]). A revision
+  to `RefUpdate.update(RevWalk)` and `delete(RevWalk)` (link:{jgit-src}/lib/RefUpdate.java[`RefUpdate`]).
+  `RefUpdate.updateImpl` parses the new object and the one the reference stands on with `RevWalk.parseAny`, the force
+  flag notwithstanding, and catches only a missing object; the walk the two members pass converts the unchecked
+  failure of those parses and of `isMergedInto` into the `CorruptObjectException` of every other read. A revision
   is resolved to its commit through `parseCommit`, not through `Repository.resolve`, which opens its own walk.
-* Walks JGit opens inside a command or an operation that takes no walk stay outside the reader: those of a merge, of
-  a transport, and of `CommitCommand` and the `Repository.resolve` beside it in the commit from a working tree
-  (<<GDR-CORE-13>>).
+* `InCoreMerger` selects the merge base on a walk of the reader and hands JGit's merger trees only (<<GDR-CORE-6>>),
+  so the `RevWalk` JGit's `Merger` opens walks no commit.
+* Walks JGit opens inside a command or an operation that takes no walk stay outside the reader: those of a transport,
+  and of `CommitCommand` and the `Repository.resolve` beside it in the commit from a working tree (<<GDR-CORE-13>>).
 
 `RepositoryReaderCommitGraphTest` writes a commit-graph file with `CommitGraphs` of `git-testing` and shows each read
 refusing a listed commit that is missing, above the load limit or one of three malformed shapes, with and without
 retained bodies (`refusedWhereReached`, `rawRefused`), the object winning where the file names another parent
 (`objectWinsOverTheFile`), a reference update that is no fast-forward by the commit objects rejected although the
-file makes it one (`updateDecidesOnTheObjects`), a revision that names a malformed commit refused where it is resolved
+file makes it one (`updateDecidesOnTheObjects`), a reference update and a deletion refusing a malformed commit the
+file answers for (`updateRefusesAnUnparseableCommit`), a revision that names a malformed commit refused where it is resolved
 (`revisionRefusedWhereResolved`), the refusal of a walk that reads through the file (`foreignWalkRefused`) and an
 intact history read as without the file (`intactHistory`). Each refusal is preceded by its premise: a plain `RevWalk`
 without retained bodies fills the damaged commit from the file and does not raise. `CommitGraphRefusalTest` of
@@ -1038,8 +1054,8 @@ The other classes of `git-core` read through it:
 * `GitNotes.read` parses the notes commit through it. Its catch of `IOException` and `LargeObjectException` stays a
   result mapping, not a conversion: the remaining `LargeObjectException` is the size refusal of `NoteMap.read`,
   `NoteMap.readTree` and the note blob's `getBytes()`.
-* `InCoreMerger.merge` parses both tips and the merge base through it, so a malformed tip or merge base ends
-  `NotMerged` `FAILED` with the detail `CorruptObjectException`. Its catches of `LargeObjectException` stay for the tree
+* `InCoreMerger.merge` parses both tips through it and walks to the merge base through it, so a malformed tip, merge
+  base or commit between them ends `NotMerged` `FAILED` with the detail `CorruptObjectException`. Its catches of `LargeObjectException` stay for the tree
   reads inside `StrategySimpleTwoWayInCore` (`CanonicalTreeParser.reset`, JGit 8.0.0), which `attempt` maps as a
   refusal, so a caller asking the same of trees (the hold of `git-store`) needs no catch of its own, and for the walk of
   the conflicting paths in `merge`.

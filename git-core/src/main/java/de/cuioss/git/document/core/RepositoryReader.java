@@ -117,9 +117,10 @@ import org.jspecify.annotations.Nullable;
  * use; without such a file any walk is read as before. The reader is asked at the time of the call
  * ({@code ObjectReader.getCommitGraph}); what another walk read from such a file before, JGit does not expose.
  * {@link #update(Repository, RefUpdate)} and {@link #delete(Repository, RefUpdate)} run a reference update on a walk of
- * this class, since {@code RefUpdate.update()} and {@code delete()} open one of JGit's own. Walks JGit opens inside a
- * command or an operation that takes no walk, such as those of a merge, a transport or {@code Repository.resolve},
- * stay outside it.
+ * this class, since {@code RefUpdate.update()} and {@code delete()} open one of JGit's own, and convert the unchecked
+ * parse failures of the objects the update parses. Walks JGit opens inside a command or an operation that takes no
+ * walk, such as those of a transport or {@code Repository.resolve}, stay outside it; {@code InCoreMerger} hands JGit's
+ * merger the trees of a merge base it selects on a walk of this class, so that merger walks no commit.
  *
  * @since 0.1
  */
@@ -154,6 +155,9 @@ public final class RepositoryReader {
 
     /** The input field of the caller's walk. */
     private static final String WALK = "walk";
+
+    /** What a read of an object of any type names in the exception it converts. */
+    private static final String OBJECT = "object";
     private static final String UPDATE = "update";
 
     /** Creates the reader. It holds no state, so one instance may serve every repository and thread. */
@@ -351,20 +355,24 @@ public final class RepositoryReader {
      * the new commit descends from the old one are read from the commit objects. JGit 8.0.0 {@code RefUpdate.update()}
      * opens a {@code RevWalk} of its own, which answers a commit that a commit-graph file lists from that file, and
      * {@code RefUpdate.updateImpl} decides between {@code FAST_FORWARD} and {@code REJECTED} with
-     * {@code RevWalk.isMergedInto} on it. As in {@code RefUpdate.update()}, the walk retains no bodies. A commit JGit
-     * cannot parse leaves the update as JGit's unchecked exception, as it leaves {@code RefUpdate.update()}; a caller
-     * that must refuse such a commit parses the objects first through {@link #parseAny} on a walk it passes to
-     * {@code RefUpdate.update(RevWalk)}.
+     * {@code RevWalk.isMergedInto} on it. As in {@code RefUpdate.update()}, the walk retains no bodies.
+     * <p>
+     * {@code RefUpdate.updateImpl} parses the new object ({@code safeParseNew}) and the one the reference stands on
+     * ({@code safeParseOld}) with {@code RevWalk.parseAny}, the force flag notwithstanding, and catches only a missing
+     * object. The walk of this member converts JGit's unchecked failure of each of those parses, and of the walk of
+     * {@code isMergedInto}, into the {@link CorruptObjectException} of every other read of this class, naming the
+     * object the parse or the walk starts at.
      *
      * @param repository the repository of the reference
      * @param update     the prepared update
      * @return the result of {@code RefUpdate.update(RevWalk)}
-     * @throws IOException          as {@code RefUpdate.update(RevWalk)}
-     * @throws NullPointerException if an argument is {@code null}
+     * @throws CorruptObjectException if JGit cannot parse an object of the update, with the JGit exception as its cause
+     * @throws IOException            as {@code RefUpdate.update(RevWalk)}
+     * @throws NullPointerException   if an argument is {@code null}
      */
     public static RefUpdate.Result update(Repository repository, RefUpdate update) throws IOException {
         Objects.requireNonNull(update, UPDATE);
-        try (RevWalk walk = walk(repository)) {
+        try (RevWalk walk = new UpdateWalk(Objects.requireNonNull(repository, REPOSITORY))) {
             walk.setRetainBody(false);
             return update.update(walk);
         }
@@ -373,17 +381,20 @@ public final class RepositoryReader {
     /**
      * Deletes a reference on a walk of the reader, as {@link #update(Repository, RefUpdate)} updates one: JGit 8.0.0
      * {@code RefUpdate.delete()} opens a {@code RevWalk} of its own, with which it parses the object the reference
-     * stands on.
+     * stands on. A reference at an object JGit cannot parse is not deleted: the parse is the
+     * {@link CorruptObjectException} of {@link #update(Repository, RefUpdate)}.
      *
      * @param repository the repository of the reference
      * @param update     the prepared deletion
      * @return the result of {@code RefUpdate.delete(RevWalk)}
-     * @throws IOException          as {@code RefUpdate.delete(RevWalk)}
-     * @throws NullPointerException if an argument is {@code null}
+     * @throws CorruptObjectException if JGit cannot parse the object the reference stands on, with the JGit exception
+     *                                as its cause
+     * @throws IOException            as {@code RefUpdate.delete(RevWalk)}
+     * @throws NullPointerException   if an argument is {@code null}
      */
     public static RefUpdate.Result delete(Repository repository, RefUpdate update) throws IOException {
         Objects.requireNonNull(update, UPDATE);
-        try (RevWalk walk = walk(repository)) {
+        try (RevWalk walk = new UpdateWalk(Objects.requireNonNull(repository, REPOSITORY))) {
             walk.setRetainBody(false);
             return update.delete(walk);
         }
@@ -395,7 +406,7 @@ public final class RepositoryReader {
      * {@code -1}, and {@code RevCommit.parseHeaders} and {@code parseCanonical} read a commit with a position from the
      * file; this walk gives every commit the position {@code -1}.
      */
-    private static final class CommitObjectWalk extends RevWalk {
+    private static class CommitObjectWalk extends RevWalk {
 
         /** The position JGit gives a commit the commit-graph file does not list. */
         private static final int NOT_IN_GRAPH = -1;
@@ -411,6 +422,29 @@ public final class RepositoryReader {
         @Override
         protected RevCommit createCommit(AnyObjectId id, int graphPos) {
             return super.createCommit(id, NOT_IN_GRAPH);
+        }
+    }
+
+    /**
+     * The walk {@link #update(Repository, RefUpdate)} and {@link #delete(Repository, RefUpdate)} hand to JGit's
+     * {@code RefUpdate}. JGit 8.0.0 {@code RefUpdate.updateImpl} reaches the walk through {@code RevWalk.parseAny}
+     * ({@code safeParseNew}, {@code safeParseOld}) and {@code RevWalk.isMergedInto} only, so these two run through
+     * {@link #read} here, where no caller can wrap them.
+     */
+    private static final class UpdateWalk extends CommitObjectWalk {
+
+        UpdateWalk(Repository repository) {
+            super(repository);
+        }
+
+        @Override
+        public RevObject parseAny(AnyObjectId id) throws IOException {
+            return read(id, OBJECT, () -> super.parseAny(id));
+        }
+
+        @Override
+        public boolean isMergedInto(RevCommit base, RevCommit tip) throws IOException {
+            return read(tip, COMMIT, () -> super.isMergedInto(base, tip));
         }
     }
 
@@ -462,7 +496,7 @@ public final class RepositoryReader {
      */
     public static RevObject parseAny(RevWalk walk, AnyObjectId id) throws IOException {
         fromObjects(walk);
-        return read(id, "object", () -> walk.parseAny(id));
+        return read(id, OBJECT, () -> walk.parseAny(id));
     }
 
     /**
