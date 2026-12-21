@@ -720,3 +720,53 @@ Done when every staged plan has landed and nothing the first epic left open is u
   **Closed 2026-12-21:** delivered by PLAN-07 (#174): `pseudonym` refuses a pair without an entry on every thread, except
   to the save of that pair's own `create` or `bind`. The effect on callers that wrote before `create`/`bind` is the
   open point of the Watch "PLAN-07 went beyond its spec" below.
+
+## PLAN-08: ADR-0014 D17 to D24 are not the owner's (Watch, closed 2026-12-21)
+
+- **ADR-0014 D17 to D24 are not the owner's** (PLAN-08): unknown recipients, notification window, retention start, send
+  during erasure, link template without an absolute link, one channel per type, empty recipient branch, a failed save
+  staying failed. Requirements on `main` cite them. **Confirmed as written 2026-12-16 (operator, handle-open item 6,
+  proposal 1; D18's possible double notification included).** Follow-up named: the ADR's sentence "They are not the
+  owner's, and the owner may change them" (`doc/adr/0014-…adoc:131`) takes the confirmation date (an ADR edit; not made,
+  awaiting the operator).
+  **Closed 2026-12-21:** the sentence now reads "These rules close gaps the decisions above leave. The owner confirmed them
+  on 2026-12-16, and the owner may change them." (#178, `ad4f7b78`). Nothing is open here.
+
+## PLAN-03: the requirement lines that needed the owner's word (Watch, closed 2026-12-21)
+
+- **PLAN-03's requirement lines need the owner's word** (landings/PLAN-03.md M2): GDR-STORE-5 and 6 (version ceiling),
+  GDR-STORE-7 (expiry answers a conflict at once), GDR-STORE-13 and 20 (`Source-Commit`, reserved keys). The ceiling and
+  the expiry are decided; the trailer is traceable only to PLAN-29 L3-3.
+  **Confirmed 2026-12-16 (operator, handle-open item 7, proposal 1):** `Source-Commit` last on every version commit and the
+  three reserved keys stand (re-read at `491e90ec`: GDR-STORE-13 and -20; the code reads it back at
+  `TransitionContext.java:54`, `:353`). The ceiling and the expiry were decided before; "GDR-STORE-5" in this entry was
+  stale (the ceiling is GDR-STORE-6). Follow-up named: the source line of GDR-STORE-13 takes the confirmation date (a
+  requirement line; not edited, awaiting the operator).
+  **Closed 2026-12-21:** GDR-STORE-13 carries the `Source:` line of the confirmation (#179, `0a892a79`). Nothing is open here.
+
+## PLAN-04: GDR-FORMS-13 and the person check go beyond the owner's Q3 (Watch, closed 2026-12-21)
+
+- **GDR-FORMS-13 and the person check go beyond the owner's Q3** (PLAN-04 landing M2, 2026-12-14): the format name
+  `gdr-person`, "at the field's pointer", "every save and every finalizing transition", and the list rule (a value
+  held as often as the tip holds it, which `design.adoc:1671` calls "owner's decision of 2026-12-13", not in the
+  ledger). Confirmation owed; the question is in PLAN-15.
+  **Confirmed 2026-12-16 (operator, handle-open item 11, proposal 1):** the format name `gdr-person`, the check at the
+  field's pointer on every save and finalizing transition, and the list rule stand as written. Follow-up named: the
+  source line at `git-forms/doc/design.adoc:1671` ("owner's decision of 2026-12-13") takes the 2026-12-16 confirmation
+  (a design-text edit; not made, awaiting the operator); PLAN-15's question is answered and needs no deliverable.
+  **Closed 2026-12-21:** the source phrase reads "(owner's decision of 2026-12-13, confirmed on 2026-12-16)" (#180,
+  `90041dd0`). Nothing is open here.
+
+## PLAN-06: PLAN-06 went beyond the owner's word in three places (Watch, closed 2026-12-21)
+
+- **PLAN-06 went beyond the owner's word in three places** (landings/PLAN-06.md M1, M2, m3, 2026-12-14): the public
+  `SaveStep.Attempt` views `tipBlobIds`, `blobIds`, `tipModes`, `modes` (every other implementor breaks; the operator
+  did not answer when told); the new GDR-STORE-3 line "a save whose commit would hold the tip's tree writes no commit
+  and reports saved with that tip" (the attestation of such a save is recorded nowhere; the PR body says the owner
+  approved it, the ledger holds no such decision); and `LocalRepositoryExtension.keepGarbageCollectionInForeground`
+  with a test on a JGit-internal class. Confirmation owed. **Confirmed 2026-12-16 (operator, handle-open item 4, proposal 1):
+  all three stand as the owner's decisions** (re-read at `491e90ec`: `SaveStep.java:144`, `git-store.adoc:38`,
+  `LocalRepositoryExtension.java:156`). Follow-up named: the GDR-STORE-3 line takes the date of the confirmation in its
+  source note (a requirement line; not edited, awaiting the operator). Note for the record: `SaveReceipt.commitId()` of
+  such a save is the existing tip (landings/PLAN-17.md L3-13).
+  **Closed 2026-12-21:** GDR-STORE-3 carries the `Source:` line of the confirmation (#177, `fc7b5881`). Nothing is open here.

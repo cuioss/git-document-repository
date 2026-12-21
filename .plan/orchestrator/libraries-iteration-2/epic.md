@@ -403,8 +403,10 @@ Done when every staged plan has landed and nothing the first epic left open is u
   replies; `review-gate` after the merge reads `merge_allowed: false` (`required_review_missing`, no head to classify) and
   the Sonar re-read is undecidable for a merged pull request, so the lane's 0 is not re-verified. The landing was
   complete (`landing-check` `complete: true`): the PLAN-05 defect did not recur. Candidate lessons: two promoted
-  (`2026-12-21-14-001`, `-002`); nine plan-marshall subjects are **owed to plan-marshall on the operator's word**, not sent
-  (review rounds that do not converge; outline without the test files; scope check against ledger attribution; the quality
+  (`2026-12-21-14-001`, `-002`); nine plan-marshall subjects and the `review-gate` gap were **sent to plan-marshall the
+  same day on the operator's word** as `libraries-iteration-2-120` to `-129` in its `lessons-routing` inbox (its ledger
+  worktree was moved onto `origin/main` `4f3923829` first; written there, not committed or landed: its own `land`
+  carries them). Their subjects: (review rounds that do not converge; outline without the test files; scope check against ledger attribution; the quality
   gate's evidence and profile; invented flags; the build-server long-poll log flood; the `verification_owed` tail;
   join keys at the dispatch boundary; a stale `end_time` and no build rows). Inbox: the eleven candidates, landing 012,
   `pm-mcp-core-providers-001` and the six `rb-pv-10` duplicates (`--as-name ….dup1.md`) are archived; the queue is empty.
@@ -416,13 +418,11 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Open Defects
 
-- Closed 2026-12-21: **#170's six drained messages** (`rb-pv-10-git-core-snapshot-migration-001` to `-006`, put back into
-  the queued inbox by `9639744e`) were archived with `--as-name` as duplicates, with `pm-mcp-core-providers-001`.
-- **plan-marshall gaps seen in PLAN-07, owed to plan-marshall on the operator's word** (2026-12-21, nine candidate lessons
-  discarded from this epic's corpus, not sent; subjects as listed in the Decision of 2026-12-21), plus one unfiled:
-  `review-gate` counted 0 review-body findings for #171 although the body held one, and for #174 it cannot classify a
-  merged pull request.
-  [keep: owed_outside — nothing is sent to plan-marshall without the operator's word]
+- **plan-marshall's ledger worktree carries uncommitted messages of this epic** (2026-12-21): 117 `libraries-iteration-2`
+  messages (`-013` to `-129`) and three `client-framework-aspects-088` to `-090` of another session, written into
+  `~/git/plan-marshall/.plan/local/worktrees/_orchestrator`, which now sits on `origin/main` `4f3923829` (its old branch
+  held only squash-merged content, verified equal to `e18e79957`). Its own `land` carries them.
+  [keep: owed_outside — plan-marshall's land has not carried the messages yet]
 - Closed (digest): none is open from the first epic; its findings are deliverables of the container plans — history.md:573-578.
 - **PLAN-05's landing is incomplete** (`plan-05-timestamp-leftovers-007.md`, `landing-check`: `complete: false`, missing
   `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`, all three sent as `unknown`
@@ -470,13 +470,7 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 > ↪ Archived to history.md § "Decisions" — the remote branch `feature/plan-22-domain-terms` left by PLAN-22 was deleted on 2026-12-14 (history.md:557)
 > ↪ Archived to history.md § "PLAN-01: the lane vocabulary has no value for a Claude-Code-direct plan (Watch, retired 2026-12-09)" — PLAN-01 shipped, the watch was retired, and no other plan of this epic is a direct run
-- **ADR-0014 D17 to D24 are not the owner's** (PLAN-08): unknown recipients, notification window, retention start, send
-  during erasure, link template without an absolute link, one channel per type, empty recipient branch, a failed save
-  staying failed. Requirements on `main` cite them. **Confirmed as written 2026-12-16 (operator, handle-open item 6,
-  proposal 1; D18's possible double notification included).** Follow-up named: the ADR's sentence "They are not the
-  owner's, and the owner may change them" (`doc/adr/0014-…adoc:131`) takes the confirmation date (an ADR edit; not made,
-  awaiting the operator).
-  [keep: owed_outside — the ADR text still says the rules are not the owner's]
+> ↪ Archived to history.md § "PLAN-08: ADR-0014 D17 to D24 are not the owner's (Watch, closed 2026-12-21)" — the owner's confirmation of 2026-12-16 is in the ADR text (#178)
 - **Six change requests for `git-core` from the client plan PLAN-PV-10** (`plan-marshall/pm-mcp-core`, sender
   `rb-pv-10-git-core-snapshot-migration`, messages 001 to 006, filed 2026-12-13 on the ledger branch and drained
   2026-12-13). Each names a gap and what it unblocks; the `git-core` side of every claim was read at `fa93308` and
@@ -490,15 +484,7 @@ Done when every staged plan has landed and nothing the first epic left open is u
   them as **PLAN-25-git-core-client-gaps** on 2026-12-13 ("all as proposed"): WS-02, one container plan of `git-core`,
   six deliverables, no open dependency, overlapping PLAN-21 on `git-core`.
   [keep: open_item — retire when PLAN-25 ships]
-- **PLAN-03's requirement lines need the owner's word** (landings/PLAN-03.md M2): GDR-STORE-5 and 6 (version ceiling),
-  GDR-STORE-7 (expiry answers a conflict at once), GDR-STORE-13 and 20 (`Source-Commit`, reserved keys). The ceiling and
-  the expiry are decided; the trailer is traceable only to PLAN-29 L3-3.
-  **Confirmed 2026-12-16 (operator, handle-open item 7, proposal 1):** `Source-Commit` last on every version commit and the
-  three reserved keys stand (re-read at `491e90ec`: GDR-STORE-13 and -20; the code reads it back at
-  `TransitionContext.java:54`, `:353`). The ceiling and the expiry were decided before; "GDR-STORE-5" in this entry was
-  stale (the ceiling is GDR-STORE-6). Follow-up named: the source line of GDR-STORE-13 takes the confirmation date (a
-  requirement line; not edited, awaiting the operator).
-  [keep: owed_outside — the GDR-STORE-13 source line needs the owner's confirmation date]
+> ↪ Archived to history.md § "PLAN-03: the requirement lines that needed the owner's word (Watch, closed 2026-12-21)" — GDR-STORE-13 carries the Source line (#179)
 - **Audit-Notary still names `anchor.releases`** (`doc/specification/configuration.adoc:163`): the key is now
   `anchor.versions` and the old one is ignored silently, so an `anchor.releases: false` anchors every version.
   **Re-read 2026-12-16 (handle-open item 8, `cuioss/Audit-Notary` at `0c100d1`, read only):** still there, now at
@@ -530,26 +516,8 @@ Done when every staged plan has landed and nothing the first epic left open is u
   flake is the nearest symptom and has an unknown cause.
   [keep: open_item — unreproduced; retire on a reproduction or a JGit fix]
 
-- **GDR-FORMS-13 and the person check go beyond the owner's Q3** (PLAN-04 landing M2, 2026-12-14): the format name
-  `gdr-person`, "at the field's pointer", "every save and every finalizing transition", and the list rule (a value
-  held as often as the tip holds it, which `design.adoc:1671` calls "owner's decision of 2026-12-13", not in the
-  ledger). Confirmation owed; the question is in PLAN-15.
-  **Confirmed 2026-12-16 (operator, handle-open item 11, proposal 1):** the format name `gdr-person`, the check at the
-  field's pointer on every save and finalizing transition, and the list rule stand as written. Follow-up named: the
-  source line at `git-forms/doc/design.adoc:1671` ("owner's decision of 2026-12-13") takes the 2026-12-16 confirmation
-  (a design-text edit; not made, awaiting the operator); PLAN-15's question is answered and needs no deliverable.
-  [keep: owed_outside — the design source line needs the confirmation date]
-- **PLAN-06 went beyond the owner's word in three places** (landings/PLAN-06.md M1, M2, m3, 2026-12-14): the public
-  `SaveStep.Attempt` views `tipBlobIds`, `blobIds`, `tipModes`, `modes` (every other implementor breaks; the operator
-  did not answer when told); the new GDR-STORE-3 line "a save whose commit would hold the tip's tree writes no commit
-  and reports saved with that tip" (the attestation of such a save is recorded nowhere; the PR body says the owner
-  approved it, the ledger holds no such decision); and `LocalRepositoryExtension.keepGarbageCollectionInForeground`
-  with a test on a JGit-internal class. Confirmation owed. **Confirmed 2026-12-16 (operator, handle-open item 4, proposal 1):
-  all three stand as the owner's decisions** (re-read at `491e90ec`: `SaveStep.java:144`, `git-store.adoc:38`,
-  `LocalRepositoryExtension.java:156`). Follow-up named: the GDR-STORE-3 line takes the date of the confirmation in its
-  source note (a requirement line; not edited, awaiting the operator). Note for the record: `SaveReceipt.commitId()` of
-  such a save is the existing tip (landings/PLAN-17.md L3-13).
-  [keep: owed_outside — the GDR-STORE-3 source note needs the owner's confirmation date]
+> ↪ Archived to history.md § "PLAN-04: GDR-FORMS-13 and the person check go beyond the owner's Q3 (Watch, closed 2026-12-21)" — the design source phrase carries the confirmation (#180)
+> ↪ Archived to history.md § "PLAN-06: PLAN-06 went beyond the owner's word in three places (Watch, closed 2026-12-21)" — GDR-STORE-3 carries the Source line (#177)
 > ↪ Archived to history.md § "PLAN-03: pseudonym() of a pair without an entry (Watch, closed 2026-12-21 by PLAN-07)" — PLAN-07 shipped the refusal; its effect on Audit Notary's callers is the Watch "PLAN-07 went beyond its spec" below
 - **Descriptor contracts D6 and D7 have no plan** (finding `data-contracts-ingestion-2026-12-14-001`): an advisory
   schema compatibility report (breaking `required`, property, enum and state changes between two revisions of a kind;
@@ -572,7 +540,9 @@ Done when every staged plan has landed and nothing the first epic left open is u
   **Decided 2026-12-16 (operator, handle-open item 3, proposal 1): all three stand as the owner's decisions.** Follow-up named:
   the `Source:` note of GDR-STORE-26 (`doc/requirements/git-store.adoc:387-390`) still says the push refusal "is not one of
   those decisions" and now needs the confirmation of 2026-12-16 (a requirement line; not edited, awaiting the operator).
-  [keep: owed_outside — the operator carries answer (c) and the call change `writer.schedules().fetchPeriodically(...)` / `.anchorPeriodically(...)` to Audit Notary]
+  **Done 2026-12-21:** the `Source:` note of GDR-STORE-26 says "The owner confirmed it on 2026-12-16." (#177, `fc7b5881`); only the
+  Audit Notary carry stays owed.
+  [keep: owed_outside — the operator carries answer (c) and the call change `writer.schedules().fetchPeriodically(...)` / `.anchorPeriodically(...)` to Audit Notary; the GDR-STORE-26 note is done]
 - **PLAN-17's index failure handling is the owner's design, and costs two things** (landings/PLAN-17.md L3-1, L3-2, L1-3):
   a refresh that throws publishes nothing, so k new failing documents freeze the index and the listeners for k operations,
   each throwing to the author of an unrelated, already pushed write; and a recorded document is skipped silently while its
@@ -599,7 +569,11 @@ Done when every staged plan has landed and nothing the first epic left open is u
   (`PersonEntry.java:64`) and `StoreWriter.discardDraft` is new public API (`StoreWriter.java:285`): both are in the
   consumers' contract, neither is in the spec. (4) The refusal of `pseudonym` without an entry breaks a caller that wrote
   between `login` and `create`/`bind`; the application flow of Audit Notary was not read.
-  [keep: owed_outside — the owner decides GDR-DIR-17, the two suppressions and the public API; Audit Notary reads (4)]
+  **Answered 2026-12-21 (operator: "all ok"):** (1) to (4) stand as delivered. Follow-up named: the GDR-DIR-17 text
+  "losslessly" no longer matches what the owner accepted (a requirement line, not edited, presented with the dated
+  confirmation notes); the Audit Notary read of (4) stays with the carry note.
+  **Done 2026-12-21:** GDR-DIR-17 now states what the module keeps and removes of a JPEG (#181, `7317207b`).
+  [keep: owed_outside — the Audit Notary read of (4); the GDR-DIR-17 wording is done]
 - **pm-mcp-core asks for an optional credential on `GitFetchCommitInput`** (`pm-mcp-core-providers-001`, archived
   2026-12-21; observed, no plan staged): PLAN-25 is 6 of 6, so a seventh deliverable or a new plan is the operator's
   decision. [keep: open_item — the operator decides: a seventh deliverable of PLAN-25, or a new plan]
