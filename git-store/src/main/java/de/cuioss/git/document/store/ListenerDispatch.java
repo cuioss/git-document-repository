@@ -439,7 +439,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
     private static void uninteresting(RevWalk walk, ObjectId commit) throws IOException {
         try {
             walk.markUninteresting(RepositoryReader.parseCommit(walk, commit));
-        } catch (MissingObjectException e) {
+        } catch (MissingObjectException _) {
             LOGGER.debug("A boundary commit is no longer in the clone");
         }
     }

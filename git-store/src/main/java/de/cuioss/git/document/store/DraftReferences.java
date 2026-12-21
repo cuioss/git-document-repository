@@ -182,7 +182,7 @@ final class DraftReferences {
                     operation, attempts);
             return Optional.of(written.isOk() ? StoreResult.ok(Objects.requireNonNull(written.value()))
                     : StoreResult.passOn(written));
-        } catch (DraftVanished vanished) {
+        } catch (DraftVanished _) {
             return Optional.empty();
         }
     }

@@ -444,7 +444,7 @@ public final class AnchorVerification {
         }
         try {
             return RepositoryReader.parseCommit(walk, target);
-        } catch (IncorrectObjectTypeException e) {
+        } catch (IncorrectObjectTypeException _) {
             findings.add(new Finding(Kind.CHECKPOINT_UNREADABLE, tag, tag, null));
             return null;
         }
@@ -522,7 +522,7 @@ public final class AnchorVerification {
     private static Optional<RevCommit> versionCommit(RevWalk walk, @Nullable ObjectId target) throws IOException {
         try {
             return Optional.of(commit(walk, target));
-        } catch (IncorrectObjectTypeException e) {
+        } catch (IncorrectObjectTypeException _) {
             return Optional.empty();
         }
     }
@@ -541,7 +541,7 @@ public final class AnchorVerification {
         @Nullable ObjectId blob;
         try {
             blob = Checkpoints.refsFileBlob(repository, checkpoint);
-        } catch (CorruptObjectException e) {
+        } catch (CorruptObjectException _) {
             // a malformed checkpoint tree: no line of its file can be read
             findings.add(new Finding(Kind.CHECKPOINT_UNREADABLE, checkpoint.name(), Checkpoints.REFS_FILE, null));
             return;
@@ -604,7 +604,7 @@ public final class AnchorVerification {
             walk.reset();
             return RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, listed),
                     RepositoryReader.parseCommit(walk, tip));
-        } catch (MissingObjectException | IncorrectObjectTypeException e) {
+        } catch (MissingObjectException | IncorrectObjectTypeException _) {
             return false;
         }
     }

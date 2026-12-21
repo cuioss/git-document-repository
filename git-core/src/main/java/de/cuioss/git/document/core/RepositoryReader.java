@@ -730,7 +730,7 @@ public final class RepositoryReader {
             try {
                 withThreshold(reader, 0, () -> reader.open(blob, Constants.OBJ_BLOB));
                 return OptionalLong.of(reader.getObjectSize(blob, Constants.OBJ_BLOB));
-            } catch (MissingObjectException | IncorrectObjectTypeException e) {
+            } catch (MissingObjectException | IncorrectObjectTypeException _) {
                 return OptionalLong.empty();
             }
         });

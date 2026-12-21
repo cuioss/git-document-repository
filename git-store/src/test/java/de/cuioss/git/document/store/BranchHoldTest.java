@@ -746,8 +746,8 @@ class BranchHoldTest {
 
         // the listener of the other branch subscribes first, so a dispatch calls it before the listener of main
         try (var writer = value(open(remote, keys, file));
-             var onSide = writer.subscribe(side, blocking);
-             var onMain = writer.subscribe(StoreReferences.MAIN, (branch, commitId) -> delivered.add(commitId))) {
+             var _ = writer.subscribe(side, blocking);
+             var _ = writer.subscribe(StoreReferences.MAIN, (branch, commitId) -> delivered.add(commitId))) {
             var third = commit(remote.repository(), StoreReferences.MAIN, keys.restricted(),
                     files(history.inside(), paths.outside(), word()), history.second());
             commit(remote.repository(), side, keys.unrestricted(), files(history.root(), paths.other(), word()),

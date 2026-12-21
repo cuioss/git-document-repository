@@ -421,7 +421,7 @@ class DebugRecordReferencesTest {
             var missing = new ObjectInserter.Formatter().idFor(Constants.OBJ_COMMIT, content());
             var dispatch = new ListenerDispatch(alias, repository);
 
-            try (var subscription = dispatch.subscribe(branch, (name, commitId) -> delivered.add(commitId))) {
+            try (var _ = dispatch.subscribe(branch, (name, commitId) -> delivered.add(commitId))) {
                 dispatch.moved(List.of(StoreEvents.Update.pushed(branch, tip.name(), missing.name())));
             }
 

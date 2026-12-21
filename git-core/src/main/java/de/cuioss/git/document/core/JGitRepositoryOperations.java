@@ -331,7 +331,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         Objects.requireNonNull(root, "root");
         try (Repository repository = openRepository(root)) {
             return GitResult.ok(info(repository));
-        } catch (RepositoryNotFoundException e) {
+        } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(root));
         } catch (IOException | IllegalArgumentException e) {
             return failure(e);
@@ -380,7 +380,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 return GitResult.of(GitOutcome.REFUSED_BY_POLICY, NOT_A_URL_DETAIL);
             }
             uri = origin.get();
-        } catch (URISyntaxException | IllegalArgumentException e) {
+        } catch (URISyntaxException | IllegalArgumentException _) {
             // JGit 8.0.0 URIish parses a port with Integer.parseInt, so a port beyond int range is a
             // NumberFormatException, not a URISyntaxException
             return GitResult.of(GitOutcome.REFUSED_BY_POLICY, NOT_A_URL_DETAIL);
@@ -519,7 +519,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 return Optional.empty();
             }
             return Optional.of(new RefSpec((parsed.isForceUpdate() ? "+" : "") + source + ":" + destination));
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             return Optional.empty();
         }
     }
@@ -745,7 +745,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 commits.add(toInfo(commit.get()));
             }
             return GitResult.ok(List.copyOf(commits));
-        } catch (RepositoryNotFoundException e) {
+        } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(root));
         } catch (IOException | IllegalArgumentException e) {
             return failure(e);
@@ -791,7 +791,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                         .build());
             }
             return GitResult.ok(List.copyOf(updates));
-        } catch (RepositoryNotFoundException e) {
+        } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.root()));
         } catch (GitAPIException | IOException | JGitInternalException | URISyntaxException
                 | IllegalArgumentException | RemoteRefusedException e) {
@@ -912,7 +912,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 }
             }
             return GitResult.of(GitOutcome.FAILED, "remoteRef: no update reported");
-        } catch (RepositoryNotFoundException e) {
+        } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.root()));
         } catch (GitAPIException | IOException | JGitInternalException | URISyntaxException
                 | IllegalArgumentException | RemoteRefusedException e) {
@@ -933,7 +933,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             Files.createDirectories(cache);
             createRepository(cache.toFile(), true, null).close();
             return GitResult.ok(cache.toRealPath());
-        } catch (RepositoryNotFoundException e) {
+        } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(cache));
         } catch (CapabilityRefusedException e) {
             return refusedCapability(e);
@@ -949,7 +949,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         try {
             // the fetch is anonymous: user information in the URL is removed before the transport sees it
             uri = new URIish(input.url()).setUser(null).setPass(null);
-        } catch (URISyntaxException | IllegalArgumentException e) {
+        } catch (URISyntaxException | IllegalArgumentException _) {
             // a port beyond int range is a NumberFormatException of JGit 8.0.0 URIish, see cloneIfMissing
             return GitResult.of(GitOutcome.REFUSED_BY_POLICY, NOT_A_URL_DETAIL);
         }
@@ -988,7 +988,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             }
             pin(repository, commit);
             return GitResult.ok(commit.name());
-        } catch (RepositoryNotFoundException e) {
+        } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.cache()));
         } catch (CapabilityRefusedException e) {
             return refusedCapability(e);
@@ -1038,9 +1038,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 return GitResult.of(GitOutcome.NOT_FOUND, "path: no file at " + commitId.name());
             }
             return readBlob(objects, blob.get());
-        } catch (RepositoryNotFoundException e) {
+        } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, shown(input.cache()));
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             return GitResult.of(GitOutcome.NOT_FOUND, "path: not a valid path");
         } catch (IOException | JGitInternalException e) {
             return failure(e);
@@ -1177,7 +1177,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         }
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             return Optional.of(RepositoryReader.parseCommit(walk, selected.get()).copy());
-        } catch (MissingObjectException e) {
+        } catch (MissingObjectException _) {
             return Optional.empty();
         }
     }
@@ -1484,7 +1484,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         try {
             return RepositoryReader.parseAny(walk, ObjectId.fromString(id)) instanceof RevCommit commit
                     ? Optional.of(commit) : Optional.empty();
-        } catch (MissingObjectException | IncorrectObjectTypeException e) {
+        } catch (MissingObjectException | IncorrectObjectTypeException _) {
             return Optional.empty();
         }
     }

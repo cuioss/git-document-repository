@@ -1199,7 +1199,7 @@ class JGitWorktreeOperationsTest {
             }
             try {
                 return FileSystemException.class.isAssignableFrom(Class.forName("java.nio.file." + detail));
-            } catch (ClassNotFoundException e) {
+            } catch (ClassNotFoundException _) {
                 return false;
             }
         }

@@ -817,7 +817,7 @@ class BinariesTest {
             Files.writeString(userFile, "[core]\n\tbigFileThreshold = " + Uploads.DELTA_BOUND_BYTES + "\n");
             var gitDir = temp.resolve(word() + ".git");
 
-            try (var user = UserConfiguration.install(userFile.toFile());
+            try (var _ = UserConfiguration.install(userFile.toFile());
                  var fixture = open(remote, gitDir, TestKeys.ed25519().source(), 1)) {
                 assertTrue(ownConfiguration(fixture.gitDir())
                         .getNames(ConfigConstants.CONFIG_CORE_SECTION, null, false)

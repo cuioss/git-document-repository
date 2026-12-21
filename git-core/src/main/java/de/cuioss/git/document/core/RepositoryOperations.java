@@ -271,7 +271,7 @@ public interface RepositoryOperations {
             String shownUrl;
             try {
                 shownUrl = JGitRepositoryOperations.display(new URIish(url));
-            } catch (URISyntaxException | IllegalArgumentException e) {
+            } catch (URISyntaxException | IllegalArgumentException _) {
                 // a port beyond int range is a NumberFormatException of JGit 8.0.0 URIish
                 shownUrl = JGitRepositoryOperations.NOT_A_URL;
             }

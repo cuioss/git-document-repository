@@ -193,7 +193,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         Objects.requireNonNull(input, INPUT_ARGUMENT);
         try (Repository main = openRepository(input.root())) {
             return addWorktree(main, input);
-        } catch (RepositoryNotFoundException e) {
+        } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, input.root().toString());
         } catch (IOException | JGitInternalException | IllegalArgumentException e) {
             return failure(e);
@@ -437,7 +437,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 Files.createDirectories(Objects.requireNonNull(target.getParent(), "parent"));
                 try {
                     Files.createDirectory(target);
-                } catch (FileAlreadyExistsException e) {
+                } catch (FileAlreadyExistsException _) {
                     return false;
                 }
                 createdDirectory = true;
@@ -445,7 +445,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             Path gitFile = target.resolve(Constants.DOT_GIT);
             try {
                 Files.createFile(gitFile);
-            } catch (FileAlreadyExistsException e) {
+            } catch (FileAlreadyExistsException _) {
                 createdDirectory = false;
                 return false;
             }
@@ -500,7 +500,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         private void releaseCompletedReservation() {
             try {
                 releaseReservation();
-            } catch (IOException e) {
+            } catch (IOException _) {
                 // the working tree is complete: Files.deleteIfExists of the reservation file fails with an
                 // IOException only, which must not reach the rollback that would delete the working tree
                 LOGGER.warn(WARN.RESERVATION_NOT_RELEASED);
@@ -588,9 +588,9 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             admin = null;
             boolean complete = false;
             try {
-                try (Step reservationRelease = this::releaseReservation;
-                     Step branchDeletion = this::deleteCreatedBranch;
-                     Step targetRelease = this::releaseTarget) {
+                try (Step _ = this::releaseReservation;
+                     Step _ = this::deleteCreatedBranch;
+                     Step _ = this::releaseTarget) {
                     if (written != null) {
                         LinkedWorktrees.deleteTree(written);
                     }
@@ -786,7 +786,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         }
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             return Optional.of(RepositoryReader.parseCommit(walk, selected).copy());
-        } catch (MissingObjectException e) {
+        } catch (MissingObjectException _) {
             return Optional.empty();
         }
     }
@@ -822,7 +822,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             }
             worktrees.addAll(LinkedWorktrees.list(commonDir));
             return GitResult.ok(List.copyOf(worktrees));
-        } catch (RepositoryNotFoundException e) {
+        } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, root.toString());
         } catch (IOException | IllegalArgumentException | JGitInternalException | NoWorkTreeException e) {
             return failure(e);
@@ -915,9 +915,9 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 writeLinkedReflogs(repository, commonDir, previous, commit);
             }
             return GitResult.ok(toInfo(commit));
-        } catch (EmptyCommitException e) {
+        } catch (EmptyCommitException _) {
             return GitResult.of(GitOutcome.NOTHING_TO_COMMIT, "no changes");
-        } catch (RepositoryNotFoundException e) {
+        } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, input.root().toString());
         } catch (GitAPIException | IOException | JGitInternalException | NoWorkTreeException
                 | IllegalArgumentException e) {
@@ -938,7 +938,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             RevCommit commit) {
         try {
             appendLinkedReflogs(linked, commonDir, previous, commit);
-        } catch (IOException | IllegalArgumentException e) {
+        } catch (IOException | IllegalArgumentException _) {
             LOGGER.warn(WARN.REFLOG_NOT_WRITTEN, commit.name());
         }
     }
@@ -1049,7 +1049,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             deleted.addAll(status.getRemoved());
             deleted.addAll(status.getMissing());
             return GitResult.ok(new WorktreeStatus(changed, status.getUntracked(), deleted));
-        } catch (RepositoryNotFoundException e) {
+        } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, root.toString());
         } catch (GitAPIException | IOException | JGitInternalException | NoWorkTreeException
                 | IllegalArgumentException e) {
@@ -1089,7 +1089,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             }
             LOGGER.info(INFO.BRANCH_RESERVATION_RELEASED);
             return GitResult.ok(branchRef);
-        } catch (RepositoryNotFoundException e) {
+        } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, root.toString());
         } catch (IOException | JGitInternalException | IllegalArgumentException | NoWorkTreeException e) {
             return failure(e);

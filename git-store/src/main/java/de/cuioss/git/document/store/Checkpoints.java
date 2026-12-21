@@ -200,7 +200,7 @@ final class Checkpoints {
             // JGit 8.0.0 RevWalk.parseCommit peels annotated tags until it reaches a commit; a malformed commit is a
             // CorruptObjectException (RepositoryReader)
             return RepositoryReader.parseCommit(walk, target).copy();
-        } catch (IncorrectObjectTypeException e) {
+        } catch (IncorrectObjectTypeException _) {
             LOGGER.debug("The newest checkpoint tag points at no commit");
             return null;
         }

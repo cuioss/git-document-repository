@@ -689,7 +689,7 @@ final class Uploads {
             // the clone's own value overrides an inherited one, so the effective value is the clone's
             return config.getInt(ConfigConstants.CONFIG_CORE_SECTION, ConfigConstants.CONFIG_KEY_BIGFILE_THRESHOLD,
                     -1) == DELTA_BOUND_BYTES;
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             return false;
         }
     }

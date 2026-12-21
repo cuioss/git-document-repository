@@ -325,7 +325,7 @@ final class DocumentFinalization {
         var request = new Request(author, identity, key, source, pinned, new ArrayList<>(), receipt);
         RepositoryGuard guard = clone.guard();
         // the moves the fetch of an attempt made reach the observers also when the signing key source throws
-        try (var emission = events.emission(request.updates())) {
+        try (var _ = events.emission(request.updates())) {
             StoreResult<Version> result = report(source, guard.shared(() -> attempts(request)));
             // recorded before the emission closes, so the caller holds the version when an observer throws there
             if (result.isOk()) {

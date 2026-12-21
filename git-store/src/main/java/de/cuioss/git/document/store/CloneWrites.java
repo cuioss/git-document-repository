@@ -223,7 +223,7 @@ final class CloneWrites {
                 handedOver = true;
                 return StoreResult.ok(new BinaryContent(repository, clone.guard(), limit, reader,
                         Objects.requireNonNull(opened.value())));
-            } catch (MissingObjectException | IncorrectObjectTypeException e) {
+            } catch (MissingObjectException | IncorrectObjectTypeException _) {
                 return notFound();
             } catch (IOException e) {
                 return StoreResult.<BinaryContent>passOn(GitResult.of(GitOutcome.FAILED,

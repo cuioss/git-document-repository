@@ -494,7 +494,7 @@ final class AnchorEngine {
     private static Optional<RevCommit> commit(RevWalk walk, ObjectId target) throws IOException {
         try {
             return Optional.of(RepositoryReader.parseCommit(walk, target));
-        } catch (IncorrectObjectTypeException e) {
+        } catch (IncorrectObjectTypeException _) {
             return Optional.empty();
         }
     }

@@ -249,9 +249,9 @@ final class SaveTrees {
      */
     static boolean isPut(GitTreeEdit edit) {
         return switch (edit) {
-            case GitTreeEdit.Put put -> true;
-            case GitTreeEdit.PutBlob putBlob -> true;
-            case GitTreeEdit.Delete delete -> false;
+            case GitTreeEdit.Put _ -> true;
+            case GitTreeEdit.PutBlob _ -> true;
+            case GitTreeEdit.Delete _ -> false;
         };
     }
 
@@ -347,7 +347,7 @@ final class SaveTrees {
                 // the path lookups of the one reader: empty for a path the tree does not hold, and a tree that ends
                 // inside an entry is the CorruptObjectException that ends the save as the passed-on FAILED
                 boolean same = switch (edit) {
-                    case GitTreeEdit.Delete delete -> RepositoryReader.findMode(objects, edit.path(), tree)
+                    case GitTreeEdit.Delete _ -> RepositoryReader.findMode(objects, edit.path(), tree)
                             .map(SaveTrees::isTree).orElse(true);
                     // the mode and the id in one walk; a directory or a gitlink never holds the id of a blob, so only
                     // a file reaches the mode
@@ -375,14 +375,14 @@ final class SaveTrees {
      */
     private static boolean isWritablePath(GitTreeEdit edit) {
         ObjectChecker checker = switch (edit) {
-            case GitTreeEdit.Put put -> new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
-            case GitTreeEdit.PutBlob putBlob -> new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
-            case GitTreeEdit.Delete delete -> new ObjectChecker();
+            case GitTreeEdit.Put _ -> new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
+            case GitTreeEdit.PutBlob _ -> new ObjectChecker().setSafeForWindows(true).setSafeForMacOS(true);
+            case GitTreeEdit.Delete _ -> new ObjectChecker();
         };
         try {
             checker.checkPath(edit.path());
             return true;
-        } catch (CorruptObjectException e) {
+        } catch (CorruptObjectException _) {
             return false;
         }
     }
@@ -533,7 +533,7 @@ final class SaveTrees {
                                 formatter.idFor(Constants.OBJ_BLOB, put.content()).name());
                         case GitTreeEdit.PutBlob putBlob -> ids.put(putBlob.path(),
                                 ObjectId.fromString(putBlob.blobId()).name());
-                        case GitTreeEdit.Delete delete -> {
+                        case GitTreeEdit.Delete _ -> {
                             // a delete leaves no file
                         }
                     }
@@ -566,7 +566,7 @@ final class SaveTrees {
             return switch (edit) {
                 case GitTreeEdit.Put put -> put.mode();
                 case GitTreeEdit.PutBlob putBlob -> putBlob.mode();
-                case GitTreeEdit.Delete delete -> throw new IllegalArgumentException("a delete has no mode");
+                case GitTreeEdit.Delete _ -> throw new IllegalArgumentException("a delete has no mode");
             };
         }
 

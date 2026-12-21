@@ -1165,7 +1165,7 @@ class JGitRepositoryOperationsTest {
             config.setString(ConfigConstants.CONFIG_REMOTE_SECTION, ORIGIN, ConfigConstants.CONFIG_KEY_URL,
                     temp.resolve(marker).toUri().toString());
             config.save();
-            try (var refusing = new RefusingReceiveProtocol(marker, remote.repository(), result, message)) {
+            try (var _ = new RefusingReceiveProtocol(marker, remote.repository(), result, message)) {
                 return new RefusedPushes(ref, remoteHead, operations.push(push(client, ref, remoteHead.name())),
                         operations.push(push(client, ref, null)));
             }
@@ -1690,7 +1690,7 @@ class JGitRepositoryOperationsTest {
 
             // the https URL is served by the local remote, so the clone's fetch runs through the stored origin
             GitResult<?> result;
-            try (var intercepting = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
+            try (var _ = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
                  })) {
                 result = httpsOnly.cloneIfMissing(input);
             }
@@ -1983,7 +1983,7 @@ class JGitRepositoryOperationsTest {
             var concurrentRef = branchRef();
             var concurrentCommit = new AtomicReference<ObjectId>();
 
-            try (var intercepting = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
+            try (var _ = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
                      try (Git concurrent = Git.init().setBare(true).setGitDir(gitDir.toFile()).call()) {
                          concurrentCommit.set(TestCommits.commitOn(concurrent.getRepository(), concurrentRef));
                      } catch (GitAPIException e) {
@@ -2022,7 +2022,7 @@ class JGitRepositoryOperationsTest {
             // a held lock of the one mirrored reference makes its update end LOCK_FAILURE (JGit 8.0.0
             // PackedBatchRefUpdate updates a single reference one by one, RefDirectoryUpdate), while FetchProcess
             // still returns its FetchResult
-            try (var intercepting = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
+            try (var _ = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
                      var lock = local.getDirectory().toPath().resolve(ref + ".lock");
                      Files.createDirectories(lock.getParent());
                      Files.createFile(lock);
@@ -2050,7 +2050,7 @@ class JGitRepositoryOperationsTest {
             var marker = TestCommits.name();
             TestCommits.addRemote(client, ORIGIN, markerUrl(marker));
 
-            try (var intercepting = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
+            try (var _ = new InterceptingTransportProtocol(marker, remote.uri(), local -> {
                      // what PolicyCheckedConnectionFactory throws for a redirect to a host outside the policy
                      throw new JGitRepositoryOperations.RemoteRefusedException(redirect, true);
                  })) {

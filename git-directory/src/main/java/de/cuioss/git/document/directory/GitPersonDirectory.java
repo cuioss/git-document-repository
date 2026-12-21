@@ -774,7 +774,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             return RepositoryReader.isMergedInto(walk,
                     RepositoryReader.parseCommit(walk, ObjectId.fromString(commitId)),
                     RepositoryReader.parseCommit(walk, ObjectId.fromString(tipId)));
-        } catch (IOException | IllegalArgumentException e) {
+        } catch (IOException | IllegalArgumentException _) {
             return false;
         }
     }
@@ -1765,8 +1765,8 @@ public final class GitPersonDirectory implements PersonDirectory {
                                 .orElseGet(() -> newEntryAdmitted(tip, created));
                     });
             return switch (result) {
-                case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
-                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Saved _ -> DirectoryResult.ok(pseudonym);
+                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -1857,8 +1857,8 @@ public final class GitPersonDirectory implements PersonDirectory {
                     List.of(new GitTreeEdit.Put(path, content)), attestation,
                     tip -> prefilledOnTip(tip, pseudonym, author, source, entered, written));
             return switch (result) {
-                case PersonSave.Saved saved -> DirectoryResult.ok(written.get());
-                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Saved _ -> DirectoryResult.ok(written.get());
+                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -1987,7 +1987,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         LocalDate dueBefore;
         try {
             dueBefore = LocalDate.now(clock).minus(interval);
-        } catch (DateTimeException | ArithmeticException e) {
+        } catch (DateTimeException | ArithmeticException _) {
             // the due date lies before the earliest date, so no confirmation can be older than it
             return DirectoryResult.ok(List.of());
         }
@@ -2099,8 +2099,8 @@ public final class GitPersonDirectory implements PersonDirectory {
                     List.of(new GitTreeEdit.Put(path, content)), attestation,
                     tip -> confirmedOnTip(tip, pseudonym, authorPseudonym, source, today, written));
             return switch (result) {
-                case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
-                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Saved _ -> DirectoryResult.ok(pseudonym);
+                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -2226,8 +2226,8 @@ public final class GitPersonDirectory implements PersonDirectory {
                                         withContacts(bound.member(), written)), CONTACTS_KEYS));
                     });
             return switch (result) {
-                case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
-                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Saved _ -> DirectoryResult.ok(pseudonym);
+                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -2306,8 +2306,8 @@ public final class GitPersonDirectory implements PersonDirectory {
                     List.of(new GitTreeEdit.Put(path, content)), attestation,
                     tip -> initialsOnTip(tip, pseudonym, authorPseudonym, initials));
             return switch (result) {
-                case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
-                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Saved _ -> DirectoryResult.ok(pseudonym);
+                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -2424,8 +2424,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             PersonSave.Result result = saved("saveImage", author.expecting(write.author()), pseudonym, edits,
                     uploads, attestation, tip -> imageOnTip(tip, pseudonym, write.author(), reference, otherFormats));
             return switch (result) {
-                case PersonSave.Saved saved -> DirectoryResult.ok(reference);
-                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Saved _ -> DirectoryResult.ok(reference);
+                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -2470,8 +2470,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             PersonSave.Result result = saved("removeImage", author.expecting(write.author()), pseudonym, edits,
                     attestation, tip -> imageOnTip(tip, pseudonym, write.author(), null, imageFiles));
             return switch (result) {
-                case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
-                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Saved _ -> DirectoryResult.ok(pseudonym);
+                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -2726,8 +2726,8 @@ public final class GitPersonDirectory implements PersonDirectory {
                         return erasureOf(tip, onTip.get(), today);
                     });
             return switch (result) {
-                case PersonSave.Saved saved -> DirectoryResult.ok(pseudonym);
-                case PersonSave.Refused(PersonSave.Reason reason, String holder) -> prefillRefused(reason);
+                case PersonSave.Saved _ -> DirectoryResult.ok(pseudonym);
+                case PersonSave.Refused(PersonSave.Reason reason, String _) -> prefillRefused(reason);
                 case PersonSave.Failed(StoreResult<?> failed) -> DirectoryResult.passOn(failed);
             };
         }
@@ -2809,7 +2809,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             List<GitTreeEdit> edits, Attestation attestation, PersonSave.Check check) {
         PersonSave.Result result = saved(operation, caller, pseudonym, edits, attestation, check);
         return switch (result) {
-            case PersonSave.Saved saved -> {
+            case PersonSave.Saved _ -> {
                 heldInMemory.remove(subjectHash);
                 yield DirectoryResult.ok(pseudonym);
             }

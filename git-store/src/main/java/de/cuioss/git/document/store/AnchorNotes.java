@@ -355,7 +355,7 @@ final class AnchorNotes {
     static byte @Nullable [] decode(byte[] note) {
         try {
             return Base64.getDecoder().decode(new String(note, US_ASCII).strip());
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             LOGGER.debug("An anchor note is no base64");
             return null;
         }

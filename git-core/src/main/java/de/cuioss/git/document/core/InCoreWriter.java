@@ -339,7 +339,7 @@ public final class InCoreWriter {
         }
         try {
             checker.checkPath(edit.path());
-        } catch (CorruptObjectException e) {
+        } catch (CorruptObjectException _) {
             return Optional.of(EDITS + ": invalid path");
         }
         boolean delete = edit instanceof GitTreeEdit.Delete;

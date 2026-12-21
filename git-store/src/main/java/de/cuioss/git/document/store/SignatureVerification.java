@@ -760,7 +760,7 @@ public final class SignatureVerification {
             String[] tokens = end.toString().strip().split(" ");
             try {
                 return tokens.length < 2 ? 0 : Long.parseLong(tokens[tokens.length - 2]);
-            } catch (NumberFormatException e) {
+            } catch (NumberFormatException _) {
                 return 0;
             }
         }
