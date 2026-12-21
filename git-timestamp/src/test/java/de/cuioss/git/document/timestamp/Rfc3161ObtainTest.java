@@ -480,7 +480,7 @@ class Rfc3161ObtainTest {
     private static void awaitQuietly(CountDownLatch latch) {
         try {
             latch.await();
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }
     }
@@ -506,7 +506,7 @@ class Rfc3161ObtainTest {
         var release = new CountDownLatch(1);
         // the scheduler closes last: its close awaits termination, so the blocked thread is released before it
         try (var scheduler = new ScheduledThreadPoolExecutor(1);
-             AutoCloseable unblock = () -> {
+             var _ = (AutoCloseable) () -> {
                  release.countDown();
                  scheduler.shutdownNow();
              }) {
