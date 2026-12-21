@@ -2505,8 +2505,9 @@ public final class GitPersonDirectory implements PersonDirectory {
 
         @Override
         public boolean equals(@Nullable Object other) {
-            return other instanceof ImageWrite that && writer.equals(that.writer) && author.equals(that.author)
-                    && Arrays.equals(content, that.content);
+            return other instanceof ImageWrite(var otherWriter, var otherAuthor, var otherContent)
+                    && writer.equals(otherWriter) && author.equals(otherAuthor)
+                    && Arrays.equals(content, otherContent);
         }
 
         @Override
