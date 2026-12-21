@@ -770,3 +770,14 @@ Done when every staged plan has landed and nothing the first epic left open is u
   source note (a requirement line; not edited, awaiting the operator). Note for the record: `SaveReceipt.commitId()` of
   such a save is the existing tip (landings/PLAN-17.md L3-13).
   **Closed 2026-12-21:** GDR-STORE-3 carries the `Source:` line of the confirmation (#177, `fc7b5881`). Nothing is open here.
+
+## plan-marshall's ledger worktree carried uncommitted messages of this epic (Open Defect, closed 2026-12-21)
+
+- **plan-marshall's ledger worktree carries uncommitted messages of this epic** (2026-12-21): 117 `libraries-iteration-2`
+  messages (`-013` to `-129`) and three `client-framework-aspects-088` to `-090` of another session, written into
+  `~/git/plan-marshall/.plan/local/worktrees/_orchestrator`, which now sits on `origin/main` `4f3923829` (its old branch
+  held only squash-merged content, verified equal to `e18e79957`). Its own `land` carries them.
+    **Closed 2026-12-21 (operator: "send the pm messages and land them"):** plan-marshall's own land had already carried them: #2171
+  (`f073d32ab`, 120 paths, 14:55 UTC) is on `origin/main` of `cuioss/plan-marshall` and holds 129 `libraries-iteration-2` messages
+  (`-120` to `-129` included) in `lessons-routing/inbox/`; its worktree is clean and equals `origin/main`. The three
+  `client-framework-aspects` messages went with it. Nothing was sent or landed by this session.
