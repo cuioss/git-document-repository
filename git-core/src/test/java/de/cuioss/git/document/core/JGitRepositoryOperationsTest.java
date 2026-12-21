@@ -81,9 +81,12 @@ import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectDatabase;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectIdRef;
 import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.SymbolicRef;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.storage.file.FileBasedConfig;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
@@ -631,6 +634,74 @@ class JGitRepositoryOperationsTest {
                     () -> assertEquals(GitOutcome.OK, result.outcome(), "the existing clone is opened"),
                     () -> assertEquals(commit.name(), Objects.requireNonNull(result.value()).head(),
                             "the existing clone's head is reported"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-3: HEAD of a new clone points at the branch the remote's HEAD points to")
+        void headFollowsTheRemote(@Remote LocalRemote remote) throws Exception {
+            var source = remote.repository();
+            var other = branchRef();
+            var selected = branchRef();
+            TestCommits.commitOn(source, other);
+            TestCommits.commitOn(source, selected);
+            source.updateRef(Constants.HEAD).link(selected);
+            var gitDir = temp.resolve(TestCommits.name() + ".git");
+
+            var result = operations.cloneIfMissing(input(gitDir, remote.uri().toString()));
+
+            assertEquals(GitOutcome.OK, result.outcome(), "the clone is created");
+            try (Repository clone = openBare(gitDir)) {
+                assertEquals(selected, headTarget(clone), "HEAD of the clone follows the remote's HEAD");
+            }
+        }
+
+        /**
+         * The target of an advertised symbolic {@code HEAD} is a name the remote sent. JGit 8.0.0
+         * {@code RefUpdate.link} throws {@link IllegalArgumentException} for a target outside {@code refs/} and, new
+         * in 8.0.0, for one {@code Repository.isValidRefName} rejects, while {@code RefDirectory.exactRef} reads a
+         * name with a {@code ..} component as the file it resolves to: the test shows both with JGit alone, then that
+         * the clone leaves such a target out and keeps its {@code HEAD}.
+         */
+        @ParameterizedTest
+        @ValueSource(strings = {"refs/heads/../heads/{branch}", "refs/../refs/heads/{branch}", "refs/../HEAD", "HEAD"})
+        @DisplayName("GDR-CORE-3: an advertised HEAD target that is no valid reference name below refs/ is not linked")
+        void hostileHeadTargetNotLinked(String shape, @LocalRepository Repository clone) throws Exception {
+            var branch = branchRef();
+            var commit = TestCommits.commitOn(clone, branch);
+            var target = shape.replace("{branch}", Repository.shortenRefName(branch));
+            var before = headTarget(clone);
+            assertNotNull(clone.exactRef(target), "JGit alone reads the name as the file it resolves to");
+            assertThrows(IllegalArgumentException.class, () -> clone.updateRef(Constants.HEAD).link(target),
+                    "JGit alone refuses to link the name");
+            var advertised = new SymbolicRef(Constants.HEAD,
+                    new ObjectIdRef.Unpeeled(Ref.Storage.NETWORK, target, commit));
+
+            assertDoesNotThrow(() -> JGitRepositoryOperations.linkHead(clone, advertised),
+                    "the target is left out, as a branch the clone does not hold");
+
+            assertEquals(before, headTarget(clone), "HEAD stays as the repository was created");
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-3: an advertised HEAD target the clone holds is linked, a detached or absent HEAD is not")
+        void headTargetLinked(@LocalRepository Repository clone) throws Exception {
+            var branch = branchRef();
+            var commit = TestCommits.commitOn(clone, branch);
+            var absent = branchRef();
+            var before = headTarget(clone);
+
+            JGitRepositoryOperations.linkHead(clone, null);
+            JGitRepositoryOperations.linkHead(clone, new ObjectIdRef.Unpeeled(Ref.Storage.NETWORK, Constants.HEAD, commit));
+            JGitRepositoryOperations.linkHead(clone, new SymbolicRef(Constants.HEAD,
+                    new ObjectIdRef.Unpeeled(Ref.Storage.NETWORK, absent, commit)));
+            var unlinked = headTarget(clone);
+            JGitRepositoryOperations.linkHead(clone, new SymbolicRef(Constants.HEAD,
+                    new ObjectIdRef.Unpeeled(Ref.Storage.NETWORK, branch, commit)));
+
+            assertAll(
+                    () -> assertEquals(before, unlinked,
+                            "no HEAD, a detached HEAD and a branch the clone does not hold leave HEAD as it was"),
+                    () -> assertEquals(branch, headTarget(clone), "a branch the clone holds is linked"));
         }
 
         @Test

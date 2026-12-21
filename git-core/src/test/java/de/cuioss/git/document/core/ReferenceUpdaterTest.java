@@ -86,6 +86,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Compare-and-swap reference updates (GDR-CORE-5) against the in-memory and the local-repository fixtures of
@@ -779,6 +781,43 @@ class ReferenceUpdaterTest {
                     () -> assertEquals(ReferenceUpdater.BatchOutcome.APPLIED, control,
                             "the same batch on the chain as it is now holds and writes"),
                     () -> assertEquals(replacement, refId(repository, alias), "the alias is replaced by the commit"));
+        }
+
+        /**
+         * The fall-through of the file backend. JGit 8.0.0 {@code PackedBatchRefUpdate.execute} refuses an atomic batch
+         * of several commands with a symbolic command among them ({@code atomicSymRefNotSupported}, lines 122-127)
+         * before it packs a loose reference, takes a lock or writes: the guarded batch reports no decision, and the
+         * update decides under the reference's lock ({@link #symbolicReferenceDetached},
+         * {@link #danglingSymbolicReferenceReplaced}, {@link #danglingTargetWrittenMeanwhile}). The batch is tried
+         * with a base reference at the expected id and with an absent one.
+         */
+        @ParameterizedTest(name = "dangling: {0}")
+        @ValueSource(booleans = {false, true})
+        @DisplayName("GDR-CORE-5: the file backend refuses the guarded batch of a symbolic reference and writes nothing")
+        void fileBackendRefusesBatch(boolean dangling, @LocalRepository Repository repository) throws Exception {
+            var base = GitIdentity.branchRef(TestCommits.name());
+            var alias = GitIdentity.branchRef(TestCommits.name());
+            @Nullable ObjectId expected = dangling ? null : TestCommits.commitOn(repository, base);
+            link(repository, alias, base);
+            var asRead = Objects.requireNonNull(repository.exactRef(alias), "the alias exists");
+            var replacement = TestCommits.commit(repository, expected);
+            var directory = directoryOf(repository).toPath();
+            var filesBefore = filesBelow(directory);
+            var packedBefore = contentOf(directory.resolve(Constants.PACKED_REFS));
+
+            var outcome = ReferenceUpdater.guardedUnlink(repository, asRead, expected, replacement);
+
+            var current = Objects.requireNonNull(repository.exactRef(alias), "the alias exists");
+            assertAll(
+                    () -> assertEquals(ReferenceUpdater.BatchOutcome.REFUSED, outcome,
+                            "the file backend runs no atomic batch with a symbolic command"),
+                    () -> assertTrue(current.isSymbolic(), "the alias stays a symbolic reference"),
+                    () -> assertEquals(base, current.getTarget().getName(), "the alias still points at its target"),
+                    () -> assertEquals(expected, refId(repository, base), "the base reference is as it was"),
+                    () -> assertEquals(filesBefore, filesBelow(directory),
+                            "no file is written: no loose reference packed, no lock left"),
+                    () -> assertEquals(packedBefore, contentOf(directory.resolve(Constants.PACKED_REFS)),
+                            "the packed references are as they were"));
         }
 
         /** A storage failure of the batch is a failure that is neither retried nor reported as a lost race. */

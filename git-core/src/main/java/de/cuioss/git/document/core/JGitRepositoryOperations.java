@@ -644,7 +644,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                     .setTimeout(TRANSPORT_TIMEOUT_SECONDS)
                     .setTransportConfigCallback(guardedTransport(input.credentials())).call();
             requireMirroredRefs(fetched);
-            linkHead(repository, fetched);
+            linkHead(repository, fetched.getAdvertisedRef(Constants.HEAD));
             return GitResult.ok(info(repository));
         }
     }
@@ -691,18 +691,31 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         };
     }
 
-    /** Points {@code HEAD} of a new clone at the branch the remote's {@code HEAD} points to, when it advertises one. */
-    private static void linkHead(Repository repository, FetchResult fetched) throws IOException {
-        Ref remoteHead = fetched.getAdvertisedRef(Constants.HEAD);
+    /**
+     * Points {@code HEAD} of a new clone at the branch the remote's {@code HEAD} points to, when it advertises one
+     * the clone holds.
+     * <p>
+     * The target is a name the remote sent. It is linked only when it is a valid reference name below {@code refs/}:
+     * JGit 8.0.0 {@code RefUpdate.link} throws {@link IllegalArgumentException} for a target outside {@code refs/}
+     * and, new in 8.0.0, for one {@code Repository.isValidRefName} rejects, and {@code RefDirectory.exactRef} checks
+     * no name, so a name with a {@code ..} component would be read as the file it resolves to. Any other target is
+     * left out as a branch the clone does not hold is: the mirror fetch writes no reference of such a name either
+     * ({@code FetchProcess.expandWildcard} skips it), and {@code HEAD} stays as the repository was created.
+     *
+     * @param repository the new clone
+     * @param remoteHead the {@code HEAD} the remote advertised; {@code null} when it advertised none
+     * @throws IOException if the clone cannot be read or {@code HEAD} cannot be written
+     */
+    static void linkHead(Repository repository, @Nullable Ref remoteHead) throws IOException {
         if (remoteHead == null || !remoteHead.isSymbolic()) {
             return;
         }
         String target = remoteHead.getTarget().getName();
-        if (repository.exactRef(target) != null) {
+        if (target.startsWith(Constants.R_REFS) && Repository.isValidRefName(target)
+                && repository.exactRef(target) != null) {
             repository.updateRef(Constants.HEAD).link(target);
         }
     }
-
 
     @Override
     public GitResult<List<GitCommitInfo>> log(Path root, String revision, int maxCount) {

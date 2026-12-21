@@ -41,6 +41,7 @@ import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -350,6 +351,23 @@ class JGitWorktreeOperationsTest {
             config.setString(ConfigConstants.CONFIG_FILTER_SECTION, driver, command, "cat");
             config.save();
         }
+    }
+
+    /** The identity, without its time, and the message of a reflog entry. */
+    private record ReflogEntry(String identity, String message) {
+    }
+
+    /**
+     * Reads the one entry of a reflog that records a commit as its new id. The log is split at LF only, so a CR or a
+     * NUL an entry carries stays in it.
+     */
+    private static ReflogEntry reflogEntry(Path log, String newId) throws IOException {
+        var lines = Arrays.stream(Files.readString(log).split("\n"))
+                .filter(line -> line.startsWith(newId, Constants.OBJECT_ID_STRING_LENGTH + 1)).toList();
+        assertEquals(1, lines.size(), "the log has one line for the commit");
+        String entry = lines.getFirst().substring(2 * (Constants.OBJECT_ID_STRING_LENGTH + 1));
+        int tab = entry.indexOf('\t');
+        return new ReflogEntry(entry.substring(0, entry.lastIndexOf('>', tab) + 1), entry.substring(tab + 1));
     }
 
     private static Identity identity() {
@@ -1556,6 +1574,56 @@ class JGitWorktreeOperationsTest {
                     () -> assertTrue(Files.readString(linkedLog).contains(id),
                             "the linked working tree's HEAD reflog records the commit"),
                     () -> assertTrue(Files.readString(branchLog).contains(id), "the branch reflog records the commit"));
+        }
+
+        /**
+         * A reflog entry is one line. JGit 8.0.0 {@code ReflogWriter.encode} drops CR, LF and NUL from the identity
+         * ({@code appendSanitizedIdent}), writes one space for each CR, CRLF and LF of the message and drops its NUL
+         * ({@code appendSanitizedMessage}); JGit 8.0.0 {@code PersonIdent.appendSanitized} keeps a CR inside a name,
+         * so a commit can carry one. The entries of a linked working tree are written by the library, with the
+         * committer of the commit: the test lets JGit write an entry with the same identity and message, through a
+         * {@code RefUpdate} of another branch, and the entries read the same.
+         */
+        @Test
+        @DisplayName("GDR-CORE-13: the reflog entries of a linked working tree are sanitised as JGit sanitises its own")
+        void linkedReflogSanitisedAsJGit(@LocalRepository Repository source) throws Exception {
+            var main = mainTree(source, temp);
+            var branch = name();
+            var worktree = added(main, branch);
+            var nameStart = name();
+            var nameEnd = name();
+            var mailbox = name();
+            var committer = new Identity(nameStart + "\r" + nameEnd, mailbox + "\r@example.invalid");
+            var first = name();
+            var second = name();
+            var third = name();
+            var message = first + "\r" + second + "\0" + third;
+            Files.writeString(worktree.path().resolve(name()), content());
+
+            var result = operations.commit(GitCommitInput.builder().root(worktree.path()).message(message)
+                    .author(identity()).committer(committer).build());
+
+            var id = Objects.requireNonNull(result.value(), "the commit is created: " + result.detail()).id();
+            var logs = main.root().resolve(Constants.DOT_GIT).resolve(Constants.LOGS);
+            var control = Constants.R_HEADS + name();
+            try (Repository repository = open(main.root()); RevWalk walk = new RevWalk(repository)) {
+                RevCommit commit = walk.parseCommit(ObjectId.fromString(id));
+                RefUpdate update = repository.updateRef(control);
+                update.setNewObjectId(commit);
+                update.setRefLogIdent(commit.getCommitterIdent());
+                update.setRefLogMessage("commit: " + commit.getShortMessage(), false);
+                assertEquals(RefUpdate.Result.NEW, update.update(), "JGit writes the control branch and its reflog");
+            }
+            var byJGit = reflogEntry(logs.resolve(control), id);
+            var linkedHead = reflogEntry(main.admin(Objects.requireNonNull(worktree.name())).resolve(Constants.LOGS)
+                    .resolve(Constants.HEAD), id);
+            var linkedBranch = reflogEntry(logs.resolve(Constants.R_HEADS + branch), id);
+            var expected = new ReflogEntry(nameStart + nameEnd + " <" + mailbox + "@example.invalid>",
+                    "commit: " + first + " " + second + third);
+            assertAll(
+                    () -> assertEquals(expected, byJGit, "JGit writes its own entry without CR and NUL"),
+                    () -> assertEquals(byJGit, linkedHead, "the HEAD entry of the linked working tree reads the same"),
+                    () -> assertEquals(byJGit, linkedBranch, "its branch entry reads the same"));
         }
 
         @Test

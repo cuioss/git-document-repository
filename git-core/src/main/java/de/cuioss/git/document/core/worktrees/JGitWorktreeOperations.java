@@ -982,6 +982,10 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * main working tree's {@code HEAD}, so the commit runs without a reflog and its {@code HEAD} entry goes to the
      * linked working tree's own {@code logs/HEAD}, its branch entry to the branch's log in the common directory. As in
      * JGit, a log is written when {@code core.logAllRefUpdates} asks for it or the log exists.
+     * <p>
+     * An entry is one line, so it is sanitised as JGit 8.0.0 {@code ReflogWriter.encode} sanitises its own
+     * ({@link #reflogIdentity}, {@link #reflogMessage}): JGit 8.0.0 {@code PersonIdent.appendSanitized} keeps a CR
+     * inside a name or an address, and {@code RevCommit.getShortMessage} a CR without LF and a NUL.
      */
     private static void appendLinkedReflogs(Repository linked, Path commonDir, @Nullable ObjectId previous,
             RevCommit commit) throws IOException {
@@ -989,13 +993,26 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 ConfigConstants.CONFIG_KEY_LOGALLREFUPDATES, CoreConfig.LogRefUpdates.TRUE);
         String prefix = previous == null ? "commit (initial): " : "commit: ";
         String entry = ObjectId.toString(previous) + " " + commit.name() + " "
-                + commit.getCommitterIdent().toExternalString() + "\t"
-                + (prefix + commit.getShortMessage()).replace("\r\n", " ").replace("\n", " ") + "\n";
+                + reflogIdentity(commit.getCommitterIdent().toExternalString()) + "\t"
+                + reflogMessage(prefix + commit.getShortMessage()) + "\n";
         appendLog(linked.getDirectory().toPath().resolve(Constants.LOGS).resolve(Constants.HEAD), mode, entry);
         Ref head = linked.exactRef(Constants.HEAD);
         if (head != null && head.isSymbolic()) {
             appendLog(commonDir.resolve(Constants.LOGS).resolve(head.getTarget().getName()), mode, entry);
         }
+    }
+
+    /** The identity of a reflog entry, as JGit 8.0.0 {@code ReflogWriter.appendSanitizedIdent}: without CR, LF and NUL. */
+    private static String reflogIdentity(String identity) {
+        return identity.replace("\r", "").replace("\n", "").replace("\0", "");
+    }
+
+    /**
+     * The message of a reflog entry, as JGit 8.0.0 {@code ReflogWriter.appendSanitizedMessage}: one space for each CR,
+     * CRLF and LF, and without NUL.
+     */
+    private static String reflogMessage(String message) {
+        return message.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ').replace("\0", "");
     }
 
     private static void appendLog(Path log, CoreConfig.LogRefUpdates mode, String entry) throws IOException {
