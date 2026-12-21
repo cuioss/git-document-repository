@@ -101,9 +101,9 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 
 - OBSERVED: the UI requirements cited in the Objective, Audit-Notary at `f40fd89`; `StoreWriter.release` optionally
   pinned to a commit id (`AGENTS.md` "Current state", `git-store`) at `e7dfc32`.
-  - verdict: corroborated | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: StoreWriter.finalizeVersion(Caller, Attestation, DocumentKey) at 565, pinned to the commit a save wrote (Javadoc 505). Earlier evidence: StoreWriter.java:580-618 finalizeVersion pinned to the commit a save wrote; release is now finalizeVersion/Version
+  - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: StoreWriter.finalizeVersion(Caller, Attestation, DocumentKey) at 596, with the pinned overloads at 617, 660 and 685. Earlier evidence: StoreWriter.java:580-618 finalizeVersion pinned to the commit a save wrote; release is now finalizeVersion/Version
 - HYPOTHESIS: PLAN-15 deliverable 4 (the `Transition` trailer) has landed.
-  - verdict: unverifiable | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: the diff of PLAN-21 (1719421e..e5e2b92c, 69 files) touches none of the files this claim names. Earlier evidence: forward claim on PLAN-15 deliverable 4; not landed at 491e90ec (reserved trailers are Actor, Identity-Verification, Source-Commit only); guaranteed by the dependency on PLAN-15
+  - verdict: unverifiable | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: forward claim on PLAN-15 deliverable 4; not landed at 491e90ec (reserved trailers are Actor, Identity-Verification, Source-Commit only); guaranteed by the dependency on PLAN-15
 
 ## Expected Surface
 

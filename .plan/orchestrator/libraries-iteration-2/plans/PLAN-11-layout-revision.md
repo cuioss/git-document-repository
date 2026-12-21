@@ -136,9 +136,9 @@ document is retried on a new commit) meets it. `SaveStep.Edits` gained the compo
 - OBSERVED: the layout, the `document` refusal, `state` and `completion` in user data, the numbered entry file and its
   rename from `<ulid>.yaml` are described in `git-forms/doc/design.adoc` § GDR-FORMS-3, GDR-FORMS-5 (stages) and
   GDR-FORMS-9 at `e7dfc32`; `DocumentPaths` in `git-store/doc/design.adoc` at `e7dfc32`.
-  - verdict: corroborated | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at e5e2b92c: the diff of PLAN-21 (1719421e..e5e2b92c, 69 files) touches none of the files this claim names. Earlier evidence: GDR-FORMS-3 layout 574-614, state top-level (TransitionStep.java:106), completion in stage part (Stages.java:55), DocumentPaths in git-store design 284; all present at 491e90ec
+  - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: git-store/doc/design.adoc still holds DocumentPaths (design.adoc:301, :2808); the other documents it names are untouched. Earlier evidence: GDR-FORMS-3 layout 574-614, state top-level (TransitionStep.java:106), completion in stage part (Stages.java:55), DocumentPaths in git-store design 284; all present at 491e90ec
 - HYPOTHESIS: no caller outside the numbered entry needs the file form `<collection>/<id>.<suffix>`.
-  - verdict: contradicted | checked_at: e5e2b92c | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: re-grounded at e5e2b92c: PersonSave.java:92 PERSONS in the main collection, 420 key, 479 persons/<pseudonym>.yaml; the switch at 456 only gained PutBlob. Earlier evidence: PersonSave.java:89-92,420,480 stores persons/<pseudonym>.yaml in the main collection, DocumentPaths.java:35-40 supports the file form; deliverable 4 keeps it
+  - verdict: contradicted | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: re-grounded at 0e1620d9: PersonSave.java:62-63 and :669 still store persons/<pseudonym>.yaml in the main collection (PERSONS at :103), and :620 adds the image file persons/<pseudonym>.<format> beside it. Earlier evidence: PersonSave.java:89-92,420,480 stores persons/<pseudonym>.yaml in the main collection, DocumentPaths.java:35-40 supports the file form; deliverable 4 keeps it
 
 ## Expected Surface
 

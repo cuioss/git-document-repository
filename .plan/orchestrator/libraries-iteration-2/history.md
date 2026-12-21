@@ -687,3 +687,36 @@ Done when every staged plan has landed and nothing the first epic left open is u
   refuse writes until an entry exists? No staged plan decides it.
   [keep: open_item — owner question unanswered]
 <!-- end-condense-generation: 2 -->
+
+## PLAN-01: owner questions from PLAN-01's landing (Watch, closed 2026-12-21 by PLAN-07)
+
+- **Owner questions from PLAN-01's landing** (landings/PLAN-01.md § Follow-Ups, five items): ULID sentence for PLAN-11,
+  `create`'s `NOT_BINDABLE` on a pseudonym collision, one refusal precedence for GDR-DIR-2, routing of the minors L3-2 to L3-4, the JGit 7.8.1 lock-directory race. L3-1 is routed to PLAN-06 (2026-12-09); the rest
+  is unstaged and asked at the next operator turn.
+  **Decided 2026-12-16 (handle-open item 10, on the operator's word "decide everywhere you have a recommendation"):**
+  (1) ULID sentence: a note in PLAN-11's spec, no deliverable (PLAN-11 is 6 of 6). (2) `create` keeps the held
+  pseudonym and `NOT_BINDABLE`: kept, consistent with the item-5 decision; noted in PLAN-07. (4) minors L3-2 to L3-4
+  stay in the landing record; L3-1 is a note in PLAN-07 beside deliverable 6 (same file). (5) the JGit lock-directory
+  race stays a watch, not investigated (below). **Still open: (3)** one refusal precedence for `pseudonym`, `login`, `bind`
+  and `create` (a behaviour change; no recommendation without reading the four paths).
+  **Decided 2026-12-16 (operator, second handle-open, item 1, proposal 1):** one order for the four: an unavailable
+  directory, then malformed input, then state. Read at `491e90ec`: `login` and `bind` already do it; `create` checks the
+  entered name and memberships and the pair before the directory is read (`GitPersonDirectory.java:1017-1040`). Follow-up
+  named: folded into **deliverable 6 of PLAN-07** (title and Done-when extended, no new deliverable; lint 0).
+  **Closed 2026-12-21:** PLAN-07 shipped (#174, `0e1620d9`); the order (directory unavailable, malformed input, state)
+  is delivered, landings/PLAN-07.md. Nothing is open here.
+
+## PLAN-03: pseudonym() of a pair without an entry (Watch, closed 2026-12-21 by PLAN-07)
+
+- **PLAN-03's owner question on `pseudonym()` is still unanswered at `491e90ec`** (re-read 2026-12-16: `GitPersonDirectory.java:758-766`, `heldInMemory.get` answers every thread; first noted at `1518243b`) (PLAN-06's inbound note, checked in
+  its landing l1): the pseudonym a first `login()` holds in memory is answered to every thread, so a write by another
+  thread is authored under a pseudonym with no entry, orphaned if the person later binds to another one. Keep, or
+  refuse writes until an entry exists? No staged plan decides it.
+  **Decided 2026-12-16 (operator, handle-open item 5, proposal 1): refuse.** `pseudonym()` of a pair without an entry is
+  refused on every thread; the bind's own save keeps its thread-bound hold. Re-read: `create` saves under the held
+  pseudonym, only `bind` of a prefilled entry takes another one. Follow-up named: **deliverable 6 of PLAN-07** (appended
+  in the same act, PLAN-07 now 6 of 6; surface +5 entries, no overlap), with the GDR-DIR-3 line on the owner's word given
+  here. The application flow of Audit Notary (writes between `login` and `create`/`bind`) was not read.
+  **Closed 2026-12-21:** delivered by PLAN-07 (#174): `pseudonym` refuses a pair without an entry on every thread, except
+  to the save of that pair's own `create` or `bind`. The effect on callers that wrote before `create`/`bind` is the
+  open point of the Watch "PLAN-07 went beyond its spec" below.
