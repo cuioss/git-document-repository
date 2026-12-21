@@ -671,7 +671,8 @@ class JGitRepositoryOperationsTest {
             var target = shape.replace("{branch}", Repository.shortenRefName(branch));
             var before = headTarget(clone);
             assertNotNull(clone.exactRef(target), "JGit alone reads the name as the file it resolves to");
-            assertThrows(IllegalArgumentException.class, () -> clone.updateRef(Constants.HEAD).link(target),
+            var jgitAlone = clone.updateRef(Constants.HEAD);
+            assertThrows(IllegalArgumentException.class, () -> jgitAlone.link(target),
                     "JGit alone refuses to link the name");
             var advertised = new SymbolicRef(Constants.HEAD,
                     new ObjectIdRef.Unpeeled(Ref.Storage.NETWORK, target, commit));
