@@ -358,7 +358,7 @@ public final class BlobStreams {
 
         @Override
         public void close() {
-            deflater.end();
+            deflater.close();
         }
 
         /** Produces the next bytes of the pack into the pending buffer; it may produce none. */

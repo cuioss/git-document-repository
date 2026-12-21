@@ -42,7 +42,7 @@ added.
 * Every module must declare a `module-info.java` whose module name is `de.cuioss.git.document.<suffix>`; the
   automatic module name in the POM must repeat that name.
 * Every package must be annotated `@NullMarked` (JSpecify); a value that may be absent must be typed `@Nullable`.
-* The modules must compile with target Java 25 and their tests must pass on Java 25.
+* The modules must compile with target Java 25 and their tests must pass on Java 25 and Java 27.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-GEN-2[`git-core`, Design Shared by All Modules, GDR-GEN-2].
 

@@ -40,7 +40,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.LogRecord;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -384,7 +383,7 @@ class Rfc3161VerifyTest {
                 .start();
         boolean ended;
         try {
-            ended = child.waitFor(CHILD_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            ended = child.waitFor(Duration.ofSeconds(CHILD_TIMEOUT_SECONDS));
         } finally {
             child.destroyForcibly();
         }
@@ -1382,9 +1381,9 @@ class Rfc3161VerifyTest {
         // a DNS name of 200 KiB, within the bound of a proof, that is none of the names of the signer
         String large = "a".repeat(200 * 1024) + ".example.org";
 
-        var mismatch = assertTimeout(Duration.ofSeconds(60),
+        var mismatch = assertTimeout(Duration.ofMinutes(1),
                 () -> verifyTsaTrusting(named.certificate(), named, TestTimestampAuthority.dnsName(large)));
-        var match = assertTimeout(Duration.ofSeconds(60),
+        var match = assertTimeout(Duration.ofMinutes(1),
                 () -> verifyTsaTrusting(named.certificate(), named, TestTimestampAuthority.dnsName(TSA_DNS_NAME)));
 
         assertAll(

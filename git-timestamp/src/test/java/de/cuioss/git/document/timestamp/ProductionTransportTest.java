@@ -22,8 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Properties;
-import java.util.concurrent.TimeUnit;
 
 import de.cuioss.git.document.store.StoreOutcome;
 import org.junit.jupiter.api.DisplayName;
@@ -65,7 +65,7 @@ class ProductionTransportTest {
                 .start();
         boolean ended;
         try {
-            ended = child.waitFor(CHILD_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            ended = child.waitFor(Duration.ofSeconds(CHILD_TIMEOUT_SECONDS));
         } finally {
             child.destroyForcibly();
         }

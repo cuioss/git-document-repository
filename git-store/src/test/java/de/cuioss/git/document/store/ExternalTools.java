@@ -29,7 +29,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 
@@ -56,7 +55,7 @@ import org.junit.jupiter.api.Assumptions;
 final class ExternalTools {
 
     /** The deadline of every process. */
-    static final Duration DEADLINE = Duration.ofSeconds(60);
+    static final Duration DEADLINE = Duration.ofMinutes(1);
 
     /**
      * The environment variable that turns a skipped cross-check into a failure: a build that provides the tools sets
@@ -152,9 +151,9 @@ final class ExternalTools {
             if (input == null) {
                 process.getOutputStream().close();
             }
-            if (!process.waitFor(DEADLINE.toSeconds(), TimeUnit.SECONDS)) {
+            if (!process.waitFor(DEADLINE)) {
                 process.destroyForcibly();
-                process.waitFor(DEADLINE.toSeconds(), TimeUnit.SECONDS);
+                process.waitFor(DEADLINE);
                 fail("the process " + builder.command().getFirst() + " did not end within " + DEADLINE);
             }
         } finally {
