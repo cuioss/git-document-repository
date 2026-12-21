@@ -185,6 +185,12 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     /** What the type probe of {@link #isCommit} names in the exception the one reader converts. */
     private static final String OBJECT = "object";
 
+    /**
+     * The detail of a fetch whose explicit destination is no valid reference name below {@code refs/}; the destinations
+     * of the remote's configuration are reported with the prefix {@code configured}.
+     */
+    private static final String REFUSED_FETCH_DESTINATION = "refSpecs: not a fetch to a valid reference below refs/";
+
     /** The detail suffix of an input field whose value names nothing in the repository. */
     private static final String NOT_FOUND_SUFFIX = ": not found";
 
@@ -666,9 +672,14 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 return refused.get();
             }
             target = describeRemote(repository, input.remote(), false);
+            List<RefSpec> refSpecs = input.refSpecs().stream().map(RefSpec::new).toList();
+            Optional<GitResult<List<RefUpdate>>> hostile = refusedDestination(repository, input.remote(), refSpecs);
+            if (hostile.isPresent()) {
+                return hostile.get();
+            }
             FetchResult result = git.fetch()
                     .setRemote(input.remote())
-                    .setRefSpecs(input.refSpecs().stream().map(RefSpec::new).toList())
+                    .setRefSpecs(refSpecs)
                     .setRemoveDeletedRefs(input.prune())
                     // JGit 7.8.1 FetchCommand fetches submodules of a working tree on demand, each from its own
                     // remote that the policy check above never saw
@@ -696,6 +707,57 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 | IllegalArgumentException | RemoteRefusedException e) {
             return transportFailure(e, input.remote(), target);
         }
+    }
+
+    /**
+     * Refuses a fetch that would write an explicit destination outside {@code refs/} or of no valid reference name
+     * (GDR-CORE-7), before the transport is opened. JGit 8.0.0 {@code FetchProcess} checks a destination only where
+     * the remote chooses part of it: {@code expandWildcard} and {@code wantTag} call {@code isValidFetchDestination},
+     * while {@code expandSingle} passes the destination of an explicit specification to {@code want} unchecked (JGit
+     * 7.8.1 checked it in {@code want}, for every specification). Nothing further down checks the name:
+     * {@code RefDirectory.fileFor} resolves it below the git directory as it is, so {@code refs/../config} or
+     * {@code config} would be written over the repository's configuration.
+     * <p>
+     * The specifications checked are the ones JGit 8.0.0 {@code Transport.fetch} hands to {@code FetchProcess}: the
+     * requested ones; for an empty request the remote's configured ones; and for a non-empty request also every
+     * configured one with a destination whose source equals a requested source, of which {@code Transport.fetch} adds
+     * the first. A configured specification the fetch does not use is not checked. A wildcard specification is left
+     * to JGit's own check of each expanded destination, and a specification without a destination writes none.
+     *
+     * @param repository the repository the fetch writes to
+     * @param remote     the configured remote name
+     * @param requested  the reference specifications of the input
+     * @return the refusal, or empty when every explicit destination is a valid reference name below {@code refs/}
+     * @throws URISyntaxException if a URL of the remote's configuration cannot be parsed
+     */
+    private static <V> Optional<GitResult<V>> refusedDestination(Repository repository, String remote,
+            List<RefSpec> requested) throws URISyntaxException {
+        if (requested.stream().anyMatch(JGitRepositoryOperations::hasHostileDestination)) {
+            return Optional.of(GitResult.of(GitOutcome.REFUSED_BY_POLICY, REFUSED_FETCH_DESTINATION));
+        }
+        Set<String> requestedSources = requested.stream().map(RefSpec::getSource).filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        boolean configuredHostile = new RemoteConfig(repository.getConfig(), remote).getFetchRefSpecs().stream()
+                .filter(configured -> requested.isEmpty() || requestedSources.contains(configured.getSource()))
+                .anyMatch(JGitRepositoryOperations::hasHostileDestination);
+        return configuredHostile
+                ? Optional.of(GitResult.of(GitOutcome.REFUSED_BY_POLICY, "configured " + REFUSED_FETCH_DESTINATION))
+                : Optional.empty();
+    }
+
+    /**
+     * Whether a fetch reference specification names an explicit destination a fetch must not write: one that does not
+     * start with {@code refs/} or is no valid reference name, the rule of JGit 8.0.0
+     * {@code FetchProcess.isValidFetchDestination}. {@code HEAD} and {@code FETCH_HEAD} are such destinations.
+     *
+     * @param spec the reference specification
+     * @return {@code true} for an explicit destination outside {@code refs/} or of no valid name; {@code false} for a
+     *         wildcard specification and for one without a destination
+     */
+    static boolean hasHostileDestination(RefSpec spec) {
+        String destination = spec.getDestination();
+        return destination != null && !spec.isWildcard()
+                && !(destination.startsWith(Constants.R_REFS) && Repository.isValidRefName(destination));
     }
 
     @Override

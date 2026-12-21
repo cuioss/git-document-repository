@@ -126,6 +126,14 @@ public interface RepositoryOperations {
      * Fetches from a configured remote. Every reference update of the fetch is checked: the result is
      * {@link GitOutcome#OK} only when every one was written, and the first one that was not ends the fetch, its detail
      * naming the local reference and the update's result.
+     * <p>
+     * An explicit destination, one of a reference specification without a wildcard, must be a valid reference name
+     * below {@code refs/}. A fetch with another one, {@code HEAD}, {@code FETCH_HEAD} and a name that climbs out of
+     * {@code refs/} included, is {@link GitOutcome#REFUSED_BY_POLICY} before the remote is contacted and writes
+     * nothing; the detail is {@code refSpecs: not a fetch to a valid reference below refs/}, with the prefix
+     * {@code configured} when the destination is one of the remote's configured specifications. Those are checked
+     * when the fetch uses them: all of them for an input without specifications, otherwise the ones whose source is a
+     * requested source.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the updated references, {@link GitOutcome#REJECTED} for a reference update
@@ -422,7 +430,9 @@ public interface RepositoryOperations {
      *
      * @param root        a working-tree root or the git directory of a bare repository
      * @param remote      the configured remote name, e.g. {@code origin}
-     * @param refSpecs    the reference specifications; empty for the remote's configured ones
+     * @param refSpecs    the reference specifications; empty for the remote's configured ones. An explicit
+     *                    destination must be a valid reference name below {@code refs/}, see
+     *                    {@link #fetch(FetchInput)}
      * @param credentials the credentials of this call; {@code null} when none
      * @param prune       whether the fetch also deletes every local reference that lies in the destination of one of
      *                    its reference specifications and whose source the remote no longer advertises (JGit 7.8.1
