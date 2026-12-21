@@ -879,16 +879,18 @@ final class PersonSave {
         private final Function<String, List<String>> listing;
         private final BlobIds blobIds;
         private final Predicate<String> entryFiles;
+        private final Predicate<String> noFiles;
         private final ToLongFunction<String> sizes;
         private final @Nullable PersonIndex index;
 
         private TipView(Function<String, Optional<byte[]>> files, Function<String, List<String>> listing,
-                BlobIds blobIds, Predicate<String> entryFiles, ToLongFunction<String> sizes,
+                BlobIds blobIds, Predicate<String> entryFiles, Predicate<String> noFiles, ToLongFunction<String> sizes,
                 @Nullable PersonIndex index) {
             this.files = files;
             this.listing = listing;
             this.blobIds = blobIds;
             this.entryFiles = entryFiles;
+            this.noFiles = noFiles;
             this.sizes = sizes;
             this.index = index;
         }
@@ -916,7 +918,7 @@ final class PersonSave {
         static TipView of(SaveStep.Attempt attempt, @Nullable PersonIndex index, TipObjects objects) {
             var ids = new AttemptBlobIds(attempt, objects);
             return new TipView(path -> Optional.ofNullable(ids.blobId(path)).map(objects::content), attempt::paths,
-                    ids::blobId, ids::isFile, objects::size, index);
+                    ids::blobId, ids::isFile, ids::isNoFile, objects::size, index);
         }
 
         /**
@@ -940,7 +942,7 @@ final class PersonSave {
                     throw new UncheckedIOException(e);
                 }
             }, directory -> tip.files().keySet().stream().filter(path -> path.startsWith(directory + "/")).sorted()
-                    .toList(), tip::blobId, path -> true, blobId -> {
+                    .toList(), tip::blobId, path -> true, path -> false, blobId -> {
                 try (ObjectReader reader = tip.repository().newObjectReader()) {
                     return TipObjects.of(reader).size(blobId);
                 }
@@ -1076,15 +1078,16 @@ final class PersonSave {
 
         /**
          * Returns the number of entry files on the tip, the files the reading counts against
-         * {@value PersonIndex#MAX_ENTRY_FILES}: a regular or an executable file, never a symbolic link.
+         * {@value PersonIndex#MAX_ENTRY_FILES}: a regular or an executable file, never a symbolic link. In the view of
+         * an attempt a file the tip holds as a symbolic link is not counted, one the draft adds is.
          *
-         * @return the number of regular or executable files {@code <name>.yaml} directly below
-         *         {@value PersonIndex#PERSONS}
+         * @return the number of files {@code <name>.yaml} directly below {@value PersonIndex#PERSONS}, those the tip
+         *         holds as a symbolic link or another non-file left out
          */
         int entryFileCount() {
             return (int) listing.apply(COLLECTION).stream()
                     .filter(PersonIndex::isEntryFile)
-                    .filter(entryFiles)
+                    .filter(path -> !noFiles.test(path))
                     .count();
         }
 
@@ -1152,13 +1155,26 @@ final class PersonSave {
          * walks the trees once and reads no blob.
          */
         boolean isFile(String path) {
+            GitTreeEdit.Mode mode = tipModes().get(path);
+            return mode == GitTreeEdit.Mode.REGULAR_FILE || mode == GitTreeEdit.Mode.EXECUTABLE_FILE;
+        }
+
+        /**
+         * Whether the tip of the attempt holds a path as something other than a regular or an executable file, a symbolic
+         * link for one: the reading of {@code main} leaves such a file out. A path the tip lacks, one the draft adds,
+         * is not.
+         */
+        boolean isNoFile(String path) {
+            return tipModes().containsKey(path) && !isFile(path);
+        }
+
+        private Map<String, GitTreeEdit.Mode> tipModes() {
             Map<String, GitTreeEdit.Mode> listed = modes;
             if (listed == null) {
                 listed = attempt.tipModes(COLLECTION);
                 modes = listed;
             }
-            GitTreeEdit.Mode mode = listed.get(path);
-            return mode == GitTreeEdit.Mode.REGULAR_FILE || mode == GitTreeEdit.Mode.EXECUTABLE_FILE;
+            return listed;
         }
     }
 }

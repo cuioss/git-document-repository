@@ -97,7 +97,9 @@ final class Contacts {
      * once from every position it starts at makes at most the square of the length; the factor of 64 leaves room for a
      * pattern that walks the value several times from each position, so every pattern of a usual communication type
      * matches or misses a value of up to {@link #MAX_VALUE_LENGTH} characters well within it. The budget is a few
-     * milliseconds of reading, so the lock is held briefly however the pattern behaves.
+     * milliseconds of reading, so the lock is held briefly for a pattern that reads the value. It counts reads only: a
+     * pattern that repeats a zero-width assertion or an empty group a very large number of times reads no character
+     * and is not bounded, and the catalog, which the operators of the repository write, is trusted not to hold one.
      */
     static final long MATCH_BUDGET = 64L * MAX_VALUE_LENGTH * MAX_VALUE_LENGTH;
 

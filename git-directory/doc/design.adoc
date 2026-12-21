@@ -870,7 +870,15 @@ type. An empty list passes without reading the catalogs.
   a value of the cap far within the budget. A match that passes it is refused as `MALFORMED`, its detail naming the
   position and the rule, never the value; it ends within milliseconds, so the lock is held briefly. The refusal is a
   decision of this change: the owner's catalog may hold any compiling pattern, and the cost of a bad one stays with
-  the contact that meets it rather than with every writer.
+  the contact that meets it rather than with every writer. *The budget counts reads, so it does not bound work that
+  reads no character:* a pattern that repeats a zero-width assertion or an empty group a very large number of times,
+  such as `(?:(?:\A){100000}){100000}\z`, runs its repetitions with no read, and a pattern that repeats an alternation
+  of empty branches can backtrack exponentially with none. Such a pattern is not refused when the catalog is read and
+  can hold the write lock for as long as it takes (reported on the review of this change, not reproduced here). No
+  structural check of a pattern is added: the catalog is configuration written by the operators of the repository, who
+  can already change every other entry, and a check that finds every repeated body that can match the empty string is a
+  regular-expression parser of its own. Review a pattern of a communication type for repeated zero-width parts as for
+  any other code that runs under the lock.
 * *No line break.* A contact value is one line of text; the module refuses a line break rather than give it a
   meaning. A line break is every linebreak sequence `\R` matches: a line feed, a line tabulation, a form feed, a
   carriage return, a next line (U+0085), a line separator (U+2028) or a paragraph separator (U+2029), as the Javadoc of

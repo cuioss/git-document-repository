@@ -79,13 +79,14 @@
   <line class="link" x1="464" y1="186" x2="550" y2="104" marker-end="url(#arrow)"/>
   <line class="link" x1="464" y1="200" x2="550" y2="162" marker-end="url(#arrow)"/>
   <line class="link" x1="464" y1="262" x2="550" y2="236" marker-end="url(#arrow)"/>
-  <text x="508" y="128" class="arrow-lbl">references</text>
+  <text x="510" y="52" class="arrow-lbl">references (dashed)</text>
 
   <!-- image file -->
-  <rect class="stroke" x="540" y="350" width="380" height="82" rx="8"/>
+  <rect class="stroke" x="540" y="350" width="380" height="98" rx="8"/>
   <text x="560" y="376" class="file">persons/&lt;pseudonym&gt;.&lt;format&gt;</text>
-  <text x="560" y="396" class="file-sub">beside the entry: PNG, JPEG or WebP, no location or camera data,</text>
-  <text x="560" y="412" class="file-sub">at most 256 KiB and 4096 pixels wide and high</text>
+  <text x="560" y="396" class="file-sub">beside the entry: PNG, JPEG or WebP,</text>
+  <text x="560" y="412" class="file-sub">no location or camera data, at most 256 KiB</text>
+  <text x="560" y="428" class="file-sub">and 4096 pixels wide and high</text>
   <line class="arrow" x1="464" y1="392" x2="538" y2="392" marker-end="url(#arrow)" style="stroke: #6e7681; stroke-width: 1.5; fill: none;"/>
   <text x="502" y="384" class="arrow-lbl">id</text>
 

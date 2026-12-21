@@ -375,7 +375,9 @@ as `contacts[1].value: does not match the pattern of its type`, never the value
 read refuses them as `contacts: catalog: unreadable`, without an index. A value is at most 320 characters. The match
 of a value against its pattern is bounded: one that reads the characters of the value more than 6,553,600 times, as a
 pattern that backtracks heavily may, is refused as `MALFORMED` with `contacts[<index>].value: the pattern of its type
-takes too many steps to match`, so a costly catalog pattern never holds the directory's writes. A type retired
+takes too many steps to match`, so a catalog pattern that backtracks over the characters of a value holds the
+directory's writes only briefly. The bound counts reads of characters: a pattern that repeats a zero-width assertion or
+an empty group a very large number of times reads none and is not bounded (<<_known_gaps>>). A type retired
 since is refused for a new contact and kept for one the entry already holds unchanged, once per held contact: a
 second copy of it is a new contact. On the tip of an attempt the
 detail is fixed: `contacts: refused by the communication types at the save`; catalogs detached or stale at an attempt
@@ -559,3 +561,7 @@ What the application owes:
   the instance has not yet read, the save can still add a contact of that type. The contact is then held like any
   contact of a retired type: kept while unchanged, refused when new, from the next read of `main` on. No data is lost
   or exposed.
+* The bound on the match of a contact reads counts reads of characters. A catalog pattern that repeats a zero-width
+  assertion or an empty group a very large number of times reads none and is not bounded, so such a pattern can hold
+  the write lock of the directory; the catalog is written by the operators of the repository, and no check of the
+  patterns for it exists (xref:design.adoc#GDR-DIR-16[Design, GDR-DIR-16]).

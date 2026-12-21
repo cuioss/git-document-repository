@@ -1421,7 +1421,7 @@ class ExplicitSaveTest {
 
         @Test
         @DisplayName("GDR-STORE-2: discardDraft passes on the non-success of the person directory and refuses an invalid pseudonym as MALFORMED, the draft kept")
-        void discardDraftPassesOnItsRefusals(@Remote LocalRemote remote) throws Exception {
+        void discardDraftPassesOnItsRefusals(@Remote LocalRemote remote) {
             var key = key(Kind.PER_DOCUMENT);
             commit(remote.repository(), StoreReferences.target(key), files(word()));
             var author = Author.of(pseudonym());
