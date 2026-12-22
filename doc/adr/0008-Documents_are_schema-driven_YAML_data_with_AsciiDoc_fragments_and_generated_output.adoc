@@ -65,8 +65,8 @@ A document of a per-document kind and an entry of a numbered kind are stored ali
 |1. Attached files
 |An attached file is `files/<ulid>.<ext>`. Its display name, media type and size are the entry `gdr.files.<ulid>` of
 `document.yaml`.
-|No name a user chose appears in a path, so it appears in no tree listing, diff or log: it is content like every
-other field. The file is evidence, so it is stored as uploaded and never transformed or merged by content.
+|No name a user chose appears in a path, so in no tree listing and in no header of a diff. The name is content like
+every other field: a diff of `document.yaml` shows it, as it shows the fields. The file is evidence, so it is stored as uploaded and never transformed or merged by content.
 
 |2. Split parts
 |A split part is `parts/<property>.yaml`.
@@ -75,7 +75,8 @@ refused for its file name, and the layout can gain a file without breaking a sch
 
 |3. Reserved key
 |The workflow state, the completion of a stage and the attached files are kept under the one top-level key `gdr`. A
-schema that declares a property `gdr`, of the document or of a split part, is `MALFORMED` when it is loaded.
+schema that declares a property `gdr`, of the document or of a split part, itself or in a schema it applies to the
+same value, is `MALFORMED` when it is loaded.
 |A schema no longer has to accept keys it does not own, and the library can add a key without taking another name
 from every schema: one reserved name instead of a growing list.
 

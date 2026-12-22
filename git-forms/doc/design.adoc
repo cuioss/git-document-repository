@@ -687,8 +687,9 @@ The tests are `ReservedKeyTest` and `DocumentDirectoryTest.workflowStateUnderThe
 === Attached Files
 
 A file of any type is attached to a document or entry as `files/<ulid>.<ext>`. Its path holds a new ULID and an
-extension only. Its display name, media type and size are the entry `gdr.files.<ulid>` of `document.yaml`, so the
-name is content like every other field and appears in no tree listing, diff or log.
+extension only, so no name a user chose appears in a tree listing or in the header of a diff. Its display name, media
+type and size are the entry `gdr.files.<ulid>` of `document.yaml`: the name is content like every other field, and a
+diff of `document.yaml` shows it.
 
 The record `Attachment` (`id`, `name`, `mediaType`, `size`) is one such entry:
 
@@ -733,8 +734,8 @@ by its blob id; `open` streams it. `Stages.contributor()` and `Deadlines.contrib
 `false` for every path below `files/`, so the index reads no attached file
 (xref:../../git-store/doc/design.adoc#GDR-STORE-9[design of GDR-STORE-9]). No template inserts one.
 
-*Entry and file belong together.* Every save checks the attempt (`AttachmentChecks`). It reads the names below
-`files/`, never a content:
+*Entry and file belong together.* Every save checks the attempt (`AttachmentChecks`). It reads the names and the
+modes below `files/`, never a content:
 
 [cols="2,1,3",options="header"]
 |===
@@ -751,10 +752,17 @@ by its blob id; `open` streams it. `Stages.contributor()` and `Deadlines.contrib
 |a file below `files/` without an entry
 |`/gdr/files`
 |`attachment: a file without an entry`
+
+|a file below `files/` that is neither a regular nor an executable file, a symbolic link for example, which `open`
+could not return
+|`/gdr/files`
+|`attachment: not a regular file`
 |===
 
 The save then ends as `INVALID` with these violations (`AttachmentChecksTest`,
-`DocumentDirectoryTest.attachedFileAndEntryBelongTogether`).
+`DocumentDirectoryTest.attachedFileAndEntryBelongTogether`, `AttachmentsTest.symbolicLinkIsRefused`). A `gdr.files`
+that is no mapping reaches the check as it is: the merge of a transition does not normalise it away
+(`StateMergeTest.malformedEntriesAreKept`).
 
 *Concurrent writers.* The entries merge per attached file: a transition writes the tip's entries with the draft's
 entry for every ULID the draft changed against its base (<<GDR-FORMS-5>>). Two writers that attach different files
@@ -763,11 +771,16 @@ draft's file whole, or reports a conflict at its path when the blob id the calle
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-4[GDR-STORE-4]). A caller passes that id in
 `DocumentTransitions.Change.expectedBlobIds` (`AttachmentsTest.concurrentChangeOfTheSameFileConflicts`).
 
-*Draft writes.* A draft write puts whole files and takes no lock, so `attach` and `detach` compare the `document.yaml`
-they read with the one the parent of their draft commit holds. When another draft write of the caller came between,
-they apply the entry again onto that file, at most `Attachments.REWRITES` (3) times. After that the call ends as the
-passed-on `CONFLICT` and the caller repeats it (`AttachmentsTest.overtakenDraftWriteIsKept`,
-`overtakenOnEveryRewrite`). An application that writes `document.yaml` into a draft keeps the key `gdr` as it read it.
+*Draft writes.* A draft write puts whole files and takes no lock, so `attach` and `detach` write their draft commit
+only onto the `document.yaml` they read: they pass its blob id to the draft write of the store, which compares it
+inside the compare-and-swap of the draft reference
+(xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3], `Binaries.draft` with expected blob ids).
+When another draft write of the caller came between, nothing is written; they read the file again and apply the entry
+onto it, at most `Attachments.RETRIES` (3) times. After that the call ends as the passed-on `CONFLICT`, the draft as
+its last writer left it, and the caller repeats the call (`AttachmentsTest.overtakenDraftWriteIsKept`,
+`changedBeforeEveryWrite`). So no write of `attach` or `detach` replaces a draft write it did not read, and the file
+and its entry are written in one commit or not at all. An application that writes `document.yaml` into a draft keeps
+the key `gdr` as it read it.
 
 *Removal.* A removed file is gone from the tip and stays in the history of every branch and version that held it
 (xref:../../doc/concepts/data-protection.adoc[Data Protection]).
@@ -1784,6 +1797,13 @@ is a ULID, not a running number. The step:
   data. An output the draft holds is deleted, not moved.
 
 No file is left below `<collection>/<ulid>/` (`DocumentDirectoryTest.numberedEntryIsADirectory`).
+
+The move takes the draft the save read. A draft write of the same author under the ULID key that lands while that
+first save runs, an attached file or an autosave, is kept by the store as the draft of the ULID key
+(xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]) and does not follow the entry to its number:
+the entry of the number does not hold it, and a save under the ULID key would allocate a second number. An
+application therefore makes no draft write of a new entry while its first save runs, and after it writes under the
+key of the number, which the receipt of the save holds.
 
 Validation, link check and `required` apply to those data as to every save. All of it is the one save commit, pushed
 with the collection branch's compare-and-swap lease

@@ -152,8 +152,8 @@ The application and the operator observe:
   repository. Removing it takes it from the current state only: every earlier commit and every version that held it
   keeps it, readable by anyone who may read the repository, until the repository is deleted after its retention period
   (<<_repositories_per_confidentiality_and_retention_class>>). No rotation applies to a content repository. Its
-  display name is data of the document and stays in the history the same way; its path holds a ULID and an extension
-  only, so no name appears in a tree listing, a diff or a log.
+  display name is data of the document and stays in the history the same way: a diff of `document.yaml` shows it. Its
+  path holds a ULID and an extension only, so no name appears in a tree listing or in the header of a diff.
 * *A membership can still identify.* A role in a team held by one person points to that person, with the erasure date
   and history even more so. A person identifiable indirectly is identifiable (GDPR Art. 4(1)), and data attributable
   with additional information remain personal data (Recital 26). `erasures.yaml` keeps the memberships of every erased

@@ -238,6 +238,11 @@ a hashing stream. The example opens the commit of the `Saved` instead, as
 `BinaryStreamingTest.aboveLimitAtReadTimeIsRefused` does. `requestBody` and `responseBody` stand for the application's
 streams.
 
+A draft write that rewrites a file from what it read passes the blob id it read:
+`writer.binaries().draft(caller, key, edits, binaries, Map.of(path, blobId), message)`, the zero id for a path it read
+as absent. When the file changed meanwhile, the write ends as the passed-on `CONFLICT` with the detail
+`Binaries.CHANGED_SINCE_READ` and nothing is written; read again and write again (`ExpectedDraftTest`).
+
 * *Upload.* The length is declared before the first byte. A length above `store.binaries.max-size` is refused unread;
   a stream shorter or longer than declared is refused. The caller closes its stream.
 * *Handle.* A `BinaryRef` is accepted once, by the writer that issued it, in `Binaries.draft`, `Binaries.newDraft` or

@@ -260,6 +260,13 @@ checked it |*never*
   starts one: where a draft exists, also one published during the call, it writes nothing and answers the passed-on
   `CONFLICT` (`ExplicitSaveTest#newDraftKeepsAnExistingDraft`). A caller that must not add onto a draft it has not
   seen uses it.
+* `Binaries.draft` with expected blob ids writes only onto the files its caller read: per path the blob id it read,
+  the zero id for a path it read as absent. The ids are compared with the tree the commit is written onto, the tip of
+  the draft or, for the first commit of a draft, its parent, inside the compare-and-swap of the draft reference. A
+  path that holds another blob ends the write as the passed-on `CONFLICT` with the detail
+  `expectedBlobIds: a file changed since it was read`, nothing written and every upload kept for the next call
+  (`ExpectedDraftTest`). A caller that rewrites a whole file from what it read, one key of a data file for example,
+  uses it and reads again on the conflict, so it never replaces a draft write it has not seen.
 * `StoreWriter.discardDraft(caller, key)` deletes the draft the user holds for a document and its applied reference
   (`refs/applied/...`), each by compare-and-delete under the draft lock, so it waits for a running save of that draft;
   without a draft it answers `OK`, and a draft write that moves the draft meanwhile ends it as the passed-on
@@ -1066,7 +1073,9 @@ operation keeps what it pushed or mirrored, still calls every other index of the
 * *Retry on a new commit.* A record holds only while the source is at the commit it was written at. The first refresh
   that reads the source at another commit calls the contributor for the document again, once, also when that commit
   leaves the document's files as they were (`StoreIndexTest.newCommitOfTheSourceRetriesTheFailedDocument`). A call
-  that completes gives the document its entry. One that throws again ends that refresh like the first failure and
+  that completes gives the document its entry; its record is dropped when the refresh has published its index, so a
+  refresh that another document ends after it calls the contributor again
+  (`StoreIndexTest.acceptedRetryOfAnEndedRefreshIsMadeAgain`). One that throws again ends that refresh like the first failure and
   records the document at the new commit, at the cost of one operation
   (`StoreIndexTest.retryThatThrowsAgainCostsOneOperation`). So a failure that came from outside the document's files,
   a fault of the contributor itself for example, is tried again with every commit of the source, and k newly failing

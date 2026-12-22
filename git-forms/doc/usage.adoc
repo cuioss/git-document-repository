@@ -318,8 +318,9 @@ a stage and the attached files lie under the reserved key `gdr`, which the valid
 `FormSchema.parse` accepts JSON Schema Draft 2020-12 within one file. It refuses the following as the passed-on
 `MALFORMED`, naming the reason and never content of the schema:
 
-* a property `gdr`, in `properties` or `required` of the document or of a split part: `gdr: a reserved name, no
-  property of the document or of a split part`;
+* a property `gdr`, in `properties` or `required` of the document or of a split part, also in a schema applied to the
+  same value (a referenced one, `allOf`, `anyOf`, `oneOf`, `not`, `if`, `then`, `else`, `dependentSchemas`): `gdr: a
+  reserved name, no property of the document or of a split part`;
 * a `$ref` or `$dynamicRef` that points outside the file, selects no schema of the file, or points into the value of
   `const`, `enum`, `default`, `examples`, `dependentRequired` or `$vocabulary` or to a map of named sub-schemas. The
   validator would otherwise reach out of the file or treat data as a schema;
@@ -363,7 +364,9 @@ paths:
 
 * *Per-document kind.* `<id>` is the document's ULID, on its working branch.
 * *Numbered kind.* `<id>` is the running number, on the collection branch; `counter()` gives `<collection>/.counter`.
-  Until its first save a new entry lies in the directory of its draft's ULID.
+  Until its first save a new entry lies in the directory of its draft's ULID. A draft write under the ULID that lands
+  while that first save runs does not follow the entry to its number: write nothing to the draft of a new entry
+  during its first save, and use the key of the number afterwards.
 
 Details: xref:design.adoc#GDR-FORMS-3[`git-forms` Design, GDR-FORMS-3].
 
@@ -393,6 +396,8 @@ Source: `AttachmentsTest#attachThenSave`; `content` is an `InputStream` of `size
   naming the argument.
 * Every save checks that each entry has its file and each file its entry; a breach is a violation below
   `/gdr/files`.
+* `attach` and `detach` write only onto the `document.yaml` they read. When another draft write of the caller keeps
+  changing it, they end as the passed-on `CONFLICT` with nothing written: call again.
 * An application that writes `document.yaml` into a draft keeps the key `gdr` as it read it.
 
 Details: xref:design.adoc#attached-files[Design, Attached Files].
