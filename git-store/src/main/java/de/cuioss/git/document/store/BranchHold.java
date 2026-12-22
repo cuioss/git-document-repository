@@ -39,15 +39,11 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.AnyObjectId;
-import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.merge.MergeStrategy;
-import org.eclipse.jgit.merge.ThreeWayMerger;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevSort;
 import org.eclipse.jgit.revwalk.RevWalk;
@@ -893,15 +889,16 @@ final class BranchHold {
     /**
      * Whether JGit's merger refuses the trees of a merge with at most one merge base, for a path or a file mode it
      * rejects, a tree with two entries of one name or a tree too large to load, by the rule of {@link InCoreMerger}
-     * itself ({@link InCoreMerger#attempt}, which maps each of them in {@code git-core}). It is given the trees alone,
-     * so it reads no commit beyond the merge base.
+     * itself ({@link InCoreMerger#attempt(Repository, AnyObjectId, AnyObjectId, AnyObjectId)}, which maps each of them
+     * in {@code git-core}). The merge is that of {@code git-core}, which creates the merger and closes its inserter and
+     * reader however the merge ends. It is given the trees alone, so it reads no commit beyond the merge base.
      * <p>
      * The merger reads the trees with JGit 8.0.0 {@code CanonicalTreeParser}, which reads a tree that ends inside an
      * entry past its end with an unchecked {@link ArrayIndexOutOfBoundsException}; no check of a commit reads a tree of
      * the merge base, so the whole read runs through {@link RepositoryReader#read}, which converts it into the
      * {@link CorruptObjectException} it means, named by our commit, with the JGit exception as its cause.
      *
-     * @param repository the clone, whose merger and inserter the merge uses
+     * @param repository the clone, in which the merge runs
      * @param reader     the reader of the walk of the hold, through which the merge base is parsed
      * @param bases      the merge bases of the two commits, at most one
      * @param ours       our commit, parsed
@@ -909,20 +906,19 @@ final class BranchHold {
      * @return whether the merger refuses the trees
      * @throws CorruptObjectException if a commit or a tree of the merge is malformed, with the JGit exception as its
      *                                cause
-     * @throws IOException            if an object cannot be read
+     * @throws IOException            if an object cannot be read, a tree is missing or the tree line of a commit
+     *                                names an object that is no tree
      */
     static boolean refused(Repository repository, ObjectReader reader, List<ObjectId> bases, RevCommit ours,
             RevCommit theirs) throws IOException {
-        ThreeWayMerger trees = MergeStrategy.SIMPLE_TWO_WAY_IN_CORE.newMerger(repository);
         return RepositoryReader.read(ours, "tree", () -> {
-            try (RevWalk walk = RepositoryReader.walk(reader); ObjectInserter inserter = repository.newObjectInserter()) {
-                ObjectId base = bases.isEmpty()
-                        ? inserter.insert(Constants.OBJ_TREE, new byte[0])
-                        : RepositoryReader.parseCommit(walk, bases.getFirst()).getTree();
-                inserter.flush();
-                trees.setBase(base);
-                return InCoreMerger.attempt(trees, ours.getTree(), theirs.getTree()).refused();
+            @Nullable ObjectId base = null;
+            if (!bases.isEmpty()) {
+                try (RevWalk walk = RepositoryReader.walk(reader)) {
+                    base = RepositoryReader.parseCommit(walk, bases.getFirst()).getTree().copy();
+                }
             }
+            return InCoreMerger.attempt(repository, base, ours.getTree(), theirs.getTree()).refused();
         });
     }
 

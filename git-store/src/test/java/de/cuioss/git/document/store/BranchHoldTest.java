@@ -75,6 +75,9 @@ import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
 import org.eclipse.jgit.errors.CorruptObjectException;
+import org.eclipse.jgit.errors.IncorrectObjectTypeException;
+import org.eclipse.jgit.errors.MissingObjectException;
+import org.eclipse.jgit.internal.storage.file.FileRepository;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -2109,6 +2112,124 @@ class BranchHoldTest {
 
             assertInstanceOf(ArrayIndexOutOfBoundsException.class, thrown.getCause(),
                     "the JGit exception is kept as the cause");
+        }
+    }
+
+    /**
+     * JGit 8.0.0 {@code Merger} closes its inserter and the reader of that inserter at the end of {@code mergeImpl}
+     * only, so neither when {@code ThreeWayMerger.setBase} fails: the merge of {@code git-core} owns both.
+     */
+    @Test
+    @DisplayName("GDR-STORE-26: a merge base whose tree is missing leaves no inserter and no reader of the merge open")
+    void closesTheMergeWhenItsBaseCannotBeRead(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var missing = new ObjectInserter.Formatter().idFor(Constants.OBJ_TREE, word().getBytes(StandardCharsets.UTF_8));
+        var base = commitTree(repository, side(), null, missing);
+        var ours = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), base);
+        var theirs = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), base);
+        List<String> opened = new ArrayList<>();
+        List<String> closed = new ArrayList<>();
+
+        try (Repository recording = new RecordingMergeResources(repository, opened, closed);
+             ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
+            RevCommit parsedOurs = walk.parseCommit(ours);
+            RevCommit parsedTheirs = walk.parseCommit(theirs);
+
+            assertThrows(MissingObjectException.class,
+                    () -> BranchHold.refused(recording, reader, List.of(base), parsedOurs, parsedTheirs));
+        }
+
+        assertAll(
+                () -> assertEquals(List.of("inserter", "reader"), opened, "the merge opens one inserter and its reader"),
+                () -> assertEquals(Set.of("inserter", "reader"), Set.copyOf(closed), "and closes both"));
+    }
+
+    /**
+     * A commit is parsed without a look at the object its tree line names, and JGit 8.0.0 {@code RevWalk.parseTree},
+     * with which a merger parses its base and its tips, takes the tree of a commit it is given: the merge of
+     * {@code git-core} refuses the id instead.
+     */
+    @Test
+    @DisplayName("GDR-STORE-26: a parent or merge base whose tree line names a commit is refused, its tree not merged instead")
+    void treeLineNamingACommitIsNotMerged(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var other = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()));
+        var base = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()));
+        var malformedBase = commitTree(repository, side(), null, other);
+        var malformedTip = commitTree(repository, side(), null, other, base);
+        var intactTip = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), base);
+        var ours = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), malformedBase);
+        var theirs = commit(repository, side(), (TestKeys.Ed25519) null, Map.of(word(), word()), malformedBase);
+
+        try (ObjectReader reader = repository.newObjectReader(); RevWalk walk = new RevWalk(reader)) {
+            RevCommit parsedMalformed = walk.parseCommit(malformedTip);
+            RevCommit parsedIntact = walk.parseCommit(intactTip);
+            RevCommit parsedOurs = walk.parseCommit(ours);
+            RevCommit parsedTheirs = walk.parseCommit(theirs);
+
+            assertAll(
+                    () -> assertThrows(IncorrectObjectTypeException.class,
+                            () -> BranchHold.refused(repository, reader, List.of(base), parsedMalformed, parsedIntact),
+                            "ours names a commit"),
+                    () -> assertThrows(IncorrectObjectTypeException.class,
+                            () -> BranchHold.refused(repository, reader, List.of(base), parsedIntact, parsedMalformed),
+                            "theirs names a commit"),
+                    () -> assertThrows(IncorrectObjectTypeException.class, () -> BranchHold.refused(repository, reader,
+                            List.of(malformedBase), parsedOurs, parsedTheirs), "the merge base names a commit"));
+        }
+    }
+
+    /**
+     * A second handle on a local repository that records every inserter it gives, the reader of each, and the closing
+     * of both.
+     */
+    private static final class RecordingMergeResources extends FileRepository {
+
+        private final List<String> opened;
+        private final List<String> closed;
+
+        RecordingMergeResources(Repository repository, List<String> opened, List<String> closed) throws IOException {
+            super(Objects.requireNonNull(repository.getDirectory(), "a local repository has a directory"));
+            this.opened = opened;
+            this.closed = closed;
+        }
+
+        @Override
+        public ObjectInserter newObjectInserter() {
+            ObjectInserter inserter = super.newObjectInserter();
+            opened.add("inserter");
+            return new ObjectInserter.Filter() {
+
+                @Override
+                protected ObjectInserter delegate() {
+                    return inserter;
+                }
+
+                @Override
+                public ObjectReader newReader() {
+                    ObjectReader reader = inserter.newReader();
+                    opened.add("reader");
+                    return new ObjectReader.Filter() {
+
+                        @Override
+                        protected ObjectReader delegate() {
+                            return reader;
+                        }
+
+                        @Override
+                        public void close() {
+                            closed.add("reader");
+                            super.close();
+                        }
+                    };
+                }
+
+                @Override
+                public void close() {
+                    closed.add("inserter");
+                    super.close();
+                }
+            };
         }
     }
 

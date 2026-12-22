@@ -170,32 +170,60 @@ public final class InCoreMerger {
         }
         @Nullable ObjectId baseTree = bases.isEmpty() ? null
                 : RepositoryReader.parseCommit(walk, bases.getFirst()).getTree();
-        // the inserter and its reader are closed here, also when the merger never reaches its own cleanup; the reader
-        // of the inserter sees the empty tree before the flush of a clean merge
-        try (ObjectInserter inserter = repository.newObjectInserter(); ObjectReader reader = inserter.newReader()) {
-            if (baseTree != null) {
-                requireTree(reader, baseTree);
-            }
-            requireTree(reader, oursCommit.getTree());
-            requireTree(reader, theirsCommit.getTree());
-            // JGit 8.0.0 StrategySimpleTwoWayInCore.newMerger(ObjectInserter, Config) returns a ThreeWayMerger, which
-            // the type of the constant, ThreeWayMergeStrategy, declares for a repository only
-            ThreeWayMerger merger = (ThreeWayMerger) MergeStrategy.SIMPLE_TWO_WAY_IN_CORE
-                    .newMerger(new MergerInserter(inserter, reader), repository.getConfig());
-            merger.setBase(baseTree != null ? baseTree : inserter.insert(Constants.OBJ_TREE, new byte[0]));
-            Attempt attempt = attempt(merger, oursCommit.getTree(), theirsCommit.getTree());
-            @Nullable String refusedAs = attempt.refusedAs();
-            if (refusedAs != null) {
-                return new MergeResult.NotMerged(GitOutcome.FAILED, refusedAs);
-            }
-            if (attempt.clean()) {
-                return new MergeResult.Merged(merger.getResultTreeId().name());
-            }
+        TreeMerge merge = mergeTrees(repository, baseTree, oursCommit.getTree(), theirsCommit.getTree());
+        @Nullable String refusedAs = merge.attempt().refusedAs();
+        if (refusedAs != null) {
+            return new MergeResult.NotMerged(GitOutcome.FAILED, refusedAs);
+        }
+        @Nullable ObjectId merged = merge.tree();
+        if (merged != null) {
+            return new MergeResult.Merged(merged.name());
         }
         try (ObjectReader reader = repository.newObjectReader()) {
             List<String> paths = conflictingPathsOf(reader, baseTree, oursCommit.getTree(), theirsCommit.getTree());
             return paths.isEmpty() ? new MergeResult.NotMerged(GitOutcome.CONFLICT, "merge: no conflicting path")
                     : new MergeResult.Conflicting(paths);
+        }
+    }
+
+    /**
+     * The outcome of {@link #mergeTrees}.
+     *
+     * @param attempt the result of the merge, or the refusal
+     * @param tree    the merged tree of a clean merge, {@code null} otherwise
+     */
+    private record TreeMerge(Attempt attempt, @Nullable ObjectId tree) {
+    }
+
+    /**
+     * Merges the trees of two tips against the tree of their merge base, the one merge of this class: it checks that
+     * each id names a tree, creates the merger and owns the merger's inserter and reader, which it closes however the
+     * merge ends, also when the merger never reaches its own cleanup. The reader is that of the inserter, so it sees
+     * the empty tree before the flush of a clean merge.
+     *
+     * @param repository the repository holding the trees
+     * @param baseTree   the tree of the merge base; {@code null} for tips without a common ancestor, which merge
+     *                   against the empty tree
+     * @param ours       the tree of our tip
+     * @param theirs     the tree of their tip
+     * @return the attempt, with the merged tree of a clean one
+     * @throws IOException if a tree is missing, an id names no tree or an object cannot be read
+     */
+    private static TreeMerge mergeTrees(Repository repository, @Nullable AnyObjectId baseTree, AnyObjectId ours,
+            AnyObjectId theirs) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter(); ObjectReader reader = inserter.newReader()) {
+            if (baseTree != null) {
+                requireTree(reader, baseTree);
+            }
+            requireTree(reader, ours);
+            requireTree(reader, theirs);
+            // JGit 8.0.0 StrategySimpleTwoWayInCore.newMerger(ObjectInserter, Config) returns a ThreeWayMerger, which
+            // the type of the constant, ThreeWayMergeStrategy, declares for a repository only
+            ThreeWayMerger merger = (ThreeWayMerger) MergeStrategy.SIMPLE_TWO_WAY_IN_CORE
+                    .newMerger(new MergerInserter(inserter, reader), repository.getConfig());
+            merger.setBase(baseTree != null ? baseTree : inserter.insert(Constants.OBJ_TREE, new byte[0]));
+            Attempt attempt = attempt(merger, ours, theirs);
+            return new TreeMerge(attempt, attempt.clean() ? merger.getResultTreeId() : null);
         }
     }
 
@@ -213,7 +241,7 @@ public final class InCoreMerger {
     }
 
     /**
-     * The inserter of a merger whose resources {@link #mergeParsed} owns: it gives the merger the one reader that
+     * The inserter of a merger whose resources {@link #mergeTrees} owns: it gives the merger the one reader that
      * method closes. JGit 8.0.0 {@code Merger} takes its reader from {@code ObjectInserter.newReader()} and closes
      * inserter and reader only at the end of {@code mergeImpl}, so neither when {@code ThreeWayMerger.setBase} fails
      * nor when {@code Merger.merge} fails to parse a tip; closing them a second time changes nothing.
@@ -286,9 +314,39 @@ public final class InCoreMerger {
     }
 
     /**
+     * Merges the trees of two tips against the tree of their merge base and reads a refusal as a result, for a caller
+     * that asks of trees alone whether the merger refuses them. It is the merge of
+     * {@link #merge(Repository, String, String)} from the trees on, with the same refusals
+     * ({@link #attempt(ThreeWayMerger, AnyObjectId, AnyObjectId)}): it reads no commit and selects no merge base.
+     * <p>
+     * The merger, its inserter and its reader are created and closed here, however the merge ends. JGit 8.0.0
+     * {@code Merger} closes its inserter and reader at the end of {@code mergeImpl} only, so a merger a caller
+     * creates leaves both open when {@code ThreeWayMerger.setBase} fails or a tip cannot be parsed.
+     * <p>
+     * Each id must name a tree: an id that names another object is an {@code IncorrectObjectTypeException}, because
+     * JGit 8.0.0 {@code RevWalk.parseTree} would merge the tree of a commit it is given instead. A clean merge writes
+     * the merged tree to the object database, as {@link #merge(Repository, String, String)} does.
+     *
+     * @param repository the repository holding the trees
+     * @param baseTree   the tree of the merge base; {@code null} for tips without a common ancestor, which merge
+     *                   against the empty tree
+     * @param ours       the tree of our tip
+     * @param theirs     the tree of their tip
+     * @return the result of the merge, or the refusal
+     * @throws NullPointerException if the repository or the tree of a tip is {@code null}
+     * @throws IOException          if a tree is missing, an id names no tree or an object cannot be read
+     */
+    public static Attempt attempt(Repository repository, @Nullable AnyObjectId baseTree, AnyObjectId ours,
+            AnyObjectId theirs) throws IOException {
+        Objects.requireNonNull(repository, "repository");
+        Objects.requireNonNull(ours, OURS);
+        Objects.requireNonNull(theirs, THEIRS);
+        return mergeTrees(repository, baseTree, ours, theirs).attempt();
+    }
+
+    /**
      * Runs a merger over two tips and reads a refusal as a result: the one place that names which failures of JGit
-     * 8.0.0's merger on trees that read normally are a refusal, shared by this merger and by a caller that asks the
-     * same question of trees alone (checked against JGit 8.0.0).
+     * 8.0.0's merger on trees that read normally are a refusal (checked against JGit 8.0.0).
      * <p>
      * The refusals are the unchecked failures of {@code DirCacheBuilder} and {@code DirCacheEntry}: an
      * {@code IllegalStateException} for two entries of one name, two files ("Duplicate stages not allowed") or a file
@@ -300,14 +358,14 @@ public final class InCoreMerger {
      * {@link LargeObjectException} above the streaming threshold, a read {@link RepositoryReader} does not wrap, so its
      * one mapping lives here. Every other exception propagates.
      *
-     * @param merger the merger; for tips that are trees, one whose base the caller set
+     * @param merger the merger; for tips that are trees, one whose base is set
      * @param ours   our tip
      * @param theirs their tip
      * @return the result of the merge, or the refusal
      * @throws NullPointerException if an argument is {@code null}
      * @throws IOException          if an object cannot be read
      */
-    public static Attempt attempt(ThreeWayMerger merger, AnyObjectId ours, AnyObjectId theirs) throws IOException {
+    static Attempt attempt(ThreeWayMerger merger, AnyObjectId ours, AnyObjectId theirs) throws IOException {
         Objects.requireNonNull(merger, "merger");
         Objects.requireNonNull(ours, OURS);
         Objects.requireNonNull(theirs, THEIRS);

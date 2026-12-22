@@ -2263,11 +2263,15 @@ xref:../../doc/adr/0001-Documents_are_written_in_core_without_working_trees_and_
 a file is taken from the side that changed it, and one both parents changed
 differently conflicts, also where their lines would merge cleanly. The hold applies the rule file by file to the merge
 base and the two parents, all read through its own walk. Whether JGit refuses the merge, for a path or a file mode it
-rejects, a tree with two entries of one name or a tree too large, is asked by running its merger on the three trees
-alone, which reads no commit (checked in the sources of JGit 8.0.0.202612020050-r: for two entries of one name, two
-files or a file and a directory, `DirCacheBuilder` throws an `IllegalStateException` out of the merger; for a mode
-without a file type, such as `644`, `DirCacheEntry.setFileMode` throws an `IllegalArgumentException`). Unlike
-`InCoreMerger`, which returns a failed read as a refusal, the hold ends as `FAILED` when an object cannot be read.
+rejects, a tree with two entries of one name or a tree too large, is asked of `InCoreMerger.attempt` of `git-core` on
+the three trees alone, which reads no commit (checked in the sources of JGit 8.0.0.202612020050-r: for two entries of
+one name, two files or a file and a directory, `DirCacheBuilder` throws an `IllegalStateException` out of the merger;
+for a mode without a file type, such as `644`, `DirCacheEntry.setFileMode` throws an `IllegalArgumentException`). That
+method creates the merger and closes the merger's inserter and reader however the merge ends, so the hold creates no
+merger and leaves none open (`BranchHoldTest.closesTheMergeWhenItsBaseCannotBeRead`). It opens each of the three trees
+as a tree first: a parent or a merge base whose tree line names a commit is an `IncorrectObjectTypeException`, where
+JGit's merger would merge that commit's tree (`BranchHoldTest.treeLineNamingACommitIsNotMerged`). Unlike `merge` of
+`InCoreMerger`, which returns a failed read as a result, the hold ends as `FAILED` when an object cannot be read.
 
 The signer chooses the parents of a merge. Were any parent's content accepted where the merger cannot say what the
 merge should hold, a merge of the branch with an old commit would roll a file back and be restored by itself.
@@ -2452,7 +2456,7 @@ the draft in one walk, `SaveTreesTest`), and `read` for any other tree or commit
 failures, `LargeObjectException` and the `DateTimeException` of a committer line beyond `Instant.MAX` included, into
 `CorruptObjectException`, an `IOException`, with the JGit exception as its cause and the object named
 (`RepositoryReaderTest` of `git-core`). `git-store` keeps no conversion of its own and no main source of it catches
-`ArrayIndexOutOfBoundsException` or `LargeObjectException`: the tree walks of `BranchHold` (`entries`, and the merger
+`ArrayIndexOutOfBoundsException` or `LargeObjectException`: the tree walks of `BranchHold` (`entries`, and the merge
 of `refused` with its read of the merge base), the commit reads of `SignatureVerification` (`check`, `treeOf`,
 `headerOnly`) and `ExplicitSave.readBlob` (through `RepositoryReader.readBlob`) run through the reader too
 (`BranchHoldTest.truncatedMergeBaseTreeKeepsTheJGitCause`, `truncatedPathTreeKeepsTheJGitCause`). The one JGit 8.0.0
