@@ -290,6 +290,9 @@ These follow the foundation code that moves here from its first client (see
 - **Logging.** `CuiLogger` and one `LogRecord` holder per module.
 - **Tests.** JUnit 5, `cui-test-generator` for test data and value ranges, EasyMock for doubles of simple functional
   contracts, ArchUnit (`com.tngtech.archunit:archunit`, test scope, plain JUnit 5 tests) for the rule on domain terms.
+  A test that reads the records of the test log handler (`TestLoggerFactory.getTestHandler().getRecords()`) while
+  another thread may still log, such as a thread of a mock server, reads a copy (`List.copyOf`): the list of
+  `cui-test-juli-logger` 2.1.4 is a `Collections.synchronizedList`, which guards a copy and not an iteration.
 - **Dependencies.**
   - Third-party dependencies stay out of the lower modules: a consumer of `git-core` alone pulls none of the
     dependencies of `git-store`, `git-forms`, `git-timestamp`, `git-directory` or `git-messaging`.
