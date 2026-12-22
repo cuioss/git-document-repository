@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-25",
+  "slug": "git-core-client-gaps",
+  "workstream": "WS-02",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "25-git-core-client-gaps",
+  "pr": "#199",
+  "landing": "landings/PLAN-25.md",
+  "seq": 25
+}

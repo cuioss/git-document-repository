@@ -3,7 +3,7 @@
 epic: libraries-iteration-2
 workstream: WS-04
 
-> Staged plan spec — one shippable unit of work, ready for `/plan-marshall` hand-off. This spec is SELF-SUFFICIENT:
+> Staged plan spec — one shippable unit of work, ready for the `/land-spec` hand-off. This spec is SELF-SUFFICIENT:
 > the emitted command is a one-line pointer and carries no brief. See
 > `persona-plan-orchestrator/standards/orchestration-model.md` for the tier and hand-off contract.
 
@@ -52,6 +52,14 @@ code; those marked `git-store` change that module:
 - what `dueNotifications` returns for a deadline whose document has left the state, several occurrences in one window,
   and a date set into the past.
 
+## Inbound from PLAN-09's landing (2026-12-22)
+
+PLAN-09 shipped `git-messaging` as PR #197 (`fcc5d737`); read it at `main` before building on it. The channel of this
+plan implements `MessageChannel` for `internal` and receives the sealed `Delivery.Internal`, which carries the
+sender's `Caller` and the `Attestation` (D25, ADR-0014: only the `internal` mapping receives them). `send` keeps no
+record of an earlier send: an application leaves out the types a `SendReceipt` reports as used (a receipt-taking `send`
+is not staged). `TypedLink` is `de.cuioss.git.document.store.TypedLink` (D26). No file surface is added.
+
 ## Standing Constraints
 
 - **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
@@ -79,7 +87,7 @@ code; those marked `git-store` change that module:
   OPERATOR'S SELECTION — the question tool names each finding key, the progress record records the selection as
   `operator-selected: {issue-key}: {reason}`, and the key is transmitted through
   `plan-marshall:workflow-integration-sonar:sonar_rest transition --issue-key {key} --transition {falsepositive|wontfix}`.
-  The lane never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
+  The run never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
   remaining key operator-selected; an `undecidable` read blocks.
 
 ## Done when
@@ -110,7 +118,7 @@ code; those marked `git-store` change that module:
 ## Hand-Off Command
 
 ```text
-/plan-marshall task="implement .plan/orchestrator/libraries-iteration-2/plans/PLAN-10-messaging-inbox.md"
+claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-10-messaging-inbox.md effort=high"
 ```
 
 ## Write-Boundary

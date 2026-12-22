@@ -3,7 +3,7 @@
 epic: libraries-iteration-2
 workstream: WS-07
 
-> Staged plan spec — one shippable unit of work, ready for `/plan-marshall` hand-off. This spec is SELF-SUFFICIENT:
+> Staged plan spec — one shippable unit of work, ready for the `/land-spec` hand-off. This spec is SELF-SUFFICIENT:
 > the emitted command is a one-line pointer and carries no brief. See
 > `persona-plan-orchestrator/standards/orchestration-model.md` for the tier and hand-off contract.
 
@@ -32,7 +32,7 @@ the tag catalogs, the catalog search and the tags a person entry carries through
    checks every attempt against the tip (the reference resolves, its catalog is a tag catalog that applies to
    `persons`, its `cardinality` holds, a retired tag may stay and is never newly assigned, apart from the window of
    GDR-DIR-11), takes an `Attestation` like every write of the directory, and leaves the periodic confirmation as it is.
-   The name and the shape of the call are decided at outline and put to the owner when the spec does not settle them.
+   The name and the shape of the call are decided before the code and put to the owner when the spec does not settle them.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java:java-security
    - Persona: implementer
 3. **Documentation.** `git-directory` `design.adoc`, `usage.adoc` (the tag field of a catalog entry and the tag write,
@@ -62,7 +62,7 @@ the tag catalogs, the catalog search and the tags a person entry carries through
   OPERATOR'S SELECTION — the question tool names each finding key, the progress record records the selection as
   `operator-selected: {issue-key}: {reason}`, and the key is transmitted through
   `plan-marshall:workflow-integration-sonar:sonar_rest transition --issue-key {key} --transition {falsepositive|wontfix}`.
-  The lane never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
+  The run never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
   remaining key operator-selected; an `undecidable` read blocks.
 
 ## Done when
@@ -88,10 +88,10 @@ the tag catalogs, the catalog search and the tags a person entry carries through
   - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: git-directory.adoc GDR-DIR-12 (:207) and GDR-DIR-15 (:268) still carry 'NOTE: Not met: design, implemented by PLAN-19' (:228, :283); PLAN-07 added GDR-DIR-16 to 18. Earlier evidence: doc/requirements/git-directory.adoc GDR-DIR-12 (third bullet) and GDR-DIR-15 read 2026-12-16; GDR-DIR-15 NOTE says implemented by PLAN-19; PLAN-19 spec deliverables 3 and 4 read: catalogs, search, person tags only
 - HYPOTHESIS: `CatalogSnapshot` reads a catalog entry into `CatalogEntry` with free `fields`, and PLAN-19 deliverable 3
   moves `color` and `icon` out of `fields`; whether `tags` can follow the same path without a second read is to be
-  confirmed at outline.
+  confirmed before building on it.
   - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: CatalogEntry.java:43-44 has no tags component, and 'tags' occurs in no main source of git-directory or in PersonEntry.java. Earlier evidence: CatalogSnapshot.java:824-829 builds CatalogEntry with application fields in a LinkedHashMap; CatalogEntry.java:43-44 has no tags or display component; whether tags can follow the color/icon path without a second read stays an outline question
 - HYPOTHESIS: the existing person-entry write `save` of PLAN-19 deliverable 4 cannot change tags alone, so deliverable 2
-  is a call of its own; confirm or refute at outline.
+  is a call of its own; confirm or refute before building on it.
   - verdict: unverifiable | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: GitPersonDirectory.java at 0e1620d9 has create, bind, saveUnbound and contacts but no tag field ('tags' occurs in no main source); PLAN-19 deliverable 4 has not landed. Earlier evidence: forward claim on PLAN-19 deliverable 4, not landed at 93e48158; GitPersonDirectory.java at HEAD has create, bind, saveUnbound and attested writes but no tag field
 
 ## Expected Surface
@@ -113,7 +113,7 @@ the tag catalogs, the catalog search and the tags a person entry carries through
 ## Hand-Off Command
 
 ```text
-/plan-marshall task="implement .plan/orchestrator/libraries-iteration-2/plans/PLAN-26-tags-on-catalog-entries.md"
+claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-26-tags-on-catalog-entries.md effort=high"
 ```
 
 ## Write-Boundary

@@ -3,7 +3,7 @@
 epic: libraries-iteration-2
 workstream: WS-02
 
-> Staged plan spec — one shippable unit of work, ready for `/plan-marshall` hand-off. This spec is SELF-SUFFICIENT:
+> Staged plan spec — one shippable unit of work, ready for the `/land-spec` hand-off. This spec is SELF-SUFFICIENT:
 > the emitted command is a one-line pointer and carries no brief. See
 > `persona-plan-orchestrator/standards/orchestration-model.md` for the tier and hand-off contract.
 
@@ -92,7 +92,7 @@ PR #163 (`491e90ec`, the PLAN-17 rework) put every read of a commit, object, blo
 `isMergedInto`, `readBlob`), and it moved the walks above: the `RevFilter.MERGE_BASE` walks are now in `BranchHold.java:875`,
 `SaveTrees.java:126` (was `ExplicitSave`) and, in `git-forms`, `CloneReader.java:366`, each its own walk. Deliverable 1's
 merge-base read replaces all three, so the three modules take the one shared implementation. `RepositoryReader` is still
-without a merge-base read, a blame and a path prefix on `snapshot`; re-read it at `main` before outline.
+without a merge-base read, a blame and a path prefix on `snapshot`; re-read it at `main` before building on it.
 
 ## Inbound from PLAN-21's landing (2026-12-17)
 
@@ -110,6 +110,13 @@ The owner decided that PLAN-27 (JGit `8.0.0.202612020050-r`, compile target Java
 JGit source at 8.0.0: `ReflogWriter`, `FetchProcess`, `FileRepository`, `RevCommit` and `PackedBatchRefUpdate` differ
 from 7.8.1, and the release changes blame (`BlameCache` with ignored revisions, among others), so deliverable 2 verifies
 `BlameCommand` there. Every JGit line number and claim above that names 7.8.1 is re-read.
+
+## Inbound from PR #191 (2026-12-22)
+
+PR #191 (`5412d426`, the PLAN-27 follow-up) changed `InCoreMerger` (`attempt` now serves `BranchHold.refused`, so the
+copy of the merge rules in `BranchHold` named in PLAN-23's note above is gone) and removed the JGit 7.8 history from the
+documents of `git-core`, `git-store`, `git-forms` and `git-testing`. Re-read `InCoreMerger`, `BranchHold` and
+`git-core/doc/design.adoc` at `main` before deliverable 1 builds on them. No file surface is added.
 
 ## Standing Constraints
 
@@ -138,7 +145,7 @@ from 7.8.1, and the release changes blame (`BlameCache` with ignored revisions, 
   OPERATOR'S SELECTION — the question tool names each finding key, the progress record records the selection as
   `operator-selected: {issue-key}: {reason}`, and the key is transmitted through
   `plan-marshall:workflow-integration-sonar:sonar_rest transition --issue-key {key} --transition {falsepositive|wontfix}`.
-  The lane never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
+  The run never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
   remaining key operator-selected; an `undecidable` read blocks.
 
 ## Done when
@@ -167,8 +174,8 @@ from 7.8.1, and the release changes blame (`BlameCache` with ignored revisions, 
   - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: JGitRepositoryOperations.readFile 856-865 answers NOT_A_REPOSITORY for a non-bare cache
 - OBSERVED: `GitOutcome` names none of `NO_COMMON_ANCESTOR`, `BINARY_FILE`, `RANGE_REFUSED`, `PATH_NOT_FOUND`, `UNAVAILABLE` (`GitOutcome.java` at `9f9acab`).
   - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: GitOutcome constants: none of NO_COMMON_ANCESTOR, BINARY_FILE, RANGE_REFUSED, PATH_NOT_FOUND, UNAVAILABLE
-- HYPOTHESIS: a `switch` over `GitOutcome` in `git-store`, `git-forms` or `git-directory` has no default branch and needs one arm per new constant — confirm or refute at `StoreResult.java` 114 and the mapping sites (verify-at-outline).
-- HYPOTHESIS: the JGit version in `pom.xml` offers `BlameCommand` with rename following and `RevFilter.MERGE_BASE` with a stable order for a criss-cross history — confirm or refute against the JGit source of that version (verify-at-outline).
+- HYPOTHESIS: a `switch` over `GitOutcome` in `git-store`, `git-forms` or `git-directory` has no default branch and needs one arm per new constant — confirm or refute at `StoreResult.java` 114 and the mapping sites (verify before building on it).
+- HYPOTHESIS: the JGit version in `pom.xml` offers `BlameCommand` with rename following and `RevFilter.MERGE_BASE` with a stable order for a criss-cross history — confirm or refute against the JGit source of that version (verify before building on it).
 - Verify-first clause: the client's statements about `pm-provider-git` (its tie-break, its refusal rules, its tests and ADRs) are leads, not facts; the plan reads the behaviour it is asked for from the requests and from the tests it writes.
 
 ## Expected Surface
@@ -191,9 +198,6 @@ from 7.8.1, and the release changes blame (`BlameCache` with ignored revisions, 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-22, PLAN-27
-- Overlaps with: PLAN-21 (binary content) on the `git-core` sources, `doc/requirements/git-core.adoc` and `git-core/doc/`:
-  the two do not run together, and whichever runs second takes the next free `GDR-CORE-n` numbers and re-reads the
-  other's types. PLAN-21 waits for PLAN-17, so this plan can ship first.
 - Overlaps with: PLAN-04 (`git-forms`), PLAN-06 (`git-directory`, `PersonDirectory.java`) and PLAN-23 (`git-store`
   sources) only where a caller of the changed `git-core` types is adapted, and every plan on `AGENTS.md` (separate
   per-module paragraphs). Emit it when the scope has a free slot and no running plan holds the same caller files.
@@ -203,7 +207,7 @@ from 7.8.1, and the release changes blame (`BlameCache` with ignored revisions, 
 ## Hand-Off Command
 
 ```text
-/plan-marshall task="implement .plan/orchestrator/libraries-iteration-2/plans/PLAN-25-git-core-client-gaps.md"
+claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-25-git-core-client-gaps.md effort=high"
 ```
 
 ## Write-Boundary

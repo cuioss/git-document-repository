@@ -3,7 +3,7 @@
 epic: libraries-iteration-2
 workstream: WS-06
 
-> Staged plan spec — one shippable unit of work, ready for `/plan-marshall` hand-off. This spec is SELF-SUFFICIENT:
+> Staged plan spec — one shippable unit of work, ready for the `/land-spec` hand-off. This spec is SELF-SUFFICIENT:
 > the emitted command is a one-line pointer and carries no brief. See
 > `persona-plan-orchestrator/standards/orchestration-model.md` for the tier and hand-off contract.
 
@@ -59,15 +59,26 @@ link form is dropped unless the owner decides otherwise in deliverable 1.
 6. BranchHold follow-up from PLAN-23's landing (two majors, 2026-12-15): bound the cost of a held branch and take the merge-restore rules from git-core
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
+7. A listed path an ignore rule excludes is never left out silently (PLAN-25 landing L3-1, operator 2026-12-22). `WorktreeOperations.commit` with listed paths stages through `AddCommand` without force (`ListedPaths.stage`), so an untracked listed path that `.gitignore` (or `info/exclude`, `core.excludesFile`) excludes is skipped and the call answers `OK` without it, or `NOTHING_TO_COMMIT` when it is the only path. The call refuses such a path before anything is staged, with a detail naming its place in the list and never the path, or stages it deliberately; the plan chooses, states the choice in the Javadoc of `commit`, `git-core/doc/design.adoc` and GDR-CORE-20, and verifies the JGit 8.0.0 `AddCommand` behaviour against its source, naming the version
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java:javadoc
+   - Persona: implementer
 
 ## Inbound from PR #163's landing (2026-12-16)
 
 Re-read at `491e90ec`: the hypothesis that the in-memory index can answer which repository holds a document key across
 several sources is false. `StoreIndex` is the index of one repository (`StoreIndex.java:54`, one alias and one writer at
 `open`), its `sources()` are branches of that repository, and `DocumentKey` carries no alias. A lookup across
-repositories is new work, with one index per alias as the starting point; the outline decides its shape. PR #163 also
+repositories is new work, with one index per alias as the starting point; the run decides its shape and records it in the landing. PR #163 also
 moved every commit and tree read of `BranchHold` to `RepositoryReader`, so deliverable 6 starts from that code (the
 merge-restore copy and the merge-base walk, `BranchHold.java:875`, are still its own).
+
+## Inbound from PLAN-09's and PLAN-25's landings (2026-12-22)
+
+`TypedLink` moved to `git-store` (D26, PR #197): it is `de.cuioss.git.document.store.TypedLink`, its `parse` answers a
+`StoreResult` (`MALFORMED`), and `git-forms` keeps `INVALID` at the field; deliverable 3 changes it there. PR #191
+(`5412d426`) is merged, and PR #199 (`da05a2b5`) put the merge-base walk of `BranchHold` onto
+`RepositoryReader.mergeBases` of `git-core` (`BranchHold.java:872`); re-read `BranchHold`, `InCoreMerger` and
+`ReferenceUpdates` at `main` before deliverable 6 builds on them. No file surface is added.
 
 ## Standing Constraints
 
@@ -95,7 +106,7 @@ merge-restore copy and the merge-base walk, `BranchHold.java:875`, are still its
   OPERATOR'S SELECTION — the question tool names each finding key, the progress record records the selection as
   `operator-selected: {issue-key}: {reason}`, and the key is transmitted through
   `plan-marshall:workflow-integration-sonar:sonar_rest transition --issue-key {key} --transition {falsepositive|wontfix}`.
-  The lane never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
+  The run never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
   remaining key operator-selected; an `undecidable` read blocks.
 
 ## Done when
@@ -109,6 +120,7 @@ merge-restore copy and the merge-base walk, `BranchHold.java:875`, are still its
   readable at the old repository, and one link resolves to both; the retention listing names the documents per
   repository.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`; A test fetches repeatedly onto a branch that stays held and shows, by the number of commits verified or walked, that a later fetch does not verify the whole history again (at c4fcfe23 `BranchHold` line 619 restarts `decide` over the whole history on every fetch and save attempt while the hold lasts); a test shows a merge commit outside the restricted key's paths restored or kept held by the same rule as `InCoreMerger.merge` applies, from one shared implementation in `git-core`, so that `BranchHold.merged`, `threeWay`, `mergeBases` and `baseEntries` (lines 815-906 at c4fcfe23) no longer hold a copy of it, and the check of that merge writes no object into the clone (`BranchHold.refused` line 849 inserts the empty tree and the merged tree today); a test pins the merge rules for a file/directory clash and a mode-only change on both sides; the owner's repository-pattern rule (one shared reader or implementation in git-core) holds for the restore rules.
+- A test lists a tracked changed path and an untracked path an ignore rule excludes, and fails at `main` (the call answers `OK` without the ignored path); with the change the call refuses the ignored path before anything is staged, or commits it, as the Javadoc of `commit`, the design of GDR-CORE-20 and GDR-CORE-20 itself state; a second test covers the ignored path listed alone
 
 ## Claim Labels
 
@@ -118,9 +130,9 @@ merge-restore copy and the merge-base walk, `BranchHold.java:875`, are still its
   - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: RepositoryRegistry.java:33 one alias, find(String alias) at 130
 - OBSERVED: a kind names a repository alias of the registry (`KindConfiguration.java` 73 at `d48de1c`).
   - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: Kind.java:32,40 repository is a registry alias; KindConfiguration.java:424 refuses an unknown alias
-- HYPOTHESIS: the registry entry has no path inside the repository — confirm or refute at the entry record of `RepositoryRegistry` and `StoreConfiguration` (verify-at-outline).
+- HYPOTHESIS: the registry entry has no path inside the repository — confirm or refute at the entry record of `RepositoryRegistry` and `StoreConfiguration` (verify before building on it).
   - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: StoreRepository.java:41 record StoreRepository(alias, remote, confidentiality, retention): no path inside the repository
-- HYPOTHESIS: the in-memory index can answer which repository holds a document key across several sources — confirm or refute at `StoreIndex` and `DocumentKey` (verify-at-outline).
+- HYPOTHESIS: the in-memory index can answer which repository holds a document key across several sources — confirm or refute at `StoreIndex` and `DocumentKey` (verify before building on it).
   - verdict: contradicted | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: StoreIndex.java:54 is the index of one repository; DocumentKey.java:33 carries no alias; no cross-repository lookup exists; spec carries an inbound note of 2026-12-16
 - Verify-first clause: the line numbers Audit Notary cites in its message were read at `0f7c7f8` and have moved since PLAN-01's documents; Audit Notary's statements about its own repository are leads, not facts.
 
@@ -145,11 +157,16 @@ merge-restore copy and the merge-base walk, `BranchHold.java:875`, are still its
 - OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/BranchHoldTest.java`
 - OBSERVED: `git-core/src/main/java/de/cuioss/git/document/core/InCoreMerger.java`
 - OBSERVED: `git-core/src/test/java/de/cuioss/git/document/core/InCoreMergerTest.java`
+- OBSERVED: `git-core/src/main/java/de/cuioss/git/document/core/worktrees/ListedPaths.java`
+- OBSERVED: `git-core/src/main/java/de/cuioss/git/document/core/worktrees/WorktreeOperations.java`
+- OBSERVED: `git-core/src/test/java/de/cuioss/git/document/core/worktrees/`
+- OBSERVED: `git-core/doc/design.adoc` [append]
+- OBSERVED: `doc/requirements/git-core.adoc` [append]
 
 ## Inbound from PLAN-27's landing (2026-12-22)
 
 A follow-up session of the JGit 8.0.0 move, pull request #191 (`fix/branch-hold-merger-resources`, open when this was written,
-re-read at `main` before outline), takes `BranchHold.refused` onto a new public `InCoreMerger.attempt(Repository, baseTree,
+re-read at `main` before building on it), takes `BranchHold.refused` onto a new public `InCoreMerger.attempt(Repository, baseTree,
 ours, theirs)` of `git-core`, which closes the merger's inserter and reader however the merge ends and refuses a tree line
 that names no tree. The leak and the missing tree-type check the three-layer reading found in `BranchHold.refused` are
 therefore not this plan's. What stays for deliverable 6: (1) #191's description says a merge without a merge base still
@@ -170,7 +187,7 @@ escapes). No new surface.
 ## Hand-Off Command
 
 ```text
-/plan-marshall task="implement .plan/orchestrator/libraries-iteration-2/plans/PLAN-24-logical-aliases-and-path-links.md"
+claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-24-logical-aliases-and-path-links.md effort=high"
 ```
 
 ## Write-Boundary
