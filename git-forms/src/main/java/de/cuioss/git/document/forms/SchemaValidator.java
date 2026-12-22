@@ -130,6 +130,8 @@ public final class SchemaValidator {
         Objects.requireNonNull(schema, "schema");
         Objects.requireNonNull(data, "data");
         Prepared prepared = schema.prepared();
+        // the data model holds for the whole data, also for the reserved block the validator does not see
+        DataNode.requireDataModel(data);
         Validator.Result result = prepared.validator().validate(prepared.uri(),
                 DataNode.root(Reserved.without(data, schema.splitProperties())));
         if (result.isValid()) {

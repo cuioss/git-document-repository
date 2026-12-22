@@ -17,6 +17,7 @@ package de.cuioss.git.document.forms;
 
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -73,13 +74,34 @@ final class StateMerge {
         }
         Map<String, @Nullable Object> block = tip == null ? new LinkedHashMap<>() : Reserved.block(tip);
         block.put(Reserved.STATE_KEY, state);
-        if (files.isEmpty()) {
+        @Nullable Object malformed = malformedFiles(held, draft);
+        if (malformed != null) {
+            // kept as it is, so the check of the attached files refuses the save at the entries
+            block.put(Reserved.FILES_KEY, malformed);
+        } else if (files.isEmpty()) {
             block.remove(Reserved.FILES_KEY);
         } else {
             block.put(Reserved.FILES_KEY, files);
         }
         result.put(Reserved.KEY, block);
         return result;
+    }
+
+    /**
+     * The entries of the attached files of the first of the given files that holds them as something else than a
+     * mapping, which no merge per id can read.
+     *
+     * @return the value, or {@code null} when each file holds a mapping or no entries
+     */
+    private static @Nullable Object malformedFiles(Map<String, @Nullable Object> held,
+            Map<String, @Nullable Object> draft) {
+        for (Map<String, @Nullable Object> file : List.of(held, draft)) {
+            @Nullable Object entries = Reserved.get(file, Reserved.FILES_KEY);
+            if (entries != null && !(entries instanceof Map<?, ?>)) {
+                return entries;
+            }
+        }
+        return null;
     }
 
     /** Takes into the result the draft's value of every key the draft changed against the base. */

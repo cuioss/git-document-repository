@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.Set;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -50,6 +51,9 @@ final class AttachmentChecks {
 
     /** The message of a file below {@value DocumentLayout#FILES_DIRECTORY} that no entry names. */
     static final String NO_ENTRY = "attachment: a file without an entry";
+
+    /** The message for a file below the directory of the attached files that is no regular or executable file. */
+    static final String NOT_A_FILE = "attachment: not a regular file";
 
     private AttachmentChecks() {
     }
@@ -80,6 +84,26 @@ final class AttachmentChecks {
         }
         if (!unnamed.isEmpty()) {
             violations.add(new Violation(POINTER, NO_ENTRY));
+        }
+        return violations;
+    }
+
+    /**
+     * Checks the entries of the attached files against the files of an attempt and the modes of those files: a file
+     * that is neither a regular nor an executable file, a symbolic link for example, cannot be opened as an attached
+     * file and is a violation, whatever its entry says. No content is read.
+     *
+     * @param data  the data of the attempt, which hold the entries under the reserved key
+     * @param files the mode per name of the files the attempt holds below the directory of the attached files,
+     *              relative to it
+     * @return the violations of {@link #violations(Map, Collection)}, and one with {@value #NOT_A_FILE} when a file has
+     *         another mode
+     */
+    static List<Violation> violations(Map<String, ?> data, Map<String, GitTreeEdit.Mode> files) {
+        List<Violation> violations = new ArrayList<>(violations(data, files.keySet()));
+        if (files.values().stream().anyMatch(
+                mode -> mode != GitTreeEdit.Mode.REGULAR_FILE && mode != GitTreeEdit.Mode.EXECUTABLE_FILE)) {
+            violations.add(new Violation(POINTER, NOT_A_FILE));
         }
         return violations;
     }

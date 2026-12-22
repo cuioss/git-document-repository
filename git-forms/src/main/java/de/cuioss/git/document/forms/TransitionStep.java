@@ -484,8 +484,8 @@ final class TransitionStep implements SaveStep {
     private Optional<Refusal> checkAttachments(Map<String, @Nullable Object> values, Attempt attempt, String name) {
         String directory = Objects.requireNonNull(output.layout().directory(name).value(), "a key is a name segment")
                 + "/" + DocumentLayout.FILES_DIRECTORY;
-        List<String> files = attempt.blobIds(directory).keySet().stream()
-                .map(path -> path.substring(directory.length() + 1)).toList();
+        Map<String, GitTreeEdit.Mode> files = new LinkedHashMap<>();
+        attempt.modes(directory).forEach((path, mode) -> files.put(path.substring(directory.length() + 1), mode));
         List<Violation> violations = AttachmentChecks.violations(values, files);
         if (violations.isEmpty()) {
             return Optional.empty();

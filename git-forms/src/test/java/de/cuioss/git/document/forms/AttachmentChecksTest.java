@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Ulid;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -75,6 +76,22 @@ class AttachmentChecksTest {
                                 new Violation("/gdr/files", "attachment: a file without an entry")),
                         AttachmentChecks.violations(data(entries(PDF)), List.of(PDF.id() + ".txt")),
                         "a file of the same ULID under another extension is not the file of the entry"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-3: a file that is no regular or executable file is a violation, whatever its entry says")
+    void fileOfAnotherMode() {
+        Map<String, GitTreeEdit.Mode> opened = new LinkedHashMap<>();
+        opened.put(PDF.id() + ".pdf", GitTreeEdit.Mode.REGULAR_FILE);
+        opened.put(PLAIN.id(), GitTreeEdit.Mode.EXECUTABLE_FILE);
+        Map<String, GitTreeEdit.Mode> link = Map.of(PDF.id() + ".pdf", GitTreeEdit.Mode.SYMLINK);
+
+        assertAll(
+                () -> assertEquals(List.of(), AttachmentChecks.violations(data(entries(PDF, PLAIN)), opened),
+                        "a regular and an executable file are opened as attached files"),
+                () -> assertEquals(List.of(new Violation("/gdr/files", "attachment: not a regular file")),
+                        AttachmentChecks.violations(data(entries(PDF)), link),
+                        "a symbolic link has its entry and is refused all the same"));
     }
 
     @Test

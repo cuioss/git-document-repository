@@ -52,7 +52,6 @@ final class SchemaChecks {
     private static final String PROPERTIES = "properties";
     private static final String PATTERN = "pattern";
     private static final String PATTERN_PROPERTIES = "patternProperties";
-    private static final String ALL_OF = "allOf";
 
     /** The reason of a schema that declares the reserved key as a property of the document or of a split part. */
     static final String RESERVED = DocumentLayout.RESERVED_KEY
@@ -439,7 +438,11 @@ final class SchemaChecks {
         return null;
     }
 
-    /** Whether a schema names the reserved key, itself or through a referenced or an {@code allOf} schema. */
+    /**
+     * Whether a schema names the reserved key, itself or in a schema it applies to the same value: a referenced one,
+     * or a sub-schema of a keyword of {@link InPlaceCycles#IN_PLACE}, whichever branch the data would take. A schema
+     * of a property is a schema of another value and is not followed.
+     */
     private static boolean declaresReserved(SchemaResources resources, Map<?, ?> schema, Set<Object> visited) {
         Deque<Map<?, ?>> pending = new ArrayDeque<>();
         pending.push(schema);
@@ -456,7 +459,9 @@ final class SchemaChecks {
                 return true;
             }
             FormSchema.targets(resources, current).forEach(pending::push);
-            FormSchema.subSchemas(ALL_OF, current.get(ALL_OF)).forEach(pending::push);
+            for (String keyword : InPlaceCycles.IN_PLACE) {
+                FormSchema.subSchemas(keyword, current.get(keyword)).forEach(pending::push);
+            }
         }
         return false;
     }

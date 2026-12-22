@@ -112,6 +112,26 @@ class StateMergeTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-3: entries of attached files that are no mapping are kept, for the check of the save to refuse")
+    void malformedEntriesAreKept() {
+        var tip = Map.<String, Object>of(GDR, Map.of("state", "draft"));
+        var malformedTip = Map.<String, Object>of(GDR, Map.of("state", "draft", "files", 7));
+        var malformedDraft = Map.<String, Object>of(GDR, Map.of("state", "draft", "files", "invalid"));
+        var merged = StateMerge.merge(tip, malformedDraft, tip, "review");
+
+        assertAll(
+                () -> assertEquals(Map.of(GDR, Map.of("state", "review", "files", "invalid")),
+                        StateMerge.merge(null, malformedDraft, Map.of(), "review"), "of a draft without a tip"),
+                () -> assertEquals(Map.of(GDR, Map.of("state", "review", "files", "invalid")), merged,
+                        "of a draft, where the tip holds no entries"),
+                () -> assertEquals(Map.of(GDR, Map.of("state", "review", "files", 7)),
+                        StateMerge.merge(malformedTip, tip, tip, "review"), "of the tip"),
+                () -> assertEquals(List.of(new Violation("/gdr/files", AttachmentChecks.NOT_AN_ENTRY)),
+                        AttachmentChecks.violations(merged, List.of()),
+                        "the check of the save sees the value and refuses it"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-3: a draft writes no other key of the reserved block, and no files when none is left")
     void draftWritesNoOtherReservedKey() {
         var base = Map.<String, Object>of(GDR, Map.of("state", "draft", "files", Map.of("A", entry("a.pdf"))));

@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -81,6 +82,29 @@ class ReservedKeyTest {
                             """
                                     { "allOf": [ { "properties": { "title": { "type": "string" } } },
                                                  { "properties": { "gdr": { "type": "string" } } } ] }"""),
+                    Arguments.of("a property of the document inside anyOf",
+                            """
+                                    { "anyOf": [ { "properties": { "gdr": { "type": "string" } } } ] }"""),
+                    Arguments.of("a property of the document inside oneOf",
+                            """
+                                    { "oneOf": [ { "properties": { "title": { "type": "string" } } },
+                                                 { "properties": { "gdr": { "type": "string" } } } ] }"""),
+                    Arguments.of("a property of the document inside not",
+                            """
+                                    { "not": { "properties": { "gdr": { "type": "string" } } } }"""),
+                    Arguments.of("a property of the document inside a conditional branch",
+                            """
+                                    { "if": { "properties": { "title": { "const": "First" } } },
+                                      "then": { "properties": { "title": { "type": "string" } } },
+                                      "else": { "properties": { "gdr": { "type": "string" } } } }"""),
+                    Arguments.of("a property of the document inside dependentSchemas",
+                            """
+                                    { "dependentSchemas": {
+                                        "title": { "properties": { "gdr": { "type": "string" } } } } }"""),
+                    Arguments.of("a property of a split part inside anyOf",
+                            """
+                                    { "properties": { "details": { "type": "object", "gdr-split": true,
+                                        "anyOf": [ { "properties": { "gdr": { "type": "string" } } } ] } } }"""),
                     Arguments.of("a property of a split part behind a reference",
                             """
                                     { "properties": { "details": { "type": "object", "gdr-split": true,
@@ -153,6 +177,19 @@ class ReservedKeyTest {
                     () -> assertEquals(new ValidationResult.Valid(), validator.required(schema, data),
                             "nor a mandatory field"),
                     () -> assertEquals(before, data, "the data keeps its block"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-3: a value outside the data model below the block is refused as anywhere else")
+        void dataModelHoldsBelowTheBlock() {
+            var schema = SchemaValidatorTest.schema("{}");
+            Map<String, Object> data = Map.of("title", "First", "gdr", Map.of("state", new StringBuilder("review")));
+
+            assertAll(
+                    () -> assertThrows(IllegalArgumentException.class, () -> validator.validate(schema, data),
+                            "the validator does not see the block, the data model still holds for it"),
+                    () -> assertThrows(IllegalArgumentException.class, () -> validator.required(schema, data),
+                            "as for the mandatory fields"));
         }
 
         @Test

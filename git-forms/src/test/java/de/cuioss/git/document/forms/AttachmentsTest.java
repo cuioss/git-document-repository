@@ -386,6 +386,28 @@ class AttachmentsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-3: an attached file replaced by a symbolic link is refused at the save, no content read")
+    void symbolicLinkIsRefused(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        try (var fixture = open(remote)) {
+            var attachments = attachments(fixture);
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "edit", fields(key, "First")));
+            var attachment = attached(attachments.attach(AUTHOR, key, "a.pdf", PDF, stream(CONTENT), CONTENT.length,
+                    "Attach"));
+
+            var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(new GitTreeEdit.Put(
+                    attachments.path(key, attachment), bytes("elsewhere"), GitTreeEdit.Mode.SYMLINK)));
+
+            var refused = assertInstanceOf(DocumentTransitions.Result.Refused.class, result,
+                    () -> "refused: " + result.outcome() + " " + result.detail());
+            assertEquals(List.of(new Violation("/gdr/files", "attachment: not a regular file")),
+                    assertInstanceOf(ValidationResult.Invalid.class, refused.findings()).violations(),
+                    "a file that cannot be opened as an attached file");
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-3: a draft write between the read and the write of an attach is kept, the entry applied onto it")
     void overtakenDraftWriteIsKept(@Remote LocalRemote remote) {
         seedMain(remote);
