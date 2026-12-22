@@ -118,7 +118,7 @@ class CredentialEndToEndTest {
         cache = temp.resolve(TestCommits.name() + ".git");
         assertTrue(operations.initCache(cache).isOk(), "the cache repository is initialised");
         try (Repository repository = new FileRepositoryBuilder().setGitDir(cache.toFile()).setMustExist(true)
-                .build()) {
+                     .build()) {
             var config = repository.getConfig();
             config.setBoolean(HttpConfig.HTTP, null, HttpConfig.SSL_VERIFY_KEY, false);
             config.setEnum(HttpConfig.HTTP, null, HttpConfig.FOLLOW_REDIRECTS_KEY,
@@ -206,7 +206,7 @@ class CredentialEndToEndTest {
         var requests = requests(server);
         assertAll(
                 () -> assertEquals(GitResult.of(GitOutcome.REFUSED_BY_POLICY,
-                        "redirect to " + REDIRECT_HOST + " is outside the remote policy"), result,
+                                "redirect to " + REDIRECT_HOST + " is outside the remote policy"), result,
                         "the redirect is refused by its host"),
                 () -> assertEquals(2, requests.size(),
                         "the request that is asked for credentials and the one that carries them, no third"),
@@ -276,7 +276,7 @@ class CredentialEndToEndTest {
         assertAll(
                 () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, result.outcome(), "the redirect is refused"),
                 () -> assertEquals(List.of(ACCEPTED), requests.stream()
-                        .map(request -> request.getHeaders().get(AUTHORIZATION)).filter(Objects::nonNull).toList(),
+                                .map(request -> request.getHeaders().get(AUTHORIZATION)).filter(Objects::nonNull).toList(),
                         "the only credentials sent are those of the input"),
                 () -> assertFalse(Objects.requireNonNull(result.detail()).contains(urlUser)
                         || result.detail().contains(urlPassword), "the detail carries no user information"));

@@ -130,7 +130,7 @@ class RepositoryReaderBlameTest {
                 () -> assertEquals(expected, reader.blame(repository, branch, path, null), "by a branch"),
                 () -> assertEquals(expected, reader.blame(repository, tag, path, null), "by an annotated tag"),
                 () -> assertEquals(GitResult.ok(List.of(created.line(1, path), created.line(2, path),
-                        created.line(3, path))), reader.blame(repository, created.id(), path, null),
+                                created.line(3, path))), reader.blame(repository, created.id(), path, null),
                         "at the first commit every line is its own"));
     }
 
@@ -151,11 +151,11 @@ class RepositoryReaderBlameTest {
 
         assertAll(
                 () -> assertEquals(GitResult.ok(List.of(created.line(1, before), created.line(2, before),
-                        created.line(3, before), created.line(4, before))),
+                                created.line(3, before), created.line(4, before))),
                         reader.blame(repository, renamed.id(), after, null),
                         "the commit of the rename changed no line: every line is the first commit's, at its path"),
                 () -> assertEquals(GitResult.ok(List.of(created.line(1, before), created.line(2, before),
-                        created.line(3, before), changed.line(4, after))),
+                                created.line(3, before), changed.line(4, after))),
                         reader.blame(repository, changed.id(), after, null),
                         "a line changed after the rename carries the new path"));
     }
@@ -270,7 +270,7 @@ class RepositoryReaderBlameTest {
                 () -> assertEquals(binary, reader.blame(repository, commit.id(), withNul, new LineRange(9, 9)),
                         "the content is tested before the range"),
                 () -> assertEquals(GitResult.ok(List.of(commit.line(1, withCarriageReturnLineFeed),
-                        commit.line(2, withCarriageReturnLineFeed))),
+                                commit.line(2, withCarriageReturnLineFeed))),
                         reader.blame(repository, commit.id(), withCarriageReturnLineFeed, null),
                         "lines ending in carriage return and line feed are text"));
     }

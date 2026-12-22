@@ -339,7 +339,7 @@ class JGitCacheRepositoryTest {
                             "a path absent at the commit"),
                     () -> assertEquals(noFile, read(commit, DATA), "a directory is no file"),
                     () -> assertEquals(GitResult.of(GitOutcome.NOT_FOUND,
-                            "commit " + absentCommit + " is not in the repository"),
+                                    "commit " + absentCommit + " is not in the repository"),
                             read(absentCommit, DATA + "/" + CSV), "a commit the repository does not hold"),
                     () -> assertEquals(GitResult.of(GitOutcome.NOT_FOUND, "path: not a valid path"),
                             read(commit, ""), "a path that is none"));

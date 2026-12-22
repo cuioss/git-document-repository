@@ -320,8 +320,8 @@ class RepositoryReaderTest {
                     Stream.of("", " ", "/" + name, name + "/", name + "//" + name, "..", "../" + name,
                             name + "/../" + name, name + "/..", ".", "./" + name, name + "/./" + name)
                             .<Executable>map(path -> () ->
-                            assertEquals(GitResult.of(GitOutcome.NOT_FOUND, "path: not a valid path"),
-                                    reader.history(fixture, tip, path, 10), "an invalid path")),
+                                    assertEquals(GitResult.of(GitOutcome.NOT_FOUND, "path: not a valid path"),
+                                            reader.history(fixture, tip, path, 10), "an invalid path")),
                     Stream.<Executable>of(() -> assertEquals(GitResult.of(GitOutcome.NOT_FOUND, "revision: not found"),
                             reader.history(fixture, TestCommits.name(), name, 10), "an unknown revision"))));
         }

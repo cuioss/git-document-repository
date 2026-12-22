@@ -95,10 +95,10 @@ class RepositoryReaderSnapshotTest {
         var listed = files(reader.snapshot(repository, commit.name()));
 
         assertEquals(List.of(
-                new SnapshotFile("a-file", FileKind.REGULAR, regular.name()),
-                new SnapshotFile("b-executable", FileKind.EXECUTABLE, regular.name()),
-                new SnapshotFile("c-link", FileKind.SYMLINK, link.name()),
-                new SnapshotFile("d-submodule", FileKind.GITLINK, submoduleCommit.name())), listed,
+                        new SnapshotFile("a-file", FileKind.REGULAR, regular.name()),
+                        new SnapshotFile("b-executable", FileKind.EXECUTABLE, regular.name()),
+                        new SnapshotFile("c-link", FileKind.SYMLINK, link.name()),
+                        new SnapshotFile("d-submodule", FileKind.GITLINK, submoduleCommit.name())), listed,
                 "every entry with its kind; the absent submodule commit is not read");
     }
 
