@@ -145,8 +145,13 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-13[GDR-CORE-13].
 [#GDR-CORE-14]
 === GDR-CORE-14: Working-Tree Status
 
-* The library must report the status of a working tree as exactly three path sets: `changed` (tracked, modified),
-  `untracked` (present, not tracked) and `deleted` (tracked, missing).
+* The library must report the status of a working tree as exactly five path sets: `changed` (tracked, modified, not in
+  conflict), `untracked` (present, neither tracked nor ignored), `deleted` (tracked, missing), `conflicting` (in an
+  unresolved conflict) and `ignored` (present, excluded by an ignore rule, not tracked).
+* A conflicting path must be in no other set, and so must an ignored path. A path may be in more than one of `changed`,
+  `untracked` and `deleted`.
+* The ignored paths must be reported only when the caller asks for them. An ignored directory must be reported once,
+  its path ending in `/`, without the paths below it.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-14[GDR-CORE-14].
 
@@ -157,6 +162,30 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-14[GDR-CORE-14].
 * The release must start no process (<<GDR-CORE-1>>).
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-15[GDR-CORE-15].
+
+[#GDR-CORE-20]
+=== GDR-CORE-20: Commit of Listed Paths
+
+* The commit of <<GDR-CORE-13>> must take a list of paths. Without a listed path it must carry every change of the
+  working tree.
+* With listed paths it must carry the changes of those paths and no other. An entry of the index outside them must not
+  be committed and must stay staged.
+* A listed path must be refused, before anything is staged, when it:
+** is not repository-relative or leaves the working tree;
+** is a directory;
+** has a parent directory that a symbolic link carries outside the working tree;
+** names a directory of the index or of `HEAD` that the working tree no longer holds as one;
+** lies below a file of the index or of `HEAD`.
+* A symbolic link that replaced a tracked directory must be staged as the link, and the entries of the directory must
+  leave the index.
+* An unresolved conflict entry at or below a listed path must be refused before anything is staged. So must every
+  listed path while a merge, a cherry-pick or a revert is in progress.
+* When the staged state equals `HEAD`, the index must be restored to its state before the call, and the outcome must be
+  that there is nothing to commit.
+* A refusal must name the place of the path in the list, not its text
+  (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+Design: xref:../../git-core/doc/design.adoc#GDR-CORE-20[GDR-CORE-20].
 
 [#GDR-CORE-16]
 == GDR-CORE-16: Bounded Blob Streams
@@ -176,3 +205,62 @@ rebuilds a blob stored as a pack delta in memory to check its type
 (xref:../../git-core/doc/design.adoc#GDR-CORE-16[GDR-CORE-16]). A blob written from a stream is stored whole.
 
 Design: xref:../../git-core/doc/design.adoc#GDR-CORE-16[GDR-CORE-16].
+
+[#GDR-CORE-17]
+== GDR-CORE-17: Merge Base
+
+* The library must name the merge base of two revisions: a commit both histories hold that is no ancestor of another
+  such commit.
+* When there are several, it must name the same one whatever the order of the two revisions and however often it is
+  asked: the one with the latest commit time and, among equal times, the lowest commit id.
+* Two revisions without a common commit must be a distinct outcome.
+* Every merge base a module of this repository computes must come from this one read.
+
+Design: xref:../../git-core/doc/design.adoc#GDR-CORE-17[GDR-CORE-17].
+
+[#GDR-CORE-18]
+== GDR-CORE-18: Blame
+
+* The library must name, for each line of a file at a revision, the commit that last changed the line, with the author
+  and the commit time of that commit and the path the file had in it.
+* It must follow the file across renames.
+* The caller may ask for a range of lines. A range that does not lie within the file must be a distinct outcome.
+* A file with binary content must be a distinct outcome.
+* A file larger than the library's limit for a file read into memory must be refused unread.
+
+Design: xref:../../git-core/doc/design.adoc#GDR-CORE-18[GDR-CORE-18].
+
+[#GDR-CORE-19]
+== GDR-CORE-19: Tree Listing with Kinds and Prefix
+
+* The snapshot of <<GDR-CORE-9>> must list every entry of the tree that is no directory, with the id of its object and
+  its kind: regular file, executable file, symbolic link or gitlink.
+* The caller may restrict a snapshot to the entries at or below a path prefix.
+* A prefix must be read as a literal path, never as a pattern: a prefix that holds a glob character or is no
+  repository-relative path must be refused.
+
+Design: xref:../../git-core/doc/design.adoc#GDR-CORE-19[GDR-CORE-19].
+
+[#GDR-CORE-21]
+== GDR-CORE-21: Credential on the Fetch of One Commit
+
+* The fetch of one commit of <<GDR-CORE-8>> must take a credential per call. Without one it must be anonymous.
+* The library must not store the credential (<<GDR-CORE-7>>).
+* A credential must be sent over `https` only: a URL of another scheme given with a credential must be refused, nothing
+  sent.
+* A credential must reach the host of the URL only: a redirect to another host must not carry it.
+* A credential must appear in no log line, no result detail, no exception message and no string form of the input
+  (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+Design: xref:../../git-core/doc/design.adoc#GDR-CORE-21[GDR-CORE-21].
+
+[#GDR-CORE-22]
+== GDR-CORE-22: Reading a File of Any Git Directory
+
+* The library must read the content of one file at a given commit (<<GDR-CORE-8>>) from the git directory of any
+  repository, bare or not.
+* A commit the repository does not hold and a path at which the commit holds no file must be two distinct outcomes.
+* The list of outcomes must hold one for an answer that could not be produced whole, for an operation a consumer
+  composes from those of the library.
+
+Design: xref:../../git-core/doc/design.adoc#GDR-CORE-22[GDR-CORE-22].

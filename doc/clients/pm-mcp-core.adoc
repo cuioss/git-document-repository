@@ -110,13 +110,27 @@ The module has grown by about 3,400 lines of production code since the inventory
 the switch-over is planned against its state of 2026-12-12, not against the table above. What is new and not in the
 inventory:
 
-* *The commit of an explicit path set* with its refusals: `git-core` commits the whole working tree
-  (`WorktreeOperations.commit` takes no path set), so this stays in `pm-provider-git`, opening its repository through
-  `git-core` so that it still runs on `RefusingFS`.
-* *The status with ignored paths*: `worktreeStatus` of `git-core` does not report ignored files, so the status and the
-  worktree digest keep their own reader for the ignored listing.
-* *The merge base, the tree at a revision and the blame at a revision*: `git-core` has no merge-base read and no
-  blame; its `RepositoryReader.snapshot` lists the whole tree of a revision, not a path of it.
+* *The commit of an explicit path set* with its refusals: `WorktreeOperations.commit` takes the listed paths in
+  `GitCommitInput.paths`, an empty list for every change
+  (xref:../../git-core/doc/design.adoc#GDR-CORE-20[design of GDR-CORE-20]). A refusal names the place of the path in
+  the list, not the path. Beyond the refusals the client asked for, a path below a file of the index or of `HEAD` and
+  every listed path during a merge, cherry-pick or revert are refused.
+* *The status with ignored and conflicting paths*: `worktreeStatus(root, true)` reports the ignored paths, an ignored
+  directory as its path ending in `/`, and `conflicting` is a set of its own that shares no path with `changed`
+  (xref:../../git-core/doc/design.adoc#GDR-CORE-14[design of GDR-CORE-14]). The worktree digest stays in
+  `pm-provider-git` and reads `WorktreeStatus.all()`.
+* *The merge base, the tree at a revision and the blame at a revision*: `RepositoryReader.mergeBase`
+  (xref:../../git-core/doc/design.adoc#GDR-CORE-17[design of GDR-CORE-17]), `blame`
+  (xref:../../git-core/doc/design.adoc#GDR-CORE-18[design of GDR-CORE-18]) and `snapshot` with a path prefix and the
+  kind of every entry, symbolic links and gitlinks included
+  (xref:../../git-core/doc/design.adoc#GDR-CORE-19[design of GDR-CORE-19]).
+* *The credential on the fetch of one commit* (request `pm-mcp-core-providers-001`): `GitFetchCommitInput` takes an
+  optional `CredentialsProvider`, sent over `https` and to the host of the URL only
+  (xref:../../git-core/doc/design.adoc#GDR-CORE-21[design of GDR-CORE-21]). The request asked that a redirect to another
+  host be followed without the credential; `fetchCommit` refuses such a redirect, because its remote policy admits one
+  origin.
+* *The read of a file from a working repository*: `readFile` reads the git directory of any repository, bare or not
+  (xref:../../git-core/doc/design.adoc#GDR-CORE-22[design of GDR-CORE-22]).
 * *A trial merge, the hunks between two revisions, a log of the commits not on a base limited to path prefixes, and a
   snapshot commit of a working tree with its capture reference*: in work in `pm-mcp-core`. `git-core` has related
   pieces (`InCoreMerger`, `RepositoryReader.changes` and `history`, `InCoreWriter`, `ReferenceUpdater`), and
@@ -124,9 +138,9 @@ inventory:
   here, adopting one only where its own tests for the operation stay green on the library's code.
 * *The commit primitives* (`primitive/`): domain code of PM-MCP, stays.
 
-A gap that a second client would want filled is a request to this repository, not a patch in the client: a merge-base
-read, a blame, a status with ignored paths and a commit of an explicit path set are the candidates. The facade
-`GitOperations` keeps its interface for the assembly throughout.
+A gap that a second client would want filled is a request to this repository, not a patch in the client. The first
+five items above are such requests, and `pm-mcp-core` adopts each where its own tests for the operation stay green on
+the library's code. The facade `GitOperations` keeps its interface for the assembly throughout.
 
 == What Moves Where
 
@@ -224,7 +238,8 @@ status) and `GitWorktreeListCompatibilityTest` (new: `git worktree list` of an i
    id (`FetchProcess.expandSingle`, JGit 8.0.0.202612020050-r, checked on 2026-12-21).
 ** The operations log through `CuiLogger`.
 * *Reading a file.* `readFile` reads a blob of at most 16 MiB and refuses a larger one before reading its content;
-  its outcomes are in xref:../../git-core/doc/design.adoc#GDR-CORE-8[the design of GDR-CORE-8].
+  its outcomes are in the designs of xref:../../git-core/doc/design.adoc#GDR-CORE-8[GDR-CORE-8] and
+  xref:../../git-core/doc/design.adoc#GDR-CORE-22[GDR-CORE-22].
 * *Write path.* In-core writing, compare-and-swap, the in-core merge and the notes have no counterpart in the
   inventory, so the facade maps none of their outcomes. A client that adopts them meets the outcomes in the designs of
   xref:../../git-core/doc/design.adoc#GDR-CORE-4[GDR-CORE-4],
@@ -243,7 +258,9 @@ status) and `GitWorktreeListCompatibilityTest` (new: `git worktree list` of an i
 
 |`OK`, `NOT_A_REPOSITORY`, `NOTHING_TO_COMMIT`, `ALREADY_EXISTS`, `BRANCH_CHECKED_OUT`, `WORKTREE_NOT_FOUND`,
 `WORKTREE_DIRTY`, `WORKTREE_LOCKED`, `PATH_REFUSED` |unchanged
-|`UNKNOWN_REVISION`, `PATH_NOT_FOUND` |`NOT_FOUND`; a commit the remote does not serve in `fetchCommit` is `UNSERVED`
+|`UNKNOWN_REVISION` |`NOT_FOUND`; a commit the remote does not serve in `fetchCommit` is `UNSERVED`
+|`PATH_NOT_FOUND` |`PATH_NOT_FOUND` for `readFile` of a commit that holds no file at the path; `NOT_FOUND` with a detail
+naming `path` for the reads of `RepositoryReader`
 |`REJECTED_NON_FAST_FORWARD` |`REJECTED`, also for the remote's other refusals
 |`REJECTED_LEASE` |`LEASE_REFUSED`, also for a leased push that lost a race after the advertisement and was answered
 with a recognised text (xref:../../git-core/doc/design.adoc#GDR-CORE-7[design of GDR-CORE-7]); the facade maps it like
@@ -251,8 +268,10 @@ a refused lease
 |`REMOTE_ORIGIN_MISMATCH`, `CAPABILITY_MISSING` |`REFUSED_BY_POLICY`; the detail names the remote or the capability
 |`GIT_IDENTITY_AMBIGUOUS` |`AMBIGUOUS`
 |`GIT_IDENTITY_MISMATCH` |`IDENTITY_MISMATCH`
-|`UNAVAILABLE` |dropped: the worktree digest stays in `pm-provider-git`, whose facade maps its own outcome
-|none |new: `CONFLICT`, `UNREACHABLE`, `CREDENTIALS_INVALID`, `UNSERVED`, `FAILED`
+|`UNAVAILABLE` |unchanged in the list and raised by no operation of `git-core`: the worktree digest stays in
+`pm-provider-git`, whose facade reports it with this constant
+|none |new: `CONFLICT`, `UNREACHABLE`, `CREDENTIALS_INVALID`, `UNSERVED`, `FAILED`, and `NO_COMMON_ANCESTOR`,
+`BINARY_FILE` and `RANGE_REFUSED` of the merge base and the blame
 |===
 
 [[_what_the_worktrees_package_took_and_changed]]
@@ -282,12 +301,14 @@ xref:../../git-core/doc/design.adoc#working-trees[`git-core`, Working Trees].
   administration directory only. A path segment that cannot be resolved ends it `FAILED`, no longer taken as missing.
 * *Commit.* `commit` refuses a present commit hook before staging and does not stage the root of a nested linked
   working tree. It writes the `HEAD` reflog entry to the linked working tree's own log; a failed reflog write keeps
-  the commit `OK` (xref:../../git-core/doc/design.adoc#GDR-CORE-13[design of GDR-CORE-13]).
+  the commit `OK` (xref:../../git-core/doc/design.adoc#GDR-CORE-13[design of GDR-CORE-13]). A call that finds nothing
+  to commit writes the index back as it was.
 * *Log messages.* The INFO messages carry no path and no administrative name; the add message names the start
   commit. `GIT_CORE-103` (WARN) names the commit whose reflog entry was not written.
-* *Status.* `worktreeStatus` is new: the path sets `changed`, `untracked` and `deleted` from JGit's `Status`, whose
-  union is the path union the source's `worktreeSha` reads
-  (xref:../../git-core/doc/design.adoc#GDR-CORE-14[design of GDR-CORE-14]). The digest stays in `pm-provider-git`.
+* *Status.* `worktreeStatus` is new: the path sets `changed`, `untracked`, `deleted`, `conflicting` and, on request,
+  `ignored` from JGit's `Status`. Without the ignored paths their union is the path union the source's `worktreeSha`
+  reads (xref:../../git-core/doc/design.adoc#GDR-CORE-14[design of GDR-CORE-14]). The digest stays in
+  `pm-provider-git`.
 
 == What Changes in `pm-mcp-core`
 

@@ -13,7 +13,7 @@ toc::[]
 * *Repository operations* (`JGitRepositoryOperations`): open, init, clone, log, fetch, push, cache repository.
 * *In-core writing*: `InCoreWriter`, `ReferenceUpdater` (compare-and-swap), `InCoreMerger`, `GitNotes`.
 * *Blob streams*: `BlobStreams` writes a blob from a stream and reads one as a stream, bounded by a limit.
-* *Reading*: `RepositoryReader` and `GitIdentity`.
+* *Reading*: `RepositoryReader` (snapshot, history, changes, merge base, blame) and `GitIdentity`.
 * *Working trees* (package `worktrees`): `JGitWorktreeOperations`.
 
 Each operation returns a `GitResult`, with one exception: the merge returns a `MergeResult`. The methods of
@@ -154,7 +154,7 @@ Source: `JGitRepositoryOperationsTest.refusedTransport`; its remote lies outside
 
 [source,java]
 ----
-var fetched = operations.fetchCommit(new GitFetchCommitInput(cache, url, id, policy));
+var fetched = operations.fetchCommit(new GitFetchCommitInput(cache, url, id, policy, null));
 var read = operations.readFile(new ReadFileInput(cache, id, path));
 ----
 
@@ -162,7 +162,28 @@ Source: `JGitCacheRepositoryTest`, helpers `fetch` and `read`.
 
 . Create the bare cache with `initCache`.
 . `fetchCommit` fetches exactly the commit named by its full id.
-. `readFile` returns the bytes of the regular file at `path` in that commit.
+. `readFile` returns the bytes of the regular or executable file at `path` in that commit.
+
+The last component of `GitFetchCommitInput` is the credentials of this one call, a JGit `CredentialsProvider`, or
+`null` for an anonymous fetch (xref:design.adoc#GDR-CORE-21[Design, GDR-CORE-21]):
+
+[source,java]
+----
+var policy = RemotePolicy.httpsOrigin(URI.create("https://" + ADMITTED_HOST + ":" + server.getPort()));
+return operations.fetchCommit(new GitFetchCommitInput(cache, url, commit, policy, credentials));
+----
+
+Source: `CredentialEndToEndTest`, helper `fetch`.
+
+* Credentials are sent over `https` only. With credentials, a URL of another scheme is `REFUSED_BY_POLICY` with the
+  detail `credentials: sent over https only`, and nothing is sent.
+* Credentials go to the host of the URL only. A redirect to another host is `REFUSED_BY_POLICY`; it is not followed
+  without them.
+* A remote that refuses them, or asks for some when the call carries none, is `CREDENTIALS_INVALID`.
+
+`readFile` reads any git directory, not only a cache: a bare repository or the `.git` directory of a working tree
+(`JGitCacheRepositoryTest.readsTheGitDirectoryOfAWorkingTree`). A commit the repository does not hold is `NOT_FOUND`, a
+path at which the commit holds no file `PATH_NOT_FOUND` (xref:design.adoc#GDR-CORE-22[Design, GDR-CORE-22]).
 
 === Write a commit in core
 
@@ -290,9 +311,46 @@ Source: `RepositoryReaderTest`, `branch`.
 
 * A revision is a branch, a tag or a full commit id.
 * An abbreviated id, an unknown reference and a revision expression such as `branch~1` are refused.
+* A snapshot lists every entry that is no directory with its `FileKind`: `REGULAR`, `EXECUTABLE`, `SYMLINK` or
+  `GITLINK`. `FileKind.isFile()` tells the two whose object is the content of a file; the object of a gitlink is a
+  commit of another repository.
+* `snapshot(repository, revision, pathPrefix)` lists the entry at a path and the entries below it. The prefix is a
+  literal path; one holding `*`, `?` or `[` is refused (xref:design.adoc#GDR-CORE-19[Design, GDR-CORE-19]).
 * `history` reads the history of a path, `changes` the changed paths between two commits.
 * A malformed commit or tree ends `snapshot`, `history` and `changes` as `FAILED` with the detail
   `CorruptObjectException`.
+
+=== Find the merge base of two revisions
+
+[source,java]
+----
+reader.mergeBase(repository, oursBranch, theirsBranch)
+----
+
+Source: `RepositoryReaderMergeBaseTest`, `fork`.
+
+* The value is the full id of the commit from which the two histories diverged.
+* Two histories without a common commit are `NO_COMMON_ANCESTOR`.
+* With several merge bases, the answer is the same whatever the order of the arguments: the newest by commit time and,
+  among equal times, the lowest id (xref:design.adoc#GDR-CORE-17[Design, GDR-CORE-17]).
+* `RepositoryReader.mergeBases` returns all of them for two commits on the caller's `ObjectReader`.
+
+=== Blame a file
+
+[source,java]
+----
+reader.blame(repository, changed.id(), path, null)
+reader.blame(repository, changed.id(), path, new LineRange(2, 3))
+----
+
+Source: `RepositoryReaderBlameTest`, `range`.
+
+* Each `BlameLine` holds the number of the line, the commit that last changed it, the author and the commit time of
+  that commit and the path the file had in it.
+* Renames are followed; a moved or copied line is not traced back.
+* A range holds the first and the last line, both included, counted from 1. A range outside the file is
+  `RANGE_REFUSED`, a binary file `BINARY_FILE`, a file above 16 MiB `REFUSED_BY_POLICY`
+  (xref:design.adoc#GDR-CORE-18[Design, GDR-CORE-18]).
 
 === Read a commit, a path and a blob through the one reader
 
@@ -352,6 +410,28 @@ Source: `RepositoryReaderTest.OneReader#readsAFileThroughTheOneReader`.
 xref:design.adoc#working-trees[Design, Working Trees]. `JGitWorktreeOperationsTest` and `WorktreeStatusTest` show
 each call.
 
+`commit` carries every change of the working tree, or the changes of the listed paths only:
+
+[source,java]
+----
+return GitCommitInput.builder().root(root).message(content()).author(identity()).committer(identity())
+        .paths(List.of(paths)).build();
+----
+
+Source: `CommitListedPathsTest`, helper `input`.
+
+* A listed path names one file by its repository-relative path. A directory, a path that leaves the working tree and a
+  path whose kind changed between file and directory are `PATH_REFUSED`, an unresolved conflict at a listed path and a
+  merge in progress `CONFLICT`, each before anything is staged. The detail names the place in the list
+  (`paths[1]: a directory`), not the path (xref:design.adoc#GDR-CORE-20[Design, GDR-CORE-20]).
+* An entry of the index outside the listed paths is not committed and stays staged.
+* When nothing differs from `HEAD` the outcome is `NOTHING_TO_COMMIT`, and the index is as it was before the call.
+
+`worktreeStatus(root)` returns the sets `changed`, `untracked`, `deleted` and `conflicting`; `worktreeStatus(root,
+true)` also fills `ignored`, an ignored directory as its path ending in `/`. A conflicting path is in no other set, so
+a caller that counts a conflict as a change adds that set; `WorktreeStatus.all()` is the union of the five
+(xref:design.adoc#GDR-CORE-14[Design, GDR-CORE-14]).
+
 == Outcomes and how to handle them
 
 Every operation returns one constant of `GitOutcome`. `GitResult.isOk()` tells success; `value()` is set for a
@@ -362,7 +442,8 @@ success that yields a value, `detail()` for every non-success.
 |Outcome |Handling
 
 |`OK` |Use the value.
-|`CONFLICT` |Compare-and-swap lost every attempt, or the merge conflicts: read again and decide, or report.
+|`CONFLICT` |Compare-and-swap lost every attempt, or the merge conflicts: read again and decide, or report. For a commit
+of listed paths: resolve the conflict or conclude the merge first.
 |`LEASE_REFUSED` |The remote reference moved away from the lease: fetch, rebuild, push again.
 |`REJECTED` |The remote or JGit refused the update; also a lost race the remote reported in an unrecognised wording.
 Not retried automatically.
@@ -370,9 +451,14 @@ Not retried automatically.
 |`REFUSED_BY_POLICY` |A remote outside the policy, a hook or process start, an invalid reference name or a blob above
 the read limit. For `BlobStreams.write` also a declared length above the limit or a stream of another length. Not
 retryable with the same input.
-|`NOT_FOUND`, `UNSERVED`, `AMBIGUOUS`, `IDENTITY_MISMATCH` |The input names nothing, or something other than meant;
-the detail names which.
-|`NOT_A_REPOSITORY` |The path holds no repository, or a cache that is not bare.
+|`NOT_FOUND`, `PATH_NOT_FOUND`, `UNSERVED`, `AMBIGUOUS`, `IDENTITY_MISMATCH` |The input names nothing, or something
+other than meant; the detail names which. `PATH_NOT_FOUND` is `readFile` for a commit that exists and holds no file at
+the path.
+|`NO_COMMON_ANCESTOR` |`mergeBase`: the two histories share no commit.
+|`BINARY_FILE`, `RANGE_REFUSED` |`blame`: the file has binary content, or the range does not lie within the file.
+|`UNAVAILABLE` |Raised by no operation of `git-core`. It is in the list for an operation a consumer composes from
+these and that answers whole or not at all.
+|`NOT_A_REPOSITORY` |The path holds no repository, or, for `initCache` and `fetchCommit`, a cache that is not bare.
 |`FAILED` |An I/O failure, an invalid configuration value or a reference update without a usable result. The detail
 names the class of the failure, or the reference and what was reported for it.
 |`NOTHING_TO_COMMIT`, `ALREADY_EXISTS`, `BRANCH_CHECKED_OUT`, `WORKTREE_NOT_FOUND`, `WORKTREE_DIRTY`, `WORKTREE_LOCKED`,
@@ -392,6 +478,12 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 * *Read limit of `readFile`.* A blob above 16 MiB (`JGitRepositoryOperations.READ_FILE_LIMIT_BYTES`) is
   `REFUSED_BY_POLICY` before its content is read. The bound covers the requested object only: a delta against a larger
   object still loads that object (xref:design.adoc#GDR-CORE-8[Design, GDR-CORE-8]).
+* *Read limit of `blame`.* The same bound covers the blamed file at its revision. JGit loads each earlier version of
+  the file whole, whatever its size (xref:design.adoc#GDR-CORE-18[Design, GDR-CORE-18]).
+* *Credentials in the JDK's HTTP log.* The library and JGit log no credential. The JDK's logger
+  `sun.net.www.protocol.http.HttpURLConnection` writes the headers of every request, the `Authorization` header
+  included, once it is enabled at the level `FINE` or below. That covers every fetch, push and clone with credentials.
+  Keep that logger above `FINE` (xref:design.adoc#GDR-NFR-3[Design, GDR-NFR-3]).
 * *Lost race of a leased push.* A remote reference that differs from the lease in the advertisement is always
   `LEASE_REFUSED`. A race the remote reports with a message is `LEASE_REFUSED` only for a wording
   `JGitRepositoryOperations` recognises, otherwise `REJECTED` (xref:design.adoc#GDR-CORE-7[Design, GDR-CORE-7]).

@@ -29,7 +29,9 @@ Setup].
 |Type |What it is
 
 2+|*`de.cuioss.git.document.core`*
-|`RepositoryOperations` |Repository operations: open, init, clone, log, fetch, push, cache repository
+|`RepositoryOperations` |Repository operations: open, init, clone, log, fetch, push, cache repository (the fetch of
+one commit, anonymous or with the credentials of the call, sent over `https` and to the host of the URL only), and
+`readFile` of any git directory
 |`JGitRepositoryOperations` |The JGit implementation of `RepositoryOperations`, bound to a `RemotePolicy`
 |`RemotePolicy` |Admits one HTTPS origin or local remotes only
 |`RefusingFS` |The file system of every repository: refuses hooks and process starts
@@ -47,20 +49,23 @@ limit; `BlobStreams.OpenBlob` is an open blob
 |`GitTreeOperation` |The caller's code that derives the edits of one compare-and-swap attempt
 |`InCoreMerger` |Merges two commits into a tree
 |`MergeResult` |Result of a merge: `Merged`, `Conflicting` or `NotMerged`
-|`RepositoryReader` |Snapshot of a revision, history of a path, changed paths between two commits; the one reader of
-commits, objects, blobs and paths of every module, which turns JGit 8.0.0's unchecked parse failures into
+|`RepositoryReader` |Snapshot of a revision with the kind of every entry and an optional path prefix, history of a
+path, changed paths between two commits, merge base of two revisions, blame of a file; the one reader of commits,
+objects, blobs and paths of every module, which turns JGit 8.0.0's unchecked parse failures into
 `CorruptObjectException` with the JGit exception as its cause
 |`GitNotes` |Reads and writes Git notes
 |`GitCoreLogMessages` |The log records of the module
 2+|*`de.cuioss.git.document.core.worktrees`*
-|`WorktreeOperations` |Linked working trees, commit from a working tree, status, release of a branch reservation
+|`WorktreeOperations` |Linked working trees, commit from a working tree of every change or of listed paths, status,
+release of a branch reservation
 |`JGitWorktreeOperations` |The JGit implementation of `WorktreeOperations`
-|`WorktreeOperations.WorktreeStatus` |Status of a working tree: changed, untracked and deleted paths
+|`WorktreeOperations.WorktreeStatus` |Status of a working tree: changed, untracked, deleted and conflicting paths
+and, on request, ignored paths
 |===
 
 == Documentation
 
-* Requirements: xref:../doc/requirements/git-core.adoc[`git-core` Requirements] (`GDR-CORE-1` to `GDR-CORE-16`)
+* Requirements: xref:../doc/requirements/git-core.adoc[`git-core` Requirements] (`GDR-CORE-1` to `GDR-CORE-22`)
 * Design and behaviour: xref:doc/design.adoc[`git-core` Design], including the design shared by all modules (build
   checks, test approach)
 * Usage: xref:doc/usage.adoc[Using `git-core`]

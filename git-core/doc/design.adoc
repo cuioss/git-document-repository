@@ -803,8 +803,8 @@ A detail and a log message never carry what xref:../../doc/requirements/general.
 
 Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-8[GDR-CORE-8].
 
-A bare cache repository holds single commits fetched anonymously by id and serves their files, each read bounded at 16
-MiB.
+A bare cache repository holds single commits fetched by id, anonymously or with the credentials of the call
+(<<GDR-CORE-21>>), and serves their files, each read bounded at 16 MiB.
 
 The operations are `initCache` (create or open a bare cache repository), `fetchCommit` and `readFile`:
 
@@ -812,15 +812,18 @@ The operations are `initCache` (create or open a bare cache repository), `fetchC
   and keeps it reachable under `refs/pinned/<id>`. A commit already cached is not fetched again; its pin is rewritten if
   an earlier fetch stored the object but not the pin. The pin is written through `RepositoryReader.update`
   (<<one-reader>>), so a cached commit JGit cannot parse is `FAILED` with the detail `CorruptObjectException`, with and
-  without its pin (`JGitCacheRepositoryTest.malformedCachedCommit`). The fetch is anonymous: user information is removed from the URL
-  before the transport sees it, and no credentials provider is set. A commit the remote does not serve is `UNSERVED`, a
-  URL outside the policy or a process start `REFUSED_BY_POLICY`, a silent remote `UNREACHABLE`.
-* `readFile` reads the raw blob of a path at a cached commit, without any filter. A commit not in the cache or a path
-  that is no regular file is `NOT_FOUND`.
+  without its pin (`JGitCacheRepositoryTest.malformedCachedCommit`). User information is removed from the URL before the
+  transport sees it. Without credentials in the input no credentials provider is set and the fetch is anonymous; with
+  them the rules of <<GDR-CORE-21>> hold. A commit the remote does not serve is `UNSERVED`, a URL outside the policy or
+  a process start `REFUSED_BY_POLICY`, a silent remote `UNREACHABLE`.
+* `readFile` reads the raw blob of a path at a commit, without any filter. A commit the repository does not hold is
+  `NOT_FOUND`, a path at which the commit holds no regular or executable file `PATH_NOT_FOUND` (<<GDR-CORE-22>>).
 
-Both open the cache as its configuration describes it and refuse anything but a bare repository as `NOT_A_REPOSITORY`,
-so a working tree's git directory is never used as a cache; JGit's `BaseRepositoryBuilder.setBare()` would override
-`core.bare` (link:{jgit-src}/lib/BaseRepositoryBuilder.java[`BaseRepositoryBuilder`]).
+`initCache` and `fetchCommit` open the cache as its configuration describes it and refuse anything but a bare
+repository as `NOT_A_REPOSITORY`, so a fetch never writes a pin into the git directory of a working tree
+(`workingTreeIsNoCache`); JGit's `BaseRepositoryBuilder.setBare()` would override `core.bare`
+(link:{jgit-src}/lib/BaseRepositoryBuilder.java[`BaseRepositoryBuilder`]). `readFile` writes nothing and reads any git
+directory (<<GDR-CORE-22>>).
 
 `readFile` reads a blob of at most 16 MiB (`JGitRepositoryOperations.READ_FILE_LIMIT_BYTES`, 16 × 1024 × 1024 bytes),
 that size included. It reads the commit, the path and the blob through `RepositoryReader` (<<one-reader>>):
@@ -852,7 +855,7 @@ its blob reads (xref:../../git-store/doc/design.adoc[`git-store` Design]); no te
 Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-9[GDR-CORE-9].
 
 `RepositoryReader` reads a commit's files, a path's history and the changes between two commits, from a repository in
-memory or on disk, writing nothing.
+memory or on disk, writing nothing. Its merge base is <<GDR-CORE-17>>, its blame <<GDR-CORE-18>>.
 
 It takes a JGit `Repository` (link:{jgit-src}/revwalk/RevWalk.java[`RevWalk`],
 link:{jgit-src}/treewalk/TreeWalk.java[`TreeWalk`]).
@@ -863,15 +866,19 @@ link:{jgit-src}/treewalk/TreeWalk.java[`TreeWalk`]).
   commit.
 * The commits of `changes` are full commit ids, parsed as they are (`RevWalk.parseAny`) and required to be commits, so
   an annotated tag or a tree is `NOT_FOUND`.
-* A detail names the input field (`revision`, `path`, `from` or `to`) and the reason, never a path or content; a failure
-  detail names the exception class.
+* A detail names the input field (`revision`, `other`, `path`, `pathPrefix`, `range`, `from` or `to`) and the reason,
+  never a path or content; a failure detail names the exception class.
+* A path keeps one rule, `RepositoryReader.isRepositoryPath`: repository-relative with `/` separators, not blank,
+  neither starting nor ending with `/`, without an empty, `.` or `..` segment. `history` and `blame` refuse another
+  path as `NOT_FOUND` with the detail `path: not a valid path`, `snapshot` another prefix with
+  `pathPrefix: not a valid path`. The rule reads the text only (`outsideThePathRule`, `withinThePathRule` of
+  `RepositoryReaderSnapshotTest`).
 
 The operations:
 
-* `snapshot(Repository, String revision)` returns a `Snapshot` with commit id, tree id and every regular and executable
-  file of the tree, recursively and in tree order. Each is a `SnapshotFile` with path, `FileKind` (`REGULAR`, mode
-  `100644`, or `EXECUTABLE`, mode `100755`) and blob id. Symbolic links and submodule entries are not files of the
-  snapshot.
+* `snapshot(Repository, String revision)` returns a `Snapshot` with commit id, tree id and every entry of the tree that
+  is no directory, recursively and in tree order, each as a `SnapshotFile` with its path, its `FileKind` and the id of
+  its object. A third argument restricts it to a path prefix. The kinds and the prefix are <<GDR-CORE-19>>.
 * `history(Repository, String revision, String path, int maxCount)` returns the commits that changed the path, at most
   `maxCount` (below 1 counts as 1, as for `log`), newest first, each as the `GitCommitInfo` of `log` with id, parents,
   author, committer, times and message.
@@ -895,8 +902,8 @@ The walk advances with `RevWalk.next()` and stops after `maxCount` commits, read
 of keeping such merges: a path changed fewer than `maxCount` times costs a walk over the whole ancestry, with up to one
 `TreeWalk` per parent of each commit, merges of other branches included. A caller that asks the history of many paths, or
 of one path on every request, pays that walk each time; the walk is not cached. An I/O failure of
-the walk, a missing tree included, is `FAILED`. A path that is blank, starts or ends with `/` or holds an empty segment
-is `NOT_FOUND` with the detail `path: not a valid path`; a path no commit changed yields an empty list.
+the walk, a missing tree included, is `FAILED`. A path outside the path rule is `NOT_FOUND` with the detail
+`path: not a valid path`; a path no commit changed yields an empty list.
 
 A malformed commit or tree is `FAILED` too, with the detail `CorruptObjectException`, in `snapshot`, `history` and
 `changes` alike: each reads its commits and trees through the conversion described in <<one-reader>>, the parse of the
@@ -1408,10 +1415,18 @@ binary is found; only this test starts a process, never the library.
 Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-13[GDR-CORE-13].
 
 `commit` stages every addition, modification and deletion of the main or a linked working tree and commits it on that
-working tree's branch, never signed, whatever the configuration asks. Its outcomes are `OK` with the commit,
+working tree's branch, never signed, whatever the configuration asks. With listed paths in its input it stages and
+commits the changes of those paths only (<<GDR-CORE-20>>). Its outcomes are `OK` with the commit,
 `NOTHING_TO_COMMIT`, `REFUSED_BY_POLICY` for a present hook, which is never run (`RefusingFS`), `NOT_A_REPOSITORY` and
-`FAILED`. `FAILED` includes a repository without a working tree and an invalid configuration value the staging reads
-before anything is committed, such as `core.autocrlf` (<<GDR-CORE-12>>).
+`FAILED`, and for a listed path `PATH_REFUSED` and `CONFLICT`. `FAILED` includes a repository without a working tree
+and an invalid configuration value the staging reads before anything is committed, such as `core.autocrlf`
+(<<GDR-CORE-12>>).
+
+`commit` reads the index before it stages anything. When the staged state then equals `HEAD` (JGit's
+`EmptyCommitException`, or no listed path that differs), it writes the index back as it was, every entry of every stage
+with the file data it was read with, and ends `NOTHING_TO_COMMIT`. A change that was staged and that the working tree
+no longer holds thus stays staged (`nothingToCommitRestoresTheWholeIndex`, `nothingToCommitRestoresTheIndex` of
+`CommitListedPathsTest`).
 
 * *Hooks.* JGit 8.0.0 `CommitCommand` runs the `post-commit` hook after updating the branch and only logs its failure
   (link:{jgit-src}/api/CommitCommand.java[`CommitCommand`]). So `commit` first looks up the `pre-commit`, `commit-msg`
@@ -1450,11 +1465,13 @@ log message or a detail, and no raw working-tree path an INFO message.
 
 Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-14[GDR-CORE-14].
 
-`worktreeStatus` reports a working tree's changed, untracked and deleted paths, mapped from JGit's `Status`. It returns
-the record `WorktreeStatus(changed, untracked, deleted)`: three unmodifiable sets of repository-relative paths with `/`
-separators, sorted by path. Its outcomes are `OK`, `REFUSED_BY_POLICY` for a refused capability such as a process start
-(<<GDR-CORE-1>>), `NOT_A_REPOSITORY` and `FAILED`, the latter also for a repository without a working tree and an
-invalid configuration value the status reads, such as `core.autocrlf` (<<GDR-CORE-12>>).
+`worktreeStatus` reports a working tree's changed, untracked, deleted and conflicting paths and, on request, its
+ignored paths, mapped from JGit's `Status`. It returns the record
+`WorktreeStatus(changed, untracked, deleted, conflicting, ignored)`: five unmodifiable sets of repository-relative paths
+with `/` separators, sorted by path; `all()` is their union. `worktreeStatus(Path)` leaves `ignored` empty;
+`worktreeStatus(Path, boolean)` fills it when asked. Its outcomes are `OK`, `REFUSED_BY_POLICY` for a refused capability
+such as a process start (<<GDR-CORE-1>>), `NOT_A_REPOSITORY` and `FAILED`, the latter also for a repository without a
+working tree and an invalid configuration value the status reads, such as `core.autocrlf` (<<GDR-CORE-12>>).
 
 The sets map the categories of JGit 8.0.0 `Status` by its definitions
 (link:{jgit-src}/api/Status.java[`org.eclipse.jgit.api.Status`]):
@@ -1464,14 +1481,38 @@ The sets map the categories of JGit 8.0.0 `Status` by its definitions
 |Set |JGit `Status` categories
 
 |`changed` |`getAdded` (in the index, not in `HEAD`), `getChanged` (changed from `HEAD` to the index), `getModified`
-(modified on disk relative to the index), `getConflicting` (in conflict)
+(modified on disk relative to the index)
 |`deleted` |`getRemoved` (in `HEAD`, not in the index), `getMissing` (in the index, not on disk)
 |`untracked` |`getUntracked` (neither ignored nor in the index)
+|`conflicting` |`getConflicting` (an index entry of a stage above 0)
+|`ignored` |`getIgnoredNotInIndex` (ignored, not in the index), only when asked for
 |===
 
-Ignored files are in no set. The sets are not disjoint: a file removed from the index but still on disk is in `deleted`
-and in `untracked`. The union of the three sets is the path union of the seven categories, the digest input a consumer
-such as `WorktreeShaDigest` of `pm-provider-git` builds on.
+Which sets may share a path:
+
+* *Conflicting.* A conflicting path is in no other set. JGit 8.0.0 `IndexDiff.diff` records an index entry of a stage
+  above 0 as a conflict and goes on to the next entry (link:{jgit-src}/lib/IndexDiff.java[`IndexDiff`]), so it puts the
+  path into none of its other categories; `worktreeStatus` removes the conflicting paths from the other three sets all
+  the same, so the rule holds by construction (`disjointSets`; a conflict whose file is gone from disk is conflicting
+  and not deleted).
+* *Ignored.* An ignored path is in no other set. JGit 8.0.0 `IndexDiffFilter` also collects an ignored path that `HEAD`
+  holds and the index does not (link:{jgit-src}/treewalk/filter/IndexDiffFilter.java[`IndexDiffFilter`]), which
+  `IndexDiff` reports as removed and untracked; such a path stays in `deleted` and `untracked` and is left out of
+  `ignored`.
+* *Changed, untracked, deleted.* These three may share a path: a file removed from the index but still on disk is in
+  `deleted` and in `untracked`, a file added to the index and then removed from disk in `changed` and in `deleted`.
+
+`IndexDiffFilter` collects an ignored file by its path and an ignored directory once, by its path, without walking into
+it. `worktreeStatus` gives a directory among them the trailing `/`, tested on disk without following a symbolic link,
+so an ignored link to a directory stays a file. That is the form of
+`git status --porcelain --ignored=matching --untracked-files=all` (observed with Git 2.56.1). The default
+`git status --ignored` of that Git also reports a directory holding nothing but ignored files as the directory;
+`worktreeStatus` lists those files. JGit computes the ignored paths on every status, so leaving them out saves the test
+on disk and the set, not the walk.
+
+The union of the five sets is every path the status reports: without the ignored paths the path union of JGit's seven
+categories, the digest input a consumer such as `WorktreeShaDigest` of `pm-provider-git` builds on
+(`unionEqualsJGitUnion`).
 
 Two behaviours of JGit 8.0.0 are settled by observation, each pinned by a test of `WorktreeStatusTest`:
 
@@ -1484,8 +1525,9 @@ Two behaviours of JGit 8.0.0 are settled by observation, each pinned by a test o
   (`nestedLinkedRootStatusAgainstCommit`). The divergence is accepted: the status reports the working tree as JGit sees
   it; leaving linked roots out is a rule of the commit alone.
 
-`WorktreeStatusTest` covers one scenario per category and the union; `WorktreeOperationsRecordsTest` the record's null
-checks, equality over the paths, defensive copy and immutability.
+`WorktreeStatusTest` covers one scenario per category, the two rules that keep `conflicting` and `ignored` apart from
+the other sets, the ignored paths only on request and the union; `WorktreeOperationsRecordsTest` the record's null
+checks, equality over the paths, defensive copy, immutability and union.
 
 [#GDR-CORE-15]
 === GDR-CORE-15: Release of a Branch Reservation
@@ -1544,6 +1586,94 @@ The nested test group `ReleaseBranchReservation` of `JGitWorktreeOperationsTest`
 again, and the log carries `GIT_CORE-4` without branch name or path), `noReservation`, `invalidBranchNameRefused`,
 `notARepository`, `bareRepositoryFails`, the release from a linked root (`fromLinkedRoot`) and of the named reservation
 only (`onlyNamedReservation`).
+
+[#GDR-CORE-20]
+=== GDR-CORE-20: Commit of Listed Paths
+
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-20[GDR-CORE-20].
+
+`GitCommitInput` holds the listed paths of a commit (`paths`, an unmodifiable copy; the builder takes them one at a
+time with `path` or as a collection with `paths`). Without a listed path `commit` carries every change of the working
+tree (<<GDR-CORE-13>>). With listed paths it carries the changes of those paths and no other. A listed path names one
+file by its repository-relative path; a path named twice counts once, and a path that names nothing, in the working
+tree, the index and `HEAD`, adds no change.
+
+The package-private `ListedPaths` holds the rules. They follow from how JGit 8.0.0 reads a path
+(link:{jgit-src}/api/AddCommand.java[`AddCommand`], link:{jgit-src}/api/CommitCommand.java[`CommitCommand`]):
+
+* `AddCommand.addFilepattern` and `CommitCommand.setOnly` take a path as a prefix: `PathFilterGroup` and
+  `CommitCommand.lookupOnly` match the path and every path below it. A listed directory would stand for every file
+  below it.
+* `CommitCommand.createTemporaryIndex` builds the tree of a commit with `setOnly` from `HEAD` and takes the listed
+  paths from the working tree. An entry of the index outside the listed paths is therefore not committed, and
+  `createTemporaryIndex` keeps it in the index, so it stays staged (`stagedByAnotherProcessIsNotCarried`).
+* The same method takes the entry of `HEAD` at every other path as it is. A listed path below a file of `HEAD` would
+  put a file and a directory of one name into that index, which `DirCacheBuilder.finish` answers with the unchecked
+  `DirCacheNameConflictException`, whose message holds both paths (seen in a run of `parentIsATrackedFile` without the
+  rule).
+* It writes one entry for a path in conflict, taken from the working tree, which would resolve the conflict unasked.
+* It answers a commit without a change with a `JGitInternalException` that only its message tells from another
+  failure. So `commit` compares the staged entry of each listed path with the entry of `HEAD`, in presence, object and
+  mode, and hands only the paths that differ to `setOnly`; when none differs it ends `NOTHING_TO_COMMIT` with the index
+  restored (<<GDR-CORE-13>>).
+* `CommitCommand.call` adds the merge heads as parents in the state `MERGING_RESOLVED` and clears the head of a
+  cherry-pick or a revert, also with `setOnly`. A commit of listed paths would conclude the operation with a part of
+  its changes.
+
+Each refusal ends the operation before anything is staged, the index as it was. Its detail names the place of the path
+in the list and never its text (`paths[1]: a directory`), so no path reaches a detail
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+[cols="1,2,3"]
+|===
+|Outcome |Detail after `paths[n]:` |The listed path
+
+|`PATH_REFUSED`
+|`not a repository-relative path`
+|is outside the path rule of `RepositoryReader.isRepositoryPath` (<<GDR-CORE-9>>), holds a backslash, which is a
+separator on one platform and a character of a name on another, is no legal path of the file system, or leaves the
+working tree. The text is judged before the repository is opened.
+|`PATH_REFUSED`
+|`a directory`
+|is a directory of the working tree. A symbolic link is not followed, so a link to a directory is a file and is
+committed as the link (`linkToDirectoryIsAFile`).
+|`PATH_REFUSED`
+|`a parent directory leaves the working tree`
+|has, among its parent directories, a symbolic link that carries it outside the real root of the working tree, or one
+that cannot be resolved, such as a link without a target. The nearest existing parent decides. A parent link that stays
+inside is not refused: git tracks no path below a link, so the path names nothing (`parentLinkInside`).
+|`PATH_REFUSED`
+|`a directory of the index or of HEAD`
+|has entries of the index below it, or is a directory of `HEAD`, while the working tree holds no directory there: it
+is gone or a file replaced it. Not refused is a symbolic link that replaced the directory.
+|`PATH_REFUSED`
+|`a parent is a file of the index or of HEAD`
+|lies below a path the index or `HEAD` holds as a file, a symbolic link or a gitlink.
+|`CONFLICT`
+|`unresolved conflict`
+|has an index entry of a stage above 0 at it or below it.
+|`CONFLICT`
+|none: the detail is `paths: a merge, cherry-pick or revert is in progress`
+|is listed while the repository state is `MERGING`, `MERGING_RESOLVED`, `CHERRY_PICKING`, `CHERRY_PICKING_RESOLVED`,
+`REVERTING` or `REVERTING_RESOLVED`. Without listed paths `commit` concludes a merge as before (`withoutListedPaths`).
+|===
+
+The rules are checked in the order of the table: the file system and the tracked entries of every path first, then the
+conflicts, then the state of the repository.
+
+A change between a file and a directory at one path is thus committed with every change, not by a listed path. The
+exception is a symbolic link that replaced a tracked directory: `AddCommand.call` does not walk into a directory of the
+index that the working tree holds as a link (`isDirectoryFileConflict`). It adds the entry of the link, and the entries
+below the directory, which it neither enters nor keeps, leave the index. The commit then holds the link and none of the
+directory's files (`linkReplacesTrackedDirectory`, with two names git sorts between the link and the entries of the
+directory).
+
+A failure after the staging, such as an `IOException` of the commit, leaves the listed paths staged: only a call that
+finds nothing to commit restores the index.
+
+`CommitListedPathsTest` covers what a commit carries and leaves, the first commit of a repository, a linked working
+tree and the restored index; `CommitListedPathsRefusalTest` each refusal with the index unchanged;
+`WorktreeOperationsRecordsTest` the listed paths of the input.
 
 [#GDR-CORE-16]
 == GDR-CORE-16: Bounded Blob Streams
@@ -1715,6 +1845,198 @@ repository (`inMemory`); open, refusal above the limit, copy and missing blob (n
 `BinaryStreamingTest` of `git-store` measures that upload, save with its push and download allocate no buffer of the
 content's size (xref:../../git-store/doc/design.adoc[`git-store` Design]).
 
+[#GDR-CORE-17]
+== GDR-CORE-17: Merge Base
+
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-17[GDR-CORE-17].
+
+`RepositoryReader` reads the merge base in two forms:
+
+* `mergeBases(ObjectReader, AnyObjectId, AnyObjectId)`, static, returns every merge base of two commits on the caller's
+  reader: the commits both histories hold that are no ancestor of another such commit, by JGit's
+  `RevFilter.MERGE_BASE` on the walk of <<one-reader>>, which reads no commit-graph file. The list is empty for two
+  histories without a common commit.
+* `mergeBase(Repository, String revision, String other)` resolves both revisions as `snapshot` resolves one
+  (<<GDR-CORE-9>>) and returns the full id of the first of them. Two histories without a common commit are
+  `NO_COMMON_ANCESTOR` with the detail `revision, other: no common ancestor`; a refused revision names its field,
+  `revision` or `other`.
+
+A history with a criss-cross merge has more than one merge base. The list is sorted by commit time, newest first, and
+among equal commit times by commit id, lowest first. The rule depends on neither the order of the arguments nor the
+run. The order in which JGit 8.0.0 `MergeBaseGenerator` returns them
+(link:{jgit-src}/revwalk/MergeBaseGenerator.java[`MergeBaseGenerator`]) is not that rule: without the sort,
+`lowestIdAmongEqualTimes` fails. Two revisions of one commit, and a commit with one of its descendants, have that commit as their merge base.
+
+Every merge base of the modules is this read: `InCoreMerger` of `git-core`, `BranchHold` and `SaveTrees` of
+`git-store` and `CloneReader` of `git-forms` call `mergeBases`. Those that need one base take the first.
+
+A commit of either history down to the merge bases that JGit cannot parse is the `CorruptObjectException` of
+<<one-reader>>, `FAILED` in `mergeBase`. `RepositoryReaderMergeBaseTest` covers a fork, an ancestor, the same commit,
+no common commit, several merge bases in both orders of the arguments, the refused revisions and a malformed commit.
+
+[#GDR-CORE-18]
+== GDR-CORE-18: Blame
+
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-18[GDR-CORE-18].
+
+`RepositoryReader.blame(Repository, String revision, String path, LineRange range)` returns the lines of a file at a
+revision, each as a `BlameLine`: its number, the full id of the commit that last changed it, the author and the commit
+time of that commit, and the path the file had in it (`originalPath`), which differs from the blamed path when the file
+was renamed since. A `LineRange` holds the first and the last line, both included, the first line of a file being 1;
+without a range every line is returned.
+
+The blame is JGit 8.0.0 `BlameGenerator` (link:{jgit-src}/blame/BlameGenerator.java[`BlameGenerator`]) with its
+defaults:
+
+* *Renames are followed.* Its constructor sets `setFollowFileRenames(true)`: a rename between a commit and its parent
+  is found with a `RenameDetector` (`renameFollowed`).
+* *No copy or move detection.* The generator has none, so a line moved within the file or copied from another file
+  belongs to the commit that put it where it is; `git blame -M` and `-C` have no counterpart (`copyNotFollowed`).
+* *Its own walk.* The generator creates a `RevWalk` of its own, which `RepositoryReader` cannot replace. In a
+  repository whose `core.commitGraph` is `true` it reads the tree and the parents of a commit the commit-graph file
+  lists from that file. The whole run is inside `RepositoryReader.read` (<<one-reader>>), and the author and the commit
+  time of every returned line are read through `author` and `committer`.
+* *The range ends the walk early.* With a range, `BlameResult.computeRange` stops once each line of the range has its
+  commit.
+
+The path and the file are checked in this order, the range once the generator has read the file at the revision:
+
+[cols="1,2,3"]
+|===
+|Outcome |Detail |When
+
+|`NOT_FOUND`
+|`path: not a valid path`
+|The path is outside the path rule (<<GDR-CORE-9>>).
+|`NOT_FOUND`
+|`path: no file at the commit`
+|The commit holds nothing at the path, or a directory, a symbolic link or a gitlink.
+|`REFUSED_BY_POLICY`
+|`path: larger than the limit of 16 MiB`
+|The blob is larger than `JGitRepositoryOperations.READ_FILE_LIMIT_BYTES`; its size is asked before it is opened
+(<<GDR-CORE-8>>).
+|`BINARY_FILE`
+|`path: binary content`
+|JGit 8.0.0 `RawText.isBinary` finds a NUL byte, or a carriage return that no line feed follows, within its buffer
+size, 8 KiB by default (link:{jgit-src}/diff/RawText.java[`RawText`]).
+|`RANGE_REFUSED`
+|`range: not within the file`
+|The start of the range is below 1, its end below its start or beyond the last line; every range of an empty file.
+|===
+
+The bound covers the file at the revision only. The generator loads each earlier version of the file whole
+(`Candidate.loadText`), whatever its size.
+
+A revision is refused as for `snapshot`. `FAILED` is an I/O failure, a commit or tree JGit cannot parse, a commit of a
+returned line without a readable author or committer line, and an invalid value of a configuration key the rename
+detection reads, such as `diff.renames`: JGit 8.0.0 `DiffConfig` raises an `IllegalArgumentException` for it
+(link:{jgit-src}/diff/DiffConfig.java[`DiffConfig`]; `invalidRenameConfiguration`). `RepositoryReaderBlameTest` covers
+the lines of a history, a rename, a copy, the range, each outcome of the table, the bound and the refused revisions.
+
+[#GDR-CORE-19]
+== GDR-CORE-19: Tree Listing with Kinds and Prefix
+
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-19[GDR-CORE-19].
+
+A `Snapshot` (<<GDR-CORE-9>>) lists every entry of the tree that is no directory. A `SnapshotFile` holds the path, the
+kind and, as `blobId`, the id of the object the entry names:
+
+[cols="1,1,3"]
+|===
+|`FileKind` |Mode |The object
+
+|`REGULAR` |`100644` |the blob of the file
+|`EXECUTABLE` |`100755` |the blob of the file
+|`SYMLINK` |`120000` |the blob that holds the target of the link
+|`GITLINK` |`160000` |a commit of another repository, which this repository need not hold
+|===
+
+`FileKind.isFile()` is true for `REGULAR` and `EXECUTABLE`. The callers that read content take those entries only:
+`StoreIndex` of `git-store`, and `OutputCheck` and `KindConfiguration` of `git-forms`.
+
+`snapshot(Repository, String revision, String pathPrefix)` restricts the list to the entry at the prefix and the
+entries below it, with JGit's `PathFilter`; `null` lists the whole tree. The commit id and the tree id stay those of
+the commit (`prefixKeepsCommitAndTree`); a prefix no entry matches yields an empty list. The prefix is a literal path:
+one outside the path rule (<<GDR-CORE-9>>) or holding `*`, `?` or `[` is `NOT_FOUND` with the detail
+`pathPrefix: not a valid path`, before the revision is resolved (`refusedPrefix`).
+
+`RepositoryReaderSnapshotTest` covers the four kinds, `isFile`, the prefix of a directory and of a file and the refused
+prefixes.
+
+[#GDR-CORE-21]
+== GDR-CORE-21: Credential on the Fetch of One Commit
+
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-21[GDR-CORE-21].
+
+`GitFetchCommitInput` holds an optional `CredentialsProvider` as its last component, `credentials`, like `FetchInput`,
+the push input and `CloneInput` (<<GDR-CORE-7>>). `fetchCommit` (<<GDR-CORE-8>>) hands it to the transport and keeps
+no reference to it. Without it nothing changes: no credentials provider is set and the fetch is anonymous.
+
+* *One call.* JGit 8.0.0 `Transport` starts with `CredentialsProvider.getDefault()`, the process-wide provider.
+  `fetchCommit` sets exactly the provider of the input on its transport, `null` for an anonymous fetch, so the
+  process-wide provider is never used (`anonymous`). User information in the URL is removed before the transport sees
+  it, with and without credentials (`urlUserInformationIsNotSent`).
+* *`https` only.* With credentials, a URL of any other scheme is `REFUSED_BY_POLICY` with the detail
+  `credentials: sent over https only`: `http`, `ssh`, `git`, `file`, a local path, and a scheme in upper case, which
+  JGit 8.0.0 `URIish` does not read as a scheme. The check runs before the remote policy is asked and before the cache
+  is opened, so nothing is sent (`credentialsOverHttpsOnly`). A policy that admits remotes admits `https` only
+  (<<GDR-CORE-2>>); the check also holds under a local-only policy.
+* *The host of the URL only.* JGit 8.0.0 `TransportHttp.connect` keeps its authentication method across a redirect
+  (link:{jgit-src}/transport/TransportHttp.java[`TransportHttp`]), so a request that follows an authenticated one to
+  another host would carry the `Authorization` header. The transport of `fetchCommit` opens every connection through
+  the connection factory that checks the policy of the input (<<GDR-CORE-2>>), which admits one origin. A redirect to
+  another host is `REFUSED_BY_POLICY` with the detail `redirect to <host> is outside the remote policy` before a
+  request is sent there, so neither the credentials nor a question for them reaches that host
+  (`CredentialEndToEndTest.redirectDoesNotCarryCredentials`, over HTTPS against a server that answers the first
+  request with a redirect: every recorded request went to the host of the URL).
+* *Refused credentials.* A remote that refuses the credentials, or asks for some when the input carries none, is
+  `CREDENTIALS_INVALID` (<<GDR-CORE-7>>).
+
+No credential reaches a log line, a result detail or a string form. The library logs no credential and no header;
+`GitFetchCommitInput.toString` renders the cache, the URL without user information, the commit and the policy
+(`gitFetchCommitInputRendersNoCredentials`). `CredentialEndToEndTest` asserts on the records of a JUL log capture, with
+every logger at debug level, that neither the password nor its Base64 form is in a record of the library or of JGit.
+One logger outside the library is left out of that assertion, see <<GDR-NFR-3>>: the JDK's
+`sun.net.www.protocol.http.HttpURLConnection` writes the request headers of its HTTP client, the `Authorization` header
+included, when an application enables it at debug level.
+
+[#GDR-CORE-22]
+== GDR-CORE-22: Reading a File of Any Git Directory
+
+Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-22[GDR-CORE-22].
+
+`readFile` (<<GDR-CORE-8>>) reads the raw blob of a path at a commit from the repository its input names by git
+directory: a bare repository, such as a cache repository, or the `.git` directory of a working tree
+(`readsTheGitDirectoryOfAWorkingTree`). The read opens the object database only. It reads no working tree and no
+index and runs no filter, hook or other process, so the guard that keeps `fetchCommit` and `initCache` to a bare
+repository has nothing to protect here. The root of a working tree is no git directory and is `NOT_A_REPOSITORY`. The
+component of `ReadFileInput` that names the git directory is `cache`.
+
+The outcomes that name what is missing:
+
+[cols="1,2,3"]
+|===
+|Outcome |Detail |When
+
+|`NOT_FOUND`
+|`commit: not a full commit id`
+|The commit of the input is no full commit id.
+|`NOT_FOUND`
+|`commit <id> is not in the repository`
+|The repository holds no commit of that id.
+|`NOT_FOUND`
+|`path: not a valid path`
+|JGit refuses the path as a path of a tree, such as an empty one.
+|`PATH_NOT_FOUND`
+|`path: no file at <id>`
+|The commit holds no regular or executable file at the path: nothing, a directory, a symbolic link or a gitlink
+(`missingPath`, `linkAndGitlinkAreNoFile`).
+|===
+
+`GitOutcome` holds `UNAVAILABLE` for an answer that could not be produced whole. No operation of `git-core` raises it.
+It is in the closed list for an operation a consumer composes from these, such as a digest over the status of a working
+tree (<<GDR-CORE-14>>), so that its caller switches on a constant of the list instead of the prefix of a detail.
+
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-core`
 
@@ -1790,6 +2112,11 @@ The unchecked exceptions below were read from the JGit 8.0.0 sources (tag `v8.0.
 * `UncheckedIOException` of the JDK stream `Files.list` for an I/O failure while the directory is read.
 * `Sha1CollisionException` of JGit's `SHA1` with collision detection on, which `BlobStreams.write` catches and returns as
   `FAILED` (<<GDR-CORE-16>>).
+* `IllegalArgumentException` of `DiffConfig` for an invalid `diff.renames` or `diff.renameLimit`, which `blame` returns
+  as `FAILED` (<<GDR-CORE-18>>).
+* `DirCacheNameConflictException`, an `IllegalStateException`, of `DirCacheBuilder.finish` for an index that holds a
+  file and a directory of one name. `commit` catches no such exception: it refuses the one listed path that would
+  raise it before anything is staged (<<GDR-CORE-20>>).
 
 The checked exceptions are `IOException`, `GitAPIException` of a command, and JGit's `CheckoutConflictException`,
 `MissingObjectException` and `IncorrectObjectTypeException`. `CheckoutConflictException` is thrown by
@@ -2100,6 +2427,13 @@ Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
 Tests assert the rules with a JUL log capture and with checks of result details. The log capture is
 `cui-test-juli-logger`, declared in the test scope of `git-core`, `git-store`, `git-forms`, `git-timestamp` and
 `git-directory` (see the section GDR-GEN-1 of each module's document).
+
+The rules cover the loggers of the modules and what they hand to JGit. They cannot cover a logger of the JDK:
+`sun.net.www.protocol.http.HttpURLConnection`, the logger of the HTTP client JGit's transport uses, writes the headers
+of every request, the `Authorization` header with its credentials included, once an application enables it at the
+level `FINE` or below. That holds for every transport operation with credentials: `fetch`, `push`, `cloneIfMissing`
+and `fetchCommit` (`CredentialEndToEndTest` leaves that one logger out of its assertion, <<GDR-CORE-21>>). An
+application keeps that logger above `FINE`.
 
 [#native-image-layout]
 === Native-Image Metadata
