@@ -20,6 +20,8 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.LinkedHashMap;
@@ -29,6 +31,7 @@ import java.util.Objects;
 
 
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.store.IndexContributor;
 import de.cuioss.git.document.store.StoreReferences;
 import org.jspecify.annotations.Nullable;
@@ -132,6 +135,19 @@ class StagesTest {
                         "both open, in workflow order"),
                 () -> assertEquals(List.of(), stages().openPredecessors(stage("triage"), nothingDone),
                         "no predecessors"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-3: the contributor reads the fields and the parts of a document, not its attached files")
+    void contributorReadsNoAttachedFile() {
+        DocumentKey key = document();
+        var contributor = stages().contributor();
+
+        assertAll(
+                () -> assertFalse(contributor.reads(directory(key) + "files/" + Ulid.next() + ".pdf"),
+                        "an attached file is not read into memory"),
+                () -> assertTrue(contributor.reads(directory(key) + DocumentLayout.DOCUMENT_FILE), "the fields"),
+                () -> assertTrue(contributor.reads(directory(key) + "parts/triage.yaml"), "a part"));
     }
 
     @Test

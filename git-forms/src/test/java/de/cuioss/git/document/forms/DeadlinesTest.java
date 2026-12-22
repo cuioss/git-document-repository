@@ -249,6 +249,18 @@ class DeadlinesTest {
         }
 
         @Test
+        @DisplayName("GDR-FORMS-3: the contributor reads the fields of a document, not its attached files")
+        void readsNoAttachedFile() {
+            var key = document();
+            var contributor = deadlines.contributor();
+
+            assertAll(
+                    () -> assertFalse(contributor.reads(directory(key) + "files/" + Ulid.next()),
+                            "an attached file is not read into memory"),
+                    () -> assertTrue(contributor.reads(directory(key) + DocumentLayout.DOCUMENT_FILE), "the fields"));
+        }
+
+        @Test
         @DisplayName("GDR-FORMS-6: the contributor keeps the state and the named string fields, nothing else")
         void keepsStateAndNamedFields() {
             var key = document();

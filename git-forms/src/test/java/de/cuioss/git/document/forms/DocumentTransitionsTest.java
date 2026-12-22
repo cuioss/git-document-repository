@@ -369,7 +369,30 @@ class DocumentTransitionsTest {
     /** Opens the fixture over the given repository operations, a test double of the transport included. */
     static Fixture open(Path temp, LocalRemote remote, DocumentTransitions.Definition definition,
             SigningKeySource signing, @Nullable IdentityVerifier verifier, RepositoryOperations operations) {
+        return open(temp, remote, definition, new Wiring(signing, verifier, operations), null);
+    }
+
+    /** Opens the fixture of a store whose {@code store.binaries.max-size} is the given one, the default for none. */
+    static Fixture open(Path temp, LocalRemote remote, DocumentTransitions.Definition definition,
+            @Nullable Long binariesMaxSize) {
+        return open(temp, remote, definition, new Wiring(new TestSigning(Integer.MAX_VALUE), VERIFY_EVERY,
+                new JGitRepositoryOperations(RemotePolicy.localOnly())), binariesMaxSize);
+    }
+
+    /** The services a fixture is opened over. */
+    private record Wiring(SigningKeySource signing, @Nullable IdentityVerifier verifier,
+            RepositoryOperations operations) {
+    }
+
+    private static Fixture open(Path temp, LocalRemote remote, DocumentTransitions.Definition definition,
+            Wiring wiring, @Nullable Long binariesMaxSize) {
+        SigningKeySource signing = wiring.signing();
+        @Nullable IdentityVerifier verifier = wiring.verifier();
+        RepositoryOperations operations = wiring.operations();
         Map<String, Object> tree = new LinkedHashMap<>();
+        if (binariesMaxSize != null) {
+            tree.put("store", Map.of("binaries", Map.of("max-size", binariesMaxSize)));
+        }
         tree.put("save", Map.of("max-attempts", 3));
         tree.put("drafts", Map.of("expiry", "P30D"));
         tree.put("fetch", Map.of("interval", "PT10M"));
