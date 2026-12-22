@@ -57,6 +57,10 @@ Done when every staged plan has landed and nothing the first epic left open is u
   (same files of `git-directory`; its image goes through PLAN-21's binary content service). PLAN-19, PLAN-26, PLAN-09
   and PLAN-10 change the same person and directory files: they are read again at `main` before each emit.
 - **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-16 (the workflow model it computes tasks from).
+- **PLAN-09 and PLAN-25** — first plans through the project skill `/land-spec` (Fable 5.2, effort high), run concurrently
+  2026-12-22 (they share `AGENTS.md` only). **Shipped 2026-12-22:** PLAN-09 #197 `fcc5d737` (landings/PLAN-09.md: no
+  blocker or major); PLAN-25 #199 `da05a2b5` (landings/PLAN-25.md: one major, L3-1, a listed ignored path is left out
+  of the commit silently). Both runs merged `main` in while open and passed the gates again; neither collided.
 - **PLAN-11** — after PLAN-17 and PLAN-21 (same files of `git-store` and `git-forms`; attachments through PLAN-21).
 - **PLAN-26** — after PLAN-19 (same `Catalogs`, `GitPersonDirectory` and `DirectoryConfiguration` files); before or beside PLAN-20; never in parallel with PLAN-07 or PLAN-19.
 - **PLAN-21** — after PLAN-17 (same `git-store` files), before PLAN-07 and PLAN-11; never in parallel with another
@@ -450,6 +454,14 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Open Defects
 
+- **PLAN-25 L3-1: a listed path an ignore rule excludes is left out of the commit silently** (landings/PLAN-25.md,
+  `git-core/.../worktrees/ListedPaths.java:272-275`): `commit` with `paths = [changed.txt, ignored.log]` answers `OK`
+  without `ignored.log` (alone: `NOTHING_TO_COMMIT`); no refusal, Javadoc, design or test. Major under the
+  `consolidating` profile, so it becomes a deliverable; no open staged plan claims `git-core/.../worktrees/`.
+  **Routed 2026-12-22 (operator):** appended as **deliverable 7 of PLAN-24** (`corpus append-deliverable`, surface +5
+  entries in `git-core` worktrees and documents, no overlap). PLAN-24 is above the cap of six on the operator's choice.
+  Retire when PLAN-24 ships.
+
 > ↪ Archived to history.md § "plan-marshall's ledger worktree carried uncommitted messages of this epic (Open Defect, closed 2026-12-21)" — plan-marshall's #2171 carried them
 - Closed (digest): none is open from the first epic; its findings are deliverables of the container plans — history.md:573-578.
 - **PLAN-05's landing is incomplete** (`plan-05-timestamp-leftovers-007.md`, `landing-check`: `complete: false`, missing
@@ -514,7 +526,8 @@ Done when every staged plan has landed and nothing the first epic left open is u
   defects, so the `consolidating` profile does not make them deliverables of an existing plan; the operator staged
   them as **PLAN-25-git-core-client-gaps** on 2026-12-13 ("all as proposed"): WS-02, one container plan of `git-core`,
   six deliverables, no open dependency, overlapping PLAN-21 on `git-core`.
-  [keep: open_item — retire when PLAN-25 ships]
+  **Retired 2026-12-22:** PLAN-25 shipped all seven requests (#199, landings/PLAN-25.md); the client deletes its local
+  operations in its own repository.
 > ↪ Archived to history.md § "PLAN-03: the requirement lines that needed the owner's word (Watch, closed 2026-12-21)" — GDR-STORE-13 carries the Source line (#179)
 - **Audit-Notary still names `anchor.releases`** (`doc/specification/configuration.adoc:163`): the key is now
   `anchor.versions` and the old one is ignored silently, so an `anchor.releases: false` anchors every version.

@@ -52,6 +52,14 @@ code; those marked `git-store` change that module:
 - what `dueNotifications` returns for a deadline whose document has left the state, several occurrences in one window,
   and a date set into the past.
 
+## Inbound from PLAN-09's landing (2026-12-22)
+
+PLAN-09 shipped `git-messaging` as PR #197 (`fcc5d737`); read it at `main` before building on it. The channel of this
+plan implements `MessageChannel` for `internal` and receives the sealed `Delivery.Internal`, which carries the
+sender's `Caller` and the `Attestation` (D25, ADR-0014: only the `internal` mapping receives them). `send` keeps no
+record of an earlier send: an application leaves out the types a `SendReceipt` reports as used (a receipt-taking `send`
+is not staged). `TypedLink` is `de.cuioss.git.document.store.TypedLink` (D26). No file surface is added.
+
 ## Standing Constraints
 
 - **Domain terms (owner, 2026-12-08; PLAN-18 naming ADR, PLAN-22):** a draft is *finalized* into a *version*; where
