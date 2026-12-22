@@ -649,6 +649,24 @@ due check threw, logged once as `GIT_STORE-116`, with `AnchorSchedule.failure()`
 `FetchSchedule.failure()` does (`ScheduleFailureTest.throwingProviderEndsAnchorSchedule`). When a save, finalize or
 fetch handed the due check over, it ends only that due check and logs no end.
 
+=== Read a typed link
+
+`TypedLink.parse` reads the text of a link to a document or to a catalog entry:
+
+[source,java]
+----
+StoreResult<TypedLink> result = TypedLink.parse("register:note/" + id);
+if (result.value() instanceof TypedLink.DocumentLink link) {
+    // link.alias(), link.kind(), link.id(), link.fragment()
+}
+----
+
+Source: `TypedLinkTest.documentLink`. `<alias>:<kind>/<id>[#<fragment>]` gives a `DocumentLink`, `<catalog>:<id>` a
+`CatalogLink`. A text of neither form is `MALFORMED`, the detail naming the rule and never the text. The store
+resolves no target: `git-forms` checks the target of a link field
+(xref:../../git-forms/doc/usage.adoc#_link_documents_and_catalog_entries[Using `git-forms`, Link documents and catalog
+entries]).
+
 === Verify signatures and anchors from CI
 
 [source]

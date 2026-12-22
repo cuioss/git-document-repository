@@ -443,7 +443,7 @@ The patterns are examples, as the types are; the tests check against the same sh
 * *Retire, not delete*, as for every catalog: a retired type is not newly set, and a contact a person already holds
   of it stays.
 * *Read by messaging without `git-directory`.* The entry the interface `PersonDirectory` returns holds the contacts, so
-  the planned module `git-messaging` maps the type ids to its channels and reads an address through it
+  the module `git-messaging` maps the type ids to its channels and reads an address through it
   (xref:messaging.adoc[Messaging]).
 * *Confirmed with the entry.* The periodic confirmation (<<_staying_current>>) covers the contacts.
 

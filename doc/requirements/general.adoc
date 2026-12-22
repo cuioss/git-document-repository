@@ -329,6 +329,8 @@ Design:
   xref:../../git-timestamp/doc/design.adoc#GDR-NFR-3[`git-timestamp`]: the tests of the module's part.
 * xref:../../git-directory/doc/design.adoc#GDR-NFR-3[`git-directory`, GDR-NFR-3]: its tests and the two rules resting
   on parties outside the libraries.
+* xref:../../git-messaging/doc/design.adoc#GDR-NFR-3[`git-messaging`, GDR-NFR-3]: its test, and what a channel must
+  keep out of its details.
 
 [#GDR-NFR-4]
 == GDR-NFR-4: Native Image

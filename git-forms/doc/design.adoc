@@ -1516,21 +1516,13 @@ Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-8[GDR-FORMS-8]
 
 The schema marks link fields with `"format": "gdr-link"`; targets are resolved through the index or the directory.
 
-`TypedLink.parse(text)` reads a link field's text into the sealed `TypedLink`, told apart by the `/` after the first
-`:`:
+`TypedLink.parse(text)` of `git-store` reads a link field's text into a `DocumentLink` or a `CatalogLink`. The forms,
+the rules of each segment and the fragment are those of
+xref:../../git-store/doc/design.adoc#GDR-STORE-28[`git-store`, GDR-STORE-28]. The id of a link holds every prefix a
+numbering allows (<<GDR-FORMS-9>>), and a kind id follows the name rule of an alias (<<GDR-FORMS-1>>).
 
-* `DocumentLink(alias, kind, id, fragment)` for `<alias>:<kind>/<id>[#<fragment>]`;
-* `CatalogLink(catalog, id)` for `<catalog>:<id>`, without fragment.
-
-Each segment follows the name rules of the kind configuration (<<GDR-FORMS-1>>) and the store
-(xref:../../git-store/doc/design.adoc#GDR-STORE-2[design of GDR-STORE-2]). An alias, a kind and a catalog match
-`[a-z0-9-]+`, as a repository alias, a kind id and a collection do. An id matches `[A-Za-z0-9_-]+`, which holds every
-ULID, every id of a numbered collection and every prefix a numbering allows; so an id has no `/`, no empty segment and
-no control character.
-
-The fragment is everything after a document link's first `#`. It must not be empty or hold a
-control character, and it is kept as written, never interpreted. A text of neither form is `INVALID`, the detail
-naming the broken rule (`link: kind: not of the form [a-z0-9-]+`), never the text
+A field whose text has neither form refuses the save as `INVALID`, with a `Violation` at the field. Its message is the
+detail of the parse, which names the broken rule (`link: kind: not of the form [a-z0-9-]+`) and never the text
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 `LinkTargets` resolves the targets. The application builds it from the `KindConfiguration`, the `StoreIndex` of every

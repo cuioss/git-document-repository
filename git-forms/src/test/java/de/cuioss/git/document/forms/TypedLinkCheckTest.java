@@ -303,6 +303,28 @@ class TypedLinkCheckTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-8: a field whose text has neither link form is refused INVALID, the message naming the rule")
+    void textOfNeitherFormIsInvalid(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var neither = document();
+        var badKind = document();
+        try (var fixture = open(remote)) {
+            var noLink = refused(fixture.submit(neither, Map.of("related", "payments")));
+            var kind = refused(fixture.submit(badKind, Map.of("related", "register:Item/" + Ulid.next())));
+
+            assertAll(
+                    () -> assertEquals(FormsOutcome.INVALID, noLink.outcome(), "a text without a colon is invalid"),
+                    () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/related",
+                            TypedLink.NEITHER_FORM))), noLink.findings(), "the pointer of the field and the rule"),
+                    () -> assertEquals(FormsOutcome.INVALID, kind.outcome(), "a kind outside its form is invalid"),
+                    () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/related",
+                            "link: kind: not of the form [a-z0-9-]+"))), kind.findings(), "the rule, never the text"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(neither)), "nothing saved"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(badKind)), "nothing saved"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-8: a link with a fragment passes when its document exists and is refused when it does not")
     void fragmentLinks(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);

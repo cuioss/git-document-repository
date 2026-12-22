@@ -1,0 +1,158 @@
+= Extending `git-messaging`
+:toc: macro
+
+Where a caller of `git-messaging` plugs in its own code, and where it cannot. Behaviour:
+xref:design.adoc[`git-messaging` Design]; use: xref:usage.adoc[Using `git-messaging`].
+
+toc::[]
+
+== Overview
+
+`git-messaging` has one extension point, the channel. The module ships none, so an application writes one channel per
+way it reaches its users. The person directory is an extension point of `git-store`, which `git-messaging` only reads.
+
+== Extension points
+
+[cols="1,2,2"]
+|===
+|Extension point |Supplied through |Called by
+
+|`MessageChannel` |a candidate of `Messaging.open(configuration, persons, channels)`, or a provider `ServiceLoader`
+finds; mapped by `messaging.channels` |`Messaging.send`, once per recipient the channel serves
+|A further `PersonDirectory` of `git-store` |`StoreProviders.select`; the selected directory is passed to
+`Messaging.open` |`Messaging.send`, for the sender and for every recipient
+|===
+
+=== A channel
+
+*Contract.* `MessageChannel` has two methods:
+
+[source,java]
+----
+String id();
+
+ChannelResult deliver(Delivery delivery);
+----
+
+Source: `de.cuioss.git.document.messaging.MessageChannel`.
+
+* *`id()` is constant.* It returns the id `messaging.channels` names the channel by. `open` reads it once.
+* *Return a result for what you expect.* A refused message is `ChannelResult.failed(detail)`, an unreachable server
+  `ChannelResult.unavailable(detail)`, a delivery `ChannelResult.delivered()`. A channel that writes through
+  `git-store` passes a non-success on with `ChannelResult.passOn(result)`.
+* *Throw nothing for an expected failure.* `deliver` declares no exception. Catch an exception only by the specific
+  type the API you call documents, and return it as a result. Never catch `Exception`, `RuntimeException`,
+  `Throwable` or `Error`.
+* *Never return `null`.*
+* *Keep content out of the detail.* A detail names a rule or a state, such as `server: refused the message`. It never
+  holds a subject, a text, an address or a name (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The
+  same holds for every log line and every exception message of the channel.
+* *Deliver once.* `send` calls a channel at most once per recipient and send, and never again after a failure. The
+  channel does not retry on its own either: the application decides from the reports.
+* *Be safe for concurrent calls* when the application sends from several threads.
+* *Return promptly.* `send` runs on the caller's thread and calls one channel after the other.
+
+*What a channel receives.* `Delivery` is sealed, so a `switch` over it is exhaustive:
+
+[cols="1,3"]
+|===
+|Form |Content
+
+|`Delivery.External` |the pseudonyms of sender and recipient, the type, the recipient's address of that type, the body
+and the filled link. Every type other than `internal`
+|`Delivery.Internal` |the sender as a `Caller`, the attestation, both pseudonyms, the body and the filled link. The
+type `internal` only
+|===
+
+An external channel receives no name. A channel that needs one asks its own source; the libraries hand a name to no
+channel they do not own. The link is an absolute `java.net.URI`; the body keeps the typed link.
+
+A channel mapped to several types receives the type of each delivery in `delivery.type()`. For one recipient and send
+it is called once, with the first of its types that reaches the recipient.
+
+*Implementation.* A class implementing `MessageChannel`, in a module that requires
+`de.cuioss.git.document.messaging`. The smallest one in the repository is the test channel `LoadedChannel`:
+
+[source,java]
+----
+public class LoadedChannel implements MessageChannel {
+
+    static final String ID = "loaded";
+
+    @Override
+    public String id() {
+        return ID;
+    }
+
+    @Override
+    public ChannelResult deliver(Delivery delivery) {
+        return ChannelResult.delivered();
+    }
+}
+----
+
+Source: `git-messaging/src/test/java/de/cuioss/git/document/messaging/LoadedChannel.java`, shortened by its Javadoc
+and its constructor.
+
+A channel of an external type reads its delivery as a `Delivery.External`: it sends the body and the link to
+`address()` and names the sender by `sender()`. It answers a `Delivery.Internal`, which a wrong mapping can hand it,
+with `ChannelResult.failed`.
+
+*Registration.* Pass the instance to `Messaging.open(configuration, persons, channels)` and name its id in
+`messaging.channels`:
+
+[source,yaml]
+----
+messaging:
+  channels:
+    email: mail
+----
+
+A mapped id that no candidate carries, or that two candidates carry, refuses the opening as `MALFORMED`. A candidate
+whose id no mapping names is ignored.
+
+A channel without configuration may instead be provided to `ServiceLoader`, by a `provides` directive of its module
+or a `META-INF/services` file, and found by `Messaging.open(configuration, persons)`. It then needs a public
+constructor without parameters. The tests register `LoadedChannel` this way
+(`git-messaging/src/test/resources/META-INF/services/de.cuioss.git.document.messaging.MessageChannel`).
+
+*Failure behaviour.* The module isolates no channel:
+
+* an exception from `id()` leaves `Messaging.open`;
+* an exception from `deliver` leaves `Messaging.send` unchanged, and the recipients after it receive nothing. A
+  `SendReceipt` holds the reports known by then
+  (xref:usage.adoc#_read_what_a_send_delivered_also_when_a_channel_throws[Using `git-messaging`]);
+* a provider `ServiceLoader` cannot instantiate refuses the opening as `MALFORMED`. Its exception is not logged, since
+  its message may name a credential.
+
+=== The channel of `internal`
+
+The channel mapped to `internal` receives `Delivery.Internal`. It is the place of the planned module
+`git-messaging-inbox`, which saves the message into the recipient's inbox
+(xref:../../doc/concepts/messaging.adoc#_the_local_inbox[Messaging, The Local Inbox]). An application may map its own
+channel there until then.
+
+Such a channel writes with the `Caller` and the `Attestation` of the delivery. The `Caller` expects the pseudonym the
+send resolved, so a write is refused as `CONFLICT` when the directory answers differently by then. The channel passes
+that result on.
+
+== What is not an extension point
+
+* *The delivery algorithm.* The order of the passes, the choice of the address, the fallback and the limit of one
+  delivery per channel are fixed (xref:design.adoc#GDR-MSG-6[design of GDR-MSG-6]). Only `messaging.fallback` and
+  `messaging.channels` configure them.
+* *The body.* `MessageBody` is a subject, a text and a link. It takes no attachment, no markup and no further field.
+* *The outcome list.* `MessagingOutcome` is closed. A channel reports `DELIVERED`, `FAILED`, `UNAVAILABLE` or a store
+  outcome; it cannot add a constant.
+* *The link.* The template has the placeholders `{alias}`, `{kind}` and `{id}` and no other; a channel cannot change
+  the link of a delivery.
+* *The lookup of persons.* `send` reads the `PersonDirectory` it was opened with. A channel is not asked for an
+  address.
+
+[#_known_gaps]
+== Known gaps
+
+* A channel cannot tell `send` to try another type: a failure never falls back.
+* A channel receives one recipient per call; it cannot batch the recipients of a send.
+* Whether a channel registered by a `provides` directive is found in a native image is not checked here. Pass the
+  channels to `Messaging.open` to avoid the question.
