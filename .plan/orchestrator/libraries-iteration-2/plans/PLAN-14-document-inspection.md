@@ -121,7 +121,7 @@ What someone inspecting by hand should get:
 ## Hand-Off Command
 
 ```text
-claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-14-document-inspection.md effort=high"
+/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-14-document-inspection.md effort=high
 ```
 
 ## Write-Boundary

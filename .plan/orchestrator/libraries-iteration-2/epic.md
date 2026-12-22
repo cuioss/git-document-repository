@@ -39,6 +39,9 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Queue annotations
 
+- **PLAN-11 / PLAN-28 / PLAN-14 / PLAN-19 (2026-12-22):** PLAN-11 shipped (#204 `e85c9a77`, landings/PLAN-11.md). Its
+  git-store follow-ups are PLAN-28, which runs after PLAN-19 (both rewrite `git-store` main, test and documents). PLAN-14
+  and PLAN-19 were emitted together (operator): they share only `AGENTS.md`.
 - **Shipped plans (digest):** PLAN-01 (lane: Claude Code directly, first and alone, one PR per deliverable) — history.md:282-287; PLAN-02 to PLAN-06 (one container plan per module, scope 2) — history.md:288-290; PLAN-08 (documents only, after PLAN-18 and PLAN-22) — history.md:293-295; PLAN-22 (domain terms, alone) — history.md:309-312; the hold of every row until the first epic's PLAN-35 (lifted 2026-12-08) — history.md:313-314. Their sequencing is settled; the live notes follow.
 - **PLAN-27** — model trial (operator, 2026-12-20): run on Fable 5.2 in one session with the short runbook
   `.plan/temp/implement-spec.md` (local, not tracked), not with the runbook lane text or `/plan-marshall`. The row's lane
@@ -454,13 +457,22 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Open Defects
 
+- **PLAN-11 left three majors in `git-store`** (landings/PLAN-11.md, 2026-12-22): R-1, an exception of
+  `IndexContributor.reads` escapes the failure record (`StoreIndex.java:818`); L3-1, a document that keeps failing keeps
+  every listener from its commits without bound (`StoreEvents.java:295-305` against GDR-STORE-10); L3-2, the usage guide,
+  extending guide, design and Javadoc still say the exception "reaches a caller once". Three CodeRabbit threads on #204 are
+  unresolved: they came at 19:15 on the merged head, the merge queue merged at 19:17.
+  **Routed 2026-12-22 (operator):** a new **PLAN-28** (WS-05, 3 deliverables, after PLAN-19); L3-1 decided by the owner:
+  **change the behaviour**, GDR-STORE-10 stays. PLAN-28 replies on and resolves the three threads.
+  [keep: open_item — retire when PLAN-28 ships]
+
 - **PLAN-25 L3-1: a listed path an ignore rule excludes is left out of the commit silently** (landings/PLAN-25.md,
   `git-core/.../worktrees/ListedPaths.java:272-275`): `commit` with `paths = [changed.txt, ignored.log]` answers `OK`
   without `ignored.log` (alone: `NOTHING_TO_COMMIT`); no refusal, Javadoc, design or test. Major under the
   `consolidating` profile, so it becomes a deliverable; no open staged plan claims `git-core/.../worktrees/`.
   **Routed 2026-12-22 (operator):** appended as **deliverable 7 of PLAN-24** (`corpus append-deliverable`, surface +5
   entries in `git-core` worktrees and documents, no overlap). PLAN-24 is above the cap of six on the operator's choice.
-  Retire when PLAN-24 ships.
+  [keep: open_item — retire when PLAN-24 ships]
 
 > ↪ Archived to history.md § "plan-marshall's ledger worktree carried uncommitted messages of this epic (Open Defect, closed 2026-12-21)" — plan-marshall's #2171 carried them
 - Closed (digest): none is open from the first epic; its findings are deliverables of the container plans — history.md:573-578.
@@ -596,13 +608,19 @@ Done when every staged plan has landed and nothing the first epic left open is u
   **Decided 2026-12-16 (operator, handle-open item 1, proposal 1):** the freeze of k operations stays (it follows from the
   no-broad-catch rule and the per-document decision); the permanent skip becomes **deliverable 6 of PLAN-11** (a new commit
   of the source retries the document once; one WARN names a skipped document), appended in the same act (PLAN-11 now 6 of 6).
-  [keep: open_item — retire when PLAN-11 ships]
+  **Retired 2026-12-22:** PLAN-11 shipped deliverable 6 (#204); its retry on every commit opened L3-1, which PLAN-28 carries.
 - **A lock-order cycle between a subscription lock and the index lock is not shown** (landings/PLAN-17.md L3-3):
   `ListenerDispatch.java:496` takes the subscription lock blocking inside `StoreEvents.emit` while a listener holding it may
   wait for the index lock, and a contributor that fetches holds the index lock and emits. Needs a run to show.
   **Routed 2026-12-16 (orchestrator, second handle-open, confidence 60):** an inbound note in PLAN-11's spec: the plan that
   edits `StoreIndex` tries to show the cycle with a timed test and reports the result; no locking change without a shown cycle.
-  [keep: open_item — retire when PLAN-11 ships and reports the result]
+  **Retired 2026-12-22:** the cycle was real (both threads parked after 41 s) and #204 fixed it: a thread that holds the
+  lock of the indexes never waits for the lock of a subscription (`StoreIndexTest.listenerAndContributorThatFetchDoNotDeadlock`).
+- **`Rfc3161ObtainTest.shouldNeverRenderToken` of `git-timestamp` is flaky** (landings/PLAN-11.md, run finding 8): one local
+  run failed with a `ConcurrentModificationException` in `logTexts`, which iterates the live record list of the test log
+  handler while a mock-server thread logs; `AGENTS.md` asks for `List.copyOf`. No plan claims `git-timestamp` tests; fold
+  into the next plan that touches them.
+  [keep: open_item — retire when a plan copies the list]
 
 - **PLAN-07 went beyond its spec, and four points are the owner's** (landings/PLAN-07.md, 2026-12-21; none is a blocker):
   (1) the requirement GDR-DIR-17 (`doc/requirements/git-directory.adoc:318`) still says "losslessly" while the image

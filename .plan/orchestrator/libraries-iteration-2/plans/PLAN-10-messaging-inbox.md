@@ -118,7 +118,7 @@ is not staged). `TypedLink` is `de.cuioss.git.document.store.TypedLink` (D26). N
 ## Hand-Off Command
 
 ```text
-claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-10-messaging-inbox.md effort=high"
+/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-10-messaging-inbox.md effort=high
 ```
 
 ## Write-Boundary

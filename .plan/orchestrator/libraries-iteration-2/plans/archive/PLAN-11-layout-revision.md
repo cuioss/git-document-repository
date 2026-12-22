@@ -169,7 +169,7 @@ document is retried on a new commit) meets it. `SaveStep.Edits` gained the compo
 ## Hand-Off Command
 
 ```text
-claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-11-layout-revision.md effort=high"
+/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-11-layout-revision.md effort=high
 ```
 
 ## Write-Boundary

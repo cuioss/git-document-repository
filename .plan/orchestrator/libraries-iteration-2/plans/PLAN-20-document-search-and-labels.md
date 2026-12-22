@@ -125,7 +125,7 @@ Read the requirements on `main` first (GDR-FORMS-10 to -12, ADR-0010); where thi
 ## Hand-Off Command
 
 ```text
-claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-20-document-search-and-labels.md effort=high"
+/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-20-document-search-and-labels.md effort=high
 ```
 
 ## Write-Boundary
