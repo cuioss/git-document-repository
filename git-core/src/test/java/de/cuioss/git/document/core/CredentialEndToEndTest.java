@@ -187,7 +187,9 @@ class CredentialEndToEndTest {
      * {@code Authorization} header included, once it is enabled at debug level as this test enables every logger.
      */
     private static void assertNoSecretLogged(String... secrets) {
-        List<String> carrying = TestLoggerFactory.getTestHandler().getRecords().stream()
+        // a copy: the threads of the mock server log while the records are read, and the handler's list is
+        // synchronized for a copy, not for an iteration
+        List<String> carrying = List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
                 .filter(logged -> !JDK_HTTP_LOGGER.equals(logged.getLoggerName()))
                 .map(logged -> logged.getLoggerName() + ": " + logged.getMessage()
                         + Arrays.toString(logged.getParameters()) + logged.getThrown())
