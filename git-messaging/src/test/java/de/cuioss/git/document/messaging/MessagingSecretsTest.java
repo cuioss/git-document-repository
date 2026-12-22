@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.logging.LogRecord;
 
+
 import de.cuioss.git.document.messaging.MessagingFixtures.Persons;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;

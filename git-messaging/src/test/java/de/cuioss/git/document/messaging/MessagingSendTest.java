@@ -15,7 +15,6 @@
  */
 package de.cuioss.git.document.messaging;
 
-import static de.cuioss.git.document.messaging.MessagingFixtures.AUTHORITY;
 import static de.cuioss.git.document.messaging.MessagingFixtures.TEAMS;
 import static de.cuioss.git.document.messaging.MessagingFixtures.address;
 import static de.cuioss.git.document.messaging.MessagingFixtures.body;
@@ -43,6 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
+
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
@@ -132,8 +132,8 @@ class MessagingSendTest {
                     () -> assertEquals(List.of(new DeliveryReport(recipient, CommunicationType.EMAIL,
                             MessagingOutcome.DELIVERED, CommunicationType.EMAIL, null)), reports, "delivered"),
                     () -> assertEquals(new Delivery.External(persons.senderPseudonym(), recipient,
-                            CommunicationType.EMAIL, address, body,
-                            URI.create("https://app.example/register/note/" + link.id())), delivery,
+                                    CommunicationType.EMAIL, address, body,
+                                    URI.create("https://app.example/register/note/" + link.id())), delivery,
                             "the sender's pseudonym, the recipient, the address, the body and the filled link"),
                     () -> assertEquals(1, mail.deliveries().size(), "one delivery"));
         }
@@ -289,7 +289,7 @@ class MessagingSendTest {
             String detail = "directory: stale";
             return Stream.of(
                     Arguments.of("a former member", (Object) StoreResult.ok(
-                            (PersonEntry) new PersonEntry.FormerMember("p-former", Set.of())),
+                                    (PersonEntry) new PersonEntry.FormerMember("p-former", Set.of())),
                             MessagingOutcome.UNKNOWN_RECIPIENT, Dispatch.FORMER_MEMBER),
                     Arguments.of("a pseudonym without an entry", Persons.NOT_FOUND,
                             MessagingOutcome.UNKNOWN_RECIPIENT, Dispatch.NO_ENTRY),
@@ -320,7 +320,7 @@ class MessagingSendTest {
                     CommunicationType.EMAIL, CommunicationType.INTERNAL));
 
             assertEquals(List.of(new DeliveryReport(recipient, CommunicationType.EMAIL, outcome, null, detail),
-                    new DeliveryReport(recipient, CommunicationType.INTERNAL, outcome, null, detail)), reports,
+                            new DeliveryReport(recipient, CommunicationType.INTERNAL, outcome, null, detail)), reports,
                     () -> name + ": one report per type, none delivered");
             assertFalse(reports.getFirst().isDelivered(), "no success");
             assertNothingDelivered();
@@ -340,10 +340,10 @@ class MessagingSendTest {
                     () -> assertEquals(List.of(unknown, unknown, known, known),
                             reports.stream().map(DeliveryReport::recipient).toList(), "recipients in their order"),
                     () -> assertEquals(List.of(CommunicationType.INTERNAL, CommunicationType.EMAIL,
-                            CommunicationType.INTERNAL, CommunicationType.EMAIL),
+                                    CommunicationType.INTERNAL, CommunicationType.EMAIL),
                             reports.stream().map(DeliveryReport::requested).toList(), "types in their order"),
                     () -> assertEquals(List.of(MessagingOutcome.UNKNOWN_RECIPIENT, MessagingOutcome.UNKNOWN_RECIPIENT,
-                            MessagingOutcome.DELIVERED, MessagingOutcome.DELIVERED),
+                                    MessagingOutcome.DELIVERED, MessagingOutcome.DELIVERED),
                             reports.stream().map(DeliveryReport::outcome).toList(), "the outcomes"),
                     () -> assertEquals(1, inbox.deliveries().size(), "the known recipient once in the inbox"),
                     () -> assertEquals(1, mail.deliveries().size(), "and once by email"));

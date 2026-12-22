@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Optional;
 
+
 import de.cuioss.git.document.store.TypedLink.DocumentLink;
 import org.jspecify.annotations.Nullable;
 

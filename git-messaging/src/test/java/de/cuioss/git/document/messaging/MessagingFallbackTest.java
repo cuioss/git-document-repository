@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
+
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.messaging.MessagingFixtures.Persons;
@@ -128,10 +129,10 @@ class MessagingFallbackTest {
 
         assertAll("one delivery over email, the fallback of teams dropped",
                 () -> assertEquals(List.of(
-                        new DeliveryReport(recipient, TEAMS, MessagingOutcome.DROPPED, CommunicationType.EMAIL,
-                                Dispatch.DROPPED_FALLBACK),
-                        new DeliveryReport(recipient, CommunicationType.EMAIL, MessagingOutcome.DELIVERED,
-                                CommunicationType.EMAIL, null)),
+                                new DeliveryReport(recipient, TEAMS, MessagingOutcome.DROPPED, CommunicationType.EMAIL,
+                                        Dispatch.DROPPED_FALLBACK),
+                                new DeliveryReport(recipient, CommunicationType.EMAIL, MessagingOutcome.DELIVERED,
+                                        CommunicationType.EMAIL, null)),
                         reports, "DROPPED names the type whose delivery uses the channel"),
                 () -> assertEquals(1, mail.deliveries().size(), "at most one delivery per channel"),
                 () -> assertEquals(List.of(), inbox.deliveries(), "the chain ends at the dropped step"),
@@ -147,10 +148,10 @@ class MessagingFallbackTest {
 
         assertAll("one delivery to the inbox",
                 () -> assertEquals(List.of(
-                        new DeliveryReport(recipient, TEAMS, MessagingOutcome.DELIVERED_BY_FALLBACK,
-                                CommunicationType.INTERNAL, null),
-                        new DeliveryReport(recipient, CommunicationType.EMAIL, MessagingOutcome.DROPPED,
-                                CommunicationType.INTERNAL, Dispatch.DROPPED_FALLBACK)),
+                                new DeliveryReport(recipient, TEAMS, MessagingOutcome.DELIVERED_BY_FALLBACK,
+                                        CommunicationType.INTERNAL, null),
+                                new DeliveryReport(recipient, CommunicationType.EMAIL, MessagingOutcome.DROPPED,
+                                        CommunicationType.INTERNAL, Dispatch.DROPPED_FALLBACK)),
                         reports, "the second fallback is dropped"),
                 () -> assertEquals(1, inbox.deliveries().size(), "at most one delivery per channel"));
     }
@@ -219,7 +220,7 @@ class MessagingFallbackTest {
 
         assertAll("no step of the chain reaches the recipient",
                 () -> assertEquals(List.of(new DeliveryReport(recipient, SMS, MessagingOutcome.NO_ADDRESS, null,
-                        Dispatch.NO_ADDRESS)), reports,
+                                Dispatch.NO_ADDRESS)), reports,
                         "email has no contact, fax no channel, sms is the requested type"),
                 () -> assertEquals(List.of(), chat.deliveries(), "the teams contact is no address of sms"));
     }
@@ -234,9 +235,9 @@ class MessagingFallbackTest {
 
         assertAll("one delivery over the shared channel",
                 () -> assertEquals(List.of(
-                        new DeliveryReport(recipient, TEAMS, MessagingOutcome.DELIVERED, TEAMS, null),
-                        new DeliveryReport(recipient, SMS, MessagingOutcome.DROPPED, TEAMS,
-                                Dispatch.DROPPED_REQUESTED)),
+                                new DeliveryReport(recipient, TEAMS, MessagingOutcome.DELIVERED, TEAMS, null),
+                                new DeliveryReport(recipient, SMS, MessagingOutcome.DROPPED, TEAMS,
+                                        Dispatch.DROPPED_REQUESTED)),
                         reports, "the later type is dropped, naming the first"),
                 () -> assertEquals(1, chat.deliveries().size(), "at most one delivery per channel"),
                 () -> assertEquals(teams, addressOf(chat.deliveries().getFirst()), "to the contact of the first type"));
@@ -252,8 +253,8 @@ class MessagingFallbackTest {
 
         assertAll("sms is delivered, the fallback of teams lands on its channel",
                 () -> assertEquals(List.of(
-                        new DeliveryReport(recipient, TEAMS, MessagingOutcome.DROPPED, SMS, Dispatch.DROPPED_FALLBACK),
-                        new DeliveryReport(recipient, SMS, MessagingOutcome.DELIVERED, SMS, null)),
+                                new DeliveryReport(recipient, TEAMS, MessagingOutcome.DROPPED, SMS, Dispatch.DROPPED_FALLBACK),
+                                new DeliveryReport(recipient, SMS, MessagingOutcome.DELIVERED, SMS, null)),
                         reports, "the direct deliveries run before any fallback"),
                 () -> assertEquals(1, chat.deliveries().size(), "at most one delivery per channel"),
                 () -> assertEquals(sms, addressOf(chat.deliveries().getFirst()), "to the sms contact"));

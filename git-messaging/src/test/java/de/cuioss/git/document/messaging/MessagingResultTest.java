@@ -28,6 +28,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.stream.Stream;
 
+
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.store.StoreOutcome;

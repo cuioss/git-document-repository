@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.List;
 import java.util.Map;
 
+
 import de.cuioss.git.document.messaging.MessagingFixtures.Persons;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -79,7 +80,7 @@ class SendReceiptTest {
         assertAll("the exception and what was done before it",
                 () -> assertSame(thrown, propagated, "the exception of the channel, unchanged"),
                 () -> assertEquals(List.of(new DeliveryReport(first, CommunicationType.EMAIL,
-                        MessagingOutcome.DELIVERED, CommunicationType.EMAIL, null)), receipt.reports(),
+                                MessagingOutcome.DELIVERED, CommunicationType.EMAIL, null)), receipt.reports(),
                         "the delivery made before the exception"));
         verify(mail);
     }

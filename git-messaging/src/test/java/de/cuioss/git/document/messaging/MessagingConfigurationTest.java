@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
 
+
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.GitGenerators;
@@ -100,7 +101,7 @@ class MessagingConfigurationTest {
                 () -> assertEquals(Map.of(CommunicationType.of("teams"), "chat", CommunicationType.of("sms"), "chat",
                         CommunicationType.INTERNAL, "inbox"), configuration.channels(), "each type and its channel"),
                 () -> assertEquals(List.of(CommunicationType.of("teams"), CommunicationType.of("sms"),
-                        CommunicationType.INTERNAL), List.copyOf(configuration.channels().keySet()),
+                                CommunicationType.INTERNAL), List.copyOf(configuration.channels().keySet()),
                         "in configuration order"),
                 () -> assertThrows(UnsupportedOperationException.class,
                         () -> configuration.channels().put(CommunicationType.EMAIL, "mail"), "immutable"));
