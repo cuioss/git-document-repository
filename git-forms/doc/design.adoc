@@ -17,14 +17,16 @@ its only module dependency. It holds:
 * identity verification per transition and per stage operation (<<GDR-FORMS-7>>);
 * typed links, checked on save (<<GDR-FORMS-8>>);
 * running numbers, allocated on the first save (<<GDR-FORMS-9>>);
-* person fields, checked on save against the person directory (<<GDR-FORMS-13>>).
+* person fields, checked on save against the person directory (<<GDR-FORMS-13>>);
+* the name field of a kind (<<GDR-FORMS-14>>) and the kind every save records in the document (<<GDR-FORMS-15>>);
+* the main class that lists the documents of a repository (<<GDR-FORMS-16>>).
 
 Its closed outcome list is `FormsOutcome`, its result `FormsResult`, and it has its own log messages
 (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3],
 xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of `FormsOutcome`:
 `OK`, `INVALID`, `MANDATORY_FIELDS_MISSING`, `MISMATCH`, `TRANSITION_REFUSED`, `IDENTITY_NOT_VERIFIED`,
 `SAVED_NOT_FINALIZED` and `STAGES_OPEN`. It passes on the outcomes of the store, `MALFORMED` among them. Every
-requirement <<GDR-FORMS-1>> to <<GDR-FORMS-9>> and <<GDR-FORMS-13>> is implemented;
+requirement <<GDR-FORMS-1>> to <<GDR-FORMS-9>> and <<GDR-FORMS-13>> to <<GDR-FORMS-16>> is implemented;
 xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10] to
 xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12] stay design.
 
@@ -652,13 +654,16 @@ mapping:
 # document.yaml
 title: Supplier audit
 gdr:
-  state: review                # the current state of the workflow (GDR-FORMS-5)
   files:                       # the attached files, by their ULID
     01JEXAMPLE0000000000000000:
-      name: Findings 2026.pdf
       media-type: application/pdf
+      name: Findings 2026.pdf
       size: 48213
+  kind: assessment             # the id of the kind (GDR-FORMS-15)
+  state: review                # the current state of the workflow (GDR-FORMS-5)
 ----
+
+The codec writes the keys of the mapping in lexicographic order, as it writes every key no schema declares.
 
 [source,yaml]
 ----
@@ -676,7 +681,7 @@ gdr:
   ordinary name.
 * *The validator never sees it.* `SchemaValidator.validate` and `required` check the data without the key, of the
   document and of every split part. So a schema with `"additionalProperties": false` accepts a stored document, and
-  `state` and `completion` are ordinary property names.
+  `state`, `kind` and `completion` are ordinary property names.
 * *A template and a condition see it.* The data they receive hold the key: a template prints the state with
   `{{gdr.state}}`.
 * *The merge rule keeps it apart.* A transition never compares the key as a whole (<<GDR-FORMS-5>>).
@@ -940,7 +945,8 @@ java ... de.cuioss.git.document.forms.VerifyOutput <git-dir> <revision> per-docu
 
 The arguments describe the one kind to check, so the class reads neither `kinds.yaml` nor the repository registry: the
 layout (`per-document` or `numbered`), the collection, and the schema and template files. These files are read from
-the file system, at most 1 MiB each and never through a symbolic link. No component of the path as given may be a
+the file system, at most 1 MiB each and never through a symbolic link, by the package-private `LocalFiles`, which
+`ListDocuments` shares (<<GDR-FORMS-16>>). No component of the path as given may be a
 link, parent directories included, so `cfg/template.adoc.tpl` with `cfg` a link to a directory is refused. Such a path
 gives exit code `2` with the passed-on `MALFORMED` and the detail `<argument>: a symbolic link, not read`, naming the
 argument, never the path or the linked component.
@@ -1214,8 +1220,9 @@ writes exactly TIP with the new state, while edits of earlier intermediate saves
 over BASE.
 
 The reserved key `gdr` is never compared as a whole (<<reserved-key>>). Its mapping in the result is that of TIP, an
-empty one without a file on the tip, with two keys set:
+empty one without a file on the tip, with three keys set:
 
+* `kind` is the id of the kind of the definition, whatever DRAFT names (<<GDR-FORMS-15>>);
 * `state` is the transition's `to`;
 * `files` is merged by the same rule per attached file: TIP's entries, with DRAFT's entry for every ULID the draft
   changed against BASE, and no key `files` when no entry is left.
@@ -1352,9 +1359,9 @@ predecessor. `Stages`, built from the kind's `DocumentTransitions.Definition`, d
 open applicable stages and a stage's open predecessors. Its `contributor()` is the `IndexContributor<Stages.Entry>` the
 application registers for the kind's collection when it opens its `StoreIndex`
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]). It decodes and joins `document.yaml` and the
-parts with the kind's codec, and keeps only the state (the initial state without `gdr.state`) and the status per stage
-name. A document whose files cannot be decoded is kept as `Entry.unreadable()`. It reads no attached file
-(<<attached-files>>).
+parts with the kind's codec, and keeps only the state (the initial state without `gdr.state`), the status per stage
+name and the name of the document (<<GDR-FORMS-14>>). A document whose files cannot be decoded, or that records
+another kind (<<GDR-FORMS-15>>), is kept as `Entry.unreadable()`. It reads no attached file (<<attached-files>>).
 
 A completed stage records in its part who completed it and when:
 
@@ -1572,7 +1579,8 @@ is the `IndexContributor<Deadlines.Entry>` the application registers for the kin
 
 The record `Deadline` (`state`, `rule`, `when`) carries a deadline's condition, `null` without `when`. The condition is
 evaluated when the index reads the document, so the entry needs no further field for it. A file or part that cannot be
-decoded, or whose `gdr.state` is no string, is kept as `Entry.unreadable()`.
+decoded, that records another kind (<<GDR-FORMS-15>>) or whose `gdr.state` is no string is kept as
+`Entry.unreadable()`.
 
 `due(index, clone, at)` returns a `FormsResult<List<Deadlines.Due>>`, sorted by due instant, then key. It holds one
 `Due` (key, current state, `Deadline`, due instant) for every deadline of a document's or entry's current state due at
@@ -1963,6 +1971,216 @@ application's own must answer the same way: from memory, without a remote call.
 * a stale directory ends the save with the passed-on `UNAVAILABLE`;
 * a finalize checks a newly entered value too.
 
+[#GDR-FORMS-14]
+== GDR-FORMS-14: Name Field of a Kind
+
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-14[GDR-FORMS-14].
+
+A schema names the field that holds the name of a document with the annotation keyword `gdr-title`, as it names a
+split part with `gdr-split` (<<GDR-FORMS-3>>):
+
+[source,json]
+----
+{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+ "properties": {"subject": {"type": "string", "gdr-title": true}, "owner": {"type": "string"}}}
+----
+
+Source: `ListDocumentsTest.ASSESSMENT_SCHEMA`. A validator outside the library ignores the unknown keyword, so the
+schema stays plain JSON Schema. The keyword is optional: a kind without it has no name. Decision:
+xref:../../doc/adr/0008-Documents_are_schema-driven_YAML_data_with_AsciiDoc_fragments_and_generated_output.adoc#identity-and-name[ADR-0008,
+Identity and name of a document].
+
+`FormSchema.parse` refuses the following as the passed-on `MALFORMED`, also in a schema only a reference selects
+(`SchemaChecks`):
+
+[cols="3,4",options="header"]
+|===
+| Reason | Refused schema
+
+| `gdr-title: not a boolean`
+| A value of the keyword that is neither `true` nor `false`.
+
+| `gdr-title: only on a top-level property of type string`
+| `"gdr-title": true` on the root, on a property of a split part or of a nested object, on a schema below `$defs`, and
+on a top-level property whose `type` is not `string`.
+
+| `gdr-title: on more than one property`
+| `"gdr-title": true` on two top-level properties.
+|===
+
+`"gdr-title": false` marks nothing and is accepted on any schema node.
+
+* `FormSchema.titleProperty()` returns the marked property, empty for a kind without a name field.
+* The index contributor of `Stages` (<<stages>>) keeps the name as the component `name` of `Stages.Entry`: the value of
+  the property when it is a string, else `null`.
+* `Stages.Entry.toString()` leaves the name out, so an entry printed into a log or an exception message carries none.
+
+The name is a value of `document.yaml` and nothing else. No path, reference, commit message, trailer, log record or
+result detail of the module carries it (<<GDR-NFR-3>>).
+
+The tests are `NameFieldTest`: each refusal with its reason, the exposed property, the name the contributor keeps, and
+the text form of an entry.
+
+[#GDR-FORMS-15]
+== GDR-FORMS-15: Kind Recorded in the Document
+
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-15[GDR-FORMS-15].
+
+Every save writes the id of the kind as `gdr.kind` into `document.yaml` (<<reserved-key>>), so the file names its kind
+without `kinds.yaml`:
+
+[source,yaml]
+----
+gdr:
+  kind: assessment
+  state: review
+----
+
+* *Write.* The merge rule sets the key on every attempt to the id of the definition's kind (<<GDR-FORMS-5>>,
+  `StateMerge.merge`). The kind a draft or the tip names is never taken.
+* *Read.* A file whose `gdr.kind` differs from the id of the kind of its collection is the passed-on `MALFORMED` with
+  the detail `<path>: gdr.kind: not the kind of the collection`. The detail names neither kind. A value that is no
+  string differs as well.
+* *No recorded kind.* A file without the key is read as a document of the kind of its collection. Its next save
+  records the kind: a draft with a state always stages the key, so that save has a change to commit.
+
+The read is `TransitionStep.readState`, which every transition, stage operation and resumed finalize reads the state
+through, and `Deadlines` for the history of a state. So a transition onto a file of another kind is refused with
+nothing written. The index contributors of `Stages` and `Deadlines` keep such a file as `Entry.unreadable()`, and
+`ListDocuments` reports it and leaves it out (<<GDR-FORMS-16>>). `VerifyOutput` checks the output against the data and
+not the recorded kind (<<GDR-FORMS-4>>).
+
+The tests are `RecordedKindTest` and `StateMergeTest.kindOfTheSaveIsRecorded`: every save writes the kind, also over a
+draft that names another one; a tip that records another kind, or one that is no string, refuses the transition with
+the tip unchanged; both contributors keep such a file as unreadable.
+
+[#GDR-FORMS-16]
+== GDR-FORMS-16: Listing the Documents of a Repository
+
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-16[GDR-FORMS-16].
+
+The main class `ListDocuments` prints one line per document of a per-document kind and per entry of a numbered kind,
+without the application and without network access:
+
+[source,text]
+----
+java ... de.cuioss.git.document.forms.ListDocuments [--names] <git-dir> <configuration-dir> <alias>
+----
+
+[cols="1,4",options="header"]
+|===
+| Argument | Meaning
+
+| `<git-dir>`
+| The git directory of the repository, a bare clone included. It is opened on `RefusingFS`
+(xref:../../doc/requirements/git-core.adoc#GDR-CORE-1[GDR-CORE-1]).
+
+| `<configuration-dir>`
+| The directory that holds `kinds.yaml` and the schema and workflow files its kinds reference (<<GDR-FORMS-1>>).
+
+| `<alias>`
+| The value of `repository` of the kinds the repository holds. The kinds of every other alias are not listed, and their
+files are not read.
+
+| `--names`
+| Prints the name of every document. Without it the column holds `-`.
+|===
+
+=== What It Reads
+
+The class reads `kinds.yaml` without a repository registry (`KindConfiguration.fromDirectory(Path)`,
+package-private). Every `repository` of the form `[a-z0-9-]+` then counts as a known alias and as a repository of its
+own; every other rule of <<GDR-FORMS-1>> holds. Of each kind of the alias it reads the schema and the workflow file,
+through `LocalFiles`: at most 1 MiB each and never through a symbolic link below the configuration directory. A
+template is not read.
+
+[cols="1,3",options="header"]
+|===
+| Kind | Documents or entries listed
+
+| per-document
+| Every directory `<collection>/<id>/` with `document.yaml` at the tip of `refs/heads/<collection>/<id>` or of
+`refs/heads/main`.
+
+| numbered
+| Every directory `<collection>/<number>/` with `document.yaml` at the tip of `refs/heads/<collection>` or of
+`refs/heads/main`.
+|===
+
+A document or entry is read from its branch, and from `main` only when the branch does not hold it. A draft lies on no
+branch (xref:../../doc/adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]) and is not listed.
+Of a document only `document.yaml` is read, at most 16 MiB (`OutputCheck.MAX_FILE_BYTES`), through `RepositoryReader`
+of `git-core`: `snapshot` for the entries of a tip, `readBlob` for the file, `history` for the commits of an entry.
+The class writes no reference, no object and no file, and keeps no index.
+
+=== The Line
+
+A line holds five columns separated by one tabulator. The kinds follow the order of `kinds.yaml`, the documents and
+entries of a kind the order of their ids.
+
+[cols="1,4",options="header"]
+|===
+| Column | Value
+
+| key
+| `<collection>/<id>`, the directory of the document or entry.
+
+| creation time
+| UTC, to the second, as `2026-03-04T05:06:07Z`. Of a document it is the time its ULID encodes (`Ulid.time` of
+`git-store`), `-` for an id that is no ULID. Of an entry it is the commit time of the oldest commit that changed its
+file, read in pages of 16 commits that double (`Deadlines.FIRST_PAGE`).
+
+| kind
+| The id of the kind.
+
+| state
+| `gdr.state`, the initial state of the workflow for a file without one.
+
+| name
+| The value of the name field (<<GDR-FORMS-14>>) with `--names`. `-` without the option, for a kind without a name
+field and for a document without a name.
+|===
+
+[source,text]
+----
+assessments/01ARZ3NDEKTSV4RRFFQ69G5FAV	2016-07-30T23:54:10Z	assessment	review	-
+risks/R-001	2026-03-04T05:06:07Z	risk	closed	-
+----
+
+Source: `ListDocumentsTest.listsBothKinds`. A name may name a person, so it is printed only on request and to standard
+output only; no log record and no line of standard error carries it (<<GDR-NFR-3>>). A run in CI, whose output is kept
+like a log, does not pass `--names`.
+
+=== Exit Codes and Diagnostics
+
+[cols="1,4",options="header"]
+|===
+| Exit code | When
+
+| `0` | Every document and entry found is listed.
+| `1` | A document or entry was left out as unreadable; the others are listed.
+| `2` | A usage error; an argument that is no valid path; a configuration, schema or workflow the module refuses, or one
+of their files missing, too large, a symbolic link or reached through one; an alias without a kind
+(`MALFORMED alias: no kind of this repository`); a repository that cannot be opened; a read failure.
+|===
+
+A document or entry left out is reported on standard error as `MALFORMED <path>: <problem>`:
+
+* `too large, more than 16777216 bytes`, a file above the bound, refused unread;
+* `not a regular file`, a symbolic link or a gitlink at the place of the file, which is not followed;
+* the detail of the codec for a file it cannot decode, naming a position and never content;
+* `gdr.kind: not the kind of the collection` (<<GDR-FORMS-15>>);
+* `gdr: no mapping, or its state no string`.
+
+Every other non-success is one line `<outcome> <detail>` on standard error, as for `VerifyOutput` (<<GDR-FORMS-4>>).
+Every printed line is one line: a backslash is printed as `\\`, and a control character, line separator or paragraph
+separator as `\uXXXX`, so a name that holds a tabulator or a line feed stays one column of one line.
+
+The tests are `ListDocumentsTest`: the lines of a repository with a per-document and a numbered kind, the name with
+and without `--names` and in no log record, the escaping, the unreadable documents, the content that is no document,
+the long history of an entry, the usage errors and the refused configurations. One test compares the references and
+the files of the git directory before and after a run.
+
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-forms`
 
@@ -2028,9 +2246,12 @@ recorded.
 
 Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
 
-Three tests cover the parts of the requirement that `git-forms` touches:
+These tests cover the parts of the requirement that `git-forms` touches:
 
 * `ValidationSecretsTest` and `NestingDepthTest`: schema validation and the nesting limit.
+* `NameFieldTest` and `ListDocumentsTest`: the name of a document. The text form of an index entry carries none, and
+  the listing prints one only with `--names`, to standard output, with none in a diagnostic or a log record
+  (<<GDR-FORMS-14>>, <<GDR-FORMS-16>>).
 * `TransitionSecretsTest`: transitions. With every log record captured down to trace, it performs transitions that
   succeed, are refused for missing fields, are refused as invalid and are refused by the verifier. It asserts that no
   log record and no result detail carries the pseudonym, an attested value, a data value or a JSON Pointer. A verifier
@@ -2111,6 +2332,20 @@ load in one piece.
 the `CorruptObjectException` is an `IOException`, which the reader wraps in `ReadFailure` like any other, so it ends
 the operation as the read failure of the site that called the reader (`read: CorruptObjectException` in the rows
 above), never as a raw JGit exception.
+
+| `LocalFiles`, the files `VerifyOutput` and `ListDocuments` read from the file system, and the repository they open
+| A file is missing (`NoSuchFileException`) or cannot be read (`IOException`); a referenced path is no path of the file
+system (`InvalidPathException`); the git directory holds no repository or cannot be opened (`IOException`, or the
+`IllegalArgumentException` of JGit's `FileRepositoryBuilder`).
+| Each is caught by its type and returned: the passed-on `MALFORMED` naming the argument or the reference and the
+problem, and no repository for the two of the builder, which the main classes print as `NOT_A_REPOSITORY`.
+
+| `ListDocuments.run`, the reads of the repository
+| A reference or a blob cannot be read (`IOException`, a `CorruptObjectException` of `RepositoryReader` included); an
+argument is no path (`InvalidPathException`).
+| The `IOException` ends the run with exit code `2` and `FAILED read: <class name>`, the `InvalidPathException` with
+`MALFORMED arguments: not a valid path`. A snapshot or a history that fails is a result of `RepositoryReader` and is
+printed as its outcome. Every other exception propagates.
 
 | `SchemaValidator.prepare`, the registration of a schema with the validator
 | The library refuses the schema: with a `JsonSchemaException` (its subclasses `InvalidSchemaException`,
