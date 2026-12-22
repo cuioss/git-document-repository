@@ -138,7 +138,8 @@ class ExpectedDraftTest {
     private record Fixture(StoreWriter writer, Path gitDir) implements AutoCloseable {
 
         /** The tip of the draft of the caller's pseudonym, or {@code null} when it holds none. */
-        @Nullable String draftTip(String pseudonym, DocumentKey key) throws IOException {
+        @Nullable
+        String draftTip(String pseudonym, DocumentKey key) throws IOException {
             try (Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build()) {
                 Ref ref = clone.exactRef(value(StoreReferences.draft(pseudonym, key)));
                 return ref == null ? null : Objects.requireNonNull(ref.getObjectId()).name();
@@ -146,7 +147,8 @@ class ExpectedDraftTest {
         }
 
         /** The blob id of a path on a commit, or {@code null} when the commit holds no such path. */
-        @Nullable String blobAt(String commitId, String path) throws IOException {
+        @Nullable
+        String blobAt(String commitId, String path) throws IOException {
             try (Repository clone = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
                  RevWalk walk = new RevWalk(clone);
                  TreeWalk found = TreeWalk.forPath(clone, path,

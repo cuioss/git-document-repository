@@ -240,7 +240,7 @@ final class DraftReferences {
             for (Map.Entry<String, ObjectId> expectation : expected.entrySet()) {
                 Optional<ObjectId> held = tree == null ? Optional.empty()
                         : RepositoryReader.findEntry(reader, expectation.getKey(), tree)
-                                .map(RepositoryReader.PathEntry::objectId);
+                        .map(RepositoryReader.PathEntry::objectId);
                 if (!held.orElse(ObjectId.zeroId()).equals(expectation.getValue())) {
                     return false;
                 }
