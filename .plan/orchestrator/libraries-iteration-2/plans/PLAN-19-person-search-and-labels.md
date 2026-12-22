@@ -162,7 +162,7 @@ Read the requirements on `main` first; where this spec differs, they apply.
 ## Hand-Off Command
 
 ```text
-claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-19-person-search-and-labels.md effort=high"
+/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-19-person-search-and-labels.md effort=high
 ```
 
 ## Write-Boundary

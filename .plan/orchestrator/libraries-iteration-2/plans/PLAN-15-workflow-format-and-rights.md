@@ -155,7 +155,7 @@ workflow format (deliverable 1) is where the format name is named once.
 ## Hand-Off Command
 
 ```text
-claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-15-workflow-format-and-rights.md effort=high"
+/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-15-workflow-format-and-rights.md effort=high
 ```
 
 ## Write-Boundary

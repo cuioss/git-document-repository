@@ -187,7 +187,7 @@ escapes). No new surface.
 ## Hand-Off Command
 
 ```text
-claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-24-logical-aliases-and-path-links.md effort=high"
+/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-24-logical-aliases-and-path-links.md effort=high
 ```
 
 ## Write-Boundary

@@ -122,7 +122,7 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 ## Hand-Off Command
 
 ```text
-claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-16-workflow-integrity.md effort=high"
+/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-16-workflow-integrity.md effort=high
 ```
 
 ## Write-Boundary

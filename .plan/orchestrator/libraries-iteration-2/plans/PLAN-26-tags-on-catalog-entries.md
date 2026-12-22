@@ -113,7 +113,7 @@ the tag catalogs, the catalog search and the tags a person entry carries through
 ## Hand-Off Command
 
 ```text
-claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-26-tags-on-catalog-entries.md effort=high"
+/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-26-tags-on-catalog-entries.md effort=high
 ```
 
 ## Write-Boundary
