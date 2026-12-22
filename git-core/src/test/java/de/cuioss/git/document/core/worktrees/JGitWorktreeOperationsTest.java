@@ -914,7 +914,7 @@ class JGitWorktreeOperationsTest {
                     () -> assertEquals(attempts - 1, count(branchResults, GitOutcome.BRANCH_CHECKED_OUT),
                             "every other addition finds the branch checked out"),
                     () -> assertEquals(tip.name(), branchWinner.head(), "the winner is at the branch tip"),
-                    () -> assertEquals(new WorktreeOperations.WorktreeStatus(Set.of(), Set.of(), Set.of()),
+                    () -> assertEquals(new WorktreeOperations.WorktreeStatus(Set.of(), Set.of(), Set.of(), Set.of(), Set.of()),
                             winnerStatus, "the winner's checkout survives complete"),
                     () -> assertTrue(losers.stream().noneMatch(Files::exists),
                             "no losing addition leaves its target behind"),
@@ -1674,7 +1674,7 @@ class JGitWorktreeOperationsTest {
      * @param target the path the link points to
      * @return the link
      */
-    private static Path symbolicLink(Path link, Path target) {
+    static Path symbolicLink(Path link, Path target) {
         try {
             return Files.createSymbolicLink(link, target);
         } catch (UnsupportedOperationException | IOException e) {

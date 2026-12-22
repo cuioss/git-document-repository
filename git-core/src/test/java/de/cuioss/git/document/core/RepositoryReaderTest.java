@@ -108,15 +108,21 @@ class RepositoryReaderTest {
 
     private final RepositoryReader reader = new RepositoryReader();
 
-    private static SnapshotFile snapshotFile(String path, Entry entry) {
-        var kind = FileMode.EXECUTABLE_FILE.equals(entry.mode()) ? FileKind.EXECUTABLE : FileKind.REGULAR;
+    static SnapshotFile snapshotFile(String path, Entry entry) {
+        FileKind kind;
+        if (FileMode.EXECUTABLE_FILE.equals(entry.mode())) {
+            kind = FileKind.EXECUTABLE;
+        } else if (FileMode.SYMLINK.equals(entry.mode())) {
+            kind = FileKind.SYMLINK;
+        } else {
+            kind = FileMode.GITLINK.equals(entry.mode()) ? FileKind.GITLINK : FileKind.REGULAR;
+        }
         return new SnapshotFile(path, kind, blobId(entry.content()).name());
     }
 
-    /** The regular and executable files of a fixture tree as the snapshot reports them, in path order. */
-    private static List<SnapshotFile> expectedFiles(Map<String, Entry> files) {
+    /** The entries of a fixture tree as the snapshot reports them, each with its kind, in path order. */
+    static List<SnapshotFile> expectedFiles(Map<String, Entry> files) {
         return new TreeMap<>(files).entrySet().stream()
-                .filter(file -> !FileMode.SYMLINK.equals(file.getValue().mode()))
                 .map(file -> snapshotFile(file.getKey(), file.getValue()))
                 .toList();
     }
@@ -130,7 +136,7 @@ class RepositoryReaderTest {
     class Snapshot {
 
         @Test
-        @DisplayName("GDR-CORE-9: a branch by its short and full name yields the commit, its tree and every file")
+        @DisplayName("GDR-CORE-9: a branch by its short and full name yields the commit, its tree and every entry with its kind")
         void branch(@InMemory Repository repository) throws Exception {
             var files = Map.of(TestCommits.name(), file(), nestedPath(), executable(content()),
                     TestCommits.name(), new Entry(FileMode.SYMLINK, TestCommits.name()));
@@ -148,7 +154,7 @@ class RepositoryReaderTest {
                     () -> assertEquals(parse(repository, commit.name()).getTree().name(), snapshot.treeId(),
                             "the tree is the commit's"),
                     () -> assertEquals(expectedFiles(files), snapshot.files(),
-                            "every regular and executable file, no symbolic link"),
+                            "every regular and executable file and the symbolic link, each with its kind"),
                     () -> assertEquals(byShortName, byFullName, "the full name reads the same snapshot"));
         }
 
@@ -311,9 +317,11 @@ class RepositoryReaderTest {
             var name = TestCommits.name();
 
             assertAll(Stream.concat(
-                    Stream.of("", " ", "/" + name, name + "/", name + "//" + name).<Executable>map(path -> () ->
-                            assertEquals(GitResult.of(GitOutcome.NOT_FOUND, "path: not a valid path"),
-                                    reader.history(fixture, tip, path, 10), "an invalid path")),
+                    Stream.of("", " ", "/" + name, name + "/", name + "//" + name, "..", "../" + name,
+                            name + "/../" + name, name + "/..", ".", "./" + name, name + "/./" + name)
+                            .<Executable>map(path -> () ->
+                                    assertEquals(GitResult.of(GitOutcome.NOT_FOUND, "path: not a valid path"),
+                                            reader.history(fixture, tip, path, 10), "an invalid path")),
                     Stream.<Executable>of(() -> assertEquals(GitResult.of(GitOutcome.NOT_FOUND, "revision: not found"),
                             reader.history(fixture, TestCommits.name(), name, 10), "an unknown revision"))));
         }

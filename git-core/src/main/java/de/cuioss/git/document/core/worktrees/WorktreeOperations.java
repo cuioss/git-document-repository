@@ -29,6 +29,7 @@ import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.RepositoryOperations.Identity;
 import lombok.Builder;
+import lombok.Singular;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -124,9 +125,52 @@ public interface WorktreeOperations {
     GitResult<Path> worktreeRemove(Path root, Path worktree);
 
     /**
-     * Stages every change of a working tree (additions, modifications, deletions) and commits it without signing. The
-     * root of a registered linked working tree inside it is not staged. A present {@code pre-commit},
-     * {@code commit-msg} or {@code post-commit} hook ends the operation before anything is staged or committed. A
+     * Stages the changes of a working tree (additions, modifications, deletions) and commits them without signing:
+     * every change when the input lists no path, else the changes of the listed paths and no other (GDR-CORE-20).
+     * The root of a registered linked working tree inside it is not staged. A present {@code pre-commit},
+     * {@code commit-msg} or {@code post-commit} hook ends the operation before anything is staged or committed.
+     * <p>
+     * <strong>Listed paths.</strong> A listed path names one file by its repository-relative path. Each of the
+     * following ends the operation before anything is staged, with a detail that names the place of the path in the
+     * list ({@code paths[2]: a directory}) and never its text:
+     * <ul>
+     * <li>{@link GitOutcome#PATH_REFUSED}, {@code not a repository-relative path}: the path is outside the rule of
+     * {@link de.cuioss.git.document.core.RepositoryReader#isRepositoryPath(String)}, holds a backslash, or is no legal
+     * path of the file system or one that leaves the working tree;</li>
+     * <li>{@link GitOutcome#PATH_REFUSED}, {@code a directory}: the working tree holds a directory there. A symbolic
+     * link is not followed, so a link to a directory is a file;</li>
+     * <li>{@link GitOutcome#PATH_REFUSED}, {@code a parent directory leaves the working tree}: a symbolic link among
+     * the parent directories carries the path outside the working tree, or cannot be resolved;</li>
+     * <li>{@link GitOutcome#PATH_REFUSED}, {@code a directory of the index or of HEAD}: the index holds entries below
+     * the path or {@code HEAD} holds a directory there, while the working tree holds no directory there. The one
+     * shape that is not refused is a symbolic link that replaced the directory: it is staged as the link, and the
+     * entries of the directory leave the index;</li>
+     * <li>{@link GitOutcome#PATH_REFUSED}, {@code a parent is a file of the index or of HEAD}: the index or
+     * {@code HEAD} holds a file, a symbolic link or a gitlink at a parent directory of the path;</li>
+     * <li>{@link GitOutcome#PATH_REFUSED}, {@code a parent directory of the index or of HEAD is no directory}: the
+     * working tree holds a file or a symbolic link at a parent directory of the path, while the index holds entries
+     * below that parent or {@code HEAD} holds a directory there. Staging the path would stage the file or the link
+     * and drop every entry below it, which are not listed;</li>
+     * <li>{@link GitOutcome#CONFLICT}, {@code unresolved conflict}: the index holds an unresolved conflict entry at
+     * or below the path;</li>
+     * <li>{@link GitOutcome#CONFLICT}, {@code paths: a merge, cherry-pick or revert is in progress}: the repository
+     * holds merge heads or the head of a cherry-pick or revert, also within a rebase. A commit concludes such an
+     * operation and so belongs to every change, not to listed paths.</li>
+     * </ul>
+     * A change between a file and a directory at one path is therefore committed with every change, not by a listed
+     * path, except the link that replaced a directory. A listed path that names nothing, in the working tree, the
+     * index and {@code HEAD}, adds no change. An entry of the index outside the listed paths, such as one another
+     * process staged, is not carried into the commit and stays staged as it is, also when the working tree changes
+     * during the call.
+     * <p>
+     * <strong>Nothing to commit.</strong> When the staged state equals {@code HEAD}, for the listed paths or, without
+     * them, for the whole index, the index is written back as it was before the call, so a change that was staged
+     * and that the working tree no longer holds stays staged, and the result is {@link GitOutcome#NOTHING_TO_COMMIT}.
+     * The index is read before the staging and written back as a whole, without a lock held in between: an entry
+     * another process stages during the call is lost with it. The caller keeps other writers of the index away for
+     * the duration of the call.
+     * <p>
+     * A
      * commit in a linked working tree writes its {@code HEAD} reflog entry to that working tree's own log, as git
      * does. A reflog entry that cannot be written for an expected reason does not fail a created commit: for an
      * {@link java.io.IOException} of a log file or of reading {@code HEAD}, and for an invalid
@@ -134,10 +178,12 @@ public interface WorktreeOperations {
      * logged with the commit id. Any other exception of writing a reflog entry propagates after the commit and its
      * branch were stored, so the commit exists without a returned result. An invalid configuration
      * value the staging reads, such as {@code core.autocrlf}, ends {@link GitOutcome#FAILED} with the failure class
-     * only, before anything is committed.
+     * only, before anything is committed, and so does, with listed paths, a head file of a merge, cherry-pick or
+     * revert that holds no object id.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the commit, {@link GitOutcome#NOTHING_TO_COMMIT},
+     *         {@link GitOutcome#PATH_REFUSED} or {@link GitOutcome#CONFLICT} for a listed path as above,
      *         {@link GitOutcome#REFUSED_BY_POLICY} for a present hook, {@link GitOutcome#NOT_A_REPOSITORY} or
      *         {@link GitOutcome#FAILED}, also for a repository without a working tree and for an invalid
      *         configuration value
@@ -147,17 +193,44 @@ public interface WorktreeOperations {
     GitResult<GitCommitInfo> commit(GitCommitInput input);
 
     /**
-     * Reports which paths of a working tree differ from its index or its {@code HEAD}, as three sets of
-     * repository-relative paths with {@code /} separators; ignored files are not reported. A path may be in more
-     * than one set: a file removed from the index but still on disk is both deleted and untracked.
+     * Reports which paths of a working tree differ from its index or its {@code HEAD}, without the ignored paths:
+     * {@link #worktreeStatus(Path, boolean)} with {@code ignored} off, so the set {@link WorktreeStatus#ignored()} is
+     * empty.
      *
      * @param root the working-tree root, of the main or of a linked working tree
+     * @return as {@link #worktreeStatus(Path, boolean)}
+     */
+    default GitResult<WorktreeStatus> worktreeStatus(Path root) {
+        return worktreeStatus(root, false);
+    }
+
+    /**
+     * Reports which paths of a working tree differ from its index or its {@code HEAD}, as five sets of
+     * repository-relative paths with {@code /} separators (GDR-CORE-14): changed, untracked, deleted, conflicting and,
+     * only on request, ignored.
+     * <p>
+     * A path may be in more than one set, within these rules:
+     * <ul>
+     * <li>a conflicting path is in none of the other four sets, so {@code conflicting} is disjoint from
+     * {@code changed}, and a caller that treats a conflict apart from a change reads it from its own set;</li>
+     * <li>an ignored path is in none of the other four sets: a path that {@code HEAD} holds, the index no longer holds
+     * and the disk still holds is deleted and untracked, whatever an ignore rule says of it;</li>
+     * <li>{@code changed}, {@code untracked} and {@code deleted} may share a path: a file removed from the index but
+     * still on disk is both deleted and untracked, and a file added to the index and then removed from disk is both
+     * changed and deleted.</li>
+     * </ul>
+     * The union of the five sets is every path the status reports, so a digest over the working tree's state is one
+     * over that union.
+     *
+     * @param root    the working-tree root, of the main or of a linked working tree
+     * @param ignored whether the ignored paths are reported; when off, {@link WorktreeStatus#ignored()} is empty
+     *                whatever the working tree holds
      * @return {@link GitOutcome#OK} with the status, {@link GitOutcome#REFUSED_BY_POLICY} for a capability the
      *         policy refuses, {@link GitOutcome#NOT_A_REPOSITORY} or {@link GitOutcome#FAILED}, also for a repository
      *         without a working tree and for an invalid configuration value the status reads, such as
      *         {@code core.autocrlf}, with the failure class only
      */
-    GitResult<WorktreeStatus> worktreeStatus(Path root);
+    GitResult<WorktreeStatus> worktreeStatus(Path root, boolean ignored);
 
     /**
      * Releases the reservation of a branch (GDR-CORE-15). An addition reserves its branch, a new one like an existing one,
@@ -191,29 +264,54 @@ public interface WorktreeOperations {
     GitResult<String> releaseBranchReservation(Path root, String branch);
 
     /**
-     * The status of a working tree: the paths that differ from its index or its {@code HEAD}, by kind. Each set is
-     * an unmodifiable copy sorted by path; the sets need not be disjoint.
+     * The status of a working tree: the paths that differ from its index or its {@code HEAD}, by kind, and the
+     * ignored paths when they were asked for. Each set is an unmodifiable copy sorted by path. The record holds any
+     * five sets; those {@link #worktreeStatus(Path, boolean)} returns follow its rules: {@code conflicting} and
+     * {@code ignored} share no path with any other set, while {@code changed}, {@code untracked} and {@code deleted}
+     * may share one.
      *
-     * @param changed   the paths with content that differs: added to the index, changed in the index, modified on
-     *                  disk or in conflict
-     * @param untracked the paths on disk that are neither in the index nor ignored
-     * @param deleted   the paths removed from the index or missing on disk
+     * @param changed     the paths with content that differs and no conflict: added to the index, changed in the
+     *                    index or modified on disk
+     * @param untracked   the paths on disk that are neither in the index nor ignored
+     * @param deleted     the paths removed from the index or missing on disk
+     * @param conflicting the paths the index holds an unresolved conflict for
+     * @param ignored     the paths on disk an ignore rule excludes and the index does not hold, a directory once, as
+     *                    its path ending in {@code /}, without what is below it; empty unless asked for
      * @since 0.1
      */
-    record WorktreeStatus(Set<String> changed, Set<String> untracked, Set<String> deleted) {
+    record WorktreeStatus(Set<String> changed, Set<String> untracked, Set<String> deleted, Set<String> conflicting,
+    Set<String> ignored) {
 
         /**
          * Requires each set and stores an unmodifiable copy sorted by path.
          *
-         * @param changed   the changed paths
-         * @param untracked the untracked paths
-         * @param deleted   the deleted paths
+         * @param changed     the changed paths
+         * @param untracked   the untracked paths
+         * @param deleted     the deleted paths
+         * @param conflicting the conflicting paths
+         * @param ignored     the ignored paths
          * @throws NullPointerException if a set or one of its paths is {@code null}
          */
         public WorktreeStatus {
             changed = sortedCopy(changed, "changed");
             untracked = sortedCopy(untracked, "untracked");
             deleted = sortedCopy(deleted, "deleted");
+            conflicting = sortedCopy(conflicting, "conflicting");
+            ignored = sortedCopy(ignored, "ignored");
+        }
+
+        /**
+         * Every path of the status: the union of the five sets, each path once.
+         *
+         * @return an unmodifiable copy sorted by path
+         */
+        public Set<String> all() {
+            var all = new TreeSet<>(changed);
+            all.addAll(untracked);
+            all.addAll(deleted);
+            all.addAll(conflicting);
+            all.addAll(ignored);
+            return Collections.unmodifiableSortedSet(all);
         }
 
         private static Set<String> sortedCopy(Set<String> paths, String component) {
@@ -289,19 +387,42 @@ public interface WorktreeOperations {
     }
 
     /**
-     * Input of {@link #commit(GitCommitInput)}.
+     * Input of {@link #commit(GitCommitInput)}. The builder starts with no listed path and takes them one at a time
+     * ({@code path}) or as a collection ({@code paths}).
      *
      * @param root      the working-tree root
      * @param message   the full commit message, held in memory and never written to a file
      * @param author    the author
      * @param committer the committer
+     * @param paths     the listed paths, repository-relative with {@code /} separators, each naming one file: the
+     *                  commit carries the changes of these paths and no other; empty for every change of the working
+     *                  tree. An unmodifiable copy; a path named twice counts once
      * @since 0.1
      */
     @Builder
-    record GitCommitInput(Path root, String message, Identity author, Identity committer) {
+    record GitCommitInput(Path root, String message, Identity author, Identity committer,
+    @Singular List<String> paths) {
 
         /**
-         * Requires every value.
+         * Requires every value and copies the listed paths.
+         *
+         * @param root      the working-tree root
+         * @param message   the message
+         * @param author    the author
+         * @param committer the committer
+         * @param paths     the listed paths
+         * @throws NullPointerException if a value or a listed path is {@code null}
+         */
+        public GitCommitInput {
+            Objects.requireNonNull(root, "root");
+            Objects.requireNonNull(message, "message");
+            Objects.requireNonNull(author, "author");
+            Objects.requireNonNull(committer, "committer");
+            paths = List.copyOf(Objects.requireNonNull(paths, "paths"));
+        }
+
+        /**
+         * The input of a commit of every change of the working tree: no listed path.
          *
          * @param root      the working-tree root
          * @param message   the message
@@ -309,11 +430,8 @@ public interface WorktreeOperations {
          * @param committer the committer
          * @throws NullPointerException if a value is {@code null}
          */
-        public GitCommitInput {
-            Objects.requireNonNull(root, "root");
-            Objects.requireNonNull(message, "message");
-            Objects.requireNonNull(author, "author");
-            Objects.requireNonNull(committer, "committer");
+        public GitCommitInput(Path root, String message, Identity author, Identity committer) {
+            this(root, message, author, committer, List.of());
         }
     }
 }

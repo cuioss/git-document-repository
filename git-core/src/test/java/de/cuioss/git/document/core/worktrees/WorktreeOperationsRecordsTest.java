@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -34,6 +35,7 @@ import de.cuioss.git.document.core.worktrees.WorktreeOperations.Worktree;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeStatus;
 import de.cuioss.test.generator.Generators;
+import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,8 +51,11 @@ import org.junit.jupiter.api.function.Executable;
 @DisplayName("WorktreeOperations value records")
 class WorktreeOperationsRecordsTest {
 
+    /** No text twice, so that generated paths of one test never collide. */
+    private static final TypedGenerator<String> TEXTS = Generators.uniqueValues(Generators.letterStrings(1, 20));
+
     private static String text() {
-        return Generators.letterStrings(1, 20).next();
+        return TEXTS.next();
     }
 
     private static Path path() {
@@ -101,10 +106,10 @@ class WorktreeOperationsRecordsTest {
         }
         var reversed = new TreeSet<String>(Comparator.reverseOrder());
         reversed.addAll(paths);
-        var status = new WorktreeStatus(paths, Set.of(), paths);
+        var status = new WorktreeStatus(paths, Set.of(), paths, Set.of(), paths);
 
-        var same = new WorktreeStatus(reversed, new HashSet<>(), reversed);
-        var moved = new WorktreeStatus(Set.of(), paths, paths);
+        var same = new WorktreeStatus(reversed, new HashSet<>(), reversed, new TreeSet<>(), reversed);
+        var moved = new WorktreeStatus(Set.of(), paths, paths, Set.of(), paths);
 
         assertAll(
                 () -> assertEquals(status, same, "the same paths make an equal status"),
@@ -184,18 +189,31 @@ class WorktreeOperationsRecordsTest {
         withNull.add(null);
 
         var missingChanged = assertThrows(NullPointerException.class,
-                () -> new WorktreeStatus(null, paths, paths), "missing changed paths are refused");
+                () -> new WorktreeStatus(null, paths, paths, paths, paths), "missing changed paths are refused");
         var missingUntracked = assertThrows(NullPointerException.class,
-                () -> new WorktreeStatus(paths, null, paths), "missing untracked paths are refused");
+                () -> new WorktreeStatus(paths, null, paths, paths, paths), "missing untracked paths are refused");
         var missingDeleted = assertThrows(NullPointerException.class,
-                () -> new WorktreeStatus(paths, paths, null), "missing deleted paths are refused");
+                () -> new WorktreeStatus(paths, paths, null, paths, paths), "missing deleted paths are refused");
+        var missingConflicting = assertThrows(NullPointerException.class,
+                () -> new WorktreeStatus(paths, paths, paths, null, paths), "missing conflicting paths are refused");
+        var missingIgnored = assertThrows(NullPointerException.class,
+                () -> new WorktreeStatus(paths, paths, paths, paths, null), "missing ignored paths are refused");
 
         assertAll(
                 () -> assertEquals("changed", missingChanged.getMessage(), "the refusal names the changed set"),
                 () -> assertEquals("untracked", missingUntracked.getMessage(), "the refusal names the untracked set"),
                 () -> assertEquals("deleted", missingDeleted.getMessage(), "the refusal names the deleted set"),
-                () -> assertThrows(NullPointerException.class, () -> new WorktreeStatus(withNull, paths, paths),
-                        "a missing path is refused"));
+                () -> assertEquals("conflicting", missingConflicting.getMessage(),
+                        "the refusal names the conflicting set"),
+                () -> assertEquals("ignored", missingIgnored.getMessage(), "the refusal names the ignored set"),
+                () -> assertThrows(NullPointerException.class,
+                        () -> new WorktreeStatus(withNull, paths, paths, paths, paths), "a missing path is refused"),
+                () -> assertThrows(NullPointerException.class,
+                        () -> new WorktreeStatus(paths, paths, paths, withNull, paths),
+                        "a missing conflicting path is refused"),
+                () -> assertThrows(NullPointerException.class,
+                        () -> new WorktreeStatus(paths, paths, paths, paths, withNull),
+                        "a missing ignored path is refused"));
     }
 
     @Test
@@ -207,13 +225,17 @@ class WorktreeOperationsRecordsTest {
         }
         var expected = List.copyOf(new TreeSet<>(changed));
 
-        var status = new WorktreeStatus(changed, new HashSet<>(changed), new HashSet<>(changed));
+        var status = new WorktreeStatus(changed, new HashSet<>(changed), new HashSet<>(changed),
+                new HashSet<>(changed), new HashSet<>(changed));
         // longer than every path of the set, so the input set changes for certain
         var longest = changed.stream().max(Comparator.comparingInt(String::length)).orElseThrow();
         changed.add(longest + text());
         var changedPaths = status.changed();
         var untrackedPaths = status.untracked();
         var deletedPaths = status.deleted();
+        var conflictingPaths = status.conflicting();
+        var ignoredPaths = status.ignored();
+        var everyPath = status.all();
         var addition = text();
         var first = expected.getFirst();
 
@@ -227,7 +249,32 @@ class WorktreeOperationsRecordsTest {
                 () -> assertThrows(UnsupportedOperationException.class, untrackedPaths::clear,
                         "the untracked paths cannot be modified"),
                 () -> assertThrows(UnsupportedOperationException.class, () -> deletedPaths.remove(first),
-                        "the deleted paths cannot be modified"));
+                        "the deleted paths cannot be modified"),
+                () -> assertEquals(expected, List.copyOf(conflictingPaths), "the conflicting copy is sorted"),
+                () -> assertEquals(expected, List.copyOf(ignoredPaths), "the ignored copy is sorted"),
+                () -> assertThrows(UnsupportedOperationException.class, () -> conflictingPaths.add(addition),
+                        "the conflicting paths cannot be modified"),
+                () -> assertThrows(UnsupportedOperationException.class, () -> ignoredPaths.add(addition),
+                        "the ignored paths cannot be modified"),
+                () -> assertEquals(expected, List.copyOf(everyPath), "the union holds each path once, sorted"),
+                () -> assertThrows(UnsupportedOperationException.class, () -> everyPath.add(addition),
+                        "the union cannot be modified"));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-14: the union of a status is every path of its five sets")
+    void worktreeStatusUnion() {
+        var changed = text();
+        var untracked = text();
+        var deleted = text();
+        var conflicting = text();
+        var ignored = text() + "/";
+
+        var status = new WorktreeStatus(Set.of(changed), Set.of(untracked, deleted), Set.of(deleted),
+                Set.of(conflicting), Set.of(ignored));
+
+        assertEquals(new TreeSet<>(Set.of(changed, untracked, deleted, conflicting, ignored)), status.all(),
+                "each path of each set, a shared one once");
     }
 
     @Test
@@ -246,7 +293,39 @@ class WorktreeOperationsRecordsTest {
                 .build();
         var constructed = new GitCommitInput(root, message, author, committer);
 
-        assertEquals(constructed, built, "the builder builds the same commit input");
+        assertAll(
+                () -> assertEquals(constructed, built, "the builder builds the same commit input"),
+                () -> assertEquals(List.of(), built.paths(), "without a listed path: every change"),
+                () -> assertEquals(new GitCommitInput(root, message, author, committer, List.of()), constructed,
+                        "the constructor without paths lists none"));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-20: the commit input takes its listed paths one at a time or as a collection, and copies them")
+    void commitInputListedPaths() {
+        var root = path();
+        var message = text();
+        var author = identity();
+        var committer = identity();
+        var first = text();
+        var second = text();
+        var given = new ArrayList<>(List.of(first, second));
+
+        var constructed = new GitCommitInput(root, message, author, committer, given);
+        var one = GitCommitInput.builder().root(root).message(message).author(author).committer(committer)
+                .path(first).path(second).build();
+        var all = GitCommitInput.builder().root(root).message(message).author(author).committer(committer)
+                .paths(given).build();
+        given.add(text());
+        var listed = constructed.paths();
+        var addition = text();
+
+        assertAll(
+                () -> assertEquals(List.of(first, second), listed, "the paths in the order given, a copy"),
+                () -> assertEquals(constructed, one, "one path at a time builds the same input"),
+                () -> assertEquals(constructed, all, "a collection builds the same input"),
+                () -> assertThrows(UnsupportedOperationException.class, () -> listed.add(addition),
+                        "the listed paths cannot be modified"));
     }
 
     @Test
@@ -266,11 +345,20 @@ class WorktreeOperationsRecordsTest {
         var missingCommitter = assertThrows(NullPointerException.class,
                 () -> new GitCommitInput(root, message, author, null), "a missing committer is refused");
 
+        var missingPaths = assertThrows(NullPointerException.class,
+                () -> new GitCommitInput(root, message, author, committer, null), "missing paths are refused");
+        var withNull = new ArrayList<String>();
+        withNull.add(null);
+
         assertAll(
                 () -> assertEquals("root", missingRoot.getMessage(), "the refusal names the missing root"),
                 () -> assertEquals("message", missingMessage.getMessage(), "the refusal names the missing message"),
                 () -> assertEquals("author", missingAuthor.getMessage(), "the refusal names the missing author"),
                 () -> assertEquals("committer", missingCommitter.getMessage(),
-                        "the refusal names the missing committer"));
+                        "the refusal names the missing committer"),
+                () -> assertEquals("paths", missingPaths.getMessage(), "the refusal names the missing paths"),
+                () -> assertThrows(NullPointerException.class,
+                        () -> new GitCommitInput(root, message, author, committer, withNull),
+                        "a missing listed path is refused"));
     }
 }

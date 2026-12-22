@@ -194,12 +194,26 @@ class KindConfigurationTest {
     /** Commits the files, by path at the root, to a branch and returns the commit. */
     private static ObjectId commit(Repository repository, String branch, Map<String, String> files)
             throws IOException {
+        return commit(repository, branch, files, FileMode.REGULAR_FILE);
+    }
+
+    /**
+     * Commits the files as entries of the given mode; for {@link FileMode#TREE} each becomes a directory of its name
+     * that holds the content as one file.
+     */
+    private static ObjectId commit(Repository repository, String branch, Map<String, String> files, FileMode mode)
+            throws IOException {
         ObjectId commit;
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             var tree = new TreeFormatter();
             for (var file : new TreeMap<>(files).entrySet()) {
-                tree.append(file.getKey(), FileMode.REGULAR_FILE,
-                        inserter.insert(Constants.OBJ_BLOB, file.getValue().getBytes(StandardCharsets.UTF_8)));
+                ObjectId object = inserter.insert(Constants.OBJ_BLOB, file.getValue().getBytes(StandardCharsets.UTF_8));
+                if (FileMode.TREE.equals(mode)) {
+                    var directory = new TreeFormatter();
+                    directory.append(name(), FileMode.REGULAR_FILE, object);
+                    object = inserter.insert(directory);
+                }
+                tree.append(file.getKey(), mode, object);
             }
             var builder = new CommitBuilder();
             builder.setTreeId(inserter.insert(tree));
@@ -634,6 +648,24 @@ class KindConfigurationTest {
 
             assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, "kinds.yaml: missing file")),
                     result, "a missing file is MALFORMED");
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-1: a symbolic link or a directory of the file's name in a commit is no configuration: MALFORMED")
+        void noFileOfTheNameInCommit(@InMemory Repository repository) throws Exception {
+            var link = name();
+            var directory = name();
+            commit(repository, link, Map.of(KindConfiguration.FILE, EXAMPLE), FileMode.SYMLINK);
+            commit(repository, directory, Map.of(KindConfiguration.FILE, EXAMPLE), FileMode.TREE);
+            var missing = FormsResult.<KindConfiguration>passOn(
+                    StoreResult.of(StoreOutcome.MALFORMED, "kinds.yaml: missing file"));
+
+            var ofLink = KindConfiguration.fromRepository(repository, link, registry(EXAMPLE_ALIAS));
+            var ofDirectory = KindConfiguration.fromRepository(repository, directory, registry(EXAMPLE_ALIAS));
+
+            assertAll(
+                    () -> assertEquals(missing, ofLink, "a symbolic link that holds a configuration"),
+                    () -> assertEquals(missing, ofDirectory, "a directory that holds a configuration"));
         }
 
         @Test

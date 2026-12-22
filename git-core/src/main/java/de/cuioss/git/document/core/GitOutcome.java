@@ -31,8 +31,9 @@ public enum GitOutcome {
     OK,
 
     /**
-     * Conflict: a concurrent change could not be reconciled. Raised by compare-and-swap after the last attempt and by
-     * the in-core merge.
+     * Conflict: a concurrent change could not be reconciled. Raised by compare-and-swap after the last attempt, by the
+     * in-core merge, and by the commit of listed paths from a working tree whose index holds an unresolved conflict
+     * entry at or below a listed path, or in which a merge, cherry-pick or revert is in progress.
      */
     CONFLICT,
 
@@ -79,9 +80,42 @@ public enum GitOutcome {
 
     /**
      * Not found: an unknown revision, reference, remote or path; the detail names which. Raised by {@code log},
-     * {@code fetch}, {@code push}, {@code fetchCommit} and {@code readFile}.
+     * {@code fetch}, {@code push}, {@code fetchCommit}, {@code readFile} (for the commit; a path the commit does not
+     * hold as a regular file is {@link #PATH_NOT_FOUND}) and the reads of {@code RepositoryReader}.
      */
     NOT_FOUND,
+
+    /**
+     * Path not found: the commit exists and holds no regular file at the path; the path is absent or names a
+     * directory, a symbolic link or a submodule. Raised by {@code readFile}.
+     */
+    PATH_NOT_FOUND,
+
+    /**
+     * No common ancestor: two commits whose histories share no commit have no merge base. Raised by
+     * {@code RepositoryReader.mergeBase}.
+     */
+    NO_COMMON_ANCESTOR,
+
+    /**
+     * Binary file: an operation that reads a file line by line was given a file with binary content. Raised by
+     * {@code RepositoryReader.blame}.
+     */
+    BINARY_FILE,
+
+    /**
+     * Range refused: a line range that does not lie within the file: a first line below 1, a last line below the
+     * first, or a last line beyond the last line of the file. Raised by {@code RepositoryReader.blame}.
+     */
+    RANGE_REFUSED,
+
+    /**
+     * Unavailable: an operation that answers whole or not at all could not produce its answer and reports that
+     * instead of a partial one (fail closed); the detail names the step that failed. No operation of {@code git-core}
+     * raises it: it is in the closed list for an operation a consumer composes from these, such as a digest over the
+     * status of a working tree, so that its caller switches on a constant of this list.
+     */
+    UNAVAILABLE,
 
     /** Unserved: {@code fetchCommit}, the remote does not serve the requested commit. */
     UNSERVED,
@@ -109,7 +143,8 @@ public enum GitOutcome {
     FAILED,
 
     /**
-     * Nothing to commit: a commit from a working tree with nothing staged or changed. Raised by the {@code worktrees}
+     * Nothing to commit: a commit from a working tree whose staged state equals {@code HEAD}, for the listed paths
+     * or, without them, for every change. The index is as it was before the call. Raised by the {@code worktrees}
      * package.
      */
     NOTHING_TO_COMMIT,
@@ -138,8 +173,9 @@ public enum GitOutcome {
     WORKTREE_LOCKED,
 
     /**
-     * Path refused: a derived path lies outside the permitted root or is the main working tree. Raised by the
-     * {@code worktrees} package.
+     * Path refused: a derived path lies outside the permitted root or is the main working tree, or a listed path of a
+     * commit from a working tree is no repository-relative path of one file inside it. Raised by the {@code worktrees}
+     * package.
      */
     PATH_REFUSED
 }

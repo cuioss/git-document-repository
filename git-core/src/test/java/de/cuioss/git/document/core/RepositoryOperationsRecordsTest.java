@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -47,6 +48,7 @@ import org.eclipse.jgit.transport.CredentialsProvider;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /**
  * The builders of the value records of {@link RepositoryOperations} build the value the canonical constructor builds,
@@ -90,9 +92,69 @@ class RepositoryOperationsRecordsTest {
         var commit = text();
         var policy = RemotePolicy.httpsOrigin(URI.create("https://" + text() + ".example.invalid"));
 
-        var built = GitFetchCommitInput.builder().cache(cache).url(url).commit(commit).policy(policy).build();
+        var credentials = credentials();
 
-        assertEquals(new GitFetchCommitInput(cache, url, commit, policy), built, "the builder builds the same input");
+        var built = GitFetchCommitInput.builder().cache(cache).url(url).commit(commit).policy(policy).build();
+        var withCredentials = GitFetchCommitInput.builder().cache(cache).url(url).commit(commit).policy(policy)
+                .credentials(credentials).build();
+
+        assertAll(
+                () -> assertEquals(new GitFetchCommitInput(cache, url, commit, policy, null), built,
+                        "the builder builds the same input, without credentials unless given"),
+                () -> assertNull(built.credentials(), "credentials are optional"),
+                () -> assertEquals(new GitFetchCommitInput(cache, url, commit, policy, credentials), withCredentials,
+                        "the builder builds the same input with credentials"),
+                () -> assertSame(credentials, withCredentials.credentials(), "the credentials of the call"));
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: no string form of an input that takes credentials, or of its builder, renders them or the URL's user information")
+    void noStringFormRendersCredentials() {
+        // distinct value: found in no other part of a rendering
+        var secret = distinctTexts.next();
+        var url = "https://" + secret + "@" + text().toLowerCase(Locale.ROOT) + ".example.invalid/" + text() + ".git";
+        var telling = new UsernamePasswordCredentialsProvider(secret, secret) {
+
+            @Override
+            public String toString() {
+                return secret;
+            }
+        };
+        var forms = List.of(
+                new FetchInput(path(), text(), List.of(), telling, false).toString(),
+                FetchInput.builder().root(path()).remote(text()).refSpecs(List.of()).credentials(telling).toString(),
+                new PushInput(path(), text(), text(), text(), null, telling).toString(),
+                PushInput.builder().root(path()).remote(text()).credentials(telling).toString(),
+                new CloneInput(path(), url, List.of(), telling).toString(),
+                CloneInput.builder().gitDir(path()).url(url).credentials(telling).toString(),
+                new GitFetchCommitInput(path(), url, text(), RemotePolicy.localOnly(), telling).toString(),
+                GitFetchCommitInput.builder().cache(path()).url(url).credentials(telling).toString());
+
+        assertAll(forms.stream().<Executable>map(form -> () -> assertFalse(form.contains(secret), form)));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-21, GDR-NFR-3: the fetch-commit input renders neither its credentials nor whether it has any")
+    void gitFetchCommitInputRendersNoCredentials() {
+        // distinct value: found in no other part of the rendering
+        var secret = distinctTexts.next();
+        var cache = path();
+        var commit = text();
+        var url = "https://" + text().toLowerCase(Locale.ROOT) + ".example.invalid/" + text() + ".git";
+        var telling = new UsernamePasswordCredentialsProvider(secret, secret) {
+
+            @Override
+            public String toString() {
+                return secret;
+            }
+        };
+
+        var rendered = new GitFetchCommitInput(cache, url, commit, RemotePolicy.localOnly(), telling).toString();
+
+        assertAll(
+                () -> assertFalse(rendered.contains(secret), "no credential is rendered"),
+                () -> assertEquals(new GitFetchCommitInput(cache, url, commit, RemotePolicy.localOnly(), null)
+                        .toString(), rendered, "the rendering is that of the input without credentials"));
     }
 
     @Test
@@ -109,7 +171,7 @@ class RepositoryOperationsRecordsTest {
         var commit = text();
         var url = "https://" + credential.username() + ":" + token + "@" + host + "/" + repositoryPath
                 + ".git?access_token=" + query;
-        var input = new GitFetchCommitInput(cache, url, commit, RemotePolicy.localOnly());
+        var input = new GitFetchCommitInput(cache, url, commit, RemotePolicy.localOnly(), null);
 
         var rendered = input.toString();
 
@@ -132,7 +194,7 @@ class RepositoryOperationsRecordsTest {
         var commit = text();
         var url = "HTTPS://" + user + ":" + token + "@" + text().toLowerCase(Locale.ROOT) + ".example.invalid/"
                 + text() + ".git";
-        var input = new GitFetchCommitInput(cache, url, commit, RemotePolicy.localOnly());
+        var input = new GitFetchCommitInput(cache, url, commit, RemotePolicy.localOnly(), null);
 
         var rendered = input.toString();
 
@@ -150,7 +212,7 @@ class RepositoryOperationsRecordsTest {
     @DisplayName("GDR-NFR-3: a local path is rendered as it is")
     void gitFetchCommitInputRendersLocalPath() {
         var local = "/" + text() + "/" + text() + ".git";
-        var input = new GitFetchCommitInput(path(), local, text(), RemotePolicy.localOnly());
+        var input = new GitFetchCommitInput(path(), local, text(), RemotePolicy.localOnly(), null);
 
         var rendered = input.toString();
 

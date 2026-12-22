@@ -52,6 +52,7 @@ import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.errors.NoRemoteRepositoryException;
+import org.eclipse.jgit.errors.NotSupportedException;
 import org.eclipse.jgit.errors.RepositoryNotFoundException;
 import org.eclipse.jgit.errors.TransportException;
 import org.eclipse.jgit.lib.ConfigConstants;
@@ -304,7 +305,13 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
     public static final long READ_FILE_LIMIT_BYTES = 16L * 1024 * 1024;
 
     /** The detail of a blob larger than {@link #READ_FILE_LIMIT_BYTES}. */
-    private static final String LARGER_THAN_LIMIT = "path: larger than the limit of 16 MiB";
+    static final String LARGER_THAN_LIMIT = "path: larger than the limit of 16 MiB";
+
+    /** The scheme credentials are sent over, as JGit 8.0.0 {@code URIish} reports it: it parses a lower-case scheme. */
+    private static final String HTTPS = "https";
+
+    /** The detail of a pinned fetch with credentials whose URL is not {@code https}; it names no part of the URL. */
+    static final String CREDENTIALS_HTTPS_ONLY = "credentials: sent over https only";
 
     /**
      * The start of a path that is an unparsed authority: a scheme of any case followed by {@code //}, or {@code //}
@@ -945,11 +952,16 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
         Objects.requireNonNull(input, INPUT_ARGUMENT);
         URIish uri;
         try {
-            // the fetch is anonymous: user information in the URL is removed before the transport sees it
+            // user information in the URL is removed before the transport sees it: the fetch is anonymous, or it
+            // sends the credentials of the input and no other
             uri = new URIish(input.url()).setUser(null).setPass(null);
         } catch (URISyntaxException | IllegalArgumentException _) {
             // a port beyond int range is a NumberFormatException of JGit 8.0.0 URIish, see cloneIfMissing
             return GitResult.of(GitOutcome.REFUSED_BY_POLICY, NOT_A_URL_DETAIL);
+        }
+        if (input.credentials() != null && !HTTPS.equals(uri.getScheme())) {
+            // before the policy: credentials never leave for a URL that is not https, whatever the policy admits
+            return GitResult.of(GitOutcome.REFUSED_BY_POLICY, CREDENTIALS_HTTPS_ONLY);
         }
         if (!input.policy().permits(uri)) {
             return refusedRemote(uri);
@@ -967,19 +979,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 pin(repository, commit);
                 return GitResult.ok(commit.name());
             }
-            try (Transport transport = Transport.open(repository, uri)) {
-                guard(transport, input.policy());
-                if (transport.getURI().getUser() != null || transport.getURI().getPass() != null) {
-                    return GitResult.of(GitOutcome.REFUSED_BY_POLICY,
-                            display(transport.getURI()) + ": user information in an anonymous fetch");
-                }
-                // JGit 8.0.0 Transport starts with CredentialsProvider.getDefault(), the process-wide provider
-                transport.setCredentialsProvider(null);
-                transport.setTimeout(TRANSPORT_TIMEOUT_SECONDS);
-                transport.setTagOpt(TagOpt.NO_TAGS);
-                transport.setCheckFetchedObjects(true);
-                transport.fetch(NullProgressMonitor.INSTANCE,
-                        List.of(new RefSpec("+" + commit.name() + ":" + PINNED_REFS + commit.name())));
+            Optional<GitResult<String>> refused = fetchOverTransport(repository, uri, commit, input);
+            if (refused.isPresent()) {
+                return refused.get();
             }
             if (!isCommit(repository, commit)) {
                 return GitResult.of(GitOutcome.UNSERVED, display(uri) + " did not serve " + commit.name());
@@ -996,6 +998,35 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             return unservedOrFailed(e, uri, commit);
         } catch (IOException | JGitInternalException e) {
             return transportFailure(e, display(uri), display(uri));
+        }
+    }
+
+    /**
+     * Fetches one commit over a transport that carries exactly the credentials of the input, none for an anonymous
+     * fetch.
+     *
+     * @return the refusal of a transport whose own URL carries user information, before it connects, or empty once
+     *         the fetch has run
+     * @throws NotSupportedException as {@code Transport.open} and {@code Transport.fetch}
+     * @throws TransportException    as {@code Transport.open} and {@code Transport.fetch}
+     */
+    private static Optional<GitResult<String>> fetchOverTransport(Repository repository, URIish uri, ObjectId commit,
+            GitFetchCommitInput input) throws NotSupportedException, TransportException {
+        try (Transport transport = Transport.open(repository, uri)) {
+            // JGit 8.0.0 Transport starts with CredentialsProvider.getDefault(), the process-wide provider: the
+            // guard sets exactly the credentials of the input, none for an anonymous fetch
+            guardedTransport(input.policy(), input.credentials()).configure(transport);
+            if (transport.getURI().getUser() != null || transport.getURI().getPass() != null) {
+                return Optional.of(GitResult.of(GitOutcome.REFUSED_BY_POLICY, display(transport.getURI())
+                        + (input.credentials() == null ? ": user information in an anonymous fetch"
+                        : ": user information in the URL of the transport")));
+            }
+            transport.setTimeout(TRANSPORT_TIMEOUT_SECONDS);
+            transport.setTagOpt(TagOpt.NO_TAGS);
+            transport.setCheckFetchedObjects(true);
+            transport.fetch(NullProgressMonitor.INSTANCE,
+                    List.of(new RefSpec("+" + commit.name() + ":" + PINNED_REFS + commit.name())));
+            return Optional.empty();
         }
     }
 
@@ -1018,12 +1049,10 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             return GitResult.of(GitOutcome.NOT_FOUND, COMMIT + NOT_A_FULL_COMMIT_ID);
         }
         var commitId = ObjectId.fromString(input.commit());
+        // any git directory is read, bare or not: the read opens no working tree, and openCache opens none either
         try (Repository repository = openCache(input.cache()); RevWalk walk = RepositoryReader.walk(repository)) {
-            if (!repository.isBare()) {
-                return noBareCache(input.cache());
-            }
             if (!isCommit(repository, commitId)) {
-                return GitResult.of(GitOutcome.NOT_FOUND, "commit " + commitId.name() + " is not in the cache");
+                return GitResult.of(GitOutcome.NOT_FOUND, "commit " + commitId.name() + " is not in the repository");
             }
             RevCommit commit = RepositoryReader.parseCommit(walk, commitId);
             ObjectReader objects = walk.getObjectReader();
@@ -1033,7 +1062,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                     ? RepositoryReader.findObjectId(objects, input.path(), commit.getTree())
                     : Optional.empty();
             if (blob.isEmpty()) {
-                return GitResult.of(GitOutcome.NOT_FOUND, "path: no file at " + commitId.name());
+                return GitResult.of(GitOutcome.PATH_NOT_FOUND, "path: no file at " + commitId.name());
             }
             return readBlob(objects, blob.get());
         } catch (RepositoryNotFoundException _) {
@@ -1572,8 +1601,28 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * {@code null}.
      */
     private TransportConfigCallback guardedTransport(@Nullable CredentialsProvider credentials) {
+        return guardedTransport(remotePolicy, credentials);
+    }
+
+    /**
+     * {@link #guardedTransport(CredentialsProvider)} under a given policy: that of the operations for a named remote,
+     * that of the input for {@code fetchCommit}.
+     * <p>
+     * It is also what keeps credentials at the host they are meant for. JGit 8.0.0 {@code TransportHttp.connect} keeps
+     * its authentication method across a redirect ({@code setURI(newUri)} and {@code authAttempts = 1}, the
+     * {@code authMethod} unchanged), so a request that follows an authenticated one to another host would carry the
+     * {@code Authorization} header, and a {@code 401} of that host would ask the provider again. A policy that admits
+     * remotes admits one origin, and {@link #guard} opens no connection outside it, so no request is sent to another
+     * host at all.
+     *
+     * @param policy      the policy the transport is bound to
+     * @param credentials the caller's credentials, or {@code null}
+     * @return the configuration of the transport
+     */
+    private static TransportConfigCallback guardedTransport(RemotePolicy policy,
+            @Nullable CredentialsProvider credentials) {
         return transport -> {
-            guard(transport, remotePolicy);
+            guard(transport, policy);
             transport.setCredentialsProvider(credentials);
         };
     }

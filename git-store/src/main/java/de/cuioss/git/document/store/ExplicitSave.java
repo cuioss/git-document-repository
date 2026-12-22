@@ -69,7 +69,8 @@ import org.jspecify.annotations.Nullable;
  * nothing, so the commit is a root commit) and is pushed against the zero-id lease, which expects the remote branch to
  * be absent. The changes of the draft are the paths changed since the draft commit a former save applied
  * ({@link StoreReferences#APPLIED}), when the draft descends from it; otherwise between the merge base of draft tip
- * and base ({@code RevFilter.MERGE_BASE}) and the draft tip ({@link RepositoryReader#changes}); without a merge base
+ * and base ({@code RepositoryReader.mergeBases}) and the draft tip ({@link RepositoryReader#changes}); without a merge
+ * base
  * every entry of the draft tree but a directory is a change, a symbolic link and a gitlink included. Every changed path with an expected blob id is checked against the base, the
  * zero id expecting the path to be absent there, and every written path that would turn a file of the base into a
  * directory, or replace a directory of the base holding a file the draft did not change, is checked for that overlap;

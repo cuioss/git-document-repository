@@ -216,12 +216,15 @@ public final class KindConfiguration {
         Objects.requireNonNull(repository, REPOSITORY);
         Objects.requireNonNull(revision, "revision");
         Objects.requireNonNull(repositories, "repositories");
-        GitResult<Snapshot> snapshot = new RepositoryReader().snapshot(repository, revision);
+        GitResult<Snapshot> snapshot = new RepositoryReader().snapshot(repository, revision, FILE);
         if (!snapshot.isOk()) {
             return FormsResult.passOn(StoreResult.passOn(snapshot));
         }
         Snapshot commit = Objects.requireNonNull(snapshot.value());
-        Optional<SnapshotFile> file = commit.files().stream().filter(found -> FILE.equals(found.path())).findFirst();
+        // the file itself, as a regular or executable file: a symbolic link, a gitlink or a directory of that name is
+        // no configuration
+        Optional<SnapshotFile> file = commit.files().stream()
+                .filter(found -> FILE.equals(found.path()) && found.kind().isFile()).findFirst();
         if (file.isEmpty()) {
             return malformed("missing file");
         }

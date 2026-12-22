@@ -145,7 +145,10 @@ public final class OutputCheck {
         }
         NavigableMap<String, String> blobs = new TreeMap<>();
         for (SnapshotFile file : Objects.requireNonNull(snapshot.value()).files()) {
-            blobs.put(file.path(), file.blobId());
+            // a symbolic link and a gitlink are no file of a document: their object is no content to compare
+            if (file.kind().isFile()) {
+                blobs.put(file.path(), file.blobId());
+            }
         }
         try (ObjectReader reader = repository.newObjectReader()) {
             DocumentFiles files = new SnapshotFiles(blobs, reader);

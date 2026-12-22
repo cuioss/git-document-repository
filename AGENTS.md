@@ -26,7 +26,7 @@ released together and consumed separately.
 
 | Module | Purpose | Depends on |
 |---|---|---|
-| `git-core` | Hardened repositories, remote policy, commit and reference identity, results, transport, reading, cache repository, in-core writing, compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree, working-tree status (package `worktrees`) | - |
+| `git-core` | Hardened repositories, remote policy, commit and reference identity, results, transport, reading (snapshot, history, changes, merge base, blame), cache repository, in-core writing, compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree of every change or of listed paths, working-tree status (package `worktrees`) | - |
 | `git-testing` | Generators and fixtures: local and in-memory repositories, a local remote | - |
 | `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection; write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, finalize into a version, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
 | `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers | `git-store` |
@@ -48,7 +48,9 @@ class path against the `git-testing` fixtures.
 
 Package `de.cuioss.git.document.core`, copied from `pm-provider-git`: `RefusingFS`, `CapabilityRefusedException`,
 `RemotePolicy`, `GitIdentity`, `GitResult` with `GitOutcome`, and `RepositoryOperations` with
-`JGitRepositoryOperations` (open, init, clone, log, fetch, leased push, cache repository, `readFile` bounded at 16 MiB).
+`JGitRepositoryOperations` (open, init, clone, log, fetch, leased push, cache repository, `readFile` of any git
+directory bounded at 16 MiB). `fetchCommit` takes optional credentials per call, sent over `https` and to the host of
+the URL only: another scheme with credentials and a redirect to another host are `REFUSED_BY_POLICY`.
 A leased push is `LEASE_REFUSED` when the advertised reference differs from the lease or the refusal is worded as in
 `LOST_RACE_MESSAGES`; any other refusal is `REJECTED`. A fetch with an explicit destination outside `refs/` or of no
 valid reference name is `REFUSED_BY_POLICY` before the transport, and every repository the operations create has the
@@ -62,14 +64,21 @@ reads `log` and `readFile` through it, `log` also the author and committer of ev
 `committer`, so a listed commit without an author or committer line, with one that is no identity or with a time beyond
 `Instant` ends `log` as `FAILED`) and holds the one conversion of JGit's unchecked parse failures,
 `LargeObjectException` included, into `CorruptObjectException` with the JGit exception as its cause. Its `readBlob`
-asks the size before it opens a blob. Reads JGit makes inside an API the reader cannot wrap stay outside it; their
+asks the size before it opens a blob. Its `mergeBases` and `mergeBase` are the one merge-base read of every module
+(several bases: newest commit time, then lowest id; none: `NO_COMMON_ANCESTOR`), its `blame` follows renames
+(`BINARY_FILE`, `RANGE_REFUSED`), its `snapshot` lists every entry that is no directory with its `FileKind`
+(`isFile()` for the two that hold content) and takes a literal path prefix, and `isRepositoryPath` is the one path
+rule. Reads JGit makes inside an API the reader cannot wrap stay outside it; their
 catches of `LargeObjectException` are the other ones in main sources, result mappings in `git-core`: `GitNotes` (note
 map and note blob), `InCoreMerger` (`merge`, and `attempt`, which reads a tree too large for the merger as a refusal,
 and the walk of conflicting paths), `InCoreWriter` (a `GitTreeSource`) and `JGitWorktreeOperations` (`DirCacheCheckout`).
 `BlobStreams` writes a blob from a stream of a declared length as a one-object pack through JGit's public pack parser
 and opens or copies one as a stream after asking its size (`RepositoryReader.openBlob`, `findBlobSize`);
 `GitTreeEdit.PutBlob` puts a blob the repository holds by its id. Package `de.cuioss.git.document.core.worktrees`: `WorktreeOperations`
-with `JGitWorktreeOperations` and `WorktreeStatus`. The only `LogRecord` holder is `GitCoreLogMessages`. Details:
+with `JGitWorktreeOperations` and `WorktreeStatus` (five sets: `conflicting` and, on request, `ignored` share no path
+with another set). `commit` takes listed paths in `GitCommitInput.paths` (empty: every change); the package-private
+`ListedPaths` refuses a listed path before anything is staged, with a detail naming its place in the list, and a call
+that finds nothing to commit writes the index back as it was. The only `LogRecord` holder is `GitCoreLogMessages`. Details:
 [`git-core/README.adoc`](git-core/README.adoc).
 
 ### `git-testing`

@@ -40,7 +40,6 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevTree;
 import org.eclipse.jgit.revwalk.RevWalk;
-import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.eclipse.jgit.treewalk.filter.PathFilter;
 import org.jspecify.annotations.Nullable;
@@ -321,8 +320,8 @@ final class CloneReader {
 
     /**
      * Reads the file the draft started from: the file at the merge base of the draft and the branch
-     * ({@code RevFilter.MERGE_BASE} of JGit 8.0.0) when the draft exists and they have a common commit, else the file on
-     * the branch, so that a draft that does not exist yet has changed nothing.
+     * ({@code RepositoryReader.mergeBases} of {@code git-core}) when the draft exists and they have a common commit,
+     * else the file on the branch, so that a draft that does not exist yet has changed nothing.
      *
      * @param draft  the full name of the draft reference
      * @param branch the full name of the branch of the key
@@ -355,7 +354,7 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure while reading the clone
      */
     private @Nullable ObjectId mergeBase(String first, String second) {
-        try (RevWalk walk = RepositoryReader.walk(repository)) {
+        try (ObjectReader reader = repository.newObjectReader()) {
             Ref one = repository.exactRef(first);
             Ref other = repository.exactRef(second);
             @Nullable ObjectId oneId = one == null ? null : one.getObjectId();
@@ -363,25 +362,12 @@ final class CloneReader {
             if (oneId == null || otherId == null) {
                 return null;
             }
-            walk.setRevFilter(RevFilter.MERGE_BASE);
-            return mergeBase(walk, oneId, otherId);
+            // a CorruptObjectException for a commit on the way JGit cannot parse is an IOException
+            List<ObjectId> bases = RepositoryReader.mergeBases(reader, oneId, otherId);
+            return bases.isEmpty() ? null : bases.getFirst();
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
-    }
-
-    /**
-     * The merge base of two commits by a walk set to {@code RevFilter.MERGE_BASE}, or {@code null} when they have no
-     * common commit.
-     *
-     * @throws IOException for an I/O failure while reading the clone, a
-     *                     {@link org.eclipse.jgit.errors.CorruptObjectException} for a commit on the way JGit cannot
-     *                     parse included
-     */
-    private static @Nullable ObjectId mergeBase(RevWalk walk, ObjectId one, ObjectId other) throws IOException {
-        walk.markStart(RepositoryReader.parseCommit(walk, one));
-        walk.markStart(RepositoryReader.parseCommit(walk, other));
-        return RepositoryReader.next(walk, one).map(RevCommit::copy).orElse(null);
     }
 
     /**

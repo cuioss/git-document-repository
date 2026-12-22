@@ -153,12 +153,18 @@ class StoreIndexTest {
     /** Writes a commit holding exactly the files onto a reference, forcing the reference. */
     private static ObjectId commit(Repository repository, String ref, Map<String, String> files,
             ObjectId... parents) {
+        return commit(repository, ref, files, Map.of(), parents);
+    }
+
+    /** As {@link #commit(Repository, String, Map, ObjectId...)}, the named paths with the mode given for them. */
+    private static ObjectId commit(Repository repository, String ref, Map<String, String> files,
+            Map<String, FileMode> modes, ObjectId... parents) {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
             DirCacheBuilder builder = index.builder();
             for (Map.Entry<String, String> file : files.entrySet()) {
                 var entry = new DirCacheEntry(file.getKey());
-                entry.setFileMode(FileMode.REGULAR_FILE);
+                entry.setFileMode(modes.getOrDefault(file.getKey(), FileMode.REGULAR_FILE));
                 entry.setObjectId(
                         inserter.insert(Constants.OBJ_BLOB, file.getValue().getBytes(StandardCharsets.UTF_8)));
                 builder.add(entry);
@@ -632,6 +638,30 @@ class StoreIndexTest {
 
                 assertEquals(new StoreResult.PassedOn(GitOutcome.FAILED), result.outcome(),
                         "the truncated tree is the passed-on FAILED");
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-9: a snapshot indexes the files of a document, neither a symbolic link nor a gitlink beside them")
+        void snapshotLeavesOutLinks(@Remote LocalRemote remote) {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+            var link = path(layout.finalized(), "/" + word());
+            var gitlink = path(layout.finalized(), "/" + word());
+            var tree = merged(layout.main(), Map.of(link, content(), gitlink, content()));
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors(layout)))) {
+                var commit = commit(repository, Constants.R_HEADS + word(), tree,
+                        Map.of(link, FileMode.SYMLINK, gitlink, FileMode.GITLINK), layout.mainTip());
+
+                var snapshot = value(index.snapshot(commit.name()));
+
+                assertEquals(entry(filesOf(layout.finalized(), layout.main())),
+                        snapshot.entries(layout.documents()).get(layout.finalized()),
+                        "the files of the document, without the link and the gitlink");
             }
         }
 

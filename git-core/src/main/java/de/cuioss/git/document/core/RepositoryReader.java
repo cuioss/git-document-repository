@@ -17,8 +17,12 @@ package de.cuioss.git.document.core;
 
 import java.io.IOException;
 import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -28,6 +32,11 @@ import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
+import de.cuioss.git.document.core.RepositoryOperations.Identity;
+import org.eclipse.jgit.api.errors.JGitInternalException;
+import org.eclipse.jgit.blame.BlameGenerator;
+import org.eclipse.jgit.blame.BlameResult;
+import org.eclipse.jgit.diff.RawText;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.InvalidObjectIdException;
@@ -46,33 +55,44 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevObject;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.eclipse.jgit.treewalk.filter.AndTreeFilter;
 import org.eclipse.jgit.treewalk.filter.PathFilter;
 import org.eclipse.jgit.treewalk.filter.TreeFilter;
+import org.eclipse.jgit.util.RawParseUtils;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Reads a repository without a working tree: the files of a commit, the history of a path and the paths changed
- * between two commits (GDR-CORE-9; checked against JGit 8.0.0).
+ * Reads a repository without a working tree: the entries of a commit, the history of a path, the paths changed
+ * between two commits (GDR-CORE-9), the merge base of two revisions (GDR-CORE-17) and the commit that last changed each
+ * line of a file (GDR-CORE-18); checked against JGit 8.0.0.
  * <p>
  * The reader takes a JGit {@link Repository}, so it reads an in-memory repository as well as one on disk, and changes
  * nothing: it writes no object and no reference.
  * <p>
- * A revision of {@link #snapshot(Repository, String)} and {@link #history(Repository, String, String, int)} is a
+ * A revision of {@link #snapshot(Repository, String)}, {@link #history(Repository, String, String, int)},
+ * {@link #mergeBase(Repository, String, String)} and {@link #blame(Repository, String, String, LineRange)} is a
  * reference, by its short or full name, or a full commit id, resolved exactly as
- * {@link RepositoryOperations#log(java.nio.file.Path, String, int)} resolves it, through the one resolution the two
+ * {@link RepositoryOperations#log(java.nio.file.Path, String, int)} resolves it, through the one resolution they
  * share ({@code JGitRepositoryOperations.resolveRevision}): an ambiguous revision is {@link GitOutcome#AMBIGUOUS}, an
  * abbreviated commit id or a revision expression {@link GitOutcome#NOT_FOUND}, a full commit id that reaches another
  * commit {@link GitOutcome#IDENTITY_MISMATCH}, and an annotated tag is peeled to its commit. The commits of
  * {@link #changes(Repository, String, String)} are full commit ids, parsed as they are with JGit 8.0.0
  * {@code RevWalk.parseAny} and required to be commits.
  * <p>
+ * A path of {@link #history(Repository, String, String, int)} and {@link #blame(Repository, String, String, LineRange)}
+ * and the path prefix of {@link #snapshot(Repository, String, String)} follow one rule: a repository-relative path with
+ * {@code /} between its segments, not blank, neither starting nor ending with {@code /}, and without an empty,
+ * {@code .} or {@code ..} segment. A path outside the rule is {@link GitOutcome#NOT_FOUND} with a detail that names
+ * the field and {@code not a valid path}.
+ * <p>
  * A detail names the input field and the reason, never a path or content (GDR-NFR-3); a failure detail names the
  * exception class only.
  * <h2>The one reader of objects</h2>
  * The static members are the one read path of every module for a commit, an object, a blob and a path of a tree:
  * {@link #parseCommit}, {@link #parseAny}, {@link #parseRaw}, {@link #isMergedInto}, {@link #next},
+ * {@link #mergeBases} (the one merge-base walk),
  * {@link #author}, {@link #committer}, {@link #readBlob}, {@link #openBlob} (a blob as a stream),
  * {@link #findBlobSize} (a blob's size, its content unread), {@link #findMode}, {@link #findRawMode},
  * {@link #findObjectId}, {@link #findEntry} (raw mode and object id in one walk) and, for any other
@@ -83,7 +103,8 @@ import org.jspecify.annotations.Nullable;
  * inside an API this class does not wrap stay outside it and keep their own documented mapping of
  * {@link LargeObjectException} to a result: the note blob and note map reads of {@code GitNotes}, the merge and the
  * walk of conflicting paths of {@code InCoreMerger}, the {@code GitTreeSource} of {@code InCoreWriter} and the
- * {@code DirCacheCheckout} of {@code JGitWorktreeOperations}.
+ * {@code DirCacheCheckout} of {@code JGitWorktreeOperations}. The blame runs JGit's {@code BlameGenerator} inside
+ * {@link #read}, so its unchecked parse failures are converted like every other read.
  * <p>
  * JGit 8.0.0 (checked against the sources of {@code org.eclipse.jgit} 8.0.0.202612020050-r) reads a malformed object
  * unchecked. {@code RevCommit.parseCanonical}, which {@code RevWalk.parseCommit}, {@code RevWalk.parseAny},
@@ -119,7 +140,8 @@ import org.jspecify.annotations.Nullable;
  * {@link #update(Repository, RefUpdate)} and {@link #delete(Repository, RefUpdate)} run a reference update on a walk of
  * this class, since {@code RefUpdate.update()} and {@code delete()} open one of JGit's own, and convert the unchecked
  * parse failures of the objects the update parses. Walks JGit opens inside a command or an operation that takes no
- * walk, such as those of a transport or {@code Repository.resolve}, stay outside it; {@code InCoreMerger} hands JGit's
+ * walk, such as those of a transport, {@code Repository.resolve} or the {@code BlameGenerator} of
+ * {@link #blame(Repository, String, String, LineRange)}, stay outside it; {@code InCoreMerger} hands JGit's
  * merger the trees of a merge base it selects on a walk of this class, so that merger walks no commit.
  *
  * @since 0.1
@@ -132,6 +154,9 @@ public final class RepositoryReader {
     /** What a read of a tree names in the exception it converts. */
     private static final String TREE = "tree";
 
+    /** The detail suffix of a path a commit does not hold as a file. */
+    private static final String NO_FILE_AT_COMMIT = ": no file at the commit";
+
     /** What a read of a blob names in the exception it converts. */
     private static final String BLOB = "blob";
 
@@ -141,8 +166,23 @@ public final class RepositoryReader {
     /** The input field of the revision of a snapshot or a history. */
     private static final String REVISION = "revision";
 
-    /** The input field of the path of a history. */
+    /** The input field of the path of a history or a blame. */
     private static final String PATH = "path";
+
+    /** The input field of the path prefix of a snapshot. */
+    private static final String PATH_PREFIX = "pathPrefix";
+
+    /** The input field of the second revision of a merge base. */
+    private static final String OTHER = "other";
+
+    /** The input field of the line range of a blame. */
+    private static final String RANGE = "range";
+
+    /** The detail suffix of a path outside the path rule. */
+    private static final String NOT_A_VALID_PATH = ": not a valid path";
+
+    /** The characters that start a glob, which a path prefix must not hold. */
+    private static final String GLOB_CHARACTERS = "*?[";
 
     /** The input field of the older commit of a comparison. */
     private static final String FROM = "from";
@@ -166,7 +206,7 @@ public final class RepositoryReader {
     }
 
     /**
-     * The kind of file a snapshot holds: git's regular and executable file modes.
+     * The kind of entry a snapshot holds: git's modes of a tree entry that is no directory.
      *
      * @since 0.1
      */
@@ -176,15 +216,38 @@ public final class RepositoryReader {
         REGULAR,
 
         /** An executable file, mode {@code 100755}. */
-        EXECUTABLE
+        EXECUTABLE,
+
+        /**
+         * A symbolic link, mode {@code 120000}. The entry is the link itself: its object is the blob holding the
+         * link's target text, and the target is never read or followed.
+         */
+        SYMLINK,
+
+        /**
+         * A gitlink, the entry of a submodule, mode {@code 160000}. Its object id is a commit of the submodule's
+         * repository, which this repository need not hold; the submodule is never entered.
+         */
+        GITLINK;
+
+        /**
+         * Whether the entry is a file with content of its own, {@link #REGULAR} or {@link #EXECUTABLE}.
+         *
+         * @return {@code true} for a regular or an executable file, {@code false} for a symbolic link and a gitlink
+         */
+        public boolean isFile() {
+            return this == REGULAR || this == EXECUTABLE;
+        }
     }
 
     /**
-     * A file of a snapshot.
+     * An entry of a snapshot.
      *
      * @param path   the repository-relative path, with {@code /} between its segments
-     * @param kind   the kind of the file
-     * @param blobId the full id of the file's content
+     * @param kind   the kind of the entry
+     * @param blobId the full id of the object the entry names: the blob of a file's content, the blob holding the
+     *               target text of a {@link FileKind#SYMLINK}, or, for a {@link FileKind#GITLINK}, the commit of the
+     *               submodule
      * @since 0.1
      */
     public record SnapshotFile(String path, FileKind kind, String blobId) {
@@ -205,12 +268,13 @@ public final class RepositoryReader {
     }
 
     /**
-     * The files of a commit.
+     * The entries of a commit.
      *
      * @param commitId the full id of the commit
      * @param treeId   the full id of the commit's tree
-     * @param files    every regular and executable file of the tree, recursively, in the tree's order; a symbolic
-     *                 link or a submodule entry is not a file of the snapshot
+     * @param files    every entry of the tree that is no directory, recursively, in the tree's order, each with its
+     *                 {@link FileKind}: regular and executable files, symbolic links and gitlinks; for a snapshot
+     *                 with a path prefix, the entries at or below the prefix
      * @since 0.1
      */
     public record Snapshot(String commitId, String treeId, List<SnapshotFile> files) {
@@ -266,6 +330,49 @@ public final class RepositoryReader {
         public PathChange {
             Objects.requireNonNull(path, PATH);
             Objects.requireNonNull(type, "type");
+        }
+    }
+
+    /**
+     * A range of lines of a file, both ends included, the first line of a file being 1. The record holds any two
+     * numbers; {@link #blame(Repository, String, String, LineRange)} refuses a range that does not lie within the file
+     * as {@link GitOutcome#RANGE_REFUSED}.
+     *
+     * @param start the first line of the range
+     * @param end   the last line of the range
+     * @since 0.1
+     */
+    public record LineRange(int start, int end) {
+    }
+
+    /**
+     * A line of a file with the commit that last changed it.
+     *
+     * @param number       the number of the line in the file as the blamed commit holds it, the first line being 1
+     * @param originalPath the repository-relative path the file had in {@code commit}, which differs from the blamed
+     *                     path when the file was renamed since
+     * @param commit       the full id of the commit that last changed the line
+     * @param author       the author of that commit
+     * @param committedAt  the commit time of that commit, the time of its committer line
+     * @since 0.1
+     */
+    public record BlameLine(int number, String originalPath, String commit, Identity author, Instant committedAt) {
+
+        /**
+         * Checks the components.
+         *
+         * @param number       the line number
+         * @param originalPath the original path
+         * @param commit       the commit id
+         * @param author       the author
+         * @param committedAt  the commit time
+         * @throws NullPointerException if a component is {@code null}
+         */
+        public BlameLine {
+            Objects.requireNonNull(originalPath, "originalPath");
+            Objects.requireNonNull(commit, COMMIT);
+            Objects.requireNonNull(author, "author");
+            Objects.requireNonNull(committedAt, "committedAt");
         }
     }
 
@@ -552,6 +659,73 @@ public final class RepositoryReader {
     public static Optional<RevCommit> next(RevWalk walk, AnyObjectId start) throws IOException {
         fromObjects(walk);
         return read(start, COMMIT, () -> Optional.ofNullable(walk.next()));
+    }
+
+    /**
+     * The merge bases of two commits, read from the commit objects: the one merge-base walk of every module.
+     * <p>
+     * The walk is a second one of this class over the caller's reader, set to JGit 8.0.0
+     * {@code RevFilter.MERGE_BASE}, so the flags of a walk of the caller stay as they are. It returns every merge base:
+     * none for two commits without a common ancestor, one in a history without a criss-cross merge, the commit itself
+     * for a commit and one of its descendants, and several for a criss-cross history.
+     * <p>
+     * The order is fixed, so that a repeated call and a call with the two commits swapped give the same list: the
+     * newest commit time first, and among equal commit times the lowest commit id first. JGit 8.0.0
+     * {@code MergeBaseGenerator} takes the commits from a queue ordered by commit time alone, in which commits of one
+     * commit time keep the order they were entered in, and that depends on the order of the two start commits; the
+     * list is therefore sorted here. A caller that needs one merge base takes the first.
+     * <p>
+     * The commit times of several merge bases are compared in 64 bits, read from the commit objects: JGit 8.0.0
+     * {@code RevCommit.getCommitTime} holds the time in an {@code int}, in which a time after 2038-01-19 is negative.
+     *
+     * @param reader the caller's reader, left open
+     * @param one    a commit, or a tag peeled to its commit, which names the exception
+     * @param other  the other commit, or a tag peeled to its commit
+     * @return the full ids of the merge bases in the fixed order; empty for two commits without a common ancestor
+     * @throws CorruptObjectException if JGit cannot parse a commit of the walk, with the JGit exception as its cause
+     * @throws IOException            as {@code RevWalk.parseCommit} and {@code RevWalk.next}: a missing object, one
+     *                                that is no commit, or an I/O failure
+     * @throws NullPointerException   if an argument is {@code null}
+     */
+    public static List<ObjectId> mergeBases(ObjectReader reader, AnyObjectId one, AnyObjectId other)
+            throws IOException {
+        Objects.requireNonNull(one, "one");
+        Objects.requireNonNull(other, OTHER);
+        try (RevWalk bases = walk(reader)) {
+            bases.setRetainBody(false);
+            bases.setRevFilter(RevFilter.MERGE_BASE);
+            bases.markStart(parseCommit(bases, one));
+            bases.markStart(parseCommit(bases, other));
+            List<RevCommit> found = new ArrayList<>();
+            for (Optional<RevCommit> next = next(bases, one); next.isPresent(); next = next(bases, one)) {
+                found.add(next.get());
+            }
+            List<ObjectId> ids = new ArrayList<>(found.stream().map(RevCommit::copy).toList());
+            if (ids.size() > 1) {
+                Map<ObjectId, Long> times = commitTimes(reader, ids);
+                ids.sort(Comparator.<ObjectId, Long>comparing(times::get).reversed()
+                        .thenComparing(Comparator.naturalOrder()));
+            }
+            return List.copyOf(ids);
+        }
+    }
+
+    /**
+     * The commit time of each commit in 64 bits, by the rule of JGit 8.0.0 {@code RevCommit.parseCanonical}, which
+     * keeps the result in an {@code int}: the number after the address of the committer line, and 0 for a commit
+     * without such a line.
+     */
+    private static Map<ObjectId, Long> commitTimes(ObjectReader reader, List<ObjectId> commits) throws IOException {
+        Map<ObjectId, Long> times = new HashMap<>();
+        try (RevWalk bodies = walk(reader)) {
+            for (ObjectId id : commits) {
+                byte[] raw = parseCommit(bodies, id).getRawBuffer();
+                int committer = RawParseUtils.committer(raw, 0);
+                times.put(id, committer < 0 ? 0L
+                        : RawParseUtils.parseLongBase10(raw, RawParseUtils.nextLF(raw, committer, '>'), null));
+            }
+        }
+        return times;
     }
 
     /**
@@ -881,18 +1055,7 @@ public final class RepositoryReader {
     }
 
     /**
-     * Reads the files of a commit.
-     * <p>
-     * The outcomes:
-     * <ul>
-     * <li>{@link GitOutcome#OK}: the value is the commit, its tree and every regular and executable file of the tree,
-     * recursively;</li>
-     * <li>{@link GitOutcome#AMBIGUOUS}, {@link GitOutcome#NOT_FOUND}, {@link GitOutcome#IDENTITY_MISMATCH}: the
-     * revision is no supported identity, names nothing, or is a full commit id that reaches another commit; the detail
-     * names the field {@code revision};</li>
-     * <li>{@link GitOutcome#FAILED}: an I/O failure, or a commit or tree JGit cannot parse (see the class
-     * description), then with the detail {@code CorruptObjectException}; the detail names the exception class.</li>
-     * </ul>
+     * Reads the entries of a commit: {@link #snapshot(Repository, String, String)} without a path prefix.
      *
      * @param repository the repository
      * @param revision   a reference, by its short or full name, or a full commit id
@@ -900,33 +1063,275 @@ public final class RepositoryReader {
      * @throws NullPointerException if an argument is {@code null}
      */
     public GitResult<Snapshot> snapshot(Repository repository, String revision) {
+        return snapshot(repository, revision, null);
+    }
+
+    /**
+     * Reads the entries of a commit, all of them or those at or below a path prefix.
+     * <p>
+     * Every entry of the tree that is no directory is listed with its {@link FileKind}, recursively: a regular and an
+     * executable file, a symbolic link and a gitlink. A symbolic link and a gitlink are reported by their kind and never
+     * followed: a recursive {@code TreeWalk} of JGit 8.0.0 enters only subtrees (mode {@code 040000}) and returns a
+     * gitlink (mode {@code 160000}) as an entry. No blob is read. An entry of any other mode is left out.
+     * <p>
+     * The path prefix is a literal path: the path of one entry, or of a directory, which selects every entry below it.
+     * It matches whole segments, so {@code src} selects {@code src/a.txt} and never {@code src2/b.txt} (JGit 8.0.0
+     * {@code PathFilter}, whose {@code TreeWalk.isPathPrefix} compares up to a {@code /}). It is never a glob: a
+     * prefix holding {@code *}, {@code ?} or {@code [} is refused, and so is one outside the path rule of the class
+     * description, such as one with a {@code ..} segment. A prefix that selects nothing gives an empty list.
+     * <p>
+     * The outcomes:
+     * <ul>
+     * <li>{@link GitOutcome#OK}: the value is the commit, its tree and the selected entries;</li>
+     * <li>{@link GitOutcome#AMBIGUOUS}, {@link GitOutcome#NOT_FOUND}, {@link GitOutcome#IDENTITY_MISMATCH}: the
+     * revision is no supported identity, names nothing, or is a full commit id that reaches another commit; the detail
+     * names the field {@code revision};</li>
+     * <li>{@link GitOutcome#NOT_FOUND} with detail {@code pathPrefix: not a valid path}: the prefix is outside the path
+     * rule or holds a glob character; nothing is read;</li>
+     * <li>{@link GitOutcome#FAILED}: an I/O failure, or a commit or tree JGit cannot parse (see the class
+     * description), then with the detail {@code CorruptObjectException}; the detail names the exception class.</li>
+     * </ul>
+     *
+     * @param repository the repository
+     * @param revision   a reference, by its short or full name, or a full commit id
+     * @param pathPrefix the repository-relative path of an entry or of a directory; {@code null} for every entry
+     * @return the snapshot, or the outcome that prevented it
+     * @throws NullPointerException if {@code repository} or {@code revision} is {@code null}
+     */
+    public GitResult<Snapshot> snapshot(Repository repository, String revision, @Nullable String pathPrefix) {
         Objects.requireNonNull(repository, REPOSITORY);
         Objects.requireNonNull(revision, REVISION);
+        if (pathPrefix != null && !isValidPrefix(pathPrefix)) {
+            return GitResult.of(GitOutcome.NOT_FOUND, PATH_PREFIX + NOT_A_VALID_PATH);
+        }
+        @Nullable TreeFilter filter = pathPrefix == null ? null : PathFilter.create(pathPrefix);
         try (RevWalk walk = walk(repository)) {
             GitResult<ObjectId> resolved = JGitRepositoryOperations.resolveRevision(repository, revision, REVISION);
             if (!resolved.isOk()) {
                 return JGitRepositoryOperations.withoutValue(resolved);
             }
             RevCommit commit = parseCommit(walk, Objects.requireNonNull(resolved.value()));
-            List<SnapshotFile> files = read(commit.getTree(), TREE, () -> files(repository, commit));
+            List<SnapshotFile> files = read(commit.getTree(), TREE, () -> files(repository, commit, filter));
             return GitResult.ok(new Snapshot(commit.name(), commit.getTree().name(), files));
         } catch (IOException e) {
             return JGitRepositoryOperations.failure(e);
         }
     }
 
-    /** Every regular and executable file of a commit's tree, recursively, in the tree's order. */
-    private static List<SnapshotFile> files(Repository repository, RevCommit commit) throws IOException {
+    /** Every entry of a commit's tree that is no directory, recursively, in the tree's order, under the filter. */
+    private static List<SnapshotFile> files(Repository repository, RevCommit commit, @Nullable TreeFilter filter)
+            throws IOException {
         List<SnapshotFile> files = new ArrayList<>();
         try (TreeWalk tree = new TreeWalk(repository)) {
             tree.addTree(commit.getTree());
             tree.setRecursive(true);
+            if (filter != null) {
+                tree.setFilter(filter);
+            }
             while (tree.next()) {
                 fileKind(tree.getFileMode(0)).ifPresent(kind -> files.add(
                         new SnapshotFile(tree.getPathString(), kind, tree.getObjectId(0).name())));
             }
         }
         return files;
+    }
+
+    /**
+     * Reads the merge base of two revisions: the commit both histories share and from which they diverged.
+     * <p>
+     * Both revisions are resolved as the other reads of this class resolve one, and the merge base is the first of
+     * {@link #mergeBases(ObjectReader, AnyObjectId, AnyObjectId)}. A history with a criss-cross merge has more than one
+     * merge base; the one returned is then the one with the newest commit time and, among equal commit times, the one
+     * with the lowest commit id. The rule depends on neither the order of the arguments nor the call, so a repeated
+     * call and a call with {@code revision} and {@code other} swapped answer the same commit. Two revisions of one
+     * commit, and a commit with one of its descendants, have that commit as their merge base.
+     * <p>
+     * The outcomes:
+     * <ul>
+     * <li>{@link GitOutcome#OK}: the value is the full id of the merge base;</li>
+     * <li>{@link GitOutcome#AMBIGUOUS}, {@link GitOutcome#NOT_FOUND}, {@link GitOutcome#IDENTITY_MISMATCH}: a revision
+     * is no supported identity, names nothing, or is a full commit id that reaches another commit; the detail names the
+     * field ({@code revision} or {@code other});</li>
+     * <li>{@link GitOutcome#NO_COMMON_ANCESTOR}: the two histories share no commit;</li>
+     * <li>{@link GitOutcome#FAILED}: an I/O failure, or a commit of either history down to the merge bases that JGit
+     * cannot parse (see the class description), then with the detail {@code CorruptObjectException}; the detail names
+     * the exception class.</li>
+     * </ul>
+     *
+     * @param repository the repository
+     * @param revision   a reference, by its short or full name, or a full commit id
+     * @param other      the other revision, of the same forms
+     * @return the full id of the merge base, or the outcome that prevented the read
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public GitResult<String> mergeBase(Repository repository, String revision, String other) {
+        Objects.requireNonNull(repository, REPOSITORY);
+        Objects.requireNonNull(revision, REVISION);
+        Objects.requireNonNull(other, OTHER);
+        try (ObjectReader reader = repository.newObjectReader()) {
+            GitResult<ObjectId> first = JGitRepositoryOperations.resolveRevision(repository, revision, REVISION);
+            if (!first.isOk()) {
+                return JGitRepositoryOperations.withoutValue(first);
+            }
+            GitResult<ObjectId> second = JGitRepositoryOperations.resolveRevision(repository, other, OTHER);
+            if (!second.isOk()) {
+                return JGitRepositoryOperations.withoutValue(second);
+            }
+            List<ObjectId> bases = mergeBases(reader, Objects.requireNonNull(first.value()),
+                    Objects.requireNonNull(second.value()));
+            return bases.isEmpty()
+                    ? GitResult.of(GitOutcome.NO_COMMON_ANCESTOR, REVISION + ", " + OTHER + ": no common ancestor")
+                    : GitResult.ok(bases.getFirst().name());
+        } catch (IOException e) {
+            return JGitRepositoryOperations.failure(e);
+        }
+    }
+
+    /**
+     * Reads, for each line of a file at a revision, the commit that last changed it.
+     * <p>
+     * The blame is that of JGit 8.0.0 {@code BlameGenerator} (checked against the sources of {@code org.eclipse.jgit}
+     * 8.0.0.202612020050-r), started at the revision's commit ({@code push(null, commit)}), with its defaults:
+     * <ul>
+     * <li><em>Renames are followed.</em> The generator's constructor switches {@code setFollowFileRenames(true)} on,
+     * which detects a rename between a commit and its parent with a {@code RenameDetector}; a line that an earlier
+     * commit wrote under another path carries that path as its {@link BlameLine#originalPath()}.</li>
+     * <li><em>No copy or move detection.</em> The generator has none: a line moved within the file or copied from
+     * another file is attributed to the commit that put it where it is ({@code git blame -M} and {@code -C} have no
+     * counterpart). The rename detection also follows a file to the source of a copy the detector reports for a commit
+     * that removed that source.</li>
+     * <li><em>No revision is ignored</em> and no cache is used ({@code setIgnoreRevs}, {@code BlameCache}).</li>
+     * </ul>
+     * The file must be a regular or executable file of at most 16 MiB
+     * ({@link JGitRepositoryOperations#READ_FILE_LIMIT_BYTES}) without binary content: its blob is read first, bounded
+     * as {@link #readBlob(ObjectReader, AnyObjectId, int)} bounds a read, and tested with JGit 8.0.0
+     * {@code RawText.isBinary}, which takes a NUL byte, or a carriage return no line feed follows, within the first
+     * 8 KiB (its default buffer size) for binary content. The
+     * bound covers the file at the revision only: the generator loads each earlier version of the file whole
+     * ({@code Candidate.loadText}, {@code ObjectLoader.getCachedBytes(Integer.MAX_VALUE)}).
+     * <p>
+     * The generator walks the history on a {@code RevWalk} of its own, which this class cannot replace (see the class
+     * description): in a repository whose {@code core.commitGraph} is {@code true} it reads the tree and the parents
+     * of a commit the commit-graph file lists from that file. The whole run is inside
+     * {@link #read(AnyObjectId, String, ObjectRead)}, so a commit or tree JGit cannot parse is the
+     * {@link CorruptObjectException} of every other read, and the author and the commit time of every returned line
+     * are read through {@link #author(RevCommit)} and {@link #committer(RevCommit)}.
+     * <p>
+     * With a range, only the lines of the range are returned, and the generator stops once each of them has its
+     * commit ({@code BlameResult.computeRange}).
+     * <p>
+     * For every version of the file it loads, the generator asks for the attributes of the path
+     * ({@code Candidate.loadText}, {@code LfsFactory.getAttributesForPath}): it reads the {@code .gitattributes} files
+     * of that commit's tree, {@code info/attributes} of the repository and the attributes file the configuration
+     * names. A registered LFS implementation would filter the content by them; this library registers none, and
+     * JGit's default applies no filter. A {@code .gitattributes} that cannot be read ends the blame as
+     * {@link GitOutcome#FAILED}: {@code TreeWalk.getAttributes} raises a {@code JGitInternalException} for it.
+     * <p>
+     * The outcomes:
+     * <ul>
+     * <li>{@link GitOutcome#OK}: the value is the lines of the file, or of the range, in the file's order; empty for an
+     * empty file without a range;</li>
+     * <li>{@link GitOutcome#AMBIGUOUS}, {@link GitOutcome#NOT_FOUND}, {@link GitOutcome#IDENTITY_MISMATCH}: as for
+     * {@link #snapshot(Repository, String)}, naming the field {@code revision};</li>
+     * <li>{@link GitOutcome#NOT_FOUND} with detail {@code path: not a valid path}: the path is outside the path rule of
+     * the class description, as {@link #history(Repository, String, String, int)} refuses it;</li>
+     * <li>{@link GitOutcome#NOT_FOUND} with detail {@code path: no file at the commit}: the commit holds nothing at
+     * the path, or a directory, a symbolic link or a gitlink;</li>
+     * <li>{@link GitOutcome#REFUSED_BY_POLICY}: the file is larger than 16 MiB; its content is not read;</li>
+     * <li>{@link GitOutcome#BINARY_FILE}: the file has binary content;</li>
+     * <li>{@link GitOutcome#RANGE_REFUSED}: the range does not lie within the file: its start is below 1, its end
+     * below its start or beyond the last line; every range of an empty file;</li>
+     * <li>{@link GitOutcome#FAILED}: an I/O failure, a commit or tree JGit cannot parse, a commit of a returned line
+     * without a readable author or committer line, or an invalid value of a configuration key the rename detection
+     * reads ({@code diff.renames}, {@code diff.renameLimit}: JGit 8.0.0 {@code DiffConfig} raises an
+     * {@link IllegalArgumentException}), or a {@code .gitattributes} of a visited commit that cannot be read; the
+     * detail names the exception class.</li>
+     * </ul>
+     *
+     * @param repository the repository
+     * @param revision   a reference, by its short or full name, or a full commit id
+     * @param path       the repository-relative path of the file
+     * @param range      the lines to return, both ends included; {@code null} for every line
+     * @return the lines with their commits, or the outcome that prevented the blame
+     * @throws NullPointerException if {@code repository}, {@code revision} or {@code path} is {@code null}
+     */
+    public GitResult<List<BlameLine>> blame(Repository repository, String revision, String path,
+            @Nullable LineRange range) {
+        Objects.requireNonNull(repository, REPOSITORY);
+        Objects.requireNonNull(revision, REVISION);
+        Objects.requireNonNull(path, PATH);
+        if (!isValidPath(path)) {
+            return GitResult.of(GitOutcome.NOT_FOUND, PATH + NOT_A_VALID_PATH);
+        }
+        try (RevWalk walk = walk(repository)) {
+            GitResult<ObjectId> resolved = JGitRepositoryOperations.resolveRevision(repository, revision, REVISION);
+            if (!resolved.isOk()) {
+                return JGitRepositoryOperations.withoutValue(resolved);
+            }
+            RevCommit commit = parseCommit(walk, Objects.requireNonNull(resolved.value()));
+            ObjectReader objects = walk.getObjectReader();
+            Optional<PathEntry> file = findEntry(objects, path, commit.getTree())
+                    .filter(entry -> (entry.rawMode() & FileMode.TYPE_MASK) == FileMode.TYPE_FILE);
+            if (file.isEmpty()) {
+                return GitResult.of(GitOutcome.NOT_FOUND, PATH + NO_FILE_AT_COMMIT);
+            }
+            Optional<byte[]> content = readBlob(objects, file.get().objectId(),
+                    Math.toIntExact(JGitRepositoryOperations.READ_FILE_LIMIT_BYTES));
+            if (content.isEmpty()) {
+                return GitResult.of(GitOutcome.REFUSED_BY_POLICY, JGitRepositoryOperations.LARGER_THAN_LIMIT);
+            }
+            if (RawText.isBinary(content.get())) {
+                return GitResult.of(GitOutcome.BINARY_FILE, PATH + ": binary content");
+            }
+            return read(commit, COMMIT, () -> blameLines(repository, commit, path, range));
+        } catch (IOException e) {
+            return JGitRepositoryOperations.failure(e);
+        }
+    }
+
+    /**
+     * Runs the blame of a text file a commit holds and maps the lines of the range.
+     *
+     * @return the lines, {@link GitOutcome#RANGE_REFUSED}, or {@link GitOutcome#FAILED} for an invalid value of a
+     *         configuration key the rename detection reads and for attributes that cannot be read
+     * @throws CorruptObjectException for a commit of a returned line without a readable author or committer line
+     * @throws IOException            for a missing object or an I/O failure
+     */
+    private static GitResult<List<BlameLine>> blameLines(Repository repository, RevCommit commit, String path,
+            @Nullable LineRange range) throws IOException {
+        BlameGenerator created;
+        try {
+            // JGit 8.0.0 RenameDetector(Repository), built by the constructor, parses DiffConfig
+            created = new BlameGenerator(repository, path);
+        } catch (IllegalArgumentException e) {
+            return JGitRepositoryOperations.failure(e);
+        }
+        try (BlameGenerator generator = created) {
+            generator.push(null, commit);
+            @Nullable BlameResult result = BlameResult.create(generator);
+            if (result == null) {
+                return GitResult.of(GitOutcome.NOT_FOUND, PATH + NO_FILE_AT_COMMIT);
+            }
+            int lines = result.getResultContents().size();
+            int first = range == null ? 1 : range.start();
+            int last = range == null ? lines : range.end();
+            if (range != null && (first < 1 || last < first || last > lines)) {
+                return GitResult.of(GitOutcome.RANGE_REFUSED, RANGE + ": not within the file");
+            }
+            result.computeRange(first - 1, last);
+            List<BlameLine> blamed = new ArrayList<>(Math.max(0, last - first + 1));
+            for (int line = first; line <= last; line++) {
+                RevCommit source = result.getSourceCommit(line - 1);
+                PersonIdent author = author(source);
+                blamed.add(new BlameLine(line, result.getSourcePath(line - 1), source.name(),
+                        new Identity(author.getName(), author.getEmailAddress()),
+                        committer(source).getWhenAsInstant()));
+            }
+            return GitResult.ok(List.copyOf(blamed));
+        } catch (JGitInternalException e) {
+            // JGit 8.0.0 TreeWalk.getAttributes, which Candidate.loadText reaches for every version it loads
+            return JGitRepositoryOperations.failure(e);
+        }
     }
 
     /**
@@ -948,8 +1353,9 @@ public final class RepositoryReader {
      * first; empty when no commit changed it;</li>
      * <li>{@link GitOutcome#AMBIGUOUS}, {@link GitOutcome#NOT_FOUND}, {@link GitOutcome#IDENTITY_MISMATCH}: as for
      * {@link #snapshot(Repository, String)}, naming the field {@code revision};</li>
-     * <li>{@link GitOutcome#NOT_FOUND} with detail {@code path: not a valid path}: the path is blank, starts or ends
-     * with {@code /} or holds an empty segment;</li>
+     * <li>{@link GitOutcome#NOT_FOUND} with detail {@code path: not a valid path}: the path is outside the path rule of
+     * the class description: blank, starting or ending with {@code /}, or with an empty, {@code .} or {@code ..}
+     * segment;</li>
      * <li>{@link GitOutcome#FAILED}: an I/O failure, a commit or tree the walk reads that JGit cannot parse, or a commit
      * that changed the path whose author or committer line cannot be read; the detail names the exception class.</li>
      * </ul>
@@ -976,7 +1382,7 @@ public final class RepositoryReader {
         Objects.requireNonNull(revision, REVISION);
         Objects.requireNonNull(path, PATH);
         if (!isValidPath(path)) {
-            return GitResult.of(GitOutcome.NOT_FOUND, PATH + ": not a valid path");
+            return GitResult.of(GitOutcome.NOT_FOUND, PATH + NOT_A_VALID_PATH);
         }
         try (RevWalk walk = walk(repository)) {
             GitResult<ObjectId> start = JGitRepositoryOperations.resolveRevision(repository, revision, REVISION);
@@ -1124,15 +1530,48 @@ public final class RepositoryReader {
         return toMode == FileMode.MISSING.getBits() ? ChangeType.DELETED : ChangeType.MODIFIED;
     }
 
+    /** The kind of an entry by its canonical mode; empty for a mode that is none of the four kinds. */
     private static Optional<FileKind> fileKind(FileMode mode) {
         if (FileMode.REGULAR_FILE.equals(mode)) {
             return Optional.of(FileKind.REGULAR);
         }
-        return FileMode.EXECUTABLE_FILE.equals(mode) ? Optional.of(FileKind.EXECUTABLE) : Optional.empty();
+        if (FileMode.EXECUTABLE_FILE.equals(mode)) {
+            return Optional.of(FileKind.EXECUTABLE);
+        }
+        if (FileMode.SYMLINK.equals(mode)) {
+            return Optional.of(FileKind.SYMLINK);
+        }
+        return FileMode.GITLINK.equals(mode) ? Optional.of(FileKind.GITLINK) : Optional.empty();
     }
 
-    /** A repository-relative path: not blank, neither starting nor ending with {@code /}, without an empty segment. */
+    /**
+     * The path rule of the class, which the commit of listed paths from a working tree shares: a repository-relative
+     * path with {@code /} separators that is not blank, neither starts nor ends with {@code /} and has no empty,
+     * {@code .} or {@code ..} segment. The rule reads the text only, never a repository or a file system.
+     *
+     * @param path the path
+     * @return whether the path keeps the rule
+     * @throws NullPointerException if {@code path} is {@code null}
+     */
+    public static boolean isRepositoryPath(String path) {
+        return isValidPath(Objects.requireNonNull(path, "path"));
+    }
+
+    /** The path rule of the reads, as {@link #isRepositoryPath(String)} states it. */
     private static boolean isValidPath(String path) {
-        return !path.isBlank() && !path.startsWith("/") && !path.endsWith("/") && !path.contains("//");
+        if (path.isBlank() || path.startsWith("/") || path.endsWith("/")) {
+            return false;
+        }
+        for (String segment : path.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** A path prefix of a snapshot: a path of the path rule that holds no character starting a glob. */
+    private static boolean isValidPrefix(String prefix) {
+        return isValidPath(prefix) && prefix.chars().noneMatch(character -> GLOB_CHARACTERS.indexOf(character) >= 0);
     }
 }
