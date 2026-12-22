@@ -52,6 +52,7 @@ import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.errors.NoRemoteRepositoryException;
+import org.eclipse.jgit.errors.NotSupportedException;
 import org.eclipse.jgit.errors.RepositoryNotFoundException;
 import org.eclipse.jgit.errors.TransportException;
 import org.eclipse.jgit.lib.ConfigConstants;
@@ -1006,10 +1007,11 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      *
      * @return the refusal of a transport whose own URL carries user information, before it connects, or empty once
      *         the fetch has run
-     * @throws TransportException as {@code Transport.open} and {@code Transport.fetch}
+     * @throws NotSupportedException as {@code Transport.open} and {@code Transport.fetch}
+     * @throws TransportException    as {@code Transport.open} and {@code Transport.fetch}
      */
     private static Optional<GitResult<String>> fetchOverTransport(Repository repository, URIish uri, ObjectId commit,
-            GitFetchCommitInput input) throws TransportException {
+            GitFetchCommitInput input) throws NotSupportedException, TransportException {
         try (Transport transport = Transport.open(repository, uri)) {
             // JGit 8.0.0 Transport starts with CredentialsProvider.getDefault(), the process-wide provider: the
             // guard sets exactly the credentials of the input, none for an anonymous fetch
