@@ -548,7 +548,8 @@ xref:../../doc/adr/0001-Documents_are_written_in_core_without_working_trees_and_
 rejects.
 
 The merge base is the one merge base of the two commits, selected as `Merger.getBaseCommit` selects it
-(`RevFilter.MERGE_BASE`; link:{jgit-src}/merge/Merger.java[`Merger`]), but on a walk of the reader (<<one-reader>>).
+(`RevFilter.MERGE_BASE`; link:{jgit-src}/merge/Merger.java[`Merger`]), but on a walk of the reader (<<one-reader>>):
+`RepositoryReader.mergeBases` reads it (<<GDR-CORE-17>>).
 Commits without a common ancestor merge against the empty tree; more than one merge base is a conflict. The merger is
 handed the tree of the merge base (`ThreeWayMerger.setBase`) and the trees of both tips, so it reads no commit. Left to
 itself, `Merger` parses the tips and walks to the merge base on a `RevWalk` of its own, which answers a commit that a
