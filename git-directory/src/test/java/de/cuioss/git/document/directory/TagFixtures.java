@@ -158,25 +158,35 @@ final class TagFixtures {
      */
     static Map<String, Object> section(String alias) {
         Map<String, Object> section = directory(alias);
-        section.put("catalogs", List.of(
-                catalog(COMPANY, COMPANIES_FILE, Map.of("applies-to", List.of("persons", "documents", "entries"),
-                        "cardinality", "one")),
-                catalog(SKILL, SKILLS_FILE, Map.of("applies-to", List.of("persons"), "cardinality", "many")),
-                catalog(TOPIC, TOPICS_FILE, Map.of("applies-to", List.of("documents"), "cardinality", "many")),
-                catalog(SITE, SITES_FILE, null)));
+        section.put("catalogs", APPLICATION_CATALOGS.stream().map(Application::item).toList());
         return section;
     }
 
-    private static Map<String, Object> catalog(String name, String file, @Nullable Map<String, Object> tag) {
-        Map<String, Object> catalog = new LinkedHashMap<>();
-        catalog.put("name", name);
-        catalog.put("file", file);
-        catalog.put("schema", SCHEMA_FILE);
-        if (tag != null) {
-            catalog.put("tag", tag);
+    /**
+     * One application catalog of the fixture: the one definition its item of the configuration and its file of the
+     * repository come from, so a configured catalog is never without its file.
+     */
+    private record Application(String name, String file, String content, @Nullable Map<String, Object> tag) {
+
+        Map<String, Object> item() {
+            Map<String, Object> catalog = new LinkedHashMap<>();
+            catalog.put("name", name);
+            catalog.put("file", file);
+            catalog.put("schema", SCHEMA_FILE);
+            if (tag != null) {
+                catalog.put("tag", tag);
+            }
+            return catalog;
         }
-        return catalog;
     }
+
+    private static final List<Application> APPLICATION_CATALOGS = List.of(
+            new Application(COMPANY, COMPANIES_FILE, COMPANIES,
+                    Map.of("applies-to", List.of("persons", "documents", "entries"), "cardinality", "one")),
+            new Application(SKILL, SKILLS_FILE, SKILLS, Map.of("applies-to", List.of("persons"), "cardinality", "many")),
+            new Application(TOPIC, TOPICS_FILE, TOPICS,
+                    Map.of("applies-to", List.of("documents"), "cardinality", "many")),
+            new Application(SITE, SITES_FILE, SITES, null));
 
     /**
      * The files of a repository that holds every catalog of the fixture, the communication types included.
@@ -189,10 +199,7 @@ final class TagFixtures {
         files.put(CatalogSnapshot.TEAMS, TEAMS);
         files.put(CatalogSnapshot.COMMUNICATION_TYPES, COMMUNICATION_TYPES);
         files.put(SCHEMA_FILE, SCHEMA);
-        files.put(COMPANIES_FILE, COMPANIES);
-        files.put(SKILLS_FILE, SKILLS);
-        files.put(TOPICS_FILE, TOPICS);
-        files.put(SITES_FILE, SITES);
+        APPLICATION_CATALOGS.forEach(catalog -> files.put(catalog.file(), catalog.content()));
         return files;
     }
 }

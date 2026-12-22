@@ -162,7 +162,7 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
      * @return whether the directory reads a catalog of that name
      */
     boolean isCatalog(String name) {
-        return ROLE.equals(name) || TEAM.equals(name) || COMMUNICATION_TYPE.equals(name)
+        return CatalogSnapshot.BuiltIn.named(name).isPresent()
                 || catalogs.stream().anyMatch(catalog -> catalog.name().equals(name));
     }
 

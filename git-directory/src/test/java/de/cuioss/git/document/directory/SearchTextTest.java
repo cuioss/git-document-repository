@@ -48,6 +48,8 @@ class SearchTextTest {
             "Øre Åse Æther, ore ase aether",
             "Łódź, lodz",
             "İstanbul, istanbul",
+            "ΟΔΟΣ, οδοσ",
+            "οδός, οδοσ",
             "plain-text 42, plain-text 42"})
     @DisplayName("fold drops the marks, replaces the letters without a decomposition and puts the text in lower case")
     void shouldFold(String text, String folded) {
@@ -69,7 +71,10 @@ class SearchTextTest {
                 () -> assertTrue(SearchText.matches("Zoë Müller", SearchText.fold("zoe muller")), "the whole"),
                 () -> assertFalse(SearchText.matches("Zoë Müller", SearchText.fold("mueller")),
                         "a transcription is another text"),
-                () -> assertFalse(SearchText.matches("Zoë", SearchText.fold("zoe m")), "more than the value"));
+                () -> assertFalse(SearchText.matches("Zoë", SearchText.fold("zoe m")), "more than the value"),
+                () -> assertTrue(SearchText.matches("ΟΔΟΣ", SearchText.fold("σ")), "a sigma within the query"),
+                () -> assertTrue(SearchText.matches("ΟΔΟΣ", SearchText.fold("ς")), "a final sigma in the query"),
+                () -> assertTrue(SearchText.matches("οδός", SearchText.fold("ΟΣ")), "a final sigma in the value"));
     }
 
     @Test
@@ -81,6 +86,8 @@ class SearchTextTest {
                 () -> assertEquals(Optional.of("blank"), SearchText.refusal("\u0301"), "a combining mark only"),
                 () -> assertEquals(Optional.of("blank"), SearchText.refusal(" \u0301\u0308 "),
                         "marks and white space only: the folded text is empty and would match every value"),
+                () -> assertEquals(Optional.of("blank"), SearchText.refusal("\u0301 \u0301"),
+                        "marks around white space: the folded text is white space"),
                 () -> assertEquals(Optional.empty(), SearchText.refusal("e\u0301"), "a letter with a mark"),
                 () -> assertEquals(Optional.of("longer than 128 characters"),
                         SearchText.refusal("x".repeat(SearchText.MAX_LENGTH + 1)), "129 characters"),

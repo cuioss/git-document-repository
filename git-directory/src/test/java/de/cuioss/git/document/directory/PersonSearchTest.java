@@ -582,6 +582,31 @@ class PersonSearchTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-13: the stored tags are checked against the snapshot handed in, so a search judges a tag in one way although the catalogs are reread meanwhile")
+    void shouldCheckStoredTagsAgainstOneSnapshot(@Remote LocalRemote remote) throws Exception {
+        try (var attached = attached(remote)) {
+            CatalogSnapshot ofTheSearch = value(attached.catalogs().current());
+            // a commit past the save step leaves the tag catalog without the tag, and the catalogs are reread
+            var files = TagFixtures.files();
+            files.put(TagFixtures.SKILLS_FILE, "entries:\n- id: audit\n  name: Audit\n");
+            commitOnMain(attached.opened().repository(), files);
+            attached.catalogs().refresh();
+            List<String> stored = List.of(GIP, JAVA);
+
+            var pinned = PersonTags.effective(stored, attached.catalogs(), ofTheSearch);
+            var reread = PersonTags.effective(stored, attached.catalogs());
+            var unchecked = PersonTags.effective(stored, attached.catalogs(), null);
+
+            assertAll(
+                    () -> assertEquals(List.of(GIP, JAVA), pinned, "the snapshot of the search still holds the tag"),
+                    () -> assertEquals(List.of(GIP), reread, "the reread catalogs hold it no longer"),
+                    () -> assertEquals(List.of(GIP, JAVA), unchecked, "without a snapshot the tags are unchecked"),
+                    () -> assertEquals(List.of(), PersonTags.effective(List.of(), attached.catalogs(), ofTheSearch),
+                            "an entry without tags holds none"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-13: while the catalogs are stale a search naming a tag or the teams below a team is UNAVAILABLE, every other search answers")
     void shouldBeUnavailableForTagsWhileTheCatalogsAreStale(@Remote LocalRemote remote) throws Exception {
         try (var attached = attached(remote)) {

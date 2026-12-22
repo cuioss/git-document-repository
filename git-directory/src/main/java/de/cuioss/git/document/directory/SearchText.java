@@ -35,7 +35,7 @@ final class SearchText {
     /** The greatest length of a text criterion, in characters (UTF-16 code units). */
     static final int MAX_LENGTH = 128;
 
-    /** The rule of a text that is empty, holds white space only or leaves nothing once folded. */
+    /** The rule of a text that is empty, holds white space only or leaves nothing else once folded. */
     static final String BLANK = "blank";
 
     /** The rule of a text longer than {@link #MAX_LENGTH}. */
@@ -51,8 +51,8 @@ final class SearchText {
      *
      * @param text the text as the query holds it
      * @return the rule the text breaks, {@link #BLANK} or {@link #TOO_LONG}, or empty for a text a search accepts;
-     *         a text is blank also when nothing is left of it once folded, as of combining marks alone, since every
-     *         value would contain it
+     *         a text is blank also when nothing but white space is left of it once folded, as of combining marks
+     *         alone, since every value, or every value with a space, would contain it
      */
     static Optional<String> refusal(String text) {
         Objects.requireNonNull(text, "text");
@@ -62,13 +62,14 @@ final class SearchText {
         if (text.length() > MAX_LENGTH) {
             return Optional.of(TOO_LONG);
         }
-        return fold(text).isEmpty() ? Optional.of(BLANK) : Optional.empty();
+        return fold(text).isBlank() ? Optional.of(BLANK) : Optional.empty();
     }
 
     /**
      * Folds a text for the comparison, surrounding white space removed: normalised by Unicode NFD with its marks
      * dropped, the letters without a decomposition replaced as {@link Initials#FOLDED} names them, then put in upper
-     * case and from there in lower case ({@link Locale#ROOT}), so the sharp s reads as {@code ss} whatever its case.
+     * case and from there in lower case ({@link Locale#ROOT}), so the sharp s reads as {@code ss} whatever its case,
+     * and the final sigma, which lower case writes by the position of the letter, replaced by the sigma.
      *
      * @param text the text
      * @return the folded text
@@ -86,7 +87,8 @@ final class SearchText {
             }
         }
         // upper case first: it writes the small sharp s as SS, which lower case alone would keep
-        return folded.toString().toUpperCase(Locale.ROOT).toLowerCase(Locale.ROOT);
+        // lower case writes a sigma at the end of a word as the final sigma: a search compares letters, not positions
+        return folded.toString().toUpperCase(Locale.ROOT).toLowerCase(Locale.ROOT).replace('\u03C2', '\u03C3');
     }
 
     /**

@@ -49,7 +49,7 @@ import org.jspecify.annotations.Nullable;
  * <li>{@link #check(List, Collection, Catalogs)} refuses a write that sets an invalid tag, a retired one the entry
  * does not already hold included, as {@link StoreOutcome#MALFORMED} naming the position and the rule, and answers
  * {@link StoreOutcome#UNAVAILABLE} when it cannot read the tag catalog.</li>
- * <li>{@link #checkQuery(TagCriteria, Catalogs)} refuses a criterion that names no tag, so a typing error is a result
+ * <li>{@link #checkQuery(TagCriteria, Catalogs, StoreResult)} refuses a criterion that names no tag, so a typing error is a result
  * and never an empty list. A retired tag is a tag: a query may name it.</li>
  * </ul>
  * A tag of a person is personal data: no detail carries a tag, only its position and the rule it breaks (GDR-NFR-3).
@@ -95,14 +95,30 @@ final class PersonTags {
         if (stored.isEmpty()) {
             return stored;
         }
+        StoreResult<CatalogSnapshot> current = catalogs.current();
+        return effective(stored, catalogs, current.isOk() ? current.value() : null);
+    }
+
+    /**
+     * Returns the tags a stored entry holds, checked against one snapshot of the catalogs: a caller that answers
+     * for several entries passes the same snapshot for each, so a reread of the catalogs between two of them cannot
+     * make it judge the same tag differently.
+     *
+     * @param stored   the tags as the entry stores them
+     * @param catalogs the catalogs of the attachment, for the declarations of the tag catalogs
+     * @param snapshot the snapshot the tags are checked against, or {@code null} while the catalogs serve none
+     * @return the valid tags, and those whose existence cannot be checked in that snapshot
+     */
+    static List<String> effective(List<String> stored, Catalogs catalogs, @Nullable CatalogSnapshot snapshot) {
+        if (stored.isEmpty()) {
+            return stored;
+        }
         Map<String, Set<String>> perCatalog = new HashMap<>();
         for (String tag : new LinkedHashSet<>(stored)) {
             if (declaration(tag, catalogs).isPresent()) {
                 perCatalog.computeIfAbsent(catalog(tag), _ -> new LinkedHashSet<>()).add(tag);
             }
         }
-        StoreResult<CatalogSnapshot> current = catalogs.current();
-        @Nullable CatalogSnapshot snapshot = current.isOk() ? current.value() : null;
         List<String> effective = new ArrayList<>();
         for (String tag : new LinkedHashSet<>(stored)) {
             Set<String> ofCatalog = perCatalog.get(catalog(tag));
@@ -217,7 +233,8 @@ final class PersonTags {
      *         {@link StoreOutcome#UNAVAILABLE} when the catalogs are detached or stale or the catalog of a criterion
      *         cannot be read
      */
-    static <V> Optional<StoreResult<V>> checkQuery(TagCriteria criteria, Catalogs catalogs) {
+    static <V> Optional<StoreResult<V>> checkQuery(TagCriteria criteria, Catalogs catalogs,
+            StoreResult<CatalogSnapshot> current) {
         if (criteria.isEmpty()) {
             return Optional.empty();
         }
@@ -229,7 +246,6 @@ final class PersonTags {
         if (foreign.isPresent()) {
             return Optional.of(refused(StoreOutcome.MALFORMED, foreign.get(), NOT_FOR_PERSONS));
         }
-        StoreResult<CatalogSnapshot> current = catalogs.current();
         if (!current.isOk()) {
             return Optional.of(new StoreResult<>(current.outcome(), null, current.detail()));
         }

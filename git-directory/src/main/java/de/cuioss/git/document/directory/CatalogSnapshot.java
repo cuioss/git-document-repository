@@ -170,9 +170,10 @@ final class CatalogSnapshot {
     private static final Set<String> ROOT_KEYS = Stream.concat(META_KEYS.stream(), Stream.of(ENTRIES))
             .collect(Collectors.toUnmodifiableSet());
 
-    /** The keys of a role. */
-    private static final Set<String> ROLE_KEYS = Set.of(ID_KEY, NAME, DESCRIPTION, RETIRED, NAMES, DESCRIPTIONS, COLOR,
-            ICON);
+    /** The keys of a role: its own and the typed keys of every entry, derived so that the two cannot drift. */
+    private static final Set<String> ROLE_KEYS = Stream
+            .concat(Stream.of(ID_KEY, NAME, DESCRIPTION, RETIRED), TYPED_KEYS.stream())
+            .collect(Collectors.toUnmodifiableSet());
 
     /** The keys of a team: those of a role and {@code parent}, derived so that the two cannot drift. */
     private static final Set<String> TEAM_KEYS = Stream.concat(ROLE_KEYS.stream(), Stream.of(PARENT))

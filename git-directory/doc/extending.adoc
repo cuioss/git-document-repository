@@ -45,8 +45,8 @@ Besides `id` and `name`, the module reads six keys of an entry itself, whatever 
 language `names` and `descriptions`, and the display attributes `color` and `icon`
 (xref:design.adoc#GDR-DIR-9[Design, GDR-DIR-9], xref:design.adoc#GDR-DIR-10[GDR-DIR-10]). The schema is shown `id`,
 `name`, `description`, `retired` and the further fields, and is not shown `names`, `descriptions`, `color` and `icon`:
-a schema with `additionalProperties: false` need not declare these four, and none of them is among
-`CatalogEntry.fields()`. A list file holds its entries under the root key `entries`; a catalog of one file per entry
+a schema with `additionalProperties: false` need not declare these four, one that lists one of them under `required`
+is violated by every entry, and none of them is among `CatalogEntry.fields()`. A list file holds its entries under the root key `entries`; a catalog of one file per entry
 may keep its own texts and order in `catalog.meta.yaml`, which is never an entry.
 
 *Implementation.* Declare the catalog in the section `directory` and commit the schema and the entries to `main` of

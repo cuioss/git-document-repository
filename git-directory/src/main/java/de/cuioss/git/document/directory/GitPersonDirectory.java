@@ -1100,26 +1100,30 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (source == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
-        Optional<StoreResult<List<PersonEntry.Member>>> refused = refusal(query, source);
+        // one snapshot of the catalogs answers the whole search: the check of the query, the teams below a team and
+        // the tags of every candidate, so a reread between two candidates cannot judge one tag in two ways
+        StoreResult<CatalogSnapshot> published = source.current();
+        Optional<StoreResult<List<PersonEntry.Member>>> refused = refusal(query, source, published);
         if (refused.isPresent()) {
             return refused.get();
         }
         TagCriteria tags = query.tags();
         StoreResult<Set<Membership>> memberships = query.includeSubTeams()
-                ? withSubTeams(query.anyMembership(), source) : StoreResult.ok(query.anyMembership());
+                ? withSubTeams(query.anyMembership(), published) : StoreResult.ok(query.anyMembership());
         if (!memberships.isOk()) {
             return new StoreResult<>(memberships.outcome(), null, memberships.detail());
         }
         List<PersonIndex.Entry> candidates = Objects.requireNonNull(current).index()
                 .candidates(Objects.requireNonNull(memberships.value()), tags);
-        return StoreResult.ok(matching(candidates, query, source));
+        return StoreResult.ok(matching(candidates, query, source, published.isOk() ? published.value() : null));
     }
 
     /**
      * Returns the refusal of a query, or empty for one the search takes: its text first, then its memberships, then
      * its tags.
      */
-    private static Optional<StoreResult<List<PersonEntry.Member>>> refusal(PersonQuery query, Catalogs source) {
+    private static Optional<StoreResult<List<PersonEntry.Member>>> refusal(PersonQuery query, Catalogs source,
+            StoreResult<CatalogSnapshot> published) {
         @Nullable String text = query.text();
         Optional<String> rule = text == null ? Optional.empty() : SearchText.refusal(text);
         if (rule.isPresent()) {
@@ -1128,18 +1132,24 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (hasBlank(query.anyMembership())) {
             return Optional.of(StoreResult.of(StoreOutcome.MALFORMED, MEMBERSHIP_NO_TEXT));
         }
-        return PersonTags.checkQuery(query.tags(), source);
+        return PersonTags.checkQuery(query.tags(), source, published);
     }
 
-    /** Returns the candidates that satisfy a query, each with the tags the person holds, in their order. */
+    /**
+     * Returns the candidates that satisfy a query, each with the tags the person holds in the snapshot of the
+     * search, in their order.
+     */
     private static List<PersonEntry.Member> matching(List<PersonIndex.Entry> candidates, PersonQuery query,
-            Catalogs source) {
+            Catalogs source, @Nullable CatalogSnapshot snapshot) {
         @Nullable String text = query.text();
         @Nullable String folded = text == null ? null : SearchText.fold(text);
         List<PersonEntry.Member> matches = new ArrayList<>();
         for (PersonIndex.Entry entry : candidates) {
             if (matches(entry, query, folded)) {
-                PersonEntry.Member member = holding(entry.member(), source);
+                PersonEntry.Member member = entry.member();
+                if (!member.tags().isEmpty()) {
+                    member = member.withTags(PersonTags.effective(member.tags(), source, snapshot));
+                }
                 if (query.tags().matches(member.tags())) {
                     matches.add(member);
                 }
@@ -1173,11 +1183,11 @@ public final class GitPersonDirectory implements PersonDirectory {
      * {@code team} whose chain of parents reaches its team, with the same role, named as the membership names its
      * team, by its reference {@code team:<id>} or by its bare id.
      */
-    private static StoreResult<Set<Membership>> withSubTeams(Set<Membership> memberships, Catalogs source) {
+    private static StoreResult<Set<Membership>> withSubTeams(Set<Membership> memberships,
+            StoreResult<CatalogSnapshot> snapshot) {
         if (memberships.isEmpty()) {
             return StoreResult.ok(memberships);
         }
-        StoreResult<CatalogSnapshot> snapshot = source.current();
         if (!snapshot.isOk()) {
             return new StoreResult<>(snapshot.outcome(), null, snapshot.detail());
         }

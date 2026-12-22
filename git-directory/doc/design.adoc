@@ -200,7 +200,8 @@ The file layout is the module's own:
   the team's position (`entries[2].parent: a cycle of teams`).
 * An entry of an application catalog may hold further fields and is validated against its catalog's schema,
   `required` included. The schema is not shown `names`, `descriptions`, `color` and `icon`, which the module checks
-  itself, so a schema that allows no further property need not declare them.
+  itself, so a schema that allows no further property need not declare them, and one that lists one of them under
+  `required` is violated by every entry.
 
 *Ids that YAML reads as no string.* An entry whose `id` or `name` YAML reads as a number, a boolean or `null` (an
 unquoted `123`, `true` or `null`) is left out alone and logged with the path and its position
@@ -890,8 +891,11 @@ is a well-formed BCP 47 language tag, as `Locale.Builder.setLanguageTag` of Java
 and the empty text is none. A language stands once, whatever its case; a text is a non-blank string. The module checks
 the shape and chooses no language: `CatalogEntry.name(language)` and `description(language)` answer the text of the
 language named as the file writes it and fall back to the plain `name` and `description`, and
-`Catalogs.texts(catalog)` returns the texts of the catalog as `CatalogTexts` with the same two reads. A caller that
-wants a fallback chain of languages asks for each in turn.
+`Catalogs.texts(catalog)` returns the texts of the catalog as `CatalogTexts` with the same two reads. Both reads
+answer the plain text for every language without a text of its own, so they cannot tell a caller that a language is
+missing. A caller that wants a fallback chain of languages, such as `de-AT`, then `de`, asks
+`CatalogEntry.translations()` or `CatalogTexts.translations()` for each in turn, whose `name(language)` and
+`description(language)` answer nothing for a language without a text, and takes the plain text last.
 
 *Order.* The entries of a catalog are held in its declared order: the ids `order` lists first, in that order, then
 every other entry in id order (`String.compareTo`); without `order`, id order. `Catalogs.find` returns them so
@@ -1137,11 +1141,12 @@ role, named in the form the query uses. A team the catalog does not hold has no 
 cycle of teams (<<GDR-DIR-1>>), so the walk ends.
 
 *Text.* `SearchText` bounds and folds the text. A text is refused when it is blank or longer than 128 characters
-(UTF-16 code units). A text of which nothing is left once folded, as one of combining marks alone, is blank: every
-value would contain it. The comparison ignores case and diacritics: text and value are stripped of surrounding white
+(UTF-16 code units). A text of which nothing but white space is left once folded, as one of combining marks alone or
+around a space, is blank: every value, or every value with a space, would contain it. The comparison ignores case and diacritics: text and value are stripped of surrounding white
 space, decomposed by Unicode NFD with the marks dropped, the letters without a decomposition replaced as the initials
-replace them (<<GDR-DIR-18>>), and put in upper and then lower case, so the sharp s reads as `ss`. A value matches
-when it contains the folded text, a prefix included.
+replace them (<<GDR-DIR-18>>), and put in upper and then lower case, so the sharp s reads as `ss`. The final sigma `ς`, which lower case writes by
+the position of the letter in its word, is replaced by the sigma `σ`, so a text matches a sigma wherever it stands.
+A value matches when it contains the folded text, a prefix included.
 
 *Refusals.* In this order; no detail carries the text, a tag or another value of the query:
 
@@ -1166,8 +1171,11 @@ text` |`MALFORMED`
 |===
 
 A position names the list of the `TagCriteria` and the index within it. A retired tag is a tag, so a query may name
-it. A search without tag criteria and without `includeSubTeams` reads no catalog and answers while the catalogs are
-stale; the tags of its matches are then returned unchecked (<<GDR-DIR-12>>).
+it. A search reads the published snapshot of the catalogs once: the check of its criteria, the teams below a team and
+the tags of every match are judged against that one snapshot, so a reread of the catalogs during a search never
+judges one tag in two ways (`PersonSearchTest#shouldCheckStoredTagsAgainstOneSnapshot`). A search without tag
+criteria and without `includeSubTeams` needs no catalog and answers while the catalogs are stale; the tags of its
+matches are then returned unchecked (<<GDR-DIR-12>>).
 
 Three questions have no operation of their own and are answered by the search: the holders of a role in a team
 (<<GDR-DIR-4>>), the binding candidates of a first login, `find(PersonQuery.anyMembership(memberships).withBinding(PersonQuery.Binding.UNBOUND))` (<<GDR-DIR-3>>), and

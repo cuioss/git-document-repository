@@ -78,9 +78,11 @@ entries:
 ----
 # catalog/teams.yaml
 entries:
+  - id: platform
+    name: Platform
   - id: payments
     name: Payments
-    parent: team:platform          # optional, for hierarchies
+    parent: team:platform          # optional, for hierarchies; names a team of this file
 ----
 
 * *Stable ids.* Documents refer to `role:security-champion` and `team:payments`; a rename breaks nothing.

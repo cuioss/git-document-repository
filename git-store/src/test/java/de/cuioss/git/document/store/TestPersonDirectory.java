@@ -183,13 +183,23 @@ public class TestPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * The person search: the directory holds no members, so a query has no match; a query for unbound entries is
-     * {@link StoreOutcome#NOT_SUPPORTED}, as a provider over the operator's own source answers a criterion it cannot
-     * evaluate.
+     * The person search: the directory holds no members, so a query has no match. A malformed criterion is
+     * {@link StoreOutcome#MALFORMED} naming its position, a blank text and a tag that is no reference; a query for
+     * unbound entries is {@link StoreOutcome#NOT_SUPPORTED}, as a provider over the operator's own source answers a
+     * criterion it cannot evaluate.
      */
     @Override
     public StoreResult<List<PersonEntry.Member>> find(PersonQuery query) {
         Objects.requireNonNull(query, "query");
+        String text = query.text();
+        if (text != null && text.isBlank()) {
+            return StoreResult.of(StoreOutcome.MALFORMED, "text: blank");
+        }
+        var noReference = query.tags().firstPosition(tag -> !TagCriteria.isReference(tag));
+        if (noReference.isPresent()) {
+            return StoreResult.of(StoreOutcome.MALFORMED,
+                    "tags." + noReference.get() + ": not of the form <catalog>:<id>");
+        }
         if (query.binding() == PersonQuery.Binding.UNBOUND) {
             return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NO_UNBOUND_ENTRIES);
         }

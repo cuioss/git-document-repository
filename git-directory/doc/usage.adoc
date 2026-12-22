@@ -110,8 +110,8 @@ value(persons.attach(writer, writer.repository(), catalogs));
 +
 Source: `DirectoryFixtures.attachedCatalogs` and `ContactWritesTest`, which pass the writer and the clone of their
 fixture. The tests drop the returned subscriptions; an application keeps each and closes it (<<_limits>>). The person
-directory reads the catalogs only for a write that sets contacts; while they are detached or stale such a write is
-`UNAVAILABLE`, and every other write proceeds.
+directory reads the catalogs only for a write that sets contacts or tags; while they are detached or stale such a
+write is `UNAVAILABLE`, and a write that sets neither proceeds.
 
 . *Pass the catalogs to `git-forms`* as the third argument of `new LinkTargets(kinds, indexes, catalogs)`, so the
   catalog links of a document are checked on every save.
@@ -174,7 +174,9 @@ Source: shortened from `TagFixtures.COMPANIES`, read by `CatalogSearchTest`.
 * *Texts per language.* `names` and `descriptions` map a BCP 47 language tag to a text. The module chooses no language:
   `entry.name("de")` and `entry.description("de")` answer the text of that language, written as in the file, and fall
   back to the plain `name` and `description`; `Catalogs.texts(catalog)` returns the texts of the catalog itself the
-  same way (`CatalogSearchTest#shouldReadTextsPerLanguage`).
+  same way (`CatalogSearchTest#shouldReadTextsPerLanguage`). For a chain of languages, such as `de-AT`, then `de`,
+  ask `entry.translations().name(language)` for each, which answers nothing for a language without a text, and take
+  the plain text last.
 * *Order.* The ids `order` lists come first, the other entries follow in id order; without `order`, id order.
 * *Display attributes.* Every entry may hold `color`, `#` and six hexadecimal digits, and `icon`, 1 to 64 characters of
   `[a-z0-9-]`, read as `entry.display().color()` and `entry.display().icon()`; the module checks their syntax and
@@ -209,16 +211,19 @@ A tag catalog is an application catalog whose configuration item holds the mappi
 
 [source,java]
 ----
-section.put("catalogs", List.of(
-        catalog(COMPANY, COMPANIES_FILE, Map.of("applies-to", List.of("persons", "documents", "entries"),
-                "cardinality", "one")),
-        catalog(SKILL, SKILLS_FILE, Map.of("applies-to", List.of("persons"), "cardinality", "many")),
-        catalog(TOPIC, TOPICS_FILE, Map.of("applies-to", List.of("documents"), "cardinality", "many")),
-        catalog(SITE, SITES_FILE, null)));
+private static final List<Application> APPLICATION_CATALOGS = List.of(
+        new Application(COMPANY, COMPANIES_FILE, COMPANIES,
+                Map.of("applies-to", List.of("persons", "documents", "entries"), "cardinality", "one")),
+        new Application(SKILL, SKILLS_FILE, SKILLS, Map.of("applies-to", List.of("persons"), "cardinality", "many")),
+        new Application(TOPIC, TOPICS_FILE, TOPICS,
+                Map.of("applies-to", List.of("documents"), "cardinality", "many")),
+        new Application(SITE, SITES_FILE, SITES, null));
+
+section.put("catalogs", APPLICATION_CATALOGS.stream().map(Application::item).toList());
 ----
 
-Source: `TagFixtures.section`, whose `catalog(name, file, tag)` builds the item with `name`, `file`, `schema` and, when
-given, `tag`. Here a person holds at most one tag of `company` and any number of `skill`; `topic` does not apply to
+Source: `TagFixtures.section`, whose `Application.item()` builds each item with `name`, `file`, `schema` and, when
+given, the mapping `tag`, the last argument above. Here a person holds at most one tag of `company` and any number of `skill`; `topic` does not apply to
 persons, and `site` is no tag catalog. `Catalogs.tagCatalogs()` returns the declarations and
 `Catalogs.tagCatalog(name)` one of them (`CatalogSearchTest#shouldExposeTagCatalogs`).
 

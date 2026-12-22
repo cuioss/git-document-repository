@@ -154,4 +154,24 @@ class PersonQueryTest {
                         directory.image(word()).outcome(), "a lookup stays a lookup"),
                 () -> assertThrows(NullPointerException.class, () -> finder.find(null), "a missing query"));
     }
+
+    @Test
+    @DisplayName("GDR-STORE-22: a provider refuses a malformed criterion as MALFORMED naming its position, never as nobody")
+    void providerRefusesMalformedCriteria() {
+        Finder<PersonEntry.Member, PersonQuery> finder = new TestPersonDirectory();
+        var tag = word();
+
+        var blank = finder.find(PersonQuery.text(" "));
+        var noReference = finder.find(PersonQuery.tags(TagCriteria.allOf("company:gip").andAnyOf(tag)));
+        var wellFormed = finder.find(PersonQuery.text(word()).withTags(TagCriteria.allOf("company:gip")));
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.MALFORMED, blank.outcome(), "a blank text"),
+                () -> assertEquals("text: blank", blank.detail(), "its position"),
+                () -> assertEquals(StoreOutcome.MALFORMED, noReference.outcome(), "a tag that is no reference"),
+                () -> assertEquals("tags.anyOf[0]: not of the form <catalog>:<id>", noReference.detail(),
+                        "its position, never its value"),
+                () -> assertFalse(String.valueOf(noReference).contains(tag), "the value is in no rendering"),
+                () -> assertEquals(List.of(), wellFormed.value(), "well-formed criteria have a result"));
+    }
 }
