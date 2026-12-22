@@ -131,8 +131,7 @@ final class TransitionContext {
      * @return the repository-relative path of {@value DocumentLayout#DOCUMENT_FILE} or of the entry file
      */
     String documentPath(DocumentKey key) {
-        FormsResult<String> path = definition.kind().isNumbered() ? layout.entry(key.id()) : layout.document(key.id());
-        return Objects.requireNonNull(path.value(), "a key holds a valid name segment");
+        return Objects.requireNonNull(layout.document(key.id()).value(), "a key holds a valid name segment");
     }
 
     /**
@@ -249,7 +248,7 @@ final class TransitionContext {
             return FormsResult.ok(Optional.empty());
         }
         FormsResult<Boolean> finalized = definition.kind().isNumbered()
-                ? latestVersionHolds(key, documentPath, tip.get())
+                ? latestVersionHolds(key, tip.get())
                 : FormsResult.ok(anyVersionContains(key, tip.get()));
         if (!finalized.isOk()) {
             return new FormsResult<>(finalized.outcome(), null, finalized.detail());
@@ -316,12 +315,12 @@ final class TransitionContext {
      * @return {@link FormsOutcome#OK} with whether it does, {@code false} for a key without a version, or the
      *         passed-on outcome of a history that cannot be read
      */
-    private FormsResult<Boolean> latestVersionHolds(DocumentKey key, String documentPath, String tipCommitId) {
+    private FormsResult<Boolean> latestVersionHolds(DocumentKey key, String tipCommitId) {
         Optional<String> latest = clone.latestVersionTarget(key);
         if (latest.isEmpty()) {
             return FormsResult.ok(false);
         }
-        return versionHolds(latest.get(), documentPath, tipCommitId);
+        return versionHolds(latest.get(), key, tipCommitId);
     }
 
     /**
@@ -335,29 +334,33 @@ final class TransitionContext {
 
     /**
      * Whether a version commit of a numbered entry holds the saved state of a commit (GDR-FORMS-5): the newest commit
-     * of the saved commit's history that changed the entry's file is in the history of the commit the trailer
-     * {@value #SOURCE_COMMIT} of the version commit names. The target branch of a numbered kind is shared by every
-     * entry, so the saved commit may be the save of another entry, and the trailer is never compared with it for
-     * equality. Only for a version commit without that trailer, the file of the version is byte for byte the file of
-     * the saved commit. The history is read with {@link RepositoryReader#history(Repository, String, String, int)}.
+     * of the saved commit's history that changed a file of the entry's directory is in the history of the commit the
+     * trailer {@value #SOURCE_COMMIT} of the version commit names. The target branch of a numbered kind is shared by
+     * every entry, so the saved commit may be the save of another entry, and the trailer is never compared with it for
+     * equality. Only for a version commit without that trailer, the file {@value DocumentLayout#DOCUMENT_FILE} of the
+     * version is byte for byte that of the saved commit. The history is read with
+     * {@link RepositoryReader#history(Repository, String, String, int)}, which takes the directory as its path.
      *
      * @param versionCommitId the full id of the version commit, or of a Git tag of it
-     * @param documentPath    the path of the entry's file
-     * @param savedCommitId   the full id of the saved commit, which holds the entry's file
-     * @return {@link FormsOutcome#OK} with whether it does, {@code false} when the saved commit holds no such file;
-     *         or the passed-on outcome of a history that cannot be read
+     * @param key             the entry
+     * @param savedCommitId   the full id of the saved commit, which holds the entry's directory
+     * @return {@link FormsOutcome#OK} with whether it does, {@code false} when the saved commit holds no file of the
+     *         entry; or the passed-on outcome of a history that cannot be read
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version or source commit the clone
      *                                 does not hold included
      */
-    FormsResult<Boolean> versionHolds(String versionCommitId, String documentPath, String savedCommitId) {
+    FormsResult<Boolean> versionHolds(String versionCommitId, DocumentKey key, String savedCommitId) {
         List<String> sources = clone.trailerValues(versionCommitId, SOURCE_COMMIT);
         if (sources.isEmpty()) {
+            String documentPath = documentPath(key);
             Optional<byte[]> finalized = clone.readAt(versionCommitId, documentPath);
             Optional<byte[]> saved = clone.readAt(savedCommitId, documentPath);
             return FormsResult.ok(finalized.isPresent() && saved.isPresent()
                     && Arrays.equals(finalized.get(), saved.get()));
         }
-        GitResult<List<GitCommitInfo>> history = reader.history(repository, savedCommitId, documentPath, 1);
+        String directory = Objects.requireNonNull(layout.directory(key.id()).value(),
+                "a key holds a valid name segment");
+        GitResult<List<GitCommitInfo>> history = reader.history(repository, savedCommitId, directory, 1);
         if (!history.isOk()) {
             return FormsResult.passOn(StoreResult.passOn(history));
         }

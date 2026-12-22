@@ -133,7 +133,7 @@ class OutputCheckTest {
             details.put("reason", reason);
             Map<String, byte[]> files = new TreeMap<>();
             files.put(directory() + DocumentLayout.DOCUMENT_FILE, codec.encode(document));
-            files.put(directory() + "details.yaml", codec.part("details").encode(details));
+            files.put(directory() + "parts/details.yaml", codec.part("details").encode(details));
             files.put(directory() + "narrative/summary.adoc", (summary + "\n").getBytes(StandardCharsets.UTF_8));
             if (output != null) {
                 files.put(outputPath(), output.getBytes(StandardCharsets.UTF_8));
@@ -261,18 +261,18 @@ class OutputCheckTest {
         entry.put("title", title);
         entry.put("owner", owner);
         Map<String, byte[]> files = new TreeMap<>();
-        files.put(COLLECTION + "/R-001.yaml", codec.encode(entry));
-        files.put(COLLECTION + "/R-001.adoc", ("= " + title + "\nOwner: " + owner + "\nReason: \n")
+        files.put(COLLECTION + "/R-001/document.yaml", codec.encode(entry));
+        files.put(COLLECTION + "/R-001/report.adoc", ("= " + title + "\nOwner: " + owner + "\nReason: \n")
                 .getBytes(StandardCharsets.UTF_8));
-        files.put(COLLECTION + "/R-002.yaml", codec.encode(entry));
+        files.put(COLLECTION + "/R-002/document.yaml", codec.encode(entry));
         files.put(COLLECTION + "/.counter", "2\n".getBytes(StandardCharsets.UTF_8));
         commit(repository, files);
 
         var comparison = check(numbered(true)).compare(repository, BRANCH);
 
         assertEquals(FormsResult.ok(new OutputCheck.Comparison(
-                List.of(COLLECTION + "/R-001.adoc", COLLECTION + "/R-002.adoc"),
-                List.of(COLLECTION + "/R-002.adoc"))), comparison, "the matching and the missing output");
+                List.of(COLLECTION + "/R-001/report.adoc", COLLECTION + "/R-002/report.adoc"),
+                List.of(COLLECTION + "/R-002/report.adoc"))), comparison, "the matching and the missing output");
     }
 
     @Test
@@ -298,7 +298,7 @@ class OutputCheckTest {
     void partNestedAtTheLimit(@InMemory Repository repository) throws Exception {
         var document = Document.generate();
         Map<String, byte[]> files = new TreeMap<>(document.files(document.output()));
-        files.put(document.directory() + "details.yaml", nestedYaml(DataNode.MAX_DEPTH));
+        files.put(document.directory() + "parts/details.yaml", nestedYaml(DataNode.MAX_DEPTH));
         commit(repository, files);
 
         var result = check(perDocument()).check(repository, BRANCH);

@@ -1,0 +1,181 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.forms;
+
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The reserved key of a stored file (GDR-FORMS-3): the one top-level key, {@value DocumentLayout#RESERVED_KEY}, under
+ * which the library keeps what it writes itself into the data of a document, outside the names a schema declares.
+ * <p>
+ * The value of the key is a mapping, the block. In {@value DocumentLayout#DOCUMENT_FILE} the block holds
+ * {@code gdr.state}, the current state of the workflow, and {@value #FILES}, the attached files by their ULID
+ * ({@link Attachment}); in the file of a split part it holds {@code gdr.completion}, the completion of the stage of
+ * that part. A schema declares no property of that name ({@link FormSchema#parse(String, byte[])} refuses one), and the
+ * validator never sees the block ({@link #without}); a template and a condition see the data with it. A block that is
+ * no mapping holds no key.
+ */
+final class Reserved {
+
+    /** The reserved key. */
+    static final String KEY = DocumentLayout.RESERVED_KEY;
+
+    /** The key of the current state in the block of {@value DocumentLayout#DOCUMENT_FILE}. */
+    static final String STATE = "state";
+
+    /** The key of the attached files in the block of {@value DocumentLayout#DOCUMENT_FILE}. */
+    static final String FILES = "files";
+
+    private Reserved() {
+    }
+
+    /**
+     * Whether the block of data holds a key.
+     *
+     * @param data a decoded file, or a part of joined data
+     * @param key  a key of the block
+     * @return whether the data hold the block as a mapping with the key
+     */
+    static boolean has(Map<?, ?> data, String key) {
+        return data.get(KEY) instanceof Map<?, ?> block && block.containsKey(key);
+    }
+
+    /**
+     * The value of a key of the block.
+     *
+     * @param data a decoded file, or a part of joined data
+     * @param key  a key of the block
+     * @return the value, or {@code null} when the data hold no block, the block is no mapping or it holds no such key
+     */
+    static @Nullable Object get(Map<?, ?> data, String key) {
+        return data.get(KEY) instanceof Map<?, ?> block ? block.get(key) : null;
+    }
+
+    /**
+     * A mutable copy of the block of data.
+     *
+     * @param data a decoded file, or a part of joined data
+     * @return the copy, empty when the data hold no block or the block is no mapping
+     */
+    static Map<String, @Nullable Object> block(Map<?, ?> data) {
+        Map<String, @Nullable Object> copy = new LinkedHashMap<>();
+        if (data.get(KEY) instanceof Map<?, ?> block) {
+            block.forEach((key, value) -> copy.put((String) key, value));
+        }
+        return copy;
+    }
+
+    /**
+     * A mutable copy of the attached files of {@value DocumentLayout#DOCUMENT_FILE} by their ULID.
+     *
+     * @param data the decoded file
+     * @return the copy of {@value #FILES} of the block, empty when the block holds none as a mapping
+     */
+    static Map<String, @Nullable Object> files(Map<?, ?> data) {
+        Map<String, @Nullable Object> files = new LinkedHashMap<>();
+        if (get(data, FILES) instanceof Map<?, ?> held) {
+            held.forEach((id, entry) -> files.put((String) id, entry));
+        }
+        return files;
+    }
+
+    /**
+     * Sets a key of the block of data, creating the block when the data hold none; the block is replaced by a copy, so
+     * the mapping the data held is not changed.
+     *
+     * @param data  a mutable decoded file or part
+     * @param key   a key of the block
+     * @param value the value
+     */
+    static void put(Map<String, @Nullable Object> data, String key, @Nullable Object value) {
+        Map<String, @Nullable Object> block = block(data);
+        block.put(key, value);
+        data.put(KEY, block);
+    }
+
+    /**
+     * Removes a key of the block of data, and the block with its last key; the block is replaced by a copy.
+     *
+     * @param data a mutable decoded file or part
+     * @param key  a key of the block
+     */
+    static void remove(Map<String, @Nullable Object> data, String key) {
+        if (!has(data, key)) {
+            return;
+        }
+        Map<String, @Nullable Object> block = block(data);
+        block.remove(key);
+        if (block.isEmpty()) {
+            data.remove(KEY);
+        } else {
+            data.put(KEY, block);
+        }
+    }
+
+    /**
+     * The current state the data of {@value DocumentLayout#DOCUMENT_FILE} hold.
+     *
+     * @param data         the decoded file
+     * @param initialState the initial state of the workflow
+     * @return the value of {@code gdr.state} of the block, the initial state for data without the block or a block
+     *         without the key; empty when the block is no mapping or its {@code gdr.state} is no string
+     */
+    static Optional<String> state(Map<?, ?> data, String initialState) {
+        if (!data.containsKey(KEY)) {
+            return Optional.of(initialState);
+        }
+        if (!(data.get(KEY) instanceof Map<?, ?> block)) {
+            return Optional.empty();
+        }
+        if (!block.containsKey(STATE)) {
+            return Optional.of(initialState);
+        }
+        return block.get(STATE) instanceof String state ? Optional.of(state) : Optional.empty();
+    }
+
+    /**
+     * The data without the block, as the validator sees them: without the reserved key at the top level and in every
+     * split part.
+     *
+     * @param data  the data of a document joined with its parts
+     * @param parts the split properties of the schema
+     * @return the data themselves when they hold no block, otherwise a copy without it; a part is copied only when it
+     *         holds a block
+     */
+    static Map<String, ?> without(Map<String, ?> data, Collection<String> parts) {
+        boolean inParts = parts.stream()
+                .anyMatch(part -> data.get(part) instanceof Map<?, ?> held && held.containsKey(KEY));
+        if (!data.containsKey(KEY) && !inParts) {
+            return data;
+        }
+        Map<String, @Nullable Object> visible = new LinkedHashMap<>(data);
+        visible.remove(KEY);
+        for (String part : parts) {
+            if (visible.get(part) instanceof Map<?, ?> held && held.containsKey(KEY)) {
+                Map<Object, @Nullable Object> copy = new LinkedHashMap<>(held);
+                copy.remove(KEY);
+                visible.put(part, copy);
+            }
+        }
+        return visible;
+    }
+}

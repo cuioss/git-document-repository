@@ -235,7 +235,7 @@ class TypedLinkCheckTest {
         details.put("source", link);
         return List.of(
                 new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, codec.encode(data)),
-                new GitTreeEdit.Put(directory(key) + "details.yaml", codec.part("details").encode(details)),
+                new GitTreeEdit.Put(directory(key) + "parts/details.yaml", codec.part("details").encode(details)),
                 new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
     }
 
@@ -580,7 +580,7 @@ class TypedLinkCheckTest {
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("title", "Linking");
         data.put("owner", "owner");
-        data.put("state", state);
+        data.put("gdr", Map.of("state", state));
         data.put("related", "team:payments");
         return data;
     }

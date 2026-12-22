@@ -75,7 +75,7 @@ class StagesTest {
 
     private static Map<String, Object> completed(Map<String, Object> part) {
         Map<String, Object> copy = new LinkedHashMap<>(part);
-        copy.put(Stages.COMPLETION, Map.of("at", "2026-12-01T09:00:00Z", "by", "p-7f3a2c"));
+        copy.put("gdr", Map.of(Stages.COMPLETION, Map.of("at", "2026-12-01T09:00:00Z", "by", "p-7f3a2c")));
         return copy;
     }
 
@@ -83,7 +83,7 @@ class StagesTest {
             @Nullable Map<String, Object> assessment) {
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("title", "A title");
-        data.put("state", "review");
+        data.put("gdr", Map.of("state", "review"));
         if (triage != null) {
             data.put("triage", triage);
         }
@@ -141,9 +141,9 @@ class StagesTest {
         var codec = new YamlDocumentCodec(definition().schema());
         Map<String, byte[]> files = new LinkedHashMap<>();
         files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("T", "o", "review"));
-        files.put(directory(key) + "triage.yaml", codec.part("triage").encode(completed(Map.of("relevant", false))));
+        files.put(directory(key) + "parts/triage.yaml", codec.part("triage").encode(completed(Map.of("relevant", false))));
         Map<String, byte[]> unreadablePart = new LinkedHashMap<>(files);
-        unreadablePart.put(directory(key) + "triage.yaml", bytes("relevant: [\n"));
+        unreadablePart.put(directory(key) + "parts/triage.yaml", bytes("relevant: [\n"));
 
         var entry = stages().contributor().contribute(indexed(key, files));
 

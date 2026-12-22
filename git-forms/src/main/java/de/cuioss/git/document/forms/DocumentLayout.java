@@ -24,50 +24,65 @@ import java.util.Optional;
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.Ulid;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The data layout of a kind of document (GDR-FORMS-3): the paths of its files and the split of its data into parts.
  * <p>
- * A per-document kind stores a document in the directory {@code <collection>/<ulid>/} of its working branch: the
- * structured fields in {@value #DOCUMENT_FILE}, every free-text fragment as {@code narrative/<name>.adoc}, and every part
- * the schema marks with {@value FormSchema#SPLIT} as {@code <property>.yaml}. A numbered kind stores an entry as
- * {@code <collection>/<number>.yaml} on its collection branch, beside the counter file {@code <collection>/}{@value
- * #COUNTER_FILE}. A kind with a template has generated output (GDR-FORMS-4): {@code <collection>/<ulid>/}{@value
- * #OUTPUT_FILE} for a per-document kind, {@code <collection>/<number>.adoc} for a numbered kind; the step of a save
- * regenerates it on every attempt, see {@code TransitionStep}. The running number of a new entry is allocated on its
- * first save (GDR-FORMS-9,
- * {@link RunningNumbers}); until then the entry file is named by the ULID of its draft, {@code <collection>/<ulid>.yaml},
- * and the first save writes it as {@code <collection>/<number>.yaml}.
+ * A document of a per-document kind and an entry of a numbered kind are stored alike, in the directory
+ * {@code <collection>/<id>/} of its branch: the structured fields in {@value #DOCUMENT_FILE}, every part the schema marks
+ * with {@value FormSchema#SPLIT} as {@value #PARTS_DIRECTORY}{@code /<property>.yaml}, every free-text fragment as
+ * {@value #NARRATIVE_DIRECTORY}{@code /<name>.adoc}, every attached file as {@value #FILES_DIRECTORY}{@code /<ulid>.<ext>}
+ * ({@link Attachment}) and, for a kind with a template, the generated output {@value #OUTPUT_FILE} (GDR-FORMS-4), which
+ * the step of a save regenerates on every attempt, see {@code TransitionStep}. The id is the ULID of a document of a
+ * per-document kind, on its working branch, and the running number of an entry of a numbered kind, on its collection
+ * branch, beside the counter file {@code <collection>/}{@value #COUNTER_FILE}. The running number of a new entry is
+ * allocated on its first save (GDR-FORMS-9, {@link RunningNumbers}); until then its directory is named by the ULID of its
+ * draft, {@code <collection>/<ulid>/}, and the first save moves every file of it to {@code <collection>/<number>/}.
  * <p>
- * Every name segment a caller supplies (a ULID, a fragment name, a running number) is checked: it is not empty and
- * holds no {@code /} and no leading {@code .}, which excludes {@code .} and {@code ..}; a refused segment is
- * {@link FormsOutcome#INVALID}, its detail naming the argument, never its value. Calling a per-document path on a
- * numbered kind, or the reverse, is a programming error. The collection of the kind and every split property of the
- * schema are checked when the layout is created: each must be a name segment, and no split property may be stored as
- * {@value #DOCUMENT_FILE}. A layout is immutable and may serve every thread.
+ * The top-level key {@value #RESERVED_KEY} of {@value #DOCUMENT_FILE} and of a part file is reserved: under it the
+ * library keeps the state of the workflow, the attached files and the completion of a stage, outside the names a
+ * schema declares.
+ * <p>
+ * Every name segment a caller supplies (an id, a fragment name) is checked: it is not empty and holds no {@code /} and
+ * no leading {@code .}, which excludes {@code .} and {@code ..}; a refused segment is {@link FormsOutcome#INVALID}, its
+ * detail naming the argument, never its value. The collection of the kind and every split property of the schema are
+ * checked when the layout is created: each must be a name segment. A layout is immutable and may serve every thread.
  *
  * @since 0.1
  */
 public final class DocumentLayout {
 
-    /** The file of the structured fields of a document of a per-document kind. */
+    /** The file of the structured fields of a document or entry. */
     public static final String DOCUMENT_FILE = "document.yaml";
 
-    /** The directory of the free-text fragments of a document of a per-document kind. */
+    /** The directory of the split parts of a document or entry. */
+    public static final String PARTS_DIRECTORY = "parts";
+
+    /** The directory of the free-text fragments of a document or entry. */
     public static final String NARRATIVE_DIRECTORY = "narrative";
+
+    /** The directory of the attached files of a document or entry. */
+    public static final String FILES_DIRECTORY = "files";
 
     /** The counter file of a numbered kind. */
     public static final String COUNTER_FILE = ".counter";
 
-    /** The generated output of a document of a per-document kind. */
+    /** The generated output of a document or entry. */
     public static final String OUTPUT_FILE = "report.adoc";
+
+    /**
+     * The reserved top-level key of {@value #DOCUMENT_FILE} and of a part file, under which the library keeps what it
+     * writes itself; no schema declares a property of this name.
+     */
+    public static final String RESERVED_KEY = "gdr";
 
     private static final String YAML = ".yaml";
     private static final String ADOC = ".adoc";
 
-    /** The argument of the running number of an entry, named in a refusal. */
-    private static final String NUMBER = "number";
+    /** The argument of the id of a document or entry, named in a refusal. */
+    private static final String ID = "id";
 
     private final Kind kind;
     private final FormSchema schema;
@@ -78,8 +93,8 @@ public final class DocumentLayout {
      * @param kind   the kind of document
      * @param schema the schema of the kind, which declares the split parts
      * @throws NullPointerException     if an argument is {@code null}
-     * @throws IllegalArgumentException if the collection of the kind is no name segment, or a split property of the
-     *                                  schema is no name segment or would be stored as {@value #DOCUMENT_FILE}
+     * @throws IllegalArgumentException if the collection of the kind or a split property of the schema is no name
+     *                                  segment
      */
     public DocumentLayout(Kind kind, FormSchema schema) {
         this.kind = Objects.requireNonNull(kind, "kind");
@@ -91,79 +106,68 @@ public final class DocumentLayout {
             if (!isSegment(property)) {
                 throw new IllegalArgumentException(FormSchema.SPLIT + ": a split property that is no name segment");
             }
-            if (DOCUMENT_FILE.equals(property + YAML)) {
-                throw new IllegalArgumentException(
-                        FormSchema.SPLIT + ": a split property stored as " + DOCUMENT_FILE);
-            }
         }
     }
 
     /**
-     * The path of the structured fields of a document.
+     * The directory of a document or entry.
      *
-     * @param ulid the ULID of the document
-     * @return {@link FormsOutcome#OK} with {@code <collection>/<ulid>/document.yaml}, or {@link FormsOutcome#INVALID}
-     *         for a ULID that is no name segment
-     * @throws NullPointerException  if {@code ulid} is {@code null}
-     * @throws IllegalStateException if the kind is numbered
+     * @param id the ULID of the document, the running number of the entry, or the ULID of the draft of a new entry
+     * @return {@link FormsOutcome#OK} with {@code <collection>/<id>}, without a trailing {@code /}, or
+     *         {@link FormsOutcome#INVALID} for an id that is no name segment
+     * @throws NullPointerException if {@code id} is {@code null}
      */
-    public FormsResult<String> document(String ulid) {
-        requirePerDocument();
-        return directory(ulid, DOCUMENT_FILE);
+    public FormsResult<String> directory(String id) {
+        Objects.requireNonNull(id, ID);
+        if (!isSegment(id)) {
+            return invalid(ID);
+        }
+        return FormsResult.ok(kind.collection() + "/" + id);
     }
 
     /**
-     * The path of a free-text fragment of a document.
+     * The path of the structured fields of a document or entry.
      *
-     * @param ulid the ULID of the document
-     * @param name the name of the fragment, without the extension
-     * @return {@link FormsOutcome#OK} with {@code <collection>/<ulid>/narrative/<name>.adoc}, or
-     *         {@link FormsOutcome#INVALID} for an argument that is no name segment
-     * @throws NullPointerException  if an argument is {@code null}
-     * @throws IllegalStateException if the kind is numbered
+     * @param id the ULID of the document, the running number of the entry, or the ULID of the draft of a new entry
+     * @return {@link FormsOutcome#OK} with {@code <collection>/<id>/document.yaml}, or {@link FormsOutcome#INVALID}
+     *         for an id that is no name segment
+     * @throws NullPointerException if {@code id} is {@code null}
      */
-    public FormsResult<String> narrative(String ulid, String name) {
-        requirePerDocument();
+    public FormsResult<String> document(String id) {
+        return inDirectory(id, DOCUMENT_FILE);
+    }
+
+    /**
+     * The path of a free-text fragment of a document or entry.
+     *
+     * @param id   the ULID of the document, the running number of the entry, or the ULID of the draft of a new entry
+     * @param name the name of the fragment, without the extension
+     * @return {@link FormsOutcome#OK} with {@code <collection>/<id>/narrative/<name>.adoc}, or
+     *         {@link FormsOutcome#INVALID} for an argument that is no name segment
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public FormsResult<String> narrative(String id, String name) {
         Objects.requireNonNull(name, "name");
         if (!isSegment(name)) {
             return invalid("name");
         }
-        return directory(ulid, NARRATIVE_DIRECTORY + "/" + name + ADOC);
+        return inDirectory(id, NARRATIVE_DIRECTORY + "/" + name + ADOC);
     }
 
     /**
-     * The path of the generated output of a document.
+     * The path of the generated output of a document or entry.
      *
-     * @param ulid the ULID of the document
-     * @return {@link FormsOutcome#OK} with {@code <collection>/<ulid>/report.adoc}, or {@link FormsOutcome#INVALID}
-     *         for a ULID that is no name segment
-     * @throws NullPointerException  if {@code ulid} is {@code null}
-     * @throws IllegalStateException if the kind is numbered
+     * @param id the ULID of the document, the running number of the entry, or the ULID of the draft of a new entry
+     * @return {@link FormsOutcome#OK} with {@code <collection>/<id>/report.adoc}, or {@link FormsOutcome#INVALID} for
+     *         an id that is no name segment
+     * @throws NullPointerException  if {@code id} is {@code null}
+     * @throws IllegalStateException if the kind has no template, so no generated output
      */
-    public FormsResult<String> output(String ulid) {
-        requirePerDocument();
-        return directory(ulid, OUTPUT_FILE);
-    }
-
-    /**
-     * The path of the generated output of an entry of a numbered kind with a template.
-     *
-     * @param number the running number of the entry, for example {@code R-042}
-     * @return {@link FormsOutcome#OK} with {@code <collection>/<number>.adoc}, or {@link FormsOutcome#INVALID} for a
-     *         number that is no name segment
-     * @throws NullPointerException  if {@code number} is {@code null}
-     * @throws IllegalStateException if the kind is per-document, or numbered without a template, which has no output
-     */
-    public FormsResult<String> entryOutput(String number) {
-        requireNumbered();
-        Objects.requireNonNull(number, NUMBER);
+    public FormsResult<String> output(String id) {
         if (!hasOutput()) {
             throw new IllegalStateException("a kind without a template has no generated output");
         }
-        if (!isSegment(number)) {
-            return invalid(NUMBER);
-        }
-        return FormsResult.ok(kind.collection() + "/" + number + ADOC);
+        return inDirectory(id, OUTPUT_FILE);
     }
 
     /**
@@ -176,40 +180,46 @@ public final class DocumentLayout {
     }
 
     /**
-     * The path of a split part of a document.
+     * The path of a split part of a document or entry.
      *
-     * @param ulid     the ULID of the document
+     * @param id       the ULID of the document, the running number of the entry, or the ULID of the draft of a new
+     *                 entry
      * @param property a property the schema marks with {@value FormSchema#SPLIT}
-     * @return {@link FormsOutcome#OK} with {@code <collection>/<ulid>/<property>.yaml}, or
-     *         {@link FormsOutcome#INVALID} for a ULID that is no name segment or a property that is no split part
-     * @throws NullPointerException  if an argument is {@code null}
-     * @throws IllegalStateException if the kind is numbered
+     * @return {@link FormsOutcome#OK} with {@code <collection>/<id>/parts/<property>.yaml}, or
+     *         {@link FormsOutcome#INVALID} for an id that is no name segment or a property that is no split part
+     * @throws NullPointerException if an argument is {@code null}
      */
-    public FormsResult<String> part(String ulid, String property) {
-        requirePerDocument();
+    public FormsResult<String> part(String id, String property) {
         Objects.requireNonNull(property, "property");
         if (!schema.splitProperties().contains(property)) {
             return invalid("property");
         }
-        return directory(ulid, property + YAML);
+        return inDirectory(id, PARTS_DIRECTORY + "/" + property + YAML);
     }
 
     /**
-     * The path of an entry of a numbered kind.
+     * The path of an attached file of a document or entry: no name a user chose appears in it.
      *
-     * @param number the running number of the entry, for example {@code R-042}
-     * @return {@link FormsOutcome#OK} with {@code <collection>/<number>.yaml}, or {@link FormsOutcome#INVALID} for a
-     *         number that is no name segment
-     * @throws NullPointerException  if {@code number} is {@code null}
-     * @throws IllegalStateException if the kind is per-document
+     * @param id         the ULID of the document, the running number of the entry, or the ULID of the draft of a new
+     *                   entry
+     * @param attachment the ULID of the attached file ({@link Attachment#id()})
+     * @param extension  the extension of the file ({@link Attachment#extension()}), one to ten characters of
+     *                   {@code [a-z0-9]}; {@code null} for a file without one
+     * @return {@link FormsOutcome#OK} with {@code <collection>/<id>/files/<ulid>.<ext>}, or
+     *         {@code <collection>/<id>/files/<ulid>} without an extension; {@link FormsOutcome#INVALID} for an id that
+     *         is no name segment, an attachment that is no ULID or an extension outside its form, the detail naming the
+     *         argument
+     * @throws NullPointerException if {@code id} or {@code attachment} is {@code null}
      */
-    public FormsResult<String> entry(String number) {
-        requireNumbered();
-        Objects.requireNonNull(number, NUMBER);
-        if (!isSegment(number)) {
-            return invalid(NUMBER);
+    public FormsResult<String> file(String id, String attachment, @Nullable String extension) {
+        Objects.requireNonNull(attachment, "attachment");
+        if (!Ulid.isValid(attachment)) {
+            return FormsResult.of(FormsOutcome.INVALID, "attachment: not a ULID");
         }
-        return FormsResult.ok(kind.collection() + "/" + number + YAML);
+        if (extension != null && !Attachment.isExtension(extension)) {
+            return FormsResult.of(FormsOutcome.INVALID, "extension: not one to ten characters of [a-z0-9]");
+        }
+        return inDirectory(id, FILES_DIRECTORY + "/" + attachment + (extension == null ? "" : "." + extension));
     }
 
     /**
@@ -219,7 +229,9 @@ public final class DocumentLayout {
      * @throws IllegalStateException if the kind is per-document
      */
     public String counter() {
-        requireNumbered();
+        if (!kind.isNumbered()) {
+            throw new IllegalStateException("a per-document kind has no counter");
+        }
         return kind.collection() + "/" + COUNTER_FILE;
     }
 
@@ -285,24 +297,20 @@ public final class DocumentLayout {
     }
 
     /**
-     * Joins the decoded content of {@value #DOCUMENT_FILE} of a document with the parts among its files, as an index
-     * contributor reads them: every split part the files hold is decoded with the codec of its property.
+     * Joins the decoded content of {@value #DOCUMENT_FILE} of a document or entry with the parts among its files, as an
+     * index contributor reads them: every split part the files hold is decoded with the codec of its property.
      *
-     * @param ulid     the ULID of the document
+     * @param id       the ULID of the document or the running number of the entry
      * @param document the decoded content of {@value #DOCUMENT_FILE}
      * @param files    the files of the document by repository-relative path
      * @param codec    the codec of the kind
-     * @return the joined data, the data of an entry as they are for a numbered kind, which has no parts; empty when a
-     *         part cannot be decoded or the join is refused
+     * @return the joined data; empty when a part cannot be decoded or the join is refused
      */
-    Optional<Map<String, @Nullable Object>> joinFiles(String ulid, Map<String, @Nullable Object> document,
+    Optional<Map<String, @Nullable Object>> joinFiles(String id, Map<String, @Nullable Object> document,
             Map<String, byte[]> files, YamlDocumentCodec codec) {
-        if (kind.isNumbered()) {
-            return Optional.of(document);
-        }
         Map<String, Map<String, @Nullable Object>> parts = new LinkedHashMap<>();
         for (String property : schema.splitProperties()) {
-            FormsResult<String> path = part(ulid, property);
+            FormsResult<String> path = part(id, property);
             byte[] content = path.isOk() ? files.get(Objects.requireNonNull(path.value())) : null;
             if (content != null) {
                 StoreResult<Map<String, @Nullable Object>> decoded = codec.part(property).decode(content);
@@ -316,24 +324,29 @@ public final class DocumentLayout {
         return joined.isOk() ? Optional.of(Objects.requireNonNull(joined.value())) : Optional.empty();
     }
 
-    private FormsResult<String> directory(String ulid, String file) {
-        Objects.requireNonNull(ulid, "ulid");
-        if (!isSegment(ulid)) {
-            return invalid("ulid");
+    /**
+     * Whether an index contributor of the kind reads a file: every file but an attached one, which it never holds in
+     * memory ({@link de.cuioss.git.document.store.IndexContributor#reads(String)}).
+     *
+     * @param path a repository-relative path of a document or entry
+     * @return {@code false} for a file below the directory {@value #FILES_DIRECTORY} of a document or entry of the
+     *         collection of the kind
+     */
+    boolean isRead(String path) {
+        String prefix = kind.collection() + "/";
+        if (!path.startsWith(prefix)) {
+            return true;
         }
-        return FormsResult.ok(kind.collection() + "/" + ulid + "/" + file);
+        int slash = path.indexOf('/', prefix.length());
+        return slash < 0 || !path.startsWith(FILES_DIRECTORY + "/", slash + 1);
     }
 
-    private void requirePerDocument() {
-        if (kind.isNumbered()) {
-            throw new IllegalStateException("a numbered kind stores entries, not documents");
+    private FormsResult<String> inDirectory(String id, String file) {
+        FormsResult<String> directory = directory(id);
+        if (!directory.isOk()) {
+            return directory;
         }
-    }
-
-    private void requireNumbered() {
-        if (!kind.isNumbered()) {
-            throw new IllegalStateException("a per-document kind has no entries and no counter");
-        }
+        return FormsResult.ok(directory.value() + "/" + file);
     }
 
     /** Whether a text is a name segment: not empty, no {@code /}, no leading {@code .}. */

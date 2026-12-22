@@ -35,13 +35,46 @@ import org.jspecify.annotations.Nullable;
  * @param template   the reference to the template, present for every per-document kind, optional for a numbered kind
  * @param workflow   the reference to the workflow
  * @param numbering  the running numbers of a numbered kind; {@code null} for a per-document kind
+ * @param attachmentsMaxSize the largest attached file of the kind in bytes ({@code attachments.max-size}), which
+ *                   lowers the limit of the store, {@code store.binaries.max-size}, and never raises it; {@code null}
+ *                   for a kind that keeps the limit of the store
  * @since 0.1
  */
 public record Kind(String id, String repository, String collection, String schema, @Nullable String template,
-String workflow, @Nullable Numbering numbering) {
+String workflow, @Nullable Numbering numbering, @Nullable Long attachmentsMaxSize) {
 
     /**
      * Checks the components.
+     *
+     * @param id         the id
+     * @param repository the repository alias
+     * @param collection the collection
+     * @param schema     the schema reference
+     * @param template   the template reference, or {@code null}
+     * @param workflow   the workflow reference
+     * @param numbering  the numbering, or {@code null}
+     * @param attachmentsMaxSize the largest attached file in bytes, or {@code null}
+     * @throws NullPointerException     if a component other than {@code template}, {@code numbering} and
+     *                                  {@code attachmentsMaxSize} is {@code null}
+     * @throws IllegalArgumentException if a per-document kind has no template, or {@code attachmentsMaxSize} is less
+     *                                  than 1
+     */
+    public Kind {
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(repository, "repository");
+        Objects.requireNonNull(collection, "collection");
+        Objects.requireNonNull(schema, "schema");
+        Objects.requireNonNull(workflow, "workflow");
+        if (numbering == null && template == null) {
+            throw new IllegalArgumentException("a per-document kind needs a template");
+        }
+        if (attachmentsMaxSize != null && attachmentsMaxSize < 1) {
+            throw new IllegalArgumentException("attachmentsMaxSize must be positive");
+        }
+    }
+
+    /**
+     * Creates a kind that keeps the limit of the store for its attached files.
      *
      * @param id         the id
      * @param repository the repository alias
@@ -54,15 +87,9 @@ String workflow, @Nullable Numbering numbering) {
      *                                  {@code null}
      * @throws IllegalArgumentException if a per-document kind has no template
      */
-    public Kind {
-        Objects.requireNonNull(id, "id");
-        Objects.requireNonNull(repository, "repository");
-        Objects.requireNonNull(collection, "collection");
-        Objects.requireNonNull(schema, "schema");
-        Objects.requireNonNull(workflow, "workflow");
-        if (numbering == null && template == null) {
-            throw new IllegalArgumentException("a per-document kind needs a template");
-        }
+    public Kind(String id, String repository, String collection, String schema, @Nullable String template,
+            String workflow, @Nullable Numbering numbering) {
+        this(id, repository, collection, schema, template, workflow, numbering, null);
     }
 
     /**

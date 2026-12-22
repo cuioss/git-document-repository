@@ -130,7 +130,18 @@ public final class Deadlines {
      * @return the contributor
      */
     public IndexContributor<Entry> contributor() {
-        return this::entryOf;
+        return new IndexContributor<>() {
+
+            @Override
+            public @Nullable Entry contribute(Document document) {
+                return entryOf(document);
+            }
+
+            @Override
+            public boolean reads(String path) {
+                return layout.isRead(path);
+            }
+        };
     }
 
     /**
@@ -152,11 +163,11 @@ public final class Deadlines {
             return Entry.unreadable();
         }
         Map<String, @Nullable Object> data = Objects.requireNonNull(decoded.value());
-        @Nullable Object state = data.containsKey(TransitionStep.STATE) ? data.get(TransitionStep.STATE)
-                : definition.workflow().initialState();
-        if (!(state instanceof String current)) {
+        Optional<String> state = Reserved.state(data, definition.workflow().initialState());
+        if (state.isEmpty()) {
             return Entry.unreadable();
         }
+        String current = state.get();
         Map<String, String> kept = keptFields(data);
         if (!conditional) {
             return new Entry(current, kept, Set.of());
@@ -438,8 +449,7 @@ public final class Deadlines {
 
     /** The path of the file of a document or entry of the kind. */
     private String documentPath(DocumentKey key) {
-        FormsResult<String> path = definition.kind().isNumbered() ? layout.entry(key.id()) : layout.document(key.id());
-        return Objects.requireNonNull(path.value(), "a key holds a valid name segment");
+        return Objects.requireNonNull(layout.document(key.id()).value(), "a key holds a valid name segment");
     }
 
     private static <T> FormsResult<T> malformed(DocumentKey key, String problem) {

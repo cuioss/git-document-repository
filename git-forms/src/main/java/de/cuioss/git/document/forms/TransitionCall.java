@@ -56,10 +56,10 @@ import org.jspecify.annotations.Nullable;
 record TransitionCall(Caller caller, String pseudonym, Attestation attestation, boolean verified, DocumentKey key,
 Transition transition, Change change, String documentPath, @Nullable StageOperation stageOperation, Instant at) {
 
-    /** The key of the instant of a completion in {@value Stages#COMPLETION}. */
+    /** The key of the instant of a completion in {@code gdr.completion}. */
     static final String COMPLETION_AT = "at";
 
-    /** The key of the pseudonym of a completion in {@value Stages#COMPLETION}. */
+    /** The key of the pseudonym of a completion in {@code gdr.completion}. */
     static final String COMPLETION_BY = "by";
 
     /**
@@ -80,7 +80,7 @@ Transition transition, Change change, String documentPath, @Nullable StageOperat
     }
 
     /**
-     * The value of {@value Stages#COMPLETION} a {@code complete} writes into the part of its stage: {@code at} the
+     * The value of {@code gdr.completion} a {@code complete} writes into the part of its stage: {@code at} the
      * instant of the call in UTC, ISO 8601 to the second, and {@code by} the pseudonym of the caller, never a name,
      * an authority or a subject (GDR-NFR-3).
      *
@@ -149,10 +149,10 @@ Transition transition, Change change, String documentPath, @Nullable StageOperat
     /** The two operations on a stage, each a save that keeps the state. */
     enum Operation {
 
-        /** Writes {@value Stages#COMPLETION} into the part of the stage. */
+        /** Writes {@code gdr.completion} into the part of the stage. */
         COMPLETE("complete"),
 
-        /** Removes {@value Stages#COMPLETION} from the part of the stage. */
+        /** Removes {@code gdr.completion} from the part of the stage. */
         REOPEN("reopen");
 
         private final String label;

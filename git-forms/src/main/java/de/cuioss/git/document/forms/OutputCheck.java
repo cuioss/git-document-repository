@@ -47,12 +47,12 @@ import org.jspecify.annotations.Nullable;
  * The check of the generated output of a kind (GDR-FORMS-4): it regenerates the output of every document or entry of a
  * commit from the data and the fragments of that commit and compares it byte for byte with the committed output file.
  * <p>
- * A per-document kind is checked for every {@code <collection>/<ulid>/}{@value DocumentLayout#DOCUMENT_FILE} of the
- * commit: its data are {@value DocumentLayout#DOCUMENT_FILE} joined with its split parts, its fragments every
- * {@code narrative/<name>.adoc} of its directory, and its output {@code <collection>/<ulid>/}{@value
- * DocumentLayout#OUTPUT_FILE}. A numbered kind is checked for every entry {@code <collection>/<number>.yaml}, without
- * fragments, against {@code <collection>/<number>.adoc}. A missing output file mismatches. A kind without a template,
- * which only a numbered kind may be, generates nothing and checks nothing.
+ * A kind is checked for every {@code <collection>/<id>/}{@value DocumentLayout#DOCUMENT_FILE} of the commit, the id
+ * the ULID of a document of a per-document kind or the running number of an entry of a numbered kind: its data are
+ * {@value DocumentLayout#DOCUMENT_FILE} joined with its split parts, its fragments every {@code narrative/<name>.adoc}
+ * of its directory, and its output {@code <collection>/<id>/}{@value DocumentLayout#OUTPUT_FILE}. An attached file is
+ * never read. A missing output file mismatches. A kind without a template, which only a numbered kind may be,
+ * generates nothing and checks nothing.
  * <p>
  * The check reads the commit through {@link RepositoryReader#snapshot(Repository, String)} of {@code git-core} and
  * writes nothing; it needs neither the application nor a network. A file larger than {@value #MAX_FILE_BYTES} bytes is
@@ -69,7 +69,6 @@ public final class OutputCheck {
     /** The largest file of a document the check reads, in bytes (16 MiB); a larger one is refused unread. */
     public static final int MAX_FILE_BYTES = 16 * 1024 * 1024;
 
-    private static final String YAML = ".yaml";
     private static final String ADOC = ".adoc";
 
     private final Kind kind;
@@ -230,7 +229,16 @@ public final class OutputCheck {
      * @throws IllegalStateException if the kind has no template
      */
     FormsResult<String> outputPath(String unit) {
-        return kind.isNumbered() ? layout.entryOutput(unit) : layout.output(unit);
+        return layout.output(unit);
+    }
+
+    /**
+     * The layout of the kind.
+     *
+     * @return the layout the check reads the files of a document or entry by
+     */
+    DocumentLayout layout() {
+        return layout;
     }
 
     /** The ULIDs of the documents or the numbers of the entries of the kind among the paths of a commit, sorted. */
@@ -243,9 +251,8 @@ public final class OutputCheck {
                 continue;
             }
             String rest = path.substring(prefix.length());
-            String suffix = kind.isNumbered() ? YAML : document;
-            if (rest.endsWith(suffix)) {
-                String unit = rest.substring(0, rest.length() - suffix.length());
+            if (rest.endsWith(document)) {
+                String unit = rest.substring(0, rest.length() - document.length());
                 if (!unit.isEmpty() && unit.indexOf('/') < 0 && unit.charAt(0) != '.') {
                     units.add(unit);
                 }
@@ -266,12 +273,12 @@ public final class OutputCheck {
      *         ({@link DocumentLayout#join})
      */
     FormsResult<Map<String, @Nullable Object>> data(DocumentFiles files, String unit) {
-        FormsResult<String> path = kind.isNumbered() ? layout.entry(unit) : layout.document(unit);
+        FormsResult<String> path = layout.document(unit);
         if (!path.isOk()) {
             return new FormsResult<>(path.outcome(), null, path.detail());
         }
         FormsResult<Map<String, @Nullable Object>> document = decode(files, Objects.requireNonNull(path.value()), codec);
-        if (!document.isOk() || kind.isNumbered()) {
+        if (!document.isOk()) {
             return document;
         }
         Map<String, Map<String, @Nullable Object>> parts = new LinkedHashMap<>();
@@ -301,12 +308,9 @@ public final class OutputCheck {
         return FormsResult.ok(Objects.requireNonNull(decoded.value()));
     }
 
-    /** The narrative fragments of one document by name; none for an entry. */
+    /** The narrative fragments of one document or entry by name. */
     private FormsResult<Map<String, String>> fragments(DocumentFiles files, String unit) {
         Map<String, String> fragments = new TreeMap<>();
-        if (kind.isNumbered()) {
-            return FormsResult.ok(fragments);
-        }
         String directory = kind.collection() + "/" + unit + "/" + DocumentLayout.NARRATIVE_DIRECTORY;
         String prefix = directory + "/";
         for (String path : files.paths(directory)) {

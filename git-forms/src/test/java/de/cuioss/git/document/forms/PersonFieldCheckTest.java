@@ -376,7 +376,7 @@ class PersonFieldCheckTest {
             // saved under an earlier schema: the title is no string
             DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
                     Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                            bytes("title: 7\nowner: owner\nreviewer: " + leaving + "\nstate: draft\n")),
+                            bytes("title: 7\nowner: owner\nreviewer: " + leaving + "\ngdr: {state: draft}\n")),
                     tip(remote.repository(), StoreReferences.MAIN));
             value(fixture.fixture().writer().fetch());
 
@@ -406,11 +406,11 @@ class PersonFieldCheckTest {
         PersonDirectory persons = mock(PersonDirectory.class);
         replay(persons);
         var schema = Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SPLIT_SCHEMA)).value());
-        var details = directory(key) + "details.yaml";
+        var details = directory(key) + "parts/details.yaml";
         try (var fixture = open(remote, persons, schema)) {
             var seeded = DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
                     Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE,
-                            bytes("title: Reviewed\nowner: owner\nstate: draft\n"),
+                            bytes("title: Reviewed\nowner: owner\ngdr: {state: draft}\n"),
                             details, bytes("note: [unterminated\n")),
                     tip(remote.repository(), StoreReferences.MAIN));
             value(fixture.fixture().writer().fetch());
