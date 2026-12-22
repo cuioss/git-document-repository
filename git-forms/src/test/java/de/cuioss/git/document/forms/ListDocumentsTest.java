@@ -253,10 +253,10 @@ class ListDocumentsTest {
 
         assertAll(
                 () -> assertEquals(List.of(
-                        line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment", "review", "-"),
-                        line("assessments/" + SECOND, "2024-06-08T23:41:42Z", "assessment", "draft", "-"),
-                        line("risks/R-001", "2026-03-04T05:06:07Z", "risk", "closed", "-"),
-                        line("risks/R-002", "2026-05-06T07:08:09Z", "risk", "open", "-")), ran.lines(),
+                                line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment", "review", "-"),
+                                line("assessments/" + SECOND, "2024-06-08T23:41:42Z", "assessment", "draft", "-"),
+                                line("risks/R-001", "2026-03-04T05:06:07Z", "risk", "closed", "-"),
+                                line("risks/R-002", "2026-05-06T07:08:09Z", "risk", "open", "-")), ran.lines(),
                         "key, creation time in UTC, kind, state and no name: the file of the branch before that of"
                                 + " main, the initial state for a file without one, the first commit of an entry"),
                 () -> assertEquals("", ran.err(), "no diagnostic"),
@@ -275,10 +275,10 @@ class ListDocumentsTest {
         assertAll(
                 () -> assertFalse(without.out().contains(name), "without the option the name is not printed"),
                 () -> assertEquals(List.of(
-                        line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment", "review", name),
-                        line("assessments/" + SECOND, "2024-06-08T23:41:42Z", "assessment", "draft", "-"),
-                        line("risks/R-001", "2026-03-04T05:06:07Z", "risk", "closed", "-"),
-                        line("risks/R-002", "2026-05-06T07:08:09Z", "risk", "open", "-")), with.lines(),
+                                line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment", "review", name),
+                                line("assessments/" + SECOND, "2024-06-08T23:41:42Z", "assessment", "draft", "-"),
+                                line("risks/R-001", "2026-03-04T05:06:07Z", "risk", "closed", "-"),
+                                line("risks/R-002", "2026-05-06T07:08:09Z", "risk", "open", "-")), with.lines(),
                         "the name of the document that has one; none for a document without the field and for a"
                                 + " kind without a name field, whatever its property of the same name holds"),
                 () -> assertEquals("", without.err() + with.err(), "standard error carries no name"),
@@ -366,7 +366,7 @@ class ListDocumentsTest {
 
         assertEquals(new Ran(ListDocuments.LISTED, line("assessments/own-id", "-", "assessment", "draft", "-")
                 + "\n", ""), ran, "a directory without document.yaml, a branch without the file, a draft and the"
-                        + " collection of another repository are left out; an id that is no ULID has no time");
+                + " collection of another repository are left out; an id that is no ULID has no time");
     }
 
     @Test
@@ -416,13 +416,13 @@ class ListDocumentsTest {
                 () -> assertEquals(new Ran(ListDocuments.FAILED, "", "MALFORMED alias: no kind of this repository\n"),
                         run(gitDir, configuration, "unknown"), "an alias without a kind"),
                 () -> assertEquals(new Ran(ListDocuments.FAILED, "",
-                        "MALFORMED schemas/memo.schema.json: missing file\n"),
+                                "MALFORMED schemas/memo.schema.json: missing file\n"),
                         run(gitDir, configuration, "archive"), "a kind whose schema file is missing"),
                 () -> assertEquals(new Ran(ListDocuments.FAILED, "",
-                        "MALFORMED schemas/assessment.schema.json: gdr-title: not a boolean\n"),
+                                "MALFORMED schemas/assessment.schema.json: gdr-title: not a boolean\n"),
                         run(gitDir, noSchema, ALIAS), "a schema the library does not accept"),
                 () -> assertEquals(new Ran(ListDocuments.FAILED, "",
-                        "MALFORMED workflows/risk.yaml: states: not a list\n"),
+                                "MALFORMED workflows/risk.yaml: states: not a list\n"),
                         run(gitDir, noWorkflow, ALIAS), "a workflow the library does not accept"));
     }
 
@@ -439,10 +439,10 @@ class ListDocumentsTest {
 
         assertAll(
                 () -> assertEquals(new Ran(ListDocuments.FAILED, "",
-                        "MALFORMED kinds.yaml: kinds[2].repository: unknown alias\n"),
+                                "MALFORMED kinds.yaml: kinds[2].repository: unknown alias\n"),
                         run(gitDir, noAlias.toString(), ALIAS), "a repository outside the form of an alias"),
                 () -> assertEquals(new Ran(ListDocuments.FAILED, "", "MALFORMED kinds.yaml: kinds[1].collection:"
-                        + " a collection another kind of the same repository uses\n"),
+                                + " a collection another kind of the same repository uses\n"),
                         run(gitDir, shared.toString(), ALIAS), "two kinds of one alias with one collection"));
     }
 

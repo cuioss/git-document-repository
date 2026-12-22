@@ -139,7 +139,7 @@ class NameFieldTest {
                 () -> assertEquals(Optional.of("subject"), schema(NAMED).titleProperty(), "the marked property"),
                 () -> assertEquals(Optional.empty(), schema(UNNAMED).titleProperty(), "a kind without a name field"),
                 () -> assertEquals(Optional.empty(), schema("""
-                        { "properties": { "title": { "type": "string", "gdr-title": false } } }""").titleProperty(),
+                                { "properties": { "title": { "type": "string", "gdr-title": false } } }""").titleProperty(),
                         "false marks nothing"));
     }
 

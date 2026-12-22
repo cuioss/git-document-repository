@@ -362,7 +362,8 @@ public final class FormSchema {
      * @return the value of the name field, or {@code null} for a schema without a name field and for a document that
      *         holds no string there
      */
-    @Nullable String titleOf(Map<String, ?> document) {
+    @Nullable
+    String titleOf(Map<String, ?> document) {
         return titleProperty != null && document.get(titleProperty) instanceof String title ? title : null;
     }
 

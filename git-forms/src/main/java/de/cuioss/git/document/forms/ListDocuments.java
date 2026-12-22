@@ -368,7 +368,7 @@ public final class ListDocuments {
             for (SnapshotFile file : snapshot.files()) {
                 String[] segments = file.path().split("/", -1);
                 if (segments.length == 3 && segments[0].equals(collection)
-                        && segments[2].equals(DocumentLayout.DOCUMENT_FILE)) {
+                        && DocumentLayout.DOCUMENT_FILE.equals(segments[2])) {
                     sources.put(segments[1], new Source(snapshot.commitId(), file));
                 }
             }
