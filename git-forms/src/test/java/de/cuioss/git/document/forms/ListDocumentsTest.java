@@ -485,6 +485,27 @@ class ListDocumentsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-16: the first commit of an entry is the one no other change precedes, whatever the clocks")
+    void firstCommitOfAMergedHistoryWithSkewedClocks(@LocalRepository Repository repository) throws Exception {
+        String path = "risks/R-001/document.yaml";
+        byte[] added = bytes("gdr:\n  kind: risk\n  state: open\n");
+        byte[] edited = bytes("gdr:\n  kind: risk\n  state: closed\n");
+        ObjectId root = commit(repository, RISKS, at(Instant.parse("2026-03-03T00:00:00Z")), Map.of(path, added));
+        ObjectId edit = commit(repository, RISKS, at(Instant.parse("2026-03-01T00:00:00Z")), Map.of(path, edited),
+                root);
+        ObjectId other = commit(repository, RISKS, at(Instant.parse("2026-03-02T00:00:00Z")),
+                Map.of(path, added, "risks/.counter", bytes("1\n")), root);
+        commit(repository, RISKS, at(Instant.parse("2026-03-04T00:00:00Z")),
+                Map.of(path, edited, "risks/.counter", bytes("1\n")), edit, other);
+
+        var ran = list(repository);
+
+        assertEquals(new Ran(ListDocuments.LISTED, line("risks/R-001", "2026-03-03T00:00:00Z", "risk", "closed", "-")
+                + "\n", ""), ran, "the time of the root commit that added the file, although the edit that follows it"
+                + " carries an earlier commit time and a walk by commit time reaches it last");
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-16: an entry is listed with the time of the oldest commit of a long history")
     void firstCommitOfALongHistory(@LocalRepository Repository repository) throws Exception {
         ObjectId parent = null;

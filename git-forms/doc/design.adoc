@@ -2051,8 +2051,11 @@ index contributors of `Stages` and `Deadlines` keep such a file as `Entry.unread
 and leaves it out (<<GDR-FORMS-16>>). `VerifyOutput` checks the output against the data and not the recorded kind
 (<<GDR-FORMS-4>>).
 
-The recorded kind is the `id` of the kind in `kinds.yaml`. A kind whose `id` is changed there no longer matches the
-files saved under the earlier id: each is `MALFORMED` until its `gdr.kind` is rewritten.
+The recorded kind is the `id` of the kind in `kinds.yaml`, so that `id` is fixed once a document is saved under it.
+A kind whose `id` is changed there no longer matches the files saved under the earlier id, and each is `MALFORMED`.
+Rewriting `gdr.kind` at the tip does not repair it: the reads of the history check the kind too, so the earlier
+revisions of the file still refuse the deadlines of a state run (`Deadlines.holdsState`) and a resumed finalize
+(`TransitionContext`), which read how a state was entered.
 
 The tests are `RecordedKindTest`, `StateMergeTest.kindOfTheSaveIsRecorded` and `AttachmentsTest.otherKindRefused`:
 every save writes the kind, also over a draft that names another one; a tip that records another kind, or one that is
@@ -2124,7 +2127,10 @@ of `git-core`:
 * `readBlob` reads the file;
 * one walk of the history of a tip (`walk`, `next`) gives the first commit of every entry of a numbered kind: each
   commit is compared with its parents below the collection (`TreeWalk` with `TreeFilter.ANY_DIFF`, run through
-  `read`), and the walk starts only when the kind has an entry to print.
+  `read`), and the walk starts only when the kind has an entry to print. The walk is topological (`RevSort.TOPO`,
+  JGit 8.0.0: no commit before all of its children), so the commit it reaches last for a file is preceded by no other
+  change of that file, also when a commit carries an earlier commit time than its parent. Entries read from the
+  collection branch and entries only `main` holds have a walk each.
 
 The class writes no reference, no object and no file, and keeps no index.
 
@@ -2198,8 +2204,8 @@ separator as `\uXXXX`, so a name that holds a tabulator or a line feed stays one
 
 The tests are `ListDocumentsTest`: the lines of a repository with a per-document and a numbered kind, the name with
 and without `--names` and in no log record, the escaping, the unreadable documents, the content that is no document,
-the order of the kinds, the long history of an entry, a tip, a branch and a history JGit cannot parse, the usage
-errors and the refused configurations. One test compares the references and
+the order of the kinds, the long history of an entry, a merged history whose commit times run against its order, a
+tip, a branch and a history JGit cannot parse, the usage errors and the refused configurations. One test compares the references and
 the files of the git directory before and after a run.
 
 [#GDR-GEN-1]

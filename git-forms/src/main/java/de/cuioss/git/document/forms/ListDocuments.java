@@ -53,6 +53,7 @@ import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
+import org.eclipse.jgit.revwalk.RevSort;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.eclipse.jgit.treewalk.filter.AndTreeFilter;
@@ -449,8 +450,10 @@ public final class ListDocuments {
 
         /**
          * The commit time of the oldest commit that changed the file of an entry, by the id of the entry, for every
-         * entry of a collection the history of a commit holds: one walk of the whole ancestry, newest first, in
-         * which every commit that changed files of entries replaces the time of those entries. A commit changed a
+         * entry of a collection the history of a commit holds: one walk of the whole ancestry in which every commit
+         * that changed files of entries replaces the time of those entries. The walk is topological
+         * ({@code RevSort.TOPO}, JGit 8.0.0: no commit before all of its children), so the last commit it reaches
+         * for a file is one no other change of the file precedes, whatever the commit times say. A commit changed a
          * file as for the history of a path of {@link RepositoryReader}: a root commit that holds it, any other
          * commit whose tree differs at its path from the tree of at least one parent.
          *
@@ -459,6 +462,7 @@ public final class ListDocuments {
         private Map<String, Instant> firstCommits(String collection, ObjectId start) throws IOException {
             Map<String, Instant> first = new HashMap<>();
             try (RevWalk history = RepositoryReader.walk(repository)) {
+                history.sort(RevSort.TOPO);
                 history.markStart(RepositoryReader.parseCommit(history, start));
                 Optional<RevCommit> next = RepositoryReader.next(history, start);
                 while (next.isPresent()) {

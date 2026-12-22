@@ -346,8 +346,9 @@ completion of a stage and the attached files lie under the reserved key `gdr`, w
 stage is completed. Details: xref:design.adoc#GDR-FORMS-2[`git-forms` Design, GDR-FORMS-2].
 
 `"gdr-split": true` stores a top-level object property as the part `<collection>/<id>/parts/<property>.yaml`.
-`"gdr-title": true` marks one top-level string property as the name field of the kind: its value is the name of a
-document, which `FormSchema.titleProperty()` exposes and the index entry of `Stages` keeps
+`"gdr-title": true` marks one top-level string property as the name field of the kind, and the value of that property
+is the name of a document. `FormSchema.titleProperty()` returns the name of the property, such as `subject`;
+`Stages.Entry.name()` of the index entry returns the value, the name of the document
 (xref:design.adoc#GDR-FORMS-14[Design, GDR-FORMS-14]). A kind needs no name field. `"format": "gdr-link"` marks a link
 field and `"format": "gdr-person"` a person field; any other `format` is an annotation only and asserts nothing.
 
@@ -737,10 +738,13 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * Running numbers: `digits` from 1 to 19, a counter of type `long`.
 * Attached files: `store.binaries.max-size` of the store each (default 16 MiB), or the lower `attachments.max-size`
   of the kind; a display name and a media type of at most 255 characters each.
-* The listing tool: a `document.yaml` of at most 16 MiB, a schema and a workflow file of at most 1 MiB each. It walks
-  the whole history of a numbered collection once per run.
-* The recorded kind: a kind whose `id` changes in `kinds.yaml` no longer matches the documents saved under the earlier
-  id, which are `MALFORMED` until their `gdr.kind` is rewritten.
+* The listing tool: a `document.yaml` of at most 16 MiB, a schema and a workflow file of at most 1 MiB each. For a
+  numbered kind it walks the whole history once per tip its entries are read from: the collection branch, and `main`
+  for an entry only `main` holds.
+* The recorded kind: keep the `id` of a kind as it is once a document is saved under it. A kind whose `id` changes in
+  `kinds.yaml` no longer matches the documents saved under the earlier id, which are `MALFORMED`. Rewriting `gdr.kind`
+  in the current files does not repair them, because the deadlines of a state run and a resumed finalize also read
+  earlier revisions (xref:design.adoc#GDR-FORMS-15[Design, GDR-FORMS-15]).
 * The tests run on the class path only; a run on the module path, with `dev.harrel:json-schema` as an automatic module,
   is not exercised.
 
