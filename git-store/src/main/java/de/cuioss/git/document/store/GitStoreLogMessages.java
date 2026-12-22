@@ -325,5 +325,19 @@ public final class GitStoreLogMessages {
                 .prefix(PREFIX)
                 .identifier(116)
                 .build();
+
+        /**
+         * A refresh of the index skipped a document recorded as failed: its contributor threw for the files the
+         * document still has, at the commit its source is still at, so the contributor is not called and the document
+         * keeps its previous entry or stays out of the index (GDR-STORE-9). Logged on every refresh that skips the
+         * document; a new commit of the source retries it. The repository alias, the full name of the source reference
+         * ({@code main}, a collection branch or a working branch, never a draft) and the key of the document as
+         * {@code <collection>/<id>}, never a path, a content or the exception.
+         */
+        public static final LogRecord INDEX_DOCUMENT_SKIPPED = LogRecordModel.builder()
+                .template("Index of repository %s: skipped a document recorded as failed, source %s, document %s")
+                .prefix(PREFIX)
+                .identifier(117)
+                .build();
     }
 }

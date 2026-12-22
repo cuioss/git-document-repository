@@ -29,7 +29,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A contributor is registered per {@link DocumentCollection} when a {@link StoreIndex} is opened. The index calls it for
  * every document of that collection it reads, with the key, the source reference the document was read from and the
- * document's files ({@link DocumentPaths}); the index keeps only the value the contributor returns, never the files.
+ * document's files ({@link DocumentPaths}) that the contributor reads ({@link #reads}); the index keeps only the value
+ * the contributor returns, never the files.
  * A contributor that returns {@code null} leaves the document out of the index. A contributor throws nothing; the
  * index catches nothing around the call.
  * <p>
@@ -41,16 +42,23 @@ import org.jspecify.annotations.Nullable;
  * {@link Throwable#addSuppressed} adds; one instance thrown by both can instead
  * reach it as the cause of an {@link IllegalArgumentException} ({@link StoreIndex}). The index keeps its previous
  * entries for that refresh and is marked stale, and it records the document the exception was thrown for, on its
- * source, with its content. The next save, finalize or fetch of the writer refreshes the index again, also one that moves nothing,
- * and does not pass that document to the contributor again while its content on that source is unchanged: the
- * document keeps its previous entry, or stays out of the index when it is new.
+ * source, with its content and the commit the source was read at. The next save, finalize or fetch of the writer
+ * refreshes the index again, also one that moves nothing, and does not pass that document to the contributor again
+ * while its content on that source is unchanged and the source is at that commit: the document keeps its previous
+ * entry, or stays out of the index when it is new, and every refresh that skips it logs {@code GIT_STORE-117} with the
+ * alias, the source and the key of the document.
  * A refresh ends at the first document whose contributor throws, so each failing document costs one operation: with
- * several, every other document is indexed once each of them was recorded, one per operation. A refresh that reads the
- * source at a commit at which the document has other content than recorded, or none, drops the record; from then on
- * the document is passed again whenever a refresh finds it changed against the indexed commit, also when it changed
- * back to the content it failed with. The same content on another source, for example after the document is finalized
- * onto {@code main}, is passed once more. On a periodic fetch the exception reaches the caller's executor and ends
- * that schedule ({@link StoreSchedules#fetchPeriodically}).
+ * several, every other document is indexed once each of them was recorded, one per operation.
+ * <p>
+ * A failed document is retried when its source moves: the first refresh that reads the source at another commit passes
+ * the document to the contributor again, once, also when that commit leaves the files of the document as they were. A
+ * contributor that completes then gives the document its entry; one that throws again ends that refresh as the first
+ * failure did, at the cost of one operation, and the document is skipped until the source moves once more. A refresh
+ * that reads the source at a commit at which the document has other content than recorded, or none, drops the record;
+ * from then on the document is passed again whenever a refresh finds it changed against the indexed commit, also when
+ * it changed back to the content it failed with. The same content on another source, for example after the document is
+ * finalized onto {@code main}, is passed once more. On a periodic fetch the exception reaches the caller's executor
+ * and ends that schedule ({@link StoreSchedules#fetchPeriodically}).
  * <p>
  * The opening of an index and a snapshot still propagate the exception each time: {@link StoreIndex#open} closes the
  * index it began before the exception leaves, so a new opening passes the document again, and
@@ -83,11 +91,28 @@ public interface IndexContributor<E> {
     E contribute(Document document);
 
     /**
+     * Tells whether the index reads a file of a document for this contributor. Every file the contributor reads is
+     * read whole into memory before {@link #contribute} is called, each bounded at 16 MiB; a contributor answers
+     * {@code false} for the files it never decodes, such as an attached binary, so the index does not open them. A
+     * file left unread is missing from {@link Document#files()} and still counts as content of the document: a changed
+     * blob id of it passes the document to the contributor again.
+     * <p>
+     * The answer depends on the path only and is the same on every call.
+     *
+     * @param path the repository-relative path of a file of a document of the contributor's collection
+     * @return whether the content of the file is handed to {@link #contribute}; {@code true} by default
+     */
+    default boolean reads(String path) {
+        return true;
+    }
+
+    /**
      * One document or entry as the index read it.
      *
      * @param key    the key of the document or entry
      * @param source the full name of the reference, or the full commit id of a snapshot, the document was read from
-     * @param files  the content of every file of the document by repository-relative path, in the order of the tree
+     * @param files  the content of every file of the document the contributor reads ({@link IndexContributor#reads}),
+     *               by repository-relative path, in the order of the tree
      * @since 0.1
      */
     record Document(DocumentKey key, String source, Map<String, byte[]> files) {

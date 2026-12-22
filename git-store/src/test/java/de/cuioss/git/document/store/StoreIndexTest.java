@@ -51,7 +51,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Level;
 import java.util.logging.LogRecord;
+import java.util.logging.SimpleFormatter;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -255,11 +257,20 @@ class StoreIndexTest {
         private final List<DocumentKey> calls = Collections.synchronizedList(new ArrayList<>());
         private final List<String> sources = Collections.synchronizedList(new ArrayList<>());
         private volatile @Nullable String poison;
+        private volatile @Nullable String unreadSuffix;
+        private final List<Set<String>> handed = Collections.synchronizedList(new ArrayList<>());
+
+        @Override
+        public boolean reads(String path) {
+            @Nullable String suffix = unreadSuffix;
+            return suffix == null || !path.endsWith(suffix);
+        }
 
         @Override
         public String contribute(Document document) {
             calls.add(document.key());
             sources.add(document.source());
+            handed.add(Set.copyOf(document.files().keySet()));
             Map<String, String> files = new TreeMap<>();
             document.files().forEach((path, bytes) -> files.put(path, new String(bytes, StandardCharsets.UTF_8)));
             @Nullable String poisoned = poison;
@@ -1080,7 +1091,7 @@ class StoreIndexTest {
 
         @Test
         @DisplayName("GDR-STORE-9: a contributor throwing for one new document on main holds back that document only")
-        void throwingContributorHoldsBackOneNewDocumentOnMain(@Remote LocalRemote remote) {
+        void throwingContributorHoldsBackOneNewDocumentOnMain(@Remote LocalRemote remote) throws Exception {
             var layout = layout(remote.repository());
             var poison = content();
             var changed = content();
@@ -1104,10 +1115,16 @@ class StoreIndexTest {
                 var mainAfterRetry = fixture.index().commitId(StoreReferences.MAIN);
                 var entriesAfterRetry = fixture.entries(StoreReferences.MAIN, layout.documents());
                 fixture.recorder().reset();
-                var version = assertDoesNotThrow(() -> writer.finalizeVersion(persons.caller(pseudonym()),
-                        ATTESTATION, layout.working()), "the finalize of another document does not throw");
+                var caller = persons.caller(pseudonym());
+                var retried = assertThrows(IllegalStateException.class,
+                        () -> writer.finalizeVersion(caller, ATTESTATION, layout.working()),
+                        "the finalize of another document moves main, which retries the failing document once");
                 var callsOfFinalize = fixture.recorder().calls();
+                fixture.recorder().reset();
+                assertDoesNotThrow(writer::fetch, "the operation after the retry does not throw again");
+                var callsAfterFinalize = fixture.recorder().calls();
                 var mainAfterFinalize = fixture.index().commitId(StoreReferences.MAIN);
+                var finalizedMain = remote.repository().resolve(StoreReferences.MAIN).name();
                 var entriesAfterFinalize = fixture.entries(StoreReferences.MAIN, layout.documents());
                 var author = Author.of(pseudonym());
                 save(writer, author, failing, path(failing, ".json"), changed);
@@ -1126,16 +1143,182 @@ class StoreIndexTest {
                                 "with the other new document"),
                         () -> assertFalse(entriesAfterRetry.containsKey(failing),
                                 "the failing new document stays out"),
-                        () -> assertEquals(Optional.of(value(version).commitId()), mainAfterFinalize,
+                        () -> assertEquals(poison, retried.getMessage(), "the retry throws the contributor's exception"),
+                        () -> assertEquals(1, Collections.frequency(callsOfFinalize, failing),
+                                "a new commit of main retries the failing document once"),
+                        () -> assertFalse(callsAfterFinalize.contains(failing),
+                                "the contributor is not called again while main stays at that commit"),
+                        () -> assertEquals(Optional.of(finalizedMain), mainAfterFinalize,
                                 "the finalize of another document is indexed"),
-                        () -> assertFalse(callsOfFinalize.contains(failing),
-                                "the contributor is not called again for the unchanged content"),
                         () -> assertEquals(Set.of(layout.finalized(), other, layout.working()),
                                 entriesAfterFinalize.keySet(), "main holds every document but the failing one"),
                         () -> assertEquals(changed,
                                 fixture.entries(StoreReferences.MAIN, layout.documents()).get(failing),
                                 "a changed content of the failing document calls the contributor again"));
             }
+        }
+
+        /**
+         * A document whose contributor threw, on a source that then gets a commit leaving every file of the document
+         * as it was: no changed path names the document, and its blob ids equal the record, so only the commit of the
+         * source tells the refresh to call the contributor again. The contributor accepts the content now, so the
+         * document is indexed with the content it failed with.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: a new commit of the source retries a failed document whose files are unchanged")
+        void newCommitOfTheSourceRetriesTheFailedDocument(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var poison = content();
+            var failing = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            var failingTree = merged(layout.main(), Map.of(path(failing, ".json"), poison));
+
+            try (var fixture = open(remote, layout)) {
+                fixture.recorder().poison = poison;
+                var failedAt = commit(remote.repository(), StoreReferences.MAIN, failingTree, layout.mainTip());
+                var writer = fixture.writer();
+                assertThrows(IllegalStateException.class, writer::fetch, "the contributor throws for the document");
+                assertDoesNotThrow(writer::fetch, "the next operation skips the recorded document");
+                fixture.recorder().reset();
+                assertDoesNotThrow(writer::fetch, "an operation that leaves the source where it is");
+                var callsWithoutMove = fixture.recorder().calls();
+                var entriesWithoutMove = fixture.entries(StoreReferences.MAIN, layout.documents());
+                fixture.recorder().poison = null;
+                var moved = commit(remote.repository(), StoreReferences.MAIN,
+                        merged(failingTree, Map.of(word() + ".txt", content())), failedAt);
+                fixture.recorder().reset();
+
+                assertDoesNotThrow(writer::fetch, "the retried contributor accepts the unchanged content");
+                var callsOfRetry = fixture.recorder().calls();
+                fixture.recorder().reset();
+                assertDoesNotThrow(writer::fetch, "the record is gone");
+
+                assertAll(
+                        () -> assertFalse(callsWithoutMove.contains(failing),
+                                "no retry while the source stays at the commit the document failed at"),
+                        () -> assertFalse(entriesWithoutMove.containsKey(failing), "the failing new document stays out"),
+                        () -> assertEquals(1, Collections.frequency(callsOfRetry, failing),
+                                "the new commit of the source calls the contributor once, the blob ids unchanged"),
+                        () -> assertEquals(poison,
+                                fixture.entries(StoreReferences.MAIN, layout.documents()).get(failing),
+                                "the document is indexed with the content it failed with"),
+                        () -> assertEquals(Optional.of(moved.name()), fixture.index().commitId(StoreReferences.MAIN),
+                                "main is published at its new tip"),
+                        () -> assertFalse(fixture.recorder().calls().contains(failing),
+                                "a document without a record is not called again while nothing changes"));
+            }
+        }
+
+        /**
+         * A contributor that throws again on the retry: the operation that mirrors the new commit of the source gets
+         * the exception once, the document is recorded at that commit, and the operation after it skips the document
+         * and publishes the source, as after the first failure.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: a contributor that throws again on the retry costs one operation, as before")
+        void retryThatThrowsAgainCostsOneOperation(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var poison = content();
+            var failing = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            var failingTree = merged(layout.main(), Map.of(path(failing, ".json"), poison));
+            Map<String, String> otherFiles = Map.of(path(other, ".json"), content());
+
+            try (var fixture = open(remote, layout)) {
+                fixture.recorder().poison = poison;
+                var failedAt = commit(remote.repository(), StoreReferences.MAIN, failingTree, layout.mainTip());
+                var writer = fixture.writer();
+                assertThrows(IllegalStateException.class, writer::fetch, "the contributor throws for the document");
+                assertDoesNotThrow(writer::fetch, "the next operation skips the recorded document");
+                var moved = commit(remote.repository(), StoreReferences.MAIN, merged(failingTree, otherFiles),
+                        failedAt);
+                fixture.recorder().reset();
+
+                var again = assertThrows(IllegalStateException.class, writer::fetch,
+                        "the retry reaches the caller of the operation that mirrored the new commit");
+                var callsOfRetry = fixture.recorder().calls();
+                var mainAfterRetry = fixture.index().commitId(StoreReferences.MAIN);
+                fixture.recorder().reset();
+                assertDoesNotThrow(writer::fetch, "the operation after the retry does not throw again");
+
+                assertAll(
+                        () -> assertEquals(poison, again.getMessage(), "the contributor's own exception"),
+                        () -> assertEquals(1, Collections.frequency(callsOfRetry, failing), "one retry"),
+                        () -> assertEquals(Optional.of(failedAt.name()), mainAfterRetry,
+                                "the index of the failed retry stays at the commit it was published at"),
+                        () -> assertFalse(fixture.recorder().calls().contains(failing),
+                                "the document recorded again is skipped at the commit it failed at"),
+                        () -> assertEquals(Optional.of(moved.name()), fixture.index().commitId(StoreReferences.MAIN),
+                                "one operation later main is published at its new tip"),
+                        () -> assertEquals(entry(otherFiles),
+                                fixture.entries(StoreReferences.MAIN, layout.documents()).get(other),
+                                "with the other new document"),
+                        () -> assertFalse(fixture.entries(StoreReferences.MAIN, layout.documents())
+                                .containsKey(failing), "the failing document stays out"));
+            }
+        }
+
+        /**
+         * The skip of a recorded document is seen: the refresh that skips it logs one {@code GIT_STORE-117} with the
+         * alias, the source and the key of the document, and no other record of that refresh names the document.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: a refresh that skips a recorded document logs one WARN naming it")
+        void skippedDocumentIsLoggedOnce(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var poison = content();
+            var failing = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            String identifier = GitStoreLogMessages.WARN.INDEX_DOCUMENT_SKIPPED.resolveIdentifierString();
+
+            try (var fixture = open(remote, layout)) {
+                fixture.recorder().poison = poison;
+                commit(remote.repository(), StoreReferences.MAIN,
+                        merged(layout.main(), Map.of(path(failing, ".json"), poison)), layout.mainTip());
+                var writer = fixture.writer();
+                assertThrows(IllegalStateException.class, writer::fetch, "the contributor throws for the document");
+                var skipsOfFailure = skips(identifier);
+                TestLoggerFactory.getTestHandler().clearRecords();
+
+                assertDoesNotThrow(writer::fetch, "the next operation skips the recorded document");
+
+                var skipped = skips(identifier);
+                String key = layout.documents().name() + "/" + failing.id();
+                List<String> naming = namingRecords(failing.id());
+                assertAll(
+                        () -> assertEquals(List.of(), skipsOfFailure, "the failing refresh skips nothing"),
+                        () -> assertEquals(1, skipped.size(), "one WARN for the one skipped document"),
+                        () -> assertTrue(skipped.getFirst().contains(writer.alias()), "it names the alias"),
+                        () -> assertTrue(skipped.getFirst().contains("source " + StoreReferences.MAIN + ","),
+                                "it names the source"),
+                        () -> assertTrue(skipped.getFirst().endsWith("document " + key),
+                                "it names the key of the document"),
+                        () -> assertEquals(skipped, naming, "no other record names the skipped document"));
+            }
+        }
+
+        /** The formatted messages of the WARN records that carry an identifier. */
+        private static List<String> skips(String identifier) {
+            List<String> skips = new ArrayList<>();
+            for (LogRecord logRecord : List.copyOf(TestLoggerFactory.getTestHandler().getRecords())) {
+                if (Level.WARNING.equals(logRecord.getLevel()) && formatted(logRecord).contains(identifier)) {
+                    skips.add(formatted(logRecord));
+                }
+            }
+            return skips;
+        }
+
+        /** The formatted messages of the records of every level that name a text. */
+        private static List<String> namingRecords(String text) {
+            List<String> naming = new ArrayList<>();
+            for (LogRecord logRecord : List.copyOf(TestLoggerFactory.getTestHandler().getRecords())) {
+                if (formatted(logRecord).contains(text)) {
+                    naming.add(formatted(logRecord));
+                }
+            }
+            return naming;
+        }
+
+        private static String formatted(LogRecord logRecord) {
+            return new SimpleFormatter().formatMessage(logRecord);
         }
 
         /**
@@ -1234,8 +1417,8 @@ class StoreIndexTest {
         /**
          * The restoring refresh of {@link #failingDocumentRestoredBeforeTheNextRefreshDropsItsRecord} ends at another
          * document whose contributor throws: the record of the restored document is dropped before that contributor is
-         * called, so the next refresh, which reads the failing content come back, calls the contributor for it, while
-         * the other document, unchanged, is skipped.
+         * called, so the next refresh, which reads the failing content come back, calls the contributor for it. That
+         * refresh reads {@code main} at a new commit, so the other document, unchanged, is retried as well.
          */
         @Test
         @DisplayName("GDR-STORE-9: a restored document drops its record also when another document throws first")
@@ -1275,13 +1458,14 @@ class StoreIndexTest {
                         () -> assertEquals(Optional.of(changedAgain.name()),
                                 fixture.index().commitId(StoreReferences.MAIN),
                                 "main is indexed at the failing content come back"),
-                        () -> assertEquals(List.of(failing), fixture.recorder().calls(),
-                                "the contributor is called for the content come back and not for the other document"),
+                        () -> assertEquals(List.of(failing, other), fixture.recorder().calls(),
+                                "the contributor is called for the content come back, then once for the other document"),
                         () -> assertEquals(entry(filesOf(failing, failingTree)),
                                 fixture.entries(StoreReferences.MAIN, layout.documents()).get(failing),
                                 "the entry is that of the content come back"),
-                        () -> assertFalse(fixture.entries(StoreReferences.MAIN, layout.documents()).containsKey(other),
-                                "the other document, unchanged, stays out"));
+                        () -> assertEquals(entry(otherFiles),
+                                fixture.entries(StoreReferences.MAIN, layout.documents()).get(other),
+                                "the other document, unchanged, is retried by the new commit of main"));
             }
         }
 
@@ -2207,6 +2391,52 @@ class StoreIndexTest {
                         () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, identifier),
                         () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                                 ExplicitSave.BlobTooLargeException.class.getSimpleName()));
+            }
+        }
+
+        /**
+         * A file the contributor does not read is not opened: a blob above the bound the index reads every blob with
+         * leaves the source readable, the contributor is handed the other file only, and a changed blob id of the
+         * unread file still passes the document again.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: a file its contributor does not read is not opened and still counts as content")
+        void unreadFileIsNotOpened(@Remote LocalRemote remote) {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var recorder = new Recorder();
+            var suffix = "/" + word() + ".bin";
+            recorder.unreadSuffix = suffix;
+            var read = path(layout.working(), ".json");
+            var unread = path(layout.working(), suffix);
+            var text = content();
+            var events = new StoreEvents(updates -> {
+                // no listeners
+            });
+
+            try (var index = direct(repository, layout, recorder, events)) {
+                var before = tip(index, layout.workingBranch());
+                var oversized = commit(repository, layout.workingBranch(), merged(layout.workingTree(),
+                        Map.of(read, text, unread, "x".repeat(ExplicitSave.BLOB_LIMIT + 1))), before);
+                recorder.reset();
+                recorder.handed.clear();
+                events.emit(List.of(new StoreEvents.Update(layout.workingBranch(), before.name(), oversized.name())));
+                var handedFirst = List.copyOf(recorder.handed);
+                var entryFirst = index.entries(layout.workingBranch(), layout.documents()).get(layout.working());
+                var changed = commit(repository, layout.workingBranch(), merged(layout.workingTree(),
+                        Map.of(read, text, unread, content())), oversized);
+                recorder.reset();
+
+                events.emit(List.of(new StoreEvents.Update(layout.workingBranch(), oversized.name(), changed.name())));
+
+                assertAll(
+                        () -> assertEquals(List.of(Set.of(read)), handedFirst,
+                                "the contributor is handed the file it reads, not the other"),
+                        () -> assertEquals(text, entryFirst, "the entry of the file read"),
+                        () -> assertEquals(changed, tip(index, layout.workingBranch()),
+                                "the source is read although a file of it is above the bound"),
+                        () -> assertEquals(List.of(layout.working()), recorder.calls(),
+                                "a changed unread file passes the document again"));
             }
         }
 
