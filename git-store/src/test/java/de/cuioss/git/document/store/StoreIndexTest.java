@@ -358,6 +358,17 @@ class StoreIndexTest {
         return open(remote, layout, Duration.ofMinutes(Generators.integers(1, 60).next()), new Recorder());
     }
 
+    /** The writer and its index over another contributor than the recorder, which stays unused. */
+    private Fixture open(LocalRemote remote, Layout layout, IndexContributor<String> contributor) {
+        var opened = open(remote, layout, Duration.ofMinutes(Generators.integers(1, 60).next()), new Recorder());
+        opened.index().close();
+        Map<DocumentCollection, IndexContributor<String>> contributors = new LinkedHashMap<>();
+        contributors.put(layout.documents(), contributor);
+        contributors.put(layout.numbered(), contributor);
+        return new Fixture(opened.writer(), opened.operations(), value(StoreIndex.open(opened.writer(), contributors)),
+                opened.recorder());
+    }
+
     private Fixture open(LocalRemote remote, Layout layout, Duration interval, Recorder recorder) {
         var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
         var gitDir = temp.resolve(word() + ".git");
@@ -1830,6 +1841,79 @@ class StoreIndexTest {
     @Nested
     @DisplayName("Serialisation, retry and log (GDR-STORE-9, GDR-NFR-3)")
     class Robustness {
+
+        /**
+         * The two orders of the lock of a subscription and the lock of the indexes, run against each other: a listener,
+         * which holds its subscription, fetches and so waits for the lock of the indexes; a contributor, which holds
+         * the lock of the indexes, fetches a move of the listener's branch. The contributor's thread does not wait for
+         * the subscription, so both operations end, and the thread that holds the subscription delivers the move the
+         * contributor's fetch brought.
+         */
+        @Test
+        @DisplayName("GDR-STORE-10: a listener that fetches and a contributor that fetches do not wait for each other")
+        void listenerAndContributorThatFetchDoNotDeadlock(@Remote LocalRemote remote) throws Exception {
+            var layout = layout(remote.repository());
+            var target = layout.workingBranch();
+            var gate = new Gate();
+            var inListener = new CountDownLatch(1);
+            var inContributor = new CountDownLatch(1);
+            var contributorSeen = new AtomicBoolean();
+            var contributingThread = new AtomicReference<@Nullable Thread>();
+            List<String> handed = Collections.synchronizedList(new ArrayList<>());
+            var workingTip = remote.repository().resolve(target);
+
+            try (var fixture = open(remote, layout, gate);
+                 var subscription = fixture.writer().subscribe(target, (branch, commitId) -> {
+                     handed.add(commitId);
+                     if (handed.size() == 1) {
+                         inListener.countDown();
+                         try {
+                             contributorSeen.set(inContributor.await(WAIT_SECONDS, TimeUnit.SECONDS));
+                             ThreadStates.awaitParkedOrEnded(Objects.requireNonNull(contributingThread.get()),
+                                     WAIT_SECONDS);
+                         } catch (InterruptedException _) {
+                             Thread.currentThread().interrupt();
+                         }
+                         fixture.writer().fetch();
+                     }
+                 })) {
+                var writer = fixture.writer();
+                var first = commit(remote.repository(), target,
+                        merged(layout.workingTree(), Map.of(word() + ".txt", content())), workingTip);
+                var second = new AtomicReference<@Nullable ObjectId>();
+                Thread listening = new Thread(writer::fetch, "listening");
+                Thread contributing = new Thread(writer::fetch, "contributing");
+                listening.setDaemon(true);
+                contributing.setDaemon(true);
+                contributingThread.set(contributing);
+                listening.start();
+                boolean listenerEntered = inListener.await(WAIT_SECONDS, TimeUnit.SECONDS);
+                var mainMoved = commit(remote.repository(), StoreReferences.MAIN, merged(layout.main(),
+                        Map.of(path(layout.finalized(), ".json"), content())), layout.mainTip());
+                gate.runOnce(() -> {
+                    inContributor.countDown();
+                    second.set(commit(remote.repository(), target,
+                            merged(layout.workingTree(), Map.of(word() + ".txt", content())), first));
+                    writer.fetch();
+                });
+
+                contributing.start();
+                listening.join(TimeUnit.SECONDS.toMillis(3 * WAIT_SECONDS));
+                contributing.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+
+                assertAll(
+                        () -> assertTrue(listenerEntered, "the listener is inside its call, its subscription held"),
+                        () -> assertTrue(contributorSeen.get(),
+                                "the contributor is inside its call, the lock of the indexes held"),
+                        () -> assertFalse(listening.isAlive(), "the operation whose listener fetches ends"),
+                        () -> assertFalse(contributing.isAlive(), "the operation whose contributor fetches ends"),
+                        () -> assertEquals(List.of(first.name(), Objects.requireNonNull(second.get()).name()),
+                                List.copyOf(handed),
+                                "the move the contributor's fetch brought is delivered once, after the first"),
+                        () -> assertEquals(mainMoved, tip(fixture.index(), StoreReferences.MAIN),
+                                "the index holds main as the contributor's operation fetched it"));
+            }
+        }
 
         /**
          * A refresh that will end stale is blocked inside the contributor on {@code main}, the last source it reads, after
