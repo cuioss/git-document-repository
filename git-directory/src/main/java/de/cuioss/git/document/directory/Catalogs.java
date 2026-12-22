@@ -100,6 +100,9 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
     /** What a failed read is logged as. */
     private static final String WHAT = "catalogs";
 
+    /** The name of the argument that names a catalog, for the null checks. */
+    private static final String CATALOG_ARGUMENT = "catalog";
+
     private final DirectoryConfiguration configuration;
 
     /** The published state, holding {@code null} until attached; a read is published whole. */
@@ -480,7 +483,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      */
     @Override
     public StoreResult<Boolean> resolve(String catalog, String id) {
-        Objects.requireNonNull(catalog, "catalog");
+        Objects.requireNonNull(catalog, CATALOG_ARGUMENT);
         Objects.requireNonNull(id, "id");
         Published current = state.get();
         StoreResult<Boolean> unavailable = unavailable(current);
@@ -561,7 +564,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      * @throws NullPointerException if {@code catalog} is {@code null}
      */
     public DirectoryResult<CatalogTexts> texts(String catalog) {
-        Objects.requireNonNull(catalog, "catalog");
+        Objects.requireNonNull(catalog, CATALOG_ARGUMENT);
         Published current = state.get();
         StoreResult<CatalogTexts> unavailable = unavailable(current);
         if (unavailable != null) {
@@ -589,7 +592,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      * @throws NullPointerException if {@code catalog} is {@code null}
      */
     public Optional<TagCatalog> tagCatalog(String catalog) {
-        return configuration.tagCatalog(Objects.requireNonNull(catalog, "catalog"));
+        return configuration.tagCatalog(Objects.requireNonNull(catalog, CATALOG_ARGUMENT));
     }
 
     /**

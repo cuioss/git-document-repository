@@ -32,6 +32,8 @@ import java.util.Optional;
  */
 public record Translations(Map<String, String> names, Map<String, String> descriptions) {
 
+    private static final String LANGUAGE = "language";
+
     private static final Translations NONE = new Translations(Map.of(), Map.of());
 
     /**
@@ -48,7 +50,7 @@ public record Translations(Map<String, String> names, Map<String, String> descri
 
     private static Map<String, String> copy(Map<String, String> source) {
         Map<String, String> copy = new LinkedHashMap<>();
-        source.forEach((language, text) -> copy.put(Objects.requireNonNull(language, "language"),
+        source.forEach((language, text) -> copy.put(Objects.requireNonNull(language, LANGUAGE),
                 Objects.requireNonNull(text, "text")));
         return Collections.unmodifiableMap(copy);
     }
@@ -70,7 +72,7 @@ public record Translations(Map<String, String> names, Map<String, String> descri
      * @throws NullPointerException if {@code language} is {@code null}
      */
     public Optional<String> name(String language) {
-        return Optional.ofNullable(names.get(Objects.requireNonNull(language, "language")));
+        return Optional.ofNullable(names.get(Objects.requireNonNull(language, LANGUAGE)));
     }
 
     /**
@@ -81,6 +83,6 @@ public record Translations(Map<String, String> names, Map<String, String> descri
      * @throws NullPointerException if {@code language} is {@code null}
      */
     public Optional<String> description(String language) {
-        return Optional.ofNullable(descriptions.get(Objects.requireNonNull(language, "language")));
+        return Optional.ofNullable(descriptions.get(Objects.requireNonNull(language, LANGUAGE)));
     }
 }

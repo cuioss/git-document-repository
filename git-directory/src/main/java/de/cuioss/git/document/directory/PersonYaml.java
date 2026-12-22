@@ -620,7 +620,6 @@ final class PersonYaml {
         }
     }
 
-    /** Appends the key {@code image} with its format and blob id, nothing for no image. */
     /** Appends the tags as a block sequence of quoted strings; nothing for an entry without tags. */
     private static void appendTags(StringBuilder text, List<String> tags) {
         if (tags.isEmpty()) {
@@ -632,6 +631,7 @@ final class PersonYaml {
         }
     }
 
+    /** Appends the key {@code image} with its format and blob id, nothing for no image. */
     private static void appendImage(StringBuilder text, PersonEntry.@Nullable Image image) {
         if (image == null) {
             return;

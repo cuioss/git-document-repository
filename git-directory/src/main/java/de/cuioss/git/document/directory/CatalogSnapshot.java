@@ -358,16 +358,6 @@ final class CatalogSnapshot {
     }
 
     /**
-     * Tells whether a catalog was read as unreadable.
-     *
-     * @param catalog the name of the catalog
-     * @return whether a file of it broke a rule
-     */
-    boolean unreadable(String catalog) {
-        return unreadableCatalogs.contains(catalog);
-    }
-
-    /**
      * Returns the own texts of a catalog.
      *
      * @param catalog the name of the catalog

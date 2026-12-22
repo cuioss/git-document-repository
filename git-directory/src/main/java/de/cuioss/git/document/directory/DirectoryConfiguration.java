@@ -189,7 +189,7 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
         Objects.requireNonNull(configuration, "configuration");
         try {
             if (!configuration.containsKey(SECTION)) {
-                throw new Malformed(KEY_REPOSITORY + ": missing key");
+                throw new Malformed(KEY_REPOSITORY + MISSING_KEY);
             }
             if (!(configuration.get(SECTION) instanceof Map<?, ?> section)) {
                 throw new Malformed(SECTION + ": not a mapping");
@@ -216,7 +216,7 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
     /** Checks an alias. */
     private static String alias(@Nullable Object value, String key) {
         if (value == null) {
-            throw new Malformed(key + ": missing key");
+            throw new Malformed(key + MISSING_KEY);
         }
         if (!(value instanceof String text) || !NAME.matcher(text).matches()) {
             throw new Malformed(key + ": not an alias of the form [a-z0-9-]+");
