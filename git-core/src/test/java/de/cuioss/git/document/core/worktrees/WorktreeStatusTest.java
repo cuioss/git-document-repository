@@ -16,6 +16,7 @@
 package de.cuioss.git.document.core.worktrees;
 
 import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.name;
+import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.symbolicLink;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -205,7 +206,7 @@ class WorktreeStatusTest {
                     var ignored = name();
                     exclude(root, ignored);
                     // the target is an empty directory, which no status reports
-                    Files.createSymbolicLink(root.resolve(ignored), Files.createDirectories(root.resolve(name()))
+                    symbolicLink(root.resolve(ignored), Files.createDirectories(root.resolve(name()))
                             .getFileName());
                     return ignored;
                 }

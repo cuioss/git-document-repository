@@ -16,6 +16,7 @@
 package de.cuioss.git.document.core.worktrees;
 
 import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.name;
+import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.symbolicLink;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -323,6 +324,36 @@ class CommitListedPathsTest {
     }
 
     @Test
+    @DisplayName("GDR-CORE-20: the staging changes no entry outside the listed paths, also when a directory became a link after the rules ran")
+    void stagingKeepsUnlistedEntries(@LocalRepository Repository source) throws Exception {
+        var main = JGitWorktreeOperationsTest.mainTree(source, temp);
+        var root = main.root();
+        var directory = name();
+        var listed = directory + "/" + name();
+        var unlisted = directory + "/" + name();
+        Files.createDirectories(root.resolve(directory));
+        Files.writeString(root.resolve(listed), content());
+        Files.writeString(root.resolve(unlisted), content());
+        commitAll(root);
+        // a change staged outside the list, which stays as it is staged
+        edit(root.resolve(unlisted));
+        stage(root, unlisted);
+        var expected = new ArrayList<>(index(root));
+        expected.removeIf(entry -> entry.startsWith(listed + " "));
+        // the working tree changes its shape as another writer would change it between the rules and the staging
+        Files.delete(root.resolve(listed));
+        Files.delete(root.resolve(unlisted));
+        Files.delete(root.resolve(directory));
+        symbolicLink(root.resolve(directory), Files.createDirectories(root.resolve(name())).getFileName());
+
+        try (Git git = Git.open(root.toFile())) {
+            ListedPaths.stage(git, git.getRepository().readDirCache(), List.of(listed));
+        }
+
+        assertEquals(expected, index(root), "the listed path left the index, every other entry is as it was staged");
+    }
+
+    @Test
     @DisplayName("GDR-CORE-20: a symbolic link to a directory is a file: the link is committed, not what it points to")
     void linkToDirectoryIsAFile(@LocalRepository Repository source) throws Exception {
         var main = JGitWorktreeOperationsTest.mainTree(source, temp);
@@ -330,7 +361,7 @@ class CommitListedPathsTest {
         var link = name();
         Files.createDirectories(main.root().resolve(directory));
         Files.writeString(main.root().resolve(directory).resolve(name()), content());
-        Files.createSymbolicLink(main.root().resolve(link), Path.of(directory));
+        symbolicLink(main.root().resolve(link), Path.of(directory));
         var expected = new TreeMap<>(tree(main.root(), Constants.HEAD));
 
         var result = operations.commit(input(main.root(), link));
@@ -361,7 +392,7 @@ class CommitListedPathsTest {
         Files.delete(main.root().resolve(second).getParent());
         Files.delete(main.root().resolve(first));
         Files.delete(main.root().resolve(directory));
-        Files.createSymbolicLink(main.root().resolve(directory), Path.of(target));
+        symbolicLink(main.root().resolve(directory), Path.of(target));
         var expected = new TreeMap<>(tree(main.root(), Constants.HEAD));
         expected.remove(first);
         expected.remove(second);

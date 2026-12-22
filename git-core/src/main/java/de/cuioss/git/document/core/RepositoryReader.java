@@ -20,7 +20,9 @@ import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -58,6 +60,7 @@ import org.eclipse.jgit.treewalk.TreeWalk;
 import org.eclipse.jgit.treewalk.filter.AndTreeFilter;
 import org.eclipse.jgit.treewalk.filter.PathFilter;
 import org.eclipse.jgit.treewalk.filter.TreeFilter;
+import org.eclipse.jgit.util.RawParseUtils;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -671,6 +674,9 @@ public final class RepositoryReader {
      * {@code MergeBaseGenerator} takes the commits from a queue ordered by commit time alone, in which commits of one
      * commit time keep the order they were entered in, and that depends on the order of the two start commits; the
      * list is therefore sorted here. A caller that needs one merge base takes the first.
+     * <p>
+     * The commit times of several merge bases are compared in 64 bits, read from the commit objects: JGit 8.0.0
+     * {@code RevCommit.getCommitTime} holds the time in an {@code int}, in which a time after 2038-01-19 is negative.
      *
      * @param reader the caller's reader, left open
      * @param one    a commit, or a tag peeled to its commit, which names the exception
@@ -694,10 +700,32 @@ public final class RepositoryReader {
             for (Optional<RevCommit> next = next(bases, one); next.isPresent(); next = next(bases, one)) {
                 found.add(next.get());
             }
-            found.sort(Comparator.comparingInt(RevCommit::getCommitTime).reversed()
-                    .thenComparing(Comparator.<RevCommit>naturalOrder()));
-            return found.stream().map(RevCommit::copy).toList();
+            List<ObjectId> ids = new ArrayList<>(found.stream().map(RevCommit::copy).toList());
+            if (ids.size() > 1) {
+                Map<ObjectId, Long> times = commitTimes(reader, ids);
+                ids.sort(Comparator.<ObjectId, Long>comparing(times::get).reversed()
+                        .thenComparing(Comparator.naturalOrder()));
+            }
+            return List.copyOf(ids);
         }
+    }
+
+    /**
+     * The commit time of each commit in 64 bits, by the rule of JGit 8.0.0 {@code RevCommit.parseCanonical}, which
+     * keeps the result in an {@code int}: the number after the address of the committer line, and 0 for a commit
+     * without such a line.
+     */
+    private static Map<ObjectId, Long> commitTimes(ObjectReader reader, List<ObjectId> commits) throws IOException {
+        Map<ObjectId, Long> times = new HashMap<>();
+        try (RevWalk bodies = walk(reader)) {
+            for (ObjectId id : commits) {
+                byte[] raw = parseCommit(bodies, id).getRawBuffer();
+                int committer = RawParseUtils.committer(raw, 0);
+                times.put(id, committer < 0 ? 0L
+                        : RawParseUtils.parseLongBase10(raw, RawParseUtils.nextLF(raw, committer, '>'), null));
+            }
+        }
+        return times;
     }
 
     /**

@@ -930,7 +930,7 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 if (refused.isPresent()) {
                     return refused.get();
                 }
-                ListedPaths.stage(git, paths);
+                ListedPaths.stage(git, before, paths);
                 List<String> differing = ListedPaths.differing(repository, previous, paths);
                 if (differing.isEmpty()) {
                     return nothingToCommit(repository, before);
@@ -949,7 +949,8 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, input.root().toString());
         } catch (GitAPIException | IOException | JGitInternalException | NoWorkTreeException
                 | IllegalArgumentException e) {
-            // IllegalArgumentException: an invalid working-tree configuration value the staging reads
+            // IllegalArgumentException: an invalid working-tree configuration value the staging reads, or a head file
+            // of a merge, cherry-pick or revert that holds no object id
             return failure(e);
         }
     }

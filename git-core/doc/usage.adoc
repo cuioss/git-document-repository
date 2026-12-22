@@ -496,7 +496,8 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 * *Exclusive use of a working tree.* The caller of `worktreeRemove` and `releaseBranchReservation` guarantees that no
   other writer uses the working tree or the branch until the call returns. The caller of `commit` guarantees the same
   for the index: a call that finds nothing to commit writes the index back as it read it, and an entry another process
-  staged during the call is lost (xref:design.adoc#GDR-CORE-20[Design, GDR-CORE-20]).
+  staged during the call is lost. A change of the working tree during a commit of listed paths changes no entry of the
+  index outside them (xref:design.adoc#GDR-CORE-20[Design, GDR-CORE-20]).
 
 == Known gaps
 

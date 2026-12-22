@@ -67,7 +67,7 @@ class RepositoryReaderMergeBaseTest {
     }
 
     /** Writes a commit with one generated file and the given commit time, without moving any reference. */
-    private static ObjectId commitAt(Repository repository, int seconds, ObjectId... parents) throws IOException {
+    private static ObjectId commitAt(Repository repository, long seconds, ObjectId... parents) throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             var tree = new TreeFormatter();
             tree.append(TestCommits.name(), FileMode.REGULAR_FILE, inserter.insert(Constants.OBJ_BLOB,
@@ -93,9 +93,9 @@ class RepositoryReaderMergeBaseTest {
      * @param left  the commit time of the first middle commit
      * @param right the commit time of the second middle commit
      */
-    private static CrissCross crissCross(Repository repository, int left, int right) throws IOException {
-        int root = Math.min(left, right) - 10;
-        int merges = Math.max(left, right) + 10;
+    private static CrissCross crissCross(Repository repository, long left, long right) throws IOException {
+        long root = Math.min(left, right) - 10;
+        long merges = Math.max(left, right) + 10;
         ObjectId base = commitAt(repository, root);
         ObjectId first = commitAt(repository, left, base);
         ObjectId second = commitAt(repository, right, base);
@@ -184,6 +184,29 @@ class RepositoryReaderMergeBaseTest {
         int time = start();
         var older = crissCross(repository, time, time + 100);
         var newer = crissCross(repository, time + 100, time);
+
+        assertAll(
+                () -> assertEquals(GitResult.ok(older.second().name()),
+                        reader.mergeBase(repository, older.oneMerge().name(), older.otherMerge().name()),
+                        "the second middle commit is the newer one"),
+                () -> assertEquals(GitResult.ok(older.second().name()),
+                        reader.mergeBase(repository, older.otherMerge().name(), older.oneMerge().name()),
+                        "with the arguments swapped"),
+                () -> assertEquals(GitResult.ok(newer.first().name()),
+                        reader.mergeBase(repository, newer.oneMerge().name(), newer.otherMerge().name()),
+                        "the first middle commit is the newer one"),
+                () -> assertEquals(GitResult.ok(newer.first().name()),
+                        reader.mergeBase(repository, newer.otherMerge().name(), newer.oneMerge().name()),
+                        "with the arguments swapped"));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-17: commit times beyond 32 bits are compared in full")
+    void commitTimesBeyond32Bits(@InMemory Repository repository) throws Exception {
+        // JGit 8.0.0 RevCommit.getCommitTime holds the time in an int, in which the second of these is negative
+        long last = Integer.MAX_VALUE;
+        var older = crissCross(repository, last, last + 1);
+        var newer = crissCross(repository, last + 1, last);
 
         assertAll(
                 () -> assertEquals(GitResult.ok(older.second().name()),

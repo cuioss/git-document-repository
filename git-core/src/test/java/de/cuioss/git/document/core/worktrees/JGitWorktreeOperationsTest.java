@@ -1674,7 +1674,7 @@ class JGitWorktreeOperationsTest {
      * @param target the path the link points to
      * @return the link
      */
-    private static Path symbolicLink(Path link, Path target) {
+    static Path symbolicLink(Path link, Path target) {
         try {
             return Files.createSymbolicLink(link, target);
         } catch (UnsupportedOperationException | IOException e) {

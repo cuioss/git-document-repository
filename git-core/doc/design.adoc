@@ -1620,7 +1620,8 @@ The package-private `ListedPaths` holds the rules. They follow from how JGit 8.0
 * `CommitCommand.call` adds the merge heads as parents in the state `MERGING_RESOLVED`, and in the states
   `REBASING_MERGE` and `REBASING_INTERACTIVE` when the repository holds merge heads (`isMergeDuringRebase`), and it
   clears the head of a cherry-pick or a revert, also with `setOnly`. A commit of listed paths would conclude the
-  operation with a part of its changes.
+  operation with a part of its changes. What it concludes is a head the repository holds, so the rule reads the heads
+  (`Repository.readMergeHeads`, `readCherryPickHead`, `readRevertHead`) and names no repository state.
 * `AddCommand.call` reaches a directory of the index as a prefix of a listed path below it. When the working tree
   holds a file or a symbolic link there (`isDirectoryFileConflict`), it adds that entry and drops every entry below
   the directory, so it stages paths that are not listed (`parentDirectoryReplaced` shows the index changed when the
@@ -1665,13 +1666,21 @@ refused: the commit carries its deletion (`deletionBelowADeletedDirectory`).
 |has an index entry of a stage above 0 at it or below it.
 |`CONFLICT`
 |none: the detail is `paths: a merge, cherry-pick or revert is in progress`
-|is listed while the repository state is `MERGING`, `MERGING_RESOLVED`, `CHERRY_PICKING`, `CHERRY_PICKING_RESOLVED`,
-`REVERTING` or `REVERTING_RESOLVED`, or `REBASING_MERGE` or `REBASING_INTERACTIVE` while the repository holds merge
-heads (`mergeDuringRebase`). Without listed paths `commit` concludes a merge (`withoutListedPaths`).
+|is listed while the repository holds merge heads, the head of a cherry-pick or the head of a revert
+(`MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`), whatever state JGit names: also within a rebase
+(`mergeDuringRebase`) and in a state in which `CommitCommand` would leave the head (`headOfAnOperation`). A head file
+that holds no object id is `FAILED`. Without listed paths `commit` concludes a merge (`withoutListedPaths`).
 |===
 
 The rules are checked in the order of the table: the file system and the tracked entries of every path first, then the
-conflicts, then the state of the repository.
+conflicts, then the heads of an operation.
+
+The rules run before `AddCommand` reads the working tree. A writer of the working tree can replace a directory above a
+listed path by a file or a link in between, and `AddCommand` then stages that entry and drops the entries below it.
+After the staging, `ListedPaths.stage` therefore compares every entry that is neither at a listed path nor below one
+with the index read before the call and, when one differs, writes those entries back as they were, under the lock of
+the index (`stagingKeepsUnlistedEntries`). The listed path is then committed as the working tree holds it at the
+commit.
 
 A change between a file and a directory at one path is thus committed with every change, not by a listed path. The
 exception is a symbolic link that replaced a tracked directory: `AddCommand.call` does not walk into a directory of the
@@ -1877,7 +1886,10 @@ Requirement: xref:../../doc/requirements/git-core.adoc#GDR-CORE-17[GDR-CORE-17].
   `revision` or `other`.
 
 A history with a criss-cross merge has more than one merge base. The list is sorted by commit time, newest first, and
-among equal commit times by commit id, lowest first. The rule depends on neither the order of the arguments nor the
+among equal commit times by commit id, lowest first. The commit times of several merge bases are read from the commit
+objects in 64 bits, by the rule of `RevCommit.parseCanonical`
+(link:{jgit-src}/revwalk/RevCommit.java[`RevCommit`]): JGit 8.0.0 holds the commit time in an `int`, in which a time
+after 2038-01-19 is negative (`commitTimesBeyond32Bits`). The rule depends on neither the order of the arguments nor the
 run. The order in which JGit 8.0.0 `MergeBaseGenerator` returns them
 (link:{jgit-src}/revwalk/MergeBaseGenerator.java[`MergeBaseGenerator`]) is not that rule: without the sort,
 `lowestIdAmongEqualTimes` fails. Two revisions of one commit, and a commit with one of its descendants, have that commit as their merge base.

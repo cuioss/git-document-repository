@@ -23,9 +23,11 @@ import static de.cuioss.git.document.core.worktrees.CommitListedPathsTest.index;
 import static de.cuioss.git.document.core.worktrees.CommitListedPathsTest.input;
 import static de.cuioss.git.document.core.worktrees.CommitListedPathsTest.stage;
 import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.name;
+import static de.cuioss.git.document.core.worktrees.JGitWorktreeOperationsTest.symbolicLink;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -161,7 +163,7 @@ class CommitListedPathsRefusalTest {
         var file = name();
         Files.writeString(outside.resolve(file), content());
         var link = name();
-        Files.createSymbolicLink(main.root().resolve(link), outside);
+        symbolicLink(main.root().resolve(link), outside);
         edit(main.root().resolve(edited));
         var before = index(main.root());
 
@@ -181,7 +183,7 @@ class CommitListedPathsRefusalTest {
         var main = JGitWorktreeOperationsTest.mainTree(source, temp);
         var edited = main.files().getFirst();
         var link = name();
-        Files.createSymbolicLink(main.root().resolve(link), Path.of(name()));
+        symbolicLink(main.root().resolve(link), Path.of(name()));
         edit(main.root().resolve(edited));
         var before = index(main.root());
 
@@ -200,7 +202,7 @@ class CommitListedPathsRefusalTest {
         var link = name();
         Files.createDirectories(main.root().resolve(directory));
         Files.writeString(main.root().resolve(directory).resolve(file), content());
-        Files.createSymbolicLink(main.root().resolve(link), Path.of(directory));
+        symbolicLink(main.root().resolve(link), Path.of(directory));
         var before = index(main.root());
 
         var result = operations.commit(input(main.root(), link + "/" + file));
@@ -283,7 +285,7 @@ class CommitListedPathsRefusalTest {
         if (link) {
             var target = name();
             Files.createDirectories(root.resolve(target));
-            Files.createSymbolicLink(root.resolve(tracked.directory()), Path.of(target));
+            symbolicLink(root.resolve(tracked.directory()), Path.of(target));
         } else {
             Files.writeString(root.resolve(tracked.directory()), content());
         }
@@ -294,6 +296,55 @@ class CommitListedPathsRefusalTest {
         var result = operations.commit(input(root, edited, tracked.first()));
 
         assertRefused(root, GitOutcome.PATH_REFUSED, ListedPaths.PARENT_NO_DIRECTORY, before, head, result);
+    }
+
+    @ParameterizedTest(name = "GDR-CORE-20: {0}")
+    @ValueSource(strings = {Constants.MERGE_HEAD, Constants.CHERRY_PICK_HEAD, Constants.REVERT_HEAD})
+    @DisplayName("GDR-CORE-20: listed paths are refused while the repository holds the head of a merge, cherry-pick or revert, whatever state JGit names")
+    void headOfAnOperation(String headFile, @LocalRepository Repository source) throws Exception {
+        var main = JGitWorktreeOperationsTest.mainTree(source, temp);
+        var edited = main.files().getFirst();
+        edit(main.root().resolve(edited));
+        var head = head(main.root());
+        Path gitDir;
+        try (Git git = Git.open(main.root().toFile())) {
+            gitDir = git.getRepository().getDirectory().toPath();
+        }
+        // JGit 8.0.0 Repository.getRepositoryState names REBASING for this directory, whatever head file exists
+        Files.createDirectories(gitDir.resolve("rebase-apply"));
+        Files.writeString(gitDir.resolve(headFile), head + "\n");
+        var before = index(main.root());
+
+        var result = operations.commit(input(main.root(), edited));
+
+        assertAll(
+                () -> assertEquals(GitResult.of(GitOutcome.CONFLICT, ListedPaths.OPERATION_IN_PROGRESS), result,
+                        "refused"),
+                () -> assertEquals(before, index(main.root()), "nothing was staged"),
+                () -> assertEquals(head, head(main.root()), "no commit was made"),
+                () -> assertTrue(Files.exists(gitDir.resolve(headFile)), "the head of the operation is kept"));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-20: a head file that holds no object id ends listed paths as FAILED, nothing staged")
+    void headFileWithoutAnId(@LocalRepository Repository source) throws Exception {
+        var main = JGitWorktreeOperationsTest.mainTree(source, temp);
+        var edited = main.files().getFirst();
+        edit(main.root().resolve(edited));
+        var head = head(main.root());
+        try (Git git = Git.open(main.root().toFile())) {
+            Files.writeString(git.getRepository().getDirectory().toPath().resolve(Constants.CHERRY_PICK_HEAD),
+                    name());
+        }
+        var before = index(main.root());
+
+        var result = operations.commit(input(main.root(), edited));
+
+        assertAll(
+                () -> assertEquals(GitResult.of(GitOutcome.FAILED, "InvalidObjectIdException"), result,
+                        "JGit 8.0.0 Repository.readCherryPickHead throws for it"),
+                () -> assertEquals(before, index(main.root()), "nothing was staged"),
+                () -> assertEquals(head, head(main.root()), "no commit was made"));
     }
 
     @ParameterizedTest(name = "GDR-CORE-20: interactive rebase={0}")
@@ -462,7 +513,7 @@ class CommitListedPathsRefusalTest {
         conflict(main, conflicting);
         Files.delete(main.root().resolve(conflicting));
         Files.delete(main.root().resolve(directory));
-        Files.createSymbolicLink(main.root().resolve(directory), Path.of(name()));
+        symbolicLink(main.root().resolve(directory), Path.of(name()));
         edit(main.root().resolve(edited));
         var before = index(main.root());
         var head = head(main.root());

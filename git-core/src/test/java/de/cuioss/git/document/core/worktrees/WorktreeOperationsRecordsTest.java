@@ -35,6 +35,7 @@ import de.cuioss.git.document.core.worktrees.WorktreeOperations.Worktree;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeAddInput;
 import de.cuioss.git.document.core.worktrees.WorktreeOperations.WorktreeStatus;
 import de.cuioss.test.generator.Generators;
+import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -50,8 +51,11 @@ import org.junit.jupiter.api.function.Executable;
 @DisplayName("WorktreeOperations value records")
 class WorktreeOperationsRecordsTest {
 
+    /** No text twice, so that generated paths of one test never collide. */
+    private static final TypedGenerator<String> TEXTS = Generators.uniqueValues(Generators.letterStrings(1, 20));
+
     private static String text() {
-        return Generators.letterStrings(1, 20).next();
+        return TEXTS.next();
     }
 
     private static Path path() {

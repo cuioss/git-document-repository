@@ -169,7 +169,7 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-15[GDR-CORE-15].
 * The commit of <<GDR-CORE-13>> must take a list of paths. Without a listed path it must carry every change of the
   working tree.
 * With listed paths it must carry the changes of those paths and no other. An entry of the index outside them must not
-  be committed and must stay staged.
+  be committed and must stay staged as it is, also when the working tree changes during the call.
 * A listed path must be refused, before anything is staged, when it:
 ** is not repository-relative or leaves the working tree;
 ** is a directory;
@@ -180,7 +180,7 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-15[GDR-CORE-15].
 * A symbolic link that replaced a tracked directory must be staged as the link, and the entries of the directory must
   leave the index.
 * An unresolved conflict entry at or below a listed path must be refused before anything is staged. So must every
-  listed path while a merge, a cherry-pick or a revert is in progress, a merge within a rebase included.
+  listed path while the repository holds the head of a merge, a cherry-pick or a revert, also within a rebase.
 * When the staged state equals `HEAD`, the index must be restored to its state before the call, and the outcome must be
   that there is nothing to commit.
 * A refusal must name the place of the path in the list, not its text
@@ -213,7 +213,8 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-16[GDR-CORE-16].
 * The library must name the merge base of two revisions: a commit both histories hold that is no ancestor of another
   such commit.
 * When there are several, it must name the same one whatever the order of the two revisions and however often it is
-  asked: the one with the latest commit time and, among equal times, the lowest commit id.
+  asked: the one with the latest commit time and, among equal times, the lowest commit id. A commit time beyond 32
+  bits must be compared in full.
 * Two revisions without a common commit must be a distinct outcome.
 * Every merge base a module of this repository computes must come from this one read.
 

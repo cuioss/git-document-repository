@@ -153,14 +153,15 @@ public interface WorktreeOperations {
      * and drop every entry below it, which are not listed;</li>
      * <li>{@link GitOutcome#CONFLICT}, {@code unresolved conflict}: the index holds an unresolved conflict entry at
      * or below the path;</li>
-     * <li>{@link GitOutcome#CONFLICT}, {@code paths: a merge, cherry-pick or revert is in progress}: a commit in that
-     * state concludes it and so belongs to every change, not to listed paths. A rebase that holds a merge to conclude
-     * counts as a merge in progress.</li>
+     * <li>{@link GitOutcome#CONFLICT}, {@code paths: a merge, cherry-pick or revert is in progress}: the repository
+     * holds merge heads or the head of a cherry-pick or revert, also within a rebase. A commit concludes such an
+     * operation and so belongs to every change, not to listed paths.</li>
      * </ul>
      * A change between a file and a directory at one path is therefore committed with every change, not by a listed
      * path, except the link that replaced a directory. A listed path that names nothing, in the working tree, the
      * index and {@code HEAD}, adds no change. An entry of the index outside the listed paths, such as one another
-     * process staged, is not carried into the commit and stays staged.
+     * process staged, is not carried into the commit and stays staged as it is, also when the working tree changes
+     * during the call.
      * <p>
      * <strong>Nothing to commit.</strong> When the staged state equals {@code HEAD}, for the listed paths or, without
      * them, for the whole index, the index is written back as it was before the call, so a change that was staged
@@ -177,7 +178,8 @@ public interface WorktreeOperations {
      * logged with the commit id. Any other exception of writing a reflog entry propagates after the commit and its
      * branch were stored, so the commit exists without a returned result. An invalid configuration
      * value the staging reads, such as {@code core.autocrlf}, ends {@link GitOutcome#FAILED} with the failure class
-     * only, before anything is committed.
+     * only, before anything is committed, and so does, with listed paths, a head file of a merge, cherry-pick or
+     * revert that holds no object id.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the commit, {@link GitOutcome#NOTHING_TO_COMMIT},

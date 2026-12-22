@@ -21,11 +21,9 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -42,7 +40,6 @@ import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.lib.RepositoryState;
 import org.eclipse.jgit.revwalk.RevTree;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
@@ -76,7 +73,10 @@ import org.jspecify.annotations.Nullable;
  * <li>{@code CommitCommand.call} adds the merge heads as parents in the state {@code MERGING_RESOLVED}, and in the
  * states {@code REBASING_MERGE} and {@code REBASING_INTERACTIVE} when the repository holds merge heads
  * ({@code isMergeDuringRebase}), and it clears the head of a cherry-pick or revert, also with {@code setOnly}; a
- * commit of listed paths would conclude the operation with part of its changes, so it is refused in those states.</li>
+ * commit of listed paths would conclude the operation with part of its changes. What it concludes is a head the
+ * repository holds, so the rule reads the heads themselves, {@code Repository.readMergeHeads},
+ * {@code readCherryPickHead} and {@code readRevertHead}, and names no state: listed paths are refused while one of
+ * them is held, also in a state in which {@code CommitCommand} would leave it.</li>
  * </ul>
  * A detail names the place of a path in the list, never its text (GDR-NFR-3).
  */
@@ -106,18 +106,6 @@ final class ListedPaths {
     /** The detail of a commit of listed paths while a merge, cherry-pick or revert is in progress. */
     static final String OPERATION_IN_PROGRESS = "paths: a merge, cherry-pick or revert is in progress";
 
-    /** The states in which JGit 8.0.0 {@code CommitCommand} concludes an operation with the commit. */
-    private static final Set<RepositoryState> CONCLUDING = EnumSet.of(RepositoryState.MERGING,
-            RepositoryState.MERGING_RESOLVED, RepositoryState.CHERRY_PICKING, RepositoryState.CHERRY_PICKING_RESOLVED,
-            RepositoryState.REVERTING, RepositoryState.REVERTING_RESOLVED);
-
-    /**
-     * The states in which JGit 8.0.0 {@code CommitCommand} concludes a merge when the repository holds merge heads
-     * ({@code isMergeDuringRebase}).
-     */
-    private static final Set<RepositoryState> REBASING = EnumSet.of(RepositoryState.REBASING_MERGE,
-            RepositoryState.REBASING_INTERACTIVE);
-
     private ListedPaths() {
     }
 
@@ -139,12 +127,15 @@ final class ListedPaths {
 
     /**
      * The rules that need the repository, in the order of the list: the file system, the index and {@code HEAD}, then
-     * the conflicts, and last the state of the repository. Nothing is staged or written.
+     * the conflicts, and last the heads of a merge, cherry-pick or revert. Nothing is staged or written.
      *
      * @param index the index as it is before the call
      * @param head  the commit {@code HEAD} names, {@code null} before the first commit
      * @return the refusal of the first path a rule refuses, or empty
-     * @throws IOException if the working tree, the index or {@code HEAD} cannot be read
+     * @throws IOException              if the working tree, the index, {@code HEAD} or a head of an operation cannot
+     *                                  be read
+     * @throws IllegalArgumentException as JGit 8.0.0 {@code Repository.readMergeHeads}, {@code readCherryPickHead}
+     *                                  and {@code readRevertHead}: a head file that holds no object id
      */
     static <V> Optional<GitResult<V>> refused(Repository repository, DirCache index, @Nullable ObjectId head,
             List<String> paths) throws IOException {
@@ -163,8 +154,8 @@ final class ListedPaths {
                 return Optional.of(refused(GitOutcome.CONFLICT, i, UNRESOLVED_CONFLICT));
             }
         }
-        RepositoryState state = repository.getRepositoryState();
-        if (CONCLUDING.contains(state) || REBASING.contains(state) && repository.readMergeHeads() != null) {
+        if (repository.readMergeHeads() != null || repository.readCherryPickHead() != null
+                || repository.readRevertHead() != null) {
             return Optional.of(GitResult.of(GitOutcome.CONFLICT, OPERATION_IN_PROGRESS));
         }
         return Optional.empty();
@@ -268,13 +259,71 @@ final class ListedPaths {
      * Stages the listed paths: additions, modifications and deletions. The entries below a listed path, which after
      * {@link #refused(Repository, DirCache, ObjectId, List)} only a symbolic link that replaced a directory has,
      * leave the index with it.
+     * <p>
+     * No entry outside the listed paths changes: the rules are checked before {@code AddCommand} reads the working
+     * tree, so a writer of the working tree can still replace a directory above a listed path by a file or a link in
+     * between, and {@code AddCommand} then stages that entry and drops the entries below it. Every entry that is
+     * neither at a listed path nor below one is therefore written back as it was before the staging.
      *
+     * @param before the index as it was before the call
      * @throws GitAPIException as {@code AddCommand.call}
+     * @throws IOException     if the index cannot be read, locked or written
      */
-    static void stage(Git git, List<String> paths) throws GitAPIException {
+    static void stage(Git git, DirCache before, List<String> paths) throws GitAPIException, IOException {
         AddCommand add = git.add().setAll(true);
         paths.forEach(add::addFilepattern);
         add.call();
+        DirCache staged = git.getRepository().lockDirCache();
+        try {
+            List<DirCacheEntry> kept = entries(before, paths, false);
+            if (!sameEntries(kept, entries(staged, paths, false))) {
+                List<DirCacheEntry> listed = entries(staged, paths, true);
+                DirCacheBuilder builder = staged.builder();
+                kept.forEach(builder::add);
+                listed.forEach(builder::add);
+                write(builder);
+            }
+        } finally {
+            staged.unlock();
+        }
+    }
+
+    /** The entries of an index that are at a listed path or below one, or those that are not, in its order. */
+    private static List<DirCacheEntry> entries(DirCache index, List<String> paths, boolean listed) {
+        var entries = new ArrayList<DirCacheEntry>();
+        for (int i = 0; i < index.getEntryCount(); i++) {
+            DirCacheEntry entry = index.getEntry(i);
+            String path = entry.getPathString();
+            if (listed == paths.stream().anyMatch(at -> path.equals(at) || path.startsWith(at + "/"))) {
+                entries.add(entry);
+            }
+        }
+        return entries;
+    }
+
+    private static boolean sameEntries(List<DirCacheEntry> one, List<DirCacheEntry> other) {
+        if (one.size() != other.size()) {
+            return false;
+        }
+        for (int i = 0; i < one.size(); i++) {
+            DirCacheEntry left = one.get(i);
+            DirCacheEntry right = other.get(i);
+            if (!left.getPathString().equals(right.getPathString()) || left.getStage() != right.getStage()
+                    || left.getRawMode() != right.getRawMode() || !left.getObjectId().equals(right.getObjectId())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Writes the index a builder holds. JGit 8.0.0 {@code DirCache.commit} answers a lock file it could not put in
+     * place with {@code false}, which is the {@link IOException} of this method.
+     */
+    private static void write(DirCacheBuilder builder) throws IOException {
+        if (!builder.commit()) {
+            throw new IOException("the index was not written");
+        }
     }
 
     /**
@@ -309,9 +358,7 @@ final class ListedPaths {
     }
 
     /**
-     * Writes the index back as it was: every entry of every stage, with the file data it was read with. JGit 8.0.0
-     * {@code DirCache.commit} answers a lock file it could not put in place with {@code false}, which is the
-     * {@link IOException} of this method.
+     * Writes the index back as it was: every entry of every stage, with the file data it was read with.
      *
      * @param index the index as it was before the call
      * @throws IOException if the index cannot be locked or written
@@ -323,9 +370,7 @@ final class ListedPaths {
             for (int i = 0; i < index.getEntryCount(); i++) {
                 builder.add(index.getEntry(i));
             }
-            if (!builder.commit()) {
-                throw new IOException("the index was not written");
-            }
+            write(builder);
         } finally {
             locked.unlock();
         }
