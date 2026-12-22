@@ -55,7 +55,8 @@ import org.jspecify.annotations.Nullable;
  * {@link #detach} removes the entry and the file in one draft commit, and {@link #open} returns the content of an
  * attached file as a stream. No attached file is held in memory: the upload, the save, the finalize and the read copy
  * or stream it, and the index contributors of this module do not read it. An attached file is stored as uploaded,
- * never transformed, and never merged by content: two saves that change the same file conflict at its path.
+ * never transformed, and never merged by content: a save takes a file whole, or reports a conflict at its path when
+ * the blob id its caller expects there differs from the tip ({@link DocumentTransitions.Change#expectedBlobIds()}).
  * <p>
  * The largest attached file is {@code store.binaries.max-size} of the store (default 16 MiB), lowered by
  * {@link Kind#attachmentsMaxSize()} when the kind sets {@code attachments.max-size}; a limit of the kind above that of

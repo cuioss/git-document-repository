@@ -73,7 +73,9 @@ import org.jspecify.annotations.Nullable;
  * side of the clone's maintenance lock, is refused with {@link StoreOutcome#REFUSED} instead of a deadlock. A contributor
  * that calls the writer waits for another thread's save, finalize or fetch to release the transport lock; a save step or
  * an anchor provider that calls {@link StoreIndex#snapshot(String)} or opens an index is refused, so that wait cannot
- * close a cycle.
+ * close a cycle. A save, finalize or fetch a contributor makes never waits for a {@link CommitListener}: a move it
+ * brings is handed to a listener whose subscription is free, and is left to the thread that holds the subscription
+ * otherwise, since that listener may wait for the lock of the index with an operation of its own.
  *
  * @param <E> the type of the entry value
  * @since 0.1

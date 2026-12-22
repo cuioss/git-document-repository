@@ -1,12 +1,19 @@
 = `git-forms`
 
 `git-forms` adds schema-driven documents to `git-store`, its only module dependency. A kind of document is configured
-in `kinds.yaml` with its schema, template and workflow. A document is a YAML file validated against a JSON Schema of
-Draft 2020-12; the schema formats `gdr-link` and `gdr-person` mark its link and person fields. Its output is generated
-from the data by a minimal template language. Every change of its state is a transition of the workflow, run over the
+in `kinds.yaml` with its schema, template and workflow. A document is a directory of YAML data validated against a
+JSON Schema of Draft 2020-12, free-text fragments and attached files; the schema formats `gdr-link` and `gdr-person`
+mark its link and person fields. Its output is generated from the data by a minimal template language. Every change of its state is a transition of the workflow, run over the
 draft, save and finalize of the store. Module `de.cuioss.git.document.forms`.
 
 image::../doc/resources/diagrams/transition-run.svg["A transition run: the current state is read, the identity verified if required, the edits drafted and saved with a per-attempt step on the remote tip, and a finalize transition finalized into a version, pinned to the saved commit",align=center]
+
+== Stored layout
+
+A document and an entry of a numbered kind are one directory each. Everything the library writes into the data lies
+under the reserved key `gdr`. Details: xref:doc/design.adoc#GDR-FORMS-3[Design, GDR-FORMS-3].
+
+image::../doc/resources/diagrams/document-directory-layout.svg["The directory of a document or numbered entry: document.yaml with the reserved key gdr, parts, narrative, files and report.adoc below <collection>/<id>, and the counter file of a numbered kind beside the directories",align=center]
 
 == Scope
 
@@ -20,6 +27,7 @@ exception.
   `git-directory`.
 * It checks a newly entered person field against the `PersonDirectory` of `git-store` that the transitions take,
   usually the active directory of the writer; it keeps no persons itself.
+* It stores an attached file as uploaded: it never converts one, reads one into memory or checks its content.
 * It holds no third-party template engine and no general expression language. The template language is a strict subset
   of Mustache; the condition language has four forms.
 * It reads no configuration file apart from `kinds.yaml` and the files named on the command line of `VerifyOutput`. The
@@ -46,6 +54,8 @@ xref:doc/usage.adoc#_setup[Using `git-forms`, Setup].
 |`ValidationResult` |`Valid`, `Invalid` or `MandatoryFieldsMissing`
 |`Violation` |A violation at a JSON Pointer
 |`DocumentLayout` |The file paths of a kind; splits and joins its data
+|`Attachments` |Attaches, removes and opens the attached files of a kind
+|`Attachment` |One attached file: its ULID, display name, media type and size
 |`YamlDocumentCodec` |The codec of the YAML data files
 |`CounterCodec` |The codec of the counter file
 |`DocumentTemplate` |Renders the output from data and fragments

@@ -70,6 +70,7 @@ kinds:
     schema: schemas/assessment.schema.json
     template: templates/assessment.adoc.tpl
     workflow: workflows/approval.yaml
+    attachments: { max-size: 4194304 }     # optional: the largest attached file of this kind, in bytes
   - id: risk                         # links: register:risk/R-042
     repository: register
     collection: risks                # numbered: one collection branch refs/heads/risks
@@ -103,6 +104,9 @@ list of kinds with the keys of the example:
   8.0.0, `RefDatabase.isNameConflicting`]). The same collection in two repositories stays allowed; the comparison of
   repositories follows below.
 * `template` is required for a per-document kind and optional for a numbered kind.
+* `attachments`, optional, holds the one key `max-size`: the largest attached file of the kind in bytes, a whole
+  number of at least 1. It lowers `store.binaries.max-size` of the store for the kind and never raises it
+  (<<attached-files>>). Another value is refused: `kinds[0].attachments.max-size: not a number of bytes of at least 1`.
 * `numbering` holds `prefix` and `digits`. `prefix` must match `[A-Za-z0-9_-]{0,16}` and may be empty. The number,
   prefix and counter, appears in reference names and in links (`<alias>:<id>/<number>`). No character of this set is
   excluded from a reference name (link:https://git-scm.com/docs/git-check-ref-format[Git, `git-check-ref-format`]), and
@@ -574,48 +578,202 @@ successful validation and before `required`.
 
 Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3].
 
-Per-document kind, on the document's working branch:
+A document of a per-document kind and an entry of a numbered kind are stored alike, as one directory.
+
+image::../../doc/resources/diagrams/document-directory-layout.svg["The directory of a document or numbered entry: document.yaml with the reserved key gdr, parts, narrative, files and report.adoc below <collection>/<id>, and the counter file of a numbered kind beside the directories",align=center]
 
 [source,text]
 ----
-<collection>/<ulid>/
-  document.yaml          structured fields, validated by the schema
+<collection>/<id>/
+  document.yaml          structured fields, validated by the schema; the reserved key gdr
+  parts/<property>.yaml  one file per split part
   narrative/<name>.adoc  free-text fragments, one file per section
-  report.adoc            generated output
+  files/<ulid>.<ext>     attached files
+  report.adoc            generated output, for a kind with a template
+<collection>/.counter    numbered kind only
 ----
 
-Numbered kind, on the collection branch: one entry file `<collection>/<number>.yaml` per entry (`risks/R-042.yaml`),
-the counter file `<collection>/.counter`, and with a template the output `<collection>/<number>.adoc`. Until its first
-save, a new entry is named by the ULID of its draft, `<collection>/<ulid>.yaml`; the first save allocates its running
-number and writes it as `<collection>/<number>.yaml` (<<GDR-FORMS-9>>).
+* *Per-document kind.* `<id>` is the document's ULID, on the document's working branch. A draft is never pushed
+  (xref:../../doc/adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]), so its id is drawn
+  locally and cannot come from a shared counter: the ULID names the directory as it names the working branch, the
+  draft reference, the versions and the link target.
+* *Numbered kind.* `<id>` is the running number (`risks/R-042/`), on the collection branch, beside the counter file.
+  Until its first save a new entry is the directory of its draft's ULID, `<collection>/<ulid>/`. The first save
+  allocates the number and moves every file to `<collection>/<number>/` in the same commit (<<GDR-FORMS-9>>).
 
-A schema may split `document.yaml` into one file per independently edited part. `"gdr-split": true` on a top-level
-property of `"type": "object"` stores that property as the part `<collection>/<ulid>/<property>.yaml`. A validator
-outside the library ignores the unknown keyword, so the schema stays plain JSON Schema. `gdr-split` anywhere else, or
-with a non-boolean value, makes the schema `MALFORMED`, also in a schema only a reference selects:
-`{"$ref": "#/x", "x": {"gdr-split": "yes"}}` is refused with `gdr-split: not a boolean`.
+`DocumentLayout` gives the paths of a kind. It also splits a document's data into `document.yaml` and its parts and
+joins them back.
 
-`DocumentLayout` gives the paths of a kind (`document`, `narrative`, `part`, `entry`, `counter`). It splits a
-document's data into `document.yaml` and its parts and joins them back.
+[cols="1,3",options="header"]
+|===
+|Member |Path
 
-* A ULID, fragment name or running number that is empty, holds a `/` or starts with `.` is `INVALID`, naming the
-  argument, never its value.
-* Creating a layout refuses, with an `IllegalArgumentException` naming no value, a split property that is no such name
-  segment (`details/summary`) or whose part would be stored as `document.yaml` (a split property `document`).
-* For a kind with a template, `output` gives a document's output path `<collection>/<ulid>/report.adoc` and
-  `entryOutput` an entry's `<collection>/<number>.adoc`, with the same name-segment check.
+|`directory(id)` |`<collection>/<id>`
+|`document(id)` |`<collection>/<id>/document.yaml`
+|`part(id, property)` |`<collection>/<id>/parts/<property>.yaml`
+|`narrative(id, name)` |`<collection>/<id>/narrative/<name>.adoc`
+|`file(id, attachment, extension)` |`<collection>/<id>/files/<ulid>.<ext>`, without `.<ext>` for a `null` extension
+|`output(id)` |`<collection>/<id>/report.adoc`, for a kind with a template (`hasOutput`)
+|`counter()` |`<collection>/.counter`; an `IllegalStateException` for a per-document kind
+|===
+
+* An id or fragment name that is empty, holds a `/` or starts with `.` is `INVALID`, naming the argument, never its
+  value (`id: not a name segment`). So is a property the schema does not split, an attachment that is no ULID and an
+  extension outside `[a-z0-9]{1,10}`.
+* Creating a layout refuses, with an `IllegalArgumentException` naming no value, a collection or a split property
+  that is no such name segment (`details/summary`).
 * `join` refuses data whose join is nested deeper than the nesting limit, as the passed-on `MALFORMED` with the detail
   `document.yaml: nested deeper than 128 levels, joined with its parts`. A part read at the limit from its own file
   lies one level deeper once joined under its property.
 
 The output is the one file of the layout that is never merged: the step of every save regenerates it
-(<<GDR-FORMS-4>>). The layout has no predicate for it, since no library code asks which path is the output.
+(<<GDR-FORMS-4>>). The tests of the paths are `DocumentLayoutTest`; `DocumentDirectoryTest` saves and finalizes a
+document and a numbered entry and reads the stored files.
+
+=== Split Parts
+
+A schema may split `document.yaml` into one file per independently edited part. `"gdr-split": true` on a top-level
+property of `"type": "object"` stores that property as the part `<collection>/<id>/parts/<property>.yaml`. A validator
+outside the library ignores the unknown keyword, so the schema stays plain JSON Schema. `gdr-split` anywhere else, or
+with a non-boolean value, makes the schema `MALFORMED`, also in a schema only a reference selects:
+`{"$ref": "#/x", "x": {"gdr-split": "yes"}}` is refused with `gdr-split: not a boolean`.
+
+The parts have a directory of their own, so a split property may carry any name that is a name segment: a property
+`document` is the part `parts/document.yaml` (`DocumentDirectoryTest.splitPropertyNamedDocument`).
+
+[#reserved-key]
+=== The Reserved Key
+
+Everything the library writes into the data lies under the one top-level key `gdr` (`DocumentLayout.RESERVED_KEY`), a
+mapping:
+
+[source,yaml]
+----
+# document.yaml
+title: Supplier audit
+gdr:
+  state: review                # the current state of the workflow (GDR-FORMS-5)
+  files:                       # the attached files, by their ULID
+    01JEXAMPLE0000000000000000:
+      name: Findings 2026.pdf
+      media-type: application/pdf
+      size: 48213
+----
+
+[source,yaml]
+----
+# parts/triage.yaml
+severity: high
+gdr:
+  completion:                  # the completion of the stage of this part (GDR-FORMS-5)
+    at: 2026-12-01T09:00:00Z
+    by: p-7f3a2c
+----
+
+* *No schema declares it.* `FormSchema.parse` refuses a schema that names `gdr` in `properties` or `required`, of the
+  document or of a split part, as `MALFORMED`: `<file>: gdr: a reserved name, no property of the document or of a
+  split part`. A `$ref` within the file and the branches of `allOf` are followed. Deeper in the data `gdr` is an
+  ordinary name.
+* *The validator never sees it.* `SchemaValidator.validate` and `required` check the data without the key, of the
+  document and of every split part. So a schema with `"additionalProperties": false` accepts a stored document, and
+  `state` and `completion` are ordinary property names.
+* *A template and a condition see it.* The data they receive hold the key: a template prints the state with
+  `{{gdr.state}}`.
+* *The merge rule keeps it apart.* A transition never compares the key as a whole (<<GDR-FORMS-5>>).
+
+The tests are `ReservedKeyTest` and `DocumentDirectoryTest.workflowStateUnderTheReservedKey`.
+
+[#attached-files]
+=== Attached Files
+
+A file of any type is attached to a document or entry as `files/<ulid>.<ext>`. Its path holds a new ULID and an
+extension only. Its display name, media type and size are the entry `gdr.files.<ulid>` of `document.yaml`, so the
+name is content like every other field and appears in no tree listing, diff or log.
+
+The record `Attachment` (`id`, `name`, `mediaType`, `size`) is one such entry:
+
+[cols="1,3",options="header"]
+|===
+|Component |Rule
+
+|`id` |a ULID, drawn by `attach`
+|`name` |1 to 255 characters (code points) without a control character, otherwise free text
+|`mediaType` |what the uploader declared, 1 to 255 characters without a control character; not checked against the
+content
+|`size` |the size of the content in bytes, not negative
+|===
+
+`extension()` is the text after the last `.` of the name, lower-cased, when it matches `[a-z0-9]{1,10}`; a name
+without such an extension gives the file `files/<ulid>`. `Attachment.of` returns a component outside its rule as
+`INVALID`, naming the argument (`name: not 1 to 255 characters without a control character`). `Attachment.list(data)`
+reads the entries of decoded data, and `toString()` renders the id and the size, never the name
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+`Attachments`, created per kind over a `StoreWriter`, attaches, removes and opens:
+
+* `attach(caller, key, name, mediaType, content, size, message)` checks the arguments, uploads the content through
+  `Binaries.upload` of `git-store` (xref:../../git-store/doc/design.adoc#GDR-STORE-27[design of GDR-STORE-27]) and
+  writes one draft commit of the caller. That commit puts the file by its blob id and adds its entry to
+  `document.yaml`.
+* `detach(caller, key, attachment, message)` removes the entry and the file in one draft commit.
+* `open(key, attachment, at)` returns the content as a `BinaryContent` stream of `Binaries.open`, at a full commit id,
+  the target branch or a version.
+* `path(key, attachment)` gives the path of the file.
+
+*Limit.* The largest attached file is `store.binaries.max-size` of the store, 16 MiB by default. A kind lowers it with
+`attachments: {max-size: <bytes>}` in `kinds.yaml` (`Kind.attachmentsMaxSize`); a value above the store's limit
+changes nothing. The upload compares the declared size with the limit before it reads a byte and refuses a larger one
+as the passed-on `REFUSED_BY_POLICY` (`AttachmentsTest.kindLowersTheLimit`, `kindNeverRaisesTheLimit`).
+
+*Never in memory, never transformed.* The upload streams the content into the clone; save and finalize copy the file
+by its blob id; `open` streams it. `Stages.contributor()` and `Deadlines.contributor()` answer `reads(path)` with
+`false` for every path below `files/`, so the index reads no attached file
+(xref:../../git-store/doc/design.adoc#GDR-STORE-9[design of GDR-STORE-9]). No template inserts one.
+
+*Entry and file belong together.* Every save checks the attempt (`AttachmentChecks`). It reads the names below
+`files/`, never a content:
+
+[cols="2,1,3",options="header"]
+|===
+|Violation |JSON Pointer |Detail
+
+|an entry that is no mapping of a name, a media type and a size under a ULID
+|`/gdr/files/<key>`, or `/gdr/files` for a value that is no mapping
+|`attachment: not an entry of a name, a media type and a size by its ULID`
+
+|an entry whose file `files/<ulid>.<ext>` is missing
+|`/gdr/files/<ulid>`
+|`attachment: no file of this entry`
+
+|a file below `files/` without an entry
+|`/gdr/files`
+|`attachment: a file without an entry`
+|===
+
+The save then ends as `INVALID` with these violations (`AttachmentChecksTest`,
+`DocumentDirectoryTest.attachedFileAndEntryBelongTogether`).
+
+*Concurrent writers.* The entries merge per attached file: a transition writes the tip's entries with the draft's
+entry for every ULID the draft changed against its base (<<GDR-FORMS-5>>). Two writers that attach different files
+both keep theirs. The file itself is never merged by content. The save of the store merges no file: it takes the
+draft's file whole, or reports a conflict at its path when the blob id the caller expects there differs from the tip
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-4[GDR-STORE-4]). A caller passes that id in
+`DocumentTransitions.Change.expectedBlobIds` (`AttachmentsTest.concurrentChangeOfTheSameFileConflicts`).
+
+*Draft writes.* A draft write puts whole files and takes no lock, so `attach` and `detach` compare the `document.yaml`
+they read with the one the parent of their draft commit holds. When another draft write of the caller came between,
+they apply the entry again onto that file, at most `Attachments.REWRITES` (3) times. After that the call ends as the
+passed-on `CONFLICT` and the caller repeats it (`AttachmentsTest.overtakenDraftWriteIsKept`,
+`overtakenOnEveryRewrite`). An application that writes `document.yaml` into a draft keeps the key `gdr` as it read it.
+
+*Removal.* A removed file is gone from the tip and stays in the history of every branch and version that held it
+(xref:../../doc/concepts/data-protection.adoc[Data Protection]).
 
 === YAML Codec
 
 `YamlDocumentCodec` is the `Codec` of `git-store`
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-11[GDR-STORE-11]) for `document.yaml`, an entry file and,
-through `part(property)`, a split part. It writes the keys of every object in the declaration order of its schema's
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-11[GDR-STORE-11]) for `document.yaml` and, through
+`part(property)`, a split part. The key `gdr` is undeclared, so it is written after the declared keys. It writes the keys of every object in the declaration order of its schema's
 `properties`, then the undeclared keys in lexicographic order. Nested objects and array items follow their sub-schema:
 the leading items by `prefixItems`, position by position, the others by `items`.
 
@@ -715,7 +873,7 @@ Every save of a transition regenerates the output (<<GDR-FORMS-5>>). The save pa
 `TransitionStep` as the per-attempt step of `git-store`
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). It runs on every attempt: the first, and each
 re-application of the draft onto a new remote tip. It reads the data, the split parts and the narrative fragments from
-that attempt's tree, writes the field `state`, and renders the output from exactly these data and fragments.
+that attempt's tree, writes `gdr.state`, and renders the output from exactly these data and fragments.
 
 Its edit
 of the output path replaces whatever the tip or the draft holds there, so stale or foreign content is replaced, and the
@@ -739,9 +897,8 @@ larger ends the save with the passed-on `FAILED` of the store, nothing committed
 `OutputCheck.check(repository, revision)` regenerates the output of every document or entry of the kind in a commit,
 read through `RepositoryReader.snapshot` of `git-core`, and compares it byte for byte with the committed file:
 
-* per-document kind: every `<collection>/<ulid>/document.yaml`, joined with its split parts and every
-  `narrative/<name>.adoc` of its directory, against `<collection>/<ulid>/report.adoc`;
-* numbered kind: every entry `<collection>/<number>.yaml`, without fragments, against `<collection>/<number>.adoc`.
+every `<collection>/<id>/document.yaml`, of a document or a numbered entry, joined with its split parts and every
+`narrative/<name>.adoc` of its directory, against `<collection>/<id>/report.adoc`. An attached file is never read.
 
 [cols="1,3",options="header"]
 |===
@@ -818,8 +975,8 @@ deadlines:
 The example is the default workflow. `revise` starts the next version on the working branch while `main` keeps the
 last version until the next `approve`. `supersede` withdraws an approved document, for example one another document
 replaces, by a last finalize that records the state; the earlier versions stay. Transition names are free: a
-transition such as `approve` or `publish` binds to the mechanism `finalize`. The current state is the field `state`,
-which the transition writes into `document.yaml` or the entry file. The workflow state `draft` is unrelated to the
+transition such as `approve` or `publish` binds to the mechanism `finalize`. The current state is `gdr.state`, which
+the transition writes into `document.yaml` (<<reserved-key>>). The workflow state `draft` is unrelated to the
 draft references of `git-store`, which hold intermediate saves in any state.
 
 `Workflow.parse(path, content)` reads a workflow file of at most 1 MiB through the `YamlReader` of <<GDR-FORMS-1>>,
@@ -906,22 +1063,22 @@ attestation, and only after `VERIFIED`. The verifier itself receives the attesta
 the attestation carries every key of `commit.required-trailers` is still checked by the store on the save, after the
 verifier: `StoreWriter` exposes no `StoreConfiguration`, so `git-forms` cannot check that list first.
 
-The current state is the field
-`state` of `document.yaml` or the entry file on the local target branch, else on `main`; a missing file or field is the
-initial state. After the lookup of the transition and, where required, the identity verification (<<GDR-FORMS-7>>), the
+The current state is `gdr.state` of `document.yaml` on the local target branch, else on `main`; a missing file or
+key is the initial state. After the lookup of the transition and, where required, the identity verification (<<GDR-FORMS-7>>), the
 mechanism runs. Every save and version commit it writes carries the attestation, marked as verified when the
 transition was verified.
 
 * `intermediate-save` writes the caller's edits as a draft through `StoreWriter.draft`
   (xref:../../doc/requirements/git-store.adoc#GDR-STORE-2[GDR-STORE-2]); the state stays.
-* `save` first writes a draft: the caller's edits, with `document.yaml` or the entry file carrying the transition's
-  `to` as `state`. So the save always has a change, also for a user without a draft of the document. It then saves the
+* `save` first writes a draft: the caller's edits, with `document.yaml` carrying the transition's `to` as
+  `gdr.state`. So the save always has a change, also for a user without a draft of the document. It then saves the
   draft through `StoreWriter.save` with the `TransitionStep`
   (xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). On every attempt the step:
 ** reads the state on the remote tip the attempt commits on, refusing the attempt when it is not the transition's
    `from`;
-** writes `document.yaml` or the entry file by the merge rule below;
-** validates the data (<<GDR-FORMS-2>>) and applies the stage checks of the attempt (<<stages>>);
+** writes `document.yaml` by the merge rule below;
+** validates the data (<<GDR-FORMS-2>>), checks the attached files (<<attached-files>>) and applies the stage checks
+   of the attempt (<<stages>>);
 ** checks the open stages and `required` when the transition leaves the initial state or has the mechanism `finalize`
    (<<GDR-FORMS-2>>);
 ** regenerates the output (<<GDR-FORMS-4>>).
@@ -934,11 +1091,12 @@ transition was verified.
 The pin guards only the writing of a new version commit. When an earlier finalize of the document is merged into
 `main` but its version is missing, the store completes that finalize by creating the version, whose commit holds the
 state of an earlier save. It reports `Version.newerSaveExists()` when the saved commit is newer than what that version
-merged; for a numbered entry it compares only the entry's files, so an earlier save with the same bytes is not newer
+merged; for a numbered entry it compares only the files of the entry's directory, so an earlier save with the same
+bytes is not newer
 (xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]). `TransitionSave.finalizeVersion` therefore
 checks a version of a numbered entry that the store does not report newer by the rule a resumed finalize uses for the
 highest version (`TransitionContext.versionHolds`, below): the newest commit of the saved commit's history that changed
-the entry's file must be in the history of the version commit's `Source-Commit`. The trailer is never compared with the
+a file of the entry's directory must be in the history of the version commit's `Source-Commit`. The trailer is never compared with the
 saved commit for equality: the collection branch is shared, and a resumed finalize pins the tip, which can be the save
 of another entry. A per-document version needs no such check, because its merged parent is compared by the store.
 
@@ -978,8 +1136,8 @@ another transition, such as a `save` from another state to the finalize's `to`, 
 `TRANSITION_REFUSED`.
 
 A file version whose state cannot be read, the tip's included, or an unreadable history ends the
-call with that outcome passed on. Nothing is resumed without a target branch, without the document's or entry's file
-on its tip, or when that readable file's `state` is not the transition's `to`.
+call with that outcome passed on. Nothing is resumed without a target branch, without the `document.yaml` of the
+document or entry on its tip, or when that readable file's `gdr.state` is not the transition's `to`.
 
 Completeness is decided per kind of key:
 
@@ -995,17 +1153,18 @@ Completeness is decided per kind of key:
   commit (xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]); `CloneReader.trailerValues` reads it
   with `RevCommit.getFooterLines` of JGit 8.0.0, which compares the key without regard to case. The collection branch
   is shared by every entry, so its tip moves without the entry changing. The finalize is complete when the newest
-  commit of the tip's history that changed the entry's file (`RepositoryReader.history` of `git-core`) is in the
+  commit of the tip's history that changed a file of the entry's directory (`RepositoryReader.history` of
+  `git-core`) is in the
   history of the commit the trailer of the key's highest version names (`TransitionContext.versionHolds`, the rule a
   finalize also applies to a version the store completed). Older versions are ignored. So a save of
   another entry never leads to a second version, and an entry whose cycle returns to data byte-identical to the highest
   version, but whose finalize failed, is resumed and finalized as the next version. Only a version commit without the
-  trailer falls back to the file: its finalize counts as complete when its entry file equals, byte for byte, the entry
-  file on the tip. The store writes the trailer on every version commit it creates, so the test of this fallback
+  trailer falls back to the file: its finalize counts as complete when its `document.yaml` equals, byte for byte,
+  the one on the tip. The store writes the trailer on every version commit it creates, so the test of this fallback
   writes the version commit itself (`DocumentTransitionsFinalizeRetryTest`).
 
 The resumed path saves nothing and so runs no step. It first applies the finalize-time checks to the tip's data: the
-document's or entry's file on the tip, as it is, joined with its parts through the step's data path, validated, its
+`document.yaml` on the tip, as it is, joined with its parts through the step's data path, validated, its
 link fields checked and `required` checked as for every transition on `finalize` (<<GDR-FORMS-2>>). A save in the `to`
 state after the failed finalize can change the tip without touching `document.yaml`, from which the entering of the
 state is read. For example, a `save` of `approved` to `approved` can remove a required field of a split part. Such a
@@ -1022,7 +1181,7 @@ current state stays `TRANSITION_REFUSED`, and so does a finalize transition whos
 
 === The Merge Rule
 
-The merge rule decides what the step writes into `document.yaml` or the entry file, so a transition never undoes
+The merge rule decides what the step writes into `document.yaml`, so a transition never undoes
 another writer's change on the tip. Its inputs:
 
 * TIP: the decoded file on the attempt's tip;
@@ -1033,10 +1192,20 @@ another writer's change on the tip. Its inputs:
   has changed nothing.
 
 A top-level key the draft changed is one whose value in DRAFT differs from BASE, compared deeply, or one DRAFT added or
-deleted; `state` is never compared. The step writes TIP with DRAFT's value for every changed key (removed where DRAFT
-deleted it), every other key keeping its TIP value, and `state` set to the transition's `to`. Without a file on the tip
-it writes DRAFT with the state. A transition that changes only the state thus writes exactly TIP with the new state,
-while edits of earlier intermediate saves held in the draft are kept as changes over BASE.
+deleted. The step writes TIP with DRAFT's value for every changed key (removed where DRAFT deleted it), every other
+key keeping its TIP value. Without a file on the tip it writes DRAFT. A transition that changes only the state thus
+writes exactly TIP with the new state, while edits of earlier intermediate saves held in the draft are kept as changes
+over BASE.
+
+The reserved key `gdr` is never compared as a whole (<<reserved-key>>). Its mapping in the result is that of TIP, an
+empty one without a file on the tip, with two keys set:
+
+* `state` is the transition's `to`;
+* `files` is merged by the same rule per attached file: TIP's entries, with DRAFT's entry for every ULID the draft
+  changed against BASE, and no key `files` when no entry is left.
+
+So a field named `state` is data like every other (`StateMergeTest.fieldNamedStateIsData`), two writers that attach
+different files both keep theirs (`attachedFilesMergePerFile`), and a draft writes no other key of the mapping.
 
 The rule applies on every
 attempt, so a re-applied attempt merges again. A file the caller edits in the call is explicit whole-file intent and
@@ -1145,7 +1314,7 @@ with a private constructor, so no other way of creating it skips the check. A te
 none given to a kind with one, stays an `IllegalArgumentException`: the caller passed the wrong file, which no
 configuration of the kind causes. The stage details are:
 
-* a stage of a numbered kind, which has no split parts (`stages: a numbered kind has no stages`);
+* a stage of a numbered kind (`stages: a numbered kind has no stages`);
 * a part that is not a top-level schema property of `"type": "object"` with `"gdr-split": true`
   (`stages[1].part: not a split object property of the schema`);
 * a narrative name the template does not insert with `{{>name}}` (<<GDR-FORMS-4>>); a kind without a template inserts
@@ -1159,7 +1328,7 @@ A stage's status is derived from the document's data joined with its parts, neve
 `StageStatus`, spelled `not-applicable`, `open` and `completed`:
 
 * `NOT_APPLICABLE` when the stage has a `when` that does not hold for the data;
-* otherwise `COMPLETED` when its part holds the key `completion`;
+* otherwise `COMPLETED` when its part holds `gdr.completion` (<<reserved-key>>);
 * otherwise `OPEN`.
 
 A predecessor is done when completed or not applicable; a stage whose predecessors are not all done has an open
@@ -1167,22 +1336,23 @@ predecessor. `Stages`, built from the kind's `DocumentTransitions.Definition`, d
 open applicable stages and a stage's open predecessors. Its `contributor()` is the `IndexContributor<Stages.Entry>` the
 application registers for the kind's collection when it opens its `StoreIndex`
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]). It decodes and joins `document.yaml` and the
-parts with the kind's codec, and keeps only the state (the initial state without `state`) and the status per stage
-name. A document whose files cannot be decoded is kept as `Entry.unreadable()`.
+parts with the kind's codec, and keeps only the state (the initial state without `gdr.state`) and the status per stage
+name. A document whose files cannot be decoded is kept as `Entry.unreadable()`. It reads no attached file
+(<<attached-files>>).
 
 A completed stage records in its part who completed it and when:
 
 [source,yaml]
 ----
-completion:
-  at: 2026-12-01T09:00:00Z   # the instant of the complete, UTC, ISO 8601 to the second
-  by: p-7f3a2c               # the pseudonym of the author, never a name
+gdr:
+  completion:
+    at: 2026-12-01T09:00:00Z   # the instant of the complete, UTC, ISO 8601 to the second
+    by: p-7f3a2c               # the pseudonym of the author, never a name
 ----
 
-The part's schema must accept the key `completion`, an object of the two strings `at` and `by`, as the document's
-schema must accept `state`. A part schema that refuses it makes every `complete` end as `INVALID`. `by` is the
-caller's pseudonym the person directory resolves, so the part holds no personal data beyond a pseudonym
-(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+The completion lies under the reserved key, which the validator never sees, so the part's schema declares nothing for
+it. `by` is the caller's pseudonym the person directory resolves, so the part holds no personal data beyond a
+pseudonym (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 ==== Complete and Reopen
 
@@ -1206,15 +1376,15 @@ the stage statuses from the tip's data joined with its parts, and:
   (`stage: does not apply`, `stage: already completed`). It refuses with `STAGES_OPEN` a stage with an open predecessor,
   naming those predecessors (`stages: open: triage`). It refuses with `MANDATORY_FIELDS_MISSING` a stage whose part, as
   written, lacks a mandatory field; every JSON Pointer then starts with the part (`/assessment/...`). Otherwise it
-  writes the part with `completion` added: `at` the instant of the call and `by` the author's pseudonym. The YAML key
+  writes the part with `gdr.completion` added: `at` the instant of the call and `by` the author's pseudonym. The YAML key
   order of the written completion is that of every document: the keys the schema declares in declaration order, then the
   others sorted (<<GDR-FORMS-3>>);
-* for `reopen`, refuses with `TRANSITION_REFUSED` a stage whose part on the tip holds no `completion`
-  (`stage: not completed`); otherwise it writes the part without `completion`.
+* for `reopen`, refuses with `TRANSITION_REFUSED` a stage whose part on the tip holds no `gdr.completion`
+  (`stage: not completed`); otherwise it writes the part without it.
 
 Then it validates, checks the links and regenerates the output as every save does. A re-applied attempt evaluates the
-predecessors, the `when` and `completion` again on the new tip, so a concurrent save between two attempts is never
-overlooked. Editing is never gated: an `intermediate-save` writes any part, and a save of a part without `completion`
+predecessors, the `when` and the completion again on the new tip, so a concurrent save between two attempts is never
+overlooked. Editing is never gated: an `intermediate-save` writes any part, and a save of a part without a completion
 is checked as before.
 
 The part written is the part as the author's draft holds it. Edits of the part from earlier intermediate saves, or of
@@ -1223,7 +1393,7 @@ save. Only when the attempt holds no file of the part is the tip's part taken.
 
 ==== Restoring the Draft
 
-The part with `completion` added or removed stays in the draft only while the operation runs. An operation that is not
+The part with the completion added or removed stays in the draft only while the operation runs. An operation that is not
 performed leaves the author's draft as it was before the call. That covers a step that refuses an attempt
 (`STAGES_OPEN`, `MANDATORY_FIELDS_MISSING`, `TRANSITION_REFUSED`, `INVALID`, a passed-on `MALFORMED`) and a save that
 saves nothing for another reason (a conflict, a lost lease, a passed-on outcome of the store or Git).
@@ -1231,7 +1401,7 @@ saves nothing for another reason (a conflict, a lost lease, a passed-on outcome 
 One further draft commit puts back, at every path the operation wrote, the file the first parent of the operation's
 draft commit holds there: the draft right before that write, or the target branch or `main` a new draft started from.
 It restores content and mode (regular file, executable file or symbolic link) and deletes a path that held none. So the
-part, its `completion` and the call's edits leave no change in the draft, and a draft the call created holds none.
+part, its completion and the call's edits leave no change in the draft, and a draft the call created holds none.
 
 The earlier files are captured from that parent after the write, not read before it (`DraftStaging.draftWithState`).
 Draft writes take no lock, so an autosave of the author can land between a read and the write; the store applies the
@@ -1266,7 +1436,7 @@ Check and write of the restore are not atomic, because the store has no compare-
 the author landing between them is not detected and is overwritten. The restore is best effort, a draft write like any
 other: a failed read or write leaves the draft as it is, and the operation's result is reported either way. An
 operation that ends before its draft is written writes nothing, for example when its draft part cannot be decoded
-(the passed-on `MALFORMED` naming the part file). So a refused operation leaves behind no `completion` that would
+(the passed-on `MALFORMED` naming the part file). So a refused operation leaves behind no completion that would
 refuse the author's next save or stage operation. The exceptions: the restore failed, or a later write of the author
 changed the part, which then holds what that write left.
 
@@ -1290,11 +1460,11 @@ what the operation staged; the Git state decides (`DraftStaging.restoreUnapplied
 
 * A draft the save deleted is not written again.
 * A draft the author wrote again after the save deleted it, while a listener or contributor ran, started from the
-  pushed commit, not the operation's. It is left as that write left it and keeps the pushed commit's `completion`.
+  pushed commit, not the operation's. It is left as that write left it and keeps the pushed commit's completion.
 * A draft the save kept, because the author wrote it again while the save ran, has its applied-draft reference
   (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]) at the operation's commit or at a later
   draft commit with it in its history (`RevWalk.isMergedInto` of JGit 8.0.0). It is left as it is and keeps the pushed
-  commit's `completion`, or its removal after a `reopen`. The author's next save is not refused for a `completion`
+  commit's completion, or its removal after a `reopen`. The author's next save is not refused for a completion
   an ordinary save wrote.
 * Only a draft no save applied, its applied-draft reference absent or at an earlier commit, is restored. The store
   writes that reference best effort, so a save whose write of it failed is not recognised and its draft is restored.
@@ -1307,13 +1477,13 @@ and `listenerThrowingAfterRecreatingDraftKeepsIt` of `StageOperationsTest`.
 Every other save, a `save` or `finalize` transition and a `complete` or `reopen` of another stage included, applies two
 rules on every attempt against that attempt's tip. Each breach is a `Violation` that refuses the attempt as `INVALID`:
 
-* *Read-only.* The part of a stage that holds `completion` on the tip, and each of its narrative fragments, must equal
+* *Read-only.* The part of a stage that holds `gdr.completion` on the tip, and each of its narrative fragments, must equal
   the tip on the attempt: the part compared deeply, a fragment byte for byte. Otherwise the violation lies at the
   part's pointer with the message `stage: completed, read-only until reopened`. The rule holds until the stage is
   reopened, also while its `when` does not hold. Such a stage stays `NOT_APPLICABLE` and counts as done for its
   successors, yet a save that restores the condition cannot have changed its part in between.
-* *Completion integrity.* Only `complete` and `reopen` of its stage may add, change or remove a part's `completion`.
-  Otherwise the violation lies at `/<part>/completion` with the message
+* *Completion integrity.* Only `complete` and `reopen` of its stage may add, change or remove a part's
+  `gdr.completion`. Otherwise the violation lies at `/<part>/gdr/completion` with the message
   `stage: completion is written by complete and reopen only`.
 
 `complete` and `reopen` are logged as `GIT_FORMS-2` or `GIT_FORMS-3` with the mechanism `save`, as every transition
@@ -1377,15 +1547,16 @@ refuses as the workflow's passed-on `MALFORMED`, the detail naming the key path 
 `Deadlines` evaluates the deadlines of one kind, built from its `DocumentTransitions.Definition`. Its `contributor()`
 is the `IndexContributor<Deadlines.Entry>` the application registers for the kind's collection when it opens its
 `StoreIndex` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]). The contributor decodes the
-document's or entry's file with the kind's codec, joined with a document's parts. It keeps only:
+`document.yaml` of the document or entry with the kind's codec, joined with its parts, and reads no attached file
+(<<attached-files>>). It keeps only:
 
-* the state, the initial state when the file has no `state`;
+* the state, the initial state when the file has no `gdr.state`;
 * the string value of each top-level field a `field` rule names;
 * the workflow positions of the deadlines whose `when` does not hold for those data.
 
 The record `Deadline` (`state`, `rule`, `when`) carries a deadline's condition, `null` without `when`. The condition is
 evaluated when the index reads the document, so the entry needs no further field for it. A file or part that cannot be
-decoded, or whose `state` is no string, is kept as `Entry.unreadable()`.
+decoded, or whose `gdr.state` is no string, is kept as `Entry.unreadable()`.
 
 `due(index, clone, at)` returns a `FormsResult<List<Deadlines.Due>>`, sorted by due instant, then key. It holds one
 `Due` (key, current state, `Deadline`, due instant) for every deadline of a document's or entry's current state due at
@@ -1601,15 +1772,22 @@ is a ULID, not a running number. The step:
 
 . reads `<collection>/.counter` from the attempt's tip with `CounterCodec` (<<GDR-FORMS-3>>), an absent file counting
   0, and formats the next counter;
-. writes the merged entry file at `<collection>/<number>.yaml` with the transition's state and deletes
-  `<collection>/<ulid>.yaml`;
-. writes the advanced counter and, with a template, the output `<collection>/<number>.adoc` from the number's data.
+. writes the merged `document.yaml` into `<collection>/<number>/` with the transition's state and deletes the one of
+  `<collection>/<ulid>/`;
+. moves every other file of `<collection>/<ulid>/`, a part, a fragment or an attached file, to the same place below
+  `<collection>/<number>/`. The move of a step copies each file by its blob id and reads none
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]);
+. writes the advanced counter and, with a template, the output `<collection>/<number>/report.adoc` from the number's
+  data. An output the draft holds is deleted, not moved.
+
+No file is left below `<collection>/<ulid>/` (`DocumentDirectoryTest.numberedEntryIsADirectory`).
 
 Validation, link check and `required` apply to those data as to every save. All of it is the one save commit, pushed
 with the collection branch's compare-and-swap lease
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-3[GDR-STORE-3]). Of two creators reading counter `N` on the same
 tip, the loser's push is refused; the store re-applies its draft onto the winner's tip and calls the step again, which
-reads `N+1` and takes `N+2`. The draft's own edit, the ULID key's file, never conflicts with the winner's commit. So
+reads `N+1` and takes `N+2`. The draft's own edits, the files of the ULID key's directory, never conflict with the
+winner's commit. So
 the conflict check does not stop the re-application, and `git-forms` needs no lock.
 
 The attempt is refused as the passed-on `MALFORMED`, its detail naming the counter file or the limit, with nothing
@@ -1618,7 +1796,8 @@ committed, for a counter that:
 * cannot be read;
 * is at the largest `long`;
 * needs more digits than the numbering has;
-* is behind its entries: the tip already holds the next number's entry file.
+* is behind its entries: the tip already holds a file in the next number's directory
+  (`.counter: behind the entries of the collection`).
 
 After that save the transition continues under the number's key. A `finalize` finalizes the entry under it, its versions
 stored as the Git tags `refs/tags/<collection>/<number>/v<n>`. `DocumentTransitions.Result.Performed` carries the component `key`: the

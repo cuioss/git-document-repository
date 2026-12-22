@@ -71,8 +71,9 @@ keeps in a configuration directory or repository of its choice:
 |File |Content
 
 |`kinds.yaml` |The kinds: `id`, `repository` (an alias of the repository registry), `collection`, `schema`, `template`
-(required for a per-document kind), `workflow` and the optional `numbering` with `prefix` and `digits`. Read by
-`KindConfiguration` from a directory or a commit, at most 1 MiB, never through a symbolic link
+(required for a per-document kind), `workflow`, the optional `numbering` with `prefix` and `digits` and the optional
+`attachments` with `max-size`, the largest attached file of the kind in bytes. Read by `KindConfiguration` from a
+directory or a commit, at most 1 MiB, never through a symbolic link
 |The schema of a kind |A JSON Schema of Draft 2020-12. `"gdr-split": true` on a top-level object property stores it as
 a part of its own; `"format": "gdr-link"` marks a link field, `"format": "gdr-person"` a person field
 |The workflow of a kind |`states`, `transitions`, the optional `deadlines` and the optional `stages`, at most 1 MiB
@@ -274,7 +275,7 @@ DocumentTransitions.Result completed = transitions.complete(caller, attestation,
 
 Source: `IdentityVerificationTest#stageOperationIsVerified`.
 
-* `complete` writes `completion: {at, by}` into the part and keeps the state, `by` being the caller's pseudonym;
+* `complete` writes `gdr.completion: {at, by}` into the part and keeps the state, `by` being the caller's pseudonym;
   `reopen(caller, attestation, key, stage, change)` removes it.
 * A completed part and its fragments are read-only until reopened.
 * While an applicable stage is open, the transition out of the initial state and every finalize are refused with
@@ -311,10 +312,14 @@ Nothing is stored: the entry into a state is read from the history on every call
  "required": ["title", "owner"]}
 ----
 
-Source: `DocumentTransitionsTest.SCHEMA`. The schema must accept the field `state`, which every transition writes, and
-the part of a stage must accept `completion`. `FormSchema.parse` accepts JSON Schema Draft 2020-12 within one file. It
-refuses the following as the passed-on `MALFORMED`, naming the reason and never content of the schema:
+Source: `DocumentTransitionsTest.SCHEMA`. A schema declares only its own fields: the workflow state, the completion of
+a stage and the attached files lie under the reserved key `gdr`, which the validator never sees
+(xref:design.adoc#reserved-key[Design, The Reserved Key]). The property `state` of the example is an ordinary field.
+`FormSchema.parse` accepts JSON Schema Draft 2020-12 within one file. It refuses the following as the passed-on
+`MALFORMED`, naming the reason and never content of the schema:
 
+* a property `gdr`, in `properties` or `required` of the document or of a split part: `gdr: a reserved name, no
+  property of the document or of a split part`;
 * a `$ref` or `$dynamicRef` that points outside the file, selects no schema of the file, or points into the value of
   `const`, `enum`, `default`, `examples`, `dependentRequired` or `$vocabulary` or to a map of named sub-schemas. The
   validator would otherwise reach out of the file or treat data as a schema;
@@ -336,25 +341,60 @@ refuses the following as the passed-on `MALFORMED`, naming the reason and never 
 `required` is checked apart from the validation: when a transition leaves the initial state or finalizes, and when a
 stage is completed. Details: xref:design.adoc#GDR-FORMS-2[`git-forms` Design, GDR-FORMS-2].
 
-`"gdr-split": true` stores a top-level object property as the part `<collection>/<ulid>/<property>.yaml`.
+`"gdr-split": true` stores a top-level object property as the part `<collection>/<id>/parts/<property>.yaml`.
 `"format": "gdr-link"` marks a link field and `"format": "gdr-person"` a person field; any other `format` is an
 annotation only and asserts nothing.
 
 === Lay out the files of a document
 
-`DocumentLayout` gives the paths of the files (`document`, `part`, `narrative`, `output`, `entry`, `entryOutput`,
-`counter`):
+A document and an entry of a numbered kind are one directory each, `<collection>/<id>/`. `DocumentLayout` gives its
+paths:
 
-[cols="1,2,3"]
+[cols="1,2,2"]
 |===
-|Kind |Branch |Files
+|Member |Path below `<collection>/<id>/` |Holds
 
-|per-document |its working branch |`<collection>/<ulid>/document.yaml`; split parts
-`<collection>/<ulid>/<property>.yaml`; fragments `<collection>/<ulid>/narrative/<name>.adoc`; generated output
-`<collection>/<ulid>/report.adoc`
-|numbered |the collection branch |entry `<collection>/<number>.yaml`; counter `<collection>/.counter`; with a template,
-output `<collection>/<number>.adoc`
+|`document(id)` |`document.yaml` |the fields, and the reserved key `gdr`
+|`part(id, property)` |`parts/<property>.yaml` |a split part
+|`narrative(id, name)` |`narrative/<name>.adoc` |a free-text fragment
+|`file(id, attachment, extension)` |`files/<ulid>.<ext>` |an attached file
+|`output(id)` |`report.adoc` |the generated output, for a kind with a template
 |===
+
+* *Per-document kind.* `<id>` is the document's ULID, on its working branch.
+* *Numbered kind.* `<id>` is the running number, on the collection branch; `counter()` gives `<collection>/.counter`.
+  Until its first save a new entry lies in the directory of its draft's ULID.
+
+Details: xref:design.adoc#GDR-FORMS-3[`git-forms` Design, GDR-FORMS-3].
+
+=== Attach a file
+
+[source,java]
+----
+Attachments attachments = new Attachments(writer, kind, schema);
+FormsResult<Attachment> attached = attachments.attach(caller, key, "Offer 2026 (final).PDF", "application/pdf",
+        content, size, "Attach the offer");                      // the draft holds files/<ulid>.pdf and its entry
+transitions.perform(caller, attestation, key, "submit", DocumentTransitions.Change.of(List.of(), "Submit"));
+try (BinaryContent stored = attachments.open(key, attached.value(), StoreReferences.target(key)).value()) {
+    stored.transferTo(response);
+}
+----
+
+Source: `AttachmentsTest#attachThenSave`; `content` is an `InputStream` of `size` bytes, `response` an `OutputStream`.
+
+* `attach` writes the file and its entry `gdr.files.<ulid>` into the caller's draft; the next save of the caller, a
+  transition, saves both. `detach(caller, key, attachment, message)` removes both.
+* The path holds a new ULID and the lower-cased extension of the display name, never the name. The name, the media
+  type and the size are data of `document.yaml`: `Attachment.list(data)` reads them.
+* The largest file is `store.binaries.max-size` of the store (default 16 MiB), lowered by `attachments.max-size` of
+  the kind. A larger declared size is the passed-on `REFUSED_BY_POLICY`, with nothing read.
+* A name or media type outside 1 to 255 characters without a control character, and a negative size, are `INVALID`,
+  naming the argument.
+* Every save checks that each entry has its file and each file its entry; a breach is a violation below
+  `/gdr/files`.
+* An application that writes `document.yaml` into a draft keeps the key `gdr` as it read it.
+
+Details: xref:design.adoc#attached-files[Design, Attached Files].
 
 === Validate data and read a document
 
@@ -362,8 +402,8 @@ A transition validates, encodes and lays out by itself; these classes serve an a
 
 * `new SchemaValidator().validate(schema, data)` returns `Valid` or `Invalid` with every `Violation`.
   `required(schema, data)` checks `required` alone: `Valid` or `MandatoryFieldsMissing`.
-* `new YamlDocumentCodec(schema)` encodes and decodes `document.yaml` and an entry file in the declaration order of the
-  schema; `part(property)` gives the codec of a split part.
+* `new YamlDocumentCodec(schema)` encodes and decodes `document.yaml` in the declaration order of the schema;
+  `part(property)` gives the codec of a split part.
 * `new DocumentLayout(kind, schema)` gives the paths of a kind, and splits and joins the data.
 
 [source,java]
@@ -379,7 +419,7 @@ Source: `StageOperationsTest.part`; `content` is a `Map<String, @Nullable Object
 ----
 = {{title}}
 Owner: {{owner}}
-State: {{state}}
+State: {{gdr.state}}
 
 {{>summary}}
 ----
@@ -439,7 +479,8 @@ FormsResult<String> number = RunningNumbers.number(new Numbering("R-", 3), 42); 
 
 Source: `RunningNumbersTest#numberPadded`. A new entry of a numbered kind is drafted under
 `RunningNumbers.newKey(kind)`, a ULID. It receives its number on its first `save` or `finalize`;
-`Result.Performed.key()` then holds the key of the number, which the caller uses from then on.
+`Result.Performed.key()` then holds the key of the number, which the caller uses from then on. That save moves every
+file of the draft's directory `<collection>/<ulid>/` to `<collection>/<number>/`.
 
 [[_read_the_allocated_key_after_a_throwing_call]]
 === Read the allocated key and the commit after a throwing call
@@ -624,6 +665,8 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   `DocumentTemplate.MAX_OUTPUT_CHARS`); an output file of at most 16 MiB (`OutputCheck.MAX_FILE_BYTES`).
 * Conditions: at most 16 nested levels of `any` and `all`, 256 nodes and a `field` of 1,024 characters.
 * Running numbers: `digits` from 1 to 19, a counter of type `long`.
+* Attached files: `store.binaries.max-size` of the store each (default 16 MiB), or the lower `attachments.max-size`
+  of the kind; a display name and a media type of at most 255 characters each.
 * The tests run on the class path only; a run on the module path, with `dev.harrel:json-schema` as an automatic module,
   is not exercised.
 
