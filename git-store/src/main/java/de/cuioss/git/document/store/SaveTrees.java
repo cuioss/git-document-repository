@@ -47,7 +47,6 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevTree;
 import org.eclipse.jgit.revwalk.RevWalk;
-import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.eclipse.jgit.treewalk.filter.PathFilter;
 import org.jspecify.annotations.Nullable;
@@ -122,13 +121,15 @@ final class SaveTrees {
         return entries;
     }
 
+    /**
+     * The merge base of the draft and the base, {@code null} without a common commit: the first of the one merge-base
+     * walk of {@code git-core} ({@link RepositoryReader#mergeBases}), the newest of several.
+     */
     private static @Nullable ObjectId mergeBase(Repository repository, RevCommit draft, RevCommit base)
             throws IOException {
-        try (RevWalk walk = RepositoryReader.walk(repository)) {
-            walk.setRevFilter(RevFilter.MERGE_BASE);
-            walk.markStart(RepositoryReader.parseCommit(walk, draft));
-            walk.markStart(RepositoryReader.parseCommit(walk, base));
-            return RepositoryReader.next(walk, base).map(RevCommit::copy).orElse(null);
+        try (ObjectReader reader = repository.newObjectReader()) {
+            List<ObjectId> bases = RepositoryReader.mergeBases(reader, draft, base);
+            return bases.isEmpty() ? null : bases.getFirst();
         }
     }
 

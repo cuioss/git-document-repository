@@ -172,7 +172,7 @@ class RedirectEndToEndTest {
         var commit = Generators.strings("0123456789abcdef", 40, 40).next();
 
         var result = operations.fetchCommit(new GitFetchCommitInput(cache, repositoryUrl(server), commit,
-                policy(server)));
+                policy(server), null));
 
         assertEquals(GitResult.of(GitOutcome.REFUSED_BY_POLICY, REFUSED_DETAIL), result,
                 "the redirect is refused by its host");

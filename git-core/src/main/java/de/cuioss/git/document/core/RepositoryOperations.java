@@ -201,22 +201,37 @@ public interface RepositoryOperations {
     GitResult<Path> initCache(Path cache);
 
     /**
-     * Fetches exactly one pinned commit, by its full id, from a URL into a cache repository, without credentials and
-     * within a transport timeout (GDR-CORE-8). A commit already in the cache is not fetched again, and no remote is
-     * contacted for it.
+     * Fetches exactly one pinned commit, by its full id, from a URL into a cache repository, within a transport
+     * timeout (GDR-CORE-8). A commit already in the cache is not fetched again, and no remote is contacted for it.
+     * <p>
+     * The fetch is anonymous unless the input carries credentials (GDR-CORE-21): user information in the URL is
+     * removed before the transport sees it, and the process-wide credentials provider of JGit is never used. The
+     * credentials of the input are those of this one call. They are sent over {@code https} only: with credentials, a
+     * URL of any other scheme, a local path included, is refused before the policy is asked and before anything is
+     * opened. They go to the host of the URL only: the policy of the input admits one origin, the transport opens
+     * every connection through it, and a redirect to another host is refused before a request is sent there, so
+     * neither the credentials nor the question for them reaches that host.
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the commit id, {@link GitOutcome#REFUSED_BY_POLICY} if the policy does not
-     *         admit the URL or the transport would start a process (nothing was sent), {@link GitOutcome#NOT_FOUND} if
+     *         admit the URL, the input carries credentials for a URL that is not {@code https}, or the transport would
+     *         start a process (nothing was sent), or if the remote redirects to a host outside the policy (nothing was
+     *         sent to that host), {@link GitOutcome#NOT_FOUND} if
      *         the commit is no full commit id, {@link GitOutcome#UNSERVED} if the remote does not serve the commit,
-     *         {@link GitOutcome#UNREACHABLE} if the remote did not answer, {@link GitOutcome#NOT_A_REPOSITORY} if the
-     *         cache is no repository, or {@link GitOutcome#FAILED}
+     *         {@link GitOutcome#UNREACHABLE} if the remote did not answer, {@link GitOutcome#CREDENTIALS_INVALID} if
+     *         the remote refuses the credentials or asks for some and the input carries none,
+     *         {@link GitOutcome#NOT_A_REPOSITORY} if the cache is no repository, or {@link GitOutcome#FAILED}
      */
     GitResult<String> fetchCommit(GitFetchCommitInput input);
 
     /**
-     * Reads the raw blob of a path at a commit of a cache repository, as it is stored: no filter runs, so a file kept
+     * Reads the raw blob of a path at a commit of a repository, as it is stored: no filter runs, so a file kept
      * in Git LFS is read as its pointer (GDR-CORE-8).
+     * <p>
+     * The repository is named by its git directory and may be any: a bare one, such as a cache repository, or the
+     * {@code .git} directory of a working tree (GDR-CORE-22). The read opens the object database only: it reads no
+     * working tree and no index, and runs no filter, hook or other process. The root of a working tree is no git
+     * directory and is {@link GitOutcome#NOT_A_REPOSITORY}.
      * <p>
      * A blob is read only up to a size of 16 MiB ({@link JGitRepositoryOperations#READ_FILE_LIMIT_BYTES}), a blob of
      * exactly that size included. The size is checked before the content is read, so a larger blob is never loaded into
@@ -224,8 +239,10 @@ public interface RepositoryOperations {
      *
      * @param input the input
      * @return {@link GitOutcome#OK} with the bytes, {@link GitOutcome#REFUSED_BY_POLICY} if the blob is larger than
-     *         16 MiB, {@link GitOutcome#NOT_FOUND} if the commit is not in the cache or the path is no regular file at
-     *         the commit, {@link GitOutcome#NOT_A_REPOSITORY} if the cache is no repository, or
+     *         16 MiB, {@link GitOutcome#NOT_FOUND} if the commit is no full commit id, is not in the repository, or
+     *         the path is no valid path, {@link GitOutcome#PATH_NOT_FOUND} if the commit holds no regular or
+     *         executable file at the path: nothing, a directory, a symbolic link or a gitlink,
+     *         {@link GitOutcome#NOT_A_REPOSITORY} if the directory is no git directory, or
      *         {@link GitOutcome#FAILED}, with the detail {@code CorruptObjectException} for a commit or tree JGit cannot
      *         parse ({@link RepositoryReader})
      */
@@ -234,23 +251,27 @@ public interface RepositoryOperations {
     /**
      * Input of {@link #fetchCommit(GitFetchCommitInput)}.
      *
-     * @param cache  the git directory of the cache repository
-     * @param url    the URL of the repository the commit is fetched from
-     * @param commit the full id of the commit
-     * @param policy the remotes the fetch may contact
+     * @param cache       the git directory of the cache repository
+     * @param url         the URL of the repository the commit is fetched from
+     * @param commit      the full id of the commit
+     * @param policy      the remotes the fetch may contact
+     * @param credentials the credentials of this call, sent over {@code https} and to the host of the URL only;
+     *                    {@code null} for an anonymous fetch
      * @since 0.1
      */
     @Builder
-    record GitFetchCommitInput(Path cache, String url, String commit, RemotePolicy policy) {
+    record GitFetchCommitInput(Path cache, String url, String commit, RemotePolicy policy,
+    @Nullable CredentialsProvider credentials) {
 
         /**
-         * Requires every value.
+         * Requires every value but the credentials.
          *
-         * @param cache  the git directory of the cache repository
-         * @param url    the URL
-         * @param commit the commit id
-         * @param policy the remote policy
-         * @throws NullPointerException if a value is {@code null}
+         * @param cache       the git directory of the cache repository
+         * @param url         the URL
+         * @param commit      the commit id
+         * @param policy      the remote policy
+         * @param credentials the credentials; {@code null} when none
+         * @throws NullPointerException if a value other than the credentials is {@code null}
          */
         public GitFetchCommitInput {
             Objects.requireNonNull(cache, "cache");
@@ -262,7 +283,8 @@ public interface RepositoryOperations {
         /**
          * Renders the cache, the commit and the URL, the URL through its display without user information, query and
          * fragment (GDR-NFR-3); a URL that cannot be parsed is not rendered at all, and neither is one that JGit 8.0.0
-         * parses as a local path although it carries an authority, such as one with an upper-case scheme.
+         * parses as a local path although it carries an authority, such as one with an upper-case scheme. The
+         * credentials are not rendered, neither their content nor whether the input carries any.
          *
          * @return the rendering
          */
@@ -282,7 +304,8 @@ public interface RepositoryOperations {
     /**
      * Input of {@link #readFile(ReadFileInput)}.
      *
-     * @param cache  the git directory of the cache repository
+     * @param cache  the git directory of the repository, bare or not: a cache repository, or the {@code .git}
+     *               directory of a working tree
      * @param commit the full id of the commit
      * @param path   the repository-relative path of the file
      * @since 0.1

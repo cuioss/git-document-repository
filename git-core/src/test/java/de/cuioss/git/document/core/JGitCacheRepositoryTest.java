@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -29,6 +30,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.stream.Stream;
@@ -54,6 +57,7 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.CredentialsProvider;
+import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -185,7 +189,7 @@ class JGitCacheRepositoryTest {
     }
 
     private GitResult<String> fetch(String url, String id, RemotePolicy policy) {
-        return operations.fetchCommit(new GitFetchCommitInput(cache, url, id, policy));
+        return operations.fetchCommit(new GitFetchCommitInput(cache, url, id, policy, null));
     }
 
     private GitResult<byte[]> read(String id, String path) {
@@ -323,17 +327,44 @@ class JGitCacheRepositoryTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-8: a path missing at the commit, or a directory, is not found")
+        @DisplayName("GDR-CORE-22: a path missing at the commit, or a directory, is PATH_NOT_FOUND, apart from a missing commit")
         void missingPath() {
             assertTrue(fetch(url(), commit, RemotePolicy.localOnly()).isOk(), "the pinned commit is fetched");
+            var noFile = GitResult.<byte[]>of(GitOutcome.PATH_NOT_FOUND, "path: no file at " + commit);
+            var absentCommit = ObjectId.zeroId().name();
 
             // the extension of no fixture file, so a generated name never matches a fixture file
             assertAll(
-                    () -> assertEquals(GitOutcome.NOT_FOUND,
-                            read(commit, DATA + "/" + TestCommits.name() + ".absent").outcome(),
-                            "a path absent at the commit is not found"),
-                    () -> assertEquals(GitOutcome.NOT_FOUND, read(commit, DATA).outcome(),
-                            "a directory is no file and is not found"));
+                    () -> assertEquals(noFile, read(commit, DATA + "/" + TestCommits.name() + ".absent"),
+                            "a path absent at the commit"),
+                    () -> assertEquals(noFile, read(commit, DATA), "a directory is no file"),
+                    () -> assertEquals(GitResult.of(GitOutcome.NOT_FOUND,
+                            "commit " + absentCommit + " is not in the repository"),
+                            read(absentCommit, DATA + "/" + CSV), "a commit the repository does not hold"),
+                    () -> assertEquals(GitResult.of(GitOutcome.NOT_FOUND, "path: not a valid path"),
+                            read(commit, ""), "a path that is none"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-22: a symbolic link and a gitlink are no file: PATH_NOT_FOUND, the link is not followed")
+        void linkAndGitlinkAreNoFile() throws Exception {
+            assertTrue(operations.initCache(cache).isOk(), "the cache is created");
+            var link = TestCommits.name();
+            var submodule = TestCommits.name();
+            var target = TestCommits.name();
+            ObjectId id;
+            try (Repository repository = new FileRepositoryBuilder().setGitDir(cache.toFile()).build()) {
+                id = InCoreMergerTest.commit(repository, Map.of(
+                        target, InCoreMergerTest.file(),
+                        link, new InCoreMergerTest.Entry(FileMode.SYMLINK, target),
+                        submodule, new InCoreMergerTest.Entry(FileMode.GITLINK, TestCommits.name())));
+            }
+            var noFile = GitResult.<byte[]>of(GitOutcome.PATH_NOT_FOUND, "path: no file at " + id.name());
+
+            assertAll(
+                    () -> assertEquals(noFile, read(id.name(), link), "a symbolic link, not the file it names"),
+                    () -> assertEquals(noFile, read(id.name(), submodule), "a gitlink"),
+                    () -> assertTrue(read(id.name(), target).isOk(), "the regular file beside them is read"));
         }
 
         @Test
@@ -375,10 +406,13 @@ class JGitCacheRepositoryTest {
             var badCommit = read(mail, DATA + "/" + CSV);
             var missing = read(commit, DATA + "/" + mail);
 
-            assertAll(Stream.of(fetched, badCommit, missing).<Executable>map(result -> () -> assertAll(
-                    () -> assertEquals(GitOutcome.NOT_FOUND, result.outcome(), "the invalid input is not found"),
-                    () -> assertFalse(Objects.requireNonNull(result.detail()).contains(mail),
-                            "the detail carries no e-mail address of the input"))));
+            assertAll(
+                    () -> assertEquals(GitOutcome.NOT_FOUND, fetched.outcome(), "no commit id to fetch"),
+                    () -> assertEquals(GitOutcome.NOT_FOUND, badCommit.outcome(), "no commit id to read"),
+                    () -> assertEquals(GitOutcome.PATH_NOT_FOUND, missing.outcome(), "no file at the path"),
+                    () -> assertAll(Stream.of(fetched, badCommit, missing).<Executable>map(result -> () ->
+                            assertFalse(Objects.requireNonNull(result.detail()).contains(mail),
+                                    "the detail carries no e-mail address of the input"))));
         }
 
         @Test
@@ -411,6 +445,90 @@ class JGitCacheRepositoryTest {
                         () -> assertFalse(detail.contains(token), "the detail carries no query and no fragment"));
             } finally {
                 CredentialsProvider.setDefault(previous);
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-21: the credentials of the input, and no others, reach the transport of an https URL")
+        void credentialsReachTheTransport() {
+            // distinct values: no secret can occur by chance in the host or path of the detail
+            var urlUser = distinctTexts.next();
+            var urlPassword = distinctTexts.next();
+            var user = distinctTexts.next();
+            var password = distinctTexts.next();
+            var marker = TestCommits.name();
+            var url = "https://" + urlUser + ":" + urlPassword + "@" + FOREIGN_HOST + "/" + marker + ".git";
+            var policy = RemotePolicy.httpsOrigin(URI.create("https://" + FOREIGN_HOST));
+            var credentials = new UsernamePasswordCredentialsProvider(user, password);
+            try (var recording = new RecordingTransportProtocol(marker)) {
+                var fetched = operations.fetchCommit(new GitFetchCommitInput(cache, url, commit, policy, credentials));
+
+                var detail = Objects.requireNonNull(fetched.detail(), "the failed fetch carries a detail");
+                assertAll(
+                        () -> assertTrue(recording.connected(), "the transport was reached"),
+                        () -> assertSame(credentials, recording.credentials().orElseThrow(),
+                                "the transport has the credentials of the input"),
+                        () -> assertNull(recording.uri().orElseThrow().getUser(), "the transport sees no user"),
+                        () -> assertNull(recording.uri().orElseThrow().getPass(), "the transport sees no password"),
+                        () -> assertTrue(detail.contains(FOREIGN_HOST), "the detail names the host"),
+                        () -> assertTrue(Stream.of(urlUser, urlPassword, user, password).noneMatch(detail::contains),
+                                "the detail carries neither user information nor a credential"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-21: with credentials a URL that is not https is refused before the policy is asked, and nothing is opened")
+        void credentialsOverHttpsOnly() {
+            var marker = TestCommits.name();
+            var credentials = new UsernamePasswordCredentialsProvider(distinctTexts.next(), distinctTexts.next());
+            var refused = GitResult.<String>of(GitOutcome.REFUSED_BY_POLICY, "credentials: sent over https only");
+            var policies = List.of(RemotePolicy.localOnly(),
+                    RemotePolicy.httpsOrigin(URI.create("https://" + FOREIGN_HOST)));
+            try (var recording = new RecordingTransportProtocol(marker)) {
+                assertAll(Stream.of(
+                        "http://" + FOREIGN_HOST + "/" + marker + ".git",
+                        "git://" + FOREIGN_HOST + "/" + marker + ".git",
+                        "ssh://git@" + FOREIGN_HOST + "/" + marker + ".git",
+                        "git@" + FOREIGN_HOST + ":" + marker + ".git",
+                        // JGit 8.0.0 URIish parses an upper-case scheme as a local path
+                        "HTTPS://" + FOREIGN_HOST + "/" + marker + ".git",
+                        // the local source the anonymous fetch reads: with credentials it is not opened
+                        url(),
+                        source.toString())
+                        .flatMap(url -> policies.stream().<Executable>map(policy -> () -> assertEquals(refused,
+                                operations.fetchCommit(
+                                        new GitFetchCommitInput(cache, url, commit, policy, credentials)),
+                                "credentials for a URL that is not https, under " + policy))));
+
+                assertAll(
+                        () -> assertFalse(recording.connected(), "no transport was reached"),
+                        () -> assertEquals(GitOutcome.NOT_FOUND, read(commit, DATA + "/" + CSV).outcome(),
+                                "nothing was fetched into the cache"),
+                        () -> assertTrue(fetch(url(), commit, RemotePolicy.localOnly()).isOk(),
+                                "the same local source is fetched without credentials"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-8: a transport whose own URL carries user information is refused before it connects")
+        void userInformationOfTheTransport() throws Exception {
+            var user = distinctTexts.next();
+            var password = distinctTexts.next();
+            var marker = TestCommits.name();
+            var url = "https://" + FOREIGN_HOST + "/" + marker + ".git";
+            var policy = RemotePolicy.httpsOrigin(URI.create("https://" + FOREIGN_HOST));
+            var rewritten = new URIish("https://" + user + ":" + password + "@" + FOREIGN_HOST + "/" + marker + ".git");
+            try (var recording = new RecordingTransportProtocol(marker, rewritten)) {
+                var fetched = fetch(url, commit, policy);
+
+                var detail = Objects.requireNonNull(fetched.detail(), "the refusal carries a detail");
+                assertAll(
+                        () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, fetched.outcome(), "the transport is refused"),
+                        () -> assertTrue(detail.endsWith(": user information in the URL of the transport"),
+                                "the detail names the reason"),
+                        () -> assertFalse(detail.contains(user) || detail.contains(password),
+                                "the detail carries no user information"),
+                        () -> assertFalse(recording.connected(), "no connection was attempted"));
             }
         }
 
@@ -462,27 +580,54 @@ class JGitCacheRepositoryTest {
         }
 
         @Test
-        @DisplayName("GDR-CORE-8: the git directory of a working tree is refused as a cache, nothing is written to it")
+        @DisplayName("GDR-CORE-8: the git directory of a working tree is refused as a cache of a fetch, nothing is written to it")
         void workingTreeIsNoCache() throws Exception {
             var root = temp.resolve(TestCommits.name());
             assertTrue(operations.init(root, TestCommits.name()).isOk(), "the working-tree repository is created");
             var gitDir = root.resolve(Constants.DOT_GIT);
 
             var fetched = operations.fetchCommit(
-                    new GitFetchCommitInput(gitDir, url(), commit, RemotePolicy.localOnly()));
-            var read = operations.readFile(new ReadFileInput(gitDir, commit, DATA + "/" + CSV));
+                    new GitFetchCommitInput(gitDir, url(), commit, RemotePolicy.localOnly(), null));
 
             try (Repository repository = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).build()) {
                 assertAll(
                         () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, fetched.outcome(),
                                 "fetchCommit refuses a working tree's git directory"),
-                        () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, read.outcome(),
-                                "readFile refuses a working tree's git directory"),
                         () -> assertTrue(repository.getRefDatabase().getRefsByPrefix(
                                 JGitRepositoryOperations.PINNED_REFS).isEmpty(), "no pin is written"),
                         () -> assertFalse(repository.getObjectDatabase().has(ObjectId.fromString(commit)),
                                 "no object is fetched"));
             }
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-22: readFile reads the git directory of a working tree as it reads a bare one, and no root of a working tree")
+        void readsTheGitDirectoryOfAWorkingTree() throws Exception {
+            var root = temp.resolve(TestCommits.name());
+            assertTrue(operations.init(root, TestCommits.name()).isOk(), "the working-tree repository is created");
+            var gitDir = root.resolve(Constants.DOT_GIT);
+            var directory = TestCommits.name();
+            var path = directory + "/" + TestCommits.name();
+            var file = InCoreMergerTest.file();
+            ObjectId id;
+            try (Repository repository = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).build()) {
+                assertFalse(repository.isBare(), "the repository has a working tree");
+                id = InCoreMergerTest.commit(repository, Map.of(path, file));
+            }
+
+            var read = operations.readFile(new ReadFileInput(gitDir, id.name(), path));
+
+            assertAll(
+                    () -> assertEquals(GitOutcome.OK, read.outcome(), "the git directory is read"),
+                    () -> assertArrayEquals(file.content().getBytes(StandardCharsets.UTF_8), read.value(),
+                            "the blob as the commit holds it; the working tree holds no such file"),
+                    () -> assertFalse(Files.exists(root.resolve(path)), "nothing is checked out"),
+                    () -> assertEquals(GitResult.of(GitOutcome.PATH_NOT_FOUND, "path: no file at " + id.name()),
+                            operations.readFile(new ReadFileInput(gitDir, id.name(), directory)),
+                            "the outcomes are those of a bare repository"),
+                    () -> assertEquals(GitOutcome.NOT_A_REPOSITORY,
+                            operations.readFile(new ReadFileInput(root, id.name(), path)).outcome(),
+                            "the root of the working tree is no git directory"));
         }
 
         @Test
@@ -492,7 +637,7 @@ class JGitCacheRepositoryTest {
 
             assertAll(
                     () -> assertEquals(GitOutcome.NOT_A_REPOSITORY, operations.fetchCommit(
-                                    new GitFetchCommitInput(plain, url(), commit, RemotePolicy.localOnly())).outcome(),
+                                    new GitFetchCommitInput(plain, url(), commit, RemotePolicy.localOnly(), null)).outcome(),
                             "fetchCommit refuses a cache that is no repository"),
                     () -> assertEquals(GitOutcome.NOT_A_REPOSITORY,
                             operations.readFile(new ReadFileInput(plain, commit, DATA + "/" + CSV)).outcome(),

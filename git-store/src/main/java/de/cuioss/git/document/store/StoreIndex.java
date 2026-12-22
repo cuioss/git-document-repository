@@ -460,7 +460,10 @@ public final class StoreIndex<E> implements AutoCloseable {
         RepositoryReader.Snapshot read = Objects.requireNonNull(snapshot.value());
         Map<String, ObjectId> files = new LinkedHashMap<>();
         for (SnapshotFile file : read.files()) {
-            files.put(file.path(), ObjectId.fromString(file.blobId()));
+            // a symbolic link and a gitlink are no file of a document: their object is no content to index
+            if (file.kind().isFile()) {
+                files.put(file.path(), ObjectId.fromString(file.blobId()));
+            }
         }
         lock.lock();
         try {

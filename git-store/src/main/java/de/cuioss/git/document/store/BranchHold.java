@@ -47,7 +47,6 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevSort;
 import org.eclipse.jgit.revwalk.RevWalk;
-import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.treewalk.TreeWalk;
 import org.jspecify.annotations.Nullable;
 
@@ -865,19 +864,12 @@ final class BranchHold {
             return left.equals(right) || right.equals(original) ? left : right;
         }
 
-        /** The merge bases of two commits, possibly none or several. */
+        /**
+         * The merge bases of two commits, possibly none or several, by the one merge-base walk of {@code git-core}
+         * ({@link RepositoryReader#mergeBases}): the newest commit time first, then the lowest commit id.
+         */
         private List<ObjectId> mergeBases(RevCommit ours, RevCommit theirs) throws IOException {
-            try (RevWalk walk = RepositoryReader.walk(reader)) {
-                walk.setRevFilter(RevFilter.MERGE_BASE);
-                walk.markStart(RepositoryReader.parseCommit(walk, ours));
-                walk.markStart(RepositoryReader.parseCommit(walk, theirs));
-                List<ObjectId> bases = new ArrayList<>();
-                for (Optional<RevCommit> found = RepositoryReader.next(walk, ours); found.isPresent();
-                     found = RepositoryReader.next(walk, ours)) {
-                    bases.add(found.get().copy());
-                }
-                return bases;
-            }
+            return RepositoryReader.mergeBases(reader, ours, theirs);
         }
 
         /** The state of each of the paths in a tree ({@link BranchHold#entries}). */

@@ -34,7 +34,6 @@ import org.eclipse.jgit.merge.MergeStrategy;
 import org.eclipse.jgit.merge.ThreeWayMerger;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
-import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.treewalk.EmptyTreeIterator;
 import org.eclipse.jgit.treewalk.NameConflictTreeWalk;
 import org.jspecify.annotations.Nullable;
@@ -49,9 +48,10 @@ import org.jspecify.annotations.Nullable;
  * is no tree on one of the three sides is a conflict, a file on one side and a directory on the other included.
  * <p>
  * The merge base is the one merge base of the two commits, selected as JGit 8.0.0 {@code Merger.getBaseCommit} selects
- * it ({@code RevFilter.MERGE_BASE}), on a walk of {@link RepositoryReader}; two commits without a common ancestor merge
- * against the empty tree, and more than one merge base is a conflict. The merger is handed the tree of the merge base
- * ({@code ThreeWayMerger.setBase}) and the trees of both tips, so it reads no commit. Left to itself, JGit 8.0.0
+ * it ({@code RevFilter.MERGE_BASE}), by the one merge-base walk of the libraries, {@link RepositoryReader#mergeBases};
+ * two commits without a common ancestor merge against the empty tree, and more than one merge base is a conflict.
+ * The merger is handed the tree of the merge base ({@code ThreeWayMerger.setBase}) and the trees of both tips, so it
+ * reads no commit. Left to itself, JGit 8.0.0
  * {@code Merger} parses the tips and walks to the merge base on a {@code RevWalk} of its own, which answers a commit
  * that a commit-graph file lists from that file: the parents the file names would select the merge base, and the tree
  * the file names would be merged, the commit object unread. A clean merge inserts the merged tree through the merger's
@@ -164,7 +164,7 @@ public final class InCoreMerger {
      */
     private static MergeResult mergeParsed(Repository repository, RevWalk walk, RevCommit oursCommit,
             RevCommit theirsCommit) throws IOException {
-        List<ObjectId> bases = mergeBases(walk, oursCommit, theirsCommit);
+        List<ObjectId> bases = RepositoryReader.mergeBases(walk.getObjectReader(), oursCommit, theirsCommit);
         if (bases.size() > 1) {
             return new MergeResult.NotMerged(GitOutcome.CONFLICT, "merge base: more than one");
         }
@@ -264,32 +264,6 @@ public final class InCoreMerger {
         @Override
         public ObjectReader newReader() {
             return reader;
-        }
-    }
-
-    /**
-     * The merge bases of two commits, read from the commit objects: the first two a walk of {@link RepositoryReader}
-     * set to {@code RevFilter.MERGE_BASE} gives, as JGit 8.0.0 {@code Merger.getBaseCommit} asks for them. The walk is
-     * a second one over the reader of the first, so the flags of the first stay as they are.
-     *
-     * @param walk   the walk that parsed both commits
-     * @param ours   our commit
-     * @param theirs their commit
-     * @return no id for two commits without a common ancestor, one for the merge base, two for more than one
-     * @throws IOException if a commit cannot be read; one JGit cannot parse included
-     */
-    private static List<ObjectId> mergeBases(RevWalk walk, RevCommit ours, RevCommit theirs) throws IOException {
-        try (RevWalk bases = RepositoryReader.walk(walk.getObjectReader())) {
-            bases.setRetainBody(false);
-            bases.setRevFilter(RevFilter.MERGE_BASE);
-            bases.markStart(RepositoryReader.parseCommit(bases, ours));
-            bases.markStart(RepositoryReader.parseCommit(bases, theirs));
-            Optional<RevCommit> first = RepositoryReader.next(bases, ours);
-            if (first.isEmpty()) {
-                return List.of();
-            }
-            Optional<RevCommit> second = RepositoryReader.next(bases, ours);
-            return second.isEmpty() ? List.of(first.get().copy()) : List.of(first.get().copy(), second.get().copy());
         }
     }
 
