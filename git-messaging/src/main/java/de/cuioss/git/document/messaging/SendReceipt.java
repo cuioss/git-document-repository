@@ -27,10 +27,11 @@ import java.util.List;
  * MessageBody, SendReceipt, CommunicationType...) send} that takes one. The send records every {@link DeliveryReport}
  * on the calling thread as soon as its outcome is known, a delivery right after its channel returned, so the receipt
  * holds them whether the send returns its result or throws. The module retries nothing, and a send knows nothing of an
- * earlier one: a caller that sends again after an exception leaves out what the receipt reports as delivered, and a
- * type it sends again may fall back onto a channel the receipt already reports a delivery over. A caller that must
- * not deliver twice over one channel sends again through a messaging opened with an empty
- * {@code messaging.fallback}.
+ * earlier one: a caller that sends again after an exception leaves out what the receipt reports as delivered. A
+ * type it sends again can still reach a channel the receipt already reports a delivery over: by fallback, which a
+ * messaging opened with an empty {@code messaging.fallback} excludes, or directly, when the type shares its channel
+ * with a delivered one. A caller that must not deliver twice over one channel therefore also leaves out every type
+ * whose channel the receipt reports as used.
  * <p>
  * The reports are in the order their outcomes became known, which for a recipient with a fallback differs from the
  * order of the result. Every send empties the receipt first ({@link #clear()}), before it checks its other arguments,

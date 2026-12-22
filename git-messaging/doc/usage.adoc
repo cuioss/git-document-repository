@@ -181,9 +181,13 @@ Source: `SendReceiptTest.holdsDeliveriesBeforeChannelException`.
 An exception of a channel or of the directory leaves `send` unchanged, and the result is lost with it. The receipt
 holds every report known by then, in the order the outcomes became known.
 
-A send knows nothing of an earlier one. A type sent again may fall back onto a channel the receipt already reports a
-delivery over. To exclude a second delivery over one channel, send again through a `Messaging` opened with
-`messaging.fallback: []`.
+A send knows nothing of an earlier one, so sending again can deliver a second time over a channel the receipt
+already reports a delivery over:
+
+* *By fallback.* A type sent again may fall back onto such a channel. A `Messaging` opened with
+  `messaging.fallback: []` excludes this, and nothing else.
+* *Directly.* A type sent again whose channel another type already used is delivered over it again. Only the
+  application can exclude this: it leaves out every type whose channel the receipt reports as used.
 
 [#_outcomes]
 == Outcomes
