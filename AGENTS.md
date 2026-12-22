@@ -32,12 +32,11 @@ released together and consumed separately.
 | `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
 | `git-directory` | Catalogs of roles, teams, communication types and application entries, the person directory `git` with first login, contacts, profile image, unique initials, periodic confirmation, erasure and prefilled entries, reference resolution (optional) | `git-forms` |
-| `git-messaging` (planned) | Message model, the call `send`, channel SPI, mapping of communication types to channels | `git-store` (proposed) |
+| `git-messaging` | Message model, the call `send` with one report per recipient and type, channel SPI, mapping of communication types to channels, fallback along `messaging.fallback`, link from `messaging.link-template` (optional) | `git-store` |
 | `git-messaging-inbox` (planned) | The channel `INTERNAL`: inbox per recipient in `persons`, done, retention, erase operation, tasks and due notifications of a workflow | `git-messaging`, `git-forms` (proposed) |
 
-The six modules above `git-messaging` exist. `git-messaging` and `git-messaging-inbox` are planned: they have no
-directory and no code yet, and their design is in [`doc/concepts/messaging.adoc`](doc/concepts/messaging.adoc) and
-ADR 0014.
+The seven modules above `git-messaging-inbox` exist. `git-messaging-inbox` is planned: it has no directory and no
+code yet, and its design is in [`doc/concepts/messaging.adoc`](doc/concepts/messaging.adoc) and ADR 0014.
 
 ## Current state
 
@@ -115,7 +114,10 @@ finalizes onto it; while a key is restricted it holds a commit above 16 MiB the 
 `BinaryContent` stream; both are bounded by
 `store.binaries.max-size` (default 16 MiB), a use may lower it and add a `BinaryCheck`; save and finalize copy every
 file by blob id. Anchoring:
-`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. From the exception handling: every read of a commit, object, blob
+`anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. `TypedLink` (`DocumentLink`, `CatalogLink`, `parse`) is the link
+value of the modules above the store; `git-forms` and `git-messaging` use it. `PersonDirectory.entry` answers the
+passed-on `NOT_FOUND` for a pseudonym without an entry and `MALFORMED` for a text outside the provider's form; every
+other non-success says nothing about the pseudonym. From the exception handling: every read of a commit, object, blob
 or path goes through `RepositoryReader` of `git-core`, which turns JGit's unchecked parse failures and its
 `LargeObjectException` into `CorruptObjectException`; the tree walks of `BranchHold` and the commit reads of
 `SignatureVerification` run through its `read`, and the reference updates of the hold and of the checkpoints parse the
@@ -139,8 +141,9 @@ a schedule that ends logs `GIT_STORE-116` and `FetchSchedule.failure()` /
 Package `de.cuioss.git.document.forms`. Results: `FormsOutcome`, `FormsResult`, log messages `GitFormsLogMessages`.
 Kinds and data: `KindConfiguration` (reads `kinds.yaml`), `FormSchema`, `SchemaValidator`, `DocumentLayout`,
 `YamlDocumentCodec` and `CounterCodec`. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOutput`.
-Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `TypedLink` with `LinkTargets` and
-`CatalogResolver`, and `RunningNumbers`. `DocumentTransitions` runs a transition or a stage operation over
+Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `LinkTargets` and `CatalogResolver` for
+the link fields (each a `TypedLink` of `git-store`; a text of neither form is `INVALID` at its field), and
+`RunningNumbers`. `DocumentTransitions` runs a transition or a stage operation over
 `StoreWriter`, on a `Definition` built by `Definition.of`, which returns a stage that does not match the schema or the
 template as `MALFORMED`. Every save checks a newly entered field of the format `gdr-person` for a current member of the
 `PersonDirectory` the transitions take (GDR-FORMS-13). `perform`, `complete` and `reopen` each have an overload taking
@@ -178,14 +181,34 @@ closed): every read answers `UNAVAILABLE` until the next commit of `main` is rea
 blob goes through `RepositoryReader` of `git-core`; the module keeps no conversion of its own. An entry holds the
 `SubjectHash` (SHA-256), never authority or subject. `GitPersonDirectory` is provided to `ServiceLoader`. Details: [`git-directory/README.adoc`](git-directory/README.adoc).
 
+### `git-messaging`
+
+Package `de.cuioss.git.document.messaging`. Results: `MessagingOutcome`, `MessagingResult`, log messages
+`GitMessagingLogMessages`. `Messaging.open` reads the section `messaging` (`link-template`, `fallback`, `channels`,
+through the package-private `MessagingConfiguration` and `LinkTemplate`), takes the active `PersonDirectory` and the
+candidate channels, or loads them through `ServiceLoader`, and refuses a mapped channel id that no candidate or more
+than one carries as `MALFORMED`. `Messaging.send(sender, attestation, recipients, body, types...)` checks the
+`MessageBody` (a one-line subject, a text, together at most 64 KiB, and a `TypedLink.DocumentLink`), resolves the
+sender and every recipient through the directory and returns one `DeliveryReport` per recipient and
+`CommunicationType` (`INTERNAL`, `EMAIL`, or an id of the catalog). The package-private `Dispatch` serves a recipient
+in two passes: the direct deliveries, then the fallback along `messaging.fallback` (default `email`, `internal`; an
+empty list turns it off). A recipient receives at most one delivery per channel; a second one is `DROPPED`. A failed
+channel never falls back, and nothing is retried. The SPI is `MessageChannel` (`id`, `deliver`): it receives the
+sealed `Delivery`, an `Internal` with the sender's `Caller` and the `Attestation` for the type `internal`, an
+`External` with pseudonyms and one address for every other type, and returns a `ChannelResult` (`DELIVERED`, `FAILED`,
+`UNAVAILABLE` or a store outcome passed on). `send` catches nothing: an exception of a channel propagates, and a
+`SendReceipt`, passed to an overload of `send`, holds the reports known by then. The module ships no channel; the
+channel of `internal` is the planned `git-messaging-inbox`. No detail, log message or rendering carries a subject, a
+text or an address. Details: [`git-messaging/README.adoc`](git-messaging/README.adoc).
+
 ## Build checks
 
 The full description is in [`git-core/doc/design.adoc`](git-core/doc/design.adoc).
 
 - **Layering (GDR-GEN-1).** The `maven-enforcer-plugin` that `cui-parent-pom` binds runs three executions:
   - `module-layering` (root `pom.xml`) bans every dependency between modules outside the module graph. Each module
-    appends its own edges: `git-store` → `git-core`, `git-forms` and `git-timestamp` → `git-store`, `git-directory` →
-    `git-forms`.
+    appends its own edges: `git-store` → `git-core`; `git-forms`, `git-timestamp` and `git-messaging` → `git-store`;
+    `git-directory` → `git-forms`.
   - `consumer-isolation` (`git-core/pom.xml`) bans every compile or runtime artifact outside what a consumer of
     `git-core` alone receives. It filters optional dependencies.
   - `direct-dependency-isolation` (`git-core/pom.xml`) bans every declared compile or runtime dependency other than
@@ -201,6 +224,7 @@ The full description is in [`git-core/doc/design.adoc`](git-core/doc/design.adoc
 | `git-forms` | `resource-config.json` only, for the bundle and meta-schema its JSON Schema validator loads |
 | `git-timestamp` | none: no reflection or resources of its own; cui-http 3.2 ships none and its package `de.cuioss.http.client.handler` needs none |
 | `git-directory` | none: no reflection or resources of its own; its schema resources are covered by `git-forms` |
+| `git-messaging` | none: no reflection or resources of its own; it provides no channel to `ServiceLoader` |
 
 - **Exports.** Add an `exports` directive with the first public class of a package: javac rejects exporting a package
   that contains only `package-info.java`.
@@ -268,7 +292,7 @@ These follow the foundation code that moves here from its first client (see
   contracts, ArchUnit (`com.tngtech.archunit:archunit`, test scope, plain JUnit 5 tests) for the rule on domain terms.
 - **Dependencies.**
   - Third-party dependencies stay out of the lower modules: a consumer of `git-core` alone pulls none of the
-    dependencies of `git-store`, `git-forms`, `git-timestamp` or `git-directory`.
+    dependencies of `git-store`, `git-forms`, `git-timestamp`, `git-directory` or `git-messaging`.
   - **Never add a dependency without the owner's approval**, JGit included.
   - A new module adds its allowed edges to the `module-layering` rule in its own POM, one `<include>` per edge (see
     `git-store/pom.xml`).

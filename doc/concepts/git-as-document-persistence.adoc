@@ -183,7 +183,7 @@ description for the control of documented information once. The libraries provid
 
 == Open Questions
 
-. Draft the module API together with the repository layout of the first consuming application. Closed: the six
+. Draft the module API together with the repository layout of the first consuming application. Closed: the seven
   modules are implemented (xref:module-structure.adoc[Module Structure]); the
   xref:../requirements/git-store.adoc[`git-store`] requirements fix the reference layout of every store repository;
   the first application documents its own repository layout.

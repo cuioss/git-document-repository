@@ -17,6 +17,7 @@ package de.cuioss.git.document.forms;
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TypedLink;
 
 /**
  * Resolves the target of a {@link TypedLink.CatalogLink} (GDR-FORMS-8): tells whether a catalog holds an entry. A

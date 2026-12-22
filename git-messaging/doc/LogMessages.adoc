@@ -1,0 +1,54 @@
+= Log Messages for git-messaging
+:toc: left
+:toclevels: 2
+
+== Overview
+
+The log-message catalogue of `git-messaging` (xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The
+messages are declared in `de.cuioss.git.document.messaging.GitMessagingLogMessages`.
+
+* Every message at level INFO, WARN or ERROR carries a stable identifier `GIT_MESSAGING-<identifier>`, rendered by
+  `LogRecord#resolveIdentifierString()` without leading zeros.
+* The identifiers follow the CUI `LogRecord` ranges: INFO 1-99, WARN 100-199, ERROR 200-299.
+* Debug and trace messages carry no identifier and are not listed.
+
+No message carries anything xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] and
+xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-8[GDR-MSG-8] forbid. A message names a count, the id of a
+communication type, an outcome or the fixed detail of an outcome, never a subject, a text, an address, a name or a
+configured value.
+
+== INFO Level (1-99)
+
+[cols="1,1,2,2", options="header"]
+|===
+|ID |Component |Message |Description
+|GIT_MESSAGING-1 |GIT_MESSAGING |Opened the messaging: %s types mapped to a channel, %s types in the fallback chain
+|Logged when `Messaging.open` built the messaging
+(xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-5[GDR-MSG-5]): the number of communication types
+`messaging.channels` maps and the length of the fallback chain.
+|===
+
+== WARN Level (100-199)
+
+[cols="1,1,2,2", options="header"]
+|===
+|ID |Component |Message |Description
+|GIT_MESSAGING-100 |GIT_MESSAGING |Refused to open the messaging: %s
+|Logged when `Messaging.open` refused the configuration or the channels as `MALFORMED`: the detail, which names the
+key that is missing or malformed, or the channel interface and the mapping key whose channel id no channel or more
+than one channel carries. A channel that could not be loaded is named by the interface only.
+|GIT_MESSAGING-101 |GIT_MESSAGING |Refused a send: %s, %s
+|Logged when `Messaging.send` ended before any delivery
+(xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-3[GDR-MSG-3]): the outcome and its detail. The detail names
+the rule a body or the types break, or is the one the person directory gave for the sender.
+|GIT_MESSAGING-102 |GIT_MESSAGING |The channel of the type %s made no delivery: %s
+|Logged when a channel returned anything but a delivery
+(xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-6[GDR-MSG-6]): the id of the communication type the channel
+was called with and the outcome. The detail of the channel is not logged; it is in the report. No fallback and no
+retry follow.
+|===
+
+== ERROR Level (200-299)
+
+`git-messaging` logs no message at level ERROR: an unexpected failure is returned as an outcome or propagates as an
+exception to the caller.

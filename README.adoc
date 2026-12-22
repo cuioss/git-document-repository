@@ -20,7 +20,7 @@ users maintain in a server-side Git repository: OWASP SAMM assessments, threat m
 ISMS. Git is the persistence only, not a user-facing tool. The libraries build on JGit and work in memory, without
 working trees.
 
-image::doc/resources/diagrams/module-dependency-graph.svg["The six modules and their dependencies: git-store on git-core, git-forms and git-timestamp on git-store, git-directory on git-forms; git-testing stands alone",align=center]
+image::doc/resources/diagrams/module-dependency-graph.svg["The seven modules and their dependencies: git-store on git-core, git-forms, git-timestamp and git-messaging on git-store, git-directory on git-forms; git-testing stands alone",align=center]
 
 The modules are built as one Maven multi-module project, released together and consumed separately. Each module's
 README is its entry point and links to its three guides:
@@ -50,8 +50,8 @@ over from its first client, link:doc/clients/pm-mcp-core.adoc[`pm-mcp-core`].
 (link:git-store/doc/usage.adoc[usage], link:git-store/doc/extending.adoc[extending])
 |The document store: registry, typed configuration, codecs, service interfaces for signing keys, anchor proofs and the
 person directory. Drafts, explicit save with lease, finalize into a version, draft expiry. In-memory index, snapshots,
-post-commit listeners. Signed commits and their verification; anchoring with the built-in provider `signed`. Depends
-on `git-core` only.
+post-commit listeners. Signed commits and their verification; anchoring with the built-in provider `signed`. The
+typed link as a value. Depends on `git-core` only.
 
 |link:git-forms/README.adoc[`git-forms`]
 (link:git-forms/doc/usage.adoc[usage], link:git-forms/doc/extending.adoc[extending])
@@ -71,6 +71,12 @@ only.
 login, prefilled entries, contacts, profile image, unique initials, periodic confirmation, erasure, resolution of
 pseudonyms and catalog references. Optional; depends on
 `git-forms` only.
+
+|link:git-messaging/README.adoc[`git-messaging`]
+(link:git-messaging/doc/usage.adoc[usage], link:git-messaging/doc/extending.adoc[extending])
+|The sending API: one call sends a subject, a text and a document link to recipients over communication types and
+returns one outcome per recipient and type. Channel SPI, mapping of types to channels, fallback for a recipient
+without a contact. Ships no channel. Optional; depends on `git-store` only.
 |===
 
 The build checks the layering and native-image metadata of every module; see

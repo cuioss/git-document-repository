@@ -439,11 +439,12 @@ The patterns are examples, as the types are; the tests check against the same sh
   without one, or with one that does not compile, makes the catalog unreadable.
 * *Several contacts of one type*, at most one of them `preferred: true`.
 * *No `internal` value.* Every person is reachable internally by pseudonym, so the address of the planned inbox is no
-  contact. An application may still name a type `internal`; the libraries give the id no meaning.
+  contact. `git-messaging` reserves the id `internal` for the application-local channel: it delivers that type by
+  pseudonym and reads no contact of it, so a contact of a type named `internal` is never an address.
 * *Retire, not delete*, as for every catalog: a retired type is not newly set, and a contact a person already holds
   of it stays.
 * *Read by messaging without `git-directory`.* The entry the interface `PersonDirectory` returns holds the contacts, so
-  the planned module `git-messaging` maps the type ids to its channels and reads an address through it
+  the module `git-messaging` maps the type ids to its channels and reads an address through it
   (xref:messaging.adoc[Messaging]).
 * *Confirmed with the entry.* The periodic confirmation (<<_staying_current>>) covers the contacts.
 

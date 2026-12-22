@@ -71,9 +71,17 @@ public interface PersonDirectory {
     /**
      * Returns the entry of a pseudonym: a member with name, memberships, contacts, initials and image reference, or a
      * former-member marker with the memberships the provider still knows, possibly none.
+     * <p>
+     * A caller tells an unknown pseudonym from a provider that cannot answer by the outcome: only the passed-on
+     * {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} and {@link StoreOutcome#MALFORMED} say that the text
+     * names no entry. Every other non-success says nothing about the pseudonym.
      *
      * @param pseudonym the pseudonym
-     * @return {@link StoreOutcome#OK} with the entry, or a non-success
+     * @return {@link StoreOutcome#OK} with the entry; the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#NOT_FOUND} for a pseudonym without an entry;
+     *         {@link StoreOutcome#MALFORMED} for a text outside the provider's form of a pseudonym;
+     *         {@link StoreOutcome#UNAVAILABLE} when the provider cannot read its source; or another non-success of a
+     *         provider that cannot answer
      */
     StoreResult<PersonEntry> entry(String pseudonym);
 

@@ -65,6 +65,7 @@ binaries, and `open` of a file as a stream
 |`DocumentCollection` |A collection and the way its documents are kept on branches
 |`DocumentKey` |A collection and the id of a document or entry within it
 |`Ulid` |The id of a document of a per-document collection and of the draft of a new numbered entry
+|`TypedLink` |A link value for the modules above the store: `DocumentLink` or `CatalogLink`, read by `parse`
 |`Caller` |The user who calls a draft, save or finalize: authority, subject and optional address; the store resolves
 the author pseudonym through the person directory
 |`TechnicalUser` |The committer of every commit and holder of the transport credentials
@@ -100,7 +101,7 @@ ended it
 
 == Documentation
 
-* Requirements: xref:../doc/requirements/git-store.adoc[`git-store` Requirements] (`GDR-STORE-1` to `GDR-STORE-27`)
+* Requirements: xref:../doc/requirements/git-store.adoc[`git-store` Requirements] (`GDR-STORE-1` to `GDR-STORE-28`)
 * Design and behaviour: xref:doc/design.adoc[`git-store` Design]
 * Usage: xref:doc/usage.adoc[Using `git-store`]
 * Extending: xref:doc/extending.adoc[Extending `git-store`]

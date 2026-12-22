@@ -56,6 +56,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -298,6 +299,28 @@ class TypedLinkCheckTest {
                     () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/related",
                             TransitionStep.NO_SUCH_TARGET))), refusal.findings(), "the pointer of the field"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.target(dangling)), "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-8: a field whose text has neither link form is refused INVALID, the message naming the rule")
+    void textOfNeitherFormIsInvalid(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var neither = document();
+        var badKind = document();
+        try (var fixture = open(remote)) {
+            var noLink = refused(fixture.submit(neither, Map.of("related", "payments")));
+            var kind = refused(fixture.submit(badKind, Map.of("related", "register:Item/" + Ulid.next())));
+
+            assertAll(
+                    () -> assertEquals(FormsOutcome.INVALID, noLink.outcome(), "a text without a colon is invalid"),
+                    () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/related",
+                            TypedLink.NEITHER_FORM))), noLink.findings(), "the pointer of the field and the rule"),
+                    () -> assertEquals(FormsOutcome.INVALID, kind.outcome(), "a kind outside its form is invalid"),
+                    () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/related",
+                            "link: kind: not of the form [a-z0-9-]+"))), kind.findings(), "the rule, never the text"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(neither)), "nothing saved"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(badKind)), "nothing saved"));
         }
     }
 
