@@ -61,7 +61,9 @@ import org.jspecify.annotations.Nullable;
  * <li>{@code AddCommand.call} does not walk into a directory of the index that the working tree holds as a file or a
  * symbolic link ({@code isDirectoryFileConflict}): it adds the entry of the file, and the entries below the
  * directory, which it neither enters nor keeps, leave the index. That is how a symbolic link that replaced a
- * directory is staged as the link.</li>
+ * directory is staged as the link. It is also why a listed path below such a directory is refused: the walk reaches
+ * the directory as a prefix of the path, adds the file or the link in its place and drops every entry below it, which
+ * stages paths that are not listed.</li>
  * <li>{@code CommitCommand.createTemporaryIndex} builds the tree of a commit with {@code setOnly} from {@code HEAD}
  * and takes the listed paths from the working tree, so an entry of the index outside the listed paths is not
  * committed. It takes the entry of {@code HEAD} at every other path as it is, so a listed path below a file of
@@ -71,9 +73,10 @@ import org.jspecify.annotations.Nullable;
  * unasked; such a path is refused. It answers a commit without a change with a {@code JGitInternalException} that only its message tells
  * from another failure, so the comparison with {@code HEAD} is made here and only the paths that differ reach
  * {@code setOnly}.</li>
- * <li>{@code CommitCommand.call} adds the merge heads as parents in the state {@code MERGING_RESOLVED} and clears the
- * head of a cherry-pick or revert, also with {@code setOnly}; a commit of listed paths would conclude the operation
- * with part of its changes, so it is refused in those states.</li>
+ * <li>{@code CommitCommand.call} adds the merge heads as parents in the state {@code MERGING_RESOLVED}, and in the
+ * states {@code REBASING_MERGE} and {@code REBASING_INTERACTIVE} when the repository holds merge heads
+ * ({@code isMergeDuringRebase}), and it clears the head of a cherry-pick or revert, also with {@code setOnly}; a
+ * commit of listed paths would conclude the operation with part of its changes, so it is refused in those states.</li>
  * </ul>
  * A detail names the place of a path in the list, never its text (GDR-NFR-3).
  */
@@ -94,6 +97,9 @@ final class ListedPaths {
     /** The detail of a path below a file of the index or of {@code HEAD}. */
     static final String PARENT_IS_FILE = "a parent is a file of the index or of HEAD";
 
+    /** The detail of a path below a directory of the index or of {@code HEAD} that the working tree holds as a file. */
+    static final String PARENT_NO_DIRECTORY = "a parent directory of the index or of HEAD is no directory";
+
     /** The detail of a path the index holds an unresolved conflict entry at or below. */
     static final String UNRESOLVED_CONFLICT = "unresolved conflict";
 
@@ -104,6 +110,13 @@ final class ListedPaths {
     private static final Set<RepositoryState> CONCLUDING = EnumSet.of(RepositoryState.MERGING,
             RepositoryState.MERGING_RESOLVED, RepositoryState.CHERRY_PICKING, RepositoryState.CHERRY_PICKING_RESOLVED,
             RepositoryState.REVERTING, RepositoryState.REVERTING_RESOLVED);
+
+    /**
+     * The states in which JGit 8.0.0 {@code CommitCommand} concludes a merge when the repository holds merge heads
+     * ({@code isMergeDuringRebase}).
+     */
+    private static final Set<RepositoryState> REBASING = EnumSet.of(RepositoryState.REBASING_MERGE,
+            RepositoryState.REBASING_INTERACTIVE);
 
     private ListedPaths() {
     }
@@ -150,7 +163,8 @@ final class ListedPaths {
                 return Optional.of(refused(GitOutcome.CONFLICT, i, UNRESOLVED_CONFLICT));
             }
         }
-        if (CONCLUDING.contains(repository.getRepositoryState())) {
+        RepositoryState state = repository.getRepositoryState();
+        if (CONCLUDING.contains(state) || REBASING.contains(state) && repository.readMergeHeads() != null) {
             return Optional.of(GitResult.of(GitOutcome.CONFLICT, OPERATION_IN_PROGRESS));
         }
         return Optional.empty();
@@ -188,6 +202,11 @@ final class ListedPaths {
             Optional<PathEntry> tracked = findEntry(reader, head, parent);
             if (index.getEntry(parent) != null || tracked.isPresent() && !isDirectory(tracked)) {
                 return PARENT_IS_FILE;
+            }
+            Path held = workTree.resolve(parent);
+            if (Files.exists(held, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(held, LinkOption.NOFOLLOW_LINKS)
+                    && (index.getEntriesWithin(parent).length > 0 || isDirectory(tracked))) {
+                return PARENT_NO_DIRECTORY;
             }
         }
         return null;

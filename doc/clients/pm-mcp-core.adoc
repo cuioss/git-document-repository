@@ -113,8 +113,9 @@ inventory:
 * *The commit of an explicit path set* with its refusals: `WorktreeOperations.commit` takes the listed paths in
   `GitCommitInput.paths`, an empty list for every change
   (xref:../../git-core/doc/design.adoc#GDR-CORE-20[design of GDR-CORE-20]). A refusal names the place of the path in
-  the list, not the path. Beyond the refusals the client asked for, a path below a file of the index or of `HEAD` and
-  every listed path during a merge, cherry-pick or revert are refused.
+  the list, not the path. Beyond the refusals the client asked for, a path below a file of the index or of `HEAD`, a
+  path below a tracked directory that the working tree holds as a file or a link, and every listed path during a
+  merge, cherry-pick or revert are refused.
 * *The status with ignored and conflicting paths*: `worktreeStatus(root, true)` reports the ignored paths, an ignored
   directory as its path ending in `/`, and `conflicting` is a set of its own that shares no path with `changed`
   (xref:../../git-core/doc/design.adoc#GDR-CORE-14[design of GDR-CORE-14]). The worktree digest stays in

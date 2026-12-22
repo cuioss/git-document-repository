@@ -49,7 +49,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The refusals of the commit of listed paths (GDR-CORE-20). Each test lists a path with an edit first and the refused
@@ -267,6 +269,61 @@ class CommitListedPathsRefusalTest {
         var result = operations.commit(input(root, edited, tracked.directory()));
 
         assertRefused(root, GitOutcome.PATH_REFUSED, ListedPaths.TRACKED_DIRECTORY, before, head, result);
+    }
+
+    @ParameterizedTest(name = "GDR-CORE-20: committed={0}, replaced by a link={1}")
+    @CsvSource({"true,false", "true,true", "false,false", "false,true"})
+    @DisplayName("GDR-CORE-20: a path below a directory of the index or of HEAD that a file or a link replaced is refused")
+    void parentDirectoryReplaced(boolean committed, boolean link, @LocalRepository Repository source)
+            throws Exception {
+        var tracked = trackedDirectory(source, committed);
+        var root = tracked.main().root();
+        var edited = tracked.main().files().getFirst();
+        tracked.deleteFromTheWorkingTree();
+        if (link) {
+            var target = name();
+            Files.createDirectories(root.resolve(target));
+            Files.createSymbolicLink(root.resolve(tracked.directory()), Path.of(target));
+        } else {
+            Files.writeString(root.resolve(tracked.directory()), content());
+        }
+        edit(root.resolve(edited));
+        var before = index(root);
+        var head = head(root);
+
+        var result = operations.commit(input(root, edited, tracked.first()));
+
+        assertRefused(root, GitOutcome.PATH_REFUSED, ListedPaths.PARENT_NO_DIRECTORY, before, head, result);
+    }
+
+    @ParameterizedTest(name = "GDR-CORE-20: interactive rebase={0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("GDR-CORE-20: listed paths are refused while a rebase holds a merge to conclude, and committed during a rebase without one")
+    void mergeDuringRebase(boolean interactive, @LocalRepository Repository source) throws Exception {
+        var main = JGitWorktreeOperationsTest.mainTree(source, temp);
+        var edited = main.files().getFirst();
+        edit(main.root().resolve(edited));
+        Path gitDir;
+        try (Git git = Git.open(main.root().toFile())) {
+            gitDir = git.getRepository().getDirectory().toPath();
+        }
+        Files.createDirectories(gitDir.resolve("rebase-merge"));
+        if (interactive) {
+            Files.writeString(gitDir.resolve("rebase-merge").resolve("interactive"), "");
+        }
+        Files.writeString(gitDir.resolve(Constants.MERGE_HEAD), main.head().name() + "\n");
+        var before = index(main.root());
+
+        var refused = operations.commit(input(main.root(), edited));
+        var afterTheRefusal = index(main.root());
+        Files.delete(gitDir.resolve(Constants.MERGE_HEAD));
+        var committed = operations.commit(input(main.root(), edited));
+
+        assertAll(
+                () -> assertEquals(GitResult.of(GitOutcome.CONFLICT, ListedPaths.OPERATION_IN_PROGRESS), refused,
+                        "the commit would conclude the merge with a part of its changes"),
+                () -> assertEquals(before, afterTheRefusal, "nothing was staged"),
+                () -> assertEquals(GitOutcome.OK, committed.outcome(), "a rebase without a merge refuses nothing"));
     }
 
     @Test

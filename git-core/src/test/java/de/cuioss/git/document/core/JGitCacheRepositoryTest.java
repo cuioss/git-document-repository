@@ -520,12 +520,19 @@ class JGitCacheRepositoryTest {
             var rewritten = new URIish("https://" + user + ":" + password + "@" + FOREIGN_HOST + "/" + marker + ".git");
             try (var recording = new RecordingTransportProtocol(marker, rewritten)) {
                 var fetched = fetch(url, commit, policy);
+                var withCredentials = operations.fetchCommit(new GitFetchCommitInput(cache, url, commit, policy,
+                        new UsernamePasswordCredentialsProvider(distinctTexts.next(), distinctTexts.next())));
 
                 var detail = Objects.requireNonNull(fetched.detail(), "the refusal carries a detail");
                 assertAll(
                         () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, fetched.outcome(), "the transport is refused"),
-                        () -> assertTrue(detail.endsWith(": user information in the URL of the transport"),
-                                "the detail names the reason"),
+                        () -> assertTrue(detail.endsWith(": user information in an anonymous fetch"),
+                                "the detail of the anonymous fetch names the reason"),
+                        () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, withCredentials.outcome(),
+                                "refused with credentials too"),
+                        () -> assertTrue(Objects.requireNonNull(withCredentials.detail())
+                                .endsWith(": user information in the URL of the transport"),
+                                "the detail of the fetch with credentials names the reason"),
                         () -> assertFalse(detail.contains(user) || detail.contains(password),
                                 "the detail carries no user information"),
                         () -> assertFalse(recording.connected(), "no connection was attempted"));

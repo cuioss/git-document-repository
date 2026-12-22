@@ -48,6 +48,7 @@ import org.eclipse.jgit.transport.CredentialsProvider;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /**
  * The builders of the value records of {@link RepositoryOperations} build the value the canonical constructor builds,
@@ -104,6 +105,32 @@ class RepositoryOperationsRecordsTest {
                 () -> assertEquals(new GitFetchCommitInput(cache, url, commit, policy, credentials), withCredentials,
                         "the builder builds the same input with credentials"),
                 () -> assertSame(credentials, withCredentials.credentials(), "the credentials of the call"));
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: no string form of an input that takes credentials, or of its builder, renders them or the URL's user information")
+    void noStringFormRendersCredentials() {
+        // distinct value: found in no other part of a rendering
+        var secret = distinctTexts.next();
+        var url = "https://" + secret + "@" + text().toLowerCase(Locale.ROOT) + ".example.invalid/" + text() + ".git";
+        var telling = new UsernamePasswordCredentialsProvider(secret, secret) {
+
+            @Override
+            public String toString() {
+                return secret;
+            }
+        };
+        var forms = List.of(
+                new FetchInput(path(), text(), List.of(), telling, false).toString(),
+                FetchInput.builder().root(path()).remote(text()).refSpecs(List.of()).credentials(telling).toString(),
+                new PushInput(path(), text(), text(), text(), null, telling).toString(),
+                PushInput.builder().root(path()).remote(text()).credentials(telling).toString(),
+                new CloneInput(path(), url, List.of(), telling).toString(),
+                CloneInput.builder().gitDir(path()).url(url).credentials(telling).toString(),
+                new GitFetchCommitInput(path(), url, text(), RemotePolicy.localOnly(), telling).toString(),
+                GitFetchCommitInput.builder().cache(path()).url(url).credentials(telling).toString());
+
+        assertAll(forms.stream().<Executable>map(form -> () -> assertFalse(form.contains(secret), form)));
     }
 
     @Test

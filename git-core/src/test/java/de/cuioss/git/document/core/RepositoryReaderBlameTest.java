@@ -17,6 +17,7 @@ package de.cuioss.git.document.core;
 
 import static de.cuioss.git.document.core.InCoreMergerTest.annotatedTag;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -41,11 +42,14 @@ import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -334,6 +338,40 @@ class RepositoryReaderBlameTest {
 
         assertEquals(GitResult.of(GitOutcome.FAILED, "IllegalArgumentException"),
                 reader.blame(repository, commit, path, null), "JGit's DiffConfig refuses the value");
+    }
+
+    /**
+     * JGit 8.0.0 {@code Candidate.loadText} asks for the attributes of the path in the commit it loads
+     * ({@code LfsFactory.getAttributesForPath}), and {@code TreeWalk.getAttributes} wraps a failed read of
+     * {@code .gitattributes} into the unchecked {@code JGitInternalException}.
+     */
+    @Test
+    @DisplayName("GDR-CORE-18: a .gitattributes of the commit whose blob is missing is FAILED, no exception")
+    void unreadableAttributes(@InMemory Repository repository) throws Exception {
+        var path = TestCommits.name();
+        ObjectId commit;
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            ObjectId missing = inserter.idFor(Constants.OBJ_BLOB, line().getBytes(StandardCharsets.UTF_8));
+            var tree = new TreeFormatter();
+            // git sorts the entry before a name of letters
+            tree.append(Constants.DOT_GIT_ATTRIBUTES, FileMode.REGULAR_FILE, missing);
+            tree.append(path, FileMode.REGULAR_FILE,
+                    inserter.insert(Constants.OBJ_BLOB, text(line()).getBytes(StandardCharsets.UTF_8)));
+            var builder = new CommitBuilder();
+            var ident = new PersonIdent(TestCommits.name(), TestCommits.name() + "@example.invalid");
+            builder.setTreeId(inserter.insert(tree));
+            builder.setAuthor(ident);
+            builder.setCommitter(ident);
+            builder.setMessage(InCoreWriterTest.message());
+            commit = inserter.insert(builder);
+            inserter.flush();
+        }
+
+        var result = assertDoesNotThrow(() -> reader.blame(repository, commit.name(), path, null),
+                "the blame throws nothing");
+
+        assertEquals(GitResult.of(GitOutcome.FAILED, "JGitInternalException"), result,
+                "the unreadable attributes are a failed read");
     }
 
     @Test

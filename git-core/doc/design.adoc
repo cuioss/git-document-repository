@@ -1610,16 +1610,21 @@ The package-private `ListedPaths` holds the rules. They follow from how JGit 8.0
   `createTemporaryIndex` keeps it in the index, so it stays staged (`stagedByAnotherProcessIsNotCarried`).
 * The same method takes the entry of `HEAD` at every other path as it is. A listed path below a file of `HEAD` would
   put a file and a directory of one name into that index, which `DirCacheBuilder.finish` answers with the unchecked
-  `DirCacheNameConflictException`, whose message holds both paths (seen in a run of `parentIsATrackedFile` without the
-  rule).
+  `DirCacheNameConflictException`, whose message holds both paths (`parentIsATrackedFile` ends with it when the rule
+  is removed).
 * It writes one entry for a path in conflict, taken from the working tree, which would resolve the conflict unasked.
 * It answers a commit without a change with a `JGitInternalException` that only its message tells from another
   failure. So `commit` compares the staged entry of each listed path with the entry of `HEAD`, in presence, object and
   mode, and hands only the paths that differ to `setOnly`; when none differs it ends `NOTHING_TO_COMMIT` with the index
   restored (<<GDR-CORE-13>>).
-* `CommitCommand.call` adds the merge heads as parents in the state `MERGING_RESOLVED` and clears the head of a
-  cherry-pick or a revert, also with `setOnly`. A commit of listed paths would conclude the operation with a part of
-  its changes.
+* `CommitCommand.call` adds the merge heads as parents in the state `MERGING_RESOLVED`, and in the states
+  `REBASING_MERGE` and `REBASING_INTERACTIVE` when the repository holds merge heads (`isMergeDuringRebase`), and it
+  clears the head of a cherry-pick or a revert, also with `setOnly`. A commit of listed paths would conclude the
+  operation with a part of its changes.
+* `AddCommand.call` reaches a directory of the index as a prefix of a listed path below it. When the working tree
+  holds a file or a symbolic link there (`isDirectoryFileConflict`), it adds that entry and drops every entry below
+  the directory, so it stages paths that are not listed (`parentDirectoryReplaced` shows the index changed when the
+  rule is removed).
 
 Each refusal ends the operation before anything is staged, the index as it was. Its detail names the place of the path
 in the list and never its text (`paths[1]: a directory`), so no path reaches a detail
@@ -1650,13 +1655,19 @@ is gone or a file replaced it. Not refused is a symbolic link that replaced the 
 |`PATH_REFUSED`
 |`a parent is a file of the index or of HEAD`
 |lies below a path the index or `HEAD` holds as a file, a symbolic link or a gitlink.
+|`PATH_REFUSED`
+|`a parent directory of the index or of HEAD is no directory`
+|lies below a path the working tree holds as a file or a symbolic link, while the index holds entries below that path
+or `HEAD` holds a directory there. A path whose parent directory the working tree no longer holds at all is not
+refused: the commit carries its deletion (`deletionBelowADeletedDirectory`).
 |`CONFLICT`
 |`unresolved conflict`
 |has an index entry of a stage above 0 at it or below it.
 |`CONFLICT`
 |none: the detail is `paths: a merge, cherry-pick or revert is in progress`
 |is listed while the repository state is `MERGING`, `MERGING_RESOLVED`, `CHERRY_PICKING`, `CHERRY_PICKING_RESOLVED`,
-`REVERTING` or `REVERTING_RESOLVED`. Without listed paths `commit` concludes a merge as before (`withoutListedPaths`).
+`REVERTING` or `REVERTING_RESOLVED`, or `REBASING_MERGE` or `REBASING_INTERACTIVE` while the repository holds merge
+heads (`mergeDuringRebase`). Without listed paths `commit` concludes a merge (`withoutListedPaths`).
 |===
 
 The rules are checked in the order of the table: the file system and the tracked entries of every path first, then the
@@ -1670,7 +1681,10 @@ directory's files (`linkReplacesTrackedDirectory`, with two names git sorts betw
 directory).
 
 A failure after the staging, such as an `IOException` of the commit, leaves the listed paths staged: only a call that
-finds nothing to commit restores the index.
+finds nothing to commit restores the index. The restore writes the whole index as it was read before the staging, and
+no lock is held in between, because `AddCommand` takes the lock of the index itself. An entry another process stages
+during the call is lost with the restore, so the caller keeps other writers of the index away for the duration of a
+call.
 
 `CommitListedPathsTest` covers what a commit carries and leaves, the first commit of a repository, a linked working
 tree and the restored index; `CommitListedPathsRefusalTest` each refusal with the index unchanged;
@@ -1899,6 +1913,12 @@ defaults:
   time of every returned line are read through `author` and `committer`.
 * *The range ends the walk early.* With a range, `BlameResult.computeRange` stops once each line of the range has its
   commit.
+* *Attributes are read.* For every version of the file it loads, `Candidate.loadText` asks for the attributes of the
+  path (link:{jgit-src}/util/LfsFactory.java[`LfsFactory.getAttributesForPath`]): the `.gitattributes` files of that
+  commit's tree, `info/attributes` of the repository and the attributes file the configuration names. A registered
+  LFS implementation would filter the content by them; the library registers none, and the default `LfsFactory`
+  returns the content as it is. A `.gitattributes` that cannot be read makes `TreeWalk.getAttributes` raise the
+  unchecked `JGitInternalException`, which `blame` returns as `FAILED` (`unreadableAttributes`).
 
 The path and the file are checked in this order, the range once the generator has read the file at the revision:
 
@@ -1929,9 +1949,9 @@ The bound covers the file at the revision only. The generator loads each earlier
 (`Candidate.loadText`), whatever its size.
 
 A revision is refused as for `snapshot`. `FAILED` is an I/O failure, a commit or tree JGit cannot parse, a commit of a
-returned line without a readable author or committer line, and an invalid value of a configuration key the rename
-detection reads, such as `diff.renames`: JGit 8.0.0 `DiffConfig` raises an `IllegalArgumentException` for it
-(link:{jgit-src}/diff/DiffConfig.java[`DiffConfig`]; `invalidRenameConfiguration`). `RepositoryReaderBlameTest` covers
+returned line without a readable author or committer line, attributes that cannot be read, and an invalid value of a
+configuration key the rename detection reads, such as `diff.renames`: JGit 8.0.0 `DiffConfig` raises an
+`IllegalArgumentException` for it (link:{jgit-src}/diff/DiffConfig.java[`DiffConfig`]; `invalidRenameConfiguration`). `RepositoryReaderBlameTest` covers
 the lines of a history, a rename, a copy, the range, each outcome of the table, the bound and the refused revisions.
 
 [#GDR-CORE-19]
@@ -1994,8 +2014,10 @@ no reference to it. Without it nothing changes: no credentials provider is set a
   `CREDENTIALS_INVALID` (<<GDR-CORE-7>>).
 
 No credential reaches a log line, a result detail or a string form. The library logs no credential and no header;
-`GitFetchCommitInput.toString` renders the cache, the URL without user information, the commit and the policy
-(`gitFetchCommitInputRendersNoCredentials`). `CredentialEndToEndTest` asserts on the records of a JUL log capture, with
+`GitFetchCommitInput.toString` renders the cache, the commit and the URL without user information
+(`gitFetchCommitInputRendersNoCredentials`). The same holds for every input that takes credentials: `FetchInput`,
+`PushInput` and `CloneInput` render no credentials, and the builder of each of the four renders its name and none of
+its values (`noStringFormRendersCredentials`). `CredentialEndToEndTest` asserts on the records of a JUL log capture, with
 every logger at debug level, that neither the password nor its Base64 form is in a record of the library or of JGit.
 One logger outside the library is left out of that assertion, see <<GDR-NFR-3>>: the JDK's
 `sun.net.www.protocol.http.HttpURLConnection` writes the request headers of its HTTP client, the `Authorization` header
@@ -2114,6 +2136,8 @@ The unchecked exceptions below were read from the JGit 8.0.0 sources (tag `v8.0.
 * `Sha1CollisionException` of JGit's `SHA1` with collision detection on, which `BlobStreams.write` catches and returns as
   `FAILED` (<<GDR-CORE-16>>).
 * `IllegalArgumentException` of `DiffConfig` for an invalid `diff.renames` or `diff.renameLimit`, which `blame` returns
+  as `FAILED` (<<GDR-CORE-18>>).
+* `JGitInternalException` of `TreeWalk.getAttributes` for a `.gitattributes` that cannot be read, which `blame` returns
   as `FAILED` (<<GDR-CORE-18>>).
 * `DirCacheNameConflictException`, an `IllegalStateException`, of `DirCacheBuilder.finish` for an index that holds a
   file and a directory of one name. `commit` catches no such exception: it refuses the one listed path that would

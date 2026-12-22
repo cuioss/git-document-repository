@@ -147,10 +147,15 @@ public interface WorktreeOperations {
      * entries of the directory leave the index;</li>
      * <li>{@link GitOutcome#PATH_REFUSED}, {@code a parent is a file of the index or of HEAD}: the index or
      * {@code HEAD} holds a file, a symbolic link or a gitlink at a parent directory of the path;</li>
+     * <li>{@link GitOutcome#PATH_REFUSED}, {@code a parent directory of the index or of HEAD is no directory}: the
+     * working tree holds a file or a symbolic link at a parent directory of the path, while the index holds entries
+     * below that parent or {@code HEAD} holds a directory there. Staging the path would stage the file or the link
+     * and drop every entry below it, which are not listed;</li>
      * <li>{@link GitOutcome#CONFLICT}, {@code unresolved conflict}: the index holds an unresolved conflict entry at
      * or below the path;</li>
      * <li>{@link GitOutcome#CONFLICT}, {@code paths: a merge, cherry-pick or revert is in progress}: a commit in that
-     * state concludes it and so belongs to every change, not to listed paths.</li>
+     * state concludes it and so belongs to every change, not to listed paths. A rebase that holds a merge to conclude
+     * counts as a merge in progress.</li>
      * </ul>
      * A change between a file and a directory at one path is therefore committed with every change, not by a listed
      * path, except the link that replaced a directory. A listed path that names nothing, in the working tree, the
@@ -160,6 +165,9 @@ public interface WorktreeOperations {
      * <strong>Nothing to commit.</strong> When the staged state equals {@code HEAD}, for the listed paths or, without
      * them, for the whole index, the index is written back as it was before the call, so a change that was staged
      * and that the working tree no longer holds stays staged, and the result is {@link GitOutcome#NOTHING_TO_COMMIT}.
+     * The index is read before the staging and written back as a whole, without a lock held in between: an entry
+     * another process stages during the call is lost with it. The caller keeps other writers of the index away for
+     * the duration of the call.
      * <p>
      * A
      * commit in a linked working tree writes its {@code HEAD} reflog entry to that working tree's own log, as git

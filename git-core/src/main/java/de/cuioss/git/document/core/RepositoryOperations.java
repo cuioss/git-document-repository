@@ -299,6 +299,23 @@ public interface RepositoryOperations {
             }
             return "GitFetchCommitInput[cache=" + cache + ", commit=" + commit + ", url=" + shownUrl + "]";
         }
+
+        /**
+         * The builder of the input; Lombok generates its methods.
+         */
+        public static class GitFetchCommitInputBuilder {
+
+            /**
+             * Renders the name of the builder and none of its values, so neither credentials nor the user
+             * information of a URL (GDR-NFR-3).
+             *
+             * @return the rendering
+             */
+            @Override
+            public String toString() {
+                return "GitFetchCommitInput.GitFetchCommitInputBuilder";
+            }
+        }
     }
 
     /**
@@ -483,6 +500,35 @@ public interface RepositoryOperations {
             Objects.requireNonNull(remote, "remote");
             refSpecs = List.copyOf(Objects.requireNonNull(refSpecs, "refSpecs"));
         }
+
+        /**
+         * Renders the input without the credentials, neither their content nor whether the input carries any
+         * (GDR-NFR-3).
+         *
+         * @return the rendering
+         */
+        @Override
+        public String toString() {
+            return "FetchInput[root=" + root + ", remote=" + remote + ", refSpecs=" + refSpecs + ", prune=" + prune
+                    + "]";
+        }
+
+        /**
+         * The builder of the input; Lombok generates its methods.
+         */
+        public static class FetchInputBuilder {
+
+            /**
+             * Renders the name of the builder and none of its values, so neither credentials nor the user
+             * information of a URL (GDR-NFR-3).
+             *
+             * @return the rendering
+             */
+            @Override
+            public String toString() {
+                return "FetchInput.FetchInputBuilder";
+            }
+        }
     }
 
     /**
@@ -518,6 +564,35 @@ public interface RepositoryOperations {
             Objects.requireNonNull(remote, "remote");
             Objects.requireNonNull(localRef, "localRef");
             Objects.requireNonNull(remoteRef, "remoteRef");
+        }
+
+        /**
+         * Renders the input without the credentials, neither their content nor whether the input carries any
+         * (GDR-NFR-3).
+         *
+         * @return the rendering
+         */
+        @Override
+        public String toString() {
+            return "PushInput[root=" + root + ", remote=" + remote + ", localRef=" + localRef + ", remoteRef="
+                    + remoteRef + ", expectedRemoteHead=" + expectedRemoteHead + "]";
+        }
+
+        /**
+         * The builder of the input; Lombok generates its methods.
+         */
+        public static class PushInputBuilder {
+
+            /**
+             * Renders the name of the builder and none of its values, so neither credentials nor the user
+             * information of a URL (GDR-NFR-3).
+             *
+             * @return the rendering
+             */
+            @Override
+            public String toString() {
+                return "PushInput.PushInputBuilder";
+            }
         }
     }
 
@@ -558,6 +633,23 @@ public interface RepositoryOperations {
         @Override
         public String toString() {
             return "CloneInput[gitDir=" + gitDir + ", pushRefSpecs=" + pushRefSpecs + "]";
+        }
+
+        /**
+         * The builder of the input; Lombok generates its methods.
+         */
+        public static class CloneInputBuilder {
+
+            /**
+             * Renders the name of the builder and none of its values, so neither credentials nor the user
+             * information of a URL (GDR-NFR-3).
+             *
+             * @return the rendering
+             */
+            @Override
+            public String toString() {
+                return "CloneInput.CloneInputBuilder";
+            }
         }
     }
 }

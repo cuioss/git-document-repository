@@ -174,12 +174,13 @@ Design: xref:../../git-core/doc/design.adoc#GDR-CORE-15[GDR-CORE-15].
 ** is not repository-relative or leaves the working tree;
 ** is a directory;
 ** has a parent directory that a symbolic link carries outside the working tree;
-** names a directory of the index or of `HEAD` that the working tree no longer holds as one;
+** names a directory of the index or of `HEAD` that the working tree no longer holds as one, or lies below one that
+   the working tree holds as a file or a symbolic link;
 ** lies below a file of the index or of `HEAD`.
 * A symbolic link that replaced a tracked directory must be staged as the link, and the entries of the directory must
   leave the index.
 * An unresolved conflict entry at or below a listed path must be refused before anything is staged. So must every
-  listed path while a merge, a cherry-pick or a revert is in progress.
+  listed path while a merge, a cherry-pick or a revert is in progress, a merge within a rebase included.
 * When the staged state equals `HEAD`, the index must be restored to its state before the call, and the outcome must be
   that there is nothing to commit.
 * A refusal must name the place of the path in the list, not its text

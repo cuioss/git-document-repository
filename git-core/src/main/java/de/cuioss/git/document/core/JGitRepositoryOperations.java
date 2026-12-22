@@ -983,8 +983,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 // guard sets exactly the credentials of the input, none for an anonymous fetch
                 guardedTransport(input.policy(), input.credentials()).configure(transport);
                 if (transport.getURI().getUser() != null || transport.getURI().getPass() != null) {
-                    return GitResult.of(GitOutcome.REFUSED_BY_POLICY,
-                            display(transport.getURI()) + ": user information in the URL of the transport");
+                    return GitResult.of(GitOutcome.REFUSED_BY_POLICY, display(transport.getURI())
+                            + (input.credentials() == null ? ": user information in an anonymous fetch"
+                                    : ": user information in the URL of the transport"));
                 }
                 transport.setTimeout(TRANSPORT_TIMEOUT_SECONDS);
                 transport.setTagOpt(TagOpt.NO_TAGS);

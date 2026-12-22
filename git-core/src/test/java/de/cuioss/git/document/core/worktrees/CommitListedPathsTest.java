@@ -223,6 +223,32 @@ class CommitListedPathsTest {
                 () -> assertEquals(Set.of(other), status.changed(), "the other edit stays in the working tree"));
     }
 
+    @Test
+    @DisplayName("GDR-CORE-20: a listed path of a directory the working tree no longer holds is deleted, the other file of the directory stays")
+    void deletionBelowADeletedDirectory(@LocalRepository Repository source) throws Exception {
+        var main = JGitWorktreeOperationsTest.mainTree(source, temp);
+        var directory = name();
+        var listed = directory + "/" + name();
+        var other = directory + "/" + name();
+        Files.createDirectories(main.root().resolve(directory));
+        Files.writeString(main.root().resolve(listed), content());
+        Files.writeString(main.root().resolve(other), content());
+        commitAll(main.root());
+        Files.delete(main.root().resolve(listed));
+        Files.delete(main.root().resolve(other));
+        Files.delete(main.root().resolve(directory));
+        var expected = new TreeMap<>(tree(main.root(), Constants.HEAD));
+        expected.remove(listed);
+
+        var result = operations.commit(input(main.root(), listed));
+
+        var commit = committed(result);
+        var status = Objects.requireNonNull(operations.worktreeStatus(main.root()).value(), "the status");
+        assertAll(
+                () -> assertEquals(expected, tree(main.root(), commit.id()), "only the listed path left the tree"),
+                () -> assertEquals(Set.of(other), status.deleted(), "the other deletion stays in the working tree"));
+    }
+
     private static String head(Path root) throws Exception {
         try (Git git = Git.open(root.toFile())) {
             return Objects.requireNonNull(git.getRepository().resolve(Constants.HEAD), "the head").name();

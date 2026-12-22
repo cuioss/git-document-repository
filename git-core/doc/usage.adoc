@@ -479,7 +479,8 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
   `REFUSED_BY_POLICY` before its content is read. The bound covers the requested object only: a delta against a larger
   object still loads that object (xref:design.adoc#GDR-CORE-8[Design, GDR-CORE-8]).
 * *Read limit of `blame`.* The same bound covers the blamed file at its revision. JGit loads each earlier version of
-  the file whole, whatever its size (xref:design.adoc#GDR-CORE-18[Design, GDR-CORE-18]).
+  the file whole, whatever its size, and reads the attributes of the path for each
+  (xref:design.adoc#GDR-CORE-18[Design, GDR-CORE-18]).
 * *Credentials in the JDK's HTTP log.* The library and JGit log no credential. The JDK's logger
   `sun.net.www.protocol.http.HttpURLConnection` writes the headers of every request, the `Authorization` header
   included, once it is enabled at the level `FINE` or below. That covers every fetch, push and clone with credentials.
@@ -493,7 +494,9 @@ propagates unchanged, and the caller decides whether to catch it. A `worktreeAdd
 * *Transport timeout.* `JGitRepositoryOperations.TRANSPORT_TIMEOUT_SECONDS` (60 seconds) bounds the connect and every
   read of fetch, push, clone and `fetchCommit`, not their total duration.
 * *Exclusive use of a working tree.* The caller of `worktreeRemove` and `releaseBranchReservation` guarantees that no
-  other writer uses the working tree or the branch until the call returns.
+  other writer uses the working tree or the branch until the call returns. The caller of `commit` guarantees the same
+  for the index: a call that finds nothing to commit writes the index back as it read it, and an entry another process
+  staged during the call is lost (xref:design.adoc#GDR-CORE-20[Design, GDR-CORE-20]).
 
 == Known gaps
 

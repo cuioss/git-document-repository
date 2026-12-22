@@ -34,6 +34,7 @@ import de.cuioss.git.document.core.RepositoryOperations.Identity;
 import org.eclipse.jgit.blame.BlameGenerator;
 import org.eclipse.jgit.blame.BlameResult;
 import org.eclipse.jgit.diff.RawText;
+import org.eclipse.jgit.api.errors.JGitInternalException;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.InvalidObjectIdException;
@@ -1191,6 +1192,13 @@ public final class RepositoryReader {
      * With a range, only the lines of the range are returned, and the generator stops once each of them has its
      * commit ({@code BlameResult.computeRange}).
      * <p>
+     * For every version of the file it loads, the generator asks for the attributes of the path
+     * ({@code Candidate.loadText}, {@code LfsFactory.getAttributesForPath}): it reads the {@code .gitattributes} files
+     * of that commit's tree, {@code info/attributes} of the repository and the attributes file the configuration
+     * names. A registered LFS implementation would filter the content by them; this library registers none, and
+     * JGit's default applies no filter. A {@code .gitattributes} that cannot be read ends the blame as
+     * {@link GitOutcome#FAILED}: {@code TreeWalk.getAttributes} raises a {@code JGitInternalException} for it.
+     * <p>
      * The outcomes:
      * <ul>
      * <li>{@link GitOutcome#OK}: the value is the lines of the file, or of the range, in the file's order; empty for an
@@ -1208,7 +1216,8 @@ public final class RepositoryReader {
      * <li>{@link GitOutcome#FAILED}: an I/O failure, a commit or tree JGit cannot parse, a commit of a returned line
      * without a readable author or committer line, or an invalid value of a configuration key the rename detection
      * reads ({@code diff.renames}, {@code diff.renameLimit}: JGit 8.0.0 {@code DiffConfig} raises an
-     * {@link IllegalArgumentException}); the detail names the exception class.</li>
+     * {@link IllegalArgumentException}), or a {@code .gitattributes} of a visited commit that cannot be read; the
+     * detail names the exception class.</li>
      * </ul>
      *
      * @param repository the repository
@@ -1256,7 +1265,7 @@ public final class RepositoryReader {
      * Runs the blame of a text file a commit holds and maps the lines of the range.
      *
      * @return the lines, {@link GitOutcome#RANGE_REFUSED}, or {@link GitOutcome#FAILED} for an invalid value of a
-     *         configuration key the rename detection reads
+     *         configuration key the rename detection reads and for attributes that cannot be read
      * @throws CorruptObjectException for a commit of a returned line without a readable author or committer line
      * @throws IOException            for a missing object or an I/O failure
      */
@@ -1291,6 +1300,9 @@ public final class RepositoryReader {
                         committer(source).getWhenAsInstant()));
             }
             return GitResult.ok(List.copyOf(blamed));
+        } catch (JGitInternalException e) {
+            // JGit 8.0.0 TreeWalk.getAttributes, which Candidate.loadText reaches for every version it loads
+            return JGitRepositoryOperations.failure(e);
         }
     }
 
