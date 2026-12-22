@@ -31,10 +31,10 @@ import java.util.function.Supplier;
 
 import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.RepositoryOperations.Identity;
+import org.eclipse.jgit.api.errors.JGitInternalException;
 import org.eclipse.jgit.blame.BlameGenerator;
 import org.eclipse.jgit.blame.BlameResult;
 import org.eclipse.jgit.diff.RawText;
-import org.eclipse.jgit.api.errors.JGitInternalException;
 import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.InvalidObjectIdException;

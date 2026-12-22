@@ -985,7 +985,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 if (transport.getURI().getUser() != null || transport.getURI().getPass() != null) {
                     return GitResult.of(GitOutcome.REFUSED_BY_POLICY, display(transport.getURI())
                             + (input.credentials() == null ? ": user information in an anonymous fetch"
-                                    : ": user information in the URL of the transport"));
+                            : ": user information in the URL of the transport"));
                 }
                 transport.setTimeout(TRANSPORT_TIMEOUT_SECONDS);
                 transport.setTagOpt(TagOpt.NO_TAGS);

@@ -531,7 +531,7 @@ class JGitCacheRepositoryTest {
                         () -> assertEquals(GitOutcome.REFUSED_BY_POLICY, withCredentials.outcome(),
                                 "refused with credentials too"),
                         () -> assertTrue(Objects.requireNonNull(withCredentials.detail())
-                                .endsWith(": user information in the URL of the transport"),
+                                        .endsWith(": user information in the URL of the transport"),
                                 "the detail of the fetch with credentials names the reason"),
                         () -> assertFalse(detail.contains(user) || detail.contains(password),
                                 "the detail carries no user information"),
