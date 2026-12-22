@@ -51,7 +51,10 @@ import org.jspecify.annotations.Nullable;
  */
 public final class Stages {
 
-    /** The key of a part that records the completion of its stage: {@code completion: {at, by}}. */
+    /**
+     * The key that records the completion of a stage in its part, under the reserved key of the part:
+     * {@code gdr.completion: {at, by}}.
+     */
     public static final String COMPLETION = "completion";
 
     private final Definition definition;

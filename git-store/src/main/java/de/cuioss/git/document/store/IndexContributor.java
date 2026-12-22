@@ -53,7 +53,8 @@ import org.jspecify.annotations.Nullable;
  * A failed document is retried when its source moves: the first refresh that reads the source at another commit passes
  * the document to the contributor again, once, also when that commit leaves the files of the document as they were. A
  * contributor that completes then gives the document its entry; one that throws again ends that refresh as the first
- * failure did, at the cost of one operation, and the document is skipped until the source moves once more. A refresh
+ * failure did, at the cost of one operation, and the document is skipped until the source moves once more: a
+ * contributor that throws for a document for good costs one operation per commit of that source. A refresh
  * that reads the source at a commit at which the document has other content than recorded, or none, drops the record;
  * from then on the document is passed again whenever a refresh finds it changed against the indexed commit, also when
  * it changed back to the content it failed with. The same content on another source, for example after the document is

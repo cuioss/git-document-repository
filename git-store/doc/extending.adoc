@@ -283,7 +283,8 @@ for.
   source and the document key.
 * *A new commit of the source retries the document*: the first refresh that reads the source at another commit calls
   the contributor for it again, once, also when its files are unchanged. A call that throws again costs one operation
-  and records the document at that commit.
+  and records the document at that commit. So a contributor that throws for a document for good costs one operation
+  per commit of that source: return `null` or a marker value for data the contributor cannot use, and throw nothing.
 * *Further failing documents.* A refresh ends at the first document whose contributor throws, so each failing document costs one
   operation: with several, every other document is indexed once each of them was recorded, one per operation. A
   refresh that reads the source at a commit at which the document has other content than recorded, or none, drops the

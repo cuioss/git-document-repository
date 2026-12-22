@@ -387,7 +387,8 @@ Source: `AttachmentsTest#attachThenSave`; `content` is an `InputStream` of `size
 * The path holds a new ULID and the lower-cased extension of the display name, never the name. The name, the media
   type and the size are data of `document.yaml`: `Attachment.list(data)` reads them.
 * The largest file is `store.binaries.max-size` of the store (default 16 MiB), lowered by `attachments.max-size` of
-  the kind. A larger declared size is the passed-on `REFUSED_BY_POLICY`, with nothing read.
+  the kind. A larger declared size is the passed-on `REFUSED_BY_POLICY`, with nothing read. `attach` applies the
+  limit of the kind; a save measures no file again.
 * A name or media type outside 1 to 255 characters without a control character, and a negative size, are `INVALID`,
   naming the argument.
 * Every save checks that each entry has its file and each file its entry; a breach is a violation below

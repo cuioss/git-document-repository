@@ -723,7 +723,10 @@ reads the entries of decoded data, and `toString()` renders the id and the size,
 *Limit.* The largest attached file is `store.binaries.max-size` of the store, 16 MiB by default. A kind lowers it with
 `attachments: {max-size: <bytes>}` in `kinds.yaml` (`Kind.attachmentsMaxSize`); a value above the store's limit
 changes nothing. The upload compares the declared size with the limit before it reads a byte and refuses a larger one
-as the passed-on `REFUSED_BY_POLICY` (`AttachmentsTest.kindLowersTheLimit`, `kindNeverRaisesTheLimit`).
+as the passed-on `REFUSED_BY_POLICY` (`AttachmentsTest.kindLowersTheLimit`, `kindNeverRaisesTheLimit`). The limit of
+the kind is applied by `attach`. A save reads no attached file and measures none: a file an application puts below
+`files/` through `Binaries` of the store itself is bounded by the store's limit only, and its entry's `size` is not
+compared with it.
 
 *Never in memory, never transformed.* The upload streams the content into the clone; save and finalize copy the file
 by its blob id; `open` streams it. `Stages.contributor()` and `Deadlines.contributor()` answer `reads(path)` with
@@ -737,8 +740,8 @@ by its blob id; `open` streams it. `Stages.contributor()` and `Deadlines.contrib
 |===
 |Violation |JSON Pointer |Detail
 
-|an entry that is no mapping of a name, a media type and a size under a ULID
-|`/gdr/files/<key>`, or `/gdr/files` for a value that is no mapping
+|an entry that is no mapping of a name, a media type and a size under a ULID, or a `gdr.files` that is no mapping
+|`/gdr/files`
 |`attachment: not an entry of a name, a media type and a size by its ULID`
 
 |an entry whose file `files/<ulid>.<ext>` is missing
@@ -1797,7 +1800,7 @@ committed, for a counter that:
 * is at the largest `long`;
 * needs more digits than the numbering has;
 * is behind its entries: the tip already holds a file in the next number's directory
-  (`.counter: behind the entries of the collection`).
+  (`<collection>/.counter: behind the entries of the collection`).
 
 After that save the transition continues under the number's key. A `finalize` finalizes the entry under it, its versions
 stored as the Git tags `refs/tags/<collection>/<number>/v<n>`. `DocumentTransitions.Result.Performed` carries the component `key`: the

@@ -53,7 +53,7 @@ import org.jspecify.annotations.Nullable;
  * each of its narrative fragments are read-only until reopened, also while the stage's {@code when} does not hold, the
  * part compared deeply and a fragment byte for byte, the violation at the pointer of the part with the message
  * {@value #READ_ONLY}; and {@code gdr.completion} of a part is added, changed or removed only by
- * {@code complete} and {@code reopen} of its stage, the violation at {@code /<part>/completion} with the message
+ * {@code complete} and {@code reopen} of its stage, the violation at {@code /<part>/gdr/completion} with the message
  * {@value #COMPLETION_ONLY}. A detail and a violation name a stage, a part or a pointer, never data (GDR-NFR-3). The
  * data of the tip are read with every split part of the schema joined in ({@link #tipData}, through
  * {@link OutputCheck#data}, which reads each part of {@link FormSchema#splitProperties()}), not only the parts of the

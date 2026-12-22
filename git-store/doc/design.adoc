@@ -579,7 +579,8 @@ The step returns the sealed `SaveStep.Outcome`:
   its blob by id, so a move reads no content (<<GDR-STORE-27>>). A step moves the files of a document whose directory
   it renames, as the first save of a numbered entry of `git-forms` does. Two refusals are `MALFORMED`, nothing pushed:
   a source without a file in the produced tree (`moves: no file to move`), and a path that a move shares with an
-  edit, a binary or another move, as source or destination (`moves: a path is named twice`). The tests are
+  edit, a binary or another move, as source or destination (`moves: a path is named twice`). A destination at which
+  the produced tree already holds a file is replaced, as by a put. The tests are
   `SaveStepTest.movesLandByBlobIdWithTheirMode`, `moveOfAMissingFileIsMalformed` and `moveNamingAPathTwiceIsMalformed`.
 * `Refusal`, carrying a `StoreOutcome` and no caller text: `NotSaved` with that outcome, fixed detail
   `<target>: step: refused`. `new Refusal()` carries `REFUSED`; a step that checks the produced content refuses with
@@ -1068,8 +1069,11 @@ operation keeps what it pushed or mirrored, still calls every other index of the
   that completes gives the document its entry. One that throws again ends that refresh like the first failure and
   records the document at the new commit, at the cost of one operation
   (`StoreIndexTest.retryThatThrowsAgainCostsOneOperation`). So a failure that came from outside the document's files,
-  a file of 16 MiB or more the index could not read or a fault of the contributor itself, is tried again with every
-  commit of the source, and k newly failing documents still cost k operations.
+  a fault of the contributor itself for example, is tried again with every commit of the source, and k newly failing
+  documents still cost k operations. A document whose contributor throws for good therefore costs one operation per
+  commit of its source: that operation throws, calls no listener, and ends a periodic fetch that ran it. A file the
+  index cannot read, one above the bound of a blob for example, is no contributor failure and writes no record: it
+  leaves its whole source unread (_Per-source failure_ above).
 * *Retry on changed content.* A refresh compares every record of a source with the files the document has at the commit it reads the
   source at. It does so before it calls any contributor of that source, so also when another document of the source
   throws in the same refresh. A record that differs, by another path or blob id of any of the document's files, or

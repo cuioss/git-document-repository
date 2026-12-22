@@ -208,7 +208,8 @@ public interface SaveStep {
      * The moves put a file the produced tree of the attempt holds at another path and delete it at its own: the file
      * keeps its mode, and the store references its blob by id, so a move reads no content and holds no file in memory
      * (GDR-STORE-27). A step moves the files of a document whose directory it renames, as the first save of a numbered
-     * entry does. A move whose source the produced tree holds no file at ends the save as
+     * entry does. A destination at which the produced tree already holds a file is replaced, as by a put. A move
+     * whose source the produced tree holds no file at ends the save as
      * {@link StoreOutcome#MALFORMED} with the detail {@code moves: no file to move}; a path that a move names and that
      * an edit, a binary or another move names as well, as source or as destination, ends it as
      * {@link StoreOutcome#MALFORMED} with the detail {@code moves: a path is named twice}; nothing is pushed.
