@@ -110,12 +110,15 @@ version commits are SSH-signed and carry an `Attestation`'s trailers, a version 
 package-private `BranchHold` holds its branch before it on every open and fetch (`heldBranches()`), refusing saves and
 finalizes onto it; while a key is restricted it holds a commit above 16 MiB the same way. Binaries, reached through
 `writer.binaries()` (`Binaries`): `upload` streams content of a declared length into the clone under the clone-only
-`refs/uploads/<ulid>` and returns a `BinaryRef`, which its `draft` or `newDraft` or a save step consumes once; `open` returns a
-`BinaryContent` stream; both are bounded by
+`refs/uploads/<ulid>` and returns a `BinaryRef`, which its `draft` or `newDraft` or a save step consumes once; a `draft`
+given expected blob ids writes only onto the files its caller read (`CONFLICT` otherwise, nothing written); `open` returns a
+`BinaryContent` stream; `upload` and `open` are bounded by
 `store.binaries.max-size` (default 16 MiB), a use may lower it and add a `BinaryCheck`; save and finalize copy every
 file by blob id. Anchoring:
 `anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. `TypedLink` (`DocumentLink`, `CatalogLink`, `parse`) is the link
-value of the modules above the store; `git-forms` and `git-messaging` use it. `PersonDirectory.entry` answers the
+value of the modules above the store; `git-forms` and `git-messaging` use it. A `SaveStep` returns edits, binaries and
+moves (`SaveStep.Edits`); a move puts a file at another path by its blob id. An `IndexContributor` may leave a file
+unread (`reads(path)`), which the index then never opens. `PersonDirectory.entry` answers the
 passed-on `NOT_FOUND` for a pseudonym without an entry and `MALFORMED` for a text outside the provider's form; every
 other non-success says nothing about the pseudonym. From the exception handling: every read of a commit, object, blob
 or path goes through `RepositoryReader` of `git-core`, which turns JGit's unchecked parse failures and its
@@ -127,7 +130,10 @@ refusal `InCoreMerger.attempt` maps), and `StoreIndex.snapshot` of a malformed c
 truncated tree is the passed-on `FAILED`; `StoreEvents.Emission`
 emits an operation's updates however it ends. A callback exception still propagates, but its effects are contained:
 `SaveReceipt`, passed to an overload of `save` and `finalizeVersion`, holds the commit and the version a call wrote
-even when a contributor or listener throws; an index holds a contributor failure to its document; a listener left
+even when a contributor or listener throws; an index holds a contributor failure to its document, skips that
+document while its files and the commit of its source are unchanged (WARN `GIT_STORE-117`) and retries it once with
+every new commit of the source; a thread that holds the lock of the indexes never waits for the lock of a
+subscription, so a contributor and a listener that both call the writer cannot deadlock; a listener left
 uncalled receives the commit with a later save, finalize or fetch that moves a reference, also one made from within
 another listener's call, each other listener whose call an exception leaves and each newly failing document delaying it by at
 most one such operation, and a listener that keeps failing never keeps it from its commits; an exception of a listener
@@ -140,7 +146,14 @@ a schedule that ends logs `GIT_STORE-116` and `FetchSchedule.failure()` /
 
 Package `de.cuioss.git.document.forms`. Results: `FormsOutcome`, `FormsResult`, log messages `GitFormsLogMessages`.
 Kinds and data: `KindConfiguration` (reads `kinds.yaml`), `FormSchema`, `SchemaValidator`, `DocumentLayout`,
-`YamlDocumentCodec` and `CounterCodec`. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOutput`.
+`YamlDocumentCodec` and `CounterCodec`. A document and an entry of a numbered kind are one directory each,
+`<collection>/<id>/` with `document.yaml`, `parts/<property>.yaml`, `narrative/<name>.adoc`, `files/<ulid>.<ext>` and
+`report.adoc`; the first save of a new entry moves the directory of its draft's ULID to that of its number. The
+library writes into the data only under the reserved key `gdr` (`state`, `files`, in a part `completion`), which a
+schema may not declare (`MALFORMED`) and the validator never sees. `Attachments` with `Attachment` attaches a file of
+any type through `Binaries` of `git-store`, bounded by `store.binaries.max-size` or the lower `attachments.max-size`
+of the kind; its name, media type and size are `gdr.files.<ulid>`, and every save checks that entry and file belong
+together. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOutput`.
 Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `LinkTargets` and `CatalogResolver` for
 the link fields (each a `TypedLink` of `git-store`; a text of neither form is `INVALID` at its field), and
 `RunningNumbers`. `DocumentTransitions` runs a transition or a stage operation over

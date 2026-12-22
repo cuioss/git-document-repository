@@ -87,7 +87,7 @@ class VerifyOutputTest {
         try {
             Files.createSymbolicLink(link, target);
             return true;
-        } catch (IOException | UnsupportedOperationException | SecurityException e) {
+        } catch (IOException | UnsupportedOperationException | SecurityException _) {
             return false;
         }
     }
@@ -152,7 +152,7 @@ class VerifyOutputTest {
     void nestedTooDeep(@LocalRepository Repository repository) throws Exception {
         var document = OutputCheckTest.Document.generate();
         Map<String, byte[]> files = new TreeMap<>(document.files(document.output()));
-        files.put(document.directory() + "details.yaml", OutputCheckTest.nestedYaml(DataNode.MAX_DEPTH));
+        files.put(document.directory() + "parts/details.yaml", OutputCheckTest.nestedYaml(DataNode.MAX_DEPTH));
         OutputCheckTest.commit(repository, files);
 
         var ran = runOn(repository, VerifyOutput.PER_DOCUMENT);

@@ -181,6 +181,9 @@ public final class FormSchema {
         SchemaResources resources = SchemaResources.of(schema);
         List<Map<?, ?>> schemas = resources.schemaObjects();
         @Nullable String problem = SchemaChecks.problem(resources, schema, schemas);
+        if (problem == null) {
+            problem = SchemaChecks.checkReserved(resources, schema);
+        }
         if (problem != null) {
             return malformed(path, problem);
         }

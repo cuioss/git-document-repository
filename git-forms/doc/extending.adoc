@@ -166,7 +166,9 @@ contract states.
 * `Deadlines.contributor()`, an `IndexContributor<Deadlines.Entry>`: the state, the string values of the fields a
   `field` rule names, and the positions of the deadlines whose `when` does not hold.
 
-A document without its file is left out; one whose file or part cannot be decoded is kept as `Entry.unreadable()`.
+Both answer `reads(path)` with `false` for the attached files of a document, the paths below `files/`, so the index
+reads none of them. A document without its file is left out; one whose file or part cannot be decoded is kept as
+`Entry.unreadable()`.
 `Deadlines` reads the parts only when a deadline declares `when`, so without one an undecodable part makes no
 `Entry.unreadable()` (`Deadlines.entryOf`).
 
@@ -192,8 +194,9 @@ the same writer, as the test does.
 nothing but holds the failure to its document
 (xref:../../git-store/doc/extending.adoc[Extending `git-store`, `IndexContributor`]): the exception reaches the caller
 of the refreshing operation once and ends that refresh, so the previous index stays published whole; the document keeps
-its previous entry, or stays out when new, until its content changes, and every other document is indexed by a later
-refresh, one operation later for each further failing document. `StoreIndex.open` and `snapshot` still throw each time. A transition
+its previous entry, or stays out when new, until its content changes or its source gets a new commit, which calls the
+contributor again once. Every other document is indexed by a later refresh, one operation later for each further
+failing document. `StoreIndex.open` and `snapshot` still throw each time. A transition
 whose save or finalize the exception ended leaves what it wrote in a passed `SaveReceipt`
 (xref:usage.adoc#_read_the_allocated_key_after_a_throwing_call[Using `git-forms`]).
 
@@ -235,8 +238,10 @@ These parts are fixed:
   format evaluator can be registered.
 * *The mechanisms.* A transition runs on `intermediate-save`, `save` or `finalize` of the store; `Mechanism` is an
   enum. An application's own transition name, such as `approve` or `publish`, binds to one of them.
-* *The data layout and the deadline rules.* The paths of `DocumentLayout` are fixed; `Deadline.Rule` is sealed over
-  `within`, `review-interval` and `field`.
+* *The data layout and the deadline rules.* The paths of `DocumentLayout` and the reserved key `gdr` are fixed;
+  `Deadline.Rule` is sealed over `within`, `review-interval` and `field`.
+* *Attached files.* `Attachments` stores a file as uploaded: no check of its content, no conversion and no naming rule
+  can be plugged in. An application that checks a content does so before it calls `attach`.
 * *The transitions.* `DocumentTransitions` and its per-attempt step are final and package-private in their parts. A
   further check per save goes into the schema or the workflow. An `IdentityVerifier` check runs only for a transition or
   stage operation that requires verification: never on `intermediate-save`, and on `save` only where

@@ -184,8 +184,18 @@ class StageOperationsTest {
     /** A part with {@code completion} written by {@link #OTHER}. */
     static Map<String, Object> completed(Map<String, Object> part) {
         Map<String, Object> copy = new LinkedHashMap<>(part);
-        copy.put(Stages.COMPLETION, Map.of("at", "2026-12-01T09:00:00Z", "by", OTHER));
+        copy.put("gdr", Map.of(Stages.COMPLETION, Map.of("at", "2026-12-01T09:00:00Z", "by", OTHER)));
         return copy;
+    }
+
+    /** Whether a part holds a completion under the reserved key. */
+    static boolean hasCompletion(Map<?, ?> part) {
+        return part.get("gdr") instanceof Map<?, ?> reserved && reserved.containsKey(Stages.COMPLETION);
+    }
+
+    /** The completion a part holds under the reserved key, or {@code null}. */
+    static @Nullable Object completionOf(Map<?, ?> part) {
+        return part.get("gdr") instanceof Map<?, ?> reserved ? reserved.get(Stages.COMPLETION) : null;
     }
 
     static byte[] part(String property, Map<String, Object> content) {
@@ -217,20 +227,20 @@ class StageOperationsTest {
                 state));
         files.put(directory(key) + NOTES, bytes("Notes.\n"));
         if (triage != null) {
-            files.put(directory(key) + "triage.yaml", part("triage", triage));
+            files.put(directory(key) + "parts/triage.yaml", part("triage", triage));
         }
         if (assessment != null) {
-            files.put(directory(key) + "assessment.yaml", part("assessment", assessment));
+            files.put(directory(key) + "parts/assessment.yaml", part("assessment", assessment));
         }
         if (response != null) {
-            files.put(directory(key) + "response.yaml", part("response", response));
+            files.put(directory(key) + "parts/response.yaml", part("response", response));
         }
         return commit(remote.repository(), StoreReferences.target(key), files, main);
     }
 
     /** The part of a document on the remote working branch, empty when it holds none. */
     static Map<String, @Nullable Object> partOnRemote(LocalRemote remote, DocumentKey key, String property) {
-        String content = files(remote.repository(), StoreReferences.target(key)).get(directory(key) + property
+        String content = files(remote.repository(), StoreReferences.target(key)).get(directory(key) + "parts/" + property
                 + ".yaml");
         return content == null ? Map.of()
                 : value(new YamlDocumentCodec(schema()).part(property).decode(bytes(content)));
@@ -289,7 +299,7 @@ class StageOperationsTest {
 
             var saved = tip(remote.repository(), StoreReferences.target(key));
             var triage = partOnRemote(remote, key, "triage");
-            Map<?, ?> completion = assertInstanceOf(Map.class, triage.get(Stages.COMPLETION), "completion written");
+            Map<?, ?> completion = assertInstanceOf(Map.class, completionOf(triage), "completion written");
             assertAll(
                     () -> assertEquals(saved, ObjectId.fromString(result.commitId()), "the save commit"),
                     () -> assertEquals(seeded, parent(remote.repository(), saved), "one commit on the seed"),
@@ -324,7 +334,7 @@ class StageOperationsTest {
     void putByBlobIdOfThePartIsRefused(@Remote LocalRemote remote) {
         var key = document();
         var seeded = seed(remote, key, Map.of("relevant", true), null, null);
-        var put = new GitTreeEdit.PutBlob(directory(key) + "triage.yaml",
+        var put = new GitTreeEdit.PutBlob(directory(key) + "parts/triage.yaml",
                 DocumentTransitionsTest.blobId(part("triage", Map.of("relevant", false))));
         try (var fixture = open(remote)) {
 
@@ -393,7 +403,7 @@ class StageOperationsTest {
 
             performed(complete(fixture, key, "response"));
 
-            assertTrue(partOnRemote(remote, key, "response").containsKey(Stages.COMPLETION),
+            assertTrue(hasCompletion(partOnRemote(remote, key, "response")),
                     "response completed while assessment does not apply");
         }
     }
@@ -437,7 +447,7 @@ class StageOperationsTest {
             var saved = Objects.requireNonNull(tip(remote.repository(), StoreReferences.target(key)), "the target");
             assertAll(
                     () -> assertSame(thrown, failure, "the exception passes unchanged"),
-                    () -> assertTrue(partOnRemote(remote, key, "triage").containsKey(Stages.COMPLETION),
+                    () -> assertTrue(hasCompletion(partOnRemote(remote, key, "triage")),
                             "the completion was saved"),
                     () -> assertEquals(Optional.of(saved.name()), receipt.commitId(), "the written commit"),
                     () -> assertEquals(Optional.of(key), receipt.key(), "the key of the operation"));
@@ -479,13 +489,13 @@ class StageOperationsTest {
         var key = document();
         seed(remote, key, Map.of("relevant", false), null, null);
         try (var fixture = open(remote)) {
-            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "triage.yaml",
+            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "parts/triage.yaml",
                     part("triage", Map.of("relevant", true)))));
 
             performed(complete(fixture, key, "triage"));
 
             var triage = partOnRemote(remote, key, "triage");
-            Map<?, ?> completion = assertInstanceOf(Map.class, triage.get(Stages.COMPLETION), "completion written");
+            Map<?, ?> completion = assertInstanceOf(Map.class, completionOf(triage), "completion written");
             assertAll(
                     () -> assertEquals(true, triage.get("relevant"), "the draft's edit of the part saved"),
                     () -> assertEquals(TestPersons.pseudonymOf(AUTHOR), completion.get("by"), "by is the pseudonym"),
@@ -499,7 +509,7 @@ class StageOperationsTest {
         var key = document();
         seed(remote, key, completed(Map.of("relevant", true)), null, null);
         try (var fixture = open(remote)) {
-            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "triage.yaml",
+            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "parts/triage.yaml",
                     part("triage", Map.of("relevant", false)))));
 
             performed(reopen(fixture, key, "triage"));
@@ -515,7 +525,7 @@ class StageOperationsTest {
         var key = document();
         seed(remote, key, completed(Map.of("relevant", true)), Map.of(), Map.of());
         try (var fixture = open(remote)) {
-            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "assessment.yaml",
+            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "parts/assessment.yaml",
                     part("assessment", Map.of("finding", "x")))));
 
             performed(complete(fixture, key, "assessment"));
@@ -523,7 +533,7 @@ class StageOperationsTest {
             var assessment = partOnRemote(remote, key, "assessment");
             assertAll(
                     () -> assertEquals("x", assessment.get("finding"), "the field the draft supplied saved"),
-                    () -> assertTrue(assessment.containsKey(Stages.COMPLETION), "assessment completed"));
+                    () -> assertTrue(hasCompletion(assessment), "assessment completed"));
         }
     }
 
@@ -532,13 +542,13 @@ class StageOperationsTest {
     void completedPartIsReadOnly(@Remote LocalRemote remote) {
         var key = document();
         seed(remote, key, completed(Map.of("relevant", true)), null, null);
-        var changed = new GitTreeEdit.Put(directory(key) + "triage.yaml", part("triage",
+        var changed = new GitTreeEdit.Put(directory(key) + "parts/triage.yaml", part("triage",
                 completed(Map.of("relevant", false))));
         try (var fixture = open(remote)) {
 
             var refused = store(fixture, key, changed);
             performed(reopen(fixture, key, "triage"));
-            var afterReopen = store(fixture, key, new GitTreeEdit.Put(directory(key) + "triage.yaml",
+            var afterReopen = store(fixture, key, new GitTreeEdit.Put(directory(key) + "parts/triage.yaml",
                     part("triage", Map.of("relevant", false))));
 
             assertAll(
@@ -574,10 +584,10 @@ class StageOperationsTest {
     void completedPartStaysReadOnlyWhileWhenDoesNotHold(@Remote LocalRemote remote) {
         var key = document();
         seed(remote, key, Map.of("relevant", true), completed(Map.of("finding", "x")), null);
-        var partPath = directory(key) + "assessment.yaml";
+        var partPath = directory(key) + "parts/assessment.yaml";
         try (var fixture = open(remote)) {
 
-            var conditionFalse = store(fixture, key, new GitTreeEdit.Put(directory(key) + "triage.yaml",
+            var conditionFalse = store(fixture, key, new GitTreeEdit.Put(directory(key) + "parts/triage.yaml",
                     part("triage", Map.of("relevant", false))));
             var partRefused = store(fixture, key, new GitTreeEdit.Put(partPath,
                     part("assessment", completed(Map.of("finding", "changed")))));
@@ -608,7 +618,7 @@ class StageOperationsTest {
         seed(remote, key, Map.of("relevant", false), Map.of("finding", "x"), null);
         try (var fixture = open(remote)) {
 
-            var saved = store(fixture, key, new GitTreeEdit.Put(directory(key) + "assessment.yaml",
+            var saved = store(fixture, key, new GitTreeEdit.Put(directory(key) + "parts/assessment.yaml",
                     part("assessment", Map.of("finding", "changed"))));
 
             assertAll(
@@ -629,22 +639,22 @@ class StageOperationsTest {
         doneFiles.put(directory(done) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title",
                 "owner", "draft"));
         doneFiles.put(directory(done) + NOTES, bytes("Notes.\n"));
-        doneFiles.put(directory(done) + "triage.yaml", part("triage", completed(Map.of("relevant", true))));
+        doneFiles.put(directory(done) + "parts/triage.yaml", part("triage", completed(Map.of("relevant", true))));
         commit(remote.repository(), StoreReferences.target(done), doneFiles, Objects.requireNonNull(main));
         try (var fixture = open(remote)) {
 
-            var forged = store(fixture, open, new GitTreeEdit.Put(directory(open) + "triage.yaml",
+            var forged = store(fixture, open, new GitTreeEdit.Put(directory(open) + "parts/triage.yaml",
                     part("triage", completed(Map.of("relevant", true)))));
-            var removed = store(fixture, done, new GitTreeEdit.Put(directory(done) + "triage.yaml",
+            var removed = store(fixture, done, new GitTreeEdit.Put(directory(done) + "parts/triage.yaml",
                     part("triage", Map.of("relevant", true))));
 
             assertAll(
                     () -> assertEquals(new Result.Refused(new ValidationResult.Invalid(List.of(
-                                    new Violation("/triage/completion", StageChecks.COMPLETION_ONLY)))), forged,
+                                    new Violation("/triage/gdr/completion", StageChecks.COMPLETION_ONLY)))), forged,
                             "a completion added by an ordinary save"),
                     () -> assertEquals(new Result.Refused(new ValidationResult.Invalid(List.of(
                                     new Violation("/triage", StageChecks.READ_ONLY),
-                                    new Violation("/triage/completion", StageChecks.COMPLETION_ONLY)))), removed,
+                                    new Violation("/triage/gdr/completion", StageChecks.COMPLETION_ONLY)))), removed,
                             "a completion removed by an ordinary save"));
         }
     }
@@ -688,11 +698,11 @@ class StageOperationsTest {
                             refused, "the open predecessor named"),
                     () -> performed(triage),
                     () -> performed(assessment),
-                    () -> assertTrue(partOnRemote(remote, key, "triage").containsKey(Stages.COMPLETION),
+                    () -> assertTrue(hasCompletion(partOnRemote(remote, key, "triage")),
                             "triage completed"),
                     () -> assertEquals("x", partOnRemote(remote, key, "assessment").get("finding"),
                             "the part of the tip kept"),
-                    () -> assertTrue(partOnRemote(remote, key, "assessment").containsKey(Stages.COMPLETION),
+                    () -> assertTrue(hasCompletion(partOnRemote(remote, key, "assessment")),
                             "assessment completed after the refused attempt"));
         }
     }
@@ -706,7 +716,7 @@ class StageOperationsTest {
 
             var refused = complete(fixture, key, "assessment");
             var inDraft = partInDraft(fixture, key, "assessment");
-            var saved = store(fixture, key, new GitTreeEdit.Put(directory(key) + "assessment.yaml",
+            var saved = store(fixture, key, new GitTreeEdit.Put(directory(key) + "parts/assessment.yaml",
                     part("assessment", Map.of("finding", "x"))));
 
             assertAll(
@@ -728,14 +738,14 @@ class StageOperationsTest {
 
             var refused = complete(fixture, key, "triage");
             var inDraft = partInDraft(fixture, key, "triage");
-            var saved = store(fixture, key, new GitTreeEdit.Put(directory(key) + "assessment.yaml",
+            var saved = store(fixture, key, new GitTreeEdit.Put(directory(key) + "parts/assessment.yaml",
                     part("assessment", Map.of("finding", "y"))));
 
             assertAll(
                     () -> assertEquals(new Result.NotPerformed(FormsOutcome.TRANSITION_REFUSED,
                             "stage: already completed"), refused, "its part holds completion"),
                     () -> assertEquals(Map.of("at", "2026-12-01T09:00:00Z", "by", OTHER),
-                            inDraft.get(Stages.COMPLETION), "the completion of the tip, at and by untouched"),
+                            completionOf(inDraft), "the completion of the tip, at and by untouched"),
                     () -> performed(saved),
                     () -> assertEquals(Map.of("finding", "y"), partOnRemote(remote, key, "assessment"),
                             "the ordinary save of another part"));
@@ -747,7 +757,7 @@ class StageOperationsTest {
     void undecodablePartInDraftIsMalformed(@Remote LocalRemote remote) {
         var key = document();
         var seeded = seed(remote, key, Map.of("relevant", true), null, null);
-        var partPath = directory(key) + "triage.yaml";
+        var partPath = directory(key) + "parts/triage.yaml";
         try (var fixture = open(remote)) {
             performed(edit(fixture, key, new GitTreeEdit.Put(partPath, bytes(UNDECODABLE))));
 
@@ -772,8 +782,8 @@ class StageOperationsTest {
         files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title", "owner",
                 "draft"));
         files.put(directory(key) + NOTES, bytes("Notes.\n"));
-        files.put(directory(key) + "triage.yaml", part("triage", Map.of("relevant", true)));
-        files.put(directory(key) + "assessment.yaml", bytes(UNDECODABLE));
+        files.put(directory(key) + "parts/triage.yaml", part("triage", Map.of("relevant", true)));
+        files.put(directory(key) + "parts/assessment.yaml", bytes(UNDECODABLE));
         var seeded = commit(remote.repository(), StoreReferences.target(key), files, main);
         try (var fixture = open(remote)) {
 
@@ -796,7 +806,7 @@ class StageOperationsTest {
         var key = document();
         seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
         try (var fixture = open(remote)) {
-            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "assessment.yaml",
+            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "parts/assessment.yaml",
                     part("assessment", Map.of("finding", "early")))));
 
             var refused = complete(fixture, key, "assessment");
@@ -824,13 +834,13 @@ class StageOperationsTest {
             var refused = fixture.transitions().complete(caller, ATTESTATION, key, "assessment", change(List.of()));
 
             var staged = files(fixture.bareClone(), value(StoreReferences.draft("p-restoring", key)))
-                    .get(directory(key) + "assessment.yaml");
+                    .get(directory(key) + "parts/assessment.yaml");
             assertNotNull(staged, "the draft of the call still holds what it staged");
             var stagedPart = value(new YamlDocumentCodec(schema()).part("assessment").decode(bytes(staged)));
             assertAll(
                     () -> assertEquals(new Result.NotPerformed(FormsOutcome.STAGES_OPEN, "stages: open: triage"),
                             refused, "the open predecessor named"),
-                    () -> assertTrue(stagedPart.containsKey(Stages.COMPLETION),
+                    () -> assertTrue(hasCompletion(stagedPart),
                             "the staged completion is still in the draft: a restore that ran removes it, so only"
                                     + " a restore skipped by the identity change, the fourth lookup, leaves it"),
                     () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft(other, key))),
@@ -851,7 +861,7 @@ class StageOperationsTest {
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition(false),
                      new DocumentTransitionsTest.ThrowingSigning(failure))) {
             value(fixture.writer().fetch());
-            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "triage.yaml",
+            performed(edit(fixture, key, new GitTreeEdit.Put(directory(key) + "parts/triage.yaml",
                     part("triage", Map.of("relevant", false)))));
 
             var thrown = assertThrows(IllegalStateException.class, () -> complete(fixture, key, "triage"));
@@ -910,9 +920,9 @@ class StageOperationsTest {
                 assertAll(
                         () -> assertSame(failure, thrown, "the exception of the listener, not replaced"),
                         () -> assertEquals(0, thrown.getSuppressed().length, "no restore failed"),
-                        () -> assertTrue(partOnRemote(remote, key, "triage").containsKey(Stages.COMPLETION),
+                        () -> assertTrue(hasCompletion(partOnRemote(remote, key, "triage")),
                                 "the pushed commit carries the completion"),
-                        () -> assertTrue(partInDraft(fixture, key, "triage").containsKey(Stages.COMPLETION),
+                        () -> assertTrue(hasCompletion(partInDraft(fixture, key, "triage")),
                                 "the draft the save kept still holds the staged completion, not restored"),
                         () -> assertEquals("autosave\n", draftFile(fixture, key, autosaved),
                                 "the draft kept with the autosave of the author"));
@@ -941,9 +951,9 @@ class StageOperationsTest {
                 assertAll(
                         () -> assertSame(failure, thrown, "the exception of the listener, not replaced"),
                         () -> assertEquals(0, thrown.getSuppressed().length, "no restore failed"),
-                        () -> assertTrue(partOnRemote(remote, key, "triage").containsKey(Stages.COMPLETION),
+                        () -> assertTrue(hasCompletion(partOnRemote(remote, key, "triage")),
                                 "the pushed commit carries the completion"),
-                        () -> assertTrue(partInDraft(fixture, key, "triage").containsKey(Stages.COMPLETION),
+                        () -> assertTrue(hasCompletion(partInDraft(fixture, key, "triage")),
                                 "the draft written again from the pushed commit keeps the completion"),
                         () -> assertEquals("autosave\n", draftFile(fixture, key, autosaved),
                                 "the draft as the listener wrote it"),
@@ -959,7 +969,7 @@ class StageOperationsTest {
     void laterDraftWriteIsNotOverwritten(@Remote LocalRemote remote) {
         var key = document();
         var target = StoreReferences.target(key);
-        var partPath = directory(key) + "assessment.yaml";
+        var partPath = directory(key) + "parts/assessment.yaml";
         var newer = part("assessment", Map.of("finding", "newer"));
         seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
         AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
@@ -990,7 +1000,7 @@ class StageOperationsTest {
     void incompleteRestoreIsLogged(@Remote LocalRemote remote) {
         var key = document();
         var target = StoreReferences.target(key);
-        var partPath = directory(key) + "assessment.yaml";
+        var partPath = directory(key) + "parts/assessment.yaml";
         seed(remote, key, completed(Map.of("relevant", true)), Map.of("finding", "x"), null);
         AtomicReference<@Nullable Fixture> opened = new AtomicReference<>();
         var operations = new ScriptedOperations().beforePush(target, () -> {
@@ -1034,13 +1044,13 @@ class StageOperationsTest {
 
             var result = complete(fixture, key, "assessment");
 
-            var staged = files(fixture.bareClone(), draft).get(directory(key) + "assessment.yaml");
+            var staged = files(fixture.bareClone(), draft).get(directory(key) + "parts/assessment.yaml");
             assertNotNull(staged, "the draft holds the part");
             assertAll(
                     () -> assertEquals(FormsOutcome.STAGES_OPEN, result.outcome(),
                             "the result is the one of the operation"),
-                    () -> assertTrue(value(new YamlDocumentCodec(schema()).part("assessment").decode(bytes(staged)))
-                            .containsKey(Stages.COMPLETION), "the staged completion is left in the draft"));
+                    () -> assertTrue(hasCompletion(value(new YamlDocumentCodec(schema()).part("assessment")
+                            .decode(bytes(staged)))), "the staged completion is left in the draft"));
             LogAsserts.assertSingleLogMessagePresent(TestLogLevel.WARN,
                     GitFormsLogMessages.WARN.RESTORE_INCOMPLETE.format(Mechanism.SAVE.fileName(),
                             DraftStaging.Restoration.FAILED.name()));
@@ -1103,7 +1113,7 @@ class StageOperationsTest {
     @DisplayName("GDR-FORMS-5: an autosave between the read of the staged part and the draft write survives the restore")
     void autosaveBeforeStagingWriteSurvivesRestore(@Remote LocalRemote remote) {
         var key = document();
-        var partPath = directory(key) + "assessment.yaml";
+        var partPath = directory(key) + "parts/assessment.yaml";
         seed(remote, key, Map.of("relevant", true), Map.of("finding", "x"), null);
         var caller = TestPersons.caller("p-autosaving");
         try (var fixture = open(remote)) {
@@ -1137,7 +1147,7 @@ class StageOperationsTest {
     @DisplayName("GDR-FORMS-5: an autosave between the read and the write of a performable operation is not overwritten")
     void autosaveBeforeStagingWriteIsKept(@Remote LocalRemote remote) {
         var key = document();
-        var partPath = directory(key) + "triage.yaml";
+        var partPath = directory(key) + "parts/triage.yaml";
         var seeded = seed(remote, key, Map.of("relevant", true), null, null);
         var caller = TestPersons.caller("p-overtaken");
         try (var fixture = open(remote)) {
@@ -1197,7 +1207,7 @@ class StageOperationsTest {
             performed(complete(fixture, key, "triage"));
 
             String written = Objects.requireNonNull(files(remote.repository(), StoreReferences.target(key))
-                    .get(directory(key) + "triage.yaml"), "the part");
+                    .get(directory(key) + "parts/triage.yaml"), "the part");
             int at = written.indexOf("  at: ");
             int by = written.indexOf("  by: ");
             assertAll(
@@ -1210,7 +1220,7 @@ class StageOperationsTest {
     @DisplayName("GDR-FORMS-5: a complete that ends as Conflicting leaves no completion in the draft")
     void conflictingOperationLeavesNoCompletionInDraft(@Remote LocalRemote remote) {
         var key = document();
-        var partPath = directory(key) + "triage.yaml";
+        var partPath = directory(key) + "parts/triage.yaml";
         var seeded = seed(remote, key, Map.of("relevant", true), null, null);
         try (var fixture = open(remote)) {
 
@@ -1317,7 +1327,7 @@ class StageOperationsTest {
         var operations = new ScriptedOperations().beforePush(target, () -> {
             reopenOnRemote(remote, key);
             value(Objects.requireNonNull(opened.get()).writer().draft(AUTHOR, key, List.of(
-                            new GitTreeEdit.Put(directory(key) + "assessment.yaml",
+                            new GitTreeEdit.Put(directory(key) + "parts/assessment.yaml",
                                     part("assessment", Map.of("finding", "later"))),
                             new GitTreeEdit.Put(documentPath, laterDocument),
                             new GitTreeEdit.Put(added, bytes("later\n"))),
@@ -1364,7 +1374,7 @@ class StageOperationsTest {
 
     /** The part of a document in the author's draft in the writer's clone, empty when the draft holds none. */
     private static Map<String, @Nullable Object> partInDraft(Fixture fixture, DocumentKey key, String property) {
-        @Nullable String content = draftFile(fixture, key, directory(key) + property + ".yaml");
+        @Nullable String content = draftFile(fixture, key, directory(key) + "parts/" + property + ".yaml");
         return content == null ? Map.of()
                 : value(new YamlDocumentCodec(schema()).part(property).decode(bytes(content)));
     }
@@ -1375,7 +1385,7 @@ class StageOperationsTest {
         Map<String, byte[]> files = new LinkedHashMap<>();
         files(remote.repository(), target).forEach((path, content) -> files.put(path,
                 content.getBytes(StandardCharsets.UTF_8)));
-        files.put(directory(key) + "triage.yaml", part("triage", Map.of("relevant", true)));
+        files.put(directory(key) + "parts/triage.yaml", part("triage", Map.of("relevant", true)));
         commit(remote.repository(), target, files, Objects.requireNonNull(tip(remote.repository(), target)));
     }
 }

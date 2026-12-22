@@ -16,6 +16,7 @@
 package de.cuioss.git.document.forms;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -39,10 +40,10 @@ import org.jspecify.annotations.Nullable;
  * run by the store on every attempt of the save, the first and each re-application onto a new remote tip.
  * <p>
  * The step reads the current state from the file of the document or entry on the tip the attempt commits on (a missing
- * file or a file without {@value #STATE} is in the initial state of the workflow) and refuses the attempt when it is not
+ * file or a file without {@code gdr.state} is in the initial state of the workflow) and refuses the attempt when it is not
  * the {@code from} of the transition. It writes that file as the merge of {@link StateMerge}: the file on the tip, with
  * the value of the draft for every top-level key the draft changed against the file it started from, the base the step
- * is created with, and {@value #STATE} set to the {@code to} of the transition; so a transition that changes only the
+ * is created with, and {@code gdr.state} set to the {@code to} of the transition; so a transition that changes only the
  * state writes the tip's content with the new state and never restores an untouched field from the draft's copy. The
  * merge is computed per attempt, so a re-applied attempt on a new tip merges again. The step then joins the data with
  * its parts, validates them without {@code required}, checks every link field of the data through {@link LinkTargets}
@@ -70,17 +71,17 @@ import org.jspecify.annotations.Nullable;
  * check calls no remote service while the step holds the locks of the save. For a kind whose workflow declares stages
  * (GDR-FORMS-5) the step applies the {@link StageChecks} of the save against the tip of every attempt before the data
  * are validated: a {@code complete} or {@code reopen} writes the part of its stage as the attempt holds it, with the
- * draft's edits (the tip's part when the attempt holds none), with {@value Stages#COMPLETION} added or removed,
+ * draft's edits (the tip's part when the attempt holds none), with {@code gdr.completion} added or removed,
  * refused when the stage does not apply, is (not) completed, has an open predecessor
  * ({@link FormsOutcome#STAGES_OPEN}) or misses a mandatory field of its part; every save keeps the part and
- * the fragments of a stage completed on the tip unchanged and {@value Stages#COMPLETION} of every other stage as it is.
+ * the fragments of a stage completed on the tip unchanged and {@code gdr.completion} of every other stage as it is.
  * When the transition leaves the initial state or finalizes, an open applicable stage refuses it with
  * {@link FormsOutcome#STAGES_OPEN} naming the open stages, before {@code required}, which then keeps only the missing
  * fields of the document part and of the parts of the applicable stages (GDR-FORMS-2); the checks of a saved commit,
  * {@link #check(Attempt)} of an unchanged save and {@link #checkSaved(Attempt)} of a resumed finalize, apply the same
  * gate. On success it returns the edit of the file
  * and, for a kind with a template, the output regenerated from exactly these data and the fragments of the attempt:
- * the output ({@value DocumentLayout#OUTPUT_FILE} of a document, {@code <collection>/<number>.adoc} of an entry) is the
+ * the output ({@value DocumentLayout#OUTPUT_FILE} in the directory of the document or entry) is the
  * one file of the layout that is never merged, so stale or foreign content at its path is replaced by every save. On a
  * refusal it captures the outcome and the findings for {@link DocumentTransitions}, because a
  * {@link SaveStep.Refusal} carries no text; each attempt starts with a fresh capture, so a re-applied attempt never
@@ -88,9 +89,11 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * For a new entry of a numbered kind, whose key is the ULID of its draft, the step allocates the running number on
  * every attempt (GDR-FORMS-9): it reads the counter file of the attempt's tip ({@link CounterCodec}, an absent file
- * counting 0), takes the next number ({@link RunningNumbers#number(Numbering, long)}), writes the merged file as the
- * entry file of that number, deletes the file of the ULID key, writes the advanced counter and, with a template, the
- * output of the number, all in the one save commit, and records the number for {@link DocumentTransitions}. The commit
+ * counting 0), takes the next number ({@link RunningNumbers#number(Numbering, long)}), writes the merged file as
+ * {@value DocumentLayout#DOCUMENT_FILE} in the directory of that number, moves every other file of the directory of the
+ * ULID key there by its blob id (parts, fragments, attached files), deletes the file of the ULID key, writes the
+ * advanced counter and, with a template, the output of the number, all in the one save commit, and records the number
+ * for {@link DocumentTransitions}. The commit
  * is pushed with the compare-and-swap lease of the collection branch, so of two creators that read the same counter one
  * loses the push, and its re-applied attempt reads the winner's counter and takes the next number. A counter that
  * cannot be read, is exhausted, needs more digits than the numbering has, or names an entry the tip already holds
@@ -103,8 +106,8 @@ import org.jspecify.annotations.Nullable;
  */
 final class TransitionStep implements SaveStep {
 
-    /** The field of the current state, in {@value DocumentLayout#DOCUMENT_FILE} or the entry file. */
-    static final String STATE = "state";
+    /** The problem of a file whose reserved key is no mapping or holds a state that is no string. */
+    static final String NO_STATE = Reserved.KEY + ": no mapping, or its " + Reserved.STATE_KEY + " no string";
 
     /** The message of the violation of a link field whose target does not exist (GDR-FORMS-8). */
     static final String NO_SUCH_TARGET = "link: no such target";
@@ -148,7 +151,7 @@ final class TransitionStep implements SaveStep {
      * @param persons      the person directory that decides about a newly entered person field
      * @param unit        the ULID of the document, the running number of the entry, or the ULID of the draft of a new
      *                     entry
-     * @param documentPath the path of {@value DocumentLayout#DOCUMENT_FILE} or of the entry file of {@code unit}
+     * @param documentPath the path of {@value DocumentLayout#DOCUMENT_FILE} of {@code unit}
      * @param base         the decoded file the draft started from, empty when there was none (see {@link StateMerge})
      * @param allocation   the layout and numbering of a numbered kind when {@code unit} is the ULID of a new entry,
      *                     which receives its running number on every attempt; {@code null} otherwise
@@ -212,8 +215,8 @@ final class TransitionStep implements SaveStep {
         }
         @Nullable StageChecks checks = stageChecks;
         if (checks == null) {
-            return checkedEdits(attempt, new Overlay(attempt, documentPath, content, null), content, unit,
-                    documentPath, List.of(), null);
+            return checkedEdits(attempt, new Overlay(attempt, documentPath, content, null), content,
+                    Destination.inPlace(unit, documentPath, List.of()), null);
         }
         return staged(attempt, checks, content);
     }
@@ -235,8 +238,8 @@ final class TransitionStep implements SaveStep {
         }
         GitTreeEdit.@Nullable Put part = Objects.requireNonNull(operated.value()).orElse(null);
         List<GitTreeEdit> further = part == null ? List.of() : List.of(part);
-        return checkedEdits(attempt, new Overlay(attempt, documentPath, content, part), content, unit, documentPath,
-                further, new StagePass(checks, tipData, attempt));
+        return checkedEdits(attempt, new Overlay(attempt, documentPath, content, part), content,
+                Destination.inPlace(unit, documentPath, further), new StagePass(checks, tipData, attempt));
     }
 
     /**
@@ -261,14 +264,15 @@ final class TransitionStep implements SaveStep {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED), documentPath + ": missing file", null);
         }
         byte[] saved = content.get();
-        return checkedEdits(attempt, new Overlay(attempt, documentPath, saved, null), saved, unit, documentPath,
-                List.of(), null);
+        return checkedEdits(attempt, new Overlay(attempt, documentPath, saved, null), saved,
+                Destination.inPlace(unit, documentPath, List.of()), null);
     }
 
     /**
      * Allocates the running number of a new entry on this attempt (GDR-FORMS-9): the counter of the attempt's tip, absent
-     * read as 0, advanced by one and formatted; the merged file is written as the entry file of that number, the file of
-     * the ULID draft key is deleted, and the advanced counter is written beside it, all in the one save commit. A
+     * read as 0, advanced by one and formatted; the merged file is written into the directory of that number, every other
+     * file of the directory of the ULID draft key is moved there, the file of the ULID draft key is deleted, and the
+     * advanced counter is written, all in the one save commit. A
      * re-applied attempt reads the counter of its new tip again.
      */
     private Outcome allocate(Attempt attempt, Allocation numbering, byte[] content) {
@@ -292,15 +296,21 @@ final class TransitionStep implements SaveStep {
             return refuse(number.outcome(), Objects.requireNonNull(number.detail()), null);
         }
         String assigned = Objects.requireNonNull(number.value());
-        String entryPath = Objects.requireNonNull(numbering.layout().entry(assigned).value(),
+        DocumentLayout layout = numbering.layout();
+        String directory = Objects.requireNonNull(layout.directory(assigned).value(),
                 "a running number is a name segment");
-        if (attempt.tipContent(entryPath).isPresent()) {
+        if (!attempt.tipBlobIds(directory).isEmpty()) {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                     counterPath + ": behind the entries of the collection", null);
         }
-        Outcome outcome = checkedEdits(attempt, new Overlay(attempt, entryPath, content, null), content, assigned,
-                entryPath,
-                List.of(new GitTreeEdit.Delete(documentPath), new GitTreeEdit.Put(counterPath, COUNTER.encode(next))),
+        String draftDirectory = Objects.requireNonNull(layout.directory(unit).value(), "a key is a name segment");
+        List<GitTreeEdit> further = new ArrayList<>();
+        further.add(new GitTreeEdit.Delete(documentPath));
+        further.add(new GitTreeEdit.Put(counterPath, COUNTER.encode(next)));
+        Map<String, String> moves = relocated(attempt, draftDirectory, directory, further);
+        Outcome outcome = checkedEdits(attempt, new Overlay(attempt, documentPath, content, null), content,
+                new Destination(unit, documentPath, assigned, directory + "/" + DocumentLayout.DOCUMENT_FILE, further,
+                        moves),
                 null);
         if (outcome instanceof Edits) {
             allocated = assigned;
@@ -310,6 +320,31 @@ final class TransitionStep implements SaveStep {
             }
         }
         return outcome;
+    }
+
+    /**
+     * The moves of the files of a draft's directory into the directory of its number: every file but the merged
+     * file, which the step writes itself. The generated output is regenerated in the directory of the number, so one
+     * the draft holds is deleted and not moved.
+     *
+     * @param attempt        the attempt
+     * @param draftDirectory the directory of the ULID draft key
+     * @param directory      the directory of the number
+     * @param further        the further edits of the step, which receive the deletion of a draft's output
+     * @return the moves, each from a path of the draft's directory to the same path below the directory of the number
+     */
+    private Map<String, String> relocated(Attempt attempt, String draftDirectory, String directory,
+            List<GitTreeEdit> further) {
+        String draftOutput = draftDirectory + "/" + DocumentLayout.OUTPUT_FILE;
+        Map<String, String> moves = new LinkedHashMap<>();
+        for (String path : attempt.paths(draftDirectory)) {
+            if (output.generates() && path.equals(draftOutput)) {
+                further.add(new GitTreeEdit.Delete(path));
+            } else if (!path.equals(documentPath)) {
+                moves.put(path, directory + path.substring(draftDirectory.length()));
+            }
+        }
+        return moves;
     }
 
     /**
@@ -390,17 +425,17 @@ final class TransitionStep implements SaveStep {
     /**
      * Validates the data of the files and returns the edits of the file, the regenerated output and the further edits.
      *
-     * @param attempt the attempt, whose tip holds the person fields that count as held
-     * @param files   the files of the attempt, the file of the document or entry replaced by the content written
-     * @param written the content of the file of the document or entry
-     * @param name    the ULID of the document or the running number of the entry the edits are written under
-     * @param path    the path of the file of the document or entry the edits write
-     * @param further the further edits of an allocation or the part a stage operation writes, none otherwise
-     * @param staged  the stage checks of the attempt against its tip, applied before the validation; {@code null} for
-     *                a kind without stages and for the checks of a saved commit
+     * @param attempt     the attempt, whose tip holds the person fields that count as held
+     * @param files       the files of the attempt, the file of the document or entry replaced by the content written
+     * @param written     the content of the file of the document or entry
+     * @param destination where the attempt holds the document or entry and where the edits write it
+     * @param staged      the stage checks of the attempt against its tip, applied before the validation; {@code null}
+     *                    for a kind without stages and for the checks of a saved commit
      */
-    private Outcome checkedEdits(Attempt attempt, OutputCheck.DocumentFiles files, byte[] written, String name,
-            String path, List<GitTreeEdit> further, @Nullable StagePass staged) {
+    private Outcome checkedEdits(Attempt attempt, OutputCheck.DocumentFiles files, byte[] written,
+            Destination destination, @Nullable StagePass staged) {
+        String name = destination.unit();
+        String path = destination.path();
         FormsResult<Map<String, @Nullable Object>> data = output.data(files, name);
         if (!data.isOk()) {
             return refuse(data.outcome(), Objects.requireNonNull(data.detail()), null);
@@ -423,13 +458,40 @@ final class TransitionStep implements SaveStep {
         if (unknownPerson.isPresent()) {
             return unknownPerson.get();
         }
+        Optional<Refusal> attachments = checkAttachments(values, attempt, name);
+        if (attachments.isPresent()) {
+            return attachments.get();
+        }
         if (checksRequired()) {
             Optional<Refusal> gateRefusal = checkGate(values);
             if (gateRefusal.isPresent()) {
                 return gateRefusal.get();
             }
         }
-        return edits(files, written, name, path, further);
+        return edits(files, written, destination);
+    }
+
+    /**
+     * Checks the attached files of the attempt (GDR-FORMS-3, {@link AttachmentChecks}): every entry of
+     * {@code gdr.files} has its file and every file below {@value DocumentLayout#FILES_DIRECTORY} its entry. The names
+     * of the files are read from the tree of the attempt; no content is read.
+     *
+     * @param values  the data of the attempt
+     * @param attempt the attempt
+     * @param name    the ULID or the running number the attempt holds the document or entry under
+     * @return the refusal, or empty when the entries and the files match
+     */
+    private Optional<Refusal> checkAttachments(Map<String, @Nullable Object> values, Attempt attempt, String name) {
+        String directory = Objects.requireNonNull(output.layout().directory(name).value(), "a key is a name segment")
+                + "/" + DocumentLayout.FILES_DIRECTORY;
+        Map<String, GitTreeEdit.Mode> files = new LinkedHashMap<>();
+        attempt.modes(directory).forEach((path, mode) -> files.put(path.substring(directory.length() + 1), mode));
+        List<Violation> violations = AttachmentChecks.violations(values, files);
+        if (violations.isEmpty()) {
+            return Optional.empty();
+        }
+        ValidationResult.Invalid invalid = new ValidationResult.Invalid(violations);
+        return Optional.of(refuse(invalid.outcome(), invalid.detail().orElseThrow(), invalid));
     }
 
     /**
@@ -475,20 +537,19 @@ final class TransitionStep implements SaveStep {
      * The edits of a checked attempt: the file, the regenerated output when the kind generates one, and the further
      * edits; a refusal when the output cannot be generated.
      */
-    private Outcome edits(OutputCheck.DocumentFiles files, byte[] written, String name, String path,
-            List<GitTreeEdit> further) {
+    private Outcome edits(OutputCheck.DocumentFiles files, byte[] written, Destination destination) {
         List<GitTreeEdit> edits = new ArrayList<>();
-        edits.add(new GitTreeEdit.Put(path, written));
+        edits.add(new GitTreeEdit.Put(destination.writtenPath(), written));
         if (output.generates()) {
-            FormsResult<byte[]> generated = output.generate(files, name);
+            FormsResult<byte[]> generated = output.generate(files, destination.unit());
             if (!generated.isOk()) {
                 return refuse(generated.outcome(), Objects.requireNonNull(generated.detail()), null);
             }
-            String outputPath = Objects.requireNonNull(output.outputPath(name).value());
+            String outputPath = Objects.requireNonNull(output.outputPath(destination.writtenUnit()).value());
             edits.add(new GitTreeEdit.Put(outputPath, Objects.requireNonNull(generated.value())));
         }
-        edits.addAll(further);
-        return new Edits(edits);
+        edits.addAll(destination.further());
+        return new Edits(edits, Map.of(), destination.moves());
     }
 
     /**
@@ -603,9 +664,9 @@ final class TransitionStep implements SaveStep {
      * @param content      the content, or empty when there is no file
      * @param path         the path of the file, named in the detail of a refusal
      * @param initialState the initial state of the workflow
-     * @return {@link FormsOutcome#OK} with the value of {@value #STATE}, the initial state for a missing file or a file
+     * @return {@link FormsOutcome#OK} with the value of {@code gdr.state}, the initial state for a missing file or a file
      *         without it; the passed-on {@link StoreOutcome#MALFORMED} for a file that cannot be read or whose
-     *         {@value #STATE} is no string; the detail names the path, never a value
+     *         {@code gdr.state} is no string; the detail names the path, never a value
      */
     static FormsResult<String> readState(YamlDocumentCodec codec, Optional<byte[]> content, String path,
             String initialState) {
@@ -616,14 +677,9 @@ final class TransitionStep implements SaveStep {
         if (!decoded.isOk()) {
             return malformed(path + ": " + decoded.detail());
         }
-        Map<String, @Nullable Object> data = Objects.requireNonNull(decoded.value());
-        if (!data.containsKey(STATE)) {
-            return FormsResult.ok(initialState);
-        }
-        if (!(data.get(STATE) instanceof String state)) {
-            return malformed(path + ": " + STATE + ": not a string");
-        }
-        return FormsResult.ok(state);
+        Optional<String> state = Reserved.state(Objects.requireNonNull(decoded.value()), initialState);
+        return state.<FormsResult<String>>map(FormsResult::ok)
+                .orElseGet(() -> malformed(path + ": " + NO_STATE));
     }
 
     /**
@@ -639,10 +695,31 @@ final class TransitionStep implements SaveStep {
     /**
      * What the allocation of a running number needs (GDR-FORMS-9).
      *
-     * @param layout    the layout of the numbered kind: the counter file, the entry files and the outputs
+     * @param layout    the layout of the numbered kind: the counter file and the directories of the entries
      * @param numbering the numbering of the kind
      */
     record Allocation(DocumentLayout layout, Numbering numbering) {
+    }
+
+    /**
+     * Where an attempt holds a document or entry and where the edits of the step write it: the same directory, except
+     * for the first save of a new entry of a numbered kind, which the attempt holds in the directory of the ULID of
+     * its draft and the edits write into the directory of its running number (GDR-FORMS-9).
+     *
+     * @param unit        the ULID or the running number the attempt holds the document or entry under
+     * @param path        the path of its file in the attempt
+     * @param writtenUnit the ULID or the running number the edits write it under
+     * @param writtenPath the path of its file the edits write
+     * @param further     the further edits of an allocation or the part a stage operation writes, none otherwise
+     * @param moves       the moves of an allocation, the destination per source path, none otherwise
+     */
+    private record Destination(String unit, String path, String writtenUnit, String writtenPath,
+    List<GitTreeEdit> further, Map<String, String> moves) {
+
+        /** A document or entry the edits write where the attempt holds it. */
+        static Destination inPlace(String unit, String path, List<GitTreeEdit> further) {
+            return new Destination(unit, path, unit, path, further, Map.of());
+        }
     }
 
     /**

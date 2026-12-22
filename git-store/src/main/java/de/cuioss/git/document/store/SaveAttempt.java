@@ -17,11 +17,14 @@ package de.cuioss.git.document.store;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitCommitMetadata;
@@ -65,6 +68,12 @@ final class SaveAttempt {
 
     /** The detail of a save whose per-attempt step threw, after the target and before the class of the exception. */
     static final String STEP_FAILED = ": step: ";
+
+    /** The detail of a save whose step moves a path that an edit, a binary or another move names as well. */
+    static final String MOVE_TWICE = "moves: a path is named twice";
+
+    /** The detail of a save whose step moves a path the produced tree of the attempt holds no file at. */
+    static final String MOVE_NO_FILE = "moves: no file to move";
 
     private final ExplicitSave.Clone clone;
     private final RepositoryOperations operations;
@@ -208,31 +217,76 @@ final class SaveAttempt {
      */
     private Stepped step(SaveRequest request, SaveStep step, SaveTrees.View view) {
         SaveStep.Outcome outcome;
+        StoreResult<List<GitTreeEdit>> moved = StoreResult.ok(List.of());
         try {
             outcome = Objects.requireNonNull(step.apply(view), "the step returned no outcome");
+            if (outcome instanceof SaveStep.Edits stepEdits) {
+                moved = moved(view, stepEdits);
+            }
         } catch (UncheckedIOException e) {
             String type = e.getClass().getName();
             LOGGER.debug("The save step of a save in %s failed to read or write: %s", clone.alias(), type);
             return new Stepped(null, notSaved(GitOutcome.FAILED, request.target() + STEP_FAILED + type),
                     SaveBinaries.Puts.NONE);
         }
+        if (!moved.isOk()) {
+            return new Stepped(null, SaveResult.NotSaved.of(moved), SaveBinaries.Puts.NONE);
+        }
+        List<GitTreeEdit> moves = Objects.requireNonNull(moved.value());
         return switch (outcome) {
-            case SaveStep.Edits(var edits, var stepBinaries) -> stepped(request.session().resolve(edits, stepBinaries));
+            case SaveStep.Edits stepEdits -> stepped(request.session().resolve(stepEdits.edits(), stepEdits.binaries()),
+                    moves);
             case SaveStep.Refusal(StoreOutcome refused) -> new Stepped(null,
                     new SaveResult.NotSaved(refused, request.target() + STEP_REFUSED), SaveBinaries.Puts.NONE);
         };
     }
 
     /**
-     * The step's edits with its binaries resolved by the save's session ({@link SaveBinaries.Session#resolve}): the
-     * edits followed by a put by blob id per binary, or the refusal that ends the save; nothing is written.
+     * The edits of the moves of a step ({@link SaveStep.Edits#moves()}): per move the file the produced tree of the
+     * attempt holds at the source, put at the destination with its mode and by its blob id
+     * ({@link SaveTrees.View#relocated}), and the deletion of the source. No blob is read.
+     *
+     * @param view  the view of the attempt
+     * @param edits the edits of the step
+     * @return {@link StoreOutcome#OK} with the edits of the moves, none for a step without moves;
+     *         {@link StoreOutcome#MALFORMED} with {@value #MOVE_TWICE} for a path a move shares with an edit, a binary
+     *         or another move, and with {@value #MOVE_NO_FILE} for a source that holds no file
+     * @throws UncheckedIOException if the view cannot read a tree of the tip
      */
-    private static Stepped stepped(StoreResult<SaveBinaries.Puts> resolved) {
+    private static StoreResult<List<GitTreeEdit>> moved(SaveTrees.View view, SaveStep.Edits edits) {
+        if (edits.moves().isEmpty()) {
+            return StoreResult.ok(List.of());
+        }
+        Set<String> named = new HashSet<>(edits.binaries().keySet());
+        edits.edits().forEach(edit -> named.add(edit.path()));
+        List<GitTreeEdit> moves = new ArrayList<>(edits.moves().size() * 2);
+        for (Map.Entry<String, String> move : edits.moves().entrySet()) {
+            if (!named.add(move.getKey()) || !named.add(move.getValue())) {
+                return StoreResult.of(StoreOutcome.MALFORMED, MOVE_TWICE);
+            }
+            Optional<GitTreeEdit> put = view.relocated(move.getKey(), move.getValue());
+            if (put.isEmpty()) {
+                return StoreResult.of(StoreOutcome.MALFORMED, MOVE_NO_FILE);
+            }
+            moves.add(put.get());
+            moves.add(new GitTreeEdit.Delete(move.getKey()));
+        }
+        return StoreResult.ok(moves);
+    }
+
+    /**
+     * The step's edits with its binaries resolved by the save's session ({@link SaveBinaries.Session#resolve}): the
+     * edits followed by a put by blob id per binary and by the edits of its moves, or the refusal that ends the save;
+     * nothing is written.
+     */
+    private static Stepped stepped(StoreResult<SaveBinaries.Puts> resolved, List<GitTreeEdit> moves) {
         if (!resolved.isOk()) {
             return new Stepped(null, SaveResult.NotSaved.of(resolved), SaveBinaries.Puts.NONE);
         }
         SaveBinaries.Puts puts = Objects.requireNonNull(resolved.value());
-        return new Stepped(puts.edits(), null, puts);
+        List<GitTreeEdit> all = new ArrayList<>(puts.edits());
+        all.addAll(moves);
+        return new Stepped(all, null, puts);
     }
 
     /**

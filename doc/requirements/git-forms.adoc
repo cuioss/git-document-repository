@@ -40,6 +40,15 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[GDR-FORMS-2].
 * Structured data must be stored as YAML, free text as AsciiDoc fragments in separate files.
 * YAML must be written in the schema's key order with stable formatting
   (xref:git-store.adoc#GDR-STORE-11[GDR-STORE-11]).
+* A document and an entry of a numbered kind must each be stored as one directory with the same files; a split part
+  must be stored below a directory of its own.
+* Everything the library writes into the data must lie under one reserved key, which no schema may declare as a
+  property; a schema that does must be refused as malformed when it is loaded.
+* A file of any type must be attachable to a document or entry. Its path must hold no name a user chose; its display
+  name, media type and size must be data of the document.
+* An attached file must be bounded by the store's limit for binary content, which a kind may lower and never raise,
+  checked before the content is read (xref:git-store.adoc#GDR-STORE-27[GDR-STORE-27]). It must never be transformed,
+  never merged by content and never held in memory.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[GDR-FORMS-3].
 
@@ -128,7 +137,7 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-8[GDR-FORMS-8].
 * A new document of a per-document kind must be stored under a ULID, which names its working branch, versions and data
   directory.
 * An entry of a numbered kind must receive a readable running number (prefix and zero-padded counter) on its first
-  save, from the collection branch's counter file changed in the same commit. It names the entry file, versions and link
+  save, from the collection branch's counter file changed in the same commit. It names the entry's directory, versions and link
   target.
 * Concurrently created documents must never receive the same running number.
 

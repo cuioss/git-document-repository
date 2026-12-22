@@ -124,13 +124,24 @@ public final class Deadlines {
      * keeps its state and the values of the fields the {@code field} rules name, each only when it is a string. When a
      * deadline of the workflow declares {@code when}, it also joins the document with its parts and keeps the positions
      * of the deadlines whose condition does not hold for those data (GDR-FORMS-6). A document without its file is left
-     * out; a file or a part that cannot be decoded, or whose {@code state} is no string, is kept as
+     * out; a file or a part that cannot be decoded, or whose {@code gdr.state} is no string, is kept as
      * {@link Entry#unreadable()}, so that {@link #due} reports it.
      *
      * @return the contributor
      */
     public IndexContributor<Entry> contributor() {
-        return this::entryOf;
+        return new IndexContributor<>() {
+
+            @Override
+            public @Nullable Entry contribute(Document document) {
+                return entryOf(document);
+            }
+
+            @Override
+            public boolean reads(String path) {
+                return layout.isRead(path);
+            }
+        };
     }
 
     /**
@@ -152,11 +163,11 @@ public final class Deadlines {
             return Entry.unreadable();
         }
         Map<String, @Nullable Object> data = Objects.requireNonNull(decoded.value());
-        @Nullable Object state = data.containsKey(TransitionStep.STATE) ? data.get(TransitionStep.STATE)
-                : definition.workflow().initialState();
-        if (!(state instanceof String current)) {
+        Optional<String> state = Reserved.state(data, definition.workflow().initialState());
+        if (state.isEmpty()) {
             return Entry.unreadable();
         }
+        String current = state.get();
         Map<String, String> kept = keptFields(data);
         if (!conditional) {
             return new Entry(current, kept, Set.of());
@@ -285,7 +296,7 @@ public final class Deadlines {
      * The instant a document entered its current state: the commit time of the oldest commit of the trailing run of
      * commits that changed its file and whose file holds the state. Empty when no commit of the source holds the file.
      * The run ends at a commit without the file or whose file holds another state; a version of the file that cannot
-     * be read, or whose {@code state} is no string, ends the call with the result of
+     * be read, or whose {@code gdr.state} is no string, ends the call with the result of
      * {@link TransitionStep#readState}, the passed-on {@link StoreOutcome#MALFORMED}.
      */
     private FormsResult<Optional<Instant>> entered(Repository clone, CloneReader files, DocumentKey key,
@@ -359,7 +370,7 @@ public final class Deadlines {
                         : Optional.of(latestOccurrence(entered, amount, at));
                 case Deadline.DateField(var name) -> date(fields.get(name));
             };
-        } catch (DateTimeException | ArithmeticException e) {
+        } catch (DateTimeException | ArithmeticException _) {
             // an amount that leaves the range of Instant is due never
             return Optional.empty();
         }
@@ -405,7 +416,7 @@ public final class Deadlines {
     private static boolean occursAfter(Instant entered, TemporalAmount amount, long times, Instant at) {
         try {
             return plus(entered, amount, times).isAfter(at);
-        } catch (DateTimeException | ArithmeticException e) {
+        } catch (DateTimeException | ArithmeticException _) {
             return true;
         }
     }
@@ -427,10 +438,10 @@ public final class Deadlines {
         }
         try {
             return Optional.of(LocalDate.parse(value).atStartOfDay(ZoneOffset.UTC).toInstant());
-        } catch (DateTimeParseException notADate) {
+        } catch (DateTimeParseException _) {
             try {
                 return Optional.of(OffsetDateTime.parse(value).toInstant());
-            } catch (DateTimeParseException notADateTime) {
+            } catch (DateTimeParseException _) {
                 return Optional.empty();
             }
         }
@@ -438,8 +449,7 @@ public final class Deadlines {
 
     /** The path of the file of a document or entry of the kind. */
     private String documentPath(DocumentKey key) {
-        FormsResult<String> path = definition.kind().isNumbered() ? layout.entry(key.id()) : layout.document(key.id());
-        return Objects.requireNonNull(path.value(), "a key holds a valid name segment");
+        return Objects.requireNonNull(layout.document(key.id()).value(), "a key holds a valid name segment");
     }
 
     private static <T> FormsResult<T> malformed(DocumentKey key, String problem) {
@@ -455,8 +465,8 @@ public final class Deadlines {
      * {@code field} rules of the workflow name and the positions of the deadlines whose {@code when} does not hold,
      * nothing else.
      *
-     * @param state      the current state, or {@code null} when the file cannot be decoded or its {@code state} is no
-     *                   string
+     * @param state      the current state, or {@code null} when the file cannot be decoded or its {@code gdr.state}
+     *                   is no string
      * @param fields     the string value of every field a {@code field} rule names that the document holds as a string
      * @param notHolding the positions in {@link Workflow#deadlines()}, counted from 0, of the deadlines whose condition
      *                   does not hold for the document, which give it no deadline (GDR-FORMS-6)

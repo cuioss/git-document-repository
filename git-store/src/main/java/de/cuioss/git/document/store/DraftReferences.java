@@ -20,6 +20,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -35,11 +36,13 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The draft references of one bare clone (GDR-STORE-2): an intermediate save writes the next commit of
@@ -112,7 +115,7 @@ final class DraftReferences {
      * @throws NullPointerException if an argument is {@code null}
      */
     StoreResult<String> write(Author author, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        return write(author, key, edits, message, false);
+        return write(author, key, edits, Map.of(), message, false);
     }
 
     /**
@@ -125,14 +128,37 @@ final class DraftReferences {
      * @throws NullPointerException if an argument is {@code null}
      */
     StoreResult<String> writeNew(Author author, DocumentKey key, List<GitTreeEdit> edits, String message) {
-        return write(author, key, edits, message, true);
+        return write(author, key, edits, Map.of(), message, true);
     }
 
-    private StoreResult<String> write(Author author, DocumentKey key, List<GitTreeEdit> edits, String message,
-            boolean onlyNew) {
+    /**
+     * Writes an intermediate save only onto the blobs the caller read: {@link #write(Author, DocumentKey, List,
+     * String)}, with the expected blob ids compared with the tree the commit is written onto, inside the
+     * compare-and-swap of the draft reference; for the first commit of a draft that tree is the one of its parent, or
+     * none for a root commit.
+     *
+     * @param author   the author, whose pseudonym names the draft reference
+     * @param key      the document or entry
+     * @param edits    the edits, applied onto the draft's current tree
+     * @param expected the blob id the caller read per path, the zero id for a path read as absent; empty to expect
+     *                 nothing
+     * @param message  the commit message
+     * @return the results of {@link #write(Author, DocumentKey, List, String)}, or the passed-on
+     *         {@link GitOutcome#CONFLICT} with the detail {@value Binaries#CHANGED_SINCE_READ} and nothing written
+     *         when a path holds another blob than expected, or none
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    StoreResult<String> write(Author author, DocumentKey key, List<GitTreeEdit> edits, Map<String, ObjectId> expected,
+            String message) {
+        return write(author, key, edits, expected, message, false);
+    }
+
+    private StoreResult<String> write(Author author, DocumentKey key, List<GitTreeEdit> edits,
+            Map<String, ObjectId> expected, String message, boolean onlyNew) {
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(key, "key");
         List<GitTreeEdit> copy = List.copyOf(Objects.requireNonNull(edits, "edits"));
+        Map<String, ObjectId> expectations = Map.copyOf(Objects.requireNonNull(expected, "expected"));
         Objects.requireNonNull(message, "message");
         var draftRef = StoreReferences.draft(author.pseudonym(), key);
         if (!draftRef.isOk()) {
@@ -140,7 +166,8 @@ final class DraftReferences {
         }
         String refName = Objects.requireNonNull(draftRef.value());
         for (int attempt = 1; attempt <= attempts; attempt++) {
-            Optional<StoreResult<String>> written = attempt(author, key, refName, copy, message, onlyNew);
+            Optional<StoreResult<String>> written = attempt(author, key, refName,
+                    new Content(copy, expectations, message), onlyNew);
             if (written.isPresent()) {
                 return written.get();
             }
@@ -158,11 +185,11 @@ final class DraftReferences {
      * @return the result of the write, or empty when the draft vanished before its compare-and-swap, or its creation
      *         met a held lock or a draft another writer published first, so the next attempt reads the draft again
      */
-    private Optional<StoreResult<String>> attempt(Author author, DocumentKey key, String refName, List<GitTreeEdit> edits,
-            String message, boolean onlyNew) {
+    private Optional<StoreResult<String>> attempt(Author author, DocumentKey key, String refName, Content content,
+            boolean onlyNew) {
         try {
             if (repository.exactRef(refName) == null) {
-                return create(author, key, refName, edits, message);
+                return create(author, key, refName, content);
             }
             if (onlyNew) {
                 return Optional.of(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, refName + ": a draft exists")));
@@ -175,16 +202,51 @@ final class DraftReferences {
                 // deleted since it was read, e.g. by a save: a root commit would drop the draft's base
                 throw new DraftVanished();
             }
-            return edits;
+            try {
+                if (!holds(ObjectId.fromString(current), content.expected())) {
+                    throw new Unmet(GitResult.of(GitOutcome.CONFLICT, Binaries.CHANGED_SINCE_READ));
+                }
+            } catch (IOException e) {
+                throw new Unmet(failure(alias, refName, e));
+            }
+            return content.edits();
         };
         try {
-            GitResult<String> written = updater.compareAndSwap(repository, refName, metadata(author, message),
-                    operation, attempts);
+            GitResult<String> written = updater.compareAndSwap(repository, refName,
+                    metadata(author, content.message()), operation, attempts);
             return Optional.of(written.isOk() ? StoreResult.ok(Objects.requireNonNull(written.value()))
                     : StoreResult.passOn(written));
         } catch (DraftVanished _) {
             return Optional.empty();
+        } catch (Unmet unmet) {
+            return Optional.of(StoreResult.passOn(unmet.result));
         }
+    }
+
+    /**
+     * Whether a tree holds the expected blobs: per path the blob with the expected id, or nothing at a path expected
+     * absent by the zero id. A directory at an expected path holds no such blob.
+     *
+     * @param tree     the tree, or {@code null} for none, which holds no path
+     * @param expected the blob id per path; empty holds
+     * @return whether every expectation is met
+     * @throws IOException if the tree cannot be read
+     */
+    private boolean holds(@Nullable ObjectId tree, Map<String, ObjectId> expected) throws IOException {
+        if (expected.isEmpty()) {
+            return true;
+        }
+        try (ObjectReader reader = repository.newObjectReader()) {
+            for (Map.Entry<String, ObjectId> expectation : expected.entrySet()) {
+                Optional<ObjectId> held = tree == null ? Optional.empty()
+                        : RepositoryReader.findEntry(reader, expectation.getKey(), tree)
+                        .map(RepositoryReader.PathEntry::objectId);
+                if (!held.orElse(ObjectId.zeroId()).equals(expectation.getValue())) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /**
@@ -195,14 +257,26 @@ final class DraftReferences {
      * @return the result of the write, or empty when the publication met a held lock or a draft another writer
      *         published first; JGit 8.0.0 reports both as {@link RefUpdate.Result#LOCK_FAILURE}
      */
-    private Optional<StoreResult<String>> create(Author author, DocumentKey key, String refName, List<GitTreeEdit> edits,
-            String message) throws IOException {
+    private Optional<StoreResult<String>> create(Author author, DocumentKey key, String refName, Content content)
+            throws IOException {
         Optional<ObjectId> base = tip(StoreReferences.target(key));
         if (base.isEmpty()) {
             base = tip(StoreReferences.MAIN);
         }
+        if (!content.expected().isEmpty()) {
+            @Nullable ObjectId tree = null;
+            if (base.isPresent()) {
+                try (RevWalk walk = RepositoryReader.walk(repository)) {
+                    tree = RepositoryReader.parseCommit(walk, base.get()).getTree().copy();
+                }
+            }
+            if (!holds(tree, content.expected())) {
+                return Optional.of(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, Binaries.CHANGED_SINCE_READ)));
+            }
+        }
         List<String> parents = base.map(id -> List.of(id.name())).orElse(List.of());
-        GitResult<String> written = writer.write(repository, parents, metadata(author, message), edits);
+        GitResult<String> written = writer.write(repository, parents, metadata(author, content.message()),
+                content.edits());
         if (!written.isOk()) {
             return Optional.of(StoreResult.passOn(written));
         }
@@ -344,6 +418,26 @@ final class DraftReferences {
         String type = e.getClass().getSimpleName();
         LOGGER.debug("I/O failure on a draft reference in %s: %s", alias, type);
         return GitResult.of(GitOutcome.FAILED, refName + ": " + type);
+    }
+
+    /** The edits, the expected blob ids and the message of one draft write. */
+    private record Content(List<GitTreeEdit> edits, Map<String, ObjectId> expected, String message) {
+    }
+
+    /**
+     * Ends a compare-and-swap whose expected blob ids the draft does not hold, or could not be compared with, before
+     * any commit is written; carries the result of the write and no stack trace, it is control flow within this class.
+     */
+    private static final class Unmet extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final transient GitResult<String> result;
+
+        Unmet(GitResult<String> result) {
+            super(null, null, false, false);
+            this.result = result;
+        }
     }
 
     /**

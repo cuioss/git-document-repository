@@ -73,7 +73,7 @@ final class InPlaceCycles {
     static final int MAX_IN_PLACE_CHAIN = 11;
 
     /** The keywords whose sub-schemas are applied to the same value; the references are added separately. */
-    private static final List<String> IN_PLACE = List.of("allOf", "anyOf", "oneOf", "not", "if", "then", "else",
+    static final List<String> IN_PLACE = List.of("allOf", "anyOf", "oneOf", "not", "if", "then", "else",
             "dependentSchemas");
 
     private final SchemaResources resources;

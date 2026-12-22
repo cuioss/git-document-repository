@@ -37,7 +37,7 @@ import org.jspecify.annotations.Nullable;
  * data of a document joined with its parts and never stored apart from them.
  * <p>
  * A stage whose {@code when} does not hold for the data is {@link StageStatus#NOT_APPLICABLE}; otherwise it is
- * {@link StageStatus#COMPLETED} when its part holds the key {@value #COMPLETION}, and {@link StageStatus#OPEN} else. A
+ * {@link StageStatus#COMPLETED} when its part holds {@code gdr.completion}, and {@link StageStatus#OPEN} else. A
  * predecessor is done when it is completed or does not apply. {@link #openStages(Map)} lists the open applicable stages,
  * which the transition out of the initial state and every finalize refuse with {@link FormsOutcome#STAGES_OPEN}
  * (GDR-FORMS-2); {@link #openPredecessors(Stage, Map)} lists the open predecessors of a stage, which refuse its
@@ -51,7 +51,10 @@ import org.jspecify.annotations.Nullable;
  */
 public final class Stages {
 
-    /** The key of a part that records the completion of its stage: {@code completion: {at, by}}. */
+    /**
+     * The key that records the completion of a stage in its part, under the reserved key of the part:
+     * {@code gdr.completion: {at, by}}.
+     */
     public static final String COMPLETION = "completion";
 
     private final Definition definition;
@@ -110,7 +113,8 @@ public final class Stages {
         if (when != null && !when.holds(data)) {
             return StageStatus.NOT_APPLICABLE;
         }
-        return data.get(stage.part()) instanceof Map<?, ?> part && part.containsKey(COMPLETION) ? StageStatus.COMPLETED
+        return data.get(stage.part()) instanceof Map<?, ?> part && Reserved.has(part, COMPLETION)
+                ? StageStatus.COMPLETED
                 : StageStatus.OPEN;
     }
 
@@ -165,43 +169,57 @@ public final class Stages {
 
     /**
      * The contributor to register for the collection of the kind: it decodes the file of the document, joins it with
-     * its parts and keeps its state (the initial state when the file has no {@code state}) and the status per stage. A
-     * document without its file is left out; a file or a part that cannot be decoded, or whose {@code state} is no
-     * string, is kept as {@link Entry#unreadable()}.
+     * its parts and keeps its state (the initial state when the file has no {@code gdr.state}) and the status per
+     * stage. A document without its file is left out; a file or a part that cannot be decoded, or whose reserved key
+     * is no mapping or holds a state that is no string, is kept as {@link Entry#unreadable()}. The contributor reads
+     * no attached file ({@link IndexContributor#reads(String)}), so the index holds none in memory.
      *
      * @return the contributor
      */
     public IndexContributor<Entry> contributor() {
-        return document -> {
-            DocumentKey key = document.key();
-            if (!key.collection().equals(collection)) {
-                return null;
+        return new IndexContributor<>() {
+
+            @Override
+            public @Nullable Entry contribute(Document document) {
+                return entryOf(document);
             }
-            FormsResult<String> path = definition.kind().isNumbered() ? layout.entry(key.id())
-                    : layout.document(key.id());
-            byte[] content = path.isOk() ? document.files().get(Objects.requireNonNull(path.value())) : null;
-            if (content == null) {
-                return null;
+
+            @Override
+            public boolean reads(String path) {
+                return layout.isRead(path);
             }
-            StoreResult<Map<String, @Nullable Object>> decoded = codec.decode(content);
-            if (!decoded.isOk()) {
-                return Entry.unreadable();
-            }
-            Map<String, @Nullable Object> data = Objects.requireNonNull(decoded.value());
-            @Nullable Object state = data.containsKey(TransitionStep.STATE) ? data.get(TransitionStep.STATE)
-                    : definition.workflow().initialState();
-            if (!(state instanceof String current)) {
-                return Entry.unreadable();
-            }
-            Optional<Map<String, @Nullable Object>> joined = layout.joinFiles(key.id(), data, document.files(), codec);
-            return joined.map(values -> new Entry(current, status(values))).orElseGet(Entry::unreadable);
         };
+    }
+
+    /** The entry of one document for the index, as {@link #contributor()} describes it. */
+    private @Nullable Entry entryOf(IndexContributor.Document document) {
+        DocumentKey key = document.key();
+        if (!key.collection().equals(collection)) {
+            return null;
+        }
+        FormsResult<String> path = layout.document(key.id());
+        byte[] content = path.isOk() ? document.files().get(Objects.requireNonNull(path.value())) : null;
+        if (content == null) {
+            return null;
+        }
+        StoreResult<Map<String, @Nullable Object>> decoded = codec.decode(content);
+        if (!decoded.isOk()) {
+            return Entry.unreadable();
+        }
+        Map<String, @Nullable Object> data = Objects.requireNonNull(decoded.value());
+        Optional<String> state = Reserved.state(data, definition.workflow().initialState());
+        if (state.isEmpty()) {
+            return Entry.unreadable();
+        }
+        Optional<Map<String, @Nullable Object>> joined = layout.joinFiles(key.id(), data, document.files(), codec);
+        return joined.map(values -> new Entry(state.get(), status(values))).orElseGet(Entry::unreadable);
     }
 
     /**
      * The value the index keeps for a document of the kind: its state and the status per stage, nothing else.
      *
-     * @param state  the current state, or {@code null} when a file cannot be decoded or its {@code state} is no string
+     * @param state  the current state, or {@code null} when a file cannot be decoded or its {@code gdr.state} is no
+     *               string
      * @param status the status per stage name, in the order of the workflow
      * @since 0.1
      */

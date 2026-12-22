@@ -61,8 +61,10 @@ import org.jspecify.annotations.Nullable;
  * ({@link #fromDirectory(Path, RepositoryRegistry)}) or of a commit of a configuration repository
  * ({@link #fromRepository(Repository, String, RepositoryRegistry)}). Its single key {@code kinds} lists the kinds in
  * order; each kind has the keys {@code id}, {@code repository}, {@code collection}, {@code schema}, {@code workflow},
- * the key {@code template} (required for a per-document kind, optional for a numbered one) and the optional key
- * {@code numbering} with {@code prefix} and {@code digits}. A kind with {@code numbering} is a numbered kind.
+ * the key {@code template} (required for a per-document kind, optional for a numbered one), the optional key
+ * {@code numbering} with {@code prefix} and {@code digits} and the optional key {@code attachments} with
+ * {@code max-size}, the largest attached file of the kind in bytes, which lowers {@code store.binaries.max-size} of the
+ * store and never raises it ({@link Attachments}). A kind with {@code numbering} is a numbered kind.
  * <p>
  * A configuration the loader does not accept is the passed-on {@link StoreOutcome#MALFORMED}:
  * <ul>
@@ -88,7 +90,8 @@ import org.jspecify.annotations.Nullable;
  * empty, {@code .} or {@code ..} segment, a backslash, or a control character;</li>
  * <li>a per-document kind without {@code template};</li>
  * <li>a {@code prefix} outside {@code [A-Za-z0-9_-]{0,16}}, which keeps a number safe in a reference name and a link,
- * or {@code digits} outside 1 to {@value #MAX_DIGITS}, the number of digits of the largest counter, a {@code long}.</li>
+ * or {@code digits} outside 1 to {@value #MAX_DIGITS}, the number of digits of the largest counter, a {@code long};</li>
+ * <li>an {@code attachments.max-size} that is no whole number of at least 1.</li>
  * </ul>
  * The detail names the file and the key path and the rule ({@code kinds.yaml: kinds[1].template: missing key},
  * positions counted from 0), never a configured value (GDR-NFR-3). An I/O failure is the passed-on
@@ -130,10 +133,15 @@ public final class KindConfiguration {
     private static final String NUMBERING = "numbering";
     private static final String PREFIX = "prefix";
     private static final String DIGITS = "digits";
+    private static final String ATTACHMENTS = "attachments";
+    private static final String MAX_SIZE = "max-size";
 
     /** The keys of a kind. */
     private static final Set<String> KIND_KEYS = Set.of(ID, REPOSITORY, COLLECTION, SCHEMA, TEMPLATE, WORKFLOW,
-            NUMBERING);
+            NUMBERING, ATTACHMENTS);
+
+    /** The keys of the attachments of a kind. */
+    private static final Set<String> ATTACHMENTS_KEYS = Set.of(MAX_SIZE);
 
     /** The keys of a numbering. */
     private static final Set<String> NUMBERING_KEYS = Set.of(PREFIX, DIGITS);
@@ -436,7 +444,19 @@ public final class KindConfiguration {
         if (numbering == null && template == null) {
             throw new Malformed(path + "." + TEMPLATE + ": missing key, required for a per-document kind");
         }
-        return new Kind(id, repository, collection, schema, template, workflow, numbering);
+        @Nullable Long attachmentsMaxSize = keys.containsKey(ATTACHMENTS)
+                ? attachmentsMaxSize(keys.get(ATTACHMENTS), path + "." + ATTACHMENTS)
+                : null;
+        return new Kind(id, repository, collection, schema, template, workflow, numbering, attachmentsMaxSize);
+    }
+
+    /** Checks the attachments of a kind: the largest attached file in bytes, a whole number of at least 1. */
+    private static Long attachmentsMaxSize(@Nullable Object entry, String path) {
+        Map<String, @Nullable Object> keys = mapping(entry, path, ATTACHMENTS_KEYS);
+        if (!(require(keys, MAX_SIZE, path + "." + MAX_SIZE) instanceof Long maxSize) || maxSize < 1) {
+            throw new Malformed(path + "." + MAX_SIZE + ": not a number of bytes of at least 1");
+        }
+        return maxSize;
     }
 
     /** Checks the numbering of a kind. */

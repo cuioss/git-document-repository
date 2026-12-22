@@ -27,7 +27,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The status of a stage is derived from the data of the document joined with its parts by {@link Stages}: a stage whose
  * {@code when} does not hold does not apply ({@link StageStatus#NOT_APPLICABLE}); otherwise it is
- * {@link StageStatus#COMPLETED} when its part holds the key {@value Stages#COMPLETION}, and {@link StageStatus#OPEN}
+ * {@link StageStatus#COMPLETED} when its part holds the key {@code gdr.completion}, and {@link StageStatus#OPEN}
  * else. The operations {@code complete} and {@code reopen} of {@link DocumentTransitions} write and remove that key.
  *
  * @param name                   the name of the stage, unique in its workflow; a configured name, never data

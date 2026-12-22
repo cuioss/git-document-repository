@@ -53,6 +53,10 @@ final class SchemaChecks {
     private static final String PATTERN = "pattern";
     private static final String PATTERN_PROPERTIES = "patternProperties";
 
+    /** The reason of a schema that declares the reserved key as a property of the document or of a split part. */
+    static final String RESERVED = DocumentLayout.RESERVED_KEY
+            + ": a reserved name, no property of the document or of a split part";
+
     /** The reason of a {@value #PATTERN} or a key of {@value #PATTERN_PROPERTIES} that does not compile. */
     static final String NOT_A_PATTERN = "not a regular expression that compiles";
 
@@ -198,7 +202,7 @@ final class SchemaChecks {
         try {
             Pattern.compile(pattern);
             return true;
-        } catch (PatternSyntaxException e) {
+        } catch (PatternSyntaxException _) {
             return false;
         }
     }
@@ -406,6 +410,60 @@ final class SchemaChecks {
         } else if (value instanceof List<?> list) {
             pending.push(list);
         }
+    }
+
+    /**
+     * Refuses a schema that declares the reserved key {@value DocumentLayout#RESERVED_KEY} as a property of the
+     * document or of a split part (GDR-FORMS-3): the library keeps the state of the workflow, the attached files and
+     * the completion of a stage under that key, and the validator never sees it. A property counts where the root or
+     * the schema of a split property names it in {@code properties} or {@code required}, itself or through a schema
+     * it references or lists in {@code allOf}.
+     *
+     * @param resources the resources of the file, against which references are resolved
+     * @param root      the root of the schema file
+     * @return the reason, or {@code null} when the schema leaves the reserved key alone
+     */
+    static @Nullable String checkReserved(SchemaResources resources, Map<?, ?> root) {
+        if (declaresReserved(resources, root, FormSchema.identitySet())) {
+            return RESERVED;
+        }
+        if (root.get(PROPERTIES) instanceof Map<?, ?> properties) {
+            for (Object property : properties.values()) {
+                if (property instanceof Map<?, ?> part && Boolean.TRUE.equals(part.get(FormSchema.SPLIT))
+                        && declaresReserved(resources, part, FormSchema.identitySet())) {
+                    return RESERVED;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether a schema names the reserved key, itself or in a schema it applies to the same value: a referenced one,
+     * or a sub-schema of a keyword of {@link InPlaceCycles#IN_PLACE}, whichever branch the data would take. A schema
+     * of a property is a schema of another value and is not followed.
+     */
+    private static boolean declaresReserved(SchemaResources resources, Map<?, ?> schema, Set<Object> visited) {
+        Deque<Map<?, ?>> pending = new ArrayDeque<>();
+        pending.push(schema);
+        while (!pending.isEmpty()) {
+            Map<?, ?> current = pending.pop();
+            if (!visited.add(current)) {
+                continue;
+            }
+            if (current.get(PROPERTIES) instanceof Map<?, ?> properties
+                    && properties.containsKey(DocumentLayout.RESERVED_KEY)) {
+                return true;
+            }
+            if (current.get(REQUIRED) instanceof List<?> names && names.contains(DocumentLayout.RESERVED_KEY)) {
+                return true;
+            }
+            FormSchema.targets(resources, current).forEach(pending::push);
+            for (String keyword : InPlaceCycles.IN_PLACE) {
+                FormSchema.subSchemas(keyword, current.get(keyword)).forEach(pending::push);
+            }
+        }
+        return false;
     }
 
     private static @Nullable String checkSplit(Map<?, ?> schema, boolean topLevelProperty) {

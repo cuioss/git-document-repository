@@ -152,23 +152,23 @@ class RunningNumbersTest {
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             var saved = assertInstanceOf(DocumentTransitions.Result.Performed.class, fixture.perform(author, ATTESTATION,
-                    first, "submit", List.of(new GitTreeEdit.Put(COLLECTION + "/" + first.id() + ".yaml",
+                    first, "submit", List.of(new GitTreeEdit.Put(COLLECTION + "/" + first.id() + "/document.yaml",
                             data("First", "owner", null)))));
             var target = StoreReferences.target(first);
             var afterFirst = files(remote.repository(), target);
             ObjectId firstCommit = Objects.requireNonNull(tip(remote.repository(), target));
 
             var next = assertInstanceOf(DocumentTransitions.Result.Performed.class, fixture.perform(author, ATTESTATION,
-                    second, "submit", List.of(new GitTreeEdit.Put(COLLECTION + "/" + second.id() + ".yaml",
+                    second, "submit", List.of(new GitTreeEdit.Put(COLLECTION + "/" + second.id() + "/document.yaml",
                             data("Second", "owner", null)))));
 
             var afterSecond = files(remote.repository(), target);
             assertAll("the allocation",
                     () -> assertEquals(new DocumentKey(first.collection(), "R-001"), saved.key(), "the number"),
                     () -> assertEquals(firstCommit.name(), saved.commitId(), "the save commit"),
-                    () -> assertTrue(afterFirst.containsKey(COLLECTION + "/R-001.yaml"), "the entry file"),
+                    () -> assertTrue(afterFirst.containsKey(COLLECTION + "/R-001/document.yaml"), "the entry file"),
                     () -> assertEquals("1\n", afterFirst.get(COLLECTION + "/.counter"), "the advanced counter"),
-                    () -> assertFalse(afterFirst.containsKey(COLLECTION + "/" + first.id() + ".yaml"),
+                    () -> assertFalse(afterFirst.containsKey(COLLECTION + "/" + first.id() + "/document.yaml"),
                             "no file of the ULID key"),
                     () -> assertEquals(List.of(main), parents(remote, firstCommit), "one commit on main"),
                     () -> assertEquals(new DocumentKey(second.collection(), "R-002"), next.key(), "the next number"),
@@ -194,7 +194,7 @@ class RunningNumbersTest {
              })) {
             var receipt = new SaveReceipt();
             var change = DocumentTransitions.Change.of(List.of(new GitTreeEdit.Put(COLLECTION + "/" + entry.id()
-                    + ".yaml", data("First", "owner", null))), "Transition submit");
+                    + "/document.yaml", data("First", "owner", null))), "Transition submit");
             var transitions = fixture.transitions();
 
             var failure = assertThrows(IllegalStateException.class,
@@ -207,7 +207,7 @@ class RunningNumbersTest {
                             "the key of the allocated number, under which the entry is found"),
                     () -> assertEquals(Optional.of(Objects.requireNonNull(tip(remote.repository(), target)).name()),
                             receipt.commitId(), "the pushed save commit"),
-                    () -> assertTrue(files(remote.repository(), target).containsKey(COLLECTION + "/R-001.yaml"),
+                    () -> assertTrue(files(remote.repository(), target).containsKey(COLLECTION + "/R-001/document.yaml"),
                             "the entry is saved under that number"));
         }
     }
@@ -225,7 +225,7 @@ class RunningNumbersTest {
                      new DocumentTransitionsTest.TestSigning(0))) {
             var receipt = new SaveReceipt();
             var change = DocumentTransitions.Change.of(List.of(new GitTreeEdit.Put(COLLECTION + "/" + entry.id()
-                    + ".yaml", data("First", "owner", null))), "Transition submit");
+                    + "/document.yaml", data("First", "owner", null))), "Transition submit");
 
             var result = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class,
                     fixture.transitions().perform(author, ATTESTATION, entry, "submit", change, receipt));
@@ -235,7 +235,7 @@ class RunningNumbersTest {
                             "the refused signature"),
                     () -> assertEquals(Optional.of(entry), receipt.key(), "the key of the call, not R-001"),
                     () -> assertEquals(Optional.empty(), receipt.commitId(), "no commit"),
-                    () -> assertFalse(files(remote.repository(), target).containsKey(COLLECTION + "/R-001.yaml"),
+                    () -> assertFalse(files(remote.repository(), target).containsKey(COLLECTION + "/R-001/document.yaml"),
                             "nothing is saved under R-001"));
         }
     }

@@ -26,10 +26,10 @@ public enum StageStatus {
     /** The stage does not apply: its {@code when} does not hold for the data. It counts as done for its successors. */
     NOT_APPLICABLE("not-applicable"),
 
-    /** The stage applies and its part holds no {@value Stages#COMPLETION}. */
+    /** The stage applies and its part holds no {@code gdr.completion}. */
     OPEN("open"),
 
-    /** The stage applies and its part holds {@value Stages#COMPLETION}, written by {@code complete}. */
+    /** The stage applies and its part holds {@code gdr.completion}, written by {@code complete}. */
     COMPLETED("completed");
 
     private final String spelling;

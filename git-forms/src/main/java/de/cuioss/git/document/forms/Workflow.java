@@ -603,7 +603,7 @@ public final class Workflow {
     }
 
     /**
-     * The initial state, the first state of the file: the state of a document whose data hold no {@code state}.
+     * The initial state, the first state of the file: the state of a document whose data hold no {@code gdr.state}.
      *
      * @return the first state
      */

@@ -37,6 +37,15 @@ import de.cuioss.git.document.core.GitTreeEdit;
 public final class Binaries {
 
     /**
+     * The detail of the conflict of a draft write that expects blob ids
+     * ({@link #draft(Caller, DocumentKey, List, Map, Map, String)}): a file changed since the caller read it.
+     */
+    public static final String CHANGED_SINCE_READ = "expectedBlobIds: a file changed since it was read";
+
+    /** The detail of an expected path that is no path of a repository. */
+    public static final String INVALID_EXPECTED_PATH = "expectedBlobIds: not a path of a repository";
+
+    /**
      * The opened clone of the writer with the parts that work on it: its writes run every upload and open, its writes
      * that name an author every draft with binaries, and the writer reaches the clone through this instance.
      */
@@ -76,6 +85,37 @@ public final class Binaries {
     public StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
             Map<String, BinaryRef> binaries, String message) {
         return clone.authored().draft(caller, key, edits, binaries, message);
+    }
+
+    /**
+     * Writes an intermediate save with binaries only onto the files the caller read:
+     * {@link #draft(Caller, DocumentKey, List, Map, String)}, refused when a path of {@code expectedBlobIds} holds
+     * another blob in the commit the write would follow, which is the tip of the draft or, for the first write of a
+     * draft, the tip of the local target branch, else of {@code main}. The comparison and the write are one
+     * compare-and-swap of the draft reference, so a draft write that lands between the caller's read and this write
+     * is never replaced unread: this write ends as a conflict, with nothing written and every upload kept for the
+     * next call. A caller that rewrites a whole file from what it read, as a change of one key of a document's data
+     * file, passes the blob id it read and reads again on the conflict.
+     *
+     * @param caller          the caller, whose pseudonym names the draft reference and the commit's author
+     * @param key             the document or entry
+     * @param edits           the edits, applied onto the draft's current tree
+     * @param binaries        the upload per path, possibly none
+     * @param expectedBlobIds the full blob id the caller read per repository-relative path; the zero id expects the
+     *                        path absent; empty to expect nothing
+     * @param message         the commit message
+     * @return the results of {@link #draft(Caller, DocumentKey, List, Map, String)};
+     *         {@link StoreOutcome#MALFORMED} with nothing written for an expected blob id that is no full object id
+     *         (detail {@code expectedBlobIds: not a full object id}, never the value) or an expected path that is no
+     *         path of a repository (detail {@value #INVALID_EXPECTED_PATH}); and the passed-on
+     *         {@link de.cuioss.git.document.core.GitOutcome#CONFLICT} with the detail {@value #CHANGED_SINCE_READ}
+     *         when an expected path holds another blob, or none
+     * @throws NullPointerException if an argument, a path, a handle or an expected blob id is {@code null}; an
+     *                              exception of the directory propagates unchanged
+     */
+    public StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
+            Map<String, BinaryRef> binaries, Map<String, String> expectedBlobIds, String message) {
+        return clone.authored().draft(caller, key, edits, binaries, expectedBlobIds, message);
     }
 
     /**

@@ -113,7 +113,7 @@ class ConcurrentNumberingTest {
         for (int entry = 0; entry < ENTRIES_PER_THREAD; entry++) {
             documents.add(RunningNumbers.newKey(perDocument()));
             DocumentKey draft = RunningNumbers.newKey(numbered());
-            List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + ".yaml",
+            List<GitTreeEdit> edits = List.of(new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + "/document.yaml",
                     data("Entry " + draft.id(), "owner", null)));
             DocumentTransitions.@Nullable Result result = null;
             for (int attempt = 0; attempt < TRIES; attempt++) {
@@ -163,8 +163,8 @@ class ConcurrentNumberingTest {
                     RunningNumbers.number(numbering, counter).value())).collect(Collectors.toCollection(TreeSet::new));
             var onRemote = files(remote.repository(), StoreReferences.target(new DocumentKey(collection, "R-001")));
             Set<String> entryFiles = onRemote.keySet().stream()
-                    .filter(path -> path.startsWith(COLLECTION + "/") && path.endsWith(".yaml"))
-                    .map(path -> path.substring(COLLECTION.length() + 1, path.length() - ".yaml".length()))
+                    .filter(path -> path.startsWith(COLLECTION + "/") && path.endsWith("/document.yaml"))
+                    .map(path -> path.substring(COLLECTION.length() + 1, path.length() - "/document.yaml".length()))
                     .collect(Collectors.toCollection(TreeSet::new));
             Set<String> numbers = entries.stream().map(DocumentKey::id).collect(Collectors.toCollection(TreeSet::new));
             assertAll(
@@ -188,7 +188,7 @@ class ConcurrentNumberingTest {
 
     /** The edit of the draft of a new entry under its ULID key. */
     private static List<GitTreeEdit> newEntry(DocumentKey draft, String title) {
-        return List.of(new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + ".yaml", data(title, "owner", null)));
+        return List.of(new GitTreeEdit.Put(COLLECTION + "/" + draft.id() + "/document.yaml", data(title, "owner", null)));
     }
 
     @Test
@@ -227,9 +227,9 @@ class ConcurrentNumberingTest {
                             "the re-applied attempt allocated from the counter it read on the new tip"),
                     () -> assertEquals("2\n", onRemote.get(COLLECTION + "/" + DocumentLayout.COUNTER_FILE),
                             "the counter counts both entries"),
-                    () -> assertTrue(String.valueOf(onRemote.get(COLLECTION + "/R-001.yaml")).contains("Rival"),
+                    () -> assertTrue(String.valueOf(onRemote.get(COLLECTION + "/R-001/document.yaml")).contains("Rival"),
                             "the entry of the rival stays"),
-                    () -> assertTrue(String.valueOf(onRemote.get(COLLECTION + "/R-002.yaml")).contains("Loser"),
+                    () -> assertTrue(String.valueOf(onRemote.get(COLLECTION + "/R-002/document.yaml")).contains("Loser"),
                             "the entry of the loser is the next number"));
         }
     }

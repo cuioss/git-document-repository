@@ -39,7 +39,7 @@ import org.jspecify.annotations.Nullable;
  * The draft of a transition on {@code save} or {@code finalize} before its save: the file the draft started from, the
  * base of the merge of {@link StateMerge}, and the draft of the caller's edits with the file of the document or entry
  * carrying the state the transition goes to, and, for a {@code complete} or {@code reopen} (GDR-FORMS-5), the part of
- * the stage with {@value Stages#COMPLETION} added or removed.
+ * the stage with {@code gdr.completion} added or removed.
  */
 final class DraftStaging {
 
@@ -142,7 +142,7 @@ final class DraftStaging {
             }
             document.putAll(Objects.requireNonNull(decoded.value()));
         }
-        document.put(TransitionStep.STATE, call.transition().to());
+        Reserved.put(document, Reserved.STATE_KEY, call.transition().to());
         edits.add(new GitTreeEdit.Put(documentPath, context.codec().encode(document)));
         StoreResult<String> drafted = writer.draft(call.caller(), call.key(), edits, call.change().message());
         if (!drafted.isOk()) {
@@ -161,7 +161,7 @@ final class DraftStaging {
         @Nullable Result refused = overtaken.isEmpty() ? null : new Result.Conflicting(overtaken);
         try {
             return new Drafted(null, new Restoring(draftRef, commitId, restoring(commitId, edits)), refused);
-        } catch (ReadFailure e) {
+        } catch (ReadFailure _) {
             // the draft is written; what it held before cannot be told, so a restore reports FAILED and writes nothing
             return new Drafted(null, new Restoring(draftRef, commitId, null), refused);
         }
@@ -196,7 +196,7 @@ final class DraftStaging {
      * there, the draft as it was right before the write or the branch a new draft started from, with its content and its
      * mode
      * (regular, executable or symbolic link), and deletes a path that held none. So the staged part with
-     * {@value Stages#COMPLETION} added or removed, the file of the document or entry and the caller's edits of the call
+     * {@code gdr.completion} added or removed, the file of the document or entry and the caller's edits of the call
      * leave no change behind: the next save or stage operation of the author sees the draft as it was before the call,
      * and a draft the call created holds no change. The draft's changes are those since the commit it started from, so
      * the two commits leave none.
@@ -235,7 +235,7 @@ final class DraftStaging {
         List<GitTreeEdit> edits;
         try {
             edits = restoreEdits(restoring, paths);
-        } catch (ReadFailure e) {
+        } catch (ReadFailure _) {
             return Restoration.FAILED;
         }
         if (edits.isEmpty()) {
@@ -320,7 +320,7 @@ final class DraftStaging {
             if (applied(restoring)) {
                 return Restoration.SKIPPED;
             }
-        } catch (ReadFailure e) {
+        } catch (ReadFailure _) {
             return Restoration.FAILED;
         }
         return restore(call, drafted);
@@ -379,9 +379,9 @@ final class DraftStaging {
 
     /**
      * Stages the part of the stage of a {@code complete} or {@code reopen} (GDR-FORMS-5): the part as the draft of the
-     * author, else the branch of the key, holds it, with {@value Stages#COMPLETION} added or removed, so the save has a
+     * author, else the branch of the key, holds it, with {@code gdr.completion} added or removed, so the save has a
      * change; a caller's edit of the part in the call itself is replaced by the part the draft holds. The step writes
-     * this staged part, with the draft's edits, on every attempt, adding or removing {@value Stages#COMPLETION} again.
+     * this staged part, with the draft's edits, on every attempt, adding or removing {@code gdr.completion} again.
      * A caller's put by blob id of the part is not replaced: it reaches the draft write, which the store refuses with
      * nothing written (GDR-STORE-27).
      * An operation that is not performed, refused by its step or not saved, has the draft restored ({@link #restore}),
@@ -421,9 +421,9 @@ final class DraftStaging {
             part.putAll(Objects.requireNonNull(decoded.value()));
         }
         if (operation.operation() == TransitionCall.Operation.COMPLETE) {
-            part.put(Stages.COMPLETION, call.completion());
+            Reserved.put(part, Stages.COMPLETION, call.completion());
         } else {
-            part.remove(Stages.COMPLETION);
+            Reserved.remove(part, Stages.COMPLETION);
         }
         edits.add(new GitTreeEdit.Put(partPath, partCodec.encode(part)));
         return null;

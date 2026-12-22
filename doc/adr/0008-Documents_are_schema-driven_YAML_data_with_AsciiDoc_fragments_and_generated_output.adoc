@@ -6,8 +6,8 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: A kind of document is configuration (JSON Schema, template, workflow, repository; the template is optional for a numbered kind); structured data are YAML, free text is written as AsciiDoc fragments, and the readable AsciiDoc output, where the kind has a template, is generated, committed and checkable without the application.
-// tags: forms, schema, yaml, asciidoc, workflow
+// summary: A kind of document is configuration (JSON Schema, template, workflow, repository; the template is optional for a numbered kind); structured data are YAML, free text is written as AsciiDoc fragments, and the readable AsciiDoc output, where the kind has a template, is generated, committed and checkable without the application. A document and a numbered entry are one directory each, with split parts below parts/, attached files below files/ under a ULID, and everything the library writes into the data under the one reserved key gdr.
+// tags: forms, schema, yaml, asciidoc, workflow, layout, attachments
 // affects: git-forms, git-directory
 // supersedes:
 // end-adr-metadata
@@ -39,6 +39,70 @@ and mostly a readable output. Is each kind code or configuration, and what is th
 
 See xref:../concepts/schema-driven-documents.adoc[Schema-Driven Documents].
 
+[#stored-layout]
+=== The stored layout
+
+The owner revisited the stored layout on 2026-12-08 and chose the four points below. Before 1.0 the stored format may
+change without a migration (owner, 2026-12-08), so the layout changed in place.
+
+A document of a per-document kind and an entry of a numbered kind are stored alike, as one directory:
+
+[source,text]
+----
+<collection>/<id>/
+  document.yaml          fields; what the library writes, under the reserved key gdr
+  parts/<property>.yaml  one file per split part (gdr-split)
+  narrative/<name>.adoc  free-text fragments
+  files/<ulid>.<ext>     attached files of any type, bounded; their names in document.yaml
+  report.adoc            generated output, never merged
+<collection>/.counter    numbered kind only
+----
+
+[cols="1,2,3",options="header"]
+|===
+|Point |Decision |Reason
+
+|1. Attached files
+|An attached file is `files/<ulid>.<ext>`. Its display name, media type and size are the entry `gdr.files.<ulid>` of
+`document.yaml`.
+|No name a user chose appears in a path, so in no tree listing and in no header of a diff. The name is content like
+every other field: a diff of `document.yaml` shows it, as it shows the fields. The file is evidence, so it is stored as uploaded and never transformed or merged by content.
+
+|2. Split parts
+|A split part is `parts/<property>.yaml`.
+|The names of a schema's properties and the names of the layout's own files no longer meet. No property name is
+refused for its file name, and the layout can gain a file without breaking a schema.
+
+|3. Reserved key
+|The workflow state, the completion of a stage and the attached files are kept under the one top-level key `gdr`. A
+schema that declares a property `gdr`, of the document or of a split part, itself or in a schema it applies to the
+same value, is `MALFORMED` when it is loaded.
+|A schema no longer has to accept keys it does not own, and the library can add a key without taking another name
+from every schema: one reserved name instead of a growing list.
+
+|4. Numbered entry
+|A numbered entry is the directory `<collection>/<number>/` with the same files as a document. Its draft is
+`<collection>/<ulid>/` until the first save, whose commit moves it to the number.
+|An entry can hold split parts, fragments and attached files like a document, and one layout serves both kinds.
+|===
+
+The owner's answers to the two open questions (2026-12-08):
+
+* *To point 1, the limit and the name.* The largest attached file is `store.binaries.max-size` of the store, 16 MiB
+  by default. A kind may lower it with `attachments.max-size` in `kinds.yaml` and never raise it. The size is checked
+  before a byte is read, and the bytes go through the binary content of the store
+  (xref:0015-Binary_content_is_streamed_never_held_in_memory.adoc[ADR-0015]), so nothing holds a file in memory.
+* The display name is at most 255 characters without a control character, otherwise free text. `<ext>` is its last
+  extension, lower-cased, when that matches `[a-z0-9]{1,10}`; otherwise the file is `files/<ulid>`.
+* *To point 3, the form of the key.* One mapping `gdr` with the keys `state` and `completion`, not one reserved name
+  per key. `files` of point 1 is a third key of it.
+
+The file form `<collection>/<id>.<suffix>` stays in `git-store` for the person entries of `git-directory`
+(`persons/<pseudonym>.yaml`). A removed attached file stays in the history like every other content
+(xref:../concepts/data-protection.adoc[Data Protection]).
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[design of GDR-FORMS-3].
+
 == Alternatives rejected
 
 === AsciiDoc as the single source
@@ -53,6 +117,27 @@ structured data.
 Each kind is a module with its own classes for form, validation and output.
 
 *Rejected because* the kinds share one shape; code per kind multiplies effort and drifts apart.
+
+=== A user-chosen file name as the path of an attached file
+
+The file is stored under the name the uploader gave it, checked against path rules.
+
+*Rejected because* the name is content: it would show in every tree listing, diff and log, and a path cannot be
+erased or renamed without a new commit that still shows the old one.
+
+=== One reserved name per workflow key
+
+`state` and `completion` stay top-level keys the schema has to accept.
+
+*Rejected because* every further key of the library would take another name from every schema, and a field named
+`state` could not be told from the workflow state.
+
+=== A numbered entry as one file
+
+An entry is `<collection>/<number>.yaml`, its output `<collection>/<number>.adoc`.
+
+*Rejected because* an entry then has no place for split parts, fragments and attached files, and the library keeps
+two layouts.
 
 === JSON as the data format
 
@@ -73,6 +158,7 @@ NOTE: Corrected on 2026-12-04: no writer keeps line breaks in a block scalar, as
 === Properties of the design
 
 * A new kind of document needs no new code.
+* A property of a schema may carry any name but `gdr`; `state`, `completion` and `document` are ordinary names.
 * The schema is standard JSON Schema, usable by an outside validator supporting its dialect, though such a validator
   does not check the custom format `gdr-link`: the dialect collects it as an annotation unless the format-assertion
   vocabulary is in use
@@ -85,6 +171,9 @@ NOTE: Corrected on 2026-12-04: no writer keeps line breaks in a block scalar, as
 === Accepted costs
 
 * Content that does not fit structured fields with free text gains nothing from the layer.
+* An attached file is read by no index contributor of `git-forms` and by no template: only its entry is data.
+* The first save of a numbered entry moves every file of its draft, so its commit names each file twice, as a
+  deletion and as an addition of the same blob.
 * A kind without a template has no readable output beyond its YAML data.
 * Templates use an own minimal language of `git-forms`, a strict subset of Mustache (owner's decision, 2026-11-23):
   no lambdas, no partials loaded at run time, none of a full engine's logic. `{{>name}}` inserts a narrative

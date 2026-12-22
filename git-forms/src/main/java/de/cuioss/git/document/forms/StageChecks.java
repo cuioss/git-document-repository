@@ -36,12 +36,12 @@ import org.jspecify.annotations.Nullable;
 /**
  * The stage checks of one save of a document of a kind whose workflow declares stages (GDR-FORMS-5, GDR-FORMS-2), run
  * by {@link TransitionStep} on every attempt against the tip of that attempt, so a re-applied attempt evaluates the
- * statuses, the predecessors, {@code when} and {@value Stages#COMPLETION} again on its new tip.
+ * statuses, the predecessors, {@code when} and {@code gdr.completion} again on its new tip.
  * <p>
  * The statuses are derived from the data of the tip joined with its parts ({@link #tipData}); a tip without the file of
  * the document has no data and every stage of it is open or does not apply. For a {@code complete} or {@code reopen}
  * ({@link #operate}) the part of the stage is written as the attempt holds it, with the edits of the author's draft, and
- * from the part of the tip only when the attempt holds no part file: with {@value Stages#COMPLETION} added
+ * from the part of the tip only when the attempt holds no part file: with {@code gdr.completion} added
  * for {@code complete}, refused with {@link FormsOutcome#TRANSITION_REFUSED} when the stage does not apply or is already
  * completed and with {@link FormsOutcome#STAGES_OPEN} naming the open predecessors; without it for {@code reopen},
  * refused with {@link FormsOutcome#TRANSITION_REFUSED} when the part holds none. A {@code complete} is further refused
@@ -49,11 +49,11 @@ import org.jspecify.annotations.Nullable;
  * all starting with the part ({@link #check}).
  * <p>
  * Every stage but the one operated on obeys two rules ({@link #check}), each a {@link Violation} that refuses the
- * attempt as {@link FormsOutcome#INVALID}: the part of a stage that holds {@value Stages#COMPLETION} on the tip and
+ * attempt as {@link FormsOutcome#INVALID}: the part of a stage that holds {@code gdr.completion} on the tip and
  * each of its narrative fragments are read-only until reopened, also while the stage's {@code when} does not hold, the
  * part compared deeply and a fragment byte for byte, the violation at the pointer of the part with the message
- * {@value #READ_ONLY}; and {@value Stages#COMPLETION} of a part is added, changed or removed only by
- * {@code complete} and {@code reopen} of its stage, the violation at {@code /<part>/completion} with the message
+ * {@value #READ_ONLY}; and {@code gdr.completion} of a part is added, changed or removed only by
+ * {@code complete} and {@code reopen} of its stage, the violation at {@code /<part>/gdr/completion} with the message
  * {@value #COMPLETION_ONLY}. A detail and a violation name a stage, a part or a pointer, never data (GDR-NFR-3). The
  * data of the tip are read with every split part of the schema joined in ({@link #tipData}, through
  * {@link OutputCheck#data}, which reads each part of {@link FormSchema#splitProperties()}), not only the parts of the
@@ -68,7 +68,7 @@ final class StageChecks {
     /** The message of the violation of a changed part or fragment of a completed stage. */
     static final String READ_ONLY = "stage: completed, read-only until reopened";
 
-    /** The message of the violation of a {@value Stages#COMPLETION} written by another save than its stage's. */
+    /** The message of the violation of a {@code gdr.completion} written by another save than its stage's. */
     static final String COMPLETION_ONLY = "stage: completion is written by complete and reopen only";
 
     private final Kit kit;
@@ -82,7 +82,7 @@ final class StageChecks {
      * @param kit        what the kind brings to the checks
      * @param unit       the ULID of the document
      * @param operation  the stage operation of a {@code complete} or {@code reopen}; {@code null} for every other save
-     * @param completion the value of {@value Stages#COMPLETION} a {@code complete} writes; ignored otherwise
+     * @param completion the value of {@code gdr.completion} a {@code complete} writes; ignored otherwise
      */
     StageChecks(Kit kit, String unit, @Nullable StageOperation operation, Map<String, @Nullable Object> completion) {
         this.kit = kit;
@@ -141,7 +141,7 @@ final class StageChecks {
             if (!open.isEmpty()) {
                 return FormsResult.of(FormsOutcome.STAGES_OPEN, TransitionOutcomes.stagesOpen(open));
             }
-        } else if (!partOf(tipData, stage.part()).containsKey(Stages.COMPLETION)) {
+        } else if (!Reserved.has(partOf(tipData, stage.part()), Stages.COMPLETION)) {
             return FormsResult.of(FormsOutcome.TRANSITION_REFUSED, TransitionOutcomes.STAGE_NOT_COMPLETED);
         }
         Map<String, @Nullable Object> part;
@@ -156,9 +156,9 @@ final class StageChecks {
             part = partOf(tipData, stage.part());
         }
         if (active.operation() == Operation.COMPLETE) {
-            part.put(Stages.COMPLETION, new LinkedHashMap<>(completion));
+            Reserved.put(part, Stages.COMPLETION, new LinkedHashMap<>(completion));
         } else {
-            part.remove(Stages.COMPLETION);
+            Reserved.remove(part, Stages.COMPLETION);
         }
         return FormsResult.ok(Optional.of(new GitTreeEdit.Put(path, partCodec.encode(part))));
     }
@@ -166,7 +166,7 @@ final class StageChecks {
     /**
      * Checks the data of an attempt against the tip: the read-only rule and the completion integrity rule of every
      * stage but the one operated on, then, for a {@code complete}, the mandatory fields of its part. The read-only rule
-     * applies to every part of the tip that holds {@value Stages#COMPLETION}, whatever the applicability of its stage,
+     * applies to every part of the tip that holds {@code gdr.completion}, whatever the applicability of its stage,
      * so a part completed before its {@code when} stopped holding stays read-only until reopened.
      *
      * @param tipData the data of the tip, joined with its parts
@@ -186,12 +186,13 @@ final class StageChecks {
             String pointer = pointer(stage.part());
             @Nullable Object tipPart = tipData.get(stage.part());
             @Nullable Object attemptPart = values.get(stage.part());
-            if (tipPart instanceof Map<?, ?> tipMap && tipMap.containsKey(Stages.COMPLETION)
+            if (tipPart instanceof Map<?, ?> tipMap && Reserved.has(tipMap, Stages.COMPLETION)
                     && (!Objects.equals(tipPart, attemptPart) || fragmentsChanged(stage, attempt))) {
                 violations.add(new Violation(pointer, READ_ONLY));
             }
             if (!sameCompletion(tipPart, attemptPart)) {
-                violations.add(new Violation(pointer + "/" + Stages.COMPLETION, COMPLETION_ONLY));
+                violations.add(new Violation(pointer + "/" + Reserved.KEY + "/" + Stages.COMPLETION,
+                        COMPLETION_ONLY));
             }
         }
         if (!violations.isEmpty()) {
@@ -272,15 +273,15 @@ final class StageChecks {
         return copy;
     }
 
-    /** Whether two parts hold the same {@value Stages#COMPLETION}: both none, or equal values. */
+    /** Whether two parts hold the same {@code gdr.completion}: both none, or equal values. */
     private static boolean sameCompletion(@Nullable Object tipPart, @Nullable Object attemptPart) {
-        boolean inTip = tipPart instanceof Map<?, ?> tip && tip.containsKey(Stages.COMPLETION);
-        boolean inAttempt = attemptPart instanceof Map<?, ?> attempted && attempted.containsKey(Stages.COMPLETION);
+        boolean inTip = tipPart instanceof Map<?, ?> tip && Reserved.has(tip, Stages.COMPLETION);
+        boolean inAttempt = attemptPart instanceof Map<?, ?> attempted && Reserved.has(attempted, Stages.COMPLETION);
         if (inTip != inAttempt) {
             return false;
         }
-        return !inTip || Objects.equals(((Map<?, ?>) tipPart).get(Stages.COMPLETION),
-                ((Map<?, ?>) Objects.requireNonNull(attemptPart)).get(Stages.COMPLETION));
+        return !inTip || Objects.equals(Reserved.get((Map<?, ?>) tipPart, Stages.COMPLETION),
+                Reserved.get((Map<?, ?>) Objects.requireNonNull(attemptPart), Stages.COMPLETION));
     }
 
     /** The JSON Pointer (RFC 6901) of a top-level property. */

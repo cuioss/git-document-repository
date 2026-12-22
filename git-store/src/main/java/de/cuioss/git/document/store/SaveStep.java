@@ -15,6 +15,8 @@
  */
 package de.cuioss.git.document.store;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -202,34 +204,62 @@ public interface SaveStep {
      * of its path. A path both an edit and a binary name, a {@link GitTreeEdit.PutBlob} among the edits, a handle of
      * another writer and one whose upload a draft or save already consumed end the save as
      * {@link StoreOutcome#MALFORMED} with a fixed detail naming the field, nothing pushed. The upload references of the binaries are deleted once the save is pushed.
+     * <p>
+     * The moves put a file the produced tree of the attempt holds at another path and delete it at its own: the file
+     * keeps its mode, and the store references its blob by id, so a move reads no content and holds no file in memory
+     * (GDR-STORE-27). A step moves the files of a document whose directory it renames, as the first save of a numbered
+     * entry does. A destination at which the produced tree already holds a file is replaced, as by a put. A move
+     * whose source the produced tree holds no file at ends the save as
+     * {@link StoreOutcome#MALFORMED} with the detail {@code moves: no file to move}; a path that a move names and that
+     * an edit, a binary or another move names as well, as source or as destination, ends it as
+     * {@link StoreOutcome#MALFORMED} with the detail {@code moves: a path is named twice}; nothing is pushed.
      *
      * @param edits    the edits, possibly none
      * @param binaries the upload per path, possibly none
+     * @param moves    the destination path per source path, possibly none, in the order given
      * @since 0.1
      */
-    record Edits(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries) implements Outcome {
+    record Edits(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries, Map<String, String> moves)
+            implements Outcome {
 
         /**
-         * Copies the edits and the binaries.
+         * Copies the edits, the binaries and the moves.
          *
          * @param edits    the edits
          * @param binaries the upload per path
-         * @throws NullPointerException if {@code edits}, {@code binaries} or one of their elements, keys or values is
-         *                              {@code null}
+         * @param moves    the destination path per source path
+         * @throws NullPointerException if {@code edits}, {@code binaries}, {@code moves} or one of their elements, keys
+         *                              or values is {@code null}
          */
         public Edits {
             edits = List.copyOf(Objects.requireNonNull(edits, "edits"));
             binaries = Map.copyOf(Objects.requireNonNull(binaries, "binaries"));
+            Map<String, String> copied = new LinkedHashMap<>();
+            Objects.requireNonNull(moves, "moves").forEach((from, to) -> copied.put(
+                    Objects.requireNonNull(from, "moves: source"), Objects.requireNonNull(to, "moves: destination")));
+            moves = Collections.unmodifiableMap(copied);
         }
 
         /**
-         * Edits without binaries.
+         * Edits and binaries without moves.
+         *
+         * @param edits    the edits, possibly none
+         * @param binaries the upload per path, possibly none
+         * @throws NullPointerException if {@code edits}, {@code binaries} or one of their elements, keys or values is
+         *                              {@code null}
+         */
+        public Edits(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries) {
+            this(edits, binaries, Map.of());
+        }
+
+        /**
+         * Edits without binaries and moves.
          *
          * @param edits the edits, possibly none
          * @throws NullPointerException if {@code edits} or one of its elements is {@code null}
          */
         public Edits(List<GitTreeEdit> edits) {
-            this(edits, Map.of());
+            this(edits, Map.of(), Map.of());
         }
     }
 

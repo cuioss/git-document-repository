@@ -188,6 +188,13 @@ repository alias. It carries no exception, neither its class nor its message: th
 `finally` that logs it does not see the exception. The caller reads the exception from `FetchSchedule.failure()` or
 `AnchorSchedule.failure()`. A due check handed to the executor after a save, a finalize or a fetch is no scheduled run
 and is not logged here.
+|GIT_STORE-117 |GIT_STORE |Index of repository %s: skipped a document recorded as failed, source %s, document %s/%s
+|Logged by every refresh of a `StoreIndex` that skips a document recorded as failed
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]): its contributor threw for the files the document
+still has, at the commit its source is still at, so the contributor is not called and the document keeps its previous
+entry or stays out. The repository alias, the full name of the source reference (`main`, a collection branch or a
+working branch, never a draft) and the key of the document as `<collection>/<id>`. Never a path, a content or the
+exception. A new commit of the source retries the document; a change of its files drops the record.
 |===
 
 == ERROR Level (200-299)

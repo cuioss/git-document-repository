@@ -281,11 +281,11 @@ class DocumentTransitionsFinalizeRetryTest {
     static Stream<Arguments> fetchedTips() {
         var malformed = new FormsResult.PassedOn(StoreOutcome.MALFORMED);
         return Stream.of(
-                Arguments.of("malformed YAML", "title: [unclosed\nstate: approved\n", malformed),
-                Arguments.of("a state that is not a string", "title: First\nowner: owner\nstate: [approved]\n",
+                Arguments.of("malformed YAML", "title: [unclosed\ngdr: {state: approved}\n", malformed),
+                Arguments.of("a state that is not a string", "title: First\nowner: owner\ngdr: {state: [approved]}\n",
                         malformed),
                 Arguments.of("a readable state other than approved",
-                        "title: First\nowner: owner\nstate: draft\n", FormsOutcome.TRANSITION_REFUSED));
+                        "title: First\nowner: owner\ngdr: {state: draft}\n", FormsOutcome.TRANSITION_REFUSED));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -403,7 +403,7 @@ class DocumentTransitionsFinalizeRetryTest {
             """;
 
     /** The file of the split part {@code details} of a document, relative to its directory. */
-    private static final String DETAILS = "details.yaml";
+    private static final String DETAILS = "parts/details.yaml";
 
     /** The schema of the item with the split part {@code details}, whose field {@code risk} is required. */
     private static final String REQUIRED_IN_PART = """
@@ -528,7 +528,7 @@ class DocumentTransitionsFinalizeRetryTest {
 
             var first = assertInstanceOf(DocumentTransitions.Result.NotPerformed.class,
                     fixture.perform(AUTHOR, ATTESTATION, draft, "approve", List.of(new GitTreeEdit.Put(
-                            COLLECTION + "/" + draft.id() + ".yaml", data("Entry", "owner", null)))));
+                            COLLECTION + "/" + draft.id() + "/document.yaml", data("Entry", "owner", null)))));
             var retried = performed(fixture.perform(AUTHOR, ATTESTATION, number, "approve", List.of()));
 
             var onBranch = files(remote.repository(), StoreReferences.target(number));
@@ -540,9 +540,9 @@ class DocumentTransitionsFinalizeRetryTest {
                     () -> assertEquals(1, Objects.requireNonNull(retried.version()).number(), "as v1"),
                     () -> assertEquals("1\n", onBranch.get(COLLECTION + "/" + DocumentLayout.COUNTER_FILE),
                             "the counter advanced once"),
-                    () -> assertTrue(onBranch.containsKey(COLLECTION + "/R-001.yaml"), "the entry R-001"),
-                    () -> assertFalse(onBranch.containsKey(COLLECTION + "/R-002.yaml"), "no second number"),
-                    () -> assertFalse(onBranch.containsKey(COLLECTION + "/" + draft.id() + ".yaml"),
+                    () -> assertTrue(onBranch.containsKey(COLLECTION + "/R-001/document.yaml"), "the entry R-001"),
+                    () -> assertFalse(onBranch.containsKey(COLLECTION + "/R-002/document.yaml"), "no second number"),
+                    () -> assertFalse(onBranch.containsKey(COLLECTION + "/" + draft.id() + "/document.yaml"),
                             "no entry under the ULID"));
         }
     }
@@ -558,8 +558,8 @@ class DocumentTransitionsFinalizeRetryTest {
                      DocumentTransitionsTest.VERIFY_EVERY, operations)) {
             value(fixture.writer().fetch());
             var key = performed(fixture.perform(AUTHOR, ATTESTATION, draft, "submit", List.of(new GitTreeEdit.Put(
-                    COLLECTION + "/" + draft.id() + ".yaml", data("Data A", "owner", null))))).key();
-            var entry = COLLECTION + "/" + key.id() + ".yaml";
+                    COLLECTION + "/" + draft.id() + "/document.yaml", data("Data A", "owner", null))))).key();
+            var entry = COLLECTION + "/" + key.id() + "/document.yaml";
             var v1 = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
             cycle(fixture, key, List.of(new GitTreeEdit.Put(entry, data("Data B", "owner", null))));
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
@@ -708,7 +708,7 @@ class DocumentTransitionsFinalizeRetryTest {
     }
 
     private static String entryPath(DocumentKey key) {
-        return COLLECTION + "/" + key.id() + ".yaml";
+        return COLLECTION + "/" + key.id() + "/document.yaml";
     }
 
     /** Writes version 2 of an entry onto a commit on the remote that holds the content and no trailer. */
@@ -720,7 +720,7 @@ class DocumentTransitionsFinalizeRetryTest {
     private static DocumentKey submittedEntry(Fixture fixture, String title) {
         var draft = RunningNumbers.newKey(numbered());
         return performed(fixture.perform(AUTHOR, ATTESTATION, draft, "submit", List.of(new GitTreeEdit.Put(
-                COLLECTION + "/" + draft.id() + ".yaml", data(title, "owner", null))))).key();
+                COLLECTION + "/" + draft.id() + "/document.yaml", data(title, "owner", null))))).key();
     }
 
     /** Performs {@code revise} with the edits and {@code submit}, each asserted performed. */

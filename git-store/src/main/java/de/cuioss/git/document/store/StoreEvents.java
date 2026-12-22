@@ -79,7 +79,10 @@ import org.jspecify.annotations.Nullable;
  * update, which a concurrent operation may already have moved past.
  * <p>
  * The events also own the one reentrant lock of the writer's indexes ({@link #indexLock()}): every index of the writer
- * serialises its refreshes and snapshots on it, so no two indexes of a writer can wait for each other's lock.
+ * serialises its refreshes and snapshots on it, so no two indexes of a writer can wait for each other's lock. A thread
+ * that holds it, a contributor that saves, finalizes or fetches, emits like every other one, and the listener dispatch
+ * does not wait for a subscription on that thread ({@link Observer#attached}), so the lock of the indexes and the lock
+ * of a subscription are never waited for in both orders.
  * <p>
  * An update names a reference and object ids only, never a path, a content or a pseudonym (GDR-NFR-3).
  */
@@ -111,6 +114,7 @@ final class StoreEvents {
     StoreEvents(Observer listeners, BooleanSupplier insideClone) {
         this.listeners = Objects.requireNonNull(listeners, "listeners");
         this.insideClone = Objects.requireNonNull(insideClone, "insideClone");
+        listeners.attached(indexLock::isHeldByCurrentThread);
     }
 
     /**
@@ -157,6 +161,19 @@ final class StoreEvents {
          */
         default void queue(List<Update> updates) {
             // nothing to queue
+        }
+
+        /**
+         * Called once on the listener dispatch when the events are created, with the probe of whether the calling
+         * thread holds the {@linkplain StoreEvents#indexLock() lock of the indexes}: inside a refresh or a snapshot of
+         * an index, where an {@link IndexContributor} runs. The dispatch never waits for the lock of a subscription
+         * there, since the listener that holds the subscription may wait for the lock of the indexes. Does nothing by
+         * default.
+         *
+         * @param insideIndex the probe, read from the calling thread's own hold count only, so it never waits
+         */
+        default void attached(BooleanSupplier insideIndex) {
+            // no lock of its own to keep apart from the lock of the indexes
         }
 
         /**

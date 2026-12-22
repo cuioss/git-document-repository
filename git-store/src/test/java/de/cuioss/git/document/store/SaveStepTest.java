@@ -35,6 +35,7 @@ import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -443,6 +444,142 @@ class SaveStepTest {
                     () -> assertNull(fixture.localTip(value(StoreReferences.draft(author.pseudonym(), key))),
                             "the draft is deleted"));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a step's moves put a file of the tip and of the draft at another path by its blob id, "
+            + "with its mode")
+    void movesLandByBlobIdWithTheirMode(@Remote LocalRemote remote) throws Exception {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var ofTip = word() + "a";
+        var ofDraft = word() + "b";
+        var executable = word() + "c";
+        var kept = word() + "d";
+        var movedTip = word() + "e/" + word();
+        var movedDraft = word() + "f/" + word();
+        var movedExecutable = word() + "g";
+        var tipContent = content();
+        var keptContent = content();
+        var draftContent = content();
+        var executableContent = content();
+        var tipId = commit(remote.repository(), target, Map.of(ofTip, tipContent, kept, keptContent));
+        var before = blobIds(remote.repository(), tipId);
+        var author = Author.of(pseudonym());
+        Map<String, String> moves = new LinkedHashMap<>();
+        moves.put(ofTip, movedTip);
+        moves.put(ofDraft, movedDraft);
+        moves.put(executable, movedExecutable);
+
+        try (var fixture = open(remote)) {
+            fixture.draft(author, key, List.of(new GitTreeEdit.Put(ofDraft, bytes(draftContent)),
+                    new GitTreeEdit.Put(executable, bytes(executableContent), GitTreeEdit.Mode.EXECUTABLE_FILE)));
+
+            var saved = assertInstanceOf(SaveResult.Saved.class, fixture.save(author, key,
+                    attempt -> new SaveStep.Edits(List.of(), Map.of(), moves)));
+
+            var commit = ObjectId.fromString(saved.commitId());
+            assertAll(
+                    () -> assertEquals(Map.of(kept, keptContent, movedTip, tipContent, movedDraft, draftContent,
+                                    movedExecutable, executableContent), tree(remote.repository(), commit),
+                            "every moved file is at its destination and gone at its source"),
+                    () -> assertEquals(before.get(ofTip), blobIds(remote.repository(), commit).get(movedTip),
+                            "the file of the tip keeps its blob"),
+                    () -> assertEquals(FileMode.EXECUTABLE_FILE, modes(remote.repository(), commit).get(movedExecutable),
+                            "a moved file keeps its mode"),
+                    () -> assertEquals(FileMode.REGULAR_FILE, modes(remote.repository(), commit).get(movedTip),
+                            "a regular file stays regular"),
+                    () -> assertEquals(1, fixture.operations().pushes().size(), "one push of one commit"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a move of a path that holds no file ends the save as MALFORMED, nothing pushed")
+    void moveOfAMissingFileIsMalformed(@Remote LocalRemote remote) {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var directory = word() + "a";
+        var deleted = word() + "b";
+        var tipId = commit(remote.repository(), target,
+                Map.of(directory + "/" + word(), content(), deleted, content()));
+        var author = Author.of(pseudonym());
+
+        try (var fixture = open(remote)) {
+            fixture.draft(author, key, List.of(new GitTreeEdit.Delete(deleted),
+                    new GitTreeEdit.Put(word() + "c", bytes(content()))));
+
+            for (String source : List.of(word() + "missing", directory, deleted)) {
+                var result = fixture.save(author, key,
+                        attempt -> new SaveStep.Edits(List.of(), Map.of(), Map.of(source, word() + "z")));
+
+                var notSaved = assertInstanceOf(SaveResult.NotSaved.class, result, "not saved");
+                assertAll(
+                        () -> assertEquals(StoreOutcome.MALFORMED, notSaved.outcome(), "refused"),
+                        () -> assertEquals(SaveAttempt.MOVE_NO_FILE, notSaved.reason(), "naming the field only"),
+                        () -> assertEquals(tipId, tip(remote.repository(), target), "nothing pushed"),
+                        () -> assertEquals(0, fixture.operations().pushes().size(), "no push"));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a move that shares a path with an edit or another move ends the save as MALFORMED")
+    void moveNamingAPathTwiceIsMalformed(@Remote LocalRemote remote) {
+        var key = key();
+        var target = StoreReferences.target(key);
+        var first = word() + "a";
+        var second = word() + "b";
+        var free = word() + "c";
+        var tipId = commit(remote.repository(), target, Map.of(first, content(), second, content()));
+        var author = Author.of(pseudonym());
+        Map<String, String> sameDestination = new LinkedHashMap<>();
+        sameDestination.put(first, free);
+        sameDestination.put(second, free);
+        Map<String, String> chained = new LinkedHashMap<>();
+        chained.put(first, second);
+        chained.put(second, free);
+        List<SaveStep.Edits> named = List.of(
+                new SaveStep.Edits(List.of(new GitTreeEdit.Put(free, bytes(content()))), Map.of(),
+                        Map.of(first, free)),
+                new SaveStep.Edits(List.of(new GitTreeEdit.Delete(first)), Map.of(), Map.of(first, free)),
+                new SaveStep.Edits(List.of(), Map.of(), sameDestination),
+                new SaveStep.Edits(List.of(), Map.of(), chained),
+                new SaveStep.Edits(List.of(), Map.of(), Map.of(first, first)));
+
+        try (var fixture = open(remote)) {
+            fixture.draft(author, key, puts(Map.of(word() + "d", content())));
+
+            for (SaveStep.Edits edits : named) {
+                var result = fixture.save(author, key, attempt -> edits);
+
+                var notSaved = assertInstanceOf(SaveResult.NotSaved.class, result, "not saved");
+                assertAll(
+                        () -> assertEquals(StoreOutcome.MALFORMED, notSaved.outcome(), "refused"),
+                        () -> assertEquals(SaveAttempt.MOVE_TWICE, notSaved.reason(), "naming the field only"),
+                        () -> assertEquals(tipId, tip(remote.repository(), target), "nothing pushed"));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: the edits of a step refuse a move without a source or a destination")
+    void editsRefuseANullMove() {
+        Map<String, String> withoutDestination = new HashMap<>();
+        withoutDestination.put(word(), null);
+        Map<String, String> withoutSource = new HashMap<>();
+        withoutSource.put(null, word());
+        List<GitTreeEdit> none = List.of();
+        Map<String, BinaryRef> noBinaries = Map.of();
+
+        assertAll(
+                () -> assertThrows(NullPointerException.class, () -> new SaveStep.Edits(none, noBinaries, null),
+                        "no moves"),
+                () -> assertThrows(NullPointerException.class,
+                        () -> new SaveStep.Edits(none, noBinaries, withoutDestination), "no destination"),
+                () -> assertThrows(NullPointerException.class,
+                        () -> new SaveStep.Edits(none, noBinaries, withoutSource), "no source"),
+                () -> assertEquals(Map.of(), new SaveStep.Edits(none, noBinaries).moves(), "no moves by default"),
+                () -> assertEquals(Map.of(), new SaveStep.Edits(none).moves(), "no moves by default"));
     }
 
     @Test

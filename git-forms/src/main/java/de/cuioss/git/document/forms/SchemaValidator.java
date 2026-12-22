@@ -83,7 +83,11 @@ public final class SchemaValidator {
     private static final String AT_MOST = "must have at most ";
 
     /**
-     * Validates data against a schema, the keyword {@code required} not evaluated. A {@code pattern} or a key of
+     * Validates data against a schema, the keyword {@code required} not evaluated. The reserved key
+     * {@value DocumentLayout#RESERVED_KEY} at the top level of the data and of every split part is left out before the
+     * schema is applied, here and in {@link #required(FormSchema, Map)} (GDR-FORMS-3): what the library keeps under it
+     * is no data of the schema, so a schema that closes its properties still accepts a stored document. A
+     * {@code pattern} or a key of
      * {@code patternProperties} that does not compile as a regular expression is refused by
      * {@link FormSchema#parse(String, byte[])}, so every pattern this method meets compiles and none throws here.
      *
@@ -126,7 +130,10 @@ public final class SchemaValidator {
         Objects.requireNonNull(schema, "schema");
         Objects.requireNonNull(data, "data");
         Prepared prepared = schema.prepared();
-        Validator.Result result = prepared.validator().validate(prepared.uri(), DataNode.root(data));
+        // the data model holds for the whole data, also for the reserved block the validator does not see
+        DataNode.requireDataModel(data);
+        Validator.Result result = prepared.validator().validate(prepared.uri(),
+                DataNode.root(Reserved.without(data, schema.splitProperties())));
         if (result.isValid()) {
             List<FormatAnnotation> formats = new ArrayList<>();
             for (Annotation annotation : result.getAnnotations()) {
@@ -174,7 +181,7 @@ public final class SchemaValidator {
         Objects.requireNonNull(schema, "schema");
         Objects.requireNonNull(data, "data");
         DataNode.requireDataModel(data);
-        List<String> missing = MandatoryFields.missing(schema, data);
+        List<String> missing = MandatoryFields.missing(schema, Reserved.without(data, schema.splitProperties()));
         return missing.isEmpty() ? new ValidationResult.Valid() : new ValidationResult.MandatoryFieldsMissing(missing);
     }
 
@@ -210,7 +217,7 @@ public final class SchemaValidator {
             }
             validator.registerSchema(APPLIED, DataNode.root(Map.of("$defs", definitions)));
             return Optional.of(new Prepared(validator, uri, Collections.unmodifiableMap(applied)));
-        } catch (JsonSchemaException | IllegalArgumentException e) {
+        } catch (JsonSchemaException | IllegalArgumentException _) {
             // dev.harrel:json-schema 1.9.1 (checked against its source) refuses a schema by a JsonSchemaException:
             // InvalidSchemaException against the meta-schema, MetaSchemaResolvingException, SchemaNotFoundException,
             // VocabularyException; and by an IllegalArgumentException for an $id JsonParser rejects or a $id, $schema
@@ -240,7 +247,7 @@ public final class SchemaValidator {
         String fragment;
         try {
             fragment = URI.create(location).getFragment();
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             return null;
         }
         @Nullable Object node = SchemaResources.pointer(schema, fragment == null ? "" : fragment);

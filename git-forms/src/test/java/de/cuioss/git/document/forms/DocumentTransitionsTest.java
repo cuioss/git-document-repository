@@ -147,7 +147,7 @@ class DocumentTransitionsTest {
     static final String TEMPLATE = """
             = {{title}}
             Owner: {{owner}}
-            State: {{state}}
+            State: {{gdr.state}}
 
             {{>summary}}
             """;
@@ -207,7 +207,7 @@ class DocumentTransitionsTest {
             data.put("owner", owner);
         }
         if (state != null) {
-            data.put("state", state);
+            data.put("gdr", Map.of("state", state));
         }
         return new YamlDocumentCodec(schema()).encode(data);
     }
@@ -276,13 +276,15 @@ class DocumentTransitionsTest {
         return files;
     }
 
-    /** The value of {@code state} in the file of a document on a reference, or {@code null}. */
+    /** The value of {@code gdr.state} in the file of a document on a reference, or {@code null}. */
     static @Nullable Object state(Repository repository, String ref, String path) {
         String content = files(repository, ref).get(path);
         if (content == null) {
             return null;
         }
-        return value(new YamlDocumentCodec(schema()).decode(bytes(content))).get("state");
+        return value(new YamlDocumentCodec(schema()).decode(bytes(content))).get("gdr") instanceof Map<?, ?> reserved
+                ? reserved.get("state")
+                : null;
     }
 
     /**
@@ -367,7 +369,30 @@ class DocumentTransitionsTest {
     /** Opens the fixture over the given repository operations, a test double of the transport included. */
     static Fixture open(Path temp, LocalRemote remote, DocumentTransitions.Definition definition,
             SigningKeySource signing, @Nullable IdentityVerifier verifier, RepositoryOperations operations) {
+        return open(temp, remote, definition, new Wiring(signing, verifier, operations), null);
+    }
+
+    /** Opens the fixture of a store whose {@code store.binaries.max-size} is the given one, the default for none. */
+    static Fixture open(Path temp, LocalRemote remote, DocumentTransitions.Definition definition,
+            @Nullable Long binariesMaxSize) {
+        return open(temp, remote, definition, new Wiring(new TestSigning(Integer.MAX_VALUE), VERIFY_EVERY,
+                new JGitRepositoryOperations(RemotePolicy.localOnly())), binariesMaxSize);
+    }
+
+    /** The services a fixture is opened over. */
+    private record Wiring(SigningKeySource signing, @Nullable IdentityVerifier verifier,
+    RepositoryOperations operations) {
+    }
+
+    private static Fixture open(Path temp, LocalRemote remote, DocumentTransitions.Definition definition,
+            Wiring wiring, @Nullable Long binariesMaxSize) {
+        SigningKeySource signing = wiring.signing();
+        @Nullable IdentityVerifier verifier = wiring.verifier();
+        RepositoryOperations operations = wiring.operations();
         Map<String, Object> tree = new LinkedHashMap<>();
+        if (binariesMaxSize != null) {
+            tree.put("store", Map.of("binaries", Map.of("max-size", binariesMaxSize)));
+        }
         tree.put("save", Map.of("max-attempts", 3));
         tree.put("drafts", Map.of("expiry", "P30D"));
         tree.put("fetch", Map.of("interval", "PT10M"));
@@ -779,7 +804,7 @@ class DocumentTransitionsTest {
         seedMain(remote);
         var collection = value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.NUMBERED));
         var key = new DocumentKey(collection, "R-001");
-        var entry = COLLECTION + "/R-001.yaml";
+        var entry = COLLECTION + "/R-001/document.yaml";
         var definition = defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
         var author = TestPersons.caller("p-author");
         try (var fixture = open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE))) {
@@ -790,7 +815,7 @@ class DocumentTransitionsTest {
             assertAll(
                     () -> assertEquals("review", state(remote.repository(), StoreReferences.target(key), entry),
                             "the entry carries the state"),
-                    () -> assertFalse(files.containsKey(COLLECTION + "/R-001.adoc"), "no output"),
+                    () -> assertFalse(files.containsKey(COLLECTION + "/R-001/report.adoc"), "no output"),
                     () -> assertEquals(List.of(entry), files.keySet().stream().filter(path -> path.startsWith(
                             COLLECTION + "/")).toList(), "the entry only"));
         }
@@ -997,7 +1022,7 @@ class DocumentTransitionsTest {
         var main = seedMain(remote);
         var collection = value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.NUMBERED));
         var key = new DocumentKey(collection, "R-001");
-        var entry = COLLECTION + "/R-001.yaml";
+        var entry = COLLECTION + "/R-001/document.yaml";
         var working = commit(remote.repository(), StoreReferences.target(key),
                 Map.of(entry, data("First", "owner", "review")), main);
         var definition = defined(numbered(), schema(), Workflow.defaultWorkflow(), null);
@@ -1024,7 +1049,7 @@ class DocumentTransitionsTest {
         var schema = Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SPLIT_SCHEMA)).value());
         List<GitTreeEdit> edits = List.of(
                 new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
-                new GitTreeEdit.Put(directory(key) + "details.yaml", OutputCheckTest.nestedYaml(DataNode.MAX_DEPTH)),
+                new GitTreeEdit.Put(directory(key) + "parts/details.yaml", OutputCheckTest.nestedYaml(DataNode.MAX_DEPTH)),
                 new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
         try (var fixture = open(temp, remote, defined(perDocument(), schema,
                      Workflow.defaultWorkflow(), template()), new TestSigning(Integer.MAX_VALUE))) {
@@ -1262,7 +1287,7 @@ class DocumentTransitionsTest {
 
             performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "rework", List.of()));
 
-            assertEquals(Map.of("title", "Changed", "owner", "owner", "state", "draft"),
+            assertEquals(Map.of("title", "Changed", "owner", "owner", "gdr", Map.of("state", "draft")),
                     decoded(remote, target, key), "the concurrent title and the new state");
         }
     }
@@ -1284,7 +1309,7 @@ class DocumentTransitionsTest {
 
             performed(fixture.perform(author, ATTESTATION, key, "submit", List.of()));
 
-            assertEquals(Map.of("title", "Changed", "owner", "other", "state", "review"),
+            assertEquals(Map.of("title", "Changed", "owner", "other", "gdr", Map.of("state", "review")),
                     decoded(remote, target, key), "the draft's owner, the tip's title");
         }
     }
@@ -1321,7 +1346,7 @@ class DocumentTransitionsTest {
         withNote.put("title", "First");
         withNote.put("owner", "owner");
         withNote.put("note", "remove me");
-        withNote.put("state", "draft");
+        withNote.put("gdr", Map.of("state", "draft"));
         var first = commit(remote.repository(), target, Map.of(document, fields(withNote)), main);
         var author = TestPersons.caller("p-author");
         try (var fixture = open(remote)) {
@@ -1334,7 +1359,7 @@ class DocumentTransitionsTest {
 
             performed(fixture.perform(author, ATTESTATION, key, "submit", List.of()));
 
-            assertEquals(Map.of("title", "Changed", "owner", "owner", "state", "review"),
+            assertEquals(Map.of("title", "Changed", "owner", "owner", "gdr", Map.of("state", "review")),
                     decoded(remote, target, key), "the note removed, the tip's title kept");
         }
     }

@@ -146,6 +146,10 @@ class KindConfigurationTest {
     /** The detail of digits outside 1 to 19. */
     private static final String DIGITS_REFUSED = "kinds[0].numbering.digits: not an integer between 1 and 19";
 
+    /** The detail of a refused limit of the attached files of a kind. */
+    private static final String ATTACHMENTS_REFUSED =
+            "kinds[0].attachments.max-size: not a number of bytes of at least 1";
+
     /** The detail of a file above the size bound. */
     private static final String TOO_LARGE = "kinds.yaml: too large, more than 1048576 bytes";
 
@@ -347,6 +351,33 @@ class KindConfigurationTest {
         }
 
         @Test
+        @DisplayName("GDR-FORMS-3: a kind loads the limit of its attached files, a kind without the key has none")
+        void attachmentsLimit(@TempDir Path directory) throws Exception {
+            var limited = Values.generate(name());
+            var unlimited = Values.generate(limited.alias());
+            var maxSize = Generators.longs(1, 64L * 1024 * 1024 * 1024).next();
+
+            var configuration = loaded(KindConfiguration.fromDirectory(write(directory,
+                    yaml(with(limited.perDocument(), "attachments", "{ max-size: " + maxSize + " }"),
+                            unlimited.numbered("3"))), registry(limited.alias())));
+
+            var id = limited.id();
+            var alias = limited.alias();
+            var collection = limited.collection();
+            var schema = limited.schema();
+            var template = limited.template();
+            var workflow = limited.workflow();
+            assertAll(
+                    () -> assertEquals(maxSize, configuration.find(limited.id()).orElseThrow().attachmentsMaxSize(),
+                            "the limit in bytes, beyond the range of an int as well"),
+                    () -> assertNull(configuration.find(unlimited.id()).orElseThrow().attachmentsMaxSize(),
+                            "no limit of the kind: the limit of the store applies"),
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> new Kind(id, alias, collection, schema, template, workflow, null, 0L),
+                            "a kind refuses a limit below 1"));
+        }
+
+        @Test
         @DisplayName("GDR-FORMS-1: a numbered kind without template loads, with its numbering")
         void numberedWithoutTemplate(@TempDir Path directory) throws Exception {
             var values = Values.generate(name());
@@ -507,6 +538,24 @@ class KindConfigurationTest {
                             "kinds[1].id: duplicate id"),
                     Arguments.of("an alias the registry does not know",
                             yaml(with(kind, "repository", unknownAlias)), "kinds[0].repository: unknown alias"),
+                    Arguments.of("attachments that are not a mapping", yaml(with(kind, "attachments", "1024")),
+                            "kinds[0].attachments: not a mapping"),
+                    Arguments.of("an unknown key in the attachments",
+                            yaml(with(kind, "attachments", "{ max-size: 1024, types: [pdf] }")),
+                            "kinds[0].attachments: unknown key"),
+                    Arguments.of("attachments without a limit", yaml(with(kind, "attachments", "{}")),
+                            "kinds[0].attachments.max-size: missing key"),
+                    Arguments.of("a limit of 0", yaml(with(kind, "attachments", "{ max-size: 0 }")),
+                            ATTACHMENTS_REFUSED),
+                    Arguments.of("a negative limit", yaml(with(kind, "attachments", "{ max-size: -1 }")),
+                            ATTACHMENTS_REFUSED),
+                    Arguments.of("a limit that is a text",
+                            yaml(with(kind, "attachments", "{ max-size: " + quoted("1024") + " }")),
+                            ATTACHMENTS_REFUSED),
+                    Arguments.of("a limit with a unit", yaml(with(kind, "attachments", "{ max-size: 16MiB }")),
+                            ATTACHMENTS_REFUSED),
+                    Arguments.of("a limit that is a fraction", yaml(with(kind, "attachments", "{ max-size: 1.5 }")),
+                            ATTACHMENTS_REFUSED),
                     Arguments.of("a numbering that is not a mapping", yaml(with(numbered, "numbering", "3")),
                             "kinds[0].numbering: not a mapping"),
                     Arguments.of("an unknown key in a numbering",

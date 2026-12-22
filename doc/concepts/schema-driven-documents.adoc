@@ -47,13 +47,20 @@ A form cannot cleanly reload AsciiDoc someone edited by hand. The layer therefor
 ----
 <collection>/<id>/
   document.yaml        ← structured fields (schema)
+  parts/*.yaml         ← one file per independently edited part
   narrative/*.adoc     ← free-text sections as AsciiDoc fragments
+  files/<ulid>.<ext>   ← attached files of any type
   report.adoc          ← generated: a template joins the YAML and the fragments
 ----
 
-A kind whose schema declares a split (keyword `gdr-split`) stores its fields in one YAML file per independently edited
-part instead of the single `document.yaml`
+A kind whose schema declares a split (keyword `gdr-split`) stores those fields in one YAML file per independently
+edited part, below `parts/`
 (xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[`git-forms`, Data Layout and Serialisation]).
+
+* *The library's own keys stay out of the schema.* The workflow state, the completion of a stage and the attached
+  files lie under the one reserved key `gdr`; a schema declares only its own fields.
+* *An attached file is evidence.* It is stored as uploaded, bounded in size, under a ULID. Its name is a field of
+  `document.yaml`, never a path, so it shows in no tree listing or log.
 
 * *Structured data stay in YAML*; free text may be AsciiDoc with tables and images.
 * *AsciiDoc is the output, not the truth.* `report.adoc` is generated reproducibly and committed as readable evidence.
@@ -190,8 +197,8 @@ A collection is one of two kinds, since Git cannot nest a reference below anothe
 
 * *Per-document*: each document gets a ULID, a sortable random identifier, naming its working branch
   `refs/heads/<collection>/<id>`, data directory, versions and link target.
-* *Numbered* (a register): all entries on one branch `refs/heads/<collection>`; a readable number names entry file,
-  versions and link target.
+* *Numbered* (a register): all entries on one branch `refs/heads/<collection>`; a readable number names the entry's
+  directory, versions and link target.
 
 A readable number such as `R-042` (`prefix` and counter) is assigned on the first save from a counter file on the
 collection branch, changed in the same commit. Compare-and-swap makes it unique under concurrent creation: the loser

@@ -295,7 +295,7 @@ class DeadlineBoundariesTest {
         Map<String, @Nullable Object> approved = new LinkedHashMap<>();
         approved.put("title", "Title");
         approved.put("owner", "owner");
-        approved.put("state", "approved");
+        approved.put("gdr", Map.of("state", "approved"));
         approved.put(REVIEW_BY, REVIEW_DATE);
         history(remote, key, version("review", T.minus(Duration.ofDays(1))), new Version(fields(approved), T));
 
@@ -334,7 +334,7 @@ class DeadlineBoundariesTest {
         Map<String, @Nullable Object> changed = new LinkedHashMap<>();
         changed.put("title", "Changed");
         changed.put("owner", "owner");
-        changed.put("state", "review");
+        changed.put("gdr", Map.of("state", "review"));
         history(remote, key, version("draft", T.minus(Duration.ofDays(1))), version("review", T),
                 new Version(fields(changed), T.plus(Duration.ofDays(5))));
         var dueAt = T.plus(Duration.ofDays(14));

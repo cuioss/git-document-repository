@@ -232,8 +232,12 @@ the selection and `pseudonym` during the write path.
 
 *Contract.* `@Nullable E contribute(Document document)` gets one document: its `DocumentKey`, its source branch and
 the content of each file by path. It returns the value the index keeps, never the files, or `null` to leave the
-document out. It runs on the refresh thread under the index lock, so it returns within milliseconds, decoding the
-files it is given and calling no remote service.
+document out. The default method `reads(path)` answers `true`; a contributor that overrides it with `false` for a
+path receives no content of that file, and the index does not open it. So a large file a contributor does not need,
+an attached file of `git-forms` for example, is never held in memory. Such a file still counts as content of the
+document: a change of it calls the contributor again (`StoreIndexTest.unreadFileIsNotOpened`). It runs on the refresh thread under the index lock, so it returns within milliseconds, decoding the
+files it is given and calling no remote service. A save, finalize or fetch it makes never waits for a
+`CommitListener`: the thread that holds the listener's subscription delivers the move.
 
 *How to implement.* A lambda or a class. The footprint test keeps a field map per document:
 
@@ -264,7 +268,7 @@ for.
 * *During a refresh* it propagates out of the save, finalize or fetch whose refresh called it, once. That operation
   keeps what it pushed or mirrored, still calls every other index of the writer and then calls no listener; a caller
   that passed a `SaveReceipt` still reads what was written. The index keeps its previous entries for that refresh, is
-  marked stale, and records the document on its source with its content.
+  marked stale, and records the document on its source with its content and the commit the source was read at.
 * *Several indexes throwing in one operation* are all called; the exception of the first one that throws propagates,
   and that of each later one is added as suppressed to the exception of the previous one that threw, so each is
   reachable from the one that propagates, unless that previous exception was created with suppression disabled
@@ -274,8 +278,14 @@ for.
   as its cause takes the place of both (`StoreEvents`, `CommitListenerTest.twoThrowingIndexesAreBothCalled`,
   `CommitListenerTest.twoIndexesThrowingOneInstance`).
 * *The next refresh*, run by the next save, finalize or fetch even if it moves nothing, does not call the contributor for that
-  document while its content on that source is unchanged: the document keeps its previous entry, or stays out when it
-  is new. A refresh ends at the first document whose contributor throws, so each failing document costs one
+  document while its content on that source is unchanged and the source is at the recorded commit: the document keeps
+  its previous entry, or stays out when it is new, and the refresh logs WARN `GIT_STORE-117` naming the alias, the
+  source and the document key.
+* *A new commit of the source retries the document*: the first refresh that reads the source at another commit calls
+  the contributor for it again, once, also when its files are unchanged. A call that throws again costs one operation
+  and records the document at that commit. So a contributor that throws for a document for good costs one operation
+  per commit of that source: return `null` or a marker value for data the contributor cannot use, and throw nothing.
+* *Further failing documents.* A refresh ends at the first document whose contributor throws, so each failing document costs one
   operation: with several, every other document is indexed once each of them was recorded, one per operation. A
   refresh that reads the source at a commit at which the document has other content than recorded, or none, drops the
   record before it calls any contributor of that source; from then on the contributor is called for the document
@@ -315,6 +325,11 @@ Source: `SaveStepTest.editsLandInTheSaveCommit`; `path` and `content` stand for 
 uses a step to write the state and regenerate the output on every attempt. An external implementor of
 `SaveStep.Attempt`, such as a test double, implements every method, `mode`, `tipBlobIds`, `blobIds`, `tipModes` and
 `modes` included; the interface has no default method.
+
+`SaveStep.Edits` takes three components: the edits, the binaries (an upload per path) and the moves (a destination
+path per source path). A move puts a file of the produced tree at another path by its blob id, with its mode, and
+deletes it at its own; it reads no content. A source without a file, and a path a move shares with an edit, a binary
+or another move, end the save as `MALFORMED` (`SaveStepTest.movesLandByBlobIdWithTheirMode`).
 
 *Registration.* None; the step is the last argument of the six-argument `StoreWriter.save`.
 

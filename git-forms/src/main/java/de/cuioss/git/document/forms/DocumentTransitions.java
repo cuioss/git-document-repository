@@ -41,9 +41,9 @@ import org.jspecify.annotations.Nullable;
  * The transitions of the workflow of one kind of document over the mechanisms of the store (GDR-FORMS-4, GDR-FORMS-5,
  * GDR-FORMS-7, GDR-FORMS-8, GDR-FORMS-9, GDR-FORMS-13).
  * <p>
- * {@link #perform} looks the transition up in the current state of the document, the field {@value TransitionStep#STATE}
- * of {@value DocumentLayout#DOCUMENT_FILE} or the entry file on the local target branch (else {@code main}); a missing
- * file or field is the initial state of the workflow. A transition the workflow does not have, or whose {@code from} is
+ * {@link #perform} looks the transition up in the current state of the document, the field {@code gdr.state}
+ * of {@value DocumentLayout#DOCUMENT_FILE} of the document or entry on the local target branch (else {@code main});
+ * a missing file or field is the initial state of the workflow. A transition the workflow does not have, or whose {@code from} is
  * not the current state, is {@link FormsOutcome#TRANSITION_REFUSED}, except the resumption of a finalize described
  * below. For a transition whose {@link Transition#verifyIdentity()} is {@code true}, the {@link IdentityVerifier} of
  * the application is called once, with a {@link VerificationRequest}, after the lookup and before anything is written,
@@ -61,7 +61,7 @@ import org.jspecify.annotations.Nullable;
  * <li>{@code intermediate-save} writes the caller's edits as a draft through {@link StoreWriter#draft}; the state stays,
  * because such a transition never changes it.</li>
  * <li>{@code save} writes the caller's edits together with the file of the document or entry carrying the transition's
- * {@code to} as {@value TransitionStep#STATE} as a draft, so the save always has a change, and saves that draft through
+ * {@code to} as {@code gdr.state} as a draft, so the save always has a change, and saves that draft through
  * {@link StoreWriter#save(Caller, Attestation, DocumentKey, Map, String, de.cuioss.git.document.store.SaveStep)}
  * with a {@link TransitionStep}. On every attempt the step checks the state on the remote tip, writes the file of the
  * document or entry as the merge of {@link StateMerge} (the tip's file with the keys the draft changed against the file
@@ -115,9 +115,9 @@ import org.jspecify.annotations.Nullable;
  * whose draft write overtook one of the author ({@link Result.Conflicting}).
  * <p>
  * For a workflow that declares stages (GDR-FORMS-5), {@link #complete} and {@link #reopen} write and remove
- * {@value Stages#COMPLETION} in the part of a stage by a save that keeps the state, and every save checks on every
+ * {@code gdr.completion} in the part of a stage by a save that keeps the state, and every save checks on every
  * attempt that the part and the fragments of a stage completed on the tip stay unchanged and that
- * {@value Stages#COMPLETION} is written by those two operations only. When the save of such an operation saves nothing,
+ * {@code gdr.completion} is written by those two operations only. When the save of such an operation saves nothing,
  * one further draft commit puts back the files the author's draft held before the call at the paths the operation
  * wrote, so the staged part leaves no change behind. That restore is best effort: a path that a later draft write of
  * the author changed meanwhile is left as that write left it, a draft that no longer exists is not written again, a
@@ -125,8 +125,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A new entry of a numbered kind is drafted under the ULID key of {@link RunningNumbers#newKey(Kind)} and receives its
  * running number on its first {@code save} or {@code finalize} (GDR-FORMS-9): the step of every attempt reads the counter
- * of the attempt's tip, takes the next number and writes the entry file, the advanced counter and the output under that
- * number in the one save commit, which the compare-and-swap of the store pushes, so two concurrent creators never
+ * of the attempt's tip, takes the next number, moves the directory of the draft to the directory of that number, with
+ * its parts, fragments and attached files, and writes the advanced counter and the output in the one save commit, which
+ * the compare-and-swap of the store pushes, so two concurrent creators never
  * receive the same number. {@link Result.Performed#key()} then holds the key of the number, the key the caller uses from
  * then on; a finalize finalizes the entry under it. When that save succeeded and its finalize failed or created no
  * version of the saved state, {@link Result.NotPerformed#allocatedKey()} holds the key of the number: the caller retries
@@ -335,17 +336,17 @@ public final class DocumentTransitions {
      * the stage declares {@code complete.verify-identity}, the {@link IdentityVerifier} is called once, with a
      * {@link VerificationRequest} whose transition is the self-loop of the current state on {@code save} named
      * {@code complete} and whose {@code stage} names the stage, before anything is written (GDR-FORMS-7), with the
-     * results of {@link #perform}. The caller's edits of other files and the part with {@value Stages#COMPLETION} are
+     * results of {@link #perform}. The caller's edits of other files and the part with {@code gdr.completion} are
      * written as a draft and saved through {@link StoreWriter#save} with the step of the save, which on every attempt
      * writes the part as the author's draft holds it, with its edits (the part of the tip when the draft holds none),
-     * with {@value Stages#COMPLETION} added and refuses: a state on the tip that is no
+     * with {@code gdr.completion} added and refuses: a state on the tip that is no
      * longer the current state the call read, a stage that does not apply or is already completed, as
      * {@link FormsOutcome#TRANSITION_REFUSED} ({@value TransitionOutcomes#STAGE_DOES_NOT_APPLY},
      * {@value TransitionOutcomes#STAGE_ALREADY_COMPLETED}); a stage with an open predecessor as
      * {@link FormsOutcome#STAGES_OPEN} naming the open predecessors ({@code stages: open: <name>}); a part that lacks
      * a mandatory field as {@link FormsOutcome#MANDATORY_FIELDS_MISSING} (the part written, the draft's edits included),
      * its JSON Pointers all starting with the part;
-     * a change of the part or a fragment of another, completed stage, or of {@value Stages#COMPLETION} of another
+     * a change of the part or a fragment of another, completed stage, or of {@code gdr.completion} of another
      * stage, as {@link FormsOutcome#INVALID}. Then the data are validated, the links and the newly entered person
      * fields checked (GDR-FORMS-13, as for {@link #perform}) and the output regenerated as by every save. The
      * operation is never finalized. When its save saves nothing, refused, conflicting or passed on, the author's draft
@@ -398,16 +399,16 @@ public final class DocumentTransitions {
 
     /**
      * Reopens a completed stage of a document (GDR-FORMS-5): a save that keeps the state and removes
-     * {@value Stages#COMPLETION} from the part of the stage, after which the part and the fragments of the stage may be
+     * {@code gdr.completion} from the part of the stage, after which the part and the fragments of the stage may be
      * changed again.
      * <p>
      * The current state, the lookup of the stage, the identity verification when the stage declares
      * {@code reopen.verify-identity} (the self-loop named {@code reopen}) and the save are those of {@link #complete}.
      * On every attempt the step writes the part as the author's draft holds it (the part of the tip when the draft
-     * holds none) without {@value Stages#COMPLETION} and refuses a part that
+     * holds none) without {@code gdr.completion} and refuses a part that
      * holds none on the tip as {@link FormsOutcome#TRANSITION_REFUSED} with the detail
      * {@value TransitionOutcomes#STAGE_NOT_COMPLETED}, and a change of the part or a fragment of another, completed
-     * stage, or of {@value Stages#COMPLETION} of another stage, as {@link FormsOutcome#INVALID}; the data, the links and
+     * stage, or of {@code gdr.completion} of another stage, as {@link FormsOutcome#INVALID}; the data, the links and
      * the newly entered person fields are checked as by every save (GDR-FORMS-13, as for {@link #perform}). The
      * operation is never finalized. When its save saves nothing, the author's draft is restored as for
      * {@link #complete}, best effort, not at a path a later draft write of the author is seen to have changed, and

@@ -197,7 +197,7 @@ class StageGateTest {
         Map<String, @Nullable Object> drafted = new LinkedHashMap<>();
         drafted.put("title", "A title");
         drafted.put("owner", "owner");
-        drafted.put("state", "approved");
+        drafted.put("gdr", Map.of("state", "approved"));
         assertArrayEquals(DocumentTransitionsTest.data("A title", "owner", "approved"),
                 new YamlDocumentCodec(StageOperationsTest.schema()).encode(drafted),
                 "precondition: the draft of refinalize changes nothing, so the store runs no step");

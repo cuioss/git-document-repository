@@ -20,7 +20,9 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,6 +33,7 @@ import java.util.Objects;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.IndexContributor;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.Ulid;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -75,7 +78,7 @@ class StagesTest {
 
     private static Map<String, Object> completed(Map<String, Object> part) {
         Map<String, Object> copy = new LinkedHashMap<>(part);
-        copy.put(Stages.COMPLETION, Map.of("at", "2026-12-01T09:00:00Z", "by", "p-7f3a2c"));
+        copy.put("gdr", Map.of(Stages.COMPLETION, Map.of("at", "2026-12-01T09:00:00Z", "by", "p-7f3a2c")));
         return copy;
     }
 
@@ -83,7 +86,7 @@ class StagesTest {
             @Nullable Map<String, Object> assessment) {
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("title", "A title");
-        data.put("state", "review");
+        data.put("gdr", Map.of("state", "review"));
         if (triage != null) {
             data.put("triage", triage);
         }
@@ -135,15 +138,28 @@ class StagesTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-3: the contributor reads the fields and the parts of a document, not its attached files")
+    void contributorReadsNoAttachedFile() {
+        DocumentKey key = document();
+        var contributor = stages().contributor();
+
+        assertAll(
+                () -> assertFalse(contributor.reads(directory(key) + "files/" + Ulid.next() + ".pdf"),
+                        "an attached file is not read into memory"),
+                () -> assertTrue(contributor.reads(directory(key) + DocumentLayout.DOCUMENT_FILE), "the fields"),
+                () -> assertTrue(contributor.reads(directory(key) + "parts/triage.yaml"), "a part"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: the contributor keeps the state and the status per stage, joined with the parts")
     void contributor() {
         DocumentKey key = document();
         var codec = new YamlDocumentCodec(definition().schema());
         Map<String, byte[]> files = new LinkedHashMap<>();
         files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("T", "o", "review"));
-        files.put(directory(key) + "triage.yaml", codec.part("triage").encode(completed(Map.of("relevant", false))));
+        files.put(directory(key) + "parts/triage.yaml", codec.part("triage").encode(completed(Map.of("relevant", false))));
         Map<String, byte[]> unreadablePart = new LinkedHashMap<>(files);
-        unreadablePart.put(directory(key) + "triage.yaml", bytes("relevant: [\n"));
+        unreadablePart.put(directory(key) + "parts/triage.yaml", bytes("relevant: [\n"));
 
         var entry = stages().contributor().contribute(indexed(key, files));
 

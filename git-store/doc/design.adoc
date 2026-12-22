@@ -251,12 +251,22 @@ checked it |*never*
   bits, sortable by creation time (link:https://github.com/ulid/spec[ULID specification]). A numbered `<id>` is the
   readable number, such as `R-042`; a new entry's draft uses a ULID until its first save
   (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-9[GDR-FORMS-9]).
+* The id also names the document's directory `<collection>/<id>/`. A draft is never pushed
+  (xref:../../doc/adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]), so the id is drawn
+  in the clone and cannot come from a shared counter: one ULID names branch, draft reference, versions and directory.
 * Drafts live only in the bare clone. The remote never secures them; they are lost with the clone unless the operator
   backs up its storage.
 * `StoreWriter.draft` adds a commit onto the draft the user holds, else starts one. `StoreWriter.newDraft` only
   starts one: where a draft exists, also one published during the call, it writes nothing and answers the passed-on
   `CONFLICT` (`ExplicitSaveTest#newDraftKeepsAnExistingDraft`). A caller that must not add onto a draft it has not
   seen uses it.
+* `Binaries.draft` with expected blob ids writes only onto the files its caller read: per path the blob id it read,
+  the zero id for a path it read as absent. The ids are compared with the tree the commit is written onto, the tip of
+  the draft or, for the first commit of a draft, its parent, inside the compare-and-swap of the draft reference. A
+  path that holds another blob ends the write as the passed-on `CONFLICT` with the detail
+  `expectedBlobIds: a file changed since it was read`, nothing written and every upload kept for the next call
+  (`ExpectedDraftTest`). A caller that rewrites a whole file from what it read, one key of a data file for example,
+  uses it and reads again on the conflict, so it never replaces a draft write it has not seen.
 * `StoreWriter.discardDraft(caller, key)` deletes the draft the user holds for a document and its applied reference
   (`refs/applied/...`), each by compare-and-delete under the draft lock, so it waits for a running save of that draft;
   without a draft it answers `OK`, and a draft write that moves the draft meanwhile ends it as the passed-on
@@ -299,7 +309,9 @@ xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-3[GDR-FORMS-3]. A path belo
   the first dot after it starts the suffix.
 
 A path whose segment after the collection starts with a dot, such as the counter file `<collection>/.counter`, belongs
-to no document. The finalize of a numbered entry takes exactly its paths (<<GDR-STORE-6>>).
+to no document. The finalize of a numbered entry takes exactly its paths (<<GDR-STORE-6>>): the directory
+`<collection>/<number>/` of an entry of `git-forms`, with every file below it. The file form
+`<collection>/<id>.<suffix>` serves the person entries of `git-directory`, `persons/<pseudonym>.yaml`.
 
 `StoreWriter.open(repository, gitDir, user, configuration, collections, providers, operations, clock)` creates the
 bare clone if none exists, with `PUSH_REF_SPECS` and the technical user's credentials. `collections` are the
@@ -569,6 +581,14 @@ The step returns the sealed `SaveStep.Outcome`:
   `Edits` also takes binaries, a map of path to `BinaryRef`, each joined as a put by its blob id after the checks of
   <<GDR-STORE-27>>. Their upload references are deleted once the push is accepted. A `GitTreeEdit.PutBlob` among the
   edits is `MALFORMED`.
+* `Edits` takes moves as a third component, a map of source path to destination path. A move puts a file of the
+  produced tree at the destination and deletes it at the source. The file keeps its mode, and the store references
+  its blob by id, so a move reads no content (<<GDR-STORE-27>>). A step moves the files of a document whose directory
+  it renames, as the first save of a numbered entry of `git-forms` does. Two refusals are `MALFORMED`, nothing pushed:
+  a source without a file in the produced tree (`moves: no file to move`), and a path that a move shares with an
+  edit, a binary or another move, as source or destination (`moves: a path is named twice`). A destination at which
+  the produced tree already holds a file is replaced, as by a put. The tests are
+  `SaveStepTest.movesLandByBlobIdWithTheirMode`, `moveOfAMissingFileIsMalformed` and `moveNamingAPathTwiceIsMalformed`.
 * `Refusal`, carrying a `StoreOutcome` and no caller text: `NotSaved` with that outcome, fixed detail
   `<target>: step: refused`. `new Refusal()` carries `REFUSED`; a step that checks the produced content refuses with
   `new Refusal(StoreOutcome.MALFORMED)`. The record accepts `REFUSED`, `UNAVAILABLE` and `MALFORMED`, the constants of
@@ -1038,15 +1058,33 @@ operation keeps what it pushed or mirrored, still calls every other index of the
 
 * *Record.* The contributor of each document is called in a `try`/`finally` with a completion flag. When the call does
   not complete, the `finally` records the document on its source with the content it failed with, the blob id of each
-  of its files. A completed call drops the document's record.
+  of its files, and the commit the source was read at. A completed call drops the document's record.
 * *Once.* The refresh that ended so publishes nothing and marks the previous index stale, so the next save,
   finalize or fetch, even one that moves nothing, refreshes again. That refresh does not call the contributor for a recorded document
-  while its content on that source is unchanged: the document keeps the entry it had there before, or stays out when it
-  had none. The other documents of the source are read, but a refresh still ends at the first one whose contributor
+  while its content on that source is unchanged and the source is at the recorded commit: the document keeps the entry
+  it had there before, or stays out when it had none. The other documents of the source are read, but a refresh still ends at the first one whose contributor
   throws: a second failing document ends the next refresh in turn and is recorded then. So each failing document costs
   one operation, its exception reaches a caller once, and once every failing document is recorded the source, `main`
   included, is published at its new tip. Skipping a recorded document leaves the source current, not stale.
-* *Retry.* A refresh compares every record of a source with the files the document has at the commit it reads the
+* *Skip is logged.* Every refresh that skips a recorded document logs one WARN `GIT_STORE-117` with the alias, the
+  full name of the source and the key of the document as `<collection>/<id>`; no other record names a skipped
+  document (`StoreIndexTest.skippedDocumentIsLoggedOnce`). The source is never a draft reference, so the record names
+  no pseudonym.
+* *Retry on a new commit.* A record holds only while the source is at the commit it was written at. The first refresh
+  that reads the source at another commit calls the contributor for the document again, once, also when that commit
+  leaves the document's files as they were (`StoreIndexTest.newCommitOfTheSourceRetriesTheFailedDocument`). A call
+  that completes gives the document its entry; its record is dropped when the refresh has published that entry, so a
+  refresh that another document ends after it, or one that leaves the source unread, calls the contributor again
+  (`StoreIndexTest.acceptedRetryOfAnEndedRefreshIsMadeAgain`, `acceptedRetryOfAnUnreadSourceIsMadeAgain`). The
+  recorded documents of a source are retried in the order they were recorded. One that throws again ends that refresh like the first failure and
+  records the document at the new commit, at the cost of one operation
+  (`StoreIndexTest.retryThatThrowsAgainCostsOneOperation`). So a failure that came from outside the document's files,
+  a fault of the contributor itself for example, is tried again with every commit of the source, and k newly failing
+  documents still cost k operations. A document whose contributor throws for good therefore costs one operation per
+  commit of its source: that operation throws, calls no listener, and ends a periodic fetch that ran it. A file the
+  index cannot read, one above the bound of a blob for example, is no contributor failure and writes no record: it
+  leaves its whole source unread (_Per-source failure_ above).
+* *Retry on changed content.* A refresh compares every record of a source with the files the document has at the commit it reads the
   source at. It does so before it calls any contributor of that source, so also when another document of the source
   throws in the same refresh. A record that differs, by another path or blob id of any of the document's files, or
   because the document is gone from the source, is dropped. A source that holds a record is read even when its tip did
@@ -1059,7 +1097,8 @@ operation keeps what it pushed or mirrored, still calls every other index of the
   indexed content before the next refresh, whose failing content comes back later
   (`StoreIndexTest.failingDocumentRestoredBeforeTheNextRefreshDropsItsRecord`, also when another document throws in
   the restoring refresh: `StoreIndexTest.restoredDocumentDropsItsRecordWhenAnotherDocumentThrows`).
-* *Limit.* The document's entry stays at its previous content until its content changes. The same content on another
+* *Limit.* The document's entry stays at its previous content until its content changes or its source gets a new
+  commit. The same content on another
   source, for example after the document is finalized onto `main`, is a new document there, for which the contributor
   is called once more.
 * *Lock.* The record is read and written only under the index lock, under which every contributor call of a refresh
@@ -1189,6 +1228,16 @@ inside a listener never waits for a subscription lock: the move it caused is que
 returns (own subscription), at once (other subscription free), or by the thread holding that subscription, which
 drains the queue before releasing the lock. So two listeners on two threads saving onto each other's branch never
 deadlock, and a listener re-entering the store gets its own new commits after it returns.
+
+*Subscription lock and index lock.* A thread inside a call of an index holds the lock of the writer's indexes
+(<<GDR-STORE-9>>): an `IndexContributor` that saves, finalizes or fetches emits under it. A listener holds its
+subscription's lock and waits for the lock of the indexes when its own operation refreshes them. So the two locks
+would be waited for in both orders. The dispatch therefore treats a thread that holds the lock of the indexes like one
+inside a listener call: a delivery and a `close` take a subscription's lock only while it is free, and the thread
+that holds it delivers the queued move. `StoreEvents` hands the dispatch the probe `indexLock::isHeldByCurrentThread`
+when it is created (`StoreEvents.Observer.attached`). `StoreIndexTest.listenerAndContributorThatFetchDoNotDeadlock`
+runs a listener that fetches against a contributor that fetches a move of the listener's branch: both operations end,
+and the listener receives both moves in order.
 
 *Listener failure.* A listener is not isolated
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10]). Its exception propagates unchanged to the
@@ -2491,8 +2540,11 @@ or tree is read.
 | `StoreIndex`, the call of an `IndexContributor`
 | The contributor throws.
 | Not caught (<<GDR-STORE-9>>): propagates to the caller of `open`, `snapshot` or the refreshing operation. During a
-refresh, a `finally` with a completion flag records the document on its source with its blob ids; the next refresh
-skips it while that content is unchanged, keeping its previous entry, and reads the other documents; a refresh ends at
+refresh, a `finally` with a completion flag records the document on its source with its blob ids and the commit the
+source was read at; the next refresh skips it while that content is unchanged and the source is at that commit,
+keeping its previous entry and logging `GIT_STORE-117`, and reads the other documents. *When a failed document is
+retried:* the first refresh that reads the source at another commit calls the contributor for it again, once, also
+when its files are unchanged; a call that throws again records it at that commit and costs one operation; a refresh ends at
 the first document that throws, so each failing document costs one operation, its exception reaches a caller once, and
 the source is published at its new tip once every failing document is recorded. A refresh that reads the source at a
 commit at which the document has other content than recorded, or none, drops the record before it calls any

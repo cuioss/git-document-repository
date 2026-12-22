@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 
@@ -115,7 +116,11 @@ import org.jspecify.annotations.Nullable;
  * and a queued move is walked only under the lock of its subscription, so it is neither lost nor delivered twice;
  * a subscription the dispatch did not move, or one it resumes, is drained only while its lock is free
  * ({@code tryLock}), and the thread that holds it drains the queue before it lets go, or tries again after a deferral,
- * so the catch-up never waits for another subscription and cannot deadlock. A subscription whose listener throws inside
+ * so the catch-up never waits for another subscription and cannot deadlock. A thread inside a call of an index, an
+ * {@link IndexContributor} that saves, finalizes or fetches, holds the lock of the writer's indexes, which a listener
+ * may wait for with an operation of its own: on that thread a delivery and a {@code close} take the lock of a
+ * subscription only while it is free, as inside a listener call, and the thread that holds it delivers the queued
+ * moves. A subscription whose listener throws inside
  * {@code subscribe} is closed before the exception propagates, since no handle reaches its caller: it stays registered
  * for no later move, and the commits still queued are never delivered. A walk that fails to read the clone delivers
  * nothing and keeps the delivered tips; every commit of the walk is parsed through {@link RepositoryReader}, so a
@@ -141,6 +146,12 @@ final class ListenerDispatch implements StoreEvents.Observer {
     private final Predicate<String> held;
 
     /**
+     * Whether the current thread holds the lock of the writer's indexes: inside a refresh or a snapshot of an index.
+     * Never for a dispatch without events of a writer.
+     */
+    private final AtomicReference<BooleanSupplier> insideIndex = new AtomicReference<>(() -> false);
+
+    /**
      * Creates the dispatch of a clone whose branches no hold holds back: every move is delivered.
      *
      * @param alias      the alias of the repository, for the log
@@ -163,6 +174,11 @@ final class ListenerDispatch implements StoreEvents.Observer {
         this.alias = Objects.requireNonNull(alias, "alias");
         this.repository = Objects.requireNonNull(repository, "repository");
         this.held = Objects.requireNonNull(held, "held");
+    }
+
+    @Override
+    public void attached(BooleanSupplier insideIndex) {
+        this.insideIndex.set(Objects.requireNonNull(insideIndex, "insideIndex"));
     }
 
     /**
@@ -463,6 +479,15 @@ final class ListenerDispatch implements StoreEvents.Observer {
         private volatile boolean closed;
 
         /**
+         * Whether the current thread must not wait for the lock of a subscription: inside a listener call, whose own
+         * subscription another thread may wait for, and inside a call of an index, whose lock the listener that holds the
+         * subscription may wait for with an operation of its own.
+         */
+        private boolean neverWaits() {
+            return inCallback() || insideIndex.get().getAsBoolean();
+        }
+
+        /**
          * The number of the last exception that left a call of its listener, drawn from {@link #failures} in a finally
          * block of the call; {@code 0} while none did. Orders the subscriptions of a dispatch ({@link #turns}).
          */
@@ -481,8 +506,9 @@ final class ListenerDispatch implements StoreEvents.Observer {
         }
 
         /**
-         * Delivers the queued moves of a branch the operation moved. Inside a listener call the thread never waits for
-         * the lock: the moves are walked at once only when the lock is free, else by the thread that holds it.
+         * Delivers the queued moves of a branch the operation moved. Inside a listener call, and inside a call of an
+         * index (an operation an {@link IndexContributor} makes), the thread never waits for the lock: the moves are
+         * walked at once only when the lock is free, else by the thread that holds it.
          *
          * @param pass        the pass of the dispatch
          * @param lastFailure the number the dispatch took for this subscription in its turns
@@ -491,7 +517,7 @@ final class ListenerDispatch implements StoreEvents.Observer {
             if (lock.isHeldByCurrentThread()) {
                 return;
             }
-            if (!inCallback()) {
+            if (!neverWaits()) {
                 boolean drained;
                 lock.lock();
                 try {
@@ -754,13 +780,14 @@ final class ListenerDispatch implements StoreEvents.Observer {
         /**
          * Unsubscribes. Marks the subscription closed, so a delivery in progress starts no further call, then takes the
          * lock, so the call in progress ends first and no call starts afterwards; from within a listener call of
-         * another subscription it does not wait, and stops only the calls not yet started.
+         * another subscription, and from within a call of an index, it does not wait, and stops only the calls not
+         * yet started.
          */
         @Override
         public void close() {
             closed = true;
             boolean locked;
-            if (inCallback()) {
+            if (neverWaits()) {
                 locked = lock.tryLock();
             } else {
                 lock.lock();

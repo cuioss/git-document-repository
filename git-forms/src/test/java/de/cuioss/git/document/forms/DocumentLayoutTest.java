@@ -29,6 +29,7 @@ import java.util.stream.Stream;
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.Ulid;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.TypedGenerator;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -39,9 +40,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
 /**
- * The data layout (GDR-FORMS-3): the paths of a per-document kind (document, fragment, split part) and of a numbered
- * kind (entry, counter), the refusal of a name segment that is empty, holds a {@code /} or starts with {@code .}, the
- * split of the data by {@value FormSchema#SPLIT} and the join back.
+ * The data layout (GDR-FORMS-3): the paths of a document and of an entry of a numbered kind, stored alike (fields,
+ * split part below {@code parts/}, fragment, attached file, output) with the counter of a numbered kind, the refusal of
+ * a name segment that is empty, holds a {@code /} or starts with {@code .}, the split of the data by
+ * {@value FormSchema#SPLIT} and the join back.
  * <p>
  * Collections, ULIDs, names and numbers are generated; the file names {@code document.yaml}, {@code narrative},
  * {@code .counter} and the refused segments are the contract and kept as literals. The schema is that of
@@ -87,86 +89,105 @@ class DocumentLayoutTest {
     class Paths {
 
         @Test
-        @DisplayName("GDR-FORMS-3: a per-document kind stores data, fragments and parts under <collection>/<ulid>/")
-        void perDocumentPaths() {
+        @DisplayName("GDR-FORMS-3: a document stores its data, parts, fragments and files under <collection>/<id>/")
+        void documentPaths() {
             var collection = name();
             var ulid = name();
             var fragment = name();
             var layout = layout(perDocument(collection));
 
             assertAll(
+                    () -> assertEquals(FormsResult.ok(collection + "/" + ulid), layout.directory(ulid),
+                            "the directory of the document"),
                     () -> assertEquals(FormsResult.ok(collection + "/" + ulid + "/document.yaml"), layout.document(ulid),
                             "the structured fields"),
                     () -> assertEquals(FormsResult.ok(collection + "/" + ulid + "/narrative/" + fragment + ".adoc"),
                             layout.narrative(ulid, fragment), "a free-text fragment"),
-                    () -> assertEquals(FormsResult.ok(collection + "/" + ulid + "/details.yaml"),
-                            layout.part(ulid, "details"), "a split part"));
+                    () -> assertEquals(FormsResult.ok(collection + "/" + ulid + "/parts/details.yaml"),
+                            layout.part(ulid, "details"), "a split part, below parts/"));
         }
 
         @Test
-        @DisplayName("GDR-FORMS-3: a numbered kind stores <collection>/<number>.yaml and <collection>/.counter")
+        @DisplayName("GDR-FORMS-3: an entry of a numbered kind is a directory like a document, beside <collection>/.counter")
         void numberedPaths() {
             var collection = name();
             var number = "R-" + Generators.integers(100, 999).next();
-            var layout = layout(numbered(collection));
+            var fragment = name();
+            var layout = layout(numberedWithTemplate(collection));
 
             assertAll(
-                    () -> assertEquals(FormsResult.ok(collection + "/" + number + ".yaml"), layout.entry(number),
-                            "the entry file"),
+                    () -> assertEquals(FormsResult.ok(collection + "/" + number), layout.directory(number),
+                            "the directory of the entry"),
+                    () -> assertEquals(FormsResult.ok(collection + "/" + number + "/document.yaml"),
+                            layout.document(number), "the structured fields of the entry"),
+                    () -> assertEquals(FormsResult.ok(collection + "/" + number + "/parts/details.yaml"),
+                            layout.part(number, "details"), "a split part of the entry"),
+                    () -> assertEquals(FormsResult.ok(collection + "/" + number + "/narrative/" + fragment + ".adoc"),
+                            layout.narrative(number, fragment), "a free-text fragment of the entry"),
+                    () -> assertEquals(FormsResult.ok(collection + "/" + number + "/report.adoc"),
+                            layout.output(number), "the generated output of the entry"),
                     () -> assertEquals(collection + "/.counter", layout.counter(), "the counter file"));
         }
 
         @Test
-        @DisplayName("GDR-FORMS-4: the generated output is <collection>/<ulid>/report.adoc or <collection>/<number>.adoc")
+        @DisplayName("GDR-FORMS-3: an attached file is <collection>/<id>/files/<ulid>.<ext>, without a name of the user")
+        void filePaths() {
+            var collection = name();
+            var id = name();
+            var attachment = Ulid.next();
+            var layout = layout(perDocument(collection));
+
+            assertAll(
+                    () -> assertEquals(FormsResult.ok(collection + "/" + id + "/files/" + attachment + ".pdf"),
+                            layout.file(id, attachment, "pdf"), "with its extension"),
+                    () -> assertEquals(FormsResult.ok(collection + "/" + id + "/files/" + attachment),
+                            layout.file(id, attachment, null), "without an extension"),
+                    () -> assertEquals(FormsResult.of(FormsOutcome.INVALID, "attachment: not a ULID"),
+                            layout.file(id, name(), "pdf"), "an attachment that is no ULID names the argument"),
+                    () -> assertAll(Stream.of("", "PDF", "tar.gz", "a/b", "abcdefghijk", "p df").<Executable>map(
+                            extension -> () -> assertEquals(FormsResult.of(FormsOutcome.INVALID,
+                                            "extension: not one to ten characters of [a-z0-9]"),
+                                    layout.file(id, attachment, extension), "extension '" + extension + "'"))),
+                    () -> assertInvalid("id", layout.file("a/b", attachment, "pdf")));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-4: the generated output is <collection>/<id>/report.adoc for a kind with a template")
         void outputPaths() {
             var collection = name();
             var ulid = name();
             var number = "R-" + Generators.integers(100, 999).next();
             var perDocument = layout(perDocument(collection));
             var numbered = layout(numberedWithTemplate(collection));
+            var withoutTemplate = layout(numbered(collection));
 
             assertAll(
                     () -> assertEquals(FormsResult.ok(collection + "/" + ulid + "/report.adoc"), perDocument.output(ulid),
                             "the output of a document"),
-                    () -> assertEquals(FormsResult.ok(collection + "/" + number + ".adoc"), numbered.entryOutput(number),
-                            "the output of an entry"),
+                    () -> assertEquals(FormsResult.ok(collection + "/" + number + "/report.adoc"),
+                            numbered.output(number), "the output of an entry"),
                     () -> assertTrue(perDocument.hasOutput(), "a per-document kind has a template"),
-                    () -> assertFalse(layout(numbered(collection)).hasOutput(), "a numbered kind may have none"));
-        }
-
-        @Test
-        @DisplayName("GDR-FORMS-4: an output of a segment that is no name segment is INVALID, a kind without output refused")
-        void refusedOutput() {
-            var perDocument = layout(perDocument(name()));
-            var numbered = layout(numberedWithTemplate(name()));
-            var withoutTemplate = layout(numbered(name()));
-            var number = name();
-
-            assertAll(
-                    () -> assertAll(REFUSED.stream().<Executable>map(segment -> () -> assertAll("segment '" + segment + "'",
-                            () -> assertInvalid("ulid", perDocument.output(segment)),
-                            () -> assertInvalid("number", numbered.entryOutput(segment))))),
-                    () -> assertThrows(IllegalStateException.class, () -> withoutTemplate.entryOutput(number),
-                            "a numbered kind without a template has no output"),
-                    () -> assertThrows(IllegalStateException.class, () -> numbered.output(number),
-                            "a numbered kind has no document output"),
-                    () -> assertThrows(IllegalStateException.class, () -> perDocument.entryOutput(number),
-                            "a per-document kind has no entry output"));
+                    () -> assertFalse(withoutTemplate.hasOutput(), "a numbered kind may have none"),
+                    () -> assertThrows(IllegalStateException.class, () -> withoutTemplate.output(number),
+                            "a kind without a template has no output"));
         }
 
         @Test
         @DisplayName("GDR-FORMS-3: a segment that is empty, holds a slash or starts with a dot is INVALID")
         void refusedSegments() {
             var perDocument = layout(perDocument(name()));
-            var numbered = layout(numbered(name()));
+            var numbered = layout(numberedWithTemplate(name()));
             var valid = name();
 
             assertAll(REFUSED.stream().<Executable>map(segment -> () -> assertAll("segment '" + segment + "'",
-                    () -> assertInvalid("ulid", perDocument.document(segment)),
-                    () -> assertInvalid("ulid", perDocument.narrative(segment, valid)),
+                    () -> assertInvalid("id", perDocument.directory(segment)),
+                    () -> assertInvalid("id", perDocument.document(segment)),
+                    () -> assertInvalid("id", perDocument.narrative(segment, valid)),
                     () -> assertInvalid("name", perDocument.narrative(valid, segment)),
-                    () -> assertInvalid("ulid", perDocument.part(segment, "details")),
-                    () -> assertInvalid("number", numbered.entry(segment)))));
+                    () -> assertInvalid("id", perDocument.part(segment, "details")),
+                    () -> assertInvalid("id", perDocument.output(segment)),
+                    () -> assertInvalid("id", numbered.document(segment)),
+                    () -> assertInvalid("id", numbered.output(segment)))));
         }
 
         @Test
@@ -179,20 +200,11 @@ class DocumentLayoutTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-3: per-document paths on a numbered kind and entry paths on a per-document kind are refused")
-        void wrongKind() {
+        @DisplayName("GDR-FORMS-3: only a numbered kind has a counter")
+        void counterOfANumberedKindOnly() {
             var perDocument = layout(perDocument(name()));
-            var numbered = layout(numbered(name()));
-            var ulid = name();
-            var fragment = name();
-            var number = name();
 
-            assertAll(
-                    () -> assertThrows(IllegalStateException.class, () -> numbered.document(ulid)),
-                    () -> assertThrows(IllegalStateException.class, () -> numbered.narrative(ulid, fragment)),
-                    () -> assertThrows(IllegalStateException.class, () -> numbered.part(ulid, "details")),
-                    () -> assertThrows(IllegalStateException.class, () -> perDocument.entry(number)),
-                    () -> assertThrows(IllegalStateException.class, perDocument::counter));
+            assertThrows(IllegalStateException.class, perDocument::counter, "a per-document kind has no counter");
         }
 
         @Test
@@ -208,22 +220,21 @@ class DocumentLayoutTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-3: a split property stored as document.yaml is refused, an ordinary part is not")
+        @DisplayName("GDR-FORMS-3: a split property named document is a part like any other, below parts/")
         void splitPropertyNamedDocument() {
             var kind = perDocument(name());
-            var clashing = SchemaValidatorTest.schema("""
+            var schema = SchemaValidatorTest.schema("""
                     { "properties": { "document": { "type": "object", "gdr-split": true } } }
                     """);
-            var ordinary = SchemaValidatorTest.schema(SchemaValidatorTest.SCHEMA);
             var ulid = name();
 
-            var refused = assertThrows(IllegalArgumentException.class, () -> new DocumentLayout(kind, clashing),
-                    "the part would overwrite the document");
+            var layout = new DocumentLayout(kind, schema);
+
             assertAll(
-                    () -> assertEquals("gdr-split: a split property stored as document.yaml", refused.getMessage(),
-                            "the reason names no value"),
-                    () -> assertEquals(FormsResult.ok(kind.collection() + "/" + ulid + "/details.yaml"),
-                            new DocumentLayout(kind, ordinary).part(ulid, "details"), "details stays a valid part"));
+                    () -> assertEquals(FormsResult.ok(kind.collection() + "/" + ulid + "/parts/document.yaml"),
+                            layout.part(ulid, "document"), "the part does not meet the file of the document"),
+                    () -> assertEquals(FormsResult.ok(kind.collection() + "/" + ulid + "/document.yaml"),
+                            layout.document(ulid), "which stays where it is"));
         }
 
         @Test
@@ -238,6 +249,26 @@ class DocumentLayoutTest {
                     "the part has no path");
             assertEquals("gdr-split: a split property that is no name segment", refused.getMessage(),
                     "the reason names no value");
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-3: an index contributor reads every file of a document but an attached one")
+        void attachedFilesAreNotRead() {
+            var collection = name();
+            var id = name();
+            var layout = layout(perDocument(collection));
+            var attached = collection + "/" + id + "/files/" + Ulid.next() + ".pdf";
+
+            assertAll(
+                    () -> assertFalse(layout.isRead(attached), "an attached file is not read"),
+                    () -> assertTrue(layout.isRead(collection + "/" + id + "/document.yaml"), "the fields are"),
+                    () -> assertTrue(layout.isRead(collection + "/" + id + "/parts/files.yaml"), "a part is"),
+                    () -> assertTrue(layout.isRead(collection + "/" + id + "/narrative/files/" + name() + ".adoc"),
+                            "a directory named files elsewhere in the document is"),
+                    () -> assertTrue(layout.isRead(collection + "/files/" + name()),
+                            "a document whose id is files is"),
+                    () -> assertTrue(layout.isRead(name() + "/" + id + "/files/" + name()),
+                            "a path of another collection is left to its contributor"));
         }
     }
 

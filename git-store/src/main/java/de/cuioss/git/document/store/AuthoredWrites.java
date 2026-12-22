@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.store;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -23,6 +24,8 @@ import java.util.Objects;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.core.RepositoryReader;
+import org.eclipse.jgit.lib.ObjectId;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -117,7 +120,38 @@ final class AuthoredWrites {
      */
     StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, Map<String, BinaryRef> binaries,
             String message) {
-        return draft(caller, key, edits, binaries, message, false);
+        return draft(caller, key, edits, binaries, Map.of(), message, false);
+    }
+
+    /**
+     * Writes a draft onto the files the caller read; see
+     * {@link Binaries#draft(Caller, DocumentKey, List, Map, Map, String)}.
+     *
+     * @param caller          the caller
+     * @param key             the document or entry
+     * @param edits           the edits
+     * @param binaries        the upload per path
+     * @param expectedBlobIds the full blob id the caller read per path, the zero id for a path read as absent
+     * @param message         the commit message
+     * @return the result of the draft, the non-success of the directory, or {@link StoreOutcome#MALFORMED} for an
+     *         expected blob id that is no full object id or an expected path that is no path of a repository
+     * @throws NullPointerException if an argument, a path or an expected blob id is {@code null}; an exception of the
+     *                              directory propagates unchanged
+     */
+    StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits, Map<String, BinaryRef> binaries,
+            Map<String, String> expectedBlobIds, String message) {
+        Map<String, ObjectId> expected = new HashMap<>();
+        for (Map.Entry<String, String> expectation : Map.copyOf(
+                Objects.requireNonNull(expectedBlobIds, "expectedBlobIds")).entrySet()) {
+            if (!RepositoryReader.isRepositoryPath(expectation.getKey())) {
+                return StoreResult.of(StoreOutcome.MALFORMED, Binaries.INVALID_EXPECTED_PATH);
+            }
+            if (!ObjectId.isId(expectation.getValue())) {
+                return StoreResult.of(StoreOutcome.MALFORMED, ExplicitSave.INVALID_EXPECTED_BLOB_ID);
+            }
+            expected.put(expectation.getKey(), ObjectId.fromString(expectation.getValue()));
+        }
+        return draft(caller, key, edits, binaries, expected, message, false);
     }
 
     /**
@@ -134,7 +168,7 @@ final class AuthoredWrites {
      */
     StoreResult<String> newDraft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
             Map<String, BinaryRef> binaries, String message) {
-        return draft(caller, key, edits, binaries, message, true);
+        return draft(caller, key, edits, binaries, Map.of(), message, true);
     }
 
     /**
@@ -166,7 +200,7 @@ final class AuthoredWrites {
     }
 
     private StoreResult<String> draft(Caller caller, DocumentKey key, List<GitTreeEdit> edits,
-            Map<String, BinaryRef> binaries, String message, boolean onlyNew) {
+            Map<String, BinaryRef> binaries, Map<String, ObjectId> expected, String message, boolean onlyNew) {
         Objects.requireNonNull(caller, CALLER);
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(edits, "edits");
@@ -177,7 +211,7 @@ final class AuthoredWrites {
             return new StoreResult<>(author.outcome(), null, author.detail());
         }
         Author resolved = Objects.requireNonNull(author.value());
-        return writes.draft(resolved, key, edits, binaries, message, onlyNew);
+        return writes.draft(resolved, key, new CloneWrites.DraftContent(edits, binaries, expected), message, onlyNew);
     }
 
     /**

@@ -29,12 +29,13 @@ import de.cuioss.git.document.store.Ulid;
  * <p>
  * A new document of a per-document kind is stored under a ULID from the first draft on: {@link #newKey(Kind)} returns
  * its key, whose id names its working branch, its versions and its data directory. A new entry of a numbered kind starts
- * under a ULID too, the key of its draft; it receives its readable running number on its first save, inside the
- * per-attempt step of that save, from the counter file {@code <collection>/.counter} of the attempt's tip: the next
- * counter formatted by {@link #number(Numbering, long)} names the entry file, and the advanced counter is written in the
- * same commit. Two creators that read the same counter race on the collection branch; the compare-and-swap of the store
- * refuses the loser's push, and its re-applied attempt reads the winner's counter and takes the next number, so no two
- * entries receive the same number. {@link #isAssigned(Kind, DocumentKey)} tells a key that carries its running number
+ * under a ULID too, the key of its draft and the name of its directory until then; it receives its readable running
+ * number on its first save, inside the per-attempt step of that save, from the counter file
+ * {@code <collection>/.counter} of the attempt's tip: the next counter formatted by {@link #number(Numbering, long)}
+ * names the directory of the entry, to which the directory of the draft is moved, and the advanced counter is written
+ * in the same commit. Two creators that read the same counter race on the collection branch; the compare-and-swap of
+ * the store refuses the loser's push, and its re-applied attempt reads the winner's counter and takes the next number,
+ * so no two entries receive the same number. {@link #isAssigned(Kind, DocumentKey)} tells a key that carries its running number
  * from the ULID key of a draft. {@link Ulid#next()} is the only source of an id.
  *
  * @since 0.1

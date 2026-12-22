@@ -249,13 +249,25 @@ class DeadlinesTest {
         }
 
         @Test
+        @DisplayName("GDR-FORMS-3: the contributor reads the fields of a document, not its attached files")
+        void readsNoAttachedFile() {
+            var key = document();
+            var contributor = deadlines.contributor();
+
+            assertAll(
+                    () -> assertFalse(contributor.reads(directory(key) + "files/" + Ulid.next()),
+                            "an attached file is not read into memory"),
+                    () -> assertTrue(contributor.reads(directory(key) + DocumentLayout.DOCUMENT_FILE), "the fields"));
+        }
+
+        @Test
         @DisplayName("GDR-FORMS-6: the contributor keeps the state and the named string fields, nothing else")
         void keepsStateAndNamedFields() {
             var key = document();
             Map<String, @Nullable Object> data = new LinkedHashMap<>();
             data.put("title", "A title");
             data.put("owner", "p-owner");
-            data.put("state", "approved");
+            data.put("gdr", Map.of("state", "approved"));
             data.put(REVIEW_BY, "2026-12-01");
 
             var entry = deadlines.contributor().contribute(file(key, fields(data)));
@@ -272,12 +284,12 @@ class DeadlinesTest {
         void withoutTheField() {
             var key = document();
             Map<String, @Nullable Object> withNumber = new LinkedHashMap<>();
-            withNumber.put("state", "approved");
+            withNumber.put("gdr", Map.of("state", "approved"));
             withNumber.put(REVIEW_BY, 20261201L);
 
             assertAll(
                     () -> assertEquals(new Deadlines.Entry("approved", Map.of(), Set.of()),
-                            deadlines.contributor().contribute(file(key, fields(Map.of("state", "approved")))),
+                            deadlines.contributor().contribute(file(key, fields(Map.of("gdr", Map.of("state", "approved"))))),
                             "no field"),
                     () -> assertEquals(new Deadlines.Entry("approved", Map.of(), Set.of()),
                             deadlines.contributor().contribute(file(key, fields(withNumber))), "a number"));
@@ -288,7 +300,7 @@ class DeadlinesTest {
         void stateAndUnreadable() {
             var key = document();
             Map<String, @Nullable Object> numberState = new LinkedHashMap<>();
-            numberState.put("state", 3L);
+            numberState.put("gdr", Map.of("state", 3L));
 
             assertAll(
                     () -> assertEquals(new Deadlines.Entry("draft", Map.of(), Set.of()),
@@ -434,7 +446,7 @@ class DeadlinesTest {
             Map<String, @Nullable Object> numberState = new LinkedHashMap<>();
             numberState.put("title", "First");
             numberState.put("owner", "owner");
-            numberState.put("state", 3L);
+            numberState.put("gdr", Map.of("state", 3L));
             var earlier = DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
                     Map.of(path, new YamlDocumentCodec(DocumentTransitionsTest.schema())
                             .encode(new LinkedHashMap<>(numberState))), main);
@@ -590,7 +602,7 @@ class DeadlinesTest {
             if (relevant != null) {
                 Map<String, @Nullable Object> triage = new LinkedHashMap<>();
                 triage.put("relevant", relevant);
-                files.put(directory(key) + "triage.yaml", new YamlDocumentCodec(splitSchema()).part("triage")
+                files.put(directory(key) + "parts/triage.yaml", new YamlDocumentCodec(splitSchema()).part("triage")
                         .encode(triage));
             }
             return files;
@@ -606,7 +618,7 @@ class DeadlinesTest {
         void contributorEvaluatesWhen() {
             var key = document();
             Map<String, byte[]> undecodable = new LinkedHashMap<>(files(key, null));
-            undecodable.put(directory(key) + "triage.yaml", bytes("relevant: [\n"));
+            undecodable.put(directory(key) + "parts/triage.yaml", bytes("relevant: [\n"));
 
             assertAll(
                     () -> assertEquals(new Deadlines.Entry("review", Map.of(), Set.of()),

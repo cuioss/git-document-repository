@@ -355,7 +355,7 @@ final class TransitionSave {
         if (context.numbered()) {
             FormsResult<Boolean> holds;
             try {
-                holds = context.versionHolds(version.commitId(), context.documentPath(key), savedCommitId);
+                holds = context.versionHolds(version.commitId(), key, savedCommitId);
             } catch (ReadFailure e) {
                 return TransitionOutcomes.readFailed(e, allocated);
             }

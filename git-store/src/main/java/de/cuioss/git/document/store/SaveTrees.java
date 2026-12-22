@@ -477,6 +477,40 @@ final class SaveTrees {
             }
         }
 
+        /**
+         * The put that writes the file the produced tree holds at a path at another path, for a move of a step
+         * ({@link SaveStep.Edits#moves()}): with the mode of the file and by its blob id, the id the draft's put by id
+         * carries or the id the tip holds, so no blob is read; a put of content keeps its content.
+         *
+         * @param from the repository-relative path of the file
+         * @param to   the repository-relative path it is put at
+         * @return the put, or empty when the produced tree holds no file at {@code from}, also for a directory and a
+         *         gitlink
+         * @throws UncheckedIOException if a tree of the tip cannot be read
+         */
+        Optional<GitTreeEdit> relocated(String from, String to) {
+            GitTreeEdit edit = edits.get(from);
+            if (edit instanceof GitTreeEdit.Put put) {
+                return Optional.of(new GitTreeEdit.Put(to, put.content(), put.mode()));
+            }
+            if (edit instanceof GitTreeEdit.PutBlob putBlob) {
+                return Optional.of(new GitTreeEdit.PutBlob(to, putBlob.blobId(), putBlob.mode()));
+            }
+            if (edit != null || replaced(from) || becameDirectory(from) || base == null || from.isEmpty()) {
+                return Optional.empty();
+            }
+            try (ObjectReader objects = repository.newObjectReader()) {
+                // a directory is no file, and a gitlink names a commit of another repository
+                return RepositoryReader.findEntry(objects, from, base.getTree())
+                        .filter(found -> !FileMode.TREE.equals(found.rawMode())
+                                && !FileMode.GITLINK.equals(found.rawMode()))
+                        .map(found -> new GitTreeEdit.PutBlob(to, found.objectId().name(),
+                                DocumentFinalization.mode(found.rawMode())));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
         @Override
         public List<String> paths(String directory) {
             Objects.requireNonNull(directory, DIRECTORY);
