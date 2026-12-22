@@ -42,8 +42,8 @@ import org.jspecify.annotations.Nullable;
  * GDR-FORMS-7, GDR-FORMS-8, GDR-FORMS-9, GDR-FORMS-13).
  * <p>
  * {@link #perform} looks the transition up in the current state of the document, the field {@code gdr.state}
- * of {@value DocumentLayout#DOCUMENT_FILE} or the entry file on the local target branch (else {@code main}); a missing
- * file or field is the initial state of the workflow. A transition the workflow does not have, or whose {@code from} is
+ * of {@value DocumentLayout#DOCUMENT_FILE} of the document or entry on the local target branch (else {@code main});
+ * a missing file or field is the initial state of the workflow. A transition the workflow does not have, or whose {@code from} is
  * not the current state, is {@link FormsOutcome#TRANSITION_REFUSED}, except the resumption of a finalize described
  * below. For a transition whose {@link Transition#verifyIdentity()} is {@code true}, the {@link IdentityVerifier} of
  * the application is called once, with a {@link VerificationRequest}, after the lookup and before anything is written,
@@ -125,8 +125,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A new entry of a numbered kind is drafted under the ULID key of {@link RunningNumbers#newKey(Kind)} and receives its
  * running number on its first {@code save} or {@code finalize} (GDR-FORMS-9): the step of every attempt reads the counter
- * of the attempt's tip, takes the next number and writes the entry file, the advanced counter and the output under that
- * number in the one save commit, which the compare-and-swap of the store pushes, so two concurrent creators never
+ * of the attempt's tip, takes the next number, moves the directory of the draft to the directory of that number, with
+ * its parts, fragments and attached files, and writes the advanced counter and the output in the one save commit, which
+ * the compare-and-swap of the store pushes, so two concurrent creators never
  * receive the same number. {@link Result.Performed#key()} then holds the key of the number, the key the caller uses from
  * then on; a finalize finalizes the entry under it. When that save succeeded and its finalize failed or created no
  * version of the saved state, {@link Result.NotPerformed#allocatedKey()} holds the key of the number: the caller retries

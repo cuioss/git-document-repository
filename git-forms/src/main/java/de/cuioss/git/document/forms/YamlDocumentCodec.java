@@ -65,7 +65,7 @@ public final class YamlDocumentCodec implements Codec<Map<String, @Nullable Obje
     private final Shape shape;
 
     /**
-     * Creates the codec of the documents or entries of a kind: {@code document.yaml} or {@code <number>.yaml}.
+     * Creates the codec of the documents or entries of a kind: the file {@code document.yaml} of each.
      *
      * @param schema the schema of the kind
      * @throws NullPointerException if {@code schema} is {@code null}
@@ -83,7 +83,7 @@ public final class YamlDocumentCodec implements Codec<Map<String, @Nullable Obje
      * Returns the codec of a split part, ordered by the sub-schema of its property.
      *
      * @param property a property the schema marks with {@value FormSchema#SPLIT}
-     * @return the codec of the part file {@code <property>.yaml}
+     * @return the codec of the part file {@code parts/<property>.yaml}
      * @throws NullPointerException     if {@code property} is {@code null}
      * @throws IllegalArgumentException if the property is no split part of the schema
      */

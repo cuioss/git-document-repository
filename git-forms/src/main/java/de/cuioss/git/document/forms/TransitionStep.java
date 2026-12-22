@@ -81,7 +81,7 @@ import org.jspecify.annotations.Nullable;
  * {@link #check(Attempt)} of an unchanged save and {@link #checkSaved(Attempt)} of a resumed finalize, apply the same
  * gate. On success it returns the edit of the file
  * and, for a kind with a template, the output regenerated from exactly these data and the fragments of the attempt:
- * the output ({@value DocumentLayout#OUTPUT_FILE} of a document, {@code <collection>/<number>.adoc} of an entry) is the
+ * the output ({@value DocumentLayout#OUTPUT_FILE} in the directory of the document or entry) is the
  * one file of the layout that is never merged, so stale or foreign content at its path is replaced by every save. On a
  * refusal it captures the outcome and the findings for {@link DocumentTransitions}, because a
  * {@link SaveStep.Refusal} carries no text; each attempt starts with a fresh capture, so a re-applied attempt never
@@ -89,9 +89,11 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * For a new entry of a numbered kind, whose key is the ULID of its draft, the step allocates the running number on
  * every attempt (GDR-FORMS-9): it reads the counter file of the attempt's tip ({@link CounterCodec}, an absent file
- * counting 0), takes the next number ({@link RunningNumbers#number(Numbering, long)}), writes the merged file as the
- * entry file of that number, deletes the file of the ULID key, writes the advanced counter and, with a template, the
- * output of the number, all in the one save commit, and records the number for {@link DocumentTransitions}. The commit
+ * counting 0), takes the next number ({@link RunningNumbers#number(Numbering, long)}), writes the merged file as
+ * {@value DocumentLayout#DOCUMENT_FILE} in the directory of that number, moves every other file of the directory of the
+ * ULID key there by its blob id (parts, fragments, attached files), deletes the file of the ULID key, writes the
+ * advanced counter and, with a template, the output of the number, all in the one save commit, and records the number
+ * for {@link DocumentTransitions}. The commit
  * is pushed with the compare-and-swap lease of the collection branch, so of two creators that read the same counter one
  * loses the push, and its re-applied attempt reads the winner's counter and takes the next number. A counter that
  * cannot be read, is exhausted, needs more digits than the numbering has, or names an entry the tip already holds
@@ -149,7 +151,7 @@ final class TransitionStep implements SaveStep {
      * @param persons      the person directory that decides about a newly entered person field
      * @param unit        the ULID of the document, the running number of the entry, or the ULID of the draft of a new
      *                     entry
-     * @param documentPath the path of {@value DocumentLayout#DOCUMENT_FILE} or of the entry file of {@code unit}
+     * @param documentPath the path of {@value DocumentLayout#DOCUMENT_FILE} of {@code unit}
      * @param base         the decoded file the draft started from, empty when there was none (see {@link StateMerge})
      * @param allocation   the layout and numbering of a numbered kind when {@code unit} is the ULID of a new entry,
      *                     which receives its running number on every attempt; {@code null} otherwise
@@ -268,8 +270,9 @@ final class TransitionStep implements SaveStep {
 
     /**
      * Allocates the running number of a new entry on this attempt (GDR-FORMS-9): the counter of the attempt's tip, absent
-     * read as 0, advanced by one and formatted; the merged file is written as the entry file of that number, the file of
-     * the ULID draft key is deleted, and the advanced counter is written beside it, all in the one save commit. A
+     * read as 0, advanced by one and formatted; the merged file is written into the directory of that number, every other
+     * file of the directory of the ULID draft key is moved there, the file of the ULID draft key is deleted, and the
+     * advanced counter is written, all in the one save commit. A
      * re-applied attempt reads the counter of its new tip again.
      */
     private Outcome allocate(Attempt attempt, Allocation numbering, byte[] content) {
@@ -679,7 +682,7 @@ final class TransitionStep implements SaveStep {
     /**
      * What the allocation of a running number needs (GDR-FORMS-9).
      *
-     * @param layout    the layout of the numbered kind: the counter file, the entry files and the outputs
+     * @param layout    the layout of the numbered kind: the counter file and the directories of the entries
      * @param numbering the numbering of the kind
      */
     record Allocation(DocumentLayout layout, Numbering numbering) {

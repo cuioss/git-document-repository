@@ -128,7 +128,7 @@ final class TransitionContext {
      * The path of the file of a document or entry.
      *
      * @param key the document or entry, of the collection of the kind
-     * @return the repository-relative path of {@value DocumentLayout#DOCUMENT_FILE} or of the entry file
+     * @return the repository-relative path of {@value DocumentLayout#DOCUMENT_FILE} in its directory
      */
     String documentPath(DocumentKey key) {
         return Objects.requireNonNull(layout.document(key.id()).value(), "a key holds a valid name segment");

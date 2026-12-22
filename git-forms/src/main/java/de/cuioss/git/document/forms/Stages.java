@@ -215,7 +215,8 @@ public final class Stages {
     /**
      * The value the index keeps for a document of the kind: its state and the status per stage, nothing else.
      *
-     * @param state  the current state, or {@code null} when a file cannot be decoded or its {@code state} is no string
+     * @param state  the current state, or {@code null} when a file cannot be decoded or its {@code gdr.state} is no
+     *               string
      * @param status the status per stage name, in the order of the workflow
      * @since 0.1
      */

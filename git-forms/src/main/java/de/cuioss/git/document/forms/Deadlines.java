@@ -124,7 +124,7 @@ public final class Deadlines {
      * keeps its state and the values of the fields the {@code field} rules name, each only when it is a string. When a
      * deadline of the workflow declares {@code when}, it also joins the document with its parts and keeps the positions
      * of the deadlines whose condition does not hold for those data (GDR-FORMS-6). A document without its file is left
-     * out; a file or a part that cannot be decoded, or whose {@code state} is no string, is kept as
+     * out; a file or a part that cannot be decoded, or whose {@code gdr.state} is no string, is kept as
      * {@link Entry#unreadable()}, so that {@link #due} reports it.
      *
      * @return the contributor
@@ -296,7 +296,7 @@ public final class Deadlines {
      * The instant a document entered its current state: the commit time of the oldest commit of the trailing run of
      * commits that changed its file and whose file holds the state. Empty when no commit of the source holds the file.
      * The run ends at a commit without the file or whose file holds another state; a version of the file that cannot
-     * be read, or whose {@code state} is no string, ends the call with the result of
+     * be read, or whose {@code gdr.state} is no string, ends the call with the result of
      * {@link TransitionStep#readState}, the passed-on {@link StoreOutcome#MALFORMED}.
      */
     private FormsResult<Optional<Instant>> entered(Repository clone, CloneReader files, DocumentKey key,
@@ -465,8 +465,8 @@ public final class Deadlines {
      * {@code field} rules of the workflow name and the positions of the deadlines whose {@code when} does not hold,
      * nothing else.
      *
-     * @param state      the current state, or {@code null} when the file cannot be decoded or its {@code state} is no
-     *                   string
+     * @param state      the current state, or {@code null} when the file cannot be decoded or its {@code gdr.state}
+     *                   is no string
      * @param fields     the string value of every field a {@code field} rule names that the document holds as a string
      * @param notHolding the positions in {@link Workflow#deadlines()}, counted from 0, of the deadlines whose condition
      *                   does not hold for the document, which give it no deadline (GDR-FORMS-6)
