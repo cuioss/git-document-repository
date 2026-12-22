@@ -31,6 +31,7 @@ import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TypedLink;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -501,7 +502,7 @@ final class TransitionStep implements SaveStep {
             List<SchemaValidator.FormatAnnotation> formats) {
         List<Violation> violations = new ArrayList<>();
         for (LinkFields.Field field : LinkFields.collect(values, formats, LinkFields.LINK_FORMAT)) {
-            FormsResult<TypedLink> parsed = TypedLink.parse(field.text());
+            StoreResult<TypedLink> parsed = TypedLink.parse(field.text());
             if (!parsed.isOk()) {
                 violations.add(new Violation(field.pointer(), Objects.requireNonNull(parsed.detail())));
                 continue;

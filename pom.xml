@@ -83,6 +83,7 @@
         <module>git-core</module>
         <module>git-directory</module>
         <module>git-forms</module>
+        <module>git-messaging</module>
         <module>git-store</module>
         <module>git-testing</module>
         <module>git-timestamp</module>
