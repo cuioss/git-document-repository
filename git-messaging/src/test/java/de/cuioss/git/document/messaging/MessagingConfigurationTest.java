@@ -97,6 +97,7 @@ class MessagingConfigurationTest {
 
         var configuration = read(section("channels", channels));
 
+        Map<CommunicationType, String> mapped = configuration.channels();
         assertAll("the mapping",
                 () -> assertEquals(Map.of(CommunicationType.of("teams"), "chat", CommunicationType.of("sms"), "chat",
                         CommunicationType.INTERNAL, "inbox"), configuration.channels(), "each type and its channel"),
@@ -104,7 +105,7 @@ class MessagingConfigurationTest {
                                 CommunicationType.INTERNAL), List.copyOf(configuration.channels().keySet()),
                         "in configuration order"),
                 () -> assertThrows(UnsupportedOperationException.class,
-                        () -> configuration.channels().put(CommunicationType.EMAIL, "mail"), "immutable"));
+                        () -> mapped.put(CommunicationType.EMAIL, "mail"), "immutable"));
     }
 
     static Stream<Arguments> refused() {

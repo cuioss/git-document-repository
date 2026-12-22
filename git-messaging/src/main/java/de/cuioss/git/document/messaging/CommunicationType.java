@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
 public record CommunicationType(String id) {
 
     /** The form of an id: letters, digits, underscores and hyphens. */
-    public static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]+");
+    public static final Pattern ID_FORM = Pattern.compile("[A-Za-z0-9_-]+");
 
     /** The type of the application-local channel, with the id {@code internal}. */
     public static final CommunicationType INTERNAL = new CommunicationType("internal");
@@ -51,8 +51,8 @@ public record CommunicationType(String id) {
      */
     public CommunicationType {
         Objects.requireNonNull(id, "id");
-        if (!ID.matcher(id).matches()) {
-            throw new IllegalArgumentException("communication type: id: not of the form " + ID.pattern());
+        if (!ID_FORM.matcher(id).matches()) {
+            throw new IllegalArgumentException("communication type: id: not of the form " + ID_FORM.pattern());
         }
     }
 

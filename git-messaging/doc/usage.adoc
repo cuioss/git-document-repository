@@ -138,9 +138,16 @@ retries nothing: the application decides from the reports whether to send again.
 
 === Reach a recipient who lacks the requested type
 
-Nothing to do: with the default `messaging.fallback`, a recipient without a contact of the requested type receives
-the message by e-mail, else in the inbox. The report is `DELIVERED_BY_FALLBACK` and names both types
-(`MessagingFallbackTest.recipientWithoutRequestedTypeIsReachedByFallback`).
+The fallback needs no call of its own. With the default `messaging.fallback`, a recipient without a contact of the
+requested type is tried by e-mail, else in the inbox. The report of a delivery is `DELIVERED_BY_FALLBACK` and names
+both types (`MessagingFallbackTest.recipientWithoutRequestedTypeIsReachedByFallback`).
+
+The fallback is an attempt, so read the report:
+
+* The requested type needs a mapped channel. Without one the report is `NO_CHANNEL`, and no fallback runs.
+* A step of the chain is tried only when it has a mapped channel and, unless it is `internal`, the recipient has a
+  contact of it. A chain without such a step is `NO_ADDRESS`.
+* A step whose channel already serves the recipient ends the chain as `DROPPED`.
 
 Set `messaging.fallback: []` to turn the fallback off. The report is then `NO_ADDRESS`
 (`MessagingFallbackTest.emptyFallbackTurnsItOff`).
@@ -173,6 +180,10 @@ Source: `SendReceiptTest.holdsDeliveriesBeforeChannelException`.
 
 An exception of a channel or of the directory leaves `send` unchanged, and the result is lost with it. The receipt
 holds every report known by then, in the order the outcomes became known.
+
+A send knows nothing of an earlier one. A type sent again may fall back onto a channel the receipt already reports a
+delivery over. To exclude a second delivery over one channel, send again through a `Messaging` opened with
+`messaging.fallback: []`.
 
 [#_outcomes]
 == Outcomes
@@ -219,6 +230,8 @@ git-messaging].
 
 * Subject and text of a body: together at most 64 KiB in UTF-8 (`MessageBody.MAX_BYTES`).
 * One delivery per recipient and channel in a send.
+* The channel mapped to `internal` receives the sender's `Caller` and the `Attestation` with every delivery of that
+  type. Map `internal` only to a channel that is to receive them.
 * A send runs on the caller's thread and calls one channel after the other.
 
 == Known gaps

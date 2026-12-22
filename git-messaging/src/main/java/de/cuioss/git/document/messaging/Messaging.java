@@ -22,8 +22,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 
@@ -154,23 +156,39 @@ public final class Messaging {
      * @return {@link StoreOutcome#OK} with the channel of each mapped type, or {@link StoreOutcome#MALFORMED} when the
      *         id of a candidate cannot be read, or when no candidate or more than one candidate carries a mapped id
      */
+    /**
+     * Reads the id of a candidate. A candidate comes from outside the module, so its {@code id()} may return
+     * {@code null} against its contract; an exception it throws propagates.
+     *
+     * @param candidate the candidate
+     * @param idOf      the id of a candidate
+     * @return the id, or empty when {@code id()} returns {@code null}
+     */
+    private static Optional<String> readId(MessageChannel candidate, Function<MessageChannel, @Nullable String> idOf) {
+        return Optional.ofNullable(idOf.apply(candidate));
+    }
+
     private static StoreResult<Map<CommunicationType, MessageChannel>> select(Map<CommunicationType, String> mapping,
             List<MessageChannel> candidates) {
-        // the id of every candidate is read once, keyed by the instance
+        // the id of every candidate is read once, keyed by the instance; an instance given twice is one candidate
         Map<MessageChannel, String> ids = new IdentityHashMap<>();
         for (MessageChannel candidate : candidates) {
-            @Nullable String id = candidate.id();
-            if (id == null) {
+            if (ids.containsKey(candidate)) {
+                continue;
+            }
+            Optional<String> id = readId(candidate, MessageChannel::id);
+            if (id.isEmpty()) {
                 LOGGER.debug("The provider %s of %s has no id", candidate.getClass().getName(), SERVICE);
                 return StoreResult.of(StoreOutcome.MALFORMED, SERVICE + ": a provider id cannot be read");
             }
-            ids.put(candidate, id);
+            ids.put(candidate, id.get());
         }
         Map<CommunicationType, MessageChannel> selected = new LinkedHashMap<>();
         for (Map.Entry<CommunicationType, String> entry : mapping.entrySet()) {
             String key = MessagingConfiguration.KEY_CHANNELS + "." + entry.getKey().id();
-            List<MessageChannel> carrying = candidates.stream()
-                    .filter(candidate -> entry.getValue().equals(ids.get(candidate))).toList();
+            List<MessageChannel> carrying = ids.entrySet().stream()
+                    .filter(candidate -> entry.getValue().equals(candidate.getValue())).map(Map.Entry::getKey)
+                    .toList();
             if (carrying.isEmpty()) {
                 return StoreResult.of(StoreOutcome.MALFORMED, SERVICE + ": no provider with the id of " + key);
             }
@@ -293,8 +311,8 @@ public final class Messaging {
         if (sender.expectedPseudonym() != null && !pseudonym.equals(sender.expectedPseudonym())) {
             return refuseSend(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT, Caller.IDENTITY_CHANGED)));
         }
-        var dispatch = new Dispatch(persons, routes, sender.expecting(pseudonym), attestation, pseudonym, body,
-                linkTemplate.fill(Objects.requireNonNull(body.link())), receipt);
+        var dispatch = new Dispatch(persons, routes, new Sender(sender.expecting(pseudonym), attestation, pseudonym),
+                body, linkTemplate.fill(Objects.requireNonNull(body.link())), receipt);
         List<DeliveryReport> reports = new ArrayList<>();
         for (String recipient : to) {
             reports.addAll(dispatch.to(recipient, requested));

@@ -42,8 +42,9 @@ Design: xref:../../git-messaging/doc/design.adoc#GDR-MSG-2[GDR-MSG-2].
 * The sender, given as authority and subject, must be resolved to its pseudonym through `PersonDirectory`. A sender the
   directory gives no pseudonym for must end the call with the directory's outcome, nothing delivered.
 * A delivery of the type `INTERNAL` must carry the sender's authority and subject and the attestation.
-* An external channel, that of every other type, must receive the sender's pseudonym only: never authority, subject,
-  name or attestation.
+* A delivery of every other type must carry the sender's pseudonym only: never authority, subject, name or
+  attestation. A channel therefore receives them only for the type `INTERNAL`, when the application maps that type
+  to it.
 * Each recipient must be resolved through `PersonDirectory` before any delivery.
 * A former member or an unknown pseudonym must receive nothing over any type, with the outcome `UNKNOWN_RECIPIENT`. A
   pseudonym is unknown when the directory answers as xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19] requires for a
@@ -107,8 +108,8 @@ Design: xref:../../git-messaging/doc/design.adoc#GDR-MSG-5[GDR-MSG-5].
 * A fallback landing on a channel that a requested type or an earlier fallback already uses for the recipient must be
   dropped and reported as `DROPPED`. Its chain must end there.
 * Of two requested types on one channel, the first in argument order for which the recipient has a contact must be
-  delivered to that contact. The later one must be reported as `DROPPED` and must not fall back, whether or not the
-  recipient has a contact of it.
+  delivered to that contact. The other one must be reported as `DROPPED` and must not fall back, whether or not the
+  recipient has a contact of it and wherever the call names it.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D9 and D28.
@@ -137,8 +138,9 @@ Design: xref:../../git-messaging/doc/design.adoc#GDR-MSG-7[GDR-MSG-7].
 
 * The subject, text and addresses of a message must appear in no commit message, trailer, log line, result detail or
   exception message (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
-* Of the sender and a recipient, a channel must receive only their pseudonyms and the recipient's address, never a name
-  from the person directory.
+* A delivery of a type other than `INTERNAL` must carry, of the sender and the recipient, only their pseudonyms and
+  the recipient's address. A delivery of the type `INTERNAL` carries what <<GDR-MSG-3>> names in addition.
+* No delivery must carry a name from the person directory.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D4 and D5.

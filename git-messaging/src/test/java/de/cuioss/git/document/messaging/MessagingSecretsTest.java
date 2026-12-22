@@ -145,8 +145,8 @@ class MessagingSecretsTest {
                 new MessageBody(subject, text, null), receipt, CommunicationType.EMAIL);
         result(withoutLink, receipt);
         URI filled = ((Delivery.External) mail.deliveries().getFirst()).link();
-        rendering(assertThrows(IllegalArgumentException.class, () -> CommunicationType.of(secrets.next() + "/"))
-                .getMessage());
+        String noId = secrets.next() + "/";
+        rendering(assertThrows(IllegalArgumentException.class, () -> CommunicationType.of(noId)).getMessage());
         rendering(assertThrows(IllegalArgumentException.class, () -> new Delivery.External(reached, reached,
                 CommunicationType.INTERNAL, mailAddress, body, filled)).getMessage());
         rendering(assertThrows(IllegalArgumentException.class, () -> new DeliveryReport(reached,

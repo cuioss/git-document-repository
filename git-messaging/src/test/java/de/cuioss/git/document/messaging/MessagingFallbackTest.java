@@ -271,11 +271,50 @@ class MessagingFallbackTest {
 
         var reports = send(messaging(List.of("sms")), recipient, TEAMS, SMS);
 
-        assertAll("sms is delivered, the fallback of teams lands on its channel",
+        assertAll("sms is delivered over the shared channel, so teams is dropped",
                 () -> assertEquals(List.of(
-                                new DeliveryReport(recipient, TEAMS, MessagingOutcome.DROPPED, SMS, Dispatch.DROPPED_FALLBACK),
+                                new DeliveryReport(recipient, TEAMS, MessagingOutcome.DROPPED, SMS,
+                                        Dispatch.DROPPED_REQUESTED),
                                 new DeliveryReport(recipient, SMS, MessagingOutcome.DELIVERED, SMS, null)),
                         reports, "the direct deliveries run before any fallback"),
+                () -> assertEquals(1, chat.deliveries().size(), "at most one delivery per channel"),
+                () -> assertEquals(sms, addressOf(chat.deliveries().getFirst()), "to the sms contact"));
+    }
+
+    @Test
+    @DisplayName("GDR-MSG-6: an earlier type without a contact does not fall back once a later type uses its channel")
+    void earlierTypeWithoutContactDoesNotFallBackFromUsedChannel() {
+        String sms = word();
+        String recipient = persons.member(contact(SMS, sms), contact(CommunicationType.EMAIL, address()));
+
+        var reports = send(messaging(null), recipient, TEAMS, SMS);
+
+        assertAll("one delivery over the shared channel, in whichever order the types are named",
+                () -> assertEquals(List.of(
+                                new DeliveryReport(recipient, TEAMS, MessagingOutcome.DROPPED, SMS,
+                                        Dispatch.DROPPED_REQUESTED),
+                                new DeliveryReport(recipient, SMS, MessagingOutcome.DELIVERED, SMS, null)),
+                        reports, "teams is dropped, naming the type that uses its channel"),
+                () -> assertEquals(sms, addressOf(chat.deliveries().getFirst()), "to the sms contact"),
+                () -> assertEquals(List.of(), mail.deliveries(), "the default chain would reach the e-mail contact"),
+                () -> assertEquals(List.of(), inbox.deliveries(), "and no inbox delivery"));
+    }
+
+    @Test
+    @DisplayName("GDR-MSG-6: a type whose own channel an earlier fallback reached is dropped")
+    void typeWhoseChannelAnEarlierFallbackReachedIsDropped() {
+        String sms = word();
+        String recipient = persons.member(contact(SMS, sms));
+
+        var reports = send(messaging(List.of("sms")), recipient, CommunicationType.EMAIL, TEAMS);
+
+        assertAll("the fallback of email reaches the chat channel, which is the own channel of teams",
+                () -> assertEquals(List.of(
+                                new DeliveryReport(recipient, CommunicationType.EMAIL,
+                                        MessagingOutcome.DELIVERED_BY_FALLBACK, SMS, null),
+                                new DeliveryReport(recipient, TEAMS, MessagingOutcome.DROPPED, SMS,
+                                        Dispatch.DROPPED_REQUESTED)),
+                        reports, "teams is dropped, naming the type its channel was called with"),
                 () -> assertEquals(1, chat.deliveries().size(), "at most one delivery per channel"),
                 () -> assertEquals(sms, addressOf(chat.deliveries().getFirst()), "to the sms contact"));
     }

@@ -109,7 +109,7 @@ A recipient without a contact of a requested type falls back along `messaging.fa
 * A recipient receives at most one delivery per channel. A fallback landing on a channel that a requested type or an
   earlier fallback already uses for the recipient is `DROPPED`, naming the type whose delivery uses the channel. The
   chain ends there (D28).
-* Of two requested types on one channel, the first in the order of the call with a contact is delivered. The later
+* Of two requested types on one channel, the first in the order of the call with a contact is delivered. The other
   one is `DROPPED` and does not fall back.
 * A requested type the mapping names no channel for is `NO_CHANNEL`. It does not fall back (D27).
 * `NO_ADDRESS` remains only when the chain ends without a delivery. The default chain ends in `INTERNAL`, which needs

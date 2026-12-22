@@ -89,18 +89,22 @@ class MessagingResultTest {
         @Test
         @DisplayName("a success of the store is not passed on")
         void successIsNotPassedOn() {
+            StoreResult<String> success = StoreResult.ok("value");
+            StoreResult.Outcome noOutcome = nothing();
+            StoreResult<String> noResult = nothing();
+
             assertAll("neither as an outcome nor as a result",
                     () -> assertThrows(IllegalArgumentException.class,
                             () -> new MessagingResult.PassedOn(StoreOutcome.OK), "outcome"),
                     () -> assertThrows(IllegalArgumentException.class,
-                            () -> MessagingResult.passOn(StoreResult.ok("value")), "result of a call"),
+                            () -> MessagingResult.passOn(success), "result of a call"),
                     () -> assertThrows(IllegalArgumentException.class,
-                            () -> ChannelResult.passOn(StoreResult.ok("value")), "result of a channel"),
+                            () -> ChannelResult.passOn(success), "result of a channel"),
                     () -> assertThrows(NullPointerException.class,
-                            () -> new MessagingResult.PassedOn(nothing()), "a null outcome"),
-                    () -> assertThrows(NullPointerException.class, () -> MessagingResult.passOn(nothing()),
+                            () -> new MessagingResult.PassedOn(noOutcome), "a null outcome"),
+                    () -> assertThrows(NullPointerException.class, () -> MessagingResult.passOn(noResult),
                             "a null result of a call"),
-                    () -> assertThrows(NullPointerException.class, () -> ChannelResult.passOn(nothing()),
+                    () -> assertThrows(NullPointerException.class, () -> ChannelResult.passOn(noResult),
                             "a null result of a channel"));
         }
     }
@@ -141,6 +145,9 @@ class MessagingResultTest {
         @Test
         @DisplayName("GDR-GEN-3: the result refuses a success with a detail and a non-success without one or with a value")
         void invariants() {
+            String noValue = nothing();
+            MessagingResult.Outcome noOutcome = nothing();
+
             assertAll("each broken invariant",
                     () -> assertThrows(IllegalArgumentException.class,
                             () -> new MessagingResult<>(MessagingOutcome.OK, "value", DETAIL), "a success with a detail"),
@@ -156,9 +163,9 @@ class MessagingResultTest {
                             "the success of a delivery as the outcome of a call"),
                     () -> assertThrows(IllegalArgumentException.class,
                             () -> MessagingResult.of(MessagingOutcome.OK, DETAIL), "OK through of"),
-                    () -> assertThrows(NullPointerException.class, () -> MessagingResult.ok(nothing()), "a null value"),
+                    () -> assertThrows(NullPointerException.class, () -> MessagingResult.ok(noValue), "a null value"),
                     () -> assertThrows(NullPointerException.class,
-                            () -> new MessagingResult<String>(nothing(), null, DETAIL), "a null outcome"));
+                            () -> new MessagingResult<String>(noOutcome, null, DETAIL), "a null outcome"));
         }
     }
 
@@ -197,6 +204,8 @@ class MessagingResultTest {
         @Test
         @DisplayName("a delivery carries no detail, a failure needs one")
         void invariants() {
+            MessagingResult.Outcome noOutcome = nothing();
+
             assertAll("each broken invariant",
                     () -> assertThrows(IllegalArgumentException.class,
                             () -> new ChannelResult(MessagingOutcome.DELIVERED, DETAIL), "a delivery with a detail"),
@@ -204,7 +213,7 @@ class MessagingResultTest {
                             () -> new ChannelResult(MessagingOutcome.FAILED, null), "a failure without a detail"),
                     () -> assertThrows(IllegalArgumentException.class, () -> ChannelResult.unavailable(" "),
                             "a blank detail"),
-                    () -> assertThrows(NullPointerException.class, () -> new ChannelResult(nothing(), DETAIL),
+                    () -> assertThrows(NullPointerException.class, () -> new ChannelResult(noOutcome, DETAIL),
                             "a null outcome"));
         }
     }
@@ -271,13 +280,16 @@ class MessagingResultTest {
         @DisplayName("a null recipient, requested type or outcome is refused with a NullPointerException")
         void refusesNullComponents() {
             String recipient = pseudonym();
+            String noRecipient = nothing();
+            CommunicationType noType = nothing();
+            MessagingResult.Outcome noOutcome = nothing();
 
             assertAll("each required component",
-                    () -> assertThrows(NullPointerException.class, () -> new DeliveryReport(nothing(), TEAMS,
+                    () -> assertThrows(NullPointerException.class, () -> new DeliveryReport(noRecipient, TEAMS,
                             MessagingOutcome.NO_ADDRESS, null, DETAIL), "recipient"),
-                    () -> assertThrows(NullPointerException.class, () -> new DeliveryReport(recipient, nothing(),
+                    () -> assertThrows(NullPointerException.class, () -> new DeliveryReport(recipient, noType,
                             MessagingOutcome.NO_ADDRESS, null, DETAIL), "requested"),
-                    () -> assertThrows(NullPointerException.class, () -> new DeliveryReport(recipient, TEAMS, nothing(),
+                    () -> assertThrows(NullPointerException.class, () -> new DeliveryReport(recipient, TEAMS, noOutcome,
                             null, DETAIL), "outcome"));
         }
     }

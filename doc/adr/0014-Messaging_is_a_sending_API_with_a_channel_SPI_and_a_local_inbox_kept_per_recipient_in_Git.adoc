@@ -157,8 +157,9 @@ The owner settled these on 2026-12-22, when the module was built. They close the
 
 * *D25, the attestation goes with `INTERNAL` only.* The channel SPI is one interface. A delivery of the type `INTERNAL`
   carries the sender's authority and subject and the attestation, which the inbox needs for its signed save (D4).
-  A delivery of every other type carries the sender's pseudonym only. The library decides by the type, so no external
-  channel receives either.
+  A delivery of every other type carries the sender's pseudonym only. The library decides by the type of the
+  delivery, so a channel receives authority, subject and attestation only for the type `INTERNAL`, when the
+  application maps that type to it.
 * *D26, the typed link is a type of `git-store`.* `TypedLink` lies in `git-store`, where `git-forms` and
   `git-messaging` both reach it. A body holds its document link `<alias>:<kind>/<id>`; `git-messaging` gets no edge
   to `git-forms` (D1).

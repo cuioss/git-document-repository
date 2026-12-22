@@ -10,8 +10,9 @@ image::../doc/resources/diagrams/messaging-model-and-channels.svg["The model of 
 
 A message is a subject, a plain text and a link to a document. `Messaging.send` resolves the sender and every
 recipient through the `PersonDirectory` of `git-store`, picks the address of each communication type from the
-recipient's contacts and hands one delivery per recipient to the channel the configuration maps the type to. A
-recipient without a contact of a requested type is reached along `messaging.fallback`. Expected outcomes are
+recipient's contacts and hands the delivery to the channel the configuration maps the type to: at most one
+delivery per recipient and channel. For a recipient without a contact of a requested type, the types of
+`messaging.fallback` are tried in their order. Expected outcomes are
 `MessagingResult`s and `DeliveryReport`s, never exceptions.
 
 It ships no channel: no e-mail client, no chat client and no inbox. The channel of the type `internal` is the planned

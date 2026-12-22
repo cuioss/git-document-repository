@@ -52,8 +52,9 @@ no requirement asks for:
   its channel free for a later requested type or a fallback.
 * *The fallback chain passes two kinds of step*: a type without a mapped channel and a type the recipient has no
   contact of. The requested type itself is of the second kind.
-* *A requested type whose channel already serves the recipient is `DROPPED` before its contact is looked at.* The
-  recipient is reached over that channel, so the type does not fall back to a second one.
+* *A requested type whose own channel serves the recipient is `DROPPED`, in either pass.* The recipient is reached
+  over that channel, so the type does not fall back to a second one. Two types on one channel therefore give one
+  delivery in whichever order the call names them.
 * *A type named twice in `messaging.fallback` is `MALFORMED`.* The second entry could never deliver.
 * *`messaging.channels` may be absent.* Every requested type is then `NO_CHANNEL`. A consumer can open the messaging
   before it has a channel.
@@ -246,7 +247,8 @@ persons)` loads them through `ServiceLoader`. Both follow the provider selection
 
 * *The configuration is read first.* A malformed section is refused before a candidate is read or a channel loaded.
 * *Channels are loaded only for a mapping.* A configuration that maps no type instantiates no channel.
-* *The id of every candidate is read once per call*, keyed by the instance.
+* *The id of every candidate is read once per call*, keyed by the instance. An instance given twice is one
+  candidate.
 * *Each mapped id must be carried by exactly one candidate.* None is `MessageChannel: no provider with the id of
   messaging.channels.<type>`; several are `MessageChannel: more than one provider with the id of
   messaging.channels.<type>`. An id no mapping names is not compared.
@@ -282,7 +284,9 @@ was called with. A current member is served in two passes over the requested typ
 . the type is `INTERNAL`, or the recipient has a contact of it: the channel is called, and its result is the outcome;
 . otherwise the type waits for the second pass.
 
-*Second pass, the fallback.* For each waiting type, the chain `messaging.fallback` is walked in its order. A step is
+*Second pass, the fallback.* A waiting type whose own channel was called for this recipient by now is `DROPPED`,
+naming the type that channel was called with. For each other waiting type, the chain `messaging.fallback` is walked in
+its order. A step is
 passed when it has no mapped channel or, unless it is `INTERNAL`, the recipient has no contact of it. The first step that is not passed ends the chain:
 
 * its channel was already called for this recipient: `DROPPED`, naming the type that channel was called with;
@@ -312,7 +316,8 @@ Tests, all in `MessagingFallbackTest`:
 |an empty `messaging.fallback` turns the fallback off |`emptyFallbackTurnsItOff`
 |a chain that reaches no type is `NO_ADDRESS` |`chainWithoutDeliveryIsNoAddress`
 |two requested types on one channel |`twoRequestedTypesOnOneChannel`, `laterTypeWithContactUsesSharedChannel`,
-`laterTypeWithoutContactOnUsedChannelIsDropped`
+`laterTypeWithoutContactOnUsedChannelIsDropped`, `earlierTypeWithoutContactDoesNotFallBackFromUsedChannel`,
+`typeWhoseChannelAnEarlierFallbackReachedIsDropped`
 |the preferred contact, else the first |`addressIsPreferredElseFirst`
 |a type without a channel does not fall back |`typeWithoutChannelDoesNotFallBack`
 |the limit holds per recipient, not per send |`everyRecipientIsServedOnItsOwn`
@@ -330,8 +335,9 @@ Three shapes carry an outcome. Each keeps its invariants in its constructor:
 |===
 |Shape |Outcomes it allows |Invariants
 
-|`MessagingResult<V>` |`OK`, every non-success constant, a store outcome passed on |a success has a value and no
-detail; a non-success has a detail and no value; never `DELIVERED` or `DELIVERED_BY_FALLBACK`
+|`MessagingResult<V>` |`OK`, every non-success constant, a store outcome passed on |a success has no detail, and
+`MessagingResult.ok` requires its value; a non-success has a detail and no value; never `DELIVERED` or
+`DELIVERED_BY_FALLBACK`
 |`ChannelResult` |`DELIVERED`, `FAILED`, `UNAVAILABLE`, a store outcome passed on |a delivery has no detail; a failure
 has one
 |`DeliveryReport` |every constant but `OK`, a store outcome passed on |`DELIVERED` uses the requested type;

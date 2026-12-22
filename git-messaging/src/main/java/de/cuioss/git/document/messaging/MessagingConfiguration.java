@@ -134,7 +134,7 @@ Map<CommunicationType, String> channels) {
         }
         List<CommunicationType> chain = new ArrayList<>();
         for (int index = 0; index < entries.size(); index++) {
-            if (!(entries.get(index) instanceof String id) || !CommunicationType.ID.matcher(id).matches()) {
+            if (!(entries.get(index) instanceof String id) || !CommunicationType.ID_FORM.matcher(id).matches()) {
                 return malformed(KEY_FALLBACK + "[" + index + "]" + IS_MALFORMED);
             }
             CommunicationType type = CommunicationType.of(id);
@@ -156,7 +156,7 @@ Map<CommunicationType, String> channels) {
             return malformed(KEY_CHANNELS + IS_MALFORMED);
         }
         for (Map.Entry<?, ?> entry : entries.entrySet()) {
-            if (!(entry.getKey() instanceof String id) || !CommunicationType.ID.matcher(id).matches()) {
+            if (!(entry.getKey() instanceof String id) || !CommunicationType.ID_FORM.matcher(id).matches()) {
                 return malformed(KEY_CHANNELS + ": a key is no id of a communication type");
             }
             if (!(entry.getValue() instanceof String channel) || channel.isBlank()) {

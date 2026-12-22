@@ -26,8 +26,6 @@ import java.util.Optional;
 
 
 import de.cuioss.git.document.core.GitOutcome;
-import de.cuioss.git.document.store.Attestation;
-import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -41,7 +39,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A recipient is served in two passes. The first delivers every requested type the recipient can be reached over
  * directly; the second lets every requested type without a contact fall back along the chain. The channels the first
- * pass used are therefore known to every fallback, whatever the order of the requested types.
+ * pass used are therefore known to every fallback, whatever the order of the requested types. A requested type whose
+ * own channel serves the recipient is dropped in either pass, so two types on one channel give one delivery in
+ * whichever order the call names them.
  */
 final class Dispatch {
 
@@ -62,17 +62,15 @@ final class Dispatch {
     /** The detail of a recipient without a contact when the fallback is off or reaches no type. */
     static final String NO_ADDRESS = "recipient: no contact of the type, and no fallback reached one";
 
-    /** The detail of a requested type whose channel an earlier requested type used. */
-    static final String DROPPED_REQUESTED = "channel: already used for this recipient by a requested type";
+    /** The detail of a requested type whose own channel already serves the recipient. */
+    static final String DROPPED_REQUESTED = "type: its channel is already used for this recipient";
 
     /** The detail of a fallback that lands on a used channel. */
     static final String DROPPED_FALLBACK = "fallback: its channel is already used for this recipient";
 
     private final PersonDirectory persons;
     private final Routes routes;
-    private final Caller caller;
-    private final Attestation attestation;
-    private final String sender;
+    private final Sender sender;
     private final MessageBody body;
     private final URI link;
     private final SendReceipt receipt;
@@ -82,19 +80,14 @@ final class Dispatch {
      *
      * @param persons     the person directory
      * @param routes      the channel of each mapped type and the fallback chain
-     * @param caller      the sender, expecting its pseudonym
-     * @param attestation the attestation of the send
-     * @param sender      the pseudonym of the sender
-     * @param body        the checked body
-     * @param link        the filled link
+     * @param sender  the sender, as the send resolved it
+     * @param body    the checked body
+     * @param link    the filled link
      * @param receipt     the receipt every report is recorded in
      */
-    Dispatch(PersonDirectory persons, Routes routes, Caller caller, Attestation attestation, String sender,
-            MessageBody body, URI link, SendReceipt receipt) {
+    Dispatch(PersonDirectory persons, Routes routes, Sender sender, MessageBody body, URI link, SendReceipt receipt) {
         this.persons = persons;
         this.routes = routes;
-        this.caller = caller;
-        this.attestation = attestation;
         this.sender = sender;
         this.body = body;
         this.link = link;
@@ -182,6 +175,12 @@ final class Dispatch {
     /** Serves a requested type the recipient has no contact of along the fallback chain. */
     private DeliveryReport fallBack(String recipient, PersonEntry.Member member, CommunicationType requested,
             Map<MessageChannel, CommunicationType> used) {
+        // its own channel may serve the recipient by now, for a later requested type or an earlier fallback
+        Optional<CommunicationType> serving = routes.channel(requested).map(used::get);
+        if (serving.isPresent()) {
+            return new DeliveryReport(recipient, requested, MessagingOutcome.DROPPED, serving.get(),
+                    DROPPED_REQUESTED);
+        }
         for (CommunicationType step : routes.fallback()) {
             Optional<MessageChannel> mapped = routes.channel(step);
             Optional<Delivery> delivery = delivery(recipient, member, step);
@@ -213,10 +212,11 @@ final class Dispatch {
      */
     private Optional<Delivery> delivery(String recipient, PersonEntry.Member member, CommunicationType type) {
         if (type.isInternal()) {
-            return Optional.of(new Delivery.Internal(caller, attestation, sender, recipient, body, link));
+            return Optional.of(new Delivery.Internal(sender.caller(), sender.attestation(), sender.pseudonym(), recipient,
+                    body, link));
         }
         return address(member, type)
-                .map(address -> new Delivery.External(sender, recipient, type, address, body, link));
+                .map(address -> new Delivery.External(sender.pseudonym(), recipient, type, address, body, link));
     }
 
     /** The preferred contact of a type, else the first in entry order (GDR-MSG-6). */

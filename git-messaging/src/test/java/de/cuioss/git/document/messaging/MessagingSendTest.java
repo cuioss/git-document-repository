@@ -280,22 +280,28 @@ class MessagingSendTest {
             List<String> recipients = List.of(persons.member());
             List<String> withNull = new ArrayList<>();
             withNull.add(nothing());
+            Caller noSender = nothing();
+            Attestation noAttestation = nothing();
+            List<String> noRecipients = nothing();
+            MessageBody noBody = nothing();
+            SendReceipt noReceipt = nothing();
+            CommunicationType noType = nothing();
 
             assertAll("each argument",
-                    () -> assertThrows(NullPointerException.class, () -> messaging.send(nothing(), attestation,
+                    () -> assertThrows(NullPointerException.class, () -> messaging.send(noSender, attestation,
                             recipients, body, TEAMS), "sender"),
-                    () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, nothing(), recipients,
-                            body, TEAMS), "attestation"),
-                    () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, attestation, nothing(),
-                            body, TEAMS), "recipients"),
+                    () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, noAttestation,
+                            recipients, body, TEAMS), "attestation"),
+                    () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, attestation,
+                            noRecipients, body, TEAMS), "recipients"),
                     () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, attestation, withNull,
                             body, TEAMS), "a recipient"),
                     () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, attestation,
-                            recipients, nothing(), TEAMS), "body"),
+                            recipients, noBody, TEAMS), "body"),
                     () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, attestation,
-                            recipients, body, (SendReceipt) nothing(), TEAMS), "receipt"),
+                            recipients, body, noReceipt, TEAMS), "receipt"),
                     () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, attestation,
-                            recipients, body, TEAMS, nothing()), "a type"));
+                            recipients, body, TEAMS, noType), "a type"));
             assertNothingDelivered();
         }
     }

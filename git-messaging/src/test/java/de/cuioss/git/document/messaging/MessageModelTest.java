@@ -34,6 +34,7 @@ import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.store.Attestation;
+import de.cuioss.git.document.store.Caller;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -175,11 +176,12 @@ class MessageModelTest {
         @DisplayName("a null subject or text is refused with a NullPointerException")
         void refusesNullComponents() {
             var link = link();
+            String none = nothing();
 
             assertAll("each required component",
-                    () -> assertThrows(NullPointerException.class, () -> new MessageBody(nothing(), "text", link),
+                    () -> assertThrows(NullPointerException.class, () -> new MessageBody(none, "text", link),
                             "subject"),
-                    () -> assertThrows(NullPointerException.class, () -> new MessageBody("subject", nothing(), link),
+                    () -> assertThrows(NullPointerException.class, () -> new MessageBody("subject", none, link),
                             "text"));
         }
     }
@@ -241,32 +243,38 @@ class MessageModelTest {
             String recipient = pseudonym();
             String address = address();
             var type = CommunicationType.EMAIL;
+            Caller noCaller = nothing();
+            Attestation noAttestation = nothing();
+            String none = nothing();
+            CommunicationType noType = nothing();
+            MessageBody noBody = nothing();
+            URI noLink = nothing();
 
             assertAll("each component",
-                    () -> assertThrows(NullPointerException.class, () -> new Delivery.Internal(nothing(), attestation,
+                    () -> assertThrows(NullPointerException.class, () -> new Delivery.Internal(noCaller, attestation,
                             sender, recipient, body, LINK), "caller"),
-                    () -> assertThrows(NullPointerException.class, () -> new Delivery.Internal(caller, nothing(),
+                    () -> assertThrows(NullPointerException.class, () -> new Delivery.Internal(caller, noAttestation,
                             sender, recipient, body, LINK), "attestation"),
                     () -> assertThrows(NullPointerException.class, () -> new Delivery.Internal(caller, attestation,
-                            nothing(), recipient, body, LINK), "sender of an internal delivery"),
+                            none, recipient, body, LINK), "sender of an internal delivery"),
                     () -> assertThrows(NullPointerException.class, () -> new Delivery.Internal(caller, attestation,
-                            sender, nothing(), body, LINK), "recipient of an internal delivery"),
+                            sender, none, body, LINK), "recipient of an internal delivery"),
                     () -> assertThrows(NullPointerException.class, () -> new Delivery.Internal(caller, attestation,
-                            sender, recipient, nothing(), LINK), "body of an internal delivery"),
+                            sender, recipient, noBody, LINK), "body of an internal delivery"),
                     () -> assertThrows(NullPointerException.class, () -> new Delivery.Internal(caller, attestation,
-                            sender, recipient, body, nothing()), "link of an internal delivery"),
-                    () -> assertThrows(NullPointerException.class, () -> new Delivery.External(nothing(), recipient,
+                            sender, recipient, body, noLink), "link of an internal delivery"),
+                    () -> assertThrows(NullPointerException.class, () -> new Delivery.External(none, recipient,
                             type, address, body, LINK), "sender"),
-                    () -> assertThrows(NullPointerException.class, () -> new Delivery.External(sender, nothing(), type,
+                    () -> assertThrows(NullPointerException.class, () -> new Delivery.External(sender, none, type,
                             address, body, LINK), "recipient"),
                     () -> assertThrows(NullPointerException.class, () -> new Delivery.External(sender, recipient,
-                            nothing(), address, body, LINK), "type"),
+                            noType, address, body, LINK), "type"),
                     () -> assertThrows(NullPointerException.class, () -> new Delivery.External(sender, recipient, type,
-                            nothing(), body, LINK), "address"),
+                            none, body, LINK), "address"),
                     () -> assertThrows(NullPointerException.class, () -> new Delivery.External(sender, recipient, type,
-                            address, nothing(), LINK), "body"),
+                            address, noBody, LINK), "body"),
                     () -> assertThrows(NullPointerException.class, () -> new Delivery.External(sender, recipient, type,
-                            address, body, nothing()), "link"));
+                            address, body, noLink), "link"));
         }
     }
 
