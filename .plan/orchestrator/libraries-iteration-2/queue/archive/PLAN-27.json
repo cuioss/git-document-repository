@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-27",
+  "slug": "jgit-8-java-25",
+  "workstream": "WS-02",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "rb-27-jgit-8-java-25",
+  "pr": "186",
+  "landing": "landings/PLAN-27.md",
+  "seq": 27
+}

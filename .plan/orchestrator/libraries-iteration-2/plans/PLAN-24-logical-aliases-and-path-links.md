@@ -146,6 +146,21 @@ merge-restore copy and the merge-base walk, `BranchHold.java:875`, are still its
 - OBSERVED: `git-core/src/main/java/de/cuioss/git/document/core/InCoreMerger.java`
 - OBSERVED: `git-core/src/test/java/de/cuioss/git/document/core/InCoreMergerTest.java`
 
+## Inbound from PLAN-27's landing (2026-12-22)
+
+A follow-up session of the JGit 8.0.0 move, pull request #191 (`fix/branch-hold-merger-resources`, open when this was written,
+re-read at `main` before outline), takes `BranchHold.refused` onto a new public `InCoreMerger.attempt(Repository, baseTree,
+ours, theirs)` of `git-core`, which closes the merger's inserter and reader however the merge ends and refuses a tree line
+that names no tree. The leak and the missing tree-type check the three-layer reading found in `BranchHold.refused` are
+therefore not this plan's. What stays for deliverable 6: (1) #191's description says a merge without a merge base still
+inserts the empty tree into the clone (JGit 8.0.0 `ObjectDirectoryInserter.insert` writes a loose object at once), so the
+Done-when clause "the check of that merge writes no object into the clone" may not be meetable as written: check it at
+`main` after #191 and, if the empty tree stays, put it to the operator before the clause is kept or reworded; (2)
+`ReferenceUpdates.run` (`ReferenceUpdates.java:72`, called by `BranchHold.java:590` and `Checkpoints.java:488`) keeps the
+conversion of JGit's unchecked parse failures that `RepositoryReader.update` and `delete` hold: take the two callers onto
+those, so the conversion lives once (the owner's repository pattern; today both callers force the update, so nothing
+escapes). No new surface.
+
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-20, PLAN-23

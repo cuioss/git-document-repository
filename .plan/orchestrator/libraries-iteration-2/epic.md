@@ -50,6 +50,9 @@ Done when every staged plan has landed and nothing the first epic left open is u
   **Started 2026-12-21 (operator: "is running"; worktree `27-jgit-8-java-25`, branch `feature/27-jgit-8-java-25`, no commit yet
   at 17:19 UTC):** the row is `running` on the operator's word. Weekly usage read **30%** shortly after the start (baseline 29%).
   The run is exclusive; nothing else is emitted while it runs.
+  **Shipped 2026-12-22** (#184 `205f1162`, #186 `5d8910dc`, landings/PLAN-27.md): no blocker, no major, two minors in `git-store`.
+  **Usage read by the operator:** Fable 14 %, weekly 36 % (baseline 0 and 29 %); the token counting changed in the night and
+  counts half afterwards, so the figures are imprecise for this run.
 - **PLAN-07** — **Shipped 2026-12-21** (#174, `0e1620d9`, landings/PLAN-07.md). Was: after PLAN-06, PLAN-17 and PLAN-21
   (same files of `git-directory`; its image goes through PLAN-21's binary content service). PLAN-19, PLAN-26, PLAN-09
   and PLAN-10 change the same person and directory files: they are read again at `main` before each emit.
@@ -427,6 +430,23 @@ Done when every staged plan has landed and nothing the first epic left open is u
   `.plan/temp/implement-spec.md`, one session each, exclusive; nothing is emitted while another plan runs. PLAN-27's landing
   analysis (Residue) tells what the short runbook missed before the next plan starts, and the usage is read as before and after
   (baseline for PLAN-27: Fable 0, weekly 29%).
+- 2026-12-22 — **PLAN-27 shipped; the Fable trial read** (`jgit-8-java-25`, #184 `205f1162` and #186 `5d8910dc`, delivered by the
+  runbook-lane session `rb-27-jgit-8-java-25`, model `claude-fable-5-2`, effort `high`, landings/PLAN-27.md). Five of five
+  deliverables; the plan landed in two pull requests because CodeRabbit refused 149 files; one run, about 5.5 hours of wall
+  time, one question to the operator (84 Sonar findings on unused variables: fix with `_`). The three-layer reading by one
+  read-only leaf found no blocker and no major: the guard, the `files` format and the commit-graph fix hold by reading, two
+  minors remain in `git-store` (`BranchHold.refused` leaks its merger on a tip JGit cannot parse; `ReferenceUpdates.run`
+  keeps the update conversion twice): the first is fixed by a Fable follow-up, pull request #191 (open, 2026-12-22; it also
+  strips the JGit 7.8 history from the documents), the second stays in PLAN-24 deliverable 6, which already moves that code. Two spec
+  premises were false and the lane corrected them (`maven.compiler.release` does not set the target; the parent was 1.8.0).
+  **Verdict on the short runbook and the trial:** it carried a whole plan alone to landed with one operator question, and
+  the lane's own Residue names what it missed (a Sonar gate that fails on coverage of new code with 0 open findings; a
+  review gate that does not count review-body findings; a build timeout from `resolve` below the quality-gate build; no
+  tool to read a Release run). Those four are now in the project skill **`/land-spec`** (`.claude/skills/land-spec/SKILL.md`, pull
+  request #192, merged 2026-12-22 as `8e2603ba` on the operator's word), the successor of `.plan/temp/implement-spec.md`; the next Fable run starts
+  from it. **Usage:** Fable 14 %, weekly 29 % to 36 %; the token counting
+  changed in the night and counts half afterwards, so the cost of this run is not comparable; the next Fable run is read
+  under the new counting and is the first usable figure.
 
 ## Open Defects
 
@@ -452,6 +472,9 @@ Done when every staged plan has landed and nothing the first epic left open is u
   `AnchorSchedule` Javadoc, true) not disposed, `merge_allowed: false`, and the pull request merged through the queue.
   **Recurred with PLAN-21** (`binary-content-streaming-008.md`: the three review keys `unknown`; plus the operator closed the
   functional review four times); `review-gate` for #166: 0 threads, 1 review-body finding not disposed, `merge_allowed: false`.
+  **Recurred with PLAN-27** (`rb-27-jgit-8-java-25-001.md`, runbook lane: `landing-check` `complete: false`, `missing_keys: total_tokens`,
+  written `unknown` by design; the operator read the usage by hand). The review-gate gap recurred too: 0 review-body
+  findings for #184 and #186 against 4 declared and handled by the lane.
   [keep: open_item — recurs for every plan-marshall landing until the lane records them]
 
 - **The `quality-gate` command does not run the profile `CLAUDE.md` names** (PLAN-22 candidate 008, checked
