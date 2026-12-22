@@ -18,8 +18,13 @@ package de.cuioss.git.document.store;
 import java.util.List;
 
 /**
- * The service interface of the person directory (GDR-STORE-19): pseudonyms, person entries, holders of a role and
+ * The service interface of the person directory (GDR-STORE-19): pseudonyms, person entries, the person search and
  * profile images.
+ * <p>
+ * {@link #pseudonym(String, String)}, {@link #entry(String)} and {@link #image(String)} are lookups by key. Every
+ * search is {@link #find(PersonQuery)}, the one call of the {@link Finder} every provider is (GDR-STORE-24): the
+ * holders of a role in a team, the persons holding a tag, the unbound entries and the entries due for their
+ * confirmation are criteria of {@link PersonQuery}.
  * <p>
  * The interface only reads. Writing entries, a first login, binding and erasure are operations of a concrete provider,
  * not of this interface; a provider over the operator's own source of persons writes nothing.
@@ -45,7 +50,7 @@ import java.util.List;
  *
  * @since 0.1
  */
-public interface PersonDirectory {
+public interface PersonDirectory extends Finder<PersonEntry.Member, PersonQuery> {
 
     /**
      * Returns the id of the provider, the value {@code directory.persons.provider} names it by.
@@ -69,7 +74,8 @@ public interface PersonDirectory {
     StoreResult<String> pseudonym(String authority, String subject);
 
     /**
-     * Returns the entry of a pseudonym: a member with name, memberships, contacts, initials and image reference, or a
+     * Returns the entry of a pseudonym: a member with name, memberships, contacts, initials, image reference and
+     * tags, or a
      * former-member marker with the memberships the provider still knows, possibly none.
      * <p>
      * A caller tells an unknown pseudonym from a provider that cannot answer by the outcome: only the passed-on
@@ -86,13 +92,26 @@ public interface PersonDirectory {
     StoreResult<PersonEntry> entry(String pseudonym);
 
     /**
-     * Returns the pseudonyms holding a role in a team.
+     * Returns the current members that satisfy every criterion of a query, in ascending order of their pseudonyms
+     * (GDR-STORE-24). A former member never matches. Each match holds the tags of the person, as the entry
+     * {@link #entry(String)} returns does.
+     * <p>
+     * A provider over the operator's own source maps its own attributes to the criteria. A criterion it cannot
+     * evaluate, such as {@link PersonQuery.Binding#UNBOUND} over a source without unbound entries, is
+     * {@link StoreOutcome#NOT_SUPPORTED}, never an empty list. No detail names a value of a criterion: a refusal names
+     * its position in the query record, such as {@code text} or {@code tags.anyOf[0]} (GDR-NFR-3).
      *
-     * @param team the team
-     * @param role the role
-     * @return {@link StoreOutcome#OK} with the pseudonyms, possibly empty, or a non-success
+     * @param query the query record
+     * @return {@link StoreOutcome#OK} with the matches in ascending order of their pseudonyms, possibly none;
+     *         {@link StoreOutcome#MALFORMED} for a malformed or unknown criterion, such as a tag no tag catalog holds
+     *         or a blank text; {@link StoreOutcome#UNAVAILABLE} when the provider cannot read its source or a tag
+     *         catalog a criterion names; {@link StoreOutcome#NOT_SUPPORTED} for a criterion the provider cannot
+     *         evaluate
+     * @throws NullPointerException if {@code query} is {@code null}; any other exception of the provider propagates
+     *                              unchanged, the store catches none
      */
-    StoreResult<List<String>> holders(String team, String role);
+    @Override
+    StoreResult<List<PersonEntry.Member>> find(PersonQuery query);
 
     /**
      * Returns the profile image of the entry of a pseudonym: the bytes of the image file the entry references, opened

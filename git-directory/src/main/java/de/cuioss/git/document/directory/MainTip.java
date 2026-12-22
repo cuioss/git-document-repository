@@ -186,10 +186,13 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
     }
 
     /**
-     * Whether the walk of a scope takes a file, counting it when a directory of the scope takes it: a {@value #YAML}
-     * file of such a directory up to one beyond its bound, else a file the scope names.
+     * Whether the walk of a scope takes a file: a file the scope names, which counts against no bound, else a
+     * {@value #YAML} file of a directory of the scope up to one beyond its bound, which is counted.
      */
     private static boolean takes(Scope scope, String path, Map<String, Integer> taken) {
+        if (scope.files().contains(path)) {
+            return true;
+        }
         int slash = path.lastIndexOf('/');
         String parent = slash < 0 ? "" : path.substring(0, slash);
         Integer bound = scope.directories().get(parent);
@@ -198,7 +201,7 @@ record MainTip(Repository repository, @Nullable String commitId, Map<String, Str
             taken.put(parent, count + 1);
             return true;
         }
-        return scope.files().contains(path);
+        return false;
     }
 
     /**

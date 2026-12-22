@@ -21,11 +21,13 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.email;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
+import static de.cuioss.git.document.directory.DirectoryFixtures.holdersOf;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.member;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.phone;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.unboundHolding;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -55,6 +57,7 @@ import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.PersonQuery;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -214,8 +217,8 @@ class PrefilledEntryTest {
                             "initials assigned at creation"),
                     () -> assertEquals(initialled(pseudonym, name, MEMBERSHIPS, firstAndLast(name)),
                             value(persons.entry(pseudonym)), "resolves like a bound entry"),
-                    () -> assertEquals(List.of(pseudonym), value(persons.holders(TEAM, ROLE)), "holds its role"),
-                    () -> assertEquals(List.of(pseudonym), value(persons.unbound(MEMBERSHIPS)).stream()
+                    () -> assertEquals(List.of(pseudonym), value(holdersOf(persons, TEAM, ROLE)), "holds its role"),
+                    () -> assertEquals(List.of(pseudonym), value(unboundHolding(persons, MEMBERSHIPS)).stream()
                             .map(PersonEntry.Member::pseudonym).toList(), "a binding candidate"),
                     () -> assertNotEquals(administratorPseudonym, pseudonym, "the entry takes its own pseudonym"),
                     () -> assertEquals(administratorPseudonym, commit.getAuthorIdent().getName(),
@@ -858,8 +861,8 @@ class PrefilledEntryTest {
         }
 
         @Override
-        public StoreResult<List<String>> holders(String team, String role) {
-            return directory.holders(team, role);
+        public StoreResult<List<PersonEntry.Member>> find(PersonQuery query) {
+            return directory.find(query);
         }
 
         @Override

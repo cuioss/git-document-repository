@@ -55,6 +55,7 @@ import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.PersonQuery;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -332,7 +333,7 @@ class IdentityScopeTest {
         }
 
         @Override
-        public StoreResult<List<String>> holders(String team, String role) {
+        public StoreResult<List<PersonEntry.Member>> find(PersonQuery query) {
             return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
         }
 

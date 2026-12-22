@@ -23,7 +23,10 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.IllformedLocaleException;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -53,10 +56,21 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The catalogs are {@code role} from {@value #ROLES}, {@code team} from {@value #TEAMS}, {@code communication-type} from
  * {@value #COMMUNICATION_TYPES} and every application catalog of the configuration, read from its list file or from its
- * directory of one file {@code <id>.yaml} per entry. A list file
- * holds a sequence of entries at its root, an entry file one entry, an entry a mapping with the common fields
+ * directory of one file {@code <id>.yaml} per entry. The root of a list file is a mapping (GDR-DIR-9): the required
+ * sequence {@code entries} and the catalog's own optional {@code name} (a non-blank string), {@code description} (a
+ * string), {@code names} and {@code descriptions} (a text per language) and {@code order}; it holds no other key, and a
+ * root sequence is refused. A catalog of one file per entry keeps those texts and its order in the reserved file
+ * {@value #META_FILE} of its directory, which is never read as an entry. A map per language is keyed by BCP 47 language
+ * tags, each well-formed as {@link Locale.Builder#setLanguageTag(String)} of the JDK reads it and none twice whatever
+ * its case, with a non-blank string each; the reader checks that shape and never chooses a language. {@code order} is a
+ * list of ids of entries of the catalog, none twice: the snapshot holds the entries with the listed ids first, in that
+ * order, and the others after them in the order of their ids as strings ({@link String#compareTo(String)}), which is
+ * the order of a catalog without {@code order}. An entry file holds one entry, an entry a mapping with the common fields
  * {@code id} (required, {@code [A-Za-z0-9_-]+}, unique in the catalog), {@code name} (required, a non-blank string),
- * {@code description} (optional string) and {@code retired} (optional boolean, default {@code false}); a team may carry
+ * {@code description} (optional string), {@code retired} (optional boolean, default {@code false}), {@code names} and
+ * {@code descriptions} (optional, a text per language as above) and the display attributes {@code color} (optional,
+ * {@code #} and six hexadecimal digits) and {@code icon} (optional, 1 to 64 characters of {@code [a-z0-9-]}), whose
+ * syntax alone is checked (GDR-DIR-10); a team may carry
  * {@code parent}, the reference {@code team:<id>} of another team of the catalog, and no chain of parents may return to
  * the team it started from. A communication type requires {@value #PATTERN_KEY}, a Java regular expression
  * ({@link Pattern}) that must compile and that a contact value must match whole; the library ships no communication
@@ -65,7 +79,9 @@ import org.jspecify.annotations.Nullable;
  * application entry is validated against the schema of its catalog with {@link SchemaValidator} of {@code git-forms},
  * the keyword {@code required} included; the id of an entry file must be its file name. A missing file or directory is
  * an empty catalog; a directory holds at most {@value #MAX_ENTRY_FILES} entry files. A file that breaks a rule, a
- * duplicate id, a parent cycle or an entry that violates its schema included, makes its catalog unreadable and is logged
+ * duplicate id, a parent cycle, an entry that violates its schema, a {@code color} or {@code icon} of another syntax, a
+ * key that is no language tag and an {@code order} that repeats an id or names no entry included, makes its catalog
+ * unreadable and is logged
  * as {@code GIT_DIRECTORY-101} with the path and the rule, never a value of the entry; the file name of an entry file is
  * its id, so the path of a refused entry file whose name is an id holds that id. For an entry file whose name is no id
  * the path is replaced by the directory and {@value #NOT_AN_ID_FILE}, since such a name may be a person's name or e-mail
@@ -102,6 +118,12 @@ final class CatalogSnapshot {
     /** The detail of a resolution in an unreadable catalog. */
     static final String UNREADABLE = "catalog: unreadable";
 
+    /** The detail of a read that names no catalog: neither a built-in one nor one of the configuration. */
+    static final String NO_CATALOG = "catalog: no catalog of the configuration";
+
+    /** The reserved file of a catalog of one file per entry that holds the catalog's own texts and order. */
+    static final String META_FILE = "catalog.meta.yaml";
+
     /** The detail of a reference that names no entry. */
     static final String NO_ENTRY = "reference: no entry";
 
@@ -124,9 +146,33 @@ final class CatalogSnapshot {
     private static final String DESCRIPTION = "description";
     private static final String RETIRED = "retired";
     private static final String PARENT = "parent";
+    private static final String NAMES = "names";
+    private static final String DESCRIPTIONS = "descriptions";
+    private static final String COLOR = "color";
+    private static final String ICON = "icon";
+    private static final String ORDER = "order";
+    private static final String ENTRIES = "entries";
+    private static final String ROOT = "the root";
+
+    /** The form of the display attribute {@code color}. */
+    private static final Pattern COLOR_FORM = Pattern.compile("#[0-9A-Fa-f]{6}");
+
+    /** The form of the display attribute {@code icon}. */
+    private static final Pattern ICON_FORM = Pattern.compile("[a-z0-9-]{1,64}");
+
+    /** The typed keys of an entry the library checks itself and the schema of an application catalog never sees. */
+    private static final Set<String> TYPED_KEYS = Set.of(NAMES, DESCRIPTIONS, COLOR, ICON);
+
+    /** The keys of the reserved file {@value #META_FILE}: the catalog's own texts and its order. */
+    private static final Set<String> META_KEYS = Set.of(NAME, DESCRIPTION, NAMES, DESCRIPTIONS, ORDER);
+
+    /** The keys of the root of a list file: those of {@value #META_FILE} and the entries. */
+    private static final Set<String> ROOT_KEYS = Stream.concat(META_KEYS.stream(), Stream.of(ENTRIES))
+            .collect(Collectors.toUnmodifiableSet());
 
     /** The keys of a role. */
-    private static final Set<String> ROLE_KEYS = Set.of(ID_KEY, NAME, DESCRIPTION, RETIRED);
+    private static final Set<String> ROLE_KEYS = Set.of(ID_KEY, NAME, DESCRIPTION, RETIRED, NAMES, DESCRIPTIONS, COLOR,
+            ICON);
 
     /** The keys of a team: those of a role and {@code parent}, derived so that the two cannot drift. */
     private static final Set<String> TEAM_KEYS = Stream.concat(ROLE_KEYS.stream(), Stream.of(PARENT))
@@ -154,6 +200,9 @@ final class CatalogSnapshot {
 
     private final @Nullable String commitId;
     private final Map<String, Map<String, CatalogEntry>> readable;
+
+    /** The own texts of every readable catalog. */
+    private final Map<String, CatalogTexts> texts;
     private final Set<String> unreadableCatalogs;
 
     /** The readable catalogs that left out at least one entry. */
@@ -162,13 +211,13 @@ final class CatalogSnapshot {
     /** The blob id of every file a catalog was read from, by path, per catalog; what a later read compares. */
     private final Map<String, Map<String, String>> sources;
 
-    private CatalogSnapshot(@Nullable String commitId, Map<String, Map<String, CatalogEntry>> readable,
-            Set<String> unreadableCatalogs, Set<String> leftOutCatalogs, Map<String, Map<String, String>> sources) {
+    private CatalogSnapshot(@Nullable String commitId, Found found) {
         this.commitId = commitId;
-        this.readable = Collections.unmodifiableMap(readable);
-        this.unreadableCatalogs = Set.copyOf(unreadableCatalogs);
-        this.leftOutCatalogs = Set.copyOf(leftOutCatalogs);
-        this.sources = Map.copyOf(sources);
+        this.readable = Collections.unmodifiableMap(found.readable());
+        this.texts = Map.copyOf(found.texts());
+        this.unreadableCatalogs = Set.copyOf(found.unreadableCatalogs());
+        this.leftOutCatalogs = Set.copyOf(found.leftOutCatalogs());
+        this.sources = Map.copyOf(found.sources());
     }
 
     /**
@@ -226,19 +275,16 @@ final class CatalogSnapshot {
         Objects.requireNonNull(validation, "validation");
         Objects.requireNonNull(log, "log");
         Objects.requireNonNull(reuse, "reuse");
-        Map<String, Map<String, CatalogEntry>> readable = new LinkedHashMap<>();
-        Set<String> unreadable = new HashSet<>();
-        Set<String> leftOut = new HashSet<>();
-        Map<String, Map<String, String>> sources = new HashMap<>();
-        var reader = new Reader(source, alias, new Found(readable, unreadable, leftOut, sources), previous,
-                validation, log, reuse);
+        var found = new Found(new LinkedHashMap<>(), new HashMap<>(), new HashSet<>(), new HashSet<>(),
+                new HashMap<>());
+        var reader = new Reader(source, alias, found, previous, validation, log, reuse);
         for (BuiltIn builtIn : BuiltIn.values()) {
             reader.listCatalog(builtIn.catalog, builtIn.listFile, builtIn.shape);
         }
         for (DirectoryConfiguration.Catalog catalog : configuration.catalogs()) {
             reader.application(catalog);
         }
-        return new CatalogSnapshot(source.commitId(), readable, unreadable, leftOut, sources);
+        return new CatalogSnapshot(source.commitId(), found);
     }
 
     /**
@@ -247,6 +293,7 @@ final class CatalogSnapshot {
      * file or the directory of every application catalog of the configuration and the file of its schema. A directory
      * catalog reads only the entry files {@code <id>.yaml} directly in its directory, so its directory is bound by
      * {@value #MAX_ENTRY_FILES}; the tip holds at most one entry file beyond it, which is still read as above the bound.
+     * Its reserved file {@value #META_FILE} is a file of the scope of its own and counts against no bound.
      *
      * @param configuration the configuration, with the application catalogs
      * @return the scope, for {@link MainTip#read(org.eclipse.jgit.lib.Repository, MainTip.Scope)}
@@ -263,7 +310,9 @@ final class CatalogSnapshot {
             if (file != null) {
                 files.add(file);
             } else {
-                directories.put(Objects.requireNonNull(catalog.directory()), MAX_ENTRY_FILES);
+                String directory = Objects.requireNonNull(catalog.directory());
+                directories.put(directory, MAX_ENTRY_FILES);
+                files.add(directory + "/" + META_FILE);
             }
         }
         return new MainTip.Scope(directories, files);
@@ -297,8 +346,8 @@ final class CatalogSnapshot {
     }
 
     /**
-     * Returns the entries of a readable catalog; a reused catalog returns the very map of the snapshot it was reused
-     * from.
+     * Returns the entries of a readable catalog in its declared order: the ids its {@code order} lists first, the
+     * others after them in id order. A reused catalog returns the very map of the snapshot it was reused from.
      *
      * @param catalog the name of the catalog
      * @return the entries by id, or {@code null} for an unknown or unreadable catalog
@@ -306,6 +355,63 @@ final class CatalogSnapshot {
     @Nullable
     Map<String, CatalogEntry> entries(String catalog) {
         return readable.get(catalog);
+    }
+
+    /**
+     * Tells whether a catalog was read as unreadable.
+     *
+     * @param catalog the name of the catalog
+     * @return whether a file of it broke a rule
+     */
+    boolean unreadable(String catalog) {
+        return unreadableCatalogs.contains(catalog);
+    }
+
+    /**
+     * Returns the own texts of a catalog.
+     *
+     * @param catalog the name of the catalog
+     * @return the texts, {@link StoreOutcome#MALFORMED} for an unreadable catalog, or the passed-on
+     *         {@link GitOutcome#NOT_FOUND} for a name that is no catalog
+     */
+    DirectoryResult<CatalogTexts> texts(String catalog) {
+        if (unreadableCatalogs.contains(catalog)) {
+            return DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, UNREADABLE));
+        }
+        CatalogTexts held = texts.get(catalog);
+        if (held == null) {
+            return DirectoryResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_CATALOG)));
+        }
+        return DirectoryResult.ok(held);
+    }
+
+    /**
+     * Lists the entries of a catalog for a search, in the catalog's declared order.
+     *
+     * @param catalog        the name of the catalog
+     * @param includeRetired whether a retired entry is listed
+     * @param folded         the text the plain name or a name per language contains, folded by
+     *                       {@link SearchText#fold(String)}, or {@code null}
+     * @return the entries, {@link StoreOutcome#UNAVAILABLE} for an unreadable catalog, which cannot be listed, or
+     *         {@link StoreOutcome#MALFORMED} for a name that is no catalog
+     */
+    StoreResult<List<CatalogEntry>> listed(String catalog, boolean includeRetired, @Nullable String folded) {
+        if (unreadableCatalogs.contains(catalog)) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, UNREADABLE);
+        }
+        Map<String, CatalogEntry> entries = readable.get(catalog);
+        if (entries == null) {
+            return StoreResult.of(StoreOutcome.MALFORMED, NO_CATALOG);
+        }
+        return StoreResult.ok(entries.values().stream()
+                .filter(entry -> includeRetired || !entry.retired())
+                .filter(entry -> folded == null || named(entry, folded)).toList());
+    }
+
+    /** Tells whether the plain name of an entry or one of its names per language contains a folded text. */
+    private static boolean named(CatalogEntry entry, String folded) {
+        return SearchText.matches(entry.name(), folded)
+                || entry.translations().names().values().stream().anyMatch(name -> SearchText.matches(name, folded));
     }
 
     /**
@@ -510,11 +616,18 @@ final class CatalogSnapshot {
     }
 
     /**
-     * What one read has found so far: the readable catalogs, the unreadable ones, the readable ones that left out an
-     * entry, and the files of every catalog by path with their blob ids.
+     * What one read has found so far: the readable catalogs, their own texts, the unreadable ones, the readable ones
+     * that left out an entry, and the files of every catalog by path with their blob ids.
      */
-    private record Found(Map<String, Map<String, CatalogEntry>> readable, Set<String> unreadableCatalogs,
-    Set<String> leftOutCatalogs, Map<String, Map<String, String>> sources) {
+    private record Found(Map<String, Map<String, CatalogEntry>> readable, Map<String, CatalogTexts> texts,
+    Set<String> unreadableCatalogs, Set<String> leftOutCatalogs, Map<String, Map<String, String>> sources) {
+    }
+
+    /**
+     * The own content of a catalog beside its entries: its texts, and the value of its {@code order} as read, which is
+     * checked once the entries are known; {@code null} for a catalog without the key.
+     */
+    private record Header(CatalogTexts texts, @Nullable Object order) {
     }
 
     /** The reading of one snapshot: the catalogs found so far and the refusals. */
@@ -523,6 +636,7 @@ final class CatalogSnapshot {
         private final Source tip;
         private final String alias;
         private final Map<String, Map<String, CatalogEntry>> readable;
+        private final Map<String, CatalogTexts> texts;
         private final Set<String> unreadableCatalogs;
         private final Set<String> leftOutCatalogs;
         private final Map<String, Map<String, String>> sources;
@@ -536,6 +650,7 @@ final class CatalogSnapshot {
             this.tip = tip;
             this.alias = alias;
             this.readable = found.readable();
+            this.texts = found.texts();
             this.unreadableCatalogs = found.unreadableCatalogs();
             this.leftOutCatalogs = found.leftOutCatalogs();
             this.sources = found.sources();
@@ -574,6 +689,7 @@ final class CatalogSnapshot {
                 unreadableCatalogs.add(catalog);
             } else {
                 readable.put(catalog, Objects.requireNonNull(before.readable.get(catalog)));
+                texts.put(catalog, Objects.requireNonNull(before.texts.get(catalog)));
                 if (before.leftOutCatalogs.contains(catalog)) {
                     leftOutCatalogs.add(catalog);
                 }
@@ -613,27 +729,48 @@ final class CatalogSnapshot {
             }
         }
 
-        /** Tells whether a path is a file {@code <name>.yaml} directly below a directory prefix ending in a slash. */
+        /**
+         * Tells whether a path is a file {@code <name>.yaml} directly below a directory prefix ending in a slash, other
+         * than the reserved file {@value #META_FILE}.
+         */
         private static boolean isEntryFile(String prefix, String path) {
-            return path.startsWith(prefix) && path.indexOf('/', prefix.length()) < 0 && path.endsWith(YAML);
+            return path.startsWith(prefix) && path.indexOf('/', prefix.length()) < 0 && path.endsWith(YAML)
+                    && !path.equals(prefix + META_FILE);
         }
 
-        /** Reads a catalog from a list file; a missing file is an empty catalog. */
+        /** Publishes a catalog as readable, its entries in their declared order. */
+        private void publish(String catalog, Map<String, CatalogEntry> entries, CatalogTexts own, List<String> order) {
+            Map<String, CatalogEntry> ordered = new LinkedHashMap<>();
+            for (String id : order) {
+                ordered.put(id, Objects.requireNonNull(entries.get(id)));
+            }
+            entries.keySet().stream().sorted()
+                    .forEach(id -> ordered.putIfAbsent(id, Objects.requireNonNull(entries.get(id))));
+            readable.put(catalog, Collections.unmodifiableMap(ordered));
+            texts.put(catalog, own);
+        }
+
+        /**
+         * Reads a catalog from a list file, whose root is a mapping with the sequence {@code entries}; a missing file
+         * is an empty catalog.
+         */
         private void listFile(String catalog, String path, Shape shape, @Nullable FormSchema schema)
                 throws IOException {
             if (!has(path)) {
-                readable.put(catalog, Map.of());
+                publish(catalog, Map.of(), withoutTexts(catalog), List.of());
                 return;
             }
             try {
-                if (!(yaml(path) instanceof List<?> items)) {
-                    throw new Refused("the root: not a sequence");
+                Map<String, @Nullable Object> root = rootKeys(yaml(path), ROOT_KEYS);
+                if (!(root.get(ENTRIES) instanceof List<?> items)) {
+                    throw new Refused(ROOT + "." + ENTRIES + ": not a sequence");
                 }
+                Header header = header(catalog, root);
                 Map<String, CatalogEntry> entries = new LinkedHashMap<>();
                 Map<String, Integer> positions = new HashMap<>();
                 Set<String> leftOut = new HashSet<>();
                 for (int index = 0; index < items.size(); index++) {
-                    String at = "[" + index + "]";
+                    String at = ENTRIES + "[" + index + "]";
                     CatalogEntry entry = listedEntry(path, items.get(index), catalog, shape, schema, at, leftOut);
                     if (entry == null) {
                         continue;
@@ -646,7 +783,7 @@ final class CatalogSnapshot {
                 if (shape == Shape.TEAM) {
                     checkParents(path, entries, positions, leftOut);
                 }
-                readable.put(catalog, Collections.unmodifiableMap(entries));
+                publish(catalog, entries, header.texts(), checkOrder(header.order(), entries.keySet()));
                 if (!leftOut.isEmpty()) {
                     leftOutCatalogs.add(catalog);
                 }
@@ -698,8 +835,9 @@ final class CatalogSnapshot {
         }
 
         /**
-         * Reads a catalog of one file {@code <id>.yaml} per entry, directly in a directory; the paths are those of the
-         * catalog's files, its schema possibly among them.
+         * Reads a catalog of one file {@code <id>.yaml} per entry, directly in a directory, with its own texts and
+         * order from the reserved file {@value #META_FILE}; the paths are those of the catalog's files, its schema
+         * possibly among them.
          */
         private void directory(String catalog, String directory, Set<String> paths, FormSchema schema)
                 throws IOException {
@@ -719,12 +857,7 @@ final class CatalogSnapshot {
                     return;
                 }
                 try {
-                    CatalogEntry entry = checkedEntry(yaml(path), catalog, Shape.APPLICATION, schema, "the root",
-                            validation);
-                    if (!fileName.equals(entry.id())) {
-                        throw new Refused("the root." + ID_KEY + ": not the file name");
-                    }
-                    entries.put(entry.id(), entry);
+                    entries.put(fileName, entryFile(path, fileName, catalog, schema));
                 } catch (Skipped skipped) {
                     skipped(path, skipped.getMessage());
                     leftOut = true;
@@ -733,10 +866,162 @@ final class CatalogSnapshot {
                     return;
                 }
             }
-            readable.put(catalog, Collections.unmodifiableMap(entries));
-            if (leftOut) {
+            if (publishedWithMeta(catalog, prefix + META_FILE, entries) && leftOut) {
                 leftOutCatalogs.add(catalog);
             }
+        }
+
+        /**
+         * Publishes a catalog of one file per entry with the texts and the order of its reserved file; a file that
+         * breaks a rule makes the catalog unreadable.
+         *
+         * @return whether the catalog was published
+         */
+        private boolean publishedWithMeta(String catalog, String metaPath, Map<String, CatalogEntry> entries)
+                throws IOException {
+            try {
+                Header header = has(metaPath) ? header(catalog, rootKeys(yaml(metaPath), META_KEYS))
+                        : new Header(withoutTexts(catalog), null);
+                publish(catalog, entries, header.texts(), checkOrder(header.order(), entries.keySet()));
+                return true;
+            } catch (Refused refused) {
+                refuse(catalog, metaPath, refused.getMessage());
+                return false;
+            }
+        }
+
+        /** Reads one entry file, whose id must be its file name. */
+        private CatalogEntry entryFile(String path, String fileName, String catalog, FormSchema schema)
+                throws IOException {
+            CatalogEntry entry = checkedEntry(yaml(path), catalog, Shape.APPLICATION, schema, ROOT, validation);
+            if (!fileName.equals(entry.id())) {
+                throw new Refused(ROOT + "." + ID_KEY + ": not the file name");
+            }
+            return entry;
+        }
+
+        /** Returns the texts of a catalog that carries none. */
+        private static CatalogTexts withoutTexts(String catalog) {
+            return new CatalogTexts(catalog, null, null, Translations.none());
+        }
+
+        /** Checks that a root is a mapping of the given keys only. */
+        private static Map<String, @Nullable Object> rootKeys(Object root, Set<String> allowed) {
+            if (!(root instanceof Map<?, ?> map)) {
+                throw new Refused(ROOT + ": not a mapping");
+            }
+            Map<String, @Nullable Object> keys = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> pair : map.entrySet()) {
+                String key = (String) pair.getKey();
+                if (!allowed.contains(key)) {
+                    throw new Refused(ROOT + ": unknown key");
+                }
+                keys.put(key, pair.getValue());
+            }
+            return keys;
+        }
+
+        /** Checks the own texts of a catalog and takes its order as read, which is checked against the entries. */
+        private static Header header(String catalog, Map<String, @Nullable Object> root) {
+            @Nullable Object name = root.get(NAME);
+            if (root.containsKey(NAME) && !(name instanceof String text && !text.isBlank())) {
+                throw new Refused(ROOT + "." + NAME + ": not a non-blank string");
+            }
+            @Nullable String description = checkDescription(root, ROOT);
+            var translations = new Translations(checkTexts(root, NAMES, ROOT), checkTexts(root, DESCRIPTIONS, ROOT));
+            // a key order without a value reads as null, which is no sequence: the empty text stands for it
+            @Nullable Object order = root.containsKey(ORDER) ? Objects.requireNonNullElse(root.get(ORDER), "") : null;
+            return new Header(new CatalogTexts(catalog, (String) name, description, translations), order);
+        }
+
+        /**
+         * Checks the declared order of a catalog: a list of ids of its entries, none twice.
+         *
+         * @param order the value of {@code order} as read, or {@code null} for a catalog without the key
+         * @param ids   the ids of the entries of the catalog
+         * @return the ids in their declared order, empty without the key
+         */
+        private static List<String> checkOrder(@Nullable Object order, Set<String> ids) {
+            if (order == null) {
+                return List.of();
+            }
+            String where = ROOT + "." + ORDER;
+            if (!(order instanceof List<?> items)) {
+                throw new Refused(where + ": not a sequence");
+            }
+            Set<String> listed = new LinkedHashSet<>();
+            for (int index = 0; index < items.size(); index++) {
+                String at = where + "[" + index + "]";
+                if (!(items.get(index) instanceof String id && ID.matcher(id).matches())) {
+                    throw new Refused(at + ": not an id of the form " + ID.pattern());
+                }
+                if (!ids.contains(id)) {
+                    throw new Refused(at + ": no entry of the catalog");
+                }
+                if (!listed.add(id)) {
+                    throw new Refused(at + ": a duplicate id");
+                }
+            }
+            return List.copyOf(listed);
+        }
+
+        /**
+         * Checks a map of texts per language: every key a well-formed BCP 47 language tag, none twice whatever its
+         * case, every text a non-blank string.
+         */
+        private static Map<String, String> checkTexts(Map<String, @Nullable Object> keys, String key, String at) {
+            if (!keys.containsKey(key)) {
+                return Map.of();
+            }
+            String where = at + "." + key;
+            if (!(keys.get(key) instanceof Map<?, ?> map)) {
+                throw new Refused(where + ": not a mapping");
+            }
+            Map<String, String> perLanguage = new LinkedHashMap<>();
+            Set<String> languages = new HashSet<>();
+            for (Map.Entry<?, ?> pair : map.entrySet()) {
+                String language = (String) pair.getKey();
+                if (!isLanguageTag(language)) {
+                    throw new Refused(where + ": a key that is no BCP 47 language tag");
+                }
+                if (!languages.add(language.toLowerCase(Locale.ROOT))) {
+                    throw new Refused(where + ": a language twice");
+                }
+                if (!(pair.getValue() instanceof String text && !text.isBlank())) {
+                    throw new Refused(where + ": a text that is no non-blank string");
+                }
+                perLanguage.put(language, text);
+            }
+            return perLanguage;
+        }
+
+        /**
+         * Tells whether a text is a well-formed BCP 47 language tag, as {@link Locale.Builder#setLanguageTag(String)}
+         * reads it; the empty text, which that method takes as "no language", is none.
+         */
+        private static boolean isLanguageTag(String text) {
+            if (text.isEmpty()) {
+                return false;
+            }
+            try {
+                new Locale.Builder().setLanguageTag(text);
+                return true;
+            } catch (IllformedLocaleException _) {
+                return false;
+            }
+        }
+
+        /** Checks the display attributes of an entry: their syntax only. */
+        private static CatalogEntry.Display checkDisplay(Map<String, @Nullable Object> keys, String at) {
+            @Nullable Object color = keys.get(COLOR);
+            if (keys.containsKey(COLOR) && !(color instanceof String text && COLOR_FORM.matcher(text).matches())) {
+                throw new Refused(at + "." + COLOR + ": not of the form #rrggbb");
+            }
+            @Nullable Object icon = keys.get(ICON);
+            if (keys.containsKey(ICON) && !(icon instanceof String text && ICON_FORM.matcher(text).matches())) {
+                throw new Refused(at + "." + ICON + ": not 1 to 64 characters of [a-z0-9-]");
+            }
+            return new CatalogEntry.Display((String) color, (String) icon);
         }
 
         /** Reads and parses the schema of an application catalog. */
@@ -864,7 +1149,7 @@ final class CatalogSnapshot {
 
         /** Returns the key path of the parent of a team, with the position of its item. */
         private static String parentRule(CatalogEntry team, Map<String, Integer> positions) {
-            return "[" + positions.get(team.id()) + "]." + PARENT;
+            return ENTRIES + "[" + positions.get(team.id()) + "]." + PARENT;
         }
 
         /** Marks a catalog unreadable and logs the refused file, unless the read is quiet. */
@@ -893,10 +1178,12 @@ final class CatalogSnapshot {
                 fields.put(PATTERN_KEY, checkPattern(keys, at));
             }
             if (shape == Shape.APPLICATION) {
-                validate(validation, Objects.requireNonNull(schema), keys, at);
+                validate(validation, Objects.requireNonNull(schema), schemaView(keys), at);
                 fields.putAll(applicationFields(keys));
             }
-            return new CatalogEntry(catalog, id, name, description, retired, parent, fields);
+            var translations = new Translations(checkTexts(keys, NAMES, at), checkTexts(keys, DESCRIPTIONS, at));
+            return new CatalogEntry(catalog, id, name, description, retired, parent, fields, translations,
+                    checkDisplay(keys, at));
         }
 
         /** Checks that an entry is a mapping that holds only the keys of its shape, and copies its keys in order. */
@@ -1014,6 +1301,17 @@ final class CatalogSnapshot {
                 throw new Refused(at + "." + PATTERN_KEY + ": not a Java regular expression that compiles");
             }
             return pattern;
+        }
+
+        /**
+         * Returns what the schema of an application catalog validates of an entry: its keys without the texts per
+         * language and the display attributes, which are typed fields the library checks itself, so a schema need
+         * not declare them and cannot give them another form.
+         */
+        private static Map<String, @Nullable Object> schemaView(Map<String, @Nullable Object> keys) {
+            Map<String, @Nullable Object> view = new LinkedHashMap<>(keys);
+            view.keySet().removeAll(TYPED_KEYS);
+            return view;
         }
 
         /** Returns the fields of an application entry beyond the common ones, in order. */

@@ -20,6 +20,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.attachedCatalog
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.dueForConfirmation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.email;
 import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
@@ -155,7 +156,7 @@ class ConfirmationTest {
                     () -> assertTrue(file.contains("note: kept"), "a further key is kept"),
                     () -> assertEquals(contacts, assertInstanceOf(PersonEntry.Member.class,
                             value(persons.entry(due))).contacts(), "the confirmed contacts in their order"),
-                    () -> assertEquals(List.of(), value(persons.unconfirmed()), "no longer due"),
+                    () -> assertEquals(List.of(), value(dueForConfirmation(persons)), "no longer due"),
                     () -> contacts.forEach(contact -> assertFalse(commit.getFullMessage().contains(contact.value()),
                             "the commit message names no contact value")));
         } finally {
@@ -188,7 +189,7 @@ class ConfirmationTest {
                     () -> assertEquals("contacts[0]." + Contacts.NO_MATCH, confirmed.detail(),
                             "the position and the rule"),
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
-                    () -> assertEquals(List.of(due), value(persons.unconfirmed()), "and stays due"));
+                    () -> assertEquals(List.of(due), value(dueForConfirmation(persons)), "and stays due"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }
@@ -215,8 +216,8 @@ class ConfirmationTest {
             var withoutInterval = attached(remote, alias, null, opened);
 
             assertAll(
-                    () -> assertEquals(List.of(due), value(withInterval.unconfirmed()), "only the due entry"),
-                    () -> assertEquals(List.of(), value(withoutInterval.unconfirmed()),
+                    () -> assertEquals(List.of(due), value(dueForConfirmation(withInterval)), "only the due entry"),
+                    () -> assertEquals(List.of(), value(dueForConfirmation(withoutInterval)),
                             "no listing without the interval"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
@@ -234,7 +235,7 @@ class ConfirmationTest {
 
         try {
             var persons = attached(remote, alias, INTERVAL, opened);
-            var before = value(persons.unconfirmed());
+            var before = value(dueForConfirmation(persons));
 
             var confirmed = persons.confirm(due, caller(subject), attestation());
             String file = fileOnMain(remote.repository(), path(due)).orElse("");
@@ -245,7 +246,7 @@ class ConfirmationTest {
                     () -> assertTrue(file.contains("confirmed: \"" + TODAY + "\""), () -> "today: " + file),
                     () -> assertTrue(file.contains("note: kept"), "a further key is kept"),
                     () -> assertTrue(file.contains("since: 2020-01-01"), "since is kept as written"),
-                    () -> assertEquals(List.of(), value(persons.unconfirmed()), "no longer due"),
+                    () -> assertEquals(List.of(), value(dueForConfirmation(persons)), "no longer due"),
                     () -> assertEquals(List.of(due), mainCommit(remote.repository()).getFooterLines("Actor"),
                             "the Actor of the confirmation"));
         } finally {
@@ -328,7 +329,7 @@ class ConfirmationTest {
             assertAll(
                     () -> assertEquals(due, value(again), () -> "the re-confirmation is OK: " + again.detail()),
                     () -> assertEquals(afterFirst, mainCommit(remote.repository()).getId(), "no further commit"),
-                    () -> assertEquals(List.of(), value(stale.unconfirmed()), "and the stale clone caught up"));
+                    () -> assertEquals(List.of(), value(dueForConfirmation(stale)), "and the stale clone caught up"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }
@@ -374,7 +375,7 @@ class ConfirmationTest {
                     () -> assertEquals(flow, value(flowConfirmed), () -> "rewritten: " + flowConfirmed.detail()),
                     () -> assertEquals(Set.of(hashed), value(persons.entry(flow)).memberships(),
                             "the memberships read back"),
-                    () -> assertEquals(List.of(), value(persons.unconfirmed()), "neither is due any more"));
+                    () -> assertEquals(List.of(), value(dueForConfirmation(persons)), "neither is due any more"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }
@@ -437,7 +438,7 @@ class ConfirmationTest {
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
                     () -> assertEquals(entry, fileOnMain(remote.repository(), path(due)).orElse(""),
                             "the entry and its comment are unchanged"),
-                    () -> assertEquals(List.of(due), value(persons.unconfirmed()), "and stays due"));
+                    () -> assertEquals(List.of(due), value(dueForConfirmation(persons)), "and stays due"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }
@@ -561,13 +562,13 @@ class ConfirmationTest {
             // today minus this interval lies before LocalDate.MIN, so no confirmation can be older
             var persons = attached(remote, alias, "P1999999990Y", opened);
 
-            var listed = persons.unconfirmed();
+            var listed = dueForConfirmation(persons);
             var confirmed = persons.confirm(bound, caller(subject), attestation());
 
             assertAll(
                     () -> assertEquals(List.of(), value(listed), "nothing is due"),
                     () -> assertEquals(bound, value(confirmed), "the confirmation still works"),
-                    () -> assertEquals(List.of(), value(persons.unconfirmed()), "nothing is due afterwards"));
+                    () -> assertEquals(List.of(), value(dueForConfirmation(persons)), "nothing is due afterwards"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }
@@ -598,7 +599,7 @@ class ConfirmationTest {
                     () -> assertEquals(tip, mainCommit(remote.repository()).getId(), "nothing pushed"),
                     () -> assertEquals(entry, fileOnMain(remote.repository(), path(due)).orElse(""),
                             "the entry is unchanged"),
-                    () -> assertEquals(List.of(due), value(persons.unconfirmed()), "and stays due"));
+                    () -> assertEquals(List.of(due), value(dueForConfirmation(persons)), "and stays due"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }

@@ -34,8 +34,8 @@ import org.jspecify.annotations.Nullable;
  * {@code META-INF/services}, and a test creates it under any id. It behaves as a provider over the operator's own
  * source: {@link #pseudonym(String, String)} answers from a scripted map of authority and subject to pseudonym, filled
  * by {@link #register(String, String, String)} or {@link #caller(String)}, and {@link StoreOutcome#UNAVAILABLE} for a
- * pair the map does not hold; {@link #failWith(StoreResult)} scripts a non-success for every pair. Lookups are empty,
- * and the directory holds no images.
+ * pair the map does not hold; {@link #failWith(StoreResult)} scripts a non-success for every pair. Lookups and
+ * searches are empty, a search for unbound entries is not supported, and the directory holds no images.
  * <p>
  * The map and the scripted non-success are safe for concurrent writers.
  */
@@ -46,6 +46,9 @@ public class TestPersonDirectory implements PersonDirectory {
 
     /** The detail of a pair the scripted map does not hold. */
     public static final String UNKNOWN_PAIR = "the test directory assigns no pseudonym";
+
+    /** The detail of a search for unbound entries: the directory holds none and cannot tell. */
+    public static final String NO_UNBOUND_ENTRIES = "binding: the test directory knows no unbound entries";
 
     /** The detail of every image read: the directory holds no images. */
     public static final String NO_IMAGES = "the test directory holds no images";
@@ -179,8 +182,17 @@ public class TestPersonDirectory implements PersonDirectory {
         return StoreResult.ok(new PersonEntry.FormerMember(pseudonym, Set.of()));
     }
 
+    /**
+     * The person search: the directory holds no members, so a query has no match; a query for unbound entries is
+     * {@link StoreOutcome#NOT_SUPPORTED}, as a provider over the operator's own source answers a criterion it cannot
+     * evaluate.
+     */
     @Override
-    public StoreResult<List<String>> holders(String team, String role) {
+    public StoreResult<List<PersonEntry.Member>> find(PersonQuery query) {
+        Objects.requireNonNull(query, "query");
+        if (query.binding() == PersonQuery.Binding.UNBOUND) {
+            return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NO_UNBOUND_ENTRIES);
+        }
         return StoreResult.ok(List.of());
     }
 

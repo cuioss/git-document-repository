@@ -28,6 +28,7 @@ import de.cuioss.git.document.store.BinaryContent;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.PersonQuery;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 
@@ -183,8 +184,10 @@ final class TestPersons implements PersonDirectory {
         return StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_ENTRY));
     }
 
+    /** The person search: the directory evaluates no criterion, so every query is {@link StoreOutcome#NOT_SUPPORTED}. */
     @Override
-    public StoreResult<List<String>> holders(String team, String role) {
+    public StoreResult<List<PersonEntry.Member>> find(PersonQuery query) {
+        Objects.requireNonNull(query, "query");
         return StoreResult.of(StoreOutcome.NOT_SUPPORTED, NOT_SUPPORTED);
     }
 

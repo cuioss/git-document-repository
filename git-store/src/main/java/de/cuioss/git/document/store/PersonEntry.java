@@ -24,11 +24,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The entry of a pseudonym in the person directory (GDR-STORE-19): a {@link Member} with name, memberships, contacts,
- * initials and an image reference, or a {@link FormerMember} with the memberships the provider still knows.
+ * initials, an image reference and tags, or a {@link FormerMember} with the memberships the provider still knows.
  * <p>
- * The memberships and the contacts are copied immutably and may be empty. A name and a contact value are personal
- * data: no rendering of an entry carries them (GDR-NFR-3). A provider without contacts, initials or images answers an
- * empty contact list and {@code null} for the initials and the image.
+ * The memberships, the contacts and the tags are copied immutably and may be empty. A name, a contact value and a tag
+ * are personal data: no rendering of an entry carries them (GDR-NFR-3). A provider without contacts, initials, images
+ * or tags answers an empty contact list, {@code null} for the initials and the image and an empty tag list.
  *
  * @since 0.1
  */
@@ -49,8 +49,8 @@ public sealed interface PersonEntry permits PersonEntry.Member, PersonEntry.Form
     Set<Membership> memberships();
 
     /**
-     * The entry of a current member: the pseudonym, the name, the memberships, the contacts, the initials and the
-     * reference to the profile image.
+     * The entry of a current member: the pseudonym, the name, the memberships, the contacts, the initials, the
+     * reference to the profile image and the tags.
      *
      * @param pseudonym   the pseudonym
      * @param name        the name of the person
@@ -59,13 +59,35 @@ public sealed interface PersonEntry permits PersonEntry.Member, PersonEntry.Form
      * @param initials    the initials, {@code null} for an entry without them (written by hand, or a provider without
      *                    initials)
      * @param image       the reference to the profile image, {@code null} for an entry without an image
+     * @param tags        the tags of the person, references {@code <catalog>:<id>} to entries of tag catalogs
+     *                    ({@link TagCatalog}), in their given order and possibly empty (GDR-STORE-24)
      * @since 0.1
      */
     record Member(String pseudonym, String name, Set<Membership> memberships, List<Contact> contacts,
-    @Nullable String initials, @Nullable Image image) implements PersonEntry {
+    @Nullable String initials, @Nullable Image image, List<String> tags) implements PersonEntry {
 
         /**
-         * Checks the components and copies the memberships and the contacts immutably.
+         * Checks the components and copies the memberships, the contacts and the tags immutably.
+         *
+         * @param pseudonym   the pseudonym
+         * @param name        the name
+         * @param memberships the memberships
+         * @param contacts    the contacts
+         * @param initials    the initials, or {@code null}
+         * @param image       the image reference, or {@code null}
+         * @param tags        the tags
+         * @throws NullPointerException if a required component, a membership, a contact or a tag is {@code null}
+         */
+        public Member {
+            Objects.requireNonNull(pseudonym, "pseudonym");
+            Objects.requireNonNull(name, "name");
+            memberships = Set.copyOf(Objects.requireNonNull(memberships, "memberships"));
+            contacts = List.copyOf(Objects.requireNonNull(contacts, "contacts"));
+            tags = List.copyOf(Objects.requireNonNull(tags, "tags"));
+        }
+
+        /**
+         * Creates the entry of a member without tags, as a provider without tags answers it.
          *
          * @param pseudonym   the pseudonym
          * @param name        the name
@@ -75,22 +97,32 @@ public sealed interface PersonEntry permits PersonEntry.Member, PersonEntry.Form
          * @param image       the image reference, or {@code null}
          * @throws NullPointerException if a required component, a membership or a contact is {@code null}
          */
-        public Member {
-            Objects.requireNonNull(pseudonym, "pseudonym");
-            Objects.requireNonNull(name, "name");
-            memberships = Set.copyOf(Objects.requireNonNull(memberships, "memberships"));
-            contacts = List.copyOf(Objects.requireNonNull(contacts, "contacts"));
+        public Member(String pseudonym, String name, Set<Membership> memberships, List<Contact> contacts,
+                @Nullable String initials, @Nullable Image image) {
+            this(pseudonym, name, memberships, contacts, initials, image, List.of());
         }
 
         /**
-         * Renders the entry without the name and without any contact value (GDR-NFR-3).
+         * Returns this entry with other tags, everything else kept.
+         *
+         * @param held the tags
+         * @return the entry
+         * @throws NullPointerException if {@code held} or a tag is {@code null}
+         */
+        public Member withTags(List<String> held) {
+            return new Member(pseudonym, name, memberships, contacts, initials, image, held);
+        }
+
+        /**
+         * Renders the entry without the name, without any contact value and without the tags (GDR-NFR-3): of the
+         * tags only their number.
          *
          * @return the rendering
          */
         @Override
         public String toString() {
             return "Member[pseudonym=" + pseudonym + ", memberships=" + memberships + ", contacts=" + contacts
-                    + ", initials=" + initials + ", image=" + image + "]";
+                    + ", initials=" + initials + ", image=" + image + ", tags=" + tags.size() + "]";
         }
     }
 

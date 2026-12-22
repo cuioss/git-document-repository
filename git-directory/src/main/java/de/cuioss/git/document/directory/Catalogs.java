@@ -16,8 +16,10 @@
 package de.cuioss.git.document.directory;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
@@ -26,17 +28,24 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.forms.CatalogResolver;
 import de.cuioss.git.document.store.CommitListener;
+import de.cuioss.git.document.store.Finder;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
+import de.cuioss.git.document.store.TagCatalog;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The catalogs of the directory (GDR-DIR-1) as the {@link CatalogResolver} of {@code git-forms}, and the resolution of a
- * catalog reference {@code <catalog>:<id>} to its entry (GDR-DIR-4).
+ * The catalogs of the directory (GDR-DIR-1) as the {@link CatalogResolver} of {@code git-forms}, the resolution of a
+ * catalog reference {@code <catalog>:<id>} to its entry (GDR-DIR-4), and the catalog search (GDR-DIR-14): a
+ * {@link Finder} of catalog entries over {@link CatalogQuery}.
+ * <p>
+ * {@link #find(CatalogQuery)} lists the entries of one catalog in the catalog's declared order, so an application can
+ * offer them for picking; {@link #texts(String)} returns the catalog's own name and description, and
+ * {@link #tagCatalogs()} the declarations of the tag catalogs of the configuration (GDR-DIR-11).
  * <p>
  * {@link #from(Map)} builds the catalogs from the section {@code directory} of the shared configuration map, unattached.
  * {@link #attach(StoreWriter, Repository)} binds them to the writer of the directory's repository and the JGit
@@ -63,7 +72,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @since 0.1
  */
-public final class Catalogs implements CatalogResolver {
+public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, CatalogQuery> {
 
     /** The detail of a read before {@link #attach(StoreWriter, Repository)}. */
     public static final String NOT_ATTACHED = "directory: not attached";
@@ -76,6 +85,15 @@ public final class Catalogs implements CatalogResolver {
      * writer; it names no value.
      */
     static final String FOREIGN_CLONE = "directory: not the writer's clone";
+
+    /** The detail of a search or a read of texts that names no catalog of the configuration. */
+    public static final String NO_CATALOG = CatalogSnapshot.NO_CATALOG;
+
+    /** The detail of a search in a catalog whose files are unreadable. */
+    public static final String UNREADABLE = CatalogSnapshot.UNREADABLE;
+
+    /** The position of the text criterion of a query, the prefix of the detail of its refusal. */
+    static final String TEXT_POSITION = "text: ";
 
     private static final CuiLogger LOGGER = new CuiLogger(Catalogs.class);
 
@@ -492,6 +510,86 @@ public final class Catalogs implements CatalogResolver {
             return DirectoryResult.passOn(unavailable);
         }
         return Objects.requireNonNull(current).snapshot().entry(reference);
+    }
+
+    /**
+     * Lists the entries of a catalog (GDR-DIR-14), from the published snapshot only: in the catalog's declared order,
+     * the ids its {@code order} lists first and the others after them in id order, without the retired entries unless
+     * the query asks for them, and restricted to the entries whose plain name or one of whose names per language
+     * contains the text of the query, ignoring case and diacritics.
+     *
+     * @param query the query record; its text is never logged or named in a detail
+     * @return {@link StoreOutcome#OK} with the matches in the declared order of the catalog, possibly none;
+     *         {@link StoreOutcome#MALFORMED} with the detail {@value #NO_CATALOG} for a name that is neither a built-in
+     *         catalog nor one of the configuration, or with a detail naming {@code text} for a text that is blank or
+     *         longer than {@value SearchText#MAX_LENGTH} characters; {@link StoreOutcome#UNAVAILABLE} with the detail
+     *         {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}, with the detail {@value #STALE}
+     *         after a failed read, or with the detail {@value #UNREADABLE} for a catalog whose files are unreadable
+     * @throws NullPointerException if {@code query} is {@code null}
+     */
+    @Override
+    public StoreResult<List<CatalogEntry>> find(CatalogQuery query) {
+        Objects.requireNonNull(query, "query");
+        // one refusal order: an unavailable directory, then a malformed query, then the state of the catalog
+        Published current = state.get();
+        StoreResult<List<CatalogEntry>> unavailable = unavailable(current);
+        if (unavailable != null) {
+            return unavailable;
+        }
+        if (!configuration.isCatalog(query.catalog())) {
+            return StoreResult.of(StoreOutcome.MALFORMED, NO_CATALOG);
+        }
+        @Nullable String text = query.text();
+        Optional<String> refusal = text == null ? Optional.empty() : SearchText.refusal(text);
+        if (refusal.isPresent()) {
+            return StoreResult.of(StoreOutcome.MALFORMED, TEXT_POSITION + refusal.get());
+        }
+        return Objects.requireNonNull(current).snapshot().listed(query.catalog(), query.includeRetired(),
+                text == null ? null : SearchText.fold(text));
+    }
+
+    /**
+     * Returns the own texts of a catalog (GDR-DIR-9), from the published snapshot only: its plain name and description
+     * and those per language. The catalogs never choose a language.
+     *
+     * @param catalog the name of the catalog
+     * @return {@link DirectoryOutcome#OK} with the texts, each absent for a catalog that carries none; the passed-on
+     *         {@link GitOutcome#NOT_FOUND} for a name that is no catalog; the passed-on {@link StoreOutcome#MALFORMED}
+     *         for a catalog whose files are unreadable; the passed-on {@link StoreOutcome#UNAVAILABLE} with the detail
+     *         {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}, or with the detail
+     *         {@value #STALE} after a failed read
+     * @throws NullPointerException if {@code catalog} is {@code null}
+     */
+    public DirectoryResult<CatalogTexts> texts(String catalog) {
+        Objects.requireNonNull(catalog, "catalog");
+        Published current = state.get();
+        StoreResult<CatalogTexts> unavailable = unavailable(current);
+        if (unavailable != null) {
+            return DirectoryResult.passOn(unavailable);
+        }
+        return Objects.requireNonNull(current).snapshot().texts(catalog);
+    }
+
+    /**
+     * Returns the declarations of the tag catalogs (GDR-DIR-11): the application catalogs whose configuration holds a
+     * mapping {@code tag}. They come from the configuration and not from the repository, so they are answered also
+     * before {@link #attach(StoreWriter, Repository)} and while the catalogs are stale.
+     *
+     * @return the declarations, in the order of the configuration, possibly none
+     */
+    public List<TagCatalog> tagCatalogs() {
+        return configuration.tagCatalogs();
+    }
+
+    /**
+     * Returns the declaration of a tag catalog.
+     *
+     * @param catalog the name of a catalog
+     * @return the declaration, or empty for a catalog that is no tag catalog
+     * @throws NullPointerException if {@code catalog} is {@code null}
+     */
+    public Optional<TagCatalog> tagCatalog(String catalog) {
+        return configuration.tagCatalog(Objects.requireNonNull(catalog, "catalog"));
     }
 
     /**
