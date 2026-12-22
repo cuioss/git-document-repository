@@ -67,6 +67,15 @@ is a lead, not a fact. Breaking changes are allowed before 1.0, without a shim.
    library) follow the code in the deliverable that changes it.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: implementer
+7. An optional credential on the fetch of one pinned commit.
+   - Skills: pm-dev-java:java-core, pm-dev-java:java-security, pm-dev-java:junit-core
+   - Persona: implementer
+
+## Inbound from the pm-mcp-core credential request (2026-12-21)
+
+The operator made the request `pm-mcp-core-providers-001` deliverable 7 (a seventh, past the guide of about six). It adds one
+member to one record and one rule of the transport; the six requests above are unchanged. Read `fetchCommit` and
+`guardedTransport` at `main` after PLAN-27 (JGit 8.0.0), where the transport classes may differ from 7.8.1.
 
 ## Inbound from PLAN-23's landing (2026-12-15)
 
@@ -135,13 +144,14 @@ from 7.8.1, and the release changes blame (`BlameCache` with ignored revisions, 
 ## Done when
 
 - `verify` passes at the plan's head on the CI matrix (Java 25, 27), and `NativeImageMetadataTest` passes.
-- Each of the six requests has a test that fails without it, and each outcome the client maps today by a detail prefix
+- Each of the seven requests has a test that fails without it, and each outcome the client maps today by a detail prefix
   (`NO_COMMON_ANCESTOR`, `BINARY_FILE`, `RANGE_REFUSED`, `PATH_NOT_FOUND`, `UNAVAILABLE`) is a `GitOutcome` constant a
   caller switches on.
 - The PR lists every new and every changed public name and says, for each request, whether it was taken as asked or
   how it differs and why.
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- GitFetchCommitInput takes an optional @Nullable CredentialsProvider credentials, the last component, like FetchInput, the push input and CloneInput; fetchCommit hands it to the transport through guardedTransport; a null keeps today's behaviour exactly; a cleartext URL with a credential is refused and nothing is sent; a redirect to another host does not carry the credential (a test that fails without the rule, beside the existing setCredentialsProvider(null) path of the pinned fetch); the credential appears in no log line, message or toString of the input; every caller of the record in the other modules is adapted in the same change; the requirement GDR-CORE-n and the document of the pinned fetch (git-core/doc, README) name the credential; the PR says the request came from pm-mcp-core (message pm-mcp-core-providers-001) and that the plan has seven deliverables by the owner's decision of 2026-12-21.
 
 ## Claim Labels
 
@@ -174,6 +184,9 @@ from 7.8.1, and the release changes blame (`BlameCache` with ignored revisions, 
 - HYPOTHESIS: `git-store/src/main/java/de/cuioss/git/document/store/` (callers of `snapshot`, `FileKind` and `GitOutcome`)
 - HYPOTHESIS: `git-forms/src/main/java/de/cuioss/git/document/forms/` (callers of `snapshot` and `GitOutcome`)
 - HYPOTHESIS: `git-directory/src/main/java/de/cuioss/git/document/directory/` (callers of `snapshot` and `GitOutcome`)
+- OBSERVED: `git-core/src/main/java/de/cuioss/git/document/core/RepositoryOperations.java`
+- OBSERVED: `git-core/src/main/java/de/cuioss/git/document/core/JGitRepositoryOperations.java`
+- OBSERVED: `git-core/src/test/java/de/cuioss/git/document/core/JGitRepositoryOperationsTest.java`
 
 ## Dependencies and Sequencing
 
