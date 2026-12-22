@@ -71,6 +71,8 @@ worktree from one call to the next.
 3. `plan-marshall:runbook-lane:runbook_lane resolve --spec <spec>`. Take every value from it: plan id, worktree, body
    slot, progress file, landing file, reviewers and trigger comments, commit trailer, inbox commands, Sonar project key
    and wait budget. Its build timeout is not passed on (_Builds_). Stop if it does not report `sonar: configured`.
+   `spec_differ: true` says that the copy you were given and the one `spec_source` names differ: compare them, and
+   name in the landing a difference that is more than wording.
 4. The main checkout must be clean. `git fetch origin main`, then
    `plan-marshall:workflow-integration-git:git-workflow worktree-create --plan-id <plan> --branch <feature|fix|chore>/<plan> --base origin/main`,
    and push the branch.
@@ -92,19 +94,24 @@ worktree from one call to the next.
 - `running` or `queued` with a `job_id` is the normal answer for a build longer than 300 s, not a failure: the call is
   a bounded wait. Re-attach with `plan-marshall:build-server-client:build_server wait --job-id <id> --bound 540`, again
   until the status is terminal. Never background a routed build and never start it a second time.
-- A terminal `timeout` means the build ran past its bound, which happens for a command the project has not measured
-  (the default is 300 s): run it once more with an explicit higher `--timeout`. Never blindly retry a `killed` one.
-- Read `status`, `errors` and `log_file` of every result.
+- A terminal `timeout` means the build ran past its bound. That happens for a command the project has not measured
+  (the default is 300 s), and for a measured one the plan has made longer, as a new module does: run it once more
+  with an explicit higher `--timeout`. Never blindly retry a `killed` one.
+- Read `status`, `errors` and `log_file` of every result. The answer of `build_server wait` holds no test count: it
+  is at the end of the log `log_file` names.
 
 ## Rules
 
 - Meet every "Done when" as written. Do not merge, narrow or reword one.
 - Confirm or refute every HYPOTHESIS by reading code, and record `file:line`. A premise of the spec that is false is
   corrected in your work and named in the landing; it is not a reason to stop.
-- Evidence is something you ran and read. Where a fix needs a test, see the test fail without it first. This holds
-  for the pull request body and for every reply: check a commit id against `git log` and a statement about behaviour
-  against the code before you post it, one about a tool outside the repository against a run of that tool, and bring
-  the body up to date after every push.
+- Evidence is something you ran and read. Where a fix needs a test, see the test fail without it first: write the
+  test and run it before the fix. When the fix is there already and you disable it for that run, note in the progress
+  file which files are in that state before the build starts, and remove the note when they are restored: after a
+  compaction nothing else says that the sources are not the ones to commit.
+- Evidence holds for the pull request body and for every reply too: check a commit id against `git log` and a
+  statement about behaviour against the code before you post it, one about a tool outside the repository against a
+  run of that tool, and bring the body up to date after every push.
 - A defect you fix, your own find or a reviewer's, is searched for in the rest of the spec's modules. Fix every place
   with the same pattern in the same pull request; leave one as residue only when it would break the file limit.
 - Keep the progress file current: decisions, evidence, what is done. After a restart or a compaction, read it.
@@ -119,9 +126,11 @@ worktree from one call to the next.
 2. Have one fresh agent, with `plan-marshall:persona-code-reviewer` loaded, check the diff against every "Done when".
    It reports and does not edit. Fix what holds.
 3. Open the pull request (`ci pr create`). The body lists each "Done when" with its evidence. Wait for the checks
-   (`ci checks wait --timeout 540`). A required reviewer may start on its own when the pull request opens: post its
-   trigger comment (`ci pr reply`) only when neither `ci pr reviews` nor its status comment shows a review by the time
-   the checks are done. A trigger on top of a review that had already started was answered with the rate limit.
+   (`ci checks wait --timeout 540`; an answer of `deadline_exceeded` with `last_status: pending` is no failure, the
+   checks take longer than one wait: call it again). A required reviewer may start on its own when the pull request
+   opens: post its trigger comment (`ci pr reply`) only when neither `ci pr reviews` nor its status comment shows a
+   review by the time the checks are done. A trigger on top of a review that had already started was answered with
+   the rate limit.
    Make the first Sonar read of gate 5 as soon as the checks are done and fix what it lists, without waiting for the
    review: the first analysis has listed findings on a head whose local builds were clean, and a review of a head
    that then changes is spent.
@@ -131,7 +140,9 @@ worktree from one call to the next.
    each body finding in a comment on the pull request (`ci pr reply`). Take the landing's `review_body_findings_total`
    from your own count, and say in the landing where the gate's figure differs. A `--disposition` of `review-gate`
    (`"{reviewer} {section} {id} — {sha|reason}"`) attaches to a finding the gate parsed; for one it did not parse, the
-   comment is the record.
+   comment is the record. The `unresolved` of `ci pr comments` is no count of threads: it counts the review bodies
+   and the comments on the pull request too, and has read 6 with every thread resolved. The open threads are
+   `unresolved_review_threads` of `review-gate`.
    - After a push, trigger a required reviewer again if its last review predates the head, unless `resolve` marks it
      `review_complete_after_handling` and its review is on record. When you merge on such a review, name in the
      landing the commits no reviewer saw.
@@ -151,9 +162,10 @@ worktree from one call to the next.
      <seconds>` answers `0` open (issues and hotspots). Fix every finding; you never dismiss one. `undecidable` or a
      failed read is `unknown`, never `0`, and blocks the merge.
    - **The Sonar quality gate can fail with 0 open findings**: new code must meet its conditions, coverage above all
-     (`sonar_rest gate-status`; the check `build / sonar-build` fails with it). Meet a failing condition with tests
-     that assert a result of the branch they cover; list the branches you could not reach with an input in the pull
-     request body. Do not dismiss, narrow or lower anything.
+     (`sonar_rest gate-status`; the check `build / sonar-build` fails with it). The ratings are conditions too: one
+     open finding of the type bug fails `new_reliability_rating`, also at a coverage of 100 %. Meet a failing
+     condition with tests that assert a result of the branch they cover; list the branches you could not reach with
+     an input in the pull request body. Do not dismiss, narrow or lower anything.
    - Sonar can report a rule on a line the pull request did not change, in any file it touches, and it counts a
      renamed line as new code. So look before you push, not after:
      - An unused `catch` parameter, try-with-resources variable, pattern variable or lambda parameter is `java:S7467`
@@ -165,9 +177,18 @@ worktree from one call to the next.
        `"verify -Pcoverage"` and compare the changed lines of the main sources with the report
        `target/site/jacoco/jacoco.xml` of each module.
      - A file you touch later, a test file for the coverage included, brings its own findings into the pull request.
-     - No local build shows these: `java:S5778`, a lambda of `assertThrows` with more than one call that can throw
-       (build the arguments before the lambda, so that it holds the one call); `java:S3776`, cognitive complexity,
-       and `java:S1141`, a `try` within a `try` (give the part a method of its own).
+     - No local build shows these:
+       - `java:S5778`, a lambda of `assertThrows` with more than one call that can throw: build the arguments before
+         the lambda, so that it holds the one call.
+       - `java:S3776`, cognitive complexity, and `java:S1141`, a `try` within a `try`: give the part a method of its
+         own.
+       - `java:S107`, more than seven parameters: give those that belong together a record.
+       - `java:S1845`, two members whose names differ in case only, such as a constant `ID` beside a component `id`.
+       - `java:S2583`, of the type bug, a null check on a value whose type says it is never null: read a value that
+         comes from outside the module through a function typed `@Nullable`, as `StoreProviders` and
+         `Messaging.readId` do.
+       - `java:S8491`, a Javadoc comment with no declaration below it, which a method inserted between a comment and
+         its method leaves.
 6. If `origin/main` moved in a path outside `.plan/orchestrator/`, or the pull request reports a conflict, merge it
    into the branch and pass gates 1 and 3 to 5 again. A move confined to the orchestrator ledger needs no merge: it
    brings no source, and the merge queue builds the merge. Then `ci pr merge-queue --pr-number <N>` and
