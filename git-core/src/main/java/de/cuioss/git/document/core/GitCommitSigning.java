@@ -23,7 +23,7 @@ import org.eclipse.jgit.transport.CredentialsProvider;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The signing of a commit written in core (GDR-CORE-4): the caller's JGit {@link Signer} (since JGit 7.0) and what it
+ * The signing of a commit written in core (GDR-CORE-4): the caller's JGit {@link Signer} and what it
  * is called with. {@code git-core} signs nothing itself.
  * <p>
  * {@link InCoreWriter} calls the signer once per commit, before the commit is inserted, through JGit 8.0.0

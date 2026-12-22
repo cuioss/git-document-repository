@@ -32,24 +32,7 @@ Implemented are:
 * *Person directory:* the interface with provider selection; the author pseudonym of every draft, save and finalize
   resolved through it (<<GDR-STORE-19>>).
 
-JGit citations name JGit 8.0.0 (tag `v8.0.0.202612020050-r`), the version the root POM manages. They were carried
-over from 7.8.1 by the comparison of the two tags that the design of `git-core` records
-(xref:../../git-core/doc/design.adoc#jgit-version-comparison[design of `git-core`, GDR-GEN-1]): a statement about a
-source file identical in both tags stands by that comparison, one about a changed file was read again in the 8.0.0
-source. Of the changed files, these are cited here:
-
-* `RevCommit.parseHeaders` fills a commit that a commit-graph file lists from that file. The signature verification
-  and the branch hold walk with the walk of `RepositoryReader`, which does not read the file (<<GDR-STORE-14>>,
-  <<GDR-STORE-26>>).
-* `FetchProcess` checks a fetch destination only where a wildcard or a tag expands it. The store fetches with
-  wildcard refspecs and, for a version reference, one explicit refspec below `refs/`; `git-core` refuses any other explicit
-  destination. `deleteStaleTrackingRefs` (<<GDR-STORE-3>>) is unchanged.
-* `GC` keeps an expiry age as a `Duration`. The store sets none: it sets `gc.pruneExpire` and `gc.prunePackExpire`,
-  which `GC.getExpireDate` and `getPackExpireDate` parse as before (<<GDR-STORE-7>>).
-* `Pack.load` and `Pack.getObjectSize` are unchanged; `Pack.copyAsIs` renamed a local flag (<<GDR-STORE-21>>,
-  <<GDR-STORE-27>>).
-* `RefUpdate` gained a check in `link`, which the store does not call; `update`, `delete` and `updateImpl` are
-  unchanged (<<GDR-STORE-2>>).
+JGit citations name JGit 8.0.0 (tag `v8.0.0.202612020050-r`), the version the root POM manages.
 
 Third-party dependencies (<<GDR-GEN-1>>):
 
@@ -1364,7 +1347,7 @@ and checks the three guarantees above, exercising no other code of `git-store`.
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12].
 
 Save and version commits carry an SSH signature made by a configured key source. The package-private `SourceSigner`
-implements JGit's `org.eclipse.jgit.lib.Signer` (since JGit 7.0, checked against JGit 8.0.0), reaches the in-core
+implements JGit's `org.eclipse.jgit.lib.Signer` (checked against JGit 8.0.0), reaches the in-core
 writing of `git-core` through `GitCommitSigning` and delegates to the source. `signing.key-source` names the source
 (default `file`); `signing.key` is the key reference passed to it, for `file` an SSH private key path. With a KMS or
 HSM the application never holds the private key.

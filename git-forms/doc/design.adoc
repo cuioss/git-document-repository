@@ -33,10 +33,7 @@ xref:../../doc/requirements/git-forms.adoc[`git-forms` Requirements]. Usage: xre
 Extension points: xref:extending.adoc[Extending `git-forms`]. The libraries and the template-engine decision are in
 <<GDR-GEN-1>>.
 
-The JGit citations of this document name JGit 8.0.0 (tag `v8.0.0.202612020050-r`). The cited classes `RefDatabase`,
-`ObjectLoader`, `URIish`, `RevFilter` and `RevWalk` are identical in the tags `v7.8.1.202611041320-r` and
-`v8.0.0.202612020050-r`, and `RevCommit.getFooterLines` is unchanged in a file that differs
-(xref:../../git-core/doc/design.adoc#jgit-version-comparison[design of `git-core`, GDR-GEN-1]).
+The JGit citations of this document name JGit 8.0.0 (tag `v8.0.0.202612020050-r`).
 
 The tests run on the class path, not the module path. `git-testing` requires `org.junit.jupiter.api` transitively, so
 on the module path Surefire would put `org.junit.platform.commons` in a named module and its launcher in the unnamed

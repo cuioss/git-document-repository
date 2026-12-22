@@ -701,7 +701,7 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * <p>
      * The target is a name the remote sent. It is linked only when it is a valid reference name below {@code refs/}:
      * JGit 8.0.0 {@code RefUpdate.link} throws {@link IllegalArgumentException} for a target outside {@code refs/}
-     * and, new in 8.0.0, for one {@code Repository.isValidRefName} rejects, and {@code RefDirectory.exactRef} checks
+     * and for one {@code Repository.isValidRefName} rejects, and {@code RefDirectory.exactRef} checks
      * no name, so a name with a {@code ..} component would be read as the file it resolves to. Any other target is
      * left out as a branch the clone does not hold is: the mirror fetch writes no reference of such a name either
      * ({@code FetchProcess.expandWildcard} skips it), and {@code HEAD} stays as the repository was created.
@@ -804,8 +804,8 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
      * Refuses a fetch that would write an explicit destination outside {@code refs/} or of no valid reference name
      * (GDR-CORE-7), before the transport is opened. JGit 8.0.0 {@code FetchProcess} checks a destination only where
      * the remote chooses part of it: {@code expandWildcard} and {@code wantTag} call {@code isValidFetchDestination},
-     * while {@code expandSingle} passes the destination of an explicit specification to {@code want} unchecked (JGit
-     * 7.8.1 checked it in {@code want}, for every specification). Nothing further down checks the name:
+     * while {@code expandSingle} passes the destination of an explicit specification to {@code want} unchecked.
+     * Nothing further down checks the name:
      * {@code RefDirectory.fileFor} resolves it as it is, {@code HEAD} below the git directory and every other name
      * below the common directory, so a destination {@code refs/../x} is written as the file {@code x} beside
      * {@code refs}, and the destination {@code HEAD} moves the branch {@code HEAD} points to.

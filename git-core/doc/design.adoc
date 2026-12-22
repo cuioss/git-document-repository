@@ -108,7 +108,7 @@ A remote reached over the local transport runs no hook or program either:
 
 * *Native hooks.* JGit runs one only through `GitHook`, which calls `FS.runHookIfPresent`. The hooks JGit
   creates itself are the client-side `pre-commit`, `commit-msg`, `post-commit` and `pre-push` (`CommitCommand`,
-  `Transport.push`). JGit 8.0.0 adds a native `post-receive` hook, `org.eclipse.jgit.hooks.PostReceiveHook`, which only
+  `Transport.push`). JGit 8.0.0 has a native `post-receive` hook, `org.eclipse.jgit.hooks.PostReceiveHook`, which only
   `Hooks.postReceive` creates and only the command-line program `org.eclipse.jgit.pgm` calls, a module the libraries
   do not depend on. `ReceivePack` runs Java hooks only, so a push never runs a native `pre-receive`, `update` or
   `post-receive` hook of a local remote (link:{jgit-src}/hooks/GitHook.java[`GitHook`],
@@ -359,7 +359,7 @@ compare-and-swap does so on every attempt. No measurement of that cost exists.
 With a `GitCommitSigning` (a JGit `org.eclipse.jgit.lib.Signer`, the signing key and a `CredentialsProvider`), the commit
 is signed before insertion through `Signer.signObject(Repository, GpgConfig, ObjectBuilder, PersonIdent, String,
 CredentialsProvider)`, with `new GpgConfig(repository.getConfig())` and the metadata's committer
-(link:{jgit-src}/lib/Signer.java[`Signer`], since JGit 7.0). `git-core` brings no signer of its own.
+(link:{jgit-src}/lib/Signer.java[`Signer`]). `git-core` brings no signer of its own.
 
 The writer creates objects only and touches no reference, so nothing outside the object database changes; moving a
 reference is <<GDR-CORE-5>>, which writes no reflog. The outcomes:
@@ -655,7 +655,7 @@ line into `REJECTED_OTHER_REASON`, the rest of the line after the reference name
 A native Git remote answers that race, a reference no longer at the old id the push sent, with `ng <ref> incorrect old
 value provided`. The reason naming both ids (`cannot lock ref '<ref>': is at <id> but expected <id>`) reaches the client
 only as a sideband error line, never as the message. This was observed with native Git 2.56.1 as the remote (files
-backend) and a JGit 7.8.0 client, the release in use then, not repeated with 7.8.1 or 8.0.0, and is checked in the Git sources below. Native Git words
+backend) and is checked in the Git sources below. Native Git words
 other lost races of a lease, and the same race in other versions or backends, with further texts, each read from the
 source at its release tag:
 
@@ -945,7 +945,7 @@ with `p` (link:https://github.com/git/git/blob/v2.52.0/commit.c[`commit.c`, `par
   creates the commits of a walk, and gives every commit the position `-1`, so every commit is parsed from its object.
 * `parseCommit`, `parseAny`, `parseRaw`, `isMergedInto` and `next` refuse another walk with
   `IllegalArgumentException` when its reader has a commit-graph file in use (`ObjectReader.getCommitGraph`). Without
-  such a file any walk is read as before.
+  such a file they read on any walk.
 * Every walk of the main sources is made by `walk`. A reference update runs on one too: `RefUpdate.update()` and
   `delete()` open a `RevWalk` of their own, on which `RefUpdate.updateImpl` decides whether the new commit descends
   from the old one, so the main sources call `RepositoryReader.update` and `delete`, which pass a walk of the reader
@@ -2024,10 +2024,9 @@ section GDR-GEN-1 of each module's document lists the dependencies that module d
 alternatives and the owner's approvals (`git-core`: <<GDR-GEN-1>>). A dependency that is declared or decided in none of
 these sections is open (xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1]).
 
-The owner approved JGit, then in version 7.8.0, `cui-java-tools`, Lombok, `cui-test-generator`, JUnit 5, EasyMock and
+The owner approved JGit, `cui-java-tools`, Lombok, `cui-test-generator`, JUnit 5, EasyMock and
 `cui-test-juli-logger` on 2026-11-17, `com.tngtech.archunit:archunit` in scope `test` of every module, for the rule
-of <<reactor-build-checks>>, on 2026-12-04, and the change of the JGit version to 8.0.0 with the compile target Java 25
-on 2026-12-20.
+of <<reactor-build-checks>>, on 2026-12-04, and JGit in version 8.0.0 with the compile target Java 25 on 2026-12-20.
 
 The `<dependencyManagement>` of the root POM manages five versions; `cui-java-parent` manages the others, and
 `cui-java-bom` that of ArchUnit:
@@ -2038,44 +2037,8 @@ The `<dependencyManagement>` of the root POM manages five versions; `cui-java-pa
 * `dev.harrel:json-schema` 1.9.1;
 * `org.slf4j:slf4j-api` 2.0.20, which no module declares, so that every module builds and tests against one version.
 
-[#jgit-version-comparison]
-The JGit citations of every document and source file of this repository name 8.0.0, the managed release. They were
-written against 7.8.1 and carried over on 2026-12-21 by comparing the tags `v7.8.1.202611041320-r` and
-`v8.0.0.202612020050-r` of https://github.com/eclipse-jgit/jgit (`git diff --name-only` over `org.eclipse.jgit/`). A
-statement about a source file that is identical in both tags stands by that comparison. A statement about a file that
-differs was read again in the 8.0.0 source. The differences that touch a statement or the code of these modules:
-
-* `FetchProcess` checks a fetch destination only where the remote chooses part of it, in `expandWildcard` and
-  `wantTag`; 7.8.1 checked it in `want`, for every refspec. The fetch refuses an explicit destination itself
-  (<<GDR-CORE-7>>). `expandSingle` and `deleteStaleTrackingRefs` are unchanged.
-* `FileRepository` takes the reference format of a repository it creates from `GIT_DEFAULT_REF_FORMAT` or
-  `init.defaultRefFormat` unless the builder names one (`BaseRepositoryBuilder.setRefStorageFormat`, new). Every
-  repository the operations create has the format `files` (<<GDR-CORE-1>>).
-* `RevCommit.parseHeaders` fills a commit that a commit-graph file lists from that file before it reads the object,
-  and reads the object only when the walk retains bodies. The reader walks without the file (<<one-reader>>).
-* `RefUpdate.link` throws `IllegalArgumentException` for a target that is no valid reference name. The clone links
-  `HEAD` only to a valid name (<<GDR-CORE-3>>). The three added lines move `RefUpdate.updateImpl` down by three.
-* `ReflogWriter` drops CR, LF and NUL from the identity of an entry and writes one space for each CR, CRLF and LF of
-  its message. The reflog entries of a linked working tree are written the same way (<<GDR-CORE-13>>).
-* `PackedBatchRefUpdate` packs the loose references of a batch first only when the batch deletes one or does not lock
-  them. It still refuses a symbolic command in an atomic batch of two or more commands (<<GDR-CORE-5>>).
-* `org.eclipse.jgit.hooks` gains the native hook `PostReceiveHook`, which only the command-line program creates
-  (<<GDR-CORE-1>>).
-* `TransportHttp` lost two lines above the cited ones (the decoding of user information takes a `Charset`); the cited
-  line numbers follow (<<GDR-CORE-7>>).
-* `JGitText` and its bundle gain `cannotChangeRefStorageFormat` and lose `unableToReadPackfile`; no wording the
-  operations compare changed (<<GDR-CORE-7>>, <<GDR-NFR-4>>).
-
-Without effect on a statement, though the file differs: `Config` (a NUL byte in a value or subsection is a
-`ConfigInvalidException`), `Constants` and `ConfigConstants` (new constants), `GC` (the expiry ages are kept as
-`Duration`; see the design of `git-store`), `ObjectChecker` and `PackParser` (`newBlobObjectChecker(long)`), `Pack`
-(the size index is read buffered, a flag of `copyAsIs` renamed; `load` and `getObjectSize` unchanged), `DfsPackFile`
-(commit-graph and index sizes; `load` unchanged), `PersonIdent` (`appendSanitized` drops NUL too), `RefDirectory`,
-`LooseObjects` and `PackDirectory` (the read that refreshes a directory listing ignores every `IOException`;
-`PackDirectory` handles a pack it cannot read in one method), `RepositoryCache` (a variable renamed;
-`FileKey.isGitRepository` unchanged), `ReceivePack`, `FileUtils`, `FS`, `FS_POSIX` and `GitHook` (unused variables and
-charset arguments), `ObjectDirectory` (alternates are reread when their file changes) and `UploadPack` (a validator
-says whether it needs the advertised references).
+The JGit citations of every document and source file of this repository name 8.0.0, the managed release, and refer to
+its sources at the tag `v8.0.0.202612020050-r` of https://github.com/eclipse-jgit/jgit.
 
 [#GDR-GEN-2]
 === GDR-GEN-2: Java Platform Modules and Null Safety

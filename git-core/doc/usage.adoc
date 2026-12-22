@@ -62,11 +62,11 @@ The modules need Java 25 and JGit 8.0.0:
   manifest names the execution environment `JavaSE-25`
   (link:https://repo1.maven.org/maven2/org/eclipse/jgit/org.eclipse.jgit/8.0.0.202612020050-r/[`org.eclipse.jgit-8.0.0.202612020050-r.jar`],
   `META-INF/MANIFEST.MF`, read on 2026-12-21).
-* *JGit 8.0.0.* `git-core` is written and tested against JGit `8.0.0.202612020050-r` and calls API that 7.x does not
-  have, such as `BaseRepositoryBuilder.setRefStorageFormat`. The dependency management of a consumer takes precedence
-  over the version `git-core` declares, so a consumer that manages JGit 7.x, itself or through an imported BOM, must
-  raise that version to 8.0.0. `RefStorageFormat` and that builder method are new in 8.0.0 (`@since 8.0`), so against
-  7.x the creation of a repository cannot link, and nothing this guide states was checked against 7.x.
+* *JGit 8.0.0.* `git-core` is written and tested against JGit `8.0.0.202612020050-r` and calls API of that version,
+  such as `RefStorageFormat` and `BaseRepositoryBuilder.setRefStorageFormat` (both `@since 8.0`). The dependency
+  management of a consumer takes precedence over the version `git-core` declares, so a consumer that manages a lower
+  JGit version, itself or through an imported BOM, must raise it to 8.0.0: against a lower one the creation of a
+  repository cannot link, and nothing this guide states was checked against one.
 
 === Configuration
 
