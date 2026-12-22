@@ -233,7 +233,7 @@ class DocumentDirectoryTest {
                     () -> assertEquals(Map.of("kind", "item", "state", "review", "files", Map.of(attachment, Map.of(
                                     "name", "Offer 2026.PDF", "media-type", "application/pdf", "size", 4L))),
                             decoded(schema, stored.get(complete.id() + "/document.yaml")).get("gdr"),
-                            "the entry holds the display name, the media type and the size, beside the state"));
+                            "the entry holds the display name, the media type and the size, beside the kind and the state"));
         }
     }
 

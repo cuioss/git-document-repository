@@ -282,6 +282,7 @@ class ListDocumentsTest {
                         "the name of the document that has one; none for a document without the field and for a"
                                 + " kind without a name field, whatever its property of the same name holds"),
                 () -> assertEquals("", without.err() + with.err(), "standard error carries no name"),
+                () -> assertFalse(TestLoggerFactory.getTestHandler().getRecords().isEmpty(), "the runs logged"),
                 () -> assertAll(List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
                         .map(logged -> () -> assertFalse(String.valueOf(logged.getMessage()).contains(name)
                                 || Arrays.toString(logged.getParameters()).contains(name), "no log record"))));
@@ -360,13 +361,36 @@ class ListDocumentsTest {
                 "memos/" + SECOND + "/document.yaml", bytes("owner: p-7f3a2c\n"),
                 "risks/.counter", bytes("0\n")));
         commit(repository, "refs/heads/assessments/" + SECOND, Map.of("README.adoc", bytes("= Register\n")));
+        commit(repository, "refs/heads/assessments/nested/" + SECOND,
+                Map.of("assessments/nested/" + SECOND + "/document.yaml", bytes("owner: p\n")));
+        commit(repository, "refs/heads/assessments/directory",
+                Map.of("assessments/directory/document.yaml/inner.yaml", bytes("owner: p\n")));
+        repository.updateRef("refs/heads/assessments/" + FIRST).link("refs/heads/unborn");
         commit(repository, "refs/drafts/p-7f3a2c/assessments/" + SECOND, Map.of(SECOND_PATH, bytes("owner: p\n")));
 
         var ran = list(repository);
 
         assertEquals(new Ran(ListDocuments.LISTED, line("assessments/own-id", "-", "assessment", "draft", "-")
-                + "\n", ""), ran, "a directory without document.yaml, a branch without the file, a draft and the"
+                + "\n", ""), ran, "a directory without document.yaml, a branch without the file, a branch below"
+                + " another name, a directory at the path of the file, a branch without a tip, a draft and the"
                 + " collection of another repository are left out; an id that is no ULID has no time");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: the kinds are listed in the order of the configuration")
+    void kindsInTheOrderOfTheConfiguration(@LocalRepository Repository repository) throws Exception {
+        Path renamed = configuration("renamed", ASSESSMENT_SCHEMA, RISK_WORKFLOW);
+        Files.writeString(renamed.resolve(KindConfiguration.FILE), KINDS.replace("collection: assessments",
+                "collection: verdicts"));
+        commit(repository, StoreReferences.MAIN, Map.of(
+                "verdicts/" + FIRST + "/document.yaml", bytes("owner: p-7f3a2c\n"),
+                "risks/R-001/document.yaml", bytes("gdr:\n  kind: risk\n  state: open\n")));
+
+        var ran = run(repository.getDirectory().toString(), renamed.toString(), ALIAS);
+
+        assertEquals(List.of("verdicts/" + FIRST, "risks/R-001"),
+                ran.lines().stream().map(listed -> listed.substring(0, listed.indexOf('\t'))).toList(),
+                "the first kind of the configuration first, although its collection sorts after the second");
     }
 
     @Test
@@ -509,8 +533,10 @@ class ListDocumentsTest {
 
     @Test
     @DisplayName("GDR-FORMS-16: a tip or a history JGit cannot parse ends the run with exit code 2")
-    void unreadableCommits(@LocalRepository Repository tip, @LocalRepository Repository history) throws Exception {
+    void unreadableCommits(@LocalRepository Repository tip, @LocalRepository Repository branch,
+            @LocalRepository Repository history) throws Exception {
         MalformedObjects.writeLooseRef(tip, StoreReferences.MAIN, MalformedObjects.invalidTreeIdCommit(tip));
+        MalformedObjects.writeLooseRef(branch, FIRST_BRANCH, MalformedObjects.invalidTreeIdCommit(branch));
         ObjectId content;
         try (ObjectInserter inserter = history.newObjectInserter()) {
             content = inserter.insert(Constants.OBJ_BLOB, bytes("gdr:\n  kind: risk\n  state: open\n"));
@@ -521,13 +547,18 @@ class ListDocumentsTest {
                 MalformedObjects.invalidTreeIdCommit(history)));
 
         var unreadableTip = list(tip);
+        var unreadableBranch = list(branch);
         var unreadableHistory = list(history);
 
         assertAll(
                 () -> assertEquals(new Ran(ListDocuments.FAILED, "", "FAILED CorruptObjectException\n"), unreadableTip,
                         "the tip of main is a commit whose tree line is no object id"),
-                () -> assertEquals(new Ran(ListDocuments.FAILED, "", "FAILED CorruptObjectException\n"),
-                        unreadableHistory, "the parent of the tip of the collection branch is such a commit"));
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "",
+                                "FAILED read: org.eclipse.jgit.errors.CorruptObjectException\n"), unreadableBranch,
+                        "the tip of the branch of a document is such a commit"),
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "",
+                                "FAILED read: org.eclipse.jgit.errors.CorruptObjectException\n"), unreadableHistory,
+                        "the parent of the tip of the collection branch is such a commit"));
     }
 
     /** Writes the tree of a collection that holds one document or entry whose file is an entry of a mode and object. */

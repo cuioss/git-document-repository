@@ -30,8 +30,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The value of the key is a mapping, the block. In {@value DocumentLayout#DOCUMENT_FILE} the block holds
  * {@code gdr.kind}, the id of the kind of the document (GDR-FORMS-15), {@code gdr.state}, the current state of the
- * workflow, and {@value #FILES_KEY}, the attached files by their ULID ({@link Attachment}); in the file of a split part it holds {@code gdr.completion}, the completion of the stage of
- * that part. A schema declares no property of that name ({@link FormSchema#parse(String, byte[])} refuses one), and the
+ * workflow, and {@value #FILES_KEY}, the attached files by their ULID ({@link Attachment}); in the file of a split
+ * part it holds {@code gdr.completion}, the completion of the stage of that part. A schema declares no property of that name ({@link FormSchema#parse(String, byte[])} refuses one), and the
  * validator never sees the block ({@link #without}); a template and a condition see the data with it. A block that is
  * no mapping holds no key.
  */

@@ -2046,13 +2046,18 @@ gdr:
 
 The read is `TransitionStep.readState`, which every transition, stage operation and resumed finalize reads the state
 through, and `Deadlines` for the history of a state. So a transition onto a file of another kind is refused with
-nothing written. The index contributors of `Stages` and `Deadlines` keep such a file as `Entry.unreadable()`, and
-`ListDocuments` reports it and leaves it out (<<GDR-FORMS-16>>). `VerifyOutput` checks the output against the data and
-not the recorded kind (<<GDR-FORMS-4>>).
+nothing written. `Attachments` refuses to attach to or detach from such a file the same way, with no draft written. The
+index contributors of `Stages` and `Deadlines` keep such a file as `Entry.unreadable()`, and `ListDocuments` reports it
+and leaves it out (<<GDR-FORMS-16>>). `VerifyOutput` checks the output against the data and not the recorded kind
+(<<GDR-FORMS-4>>).
 
-The tests are `RecordedKindTest` and `StateMergeTest.kindOfTheSaveIsRecorded`: every save writes the kind, also over a
-draft that names another one; a tip that records another kind, or one that is no string, refuses the transition with
-the tip unchanged; both contributors keep such a file as unreadable.
+The recorded kind is the `id` of the kind in `kinds.yaml`. A kind whose `id` is changed there no longer matches the
+files saved under the earlier id: each is `MALFORMED` until its `gdr.kind` is rewritten.
+
+The tests are `RecordedKindTest`, `StateMergeTest.kindOfTheSaveIsRecorded` and `AttachmentsTest.otherKindRefused`:
+every save writes the kind, also over a draft that names another one; a tip that records another kind, or one that is
+no string, refuses the transition with the tip unchanged; an attach onto such a file writes no draft; both
+contributors keep such a file as unreadable.
 
 [#GDR-FORMS-16]
 == GDR-FORMS-16: Listing the Documents of a Repository
@@ -2110,7 +2115,17 @@ template is not read.
 A document or entry is read from its branch, and from `main` only when the branch does not hold it. A draft lies on no
 branch (xref:../../doc/adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]) and is not listed.
 Of a document only `document.yaml` is read, at most 16 MiB (`OutputCheck.MAX_FILE_BYTES`), through `RepositoryReader`
-of `git-core`: `snapshot` for the entries of a tip, `readBlob` for the file, `history` for the commits of an entry.
+of `git-core`:
+
+* `snapshot` reads the entries at the tip of `main` and of a collection branch, once per kind;
+* `parseCommit` and `findEntry` read the tip of the branch of a document at the path of its file alone, from the
+  references `getRefsByPrefix` of the reference database lists (JGit 8.0.0), so a run reads the references once per
+  kind and not once per document;
+* `readBlob` reads the file;
+* one walk of the history of a tip (`walk`, `next`) gives the first commit of every entry of a numbered kind: each
+  commit is compared with its parents below the collection (`TreeWalk` with `TreeFilter.ANY_DIFF`, run through
+  `read`), and the walk starts only when the kind has an entry to print.
+
 The class writes no reference, no object and no file, and keeps no index.
 
 === The Line
@@ -2128,7 +2143,7 @@ entries of a kind the order of their ids.
 | creation time
 | UTC, to the second, as `2026-03-04T05:06:07Z`. Of a document it is the time its ULID encodes (`Ulid.time` of
 `git-store`), `-` for an id that is no ULID. Of an entry it is the commit time of the oldest commit that changed its
-file, read in pages of 16 commits that double (`Deadlines.FIRST_PAGE`).
+file: a root commit that holds it, or a commit whose tree differs at its path from the tree of a parent.
 
 | kind
 | The id of the kind.
@@ -2147,8 +2162,8 @@ assessments/01ARZ3NDEKTSV4RRFFQ69G5FAV	2016-07-30T23:54:10Z	assessment	review	-
 risks/R-001	2026-03-04T05:06:07Z	risk	closed	-
 ----
 
-Source: `ListDocumentsTest.listsBothKinds`. A name may name a person, so it is printed only on request and to standard
-output only; no log record and no line of standard error carries it (<<GDR-NFR-3>>). A run in CI, whose output is kept
+Source: `ListDocumentsTest.listsBothKinds`, two of its four lines. A name may name a person, so it is printed only on
+request and to standard output only; no log record and no line of standard error carries it (<<GDR-NFR-3>>). A run in CI, whose output is kept
 like a log, does not pass `--names`.
 
 === Exit Codes and Diagnostics
@@ -2173,12 +2188,18 @@ A document or entry left out is reported on standard error as `MALFORMED <path>:
 * `gdr: no mapping, or its state no string`.
 
 Every other non-success is one line `<outcome> <detail>` on standard error, as for `VerifyOutput` (<<GDR-FORMS-4>>).
+An object the run cannot read outside a result of the reader, such as a missing blob or a commit JGit cannot parse in
+the history, is `FAILED read: <exception class>`. The log records of the library, such as `GIT_FORMS-1` for the kinds
+it loaded, are no output of the class: they go where the logging of the run sends them, which for the default of
+`java.util.logging` is standard error too
+(link:https://docs.oracle.com/en/java/javase/25/docs/api/java.logging/java/util/logging/ConsoleHandler.html[`ConsoleHandler`]).
 Every printed line is one line: a backslash is printed as `\\`, and a control character, line separator or paragraph
 separator as `\uXXXX`, so a name that holds a tabulator or a line feed stays one column of one line.
 
 The tests are `ListDocumentsTest`: the lines of a repository with a per-document and a numbered kind, the name with
 and without `--names` and in no log record, the escaping, the unreadable documents, the content that is no document,
-the long history of an entry, the usage errors and the refused configurations. One test compares the references and
+the order of the kinds, the long history of an entry, a tip, a branch and a history JGit cannot parse, the usage
+errors and the refused configurations. One test compares the references and
 the files of the git directory before and after a run.
 
 [#GDR-GEN-1]
@@ -2344,8 +2365,8 @@ problem, and no repository for the two of the builder, which the main classes pr
 | A reference or a blob cannot be read (`IOException`, a `CorruptObjectException` of `RepositoryReader` included); an
 argument is no path (`InvalidPathException`).
 | The `IOException` ends the run with exit code `2` and `FAILED read: <class name>`, the `InvalidPathException` with
-`MALFORMED arguments: not a valid path`. A snapshot or a history that fails is a result of `RepositoryReader` and is
-printed as its outcome. Every other exception propagates.
+`MALFORMED arguments: not a valid path`. A snapshot that fails is a result of `RepositoryReader` and is printed as its
+outcome. Every other exception propagates.
 
 | `SchemaValidator.prepare`, the registration of a schema with the validator
 | The library refuses the schema: with a `JsonSchemaException` (its subclasses `InvalidSchemaException`,

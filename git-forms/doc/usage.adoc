@@ -570,7 +570,7 @@ $ git grep -E '^  (kind|state):' main -- '*/document.yaml'
 main:assessments/01ARZ3NDEKTSV4RRFFQ69G5FAV/document.yaml:  kind: assessment
 main:assessments/01ARZ3NDEKTSV4RRFFQ69G5FAV/document.yaml:  state: review
 main:risks/R-001/document.yaml:  kind: risk
-main:risks/R-001/document.yaml:  state: open
+main:risks/R-001/document.yaml:  state: closed
 ----
 
 Source: a run of Git 2.56.1 on a repository with these two files
@@ -592,7 +592,7 @@ assessments/01ARZ3NDEKTSV4RRFFQ69G5FAV	2016-07-30T23:54:10Z	assessment	review	-
 risks/R-001	2026-03-04T05:06:07Z	risk	closed	-
 ----
 
-Source: `ListDocumentsTest.listsBothKinds`. `<configuration-dir>` holds `kinds.yaml` with its schema and workflow files,
+Source: `ListDocumentsTest.listsBothKinds`, two of its four lines. `<configuration-dir>` holds `kinds.yaml` with its schema and workflow files,
 and `<alias>` is the `repository` of the kinds the repository holds. The columns, separated by a tabulator:
 
 . the key, which is the directory;
@@ -737,7 +737,10 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * Running numbers: `digits` from 1 to 19, a counter of type `long`.
 * Attached files: `store.binaries.max-size` of the store each (default 16 MiB), or the lower `attachments.max-size`
   of the kind; a display name and a media type of at most 255 characters each.
-* The listing tool: a `document.yaml` of at most 16 MiB, a schema and a workflow file of at most 1 MiB each.
+* The listing tool: a `document.yaml` of at most 16 MiB, a schema and a workflow file of at most 1 MiB each. It walks
+  the whole history of a numbered collection once per run.
+* The recorded kind: a kind whose `id` changes in `kinds.yaml` no longer matches the documents saved under the earlier
+  id, which are `MALFORMED` until their `gdr.kind` is rewritten.
 * The tests run on the class path only; a run on the module path, with `dev.harrel:json-schema` as an automatic module,
   is not exercised.
 

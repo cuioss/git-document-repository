@@ -144,7 +144,7 @@ class RecordedKindTest {
         var main = seedMain(remote);
         var key = document();
         var path = directory(key) + DocumentLayout.DOCUMENT_FILE;
-        commit(remote.repository(), StoreReferences.target(key),
+        var seeded = commit(remote.repository(), StoreReferences.target(key),
                 Map.of(path, bytes(FIELDS + "gdr:\n  kind: 7\n  state: draft\n")), main);
         try (var fixture = open(remote)) {
             var result = fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of());
@@ -152,7 +152,8 @@ class RecordedKindTest {
             assertAll(
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), result.outcome(), "MALFORMED"),
                     () -> assertEquals(Optional.of(path + ": gdr.kind: not the kind of the collection"), result.detail(),
-                            "the path and the rule"));
+                            "the path and the rule"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));
         }
     }
 
