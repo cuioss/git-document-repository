@@ -269,8 +269,9 @@ public final class StoreIndex<E> implements AutoCloseable {
 
     /**
      * The recorded documents whose contributor completed in the refresh that runs, by source reference: their records
-     * are dropped once that refresh has published its index. A refresh that another document ends publishes nothing
-     * and leaves these records, so the next refresh calls the contributor again for a document no changed path names.
+     * are dropped once that refresh has published their entries. A refresh that another document ends publishes
+     * nothing, and one that cannot read the rest of a source keeps the source's previous entries: both leave these
+     * records, so the next refresh calls the contributor again for a document no changed path names.
      * Read and written only under the lock of the index, as {@link #failures}.
      */
     private final Map<String, Set<DocumentKey>> accepted = new HashMap<>();
@@ -586,7 +587,8 @@ public final class StoreIndex<E> implements AutoCloseable {
     /**
      * Puts one source into the next index: kept when its tip did not move and it holds no record of a failed document,
      * else read again, so every record is compared with the commit the source is published at; a source that cannot be
-     * read keeps its previous entries, or stays out when it is new, and is logged by its class. A document recorded as
+     * read keeps its previous entries, or stays out when it is new, is logged by its class and keeps the records of the
+     * retries its read accepted, whose entries it does not publish. A document recorded as
      * failed with its current content is skipped and keeps its previous entry, which leaves the source current. An
      * exception a contributor throws is not caught: its document is recorded and the exception leaves the refresh.
      *
@@ -604,6 +606,8 @@ public final class StoreIndex<E> implements AutoCloseable {
             return true;
         } catch (IOException e) {
             LOGGER.warn(GitStoreLogMessages.WARN.INDEX_SOURCE_UNREAD, alias, sourceClass(ref), e.getClass().getName());
+            // the entries of the retries this read accepted are not published: their records stay
+            accepted.remove(ref);
             if (indexed != null) {
                 next.put(ref, indexed);
             }
@@ -823,7 +827,8 @@ public final class StoreIndex<E> implements AutoCloseable {
                     accepted.computeIfAbsent(source, s -> new HashSet<>()).add(key);
                 }
             } else {
-                failures.computeIfAbsent(source, s -> new HashMap<>()).put(key,
+                // in the order of recording, so a refresh retries the recorded documents of a source in that order
+                failures.computeIfAbsent(source, s -> new LinkedHashMap<>()).put(key,
                         new Failure(Map.copyOf(blobs), commit.copy()));
             }
         }

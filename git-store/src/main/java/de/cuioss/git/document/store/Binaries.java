@@ -37,10 +37,6 @@ import de.cuioss.git.document.core.GitTreeEdit;
 public final class Binaries {
 
     /**
-     * The opened clone of the writer with the parts that work on it: its writes run every upload and open, its writes
-     * that name an author every draft with binaries, and the writer reaches the clone through this instance.
-     */
-    /**
      * The detail of the conflict of a draft write that expects blob ids
      * ({@link #draft(Caller, DocumentKey, List, Map, Map, String)}): a file changed since the caller read it.
      */
@@ -49,6 +45,10 @@ public final class Binaries {
     /** The detail of an expected path that is no path of a repository. */
     public static final String INVALID_EXPECTED_PATH = "expectedBlobIds: not a path of a repository";
 
+    /**
+     * The opened clone of the writer with the parts that work on it: its writes run every upload and open, its writes
+     * that name an author every draft with binaries, and the writer reaches the clone through this instance.
+     */
     private final StoreClone clone;
 
     /**
