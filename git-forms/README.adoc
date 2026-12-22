@@ -3,15 +3,18 @@
 `git-forms` adds schema-driven documents to `git-store`, its only module dependency. A kind of document is configured
 in `kinds.yaml` with its schema, template and workflow. A document is a directory of YAML data validated against a
 JSON Schema of Draft 2020-12, free-text fragments and attached files; the schema formats `gdr-link` and `gdr-person`
-mark its link and person fields. Its output is generated from the data by a minimal template language. Every change of its state is a transition of the workflow, run over the
+mark its link and person fields, and the keyword `gdr-title` its name field. Its output is generated from the data by a minimal template language. Every change of its state is a transition of the workflow, run over the
 draft, save and finalize of the store. Module `de.cuioss.git.document.forms`.
 
 image::../doc/resources/diagrams/transition-run.svg["A transition run: the current state is read, the identity verified if required, the edits drafted and saved with a per-attempt step on the remote tip, and a finalize transition finalized into a version, pinned to the saved commit",align=center]
 
 == Stored layout
 
-A document and an entry of a numbered kind are one directory each. Everything the library writes into the data lies
-under the reserved key `gdr`. Details: xref:doc/design.adoc#GDR-FORMS-3[Design, GDR-FORMS-3].
+A document and an entry of a numbered kind are one directory each, named by its ULID or its running number.
+Everything the library writes into the data lies under the reserved key `gdr`, the id of the kind and the workflow
+state among it. Details: xref:doc/design.adoc#GDR-FORMS-3[Design, GDR-FORMS-3]. The main class `ListDocuments` lists
+the documents of a repository with key, creation time, kind, state and name
+(xref:doc/usage.adoc#inspecting[Inspecting a repository by hand]).
 
 image::../doc/resources/diagrams/document-directory-layout.svg["The directory of a document or numbered entry: document.yaml with the reserved key gdr, parts, narrative, files and report.adoc below <collection>/<id>, and the counter file of a numbered kind beside the directories",align=center]
 
@@ -30,8 +33,9 @@ exception.
 * It stores an attached file as uploaded: it never converts one, reads one into memory or checks its content.
 * It holds no third-party template engine and no general expression language. The template language is a strict subset
   of Mustache; the condition language has four forms.
-* It reads no configuration file apart from `kinds.yaml` and the files named on the command line of `VerifyOutput`. The
-  application passes the schema, template and workflow files as bytes.
+* It reads no configuration file apart from `kinds.yaml`, the files named on the command line of `VerifyOutput` and the
+  schema and workflow files `ListDocuments` finds through `kinds.yaml`. The application passes the schema, template
+  and workflow files as bytes.
 * It parses no Git object itself: the package-private `CloneReader` reads the writer's clone through `RepositoryReader`
   of `git-core`, so a malformed commit or tree is a `CorruptObjectException` that ends a transition as a result
   (xref:doc/design.adoc#failure-analysis[Failure analysis]).
@@ -61,6 +65,7 @@ xref:doc/usage.adoc#_setup[Using `git-forms`, Setup].
 |`DocumentTemplate` |Renders the output from data and fragments
 |`OutputCheck` |Compares committed with regenerated output
 |`VerifyOutput` |The CI main class of the output check
+|`ListDocuments` |The main class that lists the documents and entries of a repository
 |`Workflow` |States, transitions, deadlines and stages; the default workflow
 |`Transition` |One transition of a workflow
 |`Mechanism` |The store mechanism of a transition: `intermediate-save`, `save` or `finalize`
@@ -84,7 +89,7 @@ person fields; nests `Definition`, built by `Definition.of`, `Change` and `Resul
 
 == Documentation
 
-* Requirements: xref:../doc/requirements/git-forms.adoc[`git-forms` Requirements] (`GDR-FORMS-1` to `GDR-FORMS-13`)
+* Requirements: xref:../doc/requirements/git-forms.adoc[`git-forms` Requirements] (`GDR-FORMS-1` to `GDR-FORMS-16`)
 * Design and behaviour: xref:doc/design.adoc[`git-forms` Design]
 * Usage: xref:doc/usage.adoc[Using `git-forms`]
 * Extending: xref:doc/extending.adoc[Extending `git-forms`]

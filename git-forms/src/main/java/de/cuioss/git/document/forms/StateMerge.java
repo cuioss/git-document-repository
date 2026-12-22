@@ -37,10 +37,12 @@ import org.jspecify.annotations.Nullable;
  * result is DRAFT.
  * <p>
  * The reserved key {@value DocumentLayout#RESERVED_KEY} is never compared as a whole (GDR-FORMS-3). Its block in the
- * result is the block of TIP, an empty one without a file on the tip, with {@value Reserved#STATE} set to the state the
- * transition writes and {@value Reserved#FILES} merged by the same rule per attached file: the entries of TIP, with the
- * entry of DRAFT for every ULID the draft changed against BASE, and without {@value Reserved#FILES} when no entry is
- * left. So two writers that attach different files both keep theirs, and a draft never writes another key of the block.
+ * result is the block of TIP, an empty one without a file on the tip, with {@value Reserved#KIND_KEY} set to the id of
+ * the kind (GDR-FORMS-15), {@value Reserved#STATE_KEY} set to the state the transition writes and
+ * {@value Reserved#FILES_KEY} merged by the same rule per attached file: the entries of TIP, with the entry of DRAFT
+ * for every ULID the draft changed against BASE, and without {@value Reserved#FILES_KEY} when no entry is left. So two
+ * writers that attach different files both keep theirs, and a draft never writes another key of the block: the kind a
+ * draft names is never taken.
  */
 final class StateMerge {
 
@@ -53,11 +55,12 @@ final class StateMerge {
      * @param tip   the file on the tip of the attempt, decoded; {@code null} when the tip holds no file
      * @param draft the file the draft stages, decoded
      * @param base  the file the draft started from, decoded; empty when there was none
+     * @param kind  the id of the kind of the document or entry, which the save records
      * @param state the state the transition writes
      * @return the merged document, a new mutable map
      */
     static Map<String, @Nullable Object> merge(@Nullable Map<String, @Nullable Object> tip,
-            Map<String, @Nullable Object> draft, Map<String, @Nullable Object> base, String state) {
+            Map<String, @Nullable Object> draft, Map<String, @Nullable Object> base, String kind, String state) {
         Map<String, @Nullable Object> held = tip == null ? draft : tip;
         Map<String, @Nullable Object> result = new LinkedHashMap<>(held);
         Map<String, @Nullable Object> files = Reserved.files(held);
@@ -73,6 +76,7 @@ final class StateMerge {
             takeChanged(files, draftFiles, baseFiles, ids);
         }
         Map<String, @Nullable Object> block = tip == null ? new LinkedHashMap<>() : Reserved.block(tip);
+        block.put(Reserved.KIND_KEY, kind);
         block.put(Reserved.STATE_KEY, state);
         @Nullable Object malformed = malformedFiles(held, draft);
         if (malformed != null) {

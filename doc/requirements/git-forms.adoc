@@ -187,7 +187,8 @@ owner's decisions D6 and D7 of 2026-12-08, the owner's answer of 2026-12-08 on t
 * A state history that cannot be read makes the source unreadable too: a search for due deadlines must answer
   `UNAVAILABLE`, never pass the Git outcome on.
 
-NOTE: Not met: design, implemented by PLAN-20. The mark `gdr-title` is design of PLAN-14.
+NOTE: Not met: design, implemented by PLAN-20. The mark `gdr-title` and the name the module keeps per document are
+<<GDR-FORMS-14>>.
 
 [#GDR-FORMS-12]
 == GDR-FORMS-12: Link Field Restricted to Named Catalogs
@@ -215,3 +216,48 @@ Source: owner's decision Q3 of 2026-12-08 (third grilling).
 * A stale directory must answer unavailable.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-13[GDR-FORMS-13].
+
+[#GDR-FORMS-14]
+== GDR-FORMS-14: Name Field of a Kind
+
+Source: xref:../adr/0008-Documents_are_schema-driven_YAML_data_with_AsciiDoc_fragments_and_generated_output.adoc#identity-and-name[ADR-0008,
+Identity and name of a document], owner's decisions of 2026-12-08.
+
+* A schema must be able to mark one top-level string property of the document part as the name field of its kind, with
+  the annotation keyword `gdr-title`. The mark is optional: a kind without it has no name.
+* A schema with more than one mark, a mark anywhere else or a mark that is no boolean must be refused as malformed
+  when it is loaded.
+* The module must expose the name field of a kind and keep the name of every document in its index.
+* The name must stay data of the document: no path, reference, commit message, trailer, log line or result detail may
+  carry it (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-14[GDR-FORMS-14].
+
+[#GDR-FORMS-15]
+== GDR-FORMS-15: Kind Recorded in the Document
+
+Source: xref:../adr/0008-Documents_are_schema-driven_YAML_data_with_AsciiDoc_fragments_and_generated_output.adoc#identity-and-name[ADR-0008,
+Identity and name of a document], owner's decisions of 2026-12-08.
+
+* Every save must record the id of the kind under the reserved key (<<GDR-FORMS-3>>), so a stored document names its
+  kind without the configuration.
+* A read of a document whose recorded kind differs from the kind of its collection must be refused as malformed,
+  naming neither kind.
+* A document that records no kind must be read as a document of the kind of its collection.
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-15[GDR-FORMS-15].
+
+[#GDR-FORMS-16]
+== GDR-FORMS-16: Listing the Documents of a Repository
+
+Source: xref:../adr/0008-Documents_are_schema-driven_YAML_data_with_AsciiDoc_fragments_and_generated_output.adoc#identity-and-name[ADR-0008,
+Identity and name of a document], owner's decisions of 2026-12-08.
+
+* A tool must list the documents and numbered entries of a repository from its kinds configuration, without the
+  application: one line each with key, creation time in UTC, kind, state and name.
+* The creation time of a document must come from its ULID, that of a numbered entry from its first commit.
+* The tool must write nothing into the repository, keep no index file and read every file bounded, as the store does.
+* The name must be printed only on explicit request and to standard output only, and it must never be logged
+  (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-16[GDR-FORMS-16].

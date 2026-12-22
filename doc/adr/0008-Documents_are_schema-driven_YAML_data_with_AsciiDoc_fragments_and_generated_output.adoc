@@ -6,8 +6,8 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: A kind of document is configuration (JSON Schema, template, workflow, repository; the template is optional for a numbered kind); structured data are YAML, free text is written as AsciiDoc fragments, and the readable AsciiDoc output, where the kind has a template, is generated, committed and checkable without the application. A document and a numbered entry are one directory each, with split parts below parts/, attached files below files/ under a ULID, and everything the library writes into the data under the one reserved key gdr.
-// tags: forms, schema, yaml, asciidoc, workflow, layout, attachments
+// summary: A kind of document is configuration (JSON Schema, template, workflow, repository; the template is optional for a numbered kind); structured data are YAML, free text is written as AsciiDoc fragments, and the readable AsciiDoc output, where the kind has a template, is generated, committed and checkable without the application. A document and a numbered entry are one directory each, with split parts below parts/, attached files below files/ under a ULID, and everything the library writes into the data under the one reserved key gdr. The ULID stays the directory and the identity of a document; its name is the field the schema marks with gdr-title, and its kind is recorded as gdr.kind.
+// tags: forms, schema, yaml, asciidoc, workflow, layout, attachments, ulid, name
 // affects: git-forms, git-directory
 // supersedes:
 // end-adr-metadata
@@ -74,7 +74,8 @@ every other field: a diff of `document.yaml` shows it, as it shows the fields. T
 refused for its file name, and the layout can gain a file without breaking a schema.
 
 |3. Reserved key
-|The workflow state, the completion of a stage and the attached files are kept under the one top-level key `gdr`. A
+|The workflow state, the completion of a stage, the attached files and the kind (<<identity-and-name>>) are kept under
+the one top-level key `gdr`. A
 schema that declares a property `gdr`, of the document or of a split part, itself or in a schema it applies to the
 same value, is `MALFORMED` when it is loaded.
 |A schema no longer has to accept keys it does not own, and the library can add a key without taking another name
@@ -95,13 +96,52 @@ The owner's answers to the two open questions (2026-12-08):
 * The display name is at most 255 characters without a control character, otherwise free text. `<ext>` is its last
   extension, lower-cased, when that matches `[a-z0-9]{1,10}`; otherwise the file is `files/<ulid>`.
 * *To point 3, the form of the key.* One mapping `gdr` with the keys `state` and `completion`, not one reserved name
-  per key. `files` of point 1 is a third key of it.
+  per key. `files` of point 1 is a third key of it, `kind` (<<identity-and-name>>) a fourth.
 
 The file form `<collection>/<id>.<suffix>` stays in `git-store` for the person entries of `git-directory`
 (`persons/<pseudonym>.yaml`). A removed attached file stays in the history like every other content
 (xref:../concepts/data-protection.adoc[Data Protection]).
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[design of GDR-FORMS-3].
+
+[#identity-and-name]
+=== Identity and name of a document
+
+The ULID stays the directory and the identity of a document (owner, 2026-12-08). It is ordered by time, never changes
+and carries no personal data. It names the directory, the working branch, the draft reference, the versions and the
+link target alike.
+
+A person who inspects a repository by hand needs the kind, the state, the name and the age of a document. The data
+answer that, and no file moves:
+
+[cols="1,3",options="header"]
+|===
+|Question |Answer
+
+|Which kind?
+|Every save records the id of the kind as `gdr.kind` in `document.yaml`, so the file names its kind without
+`kinds.yaml`. A file whose recorded kind differs from the kind of its collection is `MALFORMED`.
+
+|Which state?
+|`gdr.state`, the workflow state.
+
+|Which name?
+|A schema marks one top-level string property with `"gdr-title": true`. Its value is the name of the document. The
+keyword is optional: a kind without it has no name.
+
+|How old?
+|The first 10 characters of a ULID encode its creation time in milliseconds
+(link:https://github.com/ulid/spec[ULID specification], sections _Specification_ and _Encoding_). A numbered entry has
+the time of its first commit.
+|===
+
+The name is content, like the display name of an attached file (point 1): a diff of `document.yaml` shows it, and no
+path, reference, commit message, trailer or log line carries it. The main class `ListDocuments` prints the four
+answers, one line per document, without the application.
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-14[design of GDR-FORMS-14],
+xref:../../git-forms/doc/design.adoc#GDR-FORMS-15[GDR-FORMS-15] and
+xref:../../git-forms/doc/design.adoc#GDR-FORMS-16[GDR-FORMS-16].
 
 == Alternatives rejected
 
@@ -124,6 +164,25 @@ The file is stored under the name the uploader gave it, checked against path rul
 
 *Rejected because* the name is content: it would show in every tree listing, diff and log, and a path cannot be
 erased or renamed without a new commit that still shows the old one.
+
+=== A directory named after the document
+
+The directory is a slug of the document's name and is renamed with it, because a ULID is hard to navigate. The ULID
+stays the identity in every reference and link.
+
+*Rejected because* of four findings of its review (owner, 2026-12-08):
+
+* *No place to check uniqueness.* A document lives on its own working branch, and a save swaps only that branch
+  (xref:../concepts/storage-engine.adoc[The Storage Engine on Git]). Two users who create the same name both find it
+  free. A unique name needs a reservation on one shared reference, one more push per create and rename.
+* *A draft across a rename.* A draft holds the paths of the directory it started from
+  (xref:0003-Drafts_are_per-user_references_that_are_never_pushed.adoc[ADR-0003]). Re-applied after another user
+  renamed the document, it revives the old directory beside the new one or loses its edits.
+* *Reused names.* A rename frees the old name. A new document that takes it is reached by every old bookmark and by
+  the paths in the history and in the versions, which never move.
+* *Names in paths as personal data.* A document named after a person puts the name into the tree path of every later
+  commit and into the rename history. Erasing the name in `document.yaml` removes it from no past path
+  (xref:../concepts/data-protection.adoc[Data Protection]). A ULID path carries nothing.
 
 === One reserved name per workflow key
 
@@ -158,7 +217,10 @@ NOTE: Corrected on 2026-12-04: no writer keeps line breaks in a block scalar, as
 === Properties of the design
 
 * A new kind of document needs no new code.
-* A property of a schema may carry any name but `gdr`; `state`, `completion` and `document` are ordinary names.
+* A property of a schema may carry any name but `gdr`; `state`, `completion`, `kind` and `document` are ordinary names.
+* A repository is readable by hand: `grep` over the `document.yaml` files shows kind and state, and `ListDocuments`
+  lists every document with its creation time (xref:../../git-forms/doc/usage.adoc#inspecting[Using `git-forms`,
+  Inspecting a repository by hand]).
 * The schema is standard JSON Schema, usable by an outside validator supporting its dialect, though such a validator
   does not check the custom format `gdr-link`: the dialect collects it as an annotation unless the format-assertion
   vocabulary is in use
@@ -175,6 +237,9 @@ NOTE: Corrected on 2026-12-04: no writer keeps line breaks in a block scalar, as
 * The first save of a numbered entry moves every file of its draft, so its commit names each file twice, as a
   deletion and as an addition of the same blob.
 * A kind without a template has no readable output beyond its YAML data.
+* A directory listing shows ULIDs, not names: the name of a document is read from its file or from the listing tool.
+* A name may name a person. It then is personal data in `document.yaml` and in its history, as every other field is
+  (xref:../concepts/data-protection.adoc[Data Protection]); the listing tool prints names only on request.
 * Templates use an own minimal language of `git-forms`, a strict subset of Mustache (owner's decision, 2026-11-23):
   no lambdas, no partials loaded at run time, none of a full engine's logic. `{{>name}}` inserts a narrative
   fragment uninterpreted, and nothing is HTML-escaped (xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[design of

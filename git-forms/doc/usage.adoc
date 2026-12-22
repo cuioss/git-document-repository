@@ -75,7 +75,8 @@ keeps in a configuration directory or repository of its choice:
 `attachments` with `max-size`, the largest attached file of the kind in bytes. Read by `KindConfiguration` from a
 directory or a commit, at most 1 MiB, never through a symbolic link
 |The schema of a kind |A JSON Schema of Draft 2020-12. `"gdr-split": true` on a top-level object property stores it as
-a part of its own; `"format": "gdr-link"` marks a link field, `"format": "gdr-person"` a person field
+a part of its own; `"gdr-title": true` on a top-level string property marks the name field; `"format": "gdr-link"`
+marks a link field, `"format": "gdr-person"` a person field
 |The workflow of a kind |`states`, `transitions`, the optional `deadlines` and the optional `stages`, at most 1 MiB
 |The template of a kind |The own template language, at most 1 MiB
 |===
@@ -312,8 +313,8 @@ Nothing is stored: the entry into a state is read from the history on every call
  "required": ["title", "owner"]}
 ----
 
-Source: `DocumentTransitionsTest.SCHEMA`. A schema declares only its own fields: the workflow state, the completion of
-a stage and the attached files lie under the reserved key `gdr`, which the validator never sees
+Source: `DocumentTransitionsTest.SCHEMA`. A schema declares only its own fields: the kind, the workflow state, the
+completion of a stage and the attached files lie under the reserved key `gdr`, which the validator never sees
 (xref:design.adoc#reserved-key[Design, The Reserved Key]). The property `state` of the example is an ordinary field.
 `FormSchema.parse` accepts JSON Schema Draft 2020-12 within one file. It refuses the following as the passed-on
 `MALFORMED`, naming the reason and never content of the schema:
@@ -330,7 +331,9 @@ a stage and the attached files lie under the reserved key `gdr`, which the valid
   (`InPlaceCycles.MAX_IN_PLACE_CHAIN`, a measured figure): evaluating the one never ends, and the other, at every one
   of up to 128 levels of the data, could exhaust the default thread stack;
 * `gdr-split` other than a boolean, and `"gdr-split": true` anywhere but on a top-level property of type `object`.
-  `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkSplit`);
+  `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkMark`);
+* `gdr-title` other than a boolean, `"gdr-title": true` anywhere but on a top-level property of type `string`, and
+  `"gdr-title": true` on more than one property (`gdr-title: on more than one property`);
 * a `pattern` or a key of `patternProperties` that is no Java regular expression, such as `"pattern": "["`, with the
   detail `<pointer>/pattern: not a regular expression that compiles` naming the keyword location, never the pattern.
   A key of an enclosing `patternProperties` keyword is a pattern as well, so the pointer names it as `*`
@@ -343,8 +346,11 @@ a stage and the attached files lie under the reserved key `gdr`, which the valid
 stage is completed. Details: xref:design.adoc#GDR-FORMS-2[`git-forms` Design, GDR-FORMS-2].
 
 `"gdr-split": true` stores a top-level object property as the part `<collection>/<id>/parts/<property>.yaml`.
-`"format": "gdr-link"` marks a link field and `"format": "gdr-person"` a person field; any other `format` is an
-annotation only and asserts nothing.
+`"gdr-title": true` marks one top-level string property as the name field of the kind, and the value of that property
+is the name of a document. `FormSchema.titleProperty()` returns the name of the property, such as `subject`;
+`Stages.Entry.name()` of the index entry returns the value, the name of the document
+(xref:design.adoc#GDR-FORMS-14[Design, GDR-FORMS-14]). A kind needs no name field. `"format": "gdr-link"` marks a link
+field and `"format": "gdr-person"` a person field; any other `format` is an annotation only and asserts nothing.
 
 === Lay out the files of a document
 
@@ -355,7 +361,7 @@ paths:
 |===
 |Member |Path below `<collection>/<id>/` |Holds
 
-|`document(id)` |`document.yaml` |the fields, and the reserved key `gdr`
+|`document(id)` |`document.yaml` |the fields, and the reserved key `gdr` with the kind, the state and the attached files
 |`part(id, property)` |`parts/<property>.yaml` |a split part
 |`narrative(id, name)` |`narrative/<name>.adoc` |a free-text fragment
 |`file(id, attachment, extension)` |`files/<ulid>.<ext>` |an attached file
@@ -550,6 +556,65 @@ Source: the Javadoc of `VerifyOutput` (xref:design.adoc#GDR-FORMS-4[`git-forms` 
 In code, `new OutputCheck(kind, schema, template).check(repository, revision)` returns the checked paths or `MISMATCH`
 (`OutputCheckTest.check`).
 
+[#inspecting]
+=== Inspecting a repository by hand
+
+The directory of a document carries its ULID, so a tree listing shows neither kind, state nor name. Two views show
+them without the application.
+
+*The `grep` view.* Every saved `document.yaml` records its kind and its state under the key `gdr`, indented by two
+spaces. `git grep` reads them from a commit, also in a bare clone:
+
+[source,text]
+----
+$ git grep -E '^  (kind|state):' main -- '*/document.yaml'
+main:assessments/01ARZ3NDEKTSV4RRFFQ69G5FAV/document.yaml:  kind: assessment
+main:assessments/01ARZ3NDEKTSV4RRFFQ69G5FAV/document.yaml:  state: review
+main:risks/R-001/document.yaml:  kind: risk
+main:risks/R-001/document.yaml:  state: closed
+----
+
+Source: a run of Git 2.56.1 on a repository with these two files
+(link:https://git-scm.com/docs/git-grep[git-grep(1)]). `main` holds the finalized state. A document that is saved and
+not finalized lies on its working branch `<collection>/<id>`, an entry on the collection branch: name that branch
+instead of `main`, or every branch with `$(git for-each-ref --format='%(refname)' refs/heads)`. The pattern also
+matches a field `kind` or `state` nested one level below another top-level key; the listing tool reads the key itself.
+
+*The listing tool.* `ListDocuments` prints one line per document and per numbered entry:
+
+[source,text]
+----
+java ... de.cuioss.git.document.forms.ListDocuments [--names] <git-dir> <configuration-dir> <alias>
+----
+
+[source,text]
+----
+assessments/01ARZ3NDEKTSV4RRFFQ69G5FAV	2016-07-30T23:54:10Z	assessment	review	-
+risks/R-001	2026-03-04T05:06:07Z	risk	closed	-
+----
+
+Source: `ListDocumentsTest.listsBothKinds`, two of its four lines. `<configuration-dir>` holds `kinds.yaml` with its schema and workflow files,
+and `<alias>` is the `repository` of the kinds the repository holds. The columns, separated by a tabulator:
+
+. the key, which is the directory;
+. the creation time in UTC, from the ULID of a document and from the first commit of an entry;
+. the id of the kind;
+. the state;
+. the name, the value of the field the schema marks with `gdr-title`.
+
+The name is printed only with `--names`; otherwise the column holds `-`, as it does for a kind without a name field.
+A name may name a person. Do not pass `--names` in CI: its output is kept like a log, and a log holds no name
+(xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+Exit codes:
+
+* `0`: every document and entry found is listed;
+* `1`: one was left out as unreadable and named on standard error as `MALFORMED <path>: <problem>`;
+* `2`: every other failure.
+
+The tool lists what a branch or `main` holds: a draft is not listed. It writes nothing into the repository. Details:
+xref:design.adoc#GDR-FORMS-16[`git-forms` Design, GDR-FORMS-16].
+
 == Outcomes
 
 `FormsOutcome` is the closed list of `git-forms`; a non-success of the store or of Git is passed on as
@@ -673,6 +738,13 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * Running numbers: `digits` from 1 to 19, a counter of type `long`.
 * Attached files: `store.binaries.max-size` of the store each (default 16 MiB), or the lower `attachments.max-size`
   of the kind; a display name and a media type of at most 255 characters each.
+* The listing tool: a `document.yaml` of at most 16 MiB, a schema and a workflow file of at most 1 MiB each. For a
+  numbered kind it walks the whole history once per tip its entries are read from: the collection branch, and `main`
+  for an entry only `main` holds.
+* The recorded kind: keep the `id` of a kind as it is once a document is saved under it. A kind whose `id` changes in
+  `kinds.yaml` no longer matches the documents saved under the earlier id, which are `MALFORMED`. Rewriting `gdr.kind`
+  in the current files does not repair them, because the deadlines of a state run and a resumed finalize also read
+  earlier revisions (xref:design.adoc#GDR-FORMS-15[Design, GDR-FORMS-15]).
 * The tests run on the class path only; a run on the module path, with `dev.harrel:json-schema` as an automatic module,
   is not exercised.
 

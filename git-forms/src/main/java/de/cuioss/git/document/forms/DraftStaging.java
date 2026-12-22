@@ -85,8 +85,9 @@ final class DraftStaging {
     }
 
     /**
-     * Writes the caller's edits and the file of the document or entry with the state {@code to} as a draft, so the
-     * draft always has a change; the step makes the final content of that file on every attempt. For a stage operation,
+     * Writes the caller's edits and the file of the document or entry with the id of the kind (GDR-FORMS-15) and the
+     * state {@code to} as a draft, so the draft always has a change, also against a file that records no kind yet; the
+     * step makes the final content of that file on every attempt. For a stage operation,
      * and for a transition whose write overtook one of the author (below), the draft commit the write made is recorded
      * together with, at every written path, the content and mode it staged and the file with its mode that the first
      * parent of that commit holds there, so that {@link #restore} can put the earlier files back when the transition is
@@ -142,6 +143,7 @@ final class DraftStaging {
             }
             document.putAll(Objects.requireNonNull(decoded.value()));
         }
+        Reserved.put(document, Reserved.KIND_KEY, context.kindId());
         Reserved.put(document, Reserved.STATE_KEY, call.transition().to());
         edits.add(new GitTreeEdit.Put(documentPath, context.codec().encode(document)));
         StoreResult<String> drafted = writer.draft(call.caller(), call.key(), edits, call.change().message());

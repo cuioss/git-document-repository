@@ -135,6 +135,15 @@ final class TransitionContext {
     }
 
     /**
+     * The id of the kind, which every save records in the file of a document or entry (GDR-FORMS-15).
+     *
+     * @return the id of the kind
+     */
+    String kindId() {
+        return definition.kind().id();
+    }
+
+    /**
      * The initial state of the workflow of the kind.
      *
      * @return the initial state
@@ -164,7 +173,7 @@ final class TransitionContext {
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
      */
     FormsResult<String> currentState(DocumentKey key, String documentPath) {
-        return TransitionStep.readState(codec, clone.read(branchOf(key), documentPath), documentPath,
+        return TransitionStep.readState(codec, clone.read(branchOf(key), documentPath), documentPath, kindId(),
                 initialState());
     }
 
@@ -240,7 +249,7 @@ final class TransitionContext {
         if (saved.isEmpty()) {
             return FormsResult.ok(Optional.empty());
         }
-        FormsResult<String> state = TransitionStep.readState(codec, saved, documentPath, initialState());
+        FormsResult<String> state = TransitionStep.readState(codec, saved, documentPath, kindId(), initialState());
         if (!state.isOk()) {
             return new FormsResult<>(state.outcome(), null, state.detail());
         }
@@ -283,7 +292,7 @@ final class TransitionContext {
             List<GitCommitInfo> commits = Objects.requireNonNull(history.value());
             for (GitCommitInfo changed : commits) {
                 FormsResult<String> state = TransitionStep.readState(codec, clone.readAt(changed.id(), documentPath),
-                        documentPath, initialState());
+                        documentPath, kindId(), initialState());
                 if (!state.isOk()) {
                     return new FormsResult<>(state.outcome(), null, state.detail());
                 }
@@ -380,8 +389,8 @@ final class TransitionContext {
      * @return a fresh step
      */
     TransitionStep step(TransitionCall call, Map<String, @Nullable Object> base) {
-        return new TransitionStep(call.transition(), initialState(), definition.schema(), output, links, persons,
-                call.key().id(), call.documentPath(), base, allocation(call.key()), stageChecks(call));
+        return new TransitionStep(call.transition(), definition, output, links, persons, call.key().id(),
+                call.documentPath(), base, allocation(call.key()), stageChecks(call));
     }
 
     /**

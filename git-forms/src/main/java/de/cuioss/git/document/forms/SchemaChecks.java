@@ -33,7 +33,9 @@ import org.jspecify.annotations.Nullable;
  * ({@link InPlaceCycles}), a reference that leaves the file or selects no schema,
  * a reference to an object that is no schema (inside the literal value of {@code const}, {@code enum}, {@code default}
  * or {@code examples}, the value of {@code dependentRequired} or {@code $vocabulary}, or a map of named sub-schemas),
- * {@value FormSchema#SPLIT} that is not a boolean on a top-level property of type {@code object}, {@code required} that
+ * {@value FormSchema#SPLIT} that is not a boolean on a top-level property of type {@code object},
+ * {@value FormSchema#TITLE} that is not a boolean on a top-level property of type {@code string} or that marks more
+ * than one property, {@code required} that
  * is not an array of unique strings, and {@code required} under a keyword that decides between alternatives or
  * conditions, and a {@code pattern} or a key of {@code patternProperties} that does not compile as a regular expression
  * ({@link #checkPatterns}). The checks reach every schema of the file a validator may apply, those that only a
@@ -56,6 +58,9 @@ final class SchemaChecks {
     /** The reason of a schema that declares the reserved key as a property of the document or of a split part. */
     static final String RESERVED = DocumentLayout.RESERVED_KEY
             + ": a reserved name, no property of the document or of a split part";
+
+    /** The reason of a schema that marks more than one property as the name field. */
+    static final String SECOND_TITLE = FormSchema.TITLE + ": on more than one property";
 
     /** The reason of a {@value #PATTERN} or a key of {@value #PATTERN_PROPERTIES} that does not compile. */
     static final String NOT_A_PATTERN = "not a regular expression that compiles";
@@ -119,11 +124,16 @@ final class SchemaChecks {
         if (problem == null) {
             problem = checkValueTargets(resources, schemas);
         }
+        List<Map<?, ?>> properties = FormSchema.subSchemas(PROPERTIES, root.get(PROPERTIES));
         Set<Object> topLevelProperties = FormSchema.identitySet();
-        topLevelProperties.addAll(FormSchema.subSchemas(PROPERTIES, root.get(PROPERTIES)));
+        topLevelProperties.addAll(properties);
         for (int index = 0; problem == null && index < schemas.size(); index++) {
             Map<?, ?> schema = schemas.get(index);
             problem = checkReferenced(resources, schema, topLevelProperties.contains(schema));
+        }
+        if (problem == null && properties.stream()
+                .filter(property -> Boolean.TRUE.equals(property.get(FormSchema.TITLE))).count() > 1) {
+            problem = SECOND_TITLE;
         }
         Set<Object> schemaObjects = FormSchema.identitySet();
         schemaObjects.addAll(schemas);
@@ -209,19 +219,14 @@ final class SchemaChecks {
 
     /**
      * Checks a schema and its sub-schemas: references within the file only and selecting a schema,
-     * {@value FormSchema#SPLIT} only as a boolean on a top-level property of type {@code object}, {@code required}
+     * {@value FormSchema#SPLIT} only as a boolean on a top-level property of type {@code object},
+     * {@value FormSchema#TITLE} only as a boolean on a top-level property of type {@code string}, {@code required}
      * only as an array of unique strings and never in a sub-schema of a {@linkplain #CONDITIONAL conditional keyword},
      * also not through a reference.
      */
     private static @Nullable String checkSubSchemas(SchemaResources resources, Map<?, ?> schema,
             boolean topLevelProperty, boolean root) {
-        @Nullable String problem = checkReferences(resources, schema);
-        if (problem == null) {
-            problem = checkSplit(schema, topLevelProperty);
-        }
-        if (problem == null) {
-            problem = checkRequired(schema);
-        }
+        @Nullable String problem = checkOwn(resources, schema, topLevelProperty);
         if (problem != null) {
             return problem;
         }
@@ -242,28 +247,43 @@ final class SchemaChecks {
 
     /**
      * Checks one schema object of the file as {@link #checkSubSchemas} checks a sub-schema, without descending: its
-     * references, {@value FormSchema#SPLIT}, its {@code required} and the {@code required} of its conditional
-     * sub-schemas. A schema that only a reference selects is reached this way, also one under a keyword the dialect
-     * does not define, so that {@value FormSchema#SPLIT} cannot escape its check there.
+     * references, {@value FormSchema#SPLIT}, {@value FormSchema#TITLE}, its {@code required} and the {@code required}
+     * of its conditional sub-schemas. A schema that only a reference selects is reached this way, also one under a
+     * keyword the dialect does not define, so that neither annotation keyword can escape its check there.
      *
      * @param topLevelProperty whether the schema is the schema of a top-level property, where {@value FormSchema#SPLIT}
-     *                         {@code true} is allowed
+     *                         and {@value FormSchema#TITLE} {@code true} are allowed
      */
     private static @Nullable String checkReferenced(SchemaResources resources, Map<?, ?> schema,
             boolean topLevelProperty) {
-        @Nullable String problem = checkReferences(resources, schema);
-        if (problem == null) {
-            problem = checkSplit(schema, topLevelProperty);
-        }
-        if (problem == null) {
-            problem = checkRequired(schema);
-        }
+        @Nullable String problem = checkOwn(resources, schema, topLevelProperty);
         for (String keyword : CONDITIONAL) {
             for (Map<?, ?> subSchema : FormSchema.subSchemas(keyword, schema.get(keyword))) {
                 if (problem == null) {
                     problem = checkConditional(resources, keyword, subSchema);
                 }
             }
+        }
+        return problem;
+    }
+
+    /**
+     * Checks the keywords of one schema object that the library reads itself: its references, the two annotation
+     * keywords and {@code required}.
+     *
+     * @param topLevelProperty whether the schema is the schema of a top-level property
+     * @return the first problem, or {@code null} when there is none
+     */
+    private static @Nullable String checkOwn(SchemaResources resources, Map<?, ?> schema, boolean topLevelProperty) {
+        @Nullable String problem = checkReferences(resources, schema);
+        if (problem == null) {
+            problem = checkMark(schema, FormSchema.SPLIT, "object", topLevelProperty);
+        }
+        if (problem == null) {
+            problem = checkMark(schema, FormSchema.TITLE, "string", topLevelProperty);
+        }
+        if (problem == null) {
+            problem = checkRequired(schema);
         }
         return problem;
     }
@@ -466,16 +486,28 @@ final class SchemaChecks {
         return false;
     }
 
-    private static @Nullable String checkSplit(Map<?, ?> schema, boolean topLevelProperty) {
-        if (!schema.containsKey(FormSchema.SPLIT)) {
+    /**
+     * Checks an annotation keyword of the library, {@value FormSchema#SPLIT} or {@value FormSchema#TITLE}: its value
+     * is a boolean, and it is {@code true} only on a top-level property of the type the keyword marks. The reason
+     * quotes nothing of the schema.
+     *
+     * @param schema           a schema object of the file
+     * @param keyword          the annotation keyword
+     * @param type             the {@code type} of a property the keyword may mark
+     * @param topLevelProperty whether the schema is the schema of a top-level property
+     * @return the reason, or {@code null} for a schema without the keyword or with an accepted one
+     */
+    private static @Nullable String checkMark(Map<?, ?> schema, String keyword, String type,
+            boolean topLevelProperty) {
+        if (!schema.containsKey(keyword)) {
             return null;
         }
-        @Nullable Object split = schema.get(FormSchema.SPLIT);
-        if (!(split instanceof Boolean)) {
-            return FormSchema.SPLIT + ": not a boolean";
+        @Nullable Object mark = schema.get(keyword);
+        if (!(mark instanceof Boolean)) {
+            return keyword + ": not a boolean";
         }
-        if (Boolean.TRUE.equals(split) && !(topLevelProperty && "object".equals(schema.get("type")))) {
-            return FormSchema.SPLIT + ": only on a top-level property of type object";
+        if (Boolean.TRUE.equals(mark) && !(topLevelProperty && type.equals(schema.get("type")))) {
+            return keyword + ": only on a top-level property of type " + type;
         }
         return null;
     }
