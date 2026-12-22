@@ -249,7 +249,7 @@ class PersonTagWritesTest {
                     () -> assertEquals(List.of(), tagsOf(persons, pseudonym), "save without tags drops them all"),
                     () -> assertFalse(fileOf(remote, pseudonym).contains("tags"), "and the field with them"),
                     () -> assertEquals(List.of(pseudonym), value(pseudonyms(persons.find(PersonQuery.all()
-                                    .withBinding(PersonQuery.Binding.UNBOUND).withText(withoutAny.name())))),
+                            .withBinding(PersonQuery.Binding.UNBOUND).withText(withoutAny.name())))),
                             "the entry stays unbound and searchable"));
             assertNotDisclosed(remote.repository(), secretId);
         }
@@ -371,7 +371,7 @@ class PersonTagWritesTest {
                     () -> assertEquals(List.of(GIP, AUDIT), tagsOf(persons, prefilled), "and keeps its tags"),
                     () -> assertTrue(fileOf(remote, prefilled).contains(tagLines(GIP, AUDIT)), "in its file"),
                     () -> assertEquals(List.of(prefilled), value(pseudonyms(persons.find(PersonQuery
-                                    .tags(TagCriteria.allOf(GIP)).withBinding(PersonQuery.Binding.BOUND)))),
+                            .tags(TagCriteria.allOf(GIP)).withBinding(PersonQuery.Binding.BOUND)))),
                             "the bound entry is found by its tag"));
         }
     }

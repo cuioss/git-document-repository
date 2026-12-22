@@ -240,11 +240,11 @@ class PersonSearchTest {
                     () -> assertEquals(List.of("Zoë Müller", "Renée Dubois"),
                             value(ofGip).stream().map(PersonEntry.Member::name).toList(), "and its name"),
                     () -> assertEquals(List.of(persons.renee()), found(attached, PersonQuery
-                                    .tags(TagCriteria.allOf(GIP)).withAnyMembership(Set.of(PAYMENTS_CHAMPION))),
+                            .tags(TagCriteria.allOf(GIP)).withAnyMembership(Set.of(PAYMENTS_CHAMPION))),
                             "combined with a membership: the champions of payments of the company"),
                     () -> assertEquals(List.of(persons.zoe(), persons.renee()), found(attached, PersonQuery
-                                    .tags(TagCriteria.allOf(GIP))
-                                    .withAnyMembership(Set.of(PAYMENTS_CHAMPION, ENGINEERING_LEAD))),
+                            .tags(TagCriteria.allOf(GIP))
+                            .withAnyMembership(Set.of(PAYMENTS_CHAMPION, ENGINEERING_LEAD))),
                             "any of two memberships"),
                     () -> assertEquals(List.of(), found(attached, PersonQuery.tags(TagCriteria.allOf(GIP))
                             .withAnyMembership(Set.of(BILLING_CHAMPION))), "a membership nobody of the company holds"));
@@ -300,7 +300,7 @@ class PersonSearchTest {
                             found(attached, PersonQuery.anyMembership(Set.of(BILLING_CHAMPION, BILLING_LEAD))),
                             "both persons stay visible to the other criteria"),
                     () -> assertEquals(List.of(persons.carl(), persons.gina()), found(attached, PersonQuery
-                                    .tags(TagCriteria.allOf(AUDIT).andNoneOf(GIP))),
+                            .tags(TagCriteria.allOf(AUDIT).andNoneOf(GIP))),
                             "and an ignored tag excludes nobody: only the prefilled person of the company is left out"),
                     () -> assertEquals(List.of(FORMER), tagsOf(attached, persons.emil()),
                             "a retired tag the entry holds is returned"));
@@ -336,15 +336,15 @@ class PersonSearchTest {
                             found(attached, PersonQuery.anyMembership(Set.of(BILLING_CHAMPION)).withSubTeams()),
                             "a team beside the chain"),
                     () -> assertEquals(List.of(persons.hank()), found(attached, PersonQuery
-                                    .anyMembership(Set.of(new Membership("engineering", "champion"))).withSubTeams()),
+                            .anyMembership(Set.of(new Membership("engineering", "champion"))).withSubTeams()),
                             "a membership of bare ids matches the teams below it in the same form"),
                     () -> assertEquals(List.of(), found(attached, PersonQuery
-                                    .anyMembership(Set.of(new Membership("team:" + word(), "role:champion")))
-                                    .withSubTeams()),
+                            .anyMembership(Set.of(new Membership("team:" + word(), "role:champion")))
+                            .withSubTeams()),
                             "a team the catalog does not hold has no teams below it"),
                     () -> assertEquals(List.of(persons.renee()), found(attached, PersonQuery
-                                    .anyMembership(Set.of(ENGINEERING_CHAMPION)).withSubTeams()
-                                    .withTags(TagCriteria.allOf(GIP))),
+                            .anyMembership(Set.of(ENGINEERING_CHAMPION)).withSubTeams()
+                            .withTags(TagCriteria.allOf(GIP))),
                             "combined with a tag"),
                     () -> assertEquals(9, found(attached, PersonQuery.all().withSubTeams()).size(),
                             "without a membership the option restricts nothing"));
@@ -373,10 +373,10 @@ class PersonSearchTest {
                     () -> assertEquals(List.of(persons.zoe(), persons.dora(), persons.emil()),
                             found(attached, PersonQuery.text("z")), "a part of several names"),
                     () -> assertEquals(List.of(persons.zoe(), persons.emil()), found(attached, PersonQuery.text("z")
-                                    .withTags(TagCriteria.anyOf(GIP, FORMER))),
+                            .withTags(TagCriteria.anyOf(GIP, FORMER))),
                             "combined with a tag criterion"),
                     () -> assertEquals(List.of(persons.emil()), found(attached, PersonQuery.text("z")
-                                    .withTags(TagCriteria.anyOf(GIP, FORMER)).withBinding(PersonQuery.Binding.UNBOUND)),
+                            .withTags(TagCriteria.anyOf(GIP, FORMER)).withBinding(PersonQuery.Binding.UNBOUND)),
                             "and with the binding"),
                     () -> assertEquals(List.of(), found(attached, PersonQuery.text("engineering")),
                             "a membership is not searched by the text"),
@@ -476,8 +476,8 @@ class PersonSearchTest {
                             found(attached, PersonQuery.all().withBinding(PersonQuery.Binding.BOUND)),
                             "the bound entries"),
                     () -> assertEquals(List.of(persons.renee()), found(attached, PersonQuery
-                                    .anyMembership(Set.of(PAYMENTS_CHAMPION, ENGINEERING_LEAD))
-                                    .withBinding(PersonQuery.Binding.UNBOUND)),
+                            .anyMembership(Set.of(PAYMENTS_CHAMPION, ENGINEERING_LEAD))
+                            .withBinding(PersonQuery.Binding.UNBOUND)),
                             "the binding candidates of a first login: unbound and holding a membership"),
                     () -> assertEquals(List.of(persons.zoe()),
                             found(attached, PersonQuery.confirmedBefore(LocalDate.of(2025, 6, 2))),
@@ -520,10 +520,10 @@ class PersonSearchTest {
                     () -> assertEquals(Optional.empty(), new GitPersonDirectory().confirmationDueBefore(),
                             "the unconfigured instance"),
                     () -> assertEquals(List.of(), found(attached, PersonQuery.confirmedBefore(
-                                    withInterval.confirmationDueBefore().orElseThrow())),
+                            withInterval.confirmationDueBefore().orElseThrow())),
                             "the entry confirmed on that day is not yet due"),
                     () -> assertEquals(List.of(attached.persons().zoe()), found(attached, PersonQuery.confirmedBefore(
-                                    withInterval.confirmationDueBefore().orElseThrow().plusDays(1))),
+                            withInterval.confirmationDueBefore().orElseThrow().plusDays(1))),
                             "a day later it is"));
         }
     }
