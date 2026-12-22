@@ -33,7 +33,7 @@ public enum GitOutcome {
     /**
      * Conflict: a concurrent change could not be reconciled. Raised by compare-and-swap after the last attempt, by the
      * in-core merge, and by the commit of listed paths from a working tree whose index holds an unresolved conflict
-     * entry at or below a listed path.
+     * entry at or below a listed path, or in which a merge, cherry-pick or revert is in progress.
      */
     CONFLICT,
 
@@ -143,7 +143,8 @@ public enum GitOutcome {
     FAILED,
 
     /**
-     * Nothing to commit: a commit from a working tree with nothing staged or changed. Raised by the {@code worktrees}
+     * Nothing to commit: a commit from a working tree whose staged state equals {@code HEAD}, for the listed paths
+     * or, without them, for every change. The index is as it was before the call. Raised by the {@code worktrees}
      * package.
      */
     NOTHING_TO_COMMIT,

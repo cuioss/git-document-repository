@@ -914,7 +914,7 @@ class JGitWorktreeOperationsTest {
                     () -> assertEquals(attempts - 1, count(branchResults, GitOutcome.BRANCH_CHECKED_OUT),
                             "every other addition finds the branch checked out"),
                     () -> assertEquals(tip.name(), branchWinner.head(), "the winner is at the branch tip"),
-                    () -> assertEquals(new WorktreeOperations.WorktreeStatus(Set.of(), Set.of(), Set.of()),
+                    () -> assertEquals(new WorktreeOperations.WorktreeStatus(Set.of(), Set.of(), Set.of(), Set.of(), Set.of()),
                             winnerStatus, "the winner's checkout survives complete"),
                     () -> assertTrue(losers.stream().noneMatch(Files::exists),
                             "no losing addition leaves its target behind"),

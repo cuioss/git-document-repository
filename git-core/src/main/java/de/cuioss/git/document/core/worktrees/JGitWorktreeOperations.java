@@ -34,6 +34,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 
 
@@ -887,9 +888,20 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The rules of the listed paths, and the JGit 8.0.0 behaviour each of them answers, are in {@link ListedPaths}.
+     * The index is read before anything is staged; a call that finds nothing to commit writes it back.
+     */
     @Override
     public GitResult<GitCommitInfo> commit(GitCommitInput input) {
         Objects.requireNonNull(input, INPUT_ARGUMENT);
+        List<String> paths = input.paths();
+        Optional<GitResult<GitCommitInfo>> refusedText = ListedPaths.refusedText(paths);
+        if (refusedText.isPresent()) {
+            return refusedText.get();
+        }
         try (Repository repository = openRepository(input.root()); Git git = Git.wrap(repository)) {
             for (String hook : COMMIT_HOOKS) {
                 if (repository.getFS().findHook(repository, hook) != null) {
@@ -898,10 +910,8 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             }
             Path commonDir = repository.getCommonDirectory().toPath().toRealPath();
             boolean linked = !Files.isSameFile(repository.getDirectory().toPath(), commonDir);
-            git.add().addFilepattern(".").call();
-            git.add().addFilepattern(".").setUpdate(true).call();
-            unstageLinkedRoots(repository, commonDir);
             ObjectId previous = repository.resolve(Constants.HEAD + "^{commit}");
+            DirCache before = repository.readDirCache();
             CommitCommand command = git.commit()
                     .setMessage(input.message())
                     .setAuthor(new PersonIdent(input.author().name(), input.author().email()))
@@ -911,13 +921,32 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             if (linked) {
                 command.setReflogComment(null);
             }
-            RevCommit commit = command.call();
+            if (paths.isEmpty()) {
+                git.add().addFilepattern(".").call();
+                git.add().addFilepattern(".").setUpdate(true).call();
+                unstageLinkedRoots(repository, commonDir);
+            } else {
+                Optional<GitResult<GitCommitInfo>> refused = ListedPaths.refused(repository, before, previous, paths);
+                if (refused.isPresent()) {
+                    return refused.get();
+                }
+                ListedPaths.stage(git, paths);
+                List<String> differing = ListedPaths.differing(repository, previous, paths);
+                if (differing.isEmpty()) {
+                    return nothingToCommit(repository, before);
+                }
+                differing.forEach(command::setOnly);
+            }
+            RevCommit commit;
+            try {
+                commit = command.call();
+            } catch (EmptyCommitException _) {
+                return nothingToCommit(repository, before);
+            }
             if (linked) {
                 writeLinkedReflogs(repository, commonDir, previous, commit);
             }
             return GitResult.ok(toInfo(commit));
-        } catch (EmptyCommitException _) {
-            return GitResult.of(GitOutcome.NOTHING_TO_COMMIT, "no changes");
         } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, input.root().toString());
         } catch (GitAPIException | IOException | JGitInternalException | NoWorkTreeException
@@ -925,6 +954,13 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             // IllegalArgumentException: an invalid working-tree configuration value the staging reads
             return failure(e);
         }
+    }
+
+    /** Writes the index back as it was before the staging and answers that nothing differs from {@code HEAD}. */
+    private static GitResult<GitCommitInfo> nothingToCommit(Repository repository, DirCache before)
+            throws IOException {
+        ListedPaths.restore(repository, before);
+        return GitResult.of(GitOutcome.NOTHING_TO_COMMIT, "no changes");
     }
 
     /**
@@ -1029,27 +1065,57 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
      * <p>
      * The status is JGit's {@code StatusCommand}, mapped by the definitions of {@link Status} (checked against the
      * JGit 8.0.0 sources): {@link Status#getAdded() added} (in the index, not in {@code HEAD}),
-     * {@link Status#getChanged() changed} (changed from {@code HEAD} to the index), {@link Status#getModified()
-     * modified} (modified on disk relative to the index) and {@link Status#getConflicting() conflicting} are changed;
+     * {@link Status#getChanged() changed} (changed from {@code HEAD} to the index) and {@link Status#getModified()
+     * modified} (modified on disk relative to the index) are changed;
      * {@link Status#getRemoved() removed} (in {@code HEAD}, not in the index) and {@link Status#getMissing() missing}
      * (in the index, not on disk) are deleted; {@link Status#getUntracked() untracked} (on disk, neither in the index
-     * nor ignored) is untracked. Ignored files are in none of these sets. A file removed from the index but present on
+     * nor ignored) is untracked. A file removed from the index but present on
      * disk is both removed and untracked, so it is in deleted and in untracked.
+     * <p>
+     * {@link Status#getConflicting() Conflicting} is its own set. JGit 8.0.0 {@code IndexDiff.diff} records an index
+     * entry of a stage above 0 as a conflict and goes on to the next entry, so it puts a conflicting path into none of
+     * its other sets; the conflicting paths are removed from changed, untracked and deleted all the same, so the rule
+     * holds by construction.
+     * <p>
+     * The ignored paths are {@link Status#getIgnoredNotInIndex()}, which JGit 8.0.0 {@code IndexDiffFilter} collects:
+     * an ignored file by its path and an ignored directory once, by its path, without walking into it. A directory
+     * among them, tested on disk without following a symbolic link, is given the trailing {@code /}. That is the form
+     * of {@code git status --porcelain --ignored=matching --untracked-files=all} (observed with Git 2.56.1); the
+     * default {@code git status --ignored} of that Git also reports a directory that holds nothing but ignored files
+     * as the directory, which this status does not: it lists those files. JGit 8.0.0 {@code IndexDiffFilter} also
+     * collects an ignored path that {@code HEAD} holds and the index does not, which {@code IndexDiff} reports as
+     * removed and untracked; such a path stays in deleted and untracked and is left out of ignored, so an ignored
+     * path is in no other set. JGit computes the set on every status, so leaving it out saves the test on disk and
+     * the set, not the walk.
      */
     @Override
-    public GitResult<WorktreeStatus> worktreeStatus(Path root) {
+    public GitResult<WorktreeStatus> worktreeStatus(Path root, boolean ignored) {
         Objects.requireNonNull(root, "root");
         try (Repository repository = openRepository(root); Git git = Git.wrap(repository)) {
             Status status = git.status().call();
+            Set<String> conflicting = status.getConflicting();
             var changed = new TreeSet<String>();
             changed.addAll(status.getAdded());
             changed.addAll(status.getChanged());
             changed.addAll(status.getModified());
-            changed.addAll(status.getConflicting());
+            changed.removeAll(conflicting);
+            var untracked = new TreeSet<>(status.getUntracked());
+            untracked.removeAll(conflicting);
             var deleted = new TreeSet<String>();
             deleted.addAll(status.getRemoved());
             deleted.addAll(status.getMissing());
-            return GitResult.ok(new WorktreeStatus(changed, status.getUntracked(), deleted));
+            deleted.removeAll(conflicting);
+            var ignoredPaths = new TreeSet<String>();
+            if (ignored) {
+                Path workTree = repository.getWorkTree().toPath();
+                for (String path : status.getIgnoredNotInIndex()) {
+                    // a path HEAD holds and the index does not is removed and untracked to JGit, ignored or not
+                    if (!untracked.contains(path) && !deleted.contains(path)) {
+                        ignoredPaths.add(ignoredForm(workTree, path));
+                    }
+                }
+            }
+            return GitResult.ok(new WorktreeStatus(changed, untracked, deleted, conflicting, ignoredPaths));
         } catch (RepositoryNotFoundException _) {
             return GitResult.of(GitOutcome.NOT_A_REPOSITORY, root.toString());
         } catch (GitAPIException | IOException | JGitInternalException | NoWorkTreeException
@@ -1057,6 +1123,14 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
             // IllegalArgumentException: an invalid working-tree configuration value the status reads
             return failure(e);
         }
+    }
+
+    /**
+     * An ignored path in the form of the status: a directory, tested on disk without following a symbolic link,
+     * ends in {@code /}; a symbolic link to a directory is a file to Git and stays as it is.
+     */
+    private static String ignoredForm(Path workTree, String path) {
+        return Files.isDirectory(workTree.resolve(path), LinkOption.NOFOLLOW_LINKS) ? path + "/" : path;
     }
 
     /**

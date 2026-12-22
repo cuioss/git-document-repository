@@ -213,6 +213,28 @@ class RepositoryReaderSnapshotTest {
     }
 
     /** Passes {@code null} where the signature forbids it, to exercise the null checks. */
+    @ParameterizedTest(name = "[{index}] \"{0}\" is outside the path rule")
+    @ValueSource(strings = {"", " ", "/src", "src/", "/", "src//a.txt", ".", "..", "./src", "src/.", "src/./a.txt",
+            "../src", "src/..", "src/../a.txt"})
+    @DisplayName("isRepositoryPath: a blank path, a leading or trailing separator and an empty, '.' or '..' segment break the rule")
+    void outsideThePathRule(String path) {
+        assertFalse(RepositoryReader.isRepositoryPath(path), "outside the rule");
+    }
+
+    @ParameterizedTest(name = "[{index}] \"{0}\" keeps the path rule")
+    @ValueSource(strings = {"a", "src/a.txt", "src/main/a.txt", ".hidden", "src/.hidden", "a..b", "...", "src/a b",
+            "*", "a\\b"})
+    @DisplayName("isRepositoryPath: a name, a nested path and names with dots keep the rule, which reads the text only")
+    void withinThePathRule(String path) {
+        assertTrue(RepositoryReader.isRepositoryPath(path), "within the rule");
+    }
+
+    @Test
+    @DisplayName("isRepositoryPath refuses a missing path")
+    void pathRuleRefusesNull() {
+        assertThrows(NullPointerException.class, () -> RepositoryReader.isRepositoryPath(nullValue()));
+    }
+
     @SuppressWarnings("unchecked")
     private static <T> T nullValue() {
         return (T) null;
