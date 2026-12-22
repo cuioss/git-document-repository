@@ -244,6 +244,26 @@ class MessagingFallbackTest {
     }
 
     @Test
+    @DisplayName("GDR-MSG-6: the later of two requested types on one channel is dropped also without a contact of it")
+    void laterTypeWithoutContactOnUsedChannelIsDropped() {
+        String teams = address();
+        String recipient = persons.member(contact(TEAMS, teams), contact(CommunicationType.EMAIL, address()));
+
+        var reports = send(messaging(null), recipient, TEAMS, SMS);
+
+        assertAll("the shared channel serves the recipient, so sms does not fall back",
+                () -> assertEquals(List.of(
+                                new DeliveryReport(recipient, TEAMS, MessagingOutcome.DELIVERED, TEAMS, null),
+                                new DeliveryReport(recipient, SMS, MessagingOutcome.DROPPED, TEAMS,
+                                        Dispatch.DROPPED_REQUESTED)),
+                        reports, "dropped, naming the type that uses the channel"),
+                () -> assertEquals(1, chat.deliveries().size(), "one delivery over the shared channel"),
+                () -> assertEquals(teams, addressOf(chat.deliveries().getFirst()), "to the teams contact"),
+                () -> assertEquals(List.of(), mail.deliveries(), "the default chain would reach the e-mail contact"),
+                () -> assertEquals(List.of(), inbox.deliveries(), "and no inbox delivery"));
+    }
+
+    @Test
     @DisplayName("GDR-MSG-6: a requested type without a contact leaves its channel to a later type that has one")
     void laterTypeWithContactUsesSharedChannel() {
         String sms = word();

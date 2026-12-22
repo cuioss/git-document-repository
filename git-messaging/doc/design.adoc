@@ -50,8 +50,10 @@ no requirement asks for:
   uses, whatever the order of the types in the call.
 * *A requested type uses its channel only when a delivery is attempted.* A type the recipient has no contact of leaves
   its channel free for a later requested type or a fallback.
-* *The fallback chain passes three kinds of step*: the requested type itself, a type without a mapped channel and a
-  type the recipient has no contact of.
+* *The fallback chain passes two kinds of step*: a type without a mapped channel and a type the recipient has no
+  contact of. The requested type itself is of the second kind.
+* *A requested type whose channel already serves the recipient is `DROPPED` before its contact is looked at.* The
+  recipient is reached over that channel, so the type does not fall back to a second one.
 * *A type named twice in `messaging.fallback` is `MALFORMED`.* The second entry could never deliver.
 * *`messaging.channels` may be absent.* Every requested type is then `NO_CHANNEL`. A consumer can open the messaging
   before it has a channel.
@@ -75,20 +77,25 @@ returns a result, through the package-private `MessageBody.refusal()`:
 
 |a document link is present (<<GDR-MSG-4>>) |`body: no document link`
 |the subject is not blank |`body: subject: blank`
-|the subject holds no control character, so it is one line |`body: subject: a control character`
+|the subject holds no control character and no line separator, so it is one line |`body: subject: a control character
+or a line separator`
 |subject and text are together at most 64 KiB in UTF-8 |`body: larger than 64 KiB`
 |===
 
 * *A control character* is one `Character.isISOControl` names
   (link:{jdk-api}/java.base/java/lang/Character.html#isISOControl(char)[Java SE 25, `Character.isISOControl`]): the
-  ranges U+0000 to U+001F and U+007F to U+009F, which hold the line feed and the carriage return.
+  ranges U+0000 to U+001F and U+007F to U+009F, which hold the line feed, the carriage return and the next line.
+* *A line separator* is U+2028 LINE SEPARATOR or U+2029 PARAGRAPH SEPARATOR, the only characters of the general
+  categories `Zl` and `Zp`
+  (link:https://www.unicode.org/Public/15.1.0/ucd/UnicodeData.txt[Unicode Character Database 15.1.0, `UnicodeData.txt`]).
 * *The limit* is `MessageBody.MAX_BYTES`, 65536. A body whose characters alone exceed it is refused before it is
   encoded.
 * *The text is handed on unchanged.* The module reads it only to measure it. A channel receives the `MessageBody` the
   caller passed.
 
 Tests: `MessageModelTest` (the rules, the limit at one octet below, at and above it, in one-octet and two-octet
-characters) and `MessagingSendTest` (a send refused for its body calls no channel).
+characters) and `MessagingSendTest` (a send refused for its link, its subject or its size is `MALFORMED` and calls no
+channel).
 
 [#GDR-MSG-2]
 == GDR-MSG-2: Communication Types
@@ -166,13 +173,15 @@ id of the kind and the id of the document. `TypedLink.parse` reads the text form
 (xref:../../git-store/doc/design.adoc#GDR-STORE-28[`git-store`, GDR-STORE-28]).
 
 The package-private `LinkTemplate` reads `messaging.link-template` at open and fills it at every send. A template is
-accepted only when every link it can give is absolute, so filling never fails:
+accepted only when every link it can give is absolute, so filling never fails. The rules are checked in this order:
 
 [cols="2,3"]
 |===
 |Rule |Detail of `MALFORMED`
 
 |it holds `{id}`; `{alias}` and `{kind}` are optional |`messaging.link-template: no placeholder {id}`
+|every `%` starts an escape of two hexadecimal digits |`messaging.link-template: a percent sign without two hexadecimal
+digits`
 |filled, it is a hierarchical URI with a scheme |`messaging.link-template: not an absolute link`
 |its placeholders lie in the path, the query or the fragment |`messaging.link-template: a placeholder outside path,
 query and fragment`
@@ -268,13 +277,13 @@ was called with. A current member is served in two passes over the requested typ
 *First pass, the direct deliveries.* For each requested type:
 
 . no mapped channel: `NO_CHANNEL`;
-. its channel was already called for this recipient: `DROPPED`, naming the type that channel was called with;
+. its channel was already called for this recipient: `DROPPED`, naming the type that channel was called with. This
+  holds whether or not the recipient has a contact of the type;
 . the type is `INTERNAL`, or the recipient has a contact of it: the channel is called, and its result is the outcome;
 . otherwise the type waits for the second pass.
 
 *Second pass, the fallback.* For each waiting type, the chain `messaging.fallback` is walked in its order. A step is
-passed when it is the requested type, has no mapped channel or, unless it is `INTERNAL`, the recipient has no contact
-of it. The first step that is not passed ends the chain:
+passed when it has no mapped channel or, unless it is `INTERNAL`, the recipient has no contact of it. The first step that is not passed ends the chain:
 
 * its channel was already called for this recipient: `DROPPED`, naming the type that channel was called with;
 * otherwise the channel is called. A delivery is `DELIVERED_BY_FALLBACK`; a failure is the channel's outcome. Both name
@@ -283,8 +292,8 @@ of it. The first step that is not passed ends the chain:
 A chain that ends without such a step, and an empty chain, is `NO_ADDRESS`.
 
 *The address* of a type is the value of the recipient's `preferred` contact of that type, else of the first contact of
-that type in entry order. `PersonDirectory.entry` returns the contacts in entry order
-(xref:../../doc/requirements/git-directory.adoc#GDR-DIR-16[GDR-DIR-16]).
+that type in entry order. A `PersonEntry.Member` holds its contacts "in their given order" (Javadoc of
+`PersonEntry.Member` in `git-store`).
 
 *No fallback after a failure.* A channel that returns anything but a delivery is logged as `GIT_MESSAGING-102` and
 ends that type for the recipient. No other type is tried and nothing is retried.
@@ -302,7 +311,8 @@ Tests, all in `MessagingFallbackTest`:
 |a failed or unavailable channel does not fall back |`failedChannelDoesNotFallBack`, `failedFallbackChannelEndsChain`
 |an empty `messaging.fallback` turns the fallback off |`emptyFallbackTurnsItOff`
 |a chain that reaches no type is `NO_ADDRESS` |`chainWithoutDeliveryIsNoAddress`
-|two requested types on one channel |`twoRequestedTypesOnOneChannel`, `laterTypeWithContactUsesSharedChannel`
+|two requested types on one channel |`twoRequestedTypesOnOneChannel`, `laterTypeWithContactUsesSharedChannel`,
+`laterTypeWithoutContactOnUsedChannelIsDropped`
 |the preferred contact, else the first |`addressIsPreferredElseFirst`
 |a type without a channel does not fall back |`typeWithoutChannelDoesNotFallBack`
 |the limit holds per recipient, not per send |`everyRecipientIsServedOnItsOwn`
@@ -366,9 +376,10 @@ of the entry never leaves `Dispatch`.
 
 A pseudonym is not content. It appears in a `DeliveryReport`, as the caller passed it, and in a delivery.
 
-Test: `MessagingSecretsTest` sends marked secrets as subject, text, addresses, name and the sender's subject through
-delivering, failing, dropped and refused paths. It asserts that the channels received what they deliver, and that no
-detail, rendering or log record at any level carries a marker.
+Test: `MessagingSecretsTest` sends marked secrets as subject, text, addresses, name and the sender's authority,
+subject and address through delivering, falling back, failing, dropped and refused paths. It asserts that the channels
+received what they deliver. No detail, rendering, log record at any level or message of an exception the module throws
+carries a marker.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-messaging`
@@ -477,7 +488,7 @@ What propagates, and to whom:
   (xref:../../git-directory/doc/design.adoc[`git-directory` Design]).
 
 `LinkTemplate.fill` calls `URI.create`, which throws an `IllegalArgumentException` for a text that is no URI. It
-cannot occur: the template was parsed with two fillings at open, and the parts of a `DocumentLink` consist of
-characters valid where the placeholders lie (<<GDR-MSG-4>>).
+cannot occur. The template was parsed with two fillings at open, no `%` of it waits for a digit, and the parts of a
+`DocumentLink` consist of characters valid where the placeholders lie (<<GDR-MSG-4>>).
 
 The module suppresses no warning.

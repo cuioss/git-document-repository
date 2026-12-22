@@ -24,9 +24,10 @@ import static de.cuioss.git.document.messaging.MessagingFixtures.pseudonym;
 import static de.cuioss.git.document.messaging.MessagingFixtures.sent;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -53,8 +54,8 @@ import org.junit.jupiter.api.Test;
 /**
  * GDR-MSG-8 and GDR-NFR-3 for {@code git-messaging}: no subject, text or address of a message, no name of the person
  * directory and no authority or subject of the sender appears in a result detail, a log message captured at every
- * level or the rendering of a value the module returns or hands to a channel, across the paths that deliver, fall
- * back, drop, fail and refuse.
+ * level, the message of an exception the module throws or the rendering of a value the module returns or hands to a
+ * channel, across the paths that deliver, fall back, drop, fail and refuse.
  * <p>
  * Every secret comes from one {@link DistinctTextGenerator}, so every secret carries its marker, and no text the code
  * produces may carry the marker. The test also asserts that a channel receives the secrets it needs, so the absence is
@@ -108,12 +109,13 @@ class MessagingSecretsTest {
         String mailAddress = secrets.next();
         String chatAddress = secrets.next();
         String name = secrets.next();
-        var sender = new Caller(secrets.next(), secrets.next(), secrets.next());
         var persons = new Persons();
+        var sender = new Caller(secrets.next(), secrets.next(), secrets.next()).expecting(persons.senderPseudonym());
         String reached = pseudonym();
         persons.answer(reached, StoreResult.ok(new PersonEntry.Member(reached, name, Set.of(),
                 List.of(new PersonEntry.Contact("email", mailAddress, true),
                         new PersonEntry.Contact("teams", chatAddress, false)), null, null)));
+        String withoutContact = persons.member();
         String former = pseudonym();
         persons.answer(former, StoreResult.ok(new PersonEntry.FormerMember(former, Set.of())));
         var mail = channel("mail");
@@ -125,17 +127,30 @@ class MessagingSecretsTest {
         var body = new MessageBody(subject, text, link());
         var receipt = new SendReceipt();
 
-        var delivered = messaging.send(senderOf(persons, sender), Attestation.empty(),
-                List.of(reached, former, pseudonym()), body, receipt, CommunicationType.EMAIL, TEAMS,
-                MessagingFixtures.SMS, CommunicationType.of("fax"), CommunicationType.INTERNAL);
+        var delivered = messaging.send(sender, Attestation.empty(), List.of(reached, former, pseudonym()), body,
+                receipt, CommunicationType.EMAIL, TEAMS, MessagingFixtures.SMS, CommunicationType.of("fax"),
+                CommunicationType.INTERNAL);
         result(delivered, receipt);
-        var refused = messaging.send(senderOf(persons, sender), Attestation.empty(), List.of(reached),
+        var fallenBack = messaging.send(sender, Attestation.empty(), List.of(withoutContact), body, receipt,
+                CommunicationType.EMAIL);
+        result(fallenBack, receipt);
+        var refused = messaging.send(sender, Attestation.empty(), List.of(reached),
                 new MessageBody(subject + "\n" + secrets.next(), text, link()), receipt, CommunicationType.EMAIL);
         result(refused, receipt);
-        var tooLarge = messaging.send(senderOf(persons, sender), Attestation.empty(), List.of(reached),
-                new MessageBody(subject, text.repeat(MessageBody.MAX_BYTES / text.length() + 1), null), receipt,
+        var tooLarge = messaging.send(sender, Attestation.empty(), List.of(reached),
+                new MessageBody(subject, text.repeat(MessageBody.MAX_BYTES / text.length() + 1), link()), receipt,
                 CommunicationType.EMAIL);
         result(tooLarge, receipt);
+        var withoutLink = messaging.send(sender, Attestation.empty(), List.of(reached),
+                new MessageBody(subject, text, null), receipt, CommunicationType.EMAIL);
+        result(withoutLink, receipt);
+        URI filled = ((Delivery.External) mail.deliveries().getFirst()).link();
+        rendering(assertThrows(IllegalArgumentException.class, () -> CommunicationType.of(secrets.next() + "/"))
+                .getMessage());
+        rendering(assertThrows(IllegalArgumentException.class, () -> new Delivery.External(reached, reached,
+                CommunicationType.INTERNAL, mailAddress, body, filled)).getMessage());
+        rendering(assertThrows(IllegalArgumentException.class, () -> new DeliveryReport(reached,
+                CommunicationType.EMAIL, MessagingOutcome.FAILED, null, null)).getMessage());
         List<Delivery> received = new ArrayList<>(mail.deliveries());
         received.addAll(chat.deliveries());
         received.addAll(inbox.deliveries());
@@ -150,17 +165,14 @@ class MessagingSecretsTest {
                 () -> assertEquals(subject, external.body().subject(), "the subject reached the mail channel"),
                 () -> assertEquals(text, external.body().text(), "the text reached the mail channel"),
                 () -> assertEquals(1, chat.deliveries().size(), "the chat channel was called and failed"),
-                () -> assertFalse(refused.isOk(), "the subject of two lines is refused"),
-                () -> assertFalse(tooLarge.isOk(), "the body without a link is refused"));
+                () -> assertEquals(List.of(new DeliveryReport(withoutContact, CommunicationType.EMAIL,
+                                MessagingOutcome.DELIVERED_BY_FALLBACK, CommunicationType.INTERNAL, null)),
+                        sent(fallenBack), "a recipient without a contact is reached by the fallback"),
+                () -> assertEquals(MessageBody.SUBJECT_CONTROL, refused.detail(), "the subject of two lines"),
+                () -> assertEquals(MessageBody.TOO_LARGE, tooLarge.detail(), "the body above the limit"),
+                () -> assertEquals(MessageBody.NO_LINK, withoutLink.detail(), "the body without a link"));
         assertTrue(produced.size() > 20, "details, renderings and log records were collected");
         assertEquals(List.of(), produced.stream().filter(each -> each.contains(DistinctTextGenerator.MARKER)).toList(),
                 "no text the module produced carries a secret");
-    }
-
-    /** The sender of the secrets test; the directory of the fixtures resolves one authority only. */
-    private static Caller senderOf(Persons persons, Caller secret) {
-        // the mock answers the fixed authority; the secret subject and address travel with the caller
-        return new Caller(MessagingFixtures.AUTHORITY, secret.subject(), secret.email())
-                .expecting(persons.senderPseudonym());
     }
 }

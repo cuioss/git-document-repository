@@ -30,7 +30,8 @@ import org.jspecify.annotations.Nullable;
  * The record holds what the application wrote; {@link Messaging#send} checks it and refuses a body that breaks a rule
  * as {@code MALFORMED}, nothing delivered:
  * <ul>
- * <li>the subject is one line: not blank and without a control character;</li>
+ * <li>the subject is one line: not blank, without a control character and without a line or paragraph
+ * separator;</li>
  * <li>the subject and the text together are at most {@value #MAX_BYTES} octets in UTF-8; the link does not count;</li>
  * <li>the link is present (GDR-MSG-4). Its fragment is not part of the link a channel receives.</li>
  * </ul>
@@ -56,8 +57,8 @@ public record MessageBody(String subject, String text, @Nullable DocumentLink li
     /** The detail of a blank subject. */
     static final String SUBJECT_BLANK = "body: subject: blank";
 
-    /** The detail of a subject holding a control character, a line break included. */
-    static final String SUBJECT_CONTROL = "body: subject: a control character";
+    /** The detail of a subject holding a control character, a line break included, or a line or paragraph separator. */
+    static final String SUBJECT_CONTROL = "body: subject: a control character or a line separator";
 
     /** The detail of a subject and a text above {@value #MAX_BYTES} octets. */
     static final String TOO_LARGE = "body: larger than 64 KiB";
@@ -88,7 +89,7 @@ public record MessageBody(String subject, String text, @Nullable DocumentLink li
         if (subject.isBlank()) {
             return Optional.of(SUBJECT_BLANK);
         }
-        if (subject.chars().anyMatch(Character::isISOControl)) {
+        if (subject.chars().anyMatch(MessageBody::endsLine)) {
             return Optional.of(SUBJECT_CONTROL);
         }
         // a character is at least one octet, so a longer string is too large without being encoded
@@ -97,6 +98,11 @@ public record MessageBody(String subject, String text, @Nullable DocumentLink li
             return Optional.of(TOO_LARGE);
         }
         return Optional.empty();
+    }
+
+    /** A control character, or the line separator U+2028 or the paragraph separator U+2029. */
+    private static boolean endsLine(int character) {
+        return Character.isISOControl(character) || character == '\u2028' || character == '\u2029';
     }
 
     /**

@@ -106,13 +106,14 @@ A recipient without a contact of a requested type falls back along `messaging.fa
 * The key holds an ordered list of type ids. The default is any type -> `EMAIL` -> `INTERNAL`, and an empty list turns
   the fallback off.
 * A fallback delivery is the outcome `DELIVERED_BY_FALLBACK`, naming the requested and the used type.
-* A recipient receives at most one delivery per channel. A fallback landing on a channel the call requested, or an
-  earlier fallback reached, is `DROPPED`, naming the type whose delivery uses the channel. The chain ends there (D28).
+* A recipient receives at most one delivery per channel. A fallback landing on a channel that a requested type or an
+  earlier fallback already uses for the recipient is `DROPPED`, naming the type whose delivery uses the channel. The
+  chain ends there (D28).
 * Of two requested types on one channel, the first in the order of the call with a contact is delivered. The later
-  one is `DROPPED`.
+  one is `DROPPED` and does not fall back.
 * A requested type the mapping names no channel for is `NO_CHANNEL`. It does not fall back (D27).
 * `NO_ADDRESS` remains only when the chain ends without a delivery. The default chain ends in `INTERNAL`, which needs
-  no contact, so it always finds an address.
+  no contact, so it finds an address wherever `internal` is mapped to a channel.
 
 === No Retry
 

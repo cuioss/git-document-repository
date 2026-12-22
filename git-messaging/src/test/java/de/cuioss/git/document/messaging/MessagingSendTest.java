@@ -200,6 +200,26 @@ class MessagingSendTest {
             assertRefused(passedOn(StoreOutcome.MALFORMED), MessageBody.TOO_LARGE, result);
         }
 
+        @ParameterizedTest(name = "{1}")
+        @MethodSource("subjectsOfNoLine")
+        @DisplayName("GDR-MSG-1: a subject that is not one line is MALFORMED")
+        void subjectOfNoLineIsMalformed(String subject, String rule) {
+            var persons = new Persons();
+            var body = new MessageBody(subject, word(), link());
+
+            var result = messaging(persons).send(sender(), Attestation.empty(), List.of(persons.member()), body,
+                    CommunicationType.INTERNAL);
+
+            assertRefused(passedOn(StoreOutcome.MALFORMED), rule, result);
+        }
+
+        static Stream<Arguments> subjectsOfNoLine() {
+            return Stream.of(
+                    Arguments.of(" ", MessageBody.SUBJECT_BLANK),
+                    Arguments.of("two\nlines", MessageBody.SUBJECT_CONTROL),
+                    Arguments.of("two\u2028lines", MessageBody.SUBJECT_CONTROL));
+        }
+
         @Test
         @DisplayName("GDR-MSG-3: a sender the directory gives no pseudonym ends the send with the directory's outcome")
         void senderWithoutPseudonymEndsSend() {
@@ -258,9 +278,8 @@ class MessagingSendTest {
             var attestation = Attestation.empty();
             var body = body();
             List<String> recipients = List.of(persons.member());
-            List<@Nullable String> withNull = new ArrayList<>();
-            withNull.add(null);
-            @Nullable CommunicationType noType = null;
+            List<String> withNull = new ArrayList<>();
+            withNull.add(nothing());
 
             assertAll("each argument",
                     () -> assertThrows(NullPointerException.class, () -> messaging.send(nothing(), attestation,
@@ -269,14 +288,14 @@ class MessagingSendTest {
                             body, TEAMS), "attestation"),
                     () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, attestation, nothing(),
                             body, TEAMS), "recipients"),
-                    () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, attestation, unchecked(
-                            withNull), body, TEAMS), "a recipient"),
+                    () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, attestation, withNull,
+                            body, TEAMS), "a recipient"),
                     () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, attestation,
                             recipients, nothing(), TEAMS), "body"),
                     () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, attestation,
                             recipients, body, (SendReceipt) nothing(), TEAMS), "receipt"),
                     () -> assertThrows(NullPointerException.class, () -> messaging.send(sender, attestation,
-                            recipients, body, TEAMS, unchecked(noType)), "a type"));
+                            recipients, body, TEAMS, nothing()), "a type"));
             assertNothingDelivered();
         }
     }
@@ -365,11 +384,5 @@ class MessagingSendTest {
     /** A {@code null} typed as a non-null value, without a cast at the call. */
     private static <T> @Nullable T nothing() {
         return null;
-    }
-
-    /** A value typed as non-null although it holds or is {@code null}, for the null checks of the call. */
-    @SuppressWarnings("unchecked")
-    private static <T> T unchecked(@Nullable Object value) {
-        return (T) value;
     }
 }

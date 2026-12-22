@@ -114,6 +114,7 @@ class MessageModelTest {
         static Stream<Arguments> atTheLimit() {
             int limit = MessageBody.MAX_BYTES;
             return Stream.of(
+                    Arguments.of("one octet below the limit", "s", "x".repeat(limit - 2), false),
                     Arguments.of("at the limit in one-octet characters", "s", "x".repeat(limit - 1), false),
                     Arguments.of("one octet above the limit", "s", "x".repeat(limit), true),
                     Arguments.of("at the limit in two-octet characters", "s", "x" + "ä".repeat((limit - 2) / 2), false),
@@ -131,15 +132,21 @@ class MessageModelTest {
             assertEquals(tooLarge ? Optional.of(MessageBody.TOO_LARGE) : Optional.empty(), refusal, name);
         }
 
+        /** The detail a caller reads for a subject of more than one line. */
+        private static final String SEVERAL_LINES = "body: subject: a control character or a line separator";
+
         static Stream<Arguments> brokenRules() {
             return Stream.of(
                     Arguments.of(new MessageBody("subject", "text", null), "body: no document link"),
                     Arguments.of(new MessageBody("", "text", link()), "body: subject: blank"),
                     Arguments.of(new MessageBody(" \t", "text", link()), "body: subject: blank"),
-                    Arguments.of(new MessageBody("two\nlines", "text", link()), "body: subject: a control character"),
-                    Arguments.of(new MessageBody("carriage\rreturn", "text", link()),
-                            "body: subject: a control character"),
-                    Arguments.of(new MessageBody("nul\u0000", "text", link()), "body: subject: a control character"),
+                    Arguments.of(new MessageBody("two\nlines", "text", link()), SEVERAL_LINES),
+                    Arguments.of(new MessageBody("carriage\rreturn", "text", link()), SEVERAL_LINES),
+                    Arguments.of(new MessageBody("nul\u0000", "text", link()), SEVERAL_LINES),
+                    Arguments.of(new MessageBody("next\u0085line", "text", link()), SEVERAL_LINES),
+                    Arguments.of(new MessageBody("line\u2028separator", "text", link()), SEVERAL_LINES),
+                    Arguments.of(new MessageBody("paragraph\u2029separator", "text", link()),
+                            SEVERAL_LINES),
                     Arguments.of(new MessageBody("subject", "x".repeat(MessageBody.MAX_BYTES), link()),
                             "body: larger than 64 KiB"));
         }
@@ -149,6 +156,13 @@ class MessageModelTest {
         @DisplayName("GDR-MSG-1: a body that breaks a rule is named by the rule, never by a part of the body")
         void namesBrokenRule(MessageBody body, String rule) {
             assertEquals(Optional.of(rule), body.refusal(), "the rule");
+        }
+
+        @Test
+        @DisplayName("GDR-MSG-1: a subject of one line may hold any other character")
+        void acceptsSubjectOfOneLine() {
+            assertEquals(Optional.empty(), new MessageBody("Ärger – naïve façade 文書 \uD83D\uDCC4", "", link()).refusal(),
+                    "letters, punctuation and a supplementary character");
         }
 
         @Test

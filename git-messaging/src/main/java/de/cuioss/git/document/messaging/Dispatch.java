@@ -183,8 +183,8 @@ final class Dispatch {
     private DeliveryReport fallBack(String recipient, PersonEntry.Member member, CommunicationType requested,
             Map<MessageChannel, CommunicationType> used) {
         for (CommunicationType step : routes.fallback()) {
-            Optional<MessageChannel> mapped = step.equals(requested) ? Optional.empty() : routes.channel(step);
-            Optional<Delivery> delivery = mapped.flatMap(_ -> delivery(recipient, member, step));
+            Optional<MessageChannel> mapped = routes.channel(step);
+            Optional<Delivery> delivery = delivery(recipient, member, step);
             if (mapped.isPresent() && delivery.isPresent()) {
                 return land(recipient, requested, step, mapped.get(), delivery.get(), used);
             }

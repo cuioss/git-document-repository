@@ -17,7 +17,6 @@ package de.cuioss.git.document.messaging;
 
 import static org.easymock.EasyMock.anyString;
 import static org.easymock.EasyMock.capture;
-import static org.easymock.EasyMock.eq;
 import static org.easymock.EasyMock.expect;
 import static org.easymock.EasyMock.getCurrentArgument;
 import static org.easymock.EasyMock.mock;
@@ -136,7 +135,7 @@ final class MessagingFixtures {
     }
 
     /**
-     * A person directory as an EasyMock mock: it resolves every subject of {@value #AUTHORITY} to one pseudonym and
+     * A person directory as an EasyMock mock: it resolves every pair of authority and subject to one pseudonym and
      * answers the entry of a pseudonym from a map the test fills, the passed-on {@link GitOutcome#NOT_FOUND} for every
      * other pseudonym, as the contract of {@link PersonDirectory#entry(String)} states.
      */
@@ -159,7 +158,7 @@ final class MessagingFixtures {
          *                     {@link #senderPseudonym()}
          */
         Persons(@Nullable StoreResult<String> senderAnswer) {
-            expect(directory.pseudonym(eq(AUTHORITY), anyString()))
+            expect(directory.pseudonym(anyString(), anyString()))
                     .andStubReturn(senderAnswer == null ? StoreResult.ok(senderPseudonym) : senderAnswer);
             expect(directory.entry(anyString()))
                     .andStubAnswer(() -> entries.getOrDefault((String) getCurrentArgument(0), NOT_FOUND));

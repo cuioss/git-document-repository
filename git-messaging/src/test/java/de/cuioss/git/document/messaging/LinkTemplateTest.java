@@ -60,6 +60,8 @@ class LinkTemplateTest {
                         "https://app.example/open?document=%s&kind=note"),
                 Arguments.of("https://app.example:8443/#/{alias}/{id}", "https://app.example:8443/#/register/%s"),
                 Arguments.of("app://documents/{id}", "app://documents/%s"),
+                Arguments.of("app:/documents/{kind}/{id}", "app:/documents/note/%s"),
+                Arguments.of("https://app.example/a%20b/{id}?q=%C3%A4", "https://app.example/a%%20b/%s?q=%%C3%%A4"),
                 Arguments.of("https://app.example/{id}/{id}", "https://app.example/%1$s/%1$s"));
     }
 
@@ -93,6 +95,11 @@ class LinkTemplateTest {
                 Arguments.of("mailto:{id}", LinkTemplate.NOT_ABSOLUTE),
                 Arguments.of("https://app.example/{id}/{version}", LinkTemplate.NOT_ABSOLUTE),
                 Arguments.of("https://app.example/a b/{id}", LinkTemplate.NOT_ABSOLUTE),
+                Arguments.of("https://app.example/%4{id}", LinkTemplate.INCOMPLETE_ESCAPE),
+                Arguments.of("https://app.example/%E{alias}/{id}", LinkTemplate.INCOMPLETE_ESCAPE),
+                Arguments.of("https://app.example/%{kind}/{id}", LinkTemplate.INCOMPLETE_ESCAPE),
+                Arguments.of("https://app.example/{id}?done=100%", LinkTemplate.INCOMPLETE_ESCAPE),
+                Arguments.of("https://app.example/%zz/{id}", LinkTemplate.INCOMPLETE_ESCAPE),
                 Arguments.of("https://{alias}.example/{id}", LinkTemplate.PLACEHOLDER_MISPLACED),
                 Arguments.of("{kind}://app.example/{id}", LinkTemplate.PLACEHOLDER_MISPLACED),
                 Arguments.of("https://user:secret@app.example/{id}", LinkTemplate.USER_INFORMATION));

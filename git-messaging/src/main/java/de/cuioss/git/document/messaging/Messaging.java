@@ -234,7 +234,7 @@ public final class Messaging {
      * Before any delivery the call is checked, each refusal ending it with nothing delivered:
      * <ol>
      * <li>no type: the passed-on {@link StoreOutcome#MALFORMED}, detail {@code types: none};</li>
-     * <li>a body without a document link, with a blank subject or one holding a control character, or above 64 KiB:
+     * <li>a body without a document link, with a blank subject or one of more than one line, or above 64 KiB:
      * the passed-on {@link StoreOutcome#MALFORMED}, the detail naming the rule (GDR-MSG-1, GDR-MSG-4);</li>
      * <li>a sender the person directory gives no pseudonym: the directory's outcome, passed on; a sender whose
      * {@link Caller#expecting(String) expected} pseudonym differs from the directory's answer: the passed-on

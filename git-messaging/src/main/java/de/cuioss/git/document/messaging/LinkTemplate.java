@@ -18,6 +18,7 @@ package de.cuioss.git.document.messaging;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 
 import de.cuioss.git.document.store.StoreOutcome;
@@ -34,6 +35,8 @@ import de.cuioss.git.document.store.TypedLink.DocumentLink;
  * <li>it holds {@value #ID}, without which no link names a document; {@value #ALIAS} and {@value #KIND} are
  * optional;</li>
  * <li>filled, it is a hierarchical URI with a scheme and without user information;</li>
+ * <li>every percent sign of its text starts an escape of two hexadecimal digits, so no part of a link completes or
+ * changes an escape;</li>
  * <li>its placeholders lie in the path, the query or the fragment. There every character of an alias, a kind and an id
  * ({@code [A-Za-z0-9_-]}) is valid, so no part of a link needs encoding.</li>
  * </ul>
@@ -64,6 +67,12 @@ final class LinkTemplate {
     static final String PLACEHOLDER_MISPLACED = MessagingConfiguration.KEY_LINK_TEMPLATE
             + ": a placeholder outside path, query and fragment";
 
+    /** The detail of a template with a percent sign that starts no escape of two hexadecimal digits. */
+    static final String INCOMPLETE_ESCAPE = MessagingConfiguration.KEY_LINK_TEMPLATE
+            + ": a percent sign without two hexadecimal digits";
+
+    private static final Pattern PERCENT_WITHOUT_ESCAPE = Pattern.compile("%(?![0-9A-Fa-f]{2})");
+
     private final String template;
 
     private LinkTemplate(String template) {
@@ -81,6 +90,10 @@ final class LinkTemplate {
         Objects.requireNonNull(template, "template");
         if (!template.contains(ID)) {
             return StoreResult.of(StoreOutcome.MALFORMED, NO_ID);
+        }
+        // an escape a placeholder would complete parses with one filling and fails or changes with another
+        if (PERCENT_WITHOUT_ESCAPE.matcher(template).find()) {
+            return StoreResult.of(StoreOutcome.MALFORMED, INCOMPLETE_ESCAPE);
         }
         // two fillings that differ in every part: a scheme or an authority that differs between them holds a placeholder
         URI first;

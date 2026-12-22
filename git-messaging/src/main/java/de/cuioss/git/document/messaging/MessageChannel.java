@@ -30,8 +30,8 @@ package de.cuioss.git.document.messaging;
  * argument. The send catches nothing around a call of a channel: an exception it throws propagates unchanged to the
  * caller of the send, and the deliveries made before it are those the {@link SendReceipt} of the send holds.
  * <p>
- * The module calls a channel once per recipient of a send and never again for the same message: a channel that
- * retries does so within its own call.
+ * The module calls a channel once per recipient of a send and never again for the same message. A channel
+ * attempts its delivery once as well: whether to send again is the caller's decision, taken from the reports.
  *
  * @since 0.1
  */

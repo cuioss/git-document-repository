@@ -12,7 +12,7 @@ xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox
 == GDR-MSG-1: Message Body
 
 * A body must hold a subject, plain text without HTML and a document link, and nothing else.
-* The subject must be one line: not blank and without a control character.
+* The subject must be one line: not blank, without a control character and without a line or paragraph separator.
 * The subject and the text together must be at most 64 KiB in UTF-8; the document link does not count.
 * A larger body, and a body whose subject breaks its rule, must be refused as `MALFORMED`.
 * The module must hand the text on unchanged and must never interpret it as markup.
@@ -104,10 +104,11 @@ Design: xref:../../git-messaging/doc/design.adoc#GDR-MSG-5[GDR-MSG-5].
   fallback off.
 * A failed or unavailable channel must not fall back, and neither must a type without a mapped channel.
 * A recipient must receive at most one delivery per channel.
-* A fallback landing on a channel the call requested, or an earlier fallback reached, must be dropped and reported as
-  `DROPPED`. Its chain must end there.
+* A fallback landing on a channel that a requested type or an earlier fallback already uses for the recipient must be
+  dropped and reported as `DROPPED`. Its chain must end there.
 * Of two requested types on one channel, the first in argument order for which the recipient has a contact must be
-  delivered to that contact. The later one must be reported as `DROPPED`.
+  delivered to that contact. The later one must be reported as `DROPPED` and must not fall back, whether or not the
+  recipient has a contact of it.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D9 and D28.

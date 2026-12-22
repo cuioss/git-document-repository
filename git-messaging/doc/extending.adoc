@@ -48,7 +48,7 @@ Source: `de.cuioss.git.document.messaging.MessageChannel`.
   holds a subject, a text, an address or a name (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The
   same holds for every log line and every exception message of the channel.
 * *Deliver once.* `send` calls a channel at most once per recipient and send, and never again after a failure. The
-  channel does not retry on its own either: the application decides from the reports.
+  channel attempts its delivery once as well: the application decides from the reports whether to send again.
 * *Be safe for concurrent calls* when the application sends from several threads.
 * *Return promptly.* `send` runs on the caller's thread and calls one channel after the other.
 
@@ -107,6 +107,8 @@ messaging:
   channels:
     email: mail
 ----
+
+Source: `MessagingOpenTest.Candidates.mapsEachTypeToItsChannel`, which maps `email` to a candidate of the id `mail`.
 
 A mapped id that no candidate carries, or that two candidates carry, refuses the opening as `MALFORMED`. A candidate
 whose id no mapping names is ignored.
