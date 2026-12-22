@@ -17,7 +17,6 @@ package de.cuioss.git.document.forms;
 
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +32,7 @@ import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.store.BinaryCheck;
 import de.cuioss.git.document.store.BinaryContent;
 import de.cuioss.git.document.store.BinaryRef;
+import de.cuioss.git.document.store.Binaries;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
@@ -62,11 +62,12 @@ import org.jspecify.annotations.Nullable;
  * {@link Kind#attachmentsMaxSize()} when the kind sets {@code attachments.max-size}; a limit of the kind above that of
  * the store changes nothing. The declared size is checked against it before a byte is read.
  * <p>
- * A draft write puts whole files and takes no lock, so the write of {@value DocumentLayout#DOCUMENT_FILE} could overtake
- * a draft write of the author it did not read, an autosave for example. The file read before the write is therefore
- * compared with what the first parent of the written draft commit holds; when they differ, the entry is applied again
- * onto the file that parent holds, at most {@value #REWRITES} times, after which the call ends as the passed-on
- * {@link GitOutcome#CONFLICT} and the caller attaches or detaches again. A later draft write of
+ * A draft write puts whole files and takes no lock, so the write of {@value DocumentLayout#DOCUMENT_FILE} must not
+ * replace a draft write of the author it did not read, an autosave for example. The draft commit is therefore
+ * written only onto the file that was read ({@link Binaries#draft(Caller, DocumentKey, List, Map, Map, String)}, with
+ * the blob id of that file expected): when the file changed meanwhile, nothing is written, the file is read again and
+ * the entry applied onto it, at most {@value #RETRIES} times, after which the call ends as the passed-on
+ * {@link GitOutcome#CONFLICT} with the draft as its last writer left it, and the caller attaches or detaches again. A later draft write of
  * {@value DocumentLayout#DOCUMENT_FILE} keeps the reserved key as it read it: a write without the entry of an attached
  * file leaves a file without an entry, which the next save refuses. A detail names a path or an argument, never a
  * display name (GDR-NFR-3). An instance is immutable and may serve every thread.
@@ -75,8 +76,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class Attachments {
 
-    /** The most rewrites of {@value DocumentLayout#DOCUMENT_FILE} of one call after its first draft write. */
-    static final int REWRITES = 3;
+    /** The most retries of the draft write of one call, after a first write that found the file changed. */
+    static final int RETRIES = 3;
 
     /** The argument of an attached file, named in a refusal. */
     private static final String ATTACHMENT = "attachment";
@@ -223,14 +224,15 @@ public final class Attachments {
 
     /**
      * Writes one draft commit that changes the entries of {@value DocumentLayout#DOCUMENT_FILE} and applies the further
-     * edits, then makes sure the write overtook no draft write it had not read, applying the change again onto an
-     * overtaken file.
+     * edits, only onto the file it read: a write that finds the file changed writes nothing and is made again on the
+     * file read anew.
      *
      * @param author the caller and the pseudonym the draft is named by, which every write of the call expects
      * @param key    the document or entry
      * @param entry  the change of the decoded file
-     * @param change the further edits, the binaries and the message of the first draft commit
-     * @return {@link FormsOutcome#OK} with the full id of the last draft commit written, or the non-success
+     * @param change the further edits, the binaries and the message of the draft commit
+     * @return {@link FormsOutcome#OK} with the full id of the draft commit written, or the non-success; the passed-on
+     *         {@link GitOutcome#CONFLICT} when the file changed before the first write and every retry
      */
     private FormsResult<String> rewrite(Author author, DocumentKey key, Consumer<Map<String, @Nullable Object>> entry,
             Change change) {
@@ -241,38 +243,28 @@ public final class Attachments {
         if (!draftRef.isOk()) {
             return FormsResult.passOn(draftRef);
         }
+        String draft = Objects.requireNonNull(draftRef.value());
         try {
-            String draft = Objects.requireNonNull(draftRef.value());
-            Optional<byte[]> expected = clone.read(clone.exists(draft) ? draft : branchOf(key), documentPath);
-            FormsResult<byte[]> staged = changed(expected, documentPath, entry);
-            if (!staged.isOk()) {
-                return new FormsResult<>(staged.outcome(), null, staged.detail());
-            }
-            List<GitTreeEdit> edits = new ArrayList<>(change.edits());
-            edits.add(new GitTreeEdit.Put(documentPath, Objects.requireNonNull(staged.value())));
-            StoreResult<String> written = writer.binaries().draft(caller, key, edits, change.binaries(),
-                    change.message());
-            for (int rewrites = 0; written.isOk(); rewrites++) {
-                String commitId = Objects.requireNonNull(written.value());
-                Optional<byte[]> held = clone.firstParent(commitId).flatMap(parent -> clone.readAt(parent, documentPath));
-                if (Arrays.equals(held.orElse(null), expected.orElse(null))) {
-                    return FormsResult.ok(commitId);
-                }
-                if (rewrites == REWRITES) {
-                    return FormsResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
-                            documentPath + ": written again by every rewrite of the draft")));
-                }
-                // the write overtook one it had not read: the entry is applied again onto the overtaken file
-                expected = Optional.of(Objects.requireNonNull(staged.value()));
-                staged = changed(held, documentPath, entry);
+            for (int retries = 0; retries <= RETRIES; retries++) {
+                Optional<byte[]> read = clone.read(clone.exists(draft) ? draft : branchOf(key), documentPath);
+                FormsResult<byte[]> staged = changed(read, documentPath, entry);
                 if (!staged.isOk()) {
                     return new FormsResult<>(staged.outcome(), null, staged.detail());
                 }
-                written = writer.draft(caller, key,
-                        List.of(new GitTreeEdit.Put(documentPath, Objects.requireNonNull(staged.value()))),
-                        change.message());
+                List<GitTreeEdit> edits = new ArrayList<>(change.edits());
+                edits.add(new GitTreeEdit.Put(documentPath, Objects.requireNonNull(staged.value())));
+                StoreResult<String> written = writer.binaries().draft(caller, key, edits, change.binaries(),
+                        Map.of(documentPath, CloneReader.blobId(read)), change.message());
+                if (written.isOk()) {
+                    return FormsResult.ok(Objects.requireNonNull(written.value()));
+                }
+                if (!Binaries.CHANGED_SINCE_READ.equals(written.detail())) {
+                    return FormsResult.passOn(written);
+                }
+                // a draft write of the author landed after the read: nothing was written, the file is read again
             }
-            return FormsResult.passOn(written);
+            return FormsResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.CONFLICT,
+                    documentPath + ": changed before every write of the draft")));
         } catch (ReadFailure e) {
             return FormsResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
                     "read: " + e.getCause().getClass().getSimpleName())));
@@ -328,7 +320,7 @@ public final class Attachments {
     private record Author(Caller caller, String pseudonym) {
     }
 
-    /** The further edits, the binaries and the message of the first draft commit of a rewrite. */
+    /** The further edits, the binaries and the message of the draft commit of a rewrite. */
     private record Change(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries, String message) {
     }
 }

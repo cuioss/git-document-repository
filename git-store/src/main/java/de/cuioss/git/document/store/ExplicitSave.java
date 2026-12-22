@@ -194,7 +194,7 @@ final class ExplicitSave {
     private static final String DRAFT_NOT_FOUND = "draft: not found";
 
     /** The detail of an expected blob id that is no full object id. */
-    private static final String INVALID_EXPECTED_BLOB_ID = "expectedBlobIds: not a full object id";
+    static final String INVALID_EXPECTED_BLOB_ID = "expectedBlobIds: not a full object id";
 
     /** The detail of a save whose message carries the subject of a finalize of its document. */
     static final String FINALIZE_SUBJECT = SaveMessage.FINALIZE_SUBJECT;

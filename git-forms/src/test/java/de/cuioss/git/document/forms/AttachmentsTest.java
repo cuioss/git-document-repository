@@ -416,11 +416,11 @@ class AttachmentsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-3: an attach overtaken on every rewrite ends CONFLICT and keeps the last draft write")
-    void overtakenOnEveryRewrite(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-3: an attach that finds the file changed before every write ends CONFLICT and writes nothing")
+    void changedBeforeEveryWrite(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
-        var caller = TestPersons.caller("p-overtaken");
+        var caller = TestPersons.caller("p-attach-contended");
         var documentPath = directory(key) + DocumentLayout.DOCUMENT_FILE;
         var autosaves = new AtomicInteger();
         try (var fixture = open(remote)) {
@@ -437,13 +437,21 @@ class AttachmentsTest {
             var result = attachments.attach(caller, key, "a.pdf", PDF, stream(CONTENT), CONTENT.length, "Attach");
 
             TestPersons.forget(caller);
+            var inDraft = drafted(fixture, caller, key);
             assertAll(
                     () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)),
-                            result.outcome(), "every write of the call was overtaken"),
-                    () -> assertEquals(documentPath + ": written again by every rewrite of the draft",
+                            result.outcome(), "the file changed before every write of the call"),
+                    () -> assertEquals(documentPath + ": changed before every write of the draft",
                             result.detail(), "the detail names the file"),
-                    () -> assertEquals(1 + Attachments.REWRITES, autosaves.get(),
-                            "the first write and every rewrite were overtaken once"));
+                    () -> assertEquals(1 + Attachments.RETRIES, autosaves.get(),
+                            "an autosave landed before the first write and before every retry"),
+                    () -> assertEquals("Autosave " + autosaves.get(), decoded(inDraft.get(documentPath)).get("title"),
+                            "the draft holds the last autosave, which no write of the call replaced"),
+                    () -> assertEquals(FormsResult.ok(List.of()), Attachment.list(decoded(inDraft.get(documentPath))),
+                            "no entry was written"),
+                    () -> assertTrue(inDraft.keySet().stream().noneMatch(
+                                    path -> path.startsWith(directory(key) + DocumentLayout.FILES_DIRECTORY + "/")),
+                            "and no file"));
         } finally {
             TestPersons.forget(caller);
         }

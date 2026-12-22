@@ -123,12 +123,12 @@ final class CloneWrites {
      * after the issuer check ({@link Uploads#resolve}), and once the draft commit is written their upload references
      * are deleted ({@link Uploads#delete}). Nothing is written for a refused edit or binary. With {@code onlyNew}, the
      * draft is written only where the author holds none ({@link Binaries#newDraft(Caller, DocumentKey, List, Map,
-     * String)}).
+     * String)}); otherwise it is written only onto the blobs the content expects
+     * ({@link Binaries#draft(Caller, DocumentKey, List, Map, Map, String)}).
      */
-    StoreResult<String> draft(Author author, DocumentKey key, List<GitTreeEdit> edits, Map<String, BinaryRef> binaries,
-            String message, boolean onlyNew) {
-        List<GitTreeEdit> copy = List.copyOf(Objects.requireNonNull(edits, "edits"));
-        Map<String, BinaryRef> handles = Map.copyOf(Objects.requireNonNull(binaries, "binaries"));
+    StoreResult<String> draft(Author author, DocumentKey key, DraftContent content, String message, boolean onlyNew) {
+        List<GitTreeEdit> copy = content.edits();
+        Map<String, BinaryRef> handles = content.binaries();
         if (Uploads.holdsRawBlob(copy)) {
             return StoreResult.of(StoreOutcome.MALFORMED, Uploads.RAW_BLOB);
         }
@@ -142,7 +142,7 @@ final class CloneWrites {
                 List<GitTreeEdit> all = new ArrayList<>(copy);
                 all.addAll(puts.puts());
                 StoreResult<String> written = onlyNew ? parts.drafts().writeNew(author, key, all, message)
-                        : parts.drafts().write(author, key, all, message);
+                        : parts.drafts().write(author, key, all, content.expected(), message);
                 if (written.isOk()) {
                     parts.uploads().delete(puts.consumed());
                 }
@@ -331,5 +331,27 @@ final class CloneWrites {
     /** Expires the drafts; see {@link StoreWriter#expireDrafts}. */
     StoreResult<List<String>> expireDrafts(Instant now) {
         return parts.expiry().expire(now);
+    }
+
+    /**
+     * What a draft write puts and what it expects.
+     *
+     * @param edits    the edits
+     * @param binaries the upload per path
+     * @param expected the blob id the caller read per path, the zero id for a path read as absent; empty to expect
+     *                 nothing
+     */
+    record DraftContent(List<GitTreeEdit> edits, Map<String, BinaryRef> binaries, Map<String, ObjectId> expected) {
+
+        /**
+         * Copies the three collections.
+         *
+         * @throws NullPointerException if an argument or an element is {@code null}
+         */
+        DraftContent {
+            edits = List.copyOf(Objects.requireNonNull(edits, "edits"));
+            binaries = Map.copyOf(Objects.requireNonNull(binaries, "binaries"));
+            expected = Map.copyOf(Objects.requireNonNull(expected, "expected"));
+        }
     }
 }

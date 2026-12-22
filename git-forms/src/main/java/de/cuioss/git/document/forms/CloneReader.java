@@ -32,8 +32,10 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreReferences;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
@@ -69,6 +71,24 @@ final class CloneReader {
      */
     CloneReader(Repository repository) {
         this.repository = Objects.requireNonNull(repository, "repository");
+    }
+
+    /**
+     * The blob id of a content as it was read, which a draft write expects at its path
+     * ({@link de.cuioss.git.document.store.Binaries#draft(de.cuioss.git.document.store.Caller, DocumentKey,
+     * java.util.List, java.util.Map, java.util.Map, String)}): computed from the bytes, so it names exactly what the
+     * caller read, whatever the reference holds by now.
+     *
+     * @param content the content read, empty for a path that held no file
+     * @return the full blob id, or the zero id for no file
+     */
+    static String blobId(Optional<byte[]> content) {
+        if (content.isEmpty()) {
+            return ObjectId.zeroId().name();
+        }
+        try (ObjectInserter.Formatter formatter = new ObjectInserter.Formatter()) {
+            return formatter.idFor(Constants.OBJ_BLOB, content.get()).name();
+        }
     }
 
     /**
