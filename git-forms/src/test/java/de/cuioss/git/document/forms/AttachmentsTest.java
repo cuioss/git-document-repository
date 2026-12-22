@@ -495,7 +495,7 @@ class AttachmentsTest {
 
             assertAll(
                     () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
-                            documentPath + ": gdr.kind: not the kind of the collection")), attached,
+                                    documentPath + ": gdr.kind: not the kind of the collection")), attached,
                             "the path and the rule, neither the recorded kind nor the kind of the collection"),
                     () -> assertNull(tip(fixture.bareClone(), draftOf(AUTHOR, key)), "no draft written"));
         }
