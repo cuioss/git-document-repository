@@ -53,6 +53,7 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.internal.storage.file.FileRepository;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.CommitBuilder;
@@ -705,6 +706,81 @@ class InCoreMergerTest {
                     () -> assertTrue(rejected.refused()),
                     () -> assertThrows(NullPointerException.class,
                             () -> InCoreMerger.attempt(spareMerger, null, ours)));
+        }
+
+        /**
+         * The merge of trees alone is the merge of {@code merge} from the trees on: it creates the merger itself, so
+         * a caller asking of trees whether the merger refuses them opens and leaves open nothing.
+         */
+        @Test
+        @DisplayName("GDR-CORE-6: attempt on trees reads a clean merge, a conflict and a refusal, with and without a merge base")
+        void attemptOnTrees(@InMemory Repository repository) throws Exception {
+            var changed = TestCommits.name();
+            var files = Map.of(TestCommits.name(), file(), changed, file());
+            var baseCommit = commit(repository, files);
+            var base = repository.parseCommit(baseCommit).getTree().copy();
+            var ours = repository.parseCommit(commit(repository, with(files, Map.of(changed, file())), baseCommit))
+                    .getTree().copy();
+            var conflicting = repository
+                    .parseCommit(commit(repository, with(files, Map.of(changed, file())), baseCommit)).getTree().copy();
+            var refused = treeWith(repository, baseCommit, List.of(
+                    new RawEntry(TestCommits.name().getBytes(UTF_8), FileMode.fromBits(0644), blob(repository))));
+            var unrelated = repository.parseCommit(commit(repository, Map.of(TestCommits.name(), file()))).getTree()
+                    .copy();
+
+            var clean = InCoreMerger.attempt(repository, base, ours, base);
+            var conflict = InCoreMerger.attempt(repository, base, ours, conflicting);
+            var rejected = InCoreMerger.attempt(repository, base, ours, refused);
+            var withoutBase = InCoreMerger.attempt(repository, null, ours, unrelated);
+
+            assertAll(
+                    () -> assertEquals(new InCoreMerger.Attempt(true, null), clean, "one side unchanged"),
+                    () -> assertEquals(new InCoreMerger.Attempt(false, null), conflict, "both sides changed a file"),
+                    () -> assertEquals(new InCoreMerger.Attempt(false, "IllegalArgumentException"), rejected,
+                            "a refusal names the exception class only"),
+                    () -> assertEquals(new InCoreMerger.Attempt(true, null), withoutBase,
+                            "trees without a merge base merge against the empty tree"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-6: attempt on trees refuses an id that names a commit, its tree not taken instead, and a missing argument")
+        void attemptOnTreesRefusesWhatIsNoTree(@InMemory Repository repository) throws Exception {
+            var files = Map.of(TestCommits.name(), file());
+            var commit = commit(repository, files);
+            var tree = repository.parseCommit(commit).getTree().copy();
+
+            assertAll(
+                    () -> assertThrows(IncorrectObjectTypeException.class,
+                            () -> InCoreMerger.attempt(repository, commit, tree, tree), "the merge base"),
+                    () -> assertThrows(IncorrectObjectTypeException.class,
+                            () -> InCoreMerger.attempt(repository, tree, commit, tree), "ours"),
+                    () -> assertThrows(IncorrectObjectTypeException.class,
+                            () -> InCoreMerger.attempt(repository, tree, tree, commit), "theirs"),
+                    () -> assertThrows(NullPointerException.class,
+                            () -> InCoreMerger.attempt((Repository) null, tree, tree, tree), "repository"),
+                    () -> assertThrows(NullPointerException.class,
+                            () -> InCoreMerger.attempt(repository, tree, null, tree), "ours missing"),
+                    () -> assertThrows(NullPointerException.class,
+                            () -> InCoreMerger.attempt(repository, tree, tree, null), "theirs missing"));
+        }
+
+        @Test
+        @DisplayName("GDR-CORE-6: a merge of trees whose base cannot be set leaves no inserter and no reader open")
+        void attemptOnTreesClosesTheMerger(@LocalRepository Repository repository) throws Exception {
+            var files = Map.of(TestCommits.name(), file());
+            var tree = repository.parseCommit(commit(repository, files)).getTree().copy();
+            var ours = repository.parseCommit(commit(repository, with(files, Map.of(TestCommits.name(), file()))))
+                    .getTree().copy();
+            List<String> closed = new ArrayList<>();
+
+            try (Repository unreadable = new UnreadableToTheMerger(repository, closed)) {
+                assertThrows(IOException.class, () -> InCoreMerger.attempt(unreadable, tree, ours, tree),
+                        "the read of the base by JGit's merger fails");
+            }
+
+            assertAll(
+                    () -> assertTrue(closed.contains("inserter"), "the inserter of the merger is closed"),
+                    () -> assertTrue(closed.contains("reader"), "the reader of the merger is closed"));
         }
 
         @Test

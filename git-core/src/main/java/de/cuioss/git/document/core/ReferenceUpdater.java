@@ -530,7 +530,7 @@ public final class ReferenceUpdater {
      * The message JGit 8.0.0 {@code ReftableBatchRefUpdate.execute} sets, with {@link ReceiveCommand.Result#LOCK_FAILURE},
      * on the first command when it catches an {@link IOException}. A mismatch of an expected value sets the same result
      * with no message, so the message is the only way to tell a storage failure from a lost race. Should a later JGit
-     * change the text, an I/O failure is classified as {@link BatchOutcome#LOST_RACE}, as it was before.
+     * change the text, an I/O failure is classified as {@link BatchOutcome#LOST_RACE}.
      */
     private static final String REFTABLE_IO_ERROR = "io error";
 

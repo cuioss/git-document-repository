@@ -38,8 +38,9 @@ The store writes blobs, trees and commits directly into the object database and 
 A branch is a *reference*, a pointer to a commit, and any number of them can exist for any number of users.
 
 Git refuses to check a branch out in a second working tree unless
-`git worktree add --force` is used (link:https://git-scm.com/docs/git-worktree[git-worktree(1)]). JGit 7.0 added read
-support for linked working trees; 8.0.0 has none that creates one
+`git worktree add --force` is used (link:https://git-scm.com/docs/git-worktree[git-worktree(1)]). JGit 8.0.0 reads
+linked working trees: `BaseRepositoryBuilder.setupCommonDir` takes the common directory of one from the file
+`commondir` of its git directory (`FS.getCommonDir`). It has no command that creates one
 (link:https://github.com/eclipse-jgit/jgit/tree/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/api[JGit
 8.0.0.202612020050-r, `api` package], checked on 2026-12-21).
 
@@ -181,7 +182,9 @@ pays a fetch and a push. The store suits documents maintained by few people over
 
 == Sources
 
-* JGit: https://projects.eclipse.org/projects/technology.jgit/releases/7.0.0[JGit 7.0 release notes] ("Add worktrees
-  read support"),
+* JGit:
+  link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/lib/BaseRepositoryBuilder.java[`BaseRepositoryBuilder`]
+  and link:https://github.com/eclipse-jgit/jgit/blob/v8.0.0.202612020050-r/org.eclipse.jgit/src/org/eclipse/jgit/util/FS.java[`FS`]
+  of JGit 8.0.0.202612020050-r (read of the common directory of a linked working tree, checked on 2026-12-22),
   https://www.eclipse.org/lists/jgit-dev/msg02873.html[jgit-dev: commit without working tree through DirCache and
   ObjectInserter]

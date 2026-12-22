@@ -1853,8 +1853,8 @@ class JGitRepositoryOperationsTest {
         void remoteReceiveHookNeverRun(String hookName, @Remote LocalRemote remote,
                 @LocalRepository Repository client) throws Exception {
             // JGit 8.0.0 runs native hooks only through GitHook (FS.runHookIfPresent). The library itself creates the
-            // client-side pre-commit, commit-msg, post-commit and pre-push hooks only; the native post-receive hook
-            // 8.0.0 adds (hooks.PostReceiveHook, Hooks.postReceive) is created by the command-line program
+            // client-side pre-commit, commit-msg, post-commit and pre-push hooks only; its native post-receive hook
+            // (hooks.PostReceiveHook, Hooks.postReceive) is created by the command-line program
             // org.eclipse.jgit.pgm alone. ReceivePack runs Java hooks only
             assumePosix();
             TestCommits.addRemote(client, ORIGIN, remote.uri().toString());

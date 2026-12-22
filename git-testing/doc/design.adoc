@@ -12,13 +12,7 @@ scope that depends on no other module and passes its compile dependencies on (<<
   Modules]
 * xref:usage.adoc[Using `git-testing`], xref:extending.adoc[Extending `git-testing`]
 
-The JGit citations name JGit 8.0.0 (tag `v8.0.0.202612020050-r`), the managed release. They were carried over from
-7.8.1 by the comparison of the two tags that the design of `git-core` records
-(xref:../../git-core/doc/design.adoc#jgit-version-comparison[design of `git-core`, GDR-GEN-1]). Of the cited source
-files, `FileRepository`, `GC`, `ReceivePack`, `FileUtils`, `RefUpdate` and `RevCommit` differ between the tags; the
-statements about them were read again in the 8.0.0 source. `FileRepository` now takes the reference format of a
-repository it creates from the host, which the fixtures answer (<<GDR-TEST-1>>, <<GDR-TEST-4>>), and `RevCommit` reads
-a commit a commit-graph file lists from that file (<<commit-graphs>>).
+The JGit citations name JGit 8.0.0 (tag `v8.0.0.202612020050-r`), the managed release.
 
 [#GDR-TEST-1]
 == GDR-TEST-1: Repository Fixtures

@@ -114,7 +114,7 @@ import org.jspecify.annotations.Nullable;
  * instead of those the commit names. The walk of this class gives every commit the position {@code -1}, so none of
  * that applies to it. {@link #parseCommit}, {@link #parseAny}, {@link #parseRaw}, {@link #isMergedInto} and
  * {@link #next} refuse another walk with {@link IllegalArgumentException} when its reader has a commit-graph file in
- * use; without such a file any walk is read as before. The reader is asked at the time of the call
+ * use; without such a file they read on any walk. The reader is asked at the time of the call
  * ({@code ObjectReader.getCommitGraph}); what another walk read from such a file before, JGit does not expose.
  * {@link #update(Repository, RefUpdate)} and {@link #delete(Repository, RefUpdate)} run a reference update on a walk of
  * this class, since {@code RefUpdate.update()} and {@code delete()} open one of JGit's own, and convert the unchecked

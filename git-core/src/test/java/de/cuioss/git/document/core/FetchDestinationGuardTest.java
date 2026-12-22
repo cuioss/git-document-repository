@@ -350,7 +350,7 @@ class FetchDestinationGuardTest {
     }
 
     @Nested
-    @DisplayName("every other specification behaves as before")
+    @DisplayName("every other specification is fetched")
     class Unchanged {
 
         @Test

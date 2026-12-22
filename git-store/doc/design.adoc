@@ -32,24 +32,7 @@ Implemented are:
 * *Person directory:* the interface with provider selection; the author pseudonym of every draft, save and finalize
   resolved through it (<<GDR-STORE-19>>).
 
-JGit citations name JGit 8.0.0 (tag `v8.0.0.202612020050-r`), the version the root POM manages. They were carried
-over from 7.8.1 by the comparison of the two tags that the design of `git-core` records
-(xref:../../git-core/doc/design.adoc#jgit-version-comparison[design of `git-core`, GDR-GEN-1]): a statement about a
-source file identical in both tags stands by that comparison, one about a changed file was read again in the 8.0.0
-source. Of the changed files, these are cited here:
-
-* `RevCommit.parseHeaders` fills a commit that a commit-graph file lists from that file. The signature verification
-  and the branch hold walk with the walk of `RepositoryReader`, which does not read the file (<<GDR-STORE-14>>,
-  <<GDR-STORE-26>>).
-* `FetchProcess` checks a fetch destination only where a wildcard or a tag expands it. The store fetches with
-  wildcard refspecs and, for a version reference, one explicit refspec below `refs/`; `git-core` refuses any other explicit
-  destination. `deleteStaleTrackingRefs` (<<GDR-STORE-3>>) is unchanged.
-* `GC` keeps an expiry age as a `Duration`. The store sets none: it sets `gc.pruneExpire` and `gc.prunePackExpire`,
-  which `GC.getExpireDate` and `getPackExpireDate` parse as before (<<GDR-STORE-7>>).
-* `Pack.load` and `Pack.getObjectSize` are unchanged; `Pack.copyAsIs` renamed a local flag (<<GDR-STORE-21>>,
-  <<GDR-STORE-27>>).
-* `RefUpdate` gained a check in `link`, which the store does not call; `update`, `delete` and `updateImpl` are
-  unchanged (<<GDR-STORE-2>>).
+JGit citations name JGit 8.0.0 (tag `v8.0.0.202612020050-r`), the version the root POM manages.
 
 Third-party dependencies (<<GDR-GEN-1>>):
 
@@ -1364,7 +1347,7 @@ and checks the three guarantees above, exercising no other code of `git-store`.
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-12[GDR-STORE-12].
 
 Save and version commits carry an SSH signature made by a configured key source. The package-private `SourceSigner`
-implements JGit's `org.eclipse.jgit.lib.Signer` (since JGit 7.0, checked against JGit 8.0.0), reaches the in-core
+implements JGit's `org.eclipse.jgit.lib.Signer` (checked against JGit 8.0.0), reaches the in-core
 writing of `git-core` through `GitCommitSigning` and delegates to the source. `signing.key-source` names the source
 (default `file`); `signing.key` is the key reference passed to it, for `file` an SSH private key path. With a KMS or
 HSM the application never holds the private key.
@@ -2263,11 +2246,17 @@ xref:../../doc/adr/0001-Documents_are_written_in_core_without_working_trees_and_
 a file is taken from the side that changed it, and one both parents changed
 differently conflicts, also where their lines would merge cleanly. The hold applies the rule file by file to the merge
 base and the two parents, all read through its own walk. Whether JGit refuses the merge, for a path or a file mode it
-rejects, a tree with two entries of one name or a tree too large, is asked by running its merger on the three trees
-alone, which reads no commit (checked in the sources of JGit 8.0.0.202612020050-r: for two entries of one name, two
-files or a file and a directory, `DirCacheBuilder` throws an `IllegalStateException` out of the merger; for a mode
-without a file type, such as `644`, `DirCacheEntry.setFileMode` throws an `IllegalArgumentException`). Unlike
-`InCoreMerger`, which returns a failed read as a refusal, the hold ends as `FAILED` when an object cannot be read.
+rejects, a tree with two entries of one name or a tree too large, is asked of `InCoreMerger.attempt` of `git-core` on
+the three trees alone, which reads no commit (checked in the sources of JGit 8.0.0.202612020050-r: for two entries of
+one name, two files or a file and a directory, `DirCacheBuilder` throws an `IllegalStateException` out of the merger;
+for a mode without a file type, such as `644`, `DirCacheEntry.setFileMode` throws an `IllegalArgumentException`). That
+method creates the merger and closes the merger's inserter and reader however the merge ends, so the hold creates no
+merger and leaves none open (`BranchHoldTest.closesTheMergeWhenItsBaseCannotBeRead`). For parents without a merge base
+it inserts the empty tree into the clone, an object no reference names (JGit 8.0.0 `ObjectDirectoryInserter.insert`
+writes a loose object at once unless the repository holds it). It opens each of the three trees
+as a tree first: a parent or a merge base whose tree line names a commit is an `IncorrectObjectTypeException`, where
+JGit's merger would merge that commit's tree (`BranchHoldTest.treeLineNamingACommitIsNotMerged`). Unlike `merge` of
+`InCoreMerger`, which returns a failed read as a result, the hold ends as `FAILED` when an object cannot be read.
 
 The signer chooses the parents of a merge. Were any parent's content accepted where the merger cannot say what the
 merge should hold, a merge of the branch with an old commit would roll a file back and be restored by itself.
@@ -2452,7 +2441,7 @@ the draft in one walk, `SaveTreesTest`), and `read` for any other tree or commit
 failures, `LargeObjectException` and the `DateTimeException` of a committer line beyond `Instant.MAX` included, into
 `CorruptObjectException`, an `IOException`, with the JGit exception as its cause and the object named
 (`RepositoryReaderTest` of `git-core`). `git-store` keeps no conversion of its own and no main source of it catches
-`ArrayIndexOutOfBoundsException` or `LargeObjectException`: the tree walks of `BranchHold` (`entries`, and the merger
+`ArrayIndexOutOfBoundsException` or `LargeObjectException`: the tree walks of `BranchHold` (`entries`, and the merge
 of `refused` with its read of the merge base), the commit reads of `SignatureVerification` (`check`, `treeOf`,
 `headerOnly`) and `ExplicitSave.readBlob` (through `RepositoryReader.readBlob`) run through the reader too
 (`BranchHoldTest.truncatedMergeBaseTreeKeepsTheJGitCause`, `truncatedPathTreeKeepsTheJGitCause`). The one JGit 8.0.0
