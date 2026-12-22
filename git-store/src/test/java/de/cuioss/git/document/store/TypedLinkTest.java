@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package de.cuioss.git.document.forms;
+package de.cuioss.git.document.store;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,7 +27,6 @@ import java.util.Objects;
 import java.util.stream.Stream;
 
 
-import de.cuioss.git.document.store.Ulid;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,13 +35,13 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The parsing of a typed link (GDR-FORMS-8): the document link {@code <alias>:<kind>/<id>[#<fragment>]} and the catalog
+ * The parsing of a typed link (GDR-STORE-28): the document link {@code <alias>:<kind>/<id>[#<fragment>]} and the catalog
  * link {@code <catalog>:<id>}, the fragment kept as written, and every malformed form refused as
- * {@link FormsOutcome#INVALID} with a detail that names the rule, never the text.
+ * {@link StoreOutcome#MALFORMED} with a detail that names the rule, never the text.
  * <p>
  * The link forms and the rules are the contract and therefore literals; the ids of documents are generated ULIDs.
  */
-@DisplayName("TypedLink (GDR-FORMS-8)")
+@DisplayName("TypedLink (GDR-STORE-28)")
 class TypedLinkTest {
 
     private static final String ALIAS_RULE = "link: alias: not of the form [a-z0-9-]+";
@@ -51,13 +50,13 @@ class TypedLinkTest {
     private static final String ID_RULE = "link: id: not of the form [A-Za-z0-9_-]+";
 
     private static TypedLink parsed(String text) {
-        FormsResult<TypedLink> result = TypedLink.parse(text);
+        StoreResult<TypedLink> result = TypedLink.parse(text);
         assertTrue(result.isOk(), () -> "accepted: " + result.detail());
         return Objects.requireNonNull(result.value());
     }
 
     @Test
-    @DisplayName("GDR-FORMS-8: a document link names the alias, the kind and the id, without a fragment")
+    @DisplayName("GDR-STORE-28: a document link names the alias, the kind and the id, without a fragment")
     void documentLink() {
         String id = Ulid.next();
 
@@ -71,7 +70,7 @@ class TypedLinkTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-8: a document link of a numbered entry takes its running number as the id")
+    @DisplayName("GDR-STORE-28: a document link of a numbered entry takes its running number as the id")
     void documentLinkToARunningNumber() {
         var link = assertInstanceOf(TypedLink.DocumentLink.class, parsed("register:risk/R_-042"));
 
@@ -79,7 +78,7 @@ class TypedLinkTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-8: the fragment is kept as written, everything after the first #, and never interpreted")
+    @DisplayName("GDR-STORE-28: the fragment is kept as written, everything after the first #, and never interpreted")
     void fragmentKept() {
         var link = assertInstanceOf(TypedLink.DocumentLink.class,
                 parsed("register:risk/R-042#narrative/summary#part:2 ü"));
@@ -90,7 +89,7 @@ class TypedLinkTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-8: a catalog link names the catalog and the id")
+    @DisplayName("GDR-STORE-28: a catalog link names the catalog and the id")
     void catalogLink() {
         assertEquals(new TypedLink.CatalogLink("team", "payments"), parsed("team:payments"), "the catalog entry");
     }
@@ -125,12 +124,12 @@ class TypedLinkTest {
 
     @ParameterizedTest(name = "rule: {1}")
     @MethodSource("malformed")
-    @DisplayName("GDR-FORMS-8: a text of neither form is INVALID, the detail naming the rule and never the text")
+    @DisplayName("GDR-STORE-28: a text of neither form is MALFORMED, the detail naming the rule and never the text")
     void malformedRefused(String text, String rule) {
-        FormsResult<TypedLink> result = TypedLink.parse(text);
+        StoreResult<TypedLink> result = TypedLink.parse(text);
 
         assertAll("refused",
-                () -> assertEquals(FormsOutcome.INVALID, result.outcome(), "invalid"),
+                () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), "malformed"),
                 () -> assertEquals(rule, result.detail(), "the rule"),
                 () -> assertNull(result.value(), "no link"));
         if (!text.isEmpty()) {
@@ -139,7 +138,7 @@ class TypedLinkTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-8: a link built directly checks its components, naming the rule only")
+    @DisplayName("GDR-STORE-28: a link built directly checks its components, naming the rule only")
     void constructorsCheckComponents() {
         var document = assertThrows(IllegalArgumentException.class,
                 () -> new TypedLink.DocumentLink("register", "risk", "R/042", null));
@@ -154,7 +153,7 @@ class TypedLinkTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-8: parse refuses a null text")
+    @DisplayName("GDR-STORE-28: parse refuses a null text")
     void nullRefused() {
         String text = nothing();
 

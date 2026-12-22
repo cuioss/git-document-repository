@@ -1,0 +1,500 @@
+= git-document-repository: `git-messaging` Design
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+:jdk-api: https://docs.oracle.com/en/java/javase/25/docs/api
+
+`git-messaging` (module `de.cuioss.git.document.messaging`, optional) is the sending API of the libraries: the model
+of a message, the call `send`, the channel SPI and the mapping of communication types to channels. It implements
+<<GDR-MSG-1>> to <<GDR-MSG-8>>. It depends on `git-store` and adds no third-party dependency. This document cites no
+JGit source: the module calls no JGit API.
+
+Rationale: xref:../../doc/concepts/messaging.adoc[Messaging] and
+xref:../../doc/adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014].
+Requirements: xref:../../doc/requirements/git-messaging.adoc[`git-messaging` Requirements]. Guides:
+xref:usage.adoc[Using `git-messaging`], xref:extending.adoc[Extending `git-messaging`].
+
+image::../../doc/resources/diagrams/messaging-model-and-channels.svg["The model of git-messaging: the call send and its report, the opened Messaging with the person directory, the mapping, the fallback chain and the link template, and the SPI MessageChannel with the two forms of a delivery",align=center]
+
+[#decisions]
+== Decisions
+
+The owner decided five points on 2026-12-22, recorded as D25 to D29 of
+xref:../../doc/adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]:
+
+[cols="1,4"]
+|===
+|Decision |Content
+
+|D25 |One channel interface. A delivery of the type `INTERNAL` carries the sender's `Caller` and the attestation; every
+other delivery carries neither (<<GDR-MSG-3>>).
+|D26 |The typed link of a body is `TypedLink` of `git-store`
+(xref:../../git-store/doc/design.adoc#GDR-STORE-28[`git-store`, GDR-STORE-28]), not a type of this module
+(<<GDR-MSG-4>>).
+|D27 |The outcome list `MessagingOutcome` has channel constants of its own, `FAILED` and `UNAVAILABLE` among them
+(<<GDR-MSG-7>>).
+|D28 |`DROPPED` is the one outcome of a delivery left out because its channel already serves the recipient. A dropped
+fallback ends its chain (<<GDR-MSG-6>>).
+|D29 |`PersonDirectory.entry` answers the passed-on `NOT_FOUND` for a pseudonym without an entry; the module reports it
+as `UNKNOWN_RECIPIENT` (<<GDR-MSG-3>>).
+|===
+
+The module settles the following points itself. Each follows from a requirement or keeps a call from doing something
+no requirement asks for:
+
+* *A recipient or a type named twice counts once*, in the place it is first named. A recipient named twice would
+  otherwise receive the message twice over one channel, against <<GDR-MSG-6>>.
+* *A send to no recipient is `OK`* with an empty list. A call without a type is `MALFORMED`, as <<GDR-MSG-3>> requires.
+* *The direct deliveries of a recipient run before any fallback.* A fallback then knows every channel a requested type
+  uses, whatever the order of the types in the call.
+* *A requested type uses its channel only when a delivery is attempted.* A type the recipient has no contact of leaves
+  its channel free for a later requested type or a fallback.
+* *The fallback chain passes two kinds of step*: a type without a mapped channel and a type the recipient has no
+  contact of. The requested type itself is of the second kind.
+* *A requested type whose own channel serves the recipient is `DROPPED`, in either pass.* The recipient is reached
+  over that channel, so the type does not fall back to a second one. Two types on one channel therefore give one
+  delivery in whichever order the call names them.
+* *A type named twice in `messaging.fallback` is `MALFORMED`.* The second entry could never deliver.
+* *`messaging.channels` may be absent.* Every requested type is then `NO_CHANNEL`. A consumer can open the messaging
+  before it has a channel.
+* *The fragment of a typed link is not part of the filled link.* The template has no placeholder for it
+  (xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-4[GDR-MSG-4]).
+* *`SendReceipt`* follows `SaveReceipt` of `git-store`: an overload of `send` fills it as the outcomes become known
+  (<<GDR-MSG-7>>).
+
+[#GDR-MSG-1]
+== GDR-MSG-1: Message Body
+
+Requirement: xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-1[GDR-MSG-1].
+
+`MessageBody` is a record of a subject, a text and a `TypedLink.DocumentLink`. It has no further component, so a body
+can hold nothing else. Its constructor refuses only a `null` subject or text. The rules are checked by `send`, which
+returns a result, through the package-private `MessageBody.refusal()`:
+
+[cols="2,3"]
+|===
+|Rule |Detail of the passed-on `MALFORMED`
+
+|a document link is present (<<GDR-MSG-4>>) |`body: no document link`
+|the subject is not blank |`body: subject: blank`
+|the subject holds no control character and no line separator, so it is one line |`body: subject: a control character
+or a line separator`
+|subject and text are together at most 64 KiB in UTF-8 |`body: larger than 64 KiB`
+|===
+
+* *A control character* is one `Character.isISOControl` names
+  (link:{jdk-api}/java.base/java/lang/Character.html#isISOControl(char)[Java SE 25, `Character.isISOControl`]): the
+  ranges U+0000 to U+001F and U+007F to U+009F, which hold the line feed, the carriage return and the next line.
+* *A line separator* is U+2028 LINE SEPARATOR or U+2029 PARAGRAPH SEPARATOR, the only characters of the general
+  categories `Zl` and `Zp`
+  (link:https://www.unicode.org/Public/15.1.0/ucd/UnicodeData.txt[Unicode Character Database 15.1.0, `UnicodeData.txt`]).
+* *The limit* is `MessageBody.MAX_BYTES`, 65536. A body whose characters alone exceed it is refused before it is
+  encoded.
+* *The text is handed on unchanged.* The module reads it only to measure it. A channel receives the `MessageBody` the
+  caller passed.
+
+Tests: `MessageModelTest` (the rules, the limit at one octet below, at and above it, in one-octet and two-octet
+characters) and `MessagingSendTest` (a send refused for its link, its subject or its size is `MALFORMED` and calls no
+channel).
+
+[#GDR-MSG-2]
+== GDR-MSG-2: Communication Types
+
+Requirement: xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-2[GDR-MSG-2].
+
+`CommunicationType` is a record of one id. `CommunicationType.of` takes any id of the form `[A-Za-z0-9_-]+`, the form
+of the id of a catalog entry in a catalog link
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-28[GDR-STORE-28]). The constants are `INTERNAL` with the id
+`internal` and `EMAIL` with the id `email`. Two types are equal when their ids are.
+
+The module does not read the catalog `communication-type`. It compares the id of a type with the `type` of a contact
+of the person entry (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-16[GDR-DIR-16]), which the person
+directory checked against the catalog when the contact was saved. An id outside the form is a programming error and
+throws an `IllegalArgumentException` naming the rule.
+
+Test: `MessageModelTest`.
+
+[#GDR-MSG-3]
+== GDR-MSG-3: The Send Call and the Sender
+
+Requirement: xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-3[GDR-MSG-3].
+
+`Messaging.send(sender, attestation, recipients, body, types...)` is the call. A second overload takes a `SendReceipt`
+before the types (<<GDR-MSG-7>>). The call runs in this order; each refusal ends it with nothing delivered and is
+logged as `GIT_MESSAGING-101`:
+
+. *The types.* No type is the passed-on `MALFORMED` with the detail `types: none`.
+. *The body.* <<GDR-MSG-1>>.
+. *The sender.* `PersonDirectory.pseudonym(authority, subject)` resolves the `Caller`. A non-success is passed on
+  with the directory's detail.
+. *The expected pseudonym.* A `Caller.expecting` a pseudonym other than the directory's answer is the passed-on
+  `CONFLICT` with the detail `Caller.IDENTITY_CHANGED`, as for a write of `git-store`
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-19[`git-store`, GDR-STORE-19]).
+. *The link.* The template is filled from the typed link of the body (<<GDR-MSG-4>>).
+. *Each recipient*, in the order of the call: `PersonDirectory.entry(pseudonym)`, then its deliveries
+  (<<GDR-MSG-6>>).
+
+What a recipient's entry leads to:
+
+[cols="2,2,2"]
+|===
+|Answer of `PersonDirectory.entry` |Outcome of every requested type |Detail
+
+|a `PersonEntry.Member` |that of its delivery (<<GDR-MSG-6>>) |-
+|a `PersonEntry.FormerMember` |`UNKNOWN_RECIPIENT` |`recipient: a former member`
+|the passed-on `NOT_FOUND`, or `MALFORMED` |`UNKNOWN_RECIPIENT` |`recipient: no entry in the person directory`
+|any other non-success |that outcome, passed on |the directory's detail
+|a success without a value |the passed-on `UNAVAILABLE` |`person directory: a success without a value`
+|===
+
+The second and third rows are the unknown recipient of D29. `MALFORMED` is the directory's answer for a text outside
+the form of its pseudonyms, which no entry can carry.
+
+*What a channel receives of the sender.* `Delivery` is sealed:
+
+* `Delivery.Internal`, the delivery of the type `INTERNAL`, carries the `Caller`, the `Attestation`, both pseudonyms,
+  the body and the link. The `Caller` expects the pseudonym the send resolved. A channel that saves with it is refused
+  as `CONFLICT` when the directory answers differently by then.
+* `Delivery.External`, the delivery of every other type, carries both pseudonyms, the type, the address, the body and
+  the link. Its constructor refuses the type `INTERNAL`.
+
+The module does not read the attestation. The channel of `INTERNAL` passes it to its save, which checks it.
+
+Tests: `MessagingSendTest` (each refusal, what each form of a delivery carries, each row of the table above) and
+`MessageModelTest` (the two records).
+
+[#GDR-MSG-4]
+== GDR-MSG-4: Document Link
+
+Requirement: xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-4[GDR-MSG-4].
+
+A body names its document by a `TypedLink.DocumentLink` of `git-store`, which holds the alias of the repository, the
+id of the kind and the id of the document. `TypedLink.parse` reads the text form `<alias>:<kind>/<id>`
+(xref:../../git-store/doc/design.adoc#GDR-STORE-28[`git-store`, GDR-STORE-28]).
+
+The package-private `LinkTemplate` reads `messaging.link-template` at open and fills it at every send. A template is
+accepted only when every link it can give is absolute, so filling never fails. The rules are checked in this order:
+
+[cols="2,3"]
+|===
+|Rule |Detail of `MALFORMED`
+
+|it holds `{id}`; `{alias}` and `{kind}` are optional |`messaging.link-template: no placeholder {id}`
+|every `%` starts an escape of two hexadecimal digits |`messaging.link-template: a percent sign without two hexadecimal
+digits`
+|filled, it is a hierarchical URI with a scheme |`messaging.link-template: not an absolute link`
+|its placeholders lie in the path, the query or the fragment |`messaging.link-template: a placeholder outside path,
+query and fragment`
+|it holds no user information |`messaging.link-template: user information`
+|===
+
+* *The check fills the template twice*, with values that differ in every part, and parses both with `java.net.URI`
+  (link:{jdk-api}/java.base/java/net/URI.html[Java SE 25, `URI`]). A scheme or an authority that differs between the
+  two holds a placeholder.
+* *No part needs encoding.* An alias, a kind and an id consist of `[A-Za-z0-9_-]`, which are unreserved characters in
+  a path, a query and a fragment (link:https://www.rfc-editor.org/rfc/rfc3986#section-2.3[RFC 3986, 2.3]).
+* *An opaque URI is refused.* `mailto:{id}` has a scheme and no hierarchy; it is no link to a document.
+* *A missing or blank template* is `messaging.link-template is missing` or `messaging.link-template is malformed`
+  (<<GDR-MSG-5>>, the configuration).
+
+A channel receives the filled link as a `java.net.URI` beside the body, which keeps the typed link.
+
+Tests: `LinkTemplateTest` (accepted and refused templates, the fragment), `MessagingConfigurationTest` and
+`MessagingOpenTest` (a configuration without the template), `MessagingSendTest` (a body without a link; the link a
+channel receives).
+
+[#GDR-MSG-5]
+== GDR-MSG-5: Channel SPI and Mapping
+
+Requirement: xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-5[GDR-MSG-5].
+
+=== The SPI
+
+`MessageChannel` has two methods: `id()`, the id the mapping names, and `deliver(Delivery)`, which returns a
+`ChannelResult`. Its contract, for an implementation: xref:extending.adoc[Extending `git-messaging`].
+
+* *An expected failure is a result.* `ChannelResult` allows `DELIVERED`, `FAILED`, `UNAVAILABLE` and a non-success
+  store outcome passed on. Its constructor refuses every other constant of `MessagingOutcome`.
+* *The interface declares no exception.* `deliver` throws a `NullPointerException` for a `null` delivery and nothing
+  else by contract.
+* *`send` catches nothing.* An exception of a channel is a defect of that channel and reaches the caller of `send`
+  unchanged. The `SendReceipt` holds what was delivered before it (<<GDR-MSG-7>>).
+* *A channel is called at most once per recipient and send*, and never again for a failure.
+
+=== The configuration
+
+The package-private `MessagingConfiguration` reads the section `messaging` of the shared configuration, the nested map
+an application also hands to `StoreConfiguration.from`. Every refusal is `MALFORMED` with a detail that names the key
+and never a value:
+
+[cols="2,1,3"]
+|===
+|Key |Required |Semantics
+
+|`messaging.link-template` |yes |the link template (<<GDR-MSG-4>>)
+|`messaging.fallback` |no |a list of type ids, the fallback chain in its order; default `email`, `internal`; an empty
+list turns the fallback off; a type named twice is refused (<<GDR-MSG-6>>)
+|`messaging.channels` |no |a map from the id of a communication type to the id of a channel; absent, no type has a
+channel
+|===
+
+=== Opening and selection
+
+`Messaging.open(configuration, persons, channels)` takes the candidate channels. `Messaging.open(configuration,
+persons)` loads them through `ServiceLoader`. Both follow the provider selection `StoreProviders` of `git-store`
+(xref:../../git-store/doc/design.adoc[`git-store` Design]):
+
+* *The configuration is read first.* A malformed section is refused before a candidate is read or a channel loaded.
+* *Channels are loaded only for a mapping.* A configuration that maps no type instantiates no channel.
+* *The id of every candidate is read once per call*, keyed by the instance. An instance given twice is one
+  candidate.
+* *Each mapped id must be carried by exactly one candidate.* None is `MessageChannel: no provider with the id of
+  messaging.channels.<type>`; several are `MessageChannel: more than one provider with the id of
+  messaging.channels.<type>`. An id no mapping names is not compared.
+* *Several types may map to one channel.* The same instance then serves them (<<GDR-MSG-6>>).
+* *A provider that cannot be loaded* is `MessageChannel: a provider cannot be loaded`. `open` catches the
+  `ServiceConfigurationError` `ServiceLoader` documents for it
+  (link:{jdk-api}/java.base/java/util/ServiceLoader.html[Java SE 25, `ServiceLoader`]) and a `LinkageError` of the
+  provider class. Neither the error nor its message is logged: a failing provider may name a credential in either.
+
+A success is logged as `GIT_MESSAGING-1` with the number of mapped types and of fallback steps, a refusal as
+`GIT_MESSAGING-100` with its detail. An opened `Messaging` is immutable.
+
+A requested type the mapping names no channel for is `NO_CHANNEL`, with the detail `type: no channel mapped`. It does
+not fall back.
+
+Tests: `MessagingConfigurationTest` (every key and refusal), `MessagingOpenTest` (selection among explicit candidates;
+loading through `ServiceLoader` with the test channels `LoadedChannel` and `FailingChannel`), `MessagingResultTest`
+(the outcomes of a channel), `SendReceiptTest` (an exception of a channel propagates unchanged).
+
+[#GDR-MSG-6]
+== GDR-MSG-6: Address Resolution and Fallback
+
+Requirement: xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-6[GDR-MSG-6].
+
+The package-private `Dispatch` serves one recipient after the other. It keeps, per recipient, the type each channel
+was called with. A current member is served in two passes over the requested types, in the order of the call.
+
+*First pass, the direct deliveries.* For each requested type:
+
+. no mapped channel: `NO_CHANNEL`;
+. its channel was already called for this recipient: `DROPPED`, naming the type that channel was called with. This
+  holds whether or not the recipient has a contact of the type;
+. the type is `INTERNAL`, or the recipient has a contact of it: the channel is called, and its result is the outcome;
+. otherwise the type waits for the second pass.
+
+*Second pass, the fallback.* A waiting type whose own channel was called for this recipient by now is `DROPPED`,
+naming the type that channel was called with. For each other waiting type, the chain `messaging.fallback` is walked in
+its order. A step is
+passed when it has no mapped channel or, unless it is `INTERNAL`, the recipient has no contact of it. The first step that is not passed ends the chain:
+
+* its channel was already called for this recipient: `DROPPED`, naming the type that channel was called with;
+* otherwise the channel is called. A delivery is `DELIVERED_BY_FALLBACK`; a failure is the channel's outcome. Both name
+  the step as the used type.
+
+A chain that ends without such a step, and an empty chain, is `NO_ADDRESS`.
+
+*The address* of a type is the value of the recipient's `preferred` contact of that type, else of the first contact of
+that type in entry order. A `PersonEntry.Member` holds its contacts "in their given order" (Javadoc of
+`PersonEntry.Member` in `git-store`).
+
+*No fallback after a failure.* A channel that returns anything but a delivery is logged as `GIT_MESSAGING-102` and
+ends that type for the recipient. No other type is tried and nothing is retried.
+
+Tests, all in `MessagingFallbackTest`:
+
+[cols="3,2"]
+|===
+|Case |Test method
+
+|a recipient without the requested type is reached by the fallback |`recipientWithoutRequestedTypeIsReachedByFallback`
+|the default chain ends in `INTERNAL`, which needs no contact |`defaultChainEndsInInternal`
+|a fallback onto a channel the call requested is dropped and reported |`fallbackOntoRequestedChannelIsDropped`
+|a fallback onto a channel an earlier fallback reached is dropped |`fallbackOntoChannelOfEarlierFallbackIsDropped`
+|a failed or unavailable channel does not fall back |`failedChannelDoesNotFallBack`, `failedFallbackChannelEndsChain`
+|an empty `messaging.fallback` turns the fallback off |`emptyFallbackTurnsItOff`
+|a chain that reaches no type is `NO_ADDRESS` |`chainWithoutDeliveryIsNoAddress`
+|two requested types on one channel |`twoRequestedTypesOnOneChannel`, `laterTypeWithContactUsesSharedChannel`,
+`laterTypeWithoutContactOnUsedChannelIsDropped`, `earlierTypeWithoutContactDoesNotFallBackFromUsedChannel`,
+`typeWhoseChannelAnEarlierFallbackReachedIsDropped`
+|the preferred contact, else the first |`addressIsPreferredElseFirst`
+|a type without a channel does not fall back |`typeWithoutChannelDoesNotFallBack`
+|the limit holds per recipient, not per send |`everyRecipientIsServedOnItsOwn`
+|===
+
+[#GDR-MSG-7]
+== GDR-MSG-7: Delivery Outcomes
+
+Requirement: xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-7[GDR-MSG-7]. The outcome list:
+xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3].
+
+Three shapes carry an outcome. Each keeps its invariants in its constructor:
+
+[cols="1,2,3"]
+|===
+|Shape |Outcomes it allows |Invariants
+
+|`MessagingResult<V>` |`OK`, every non-success constant, a store outcome passed on |a success has no detail, and
+`MessagingResult.ok` requires its value; a non-success has a detail and no value; never `DELIVERED` or
+`DELIVERED_BY_FALLBACK`
+|`ChannelResult` |`DELIVERED`, `FAILED`, `UNAVAILABLE`, a store outcome passed on |a delivery has no detail; a failure
+has one
+|`DeliveryReport` |every constant but `OK`, a store outcome passed on |`DELIVERED` uses the requested type;
+`DELIVERED_BY_FALLBACK` uses another; `DROPPED` names a used type; a success has no detail
+|===
+
+* *A store outcome is passed on* as `MessagingResult.PassedOn`, which wraps the `StoreResult.Outcome`. A success of the
+  store is never passed on.
+* *A send that ran is `OK`*, whatever its deliveries report. Its value is one `DeliveryReport` per recipient and type,
+  in the order of the recipients and, within a recipient, of the types.
+* *A report names the requested and the used type.* `used` is the type a channel was called with. For `DROPPED` it is
+  the type whose delivery uses the channel. It is absent when no channel was called.
+* *Nothing is retried.* A channel is called once per recipient and send.
+
+`SendReceipt` holds the reports of a send in the order their outcomes became known, which differs from the order of
+the result when a type falls back. Every send empties it first. It is the only way to learn what was delivered when
+a channel or the directory throws.
+
+Tests: `MessagingResultTest` (the list of successes, each invariant), `SendReceiptTest` (the receipt after an
+exception of a channel, its order, its emptying), `MessagingSendTest` (one report per recipient and type, each named
+once).
+
+[#GDR-MSG-8]
+== GDR-MSG-8: Data Protection of Message Content
+
+Requirement: xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-8[GDR-MSG-8]; the shared rule:
+xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
+
+The module writes no commit and no trailer. Of the places the requirement names, it produces log lines, result details
+and exception messages:
+
+* *Details are fixed texts.* Each names a rule or a key: the texts of <<GDR-MSG-1>>, <<GDR-MSG-3>>, <<GDR-MSG-4>> and
+  <<GDR-MSG-5>>. A detail the directory or a channel returns is passed on unchanged, so it must meet GDR-NFR-3 itself.
+* *Log messages take four kinds of argument*: a count, the id of a communication type, the name of an outcome and a
+  detail (xref:LogMessages.adoc[Log Messages for git-messaging]).
+* *Exception messages name a rule*, such as `communication type: id: not of the form [A-Za-z0-9_-]+`.
+* *Renderings leave content out.* `MessageBody.toString` is `MessageBody[]`. A `Delivery` renders its type only, a
+  `DeliveryReport` its types and its outcome, a `SendReceipt` its count.
+
+A channel receives no name: `send` reads the contacts of a `PersonEntry.Member` and passes on one address. The name
+of the entry never leaves `Dispatch`.
+
+A pseudonym is not content. It appears in a `DeliveryReport`, as the caller passed it, and in a delivery.
+
+Test: `MessagingSecretsTest` sends marked secrets as subject, text, addresses, name and the sender's authority,
+subject and address through delivering, falling back, failing, dropped and refused paths. It asserts that the channels
+received what they deliver. No detail, rendering, log record at any level or message of an exception the module throws
+carries a marker.
+
+[#GDR-GEN-1]
+== GDR-GEN-1: Third-Party Dependencies of `git-messaging`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
+
+Besides `org.jspecify:jspecify`, which every module declares
+(xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of All Modules]),
+`git-messaging` declares `cui-java-tools` for `CuiLogger` and nothing else in compile scope. In test scope it
+declares `git-testing`, JUnit Jupiter, `cui-test-generator`, `cui-test-juli-logger`, EasyMock and ArchUnit, which
+every module above `git-core` uses; none reaches a consumer.
+
+It requires `git-store` transitively: `Caller`, `Attestation`, `PersonDirectory`, `PersonEntry`, `TypedLink` and
+`StoreResult` are part of its API. Its edge `git-messaging` -> `git-store` is the one `<include>` its POM adds to the
+enforcer rule `module-layering`
+(xref:../../git-core/doc/design.adoc#GDR-GEN-1[`git-core`, GDR-GEN-1]). It does not depend on `git-directory`: the
+person directory is reached through the interface of `git-store`.
+
+`DomainTermAbsenceTest` asserts with an ArchUnit rule that no public type of the module carries a term of the domains
+GDR-GEN-1 names, as in every module.
+
+[#test-doubles]
+=== Test doubles
+
+The doubles are EasyMock mocks (xref:../../doc/requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]):
+
+* `MessagingFixtures.Persons` mocks `PersonDirectory`. It resolves every subject of one authority to one pseudonym and
+  answers the entry of a pseudonym from a map the test fills, else the passed-on `NOT_FOUND`.
+* `MessagingFixtures.channel` mocks `MessageChannel`. It returns one result for every delivery and captures each, so a
+  test asserts which channel was called, with what, and how often.
+
+Two hand-written channels stay, because `ServiceLoader` instantiates a provider class by its public constructor,
+which a mock has none of: `LoadedChannel`, registered in `META-INF/services` of the tests, and `FailingChannel`, whose
+constructor throws.
+
+[#GDR-GEN-4]
+== GDR-GEN-4: Logging in `git-messaging`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]. Shared design:
+xref:../../git-core/doc/design.adoc#GDR-GEN-4[`git-core`, GDR-GEN-4].
+
+The `LogRecord` holder is `GitMessagingLogMessages`; its catalogue is xref:LogMessages.adoc[]. The test
+`GitMessagingLogMessagesTest` reads the holder by reflection over its nested classes. It fails when a record lacks
+the prefix `GIT_MESSAGING`, when an identifier lies outside the range of its level, when a record is declared under
+another nested class, or when an identifier is used twice. It reads no document.
+
+Each record is asserted where it is logged: `GIT_MESSAGING-1` and `GIT_MESSAGING-100` in `MessagingOpenTest`,
+`GIT_MESSAGING-101` in `MessagingSendTest`, `GIT_MESSAGING-102` in `MessagingFallbackTest`.
+
+[#GDR-NFR-3]
+== GDR-NFR-3: Secrets in `git-messaging`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
+
+The module holds no credential. Its part of the requirement is the personal data of a message, which <<GDR-MSG-8>>
+and `MessagingSecretsTest` cover. Two texts come from outside and are passed on unchanged, so their sources must keep
+content out of them: the detail of a `ChannelResult` and the detail of a `PersonDirectory` result
+(xref:extending.adoc[Extending `git-messaging`]). A channel that fails while `ServiceLoader` creates it is named by
+the interface only, in the result and in the log.
+
+[#GDR-NFR-4]
+== GDR-NFR-4: Native Image of `git-messaging`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
+
+`git-messaging` ships no native-image metadata, on the same grounds as `git-store`
+(xref:../../git-store/doc/design.adoc#GDR-NFR-4[`git-store`, GDR-NFR-4]). Its main code has no reflection, resource
+or resource-bundle access of its own:
+
+* the configuration is the map the application passes;
+* the link is built with `java.net.URI`;
+* its types are records, enums and final classes it instantiates by constructor.
+
+`Messaging.open(configuration, persons)` calls `ServiceLoader.load(MessageChannel.class)`. The module provides no
+channel, so it registers none. Whether a channel of another module is found in a native image depends on how that
+module registers it, the open question of `git-store` for its own providers. An application that passes its channels
+to `Messaging.open(configuration, persons, channels)` does not depend on it. No native image of `git-messaging` is
+built here.
+
+[#failure-analysis]
+== Failure analysis
+
+The main code of `git-messaging` catches no `Throwable`, `Exception`, `RuntimeException` or `Error` and throws none,
+as the owner's rule of 2026-12-07 (`AGENTS.md`, _Conventions_) requires. It catches an exception at two sites, each by
+the specific type the called API documents, and returns it as a result:
+
+[cols="2,2,3"]
+|===
+|Site |Caught |Result
+
+|`LinkTemplate.of` |`URISyntaxException` of `new URI(String)` |`MALFORMED`, `messaging.link-template: not an absolute
+link`
+|`Messaging.open(configuration, persons)` |`ServiceConfigurationError` and `LinkageError` while iterating
+`ServiceLoader` |`MALFORMED`, `MessageChannel: a provider cannot be loaded`
+|===
+
+What propagates, and to whom:
+
+* *A violated precondition.* A `null` argument, recipient, type or candidate is a `NullPointerException`. An id that is
+  no id of a communication type, a result or a report that breaks an invariant, and an external delivery of the type
+  `INTERNAL` are an `IllegalArgumentException`.
+* *An exception of a channel*, from `id()` at open or from `deliver` at send, reaches the caller unchanged. So does a
+  `null` a channel returns for a result, as a `NullPointerException`.
+* *An exception of the person directory* reaches the caller of `send` unchanged. `PersonDirectory` declares none; the
+  default provider answers a failed reread as `UNAVAILABLE`
+  (xref:../../git-directory/doc/design.adoc[`git-directory` Design]).
+
+`LinkTemplate.fill` calls `URI.create`, which throws an `IllegalArgumentException` for a text that is no URI. It
+cannot occur. The template was parsed with two fillings at open, no `%` of it waits for a digit, and the parts of a
+`DocumentLink` consist of characters valid where the placeholders lie (<<GDR-MSG-4>>).
+
+The module suppresses no warning.

@@ -65,8 +65,7 @@ person fields; nests `Definition`, built by `Definition.of`, `Change` and `Resul
 |`IdentityVerifier` |The application's identity check per transition
 |`VerificationRequest` |What the verifier decides on
 |`VerificationResult` |`VERIFIED`, `NOT_VERIFIED` or `UNAVAILABLE`
-|`TypedLink` |A link value: `DocumentLink` or `CatalogLink`
-|`LinkTargets` |Resolves link targets
+|`LinkTargets` |Resolves the targets of the link fields, each a `TypedLink` of `git-store`
 |`CatalogResolver` |The application's catalog lookup
 |`RunningNumbers` |New keys and padded running numbers
 |`FormsResult`, `FormsOutcome` |The result; the closed outcome list

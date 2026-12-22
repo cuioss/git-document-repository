@@ -15,14 +15,14 @@ same id in its design document.
 [#GDR-GEN-1]
 == GDR-GEN-1: Module Layering and Dependency Isolation
 
-* The Maven build must consist of `git-core`, `git-testing`, `git-store`, `git-forms`, `git-timestamp`
-  and `git-directory`, released together under one version.
+* The Maven build must consist of `git-core`, `git-testing`, `git-store`, `git-forms`, `git-timestamp`,
+  `git-directory` and `git-messaging`, released together under one version.
 * A module must depend only on the modules the dependency graph of the module structure allows; the build must fail
   when a module declares any other dependency on a module of the build.
 * A consumer that depends on `git-core` alone must receive no third-party dependency of the modules above it.
 * No public type of any module may carry a term of a domain (assessment, threat model, incident, risk register).
 
-image::../resources/diagrams/module-dependency-graph.svg["Module dependency graph of git-document-repository: six existing modules and their dependencies",align=center]
+image::../resources/diagrams/module-dependency-graph.svg["Module dependency graph of git-document-repository: seven existing modules and their dependencies",align=center]
 
 Design:
 
@@ -185,6 +185,7 @@ operator makes in that source; no operation raises it today, since `PersonDirect
   (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13])
 * a save whose per-attempt step refused with it; nothing is pushed, and the detail names the target only
   (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3])
+* a text that is no typed link; the detail names the rule it breaks (xref:git-store.adoc#GDR-STORE-28[GDR-STORE-28])
 
 The detail names the key, alias, path, argument, class of path, provider interface or target, never the value.
 |===
@@ -223,6 +224,30 @@ lists exactly its constants:
 |`ENTRY_REQUIRED` |entry required |first login
 |`NOT_BINDABLE` |not bindable |first login, a bind to an entry that is bound or matches none of the entered
 memberships
+|===
+
+`MessagingOutcome` (`git-messaging`), with the result `MessagingResult` of the same shape; its outcome is a constant
+of `MessagingOutcome` or a non-success `StoreResult` outcome passed on as `PassedOn`. `OK` is the success of a call,
+`DELIVERED` and `DELIVERED_BY_FALLBACK` are the successes of a delivery
+(xref:git-messaging.adoc#GDR-MSG-7[GDR-MSG-7]). The table lists exactly its constants:
+
+[cols="2,2,4"]
+|===
+|Constant |Outcome |Raised by
+
+|`OK` |success |opening the messaging; a send that ran, whatever its deliveries report
+|`DELIVERED` |delivered |a delivery the channel of the requested type made
+|`DELIVERED_BY_FALLBACK` |delivered by fallback |a delivery made over a type of `messaging.fallback`, for a recipient
+without a contact of the requested type (xref:git-messaging.adoc#GDR-MSG-6[GDR-MSG-6])
+|`NO_ADDRESS` |no address |a recipient without a contact of the requested type, when the fallback is off or its chain
+ends without a delivery
+|`UNKNOWN_RECIPIENT` |unknown recipient |a former member, or a pseudonym the directory holds no entry for
+(xref:git-messaging.adoc#GDR-MSG-3[GDR-MSG-3])
+|`NO_CHANNEL` |no channel |a requested type that `messaging.channels` maps to no channel
+|`DROPPED` |dropped |a delivery left out because its channel already serves the recipient in this call: a fallback
+landing there, or the later of two requested types on one channel
+|`FAILED` |failed |a channel that reports a failed delivery
+|`UNAVAILABLE` |unavailable |a channel that cannot be reached
 |===
 
 An unexpected I/O failure, an invalid configuration value an operation reads and a stored tree JGit cannot take in
@@ -304,6 +329,8 @@ Design:
   xref:../../git-timestamp/doc/design.adoc#GDR-NFR-3[`git-timestamp`]: the tests of the module's part.
 * xref:../../git-directory/doc/design.adoc#GDR-NFR-3[`git-directory`, GDR-NFR-3]: its tests and the two rules resting
   on parties outside the libraries.
+* xref:../../git-messaging/doc/design.adoc#GDR-NFR-3[`git-messaging`, GDR-NFR-3]: its test, and what a channel must
+  keep out of its details.
 
 [#GDR-NFR-4]
 == GDR-NFR-4: Native Image

@@ -1968,7 +1968,11 @@ outside the interface; for the provider `git` that is `login`, whose pseudonym i
 
 *Contract of `entry` and `image`.* A `Member` carries its contacts, an empty list when it has none, and its initials and
 the reference of its image, both `null` when the provider keeps none; a former member has no image. `image(pseudonym)` opens the image
-as a stream of `BinaryContent`, which the caller closes. A provider without images, such as the test double
+as a stream of `BinaryContent`, which the caller closes. For a pseudonym without an entry, `entry` answers the
+passed-on `GitOutcome.NOT_FOUND`; for a text outside the provider's form of a pseudonym, `MALFORMED`. Only these two
+say that the text names no entry: every other non-success, such as `UNAVAILABLE`, says nothing about the pseudonym. A
+caller tells an unknown pseudonym from a directory that cannot answer by them, as `git-messaging` does for a recipient
+(xref:../../git-messaging/doc/design.adoc#GDR-MSG-3[`git-messaging` Design, GDR-MSG-3]). A provider without images, such as the test double
 `TestPersonDirectory`, answers the passed-on `GitOutcome.NOT_FOUND` for every pseudonym, also for one without an
 entry. The provider `git` reads the image file beside the entry
 (xref:../../git-directory/doc/design.adoc#GDR-DIR-17[`git-directory` Design, GDR-DIR-17]).
@@ -2906,6 +2910,39 @@ adds to the test compilation only (`--add-modules jdk.jfr`, `--add-reads`); it i
 * Every binary stays in every clone and in the remote's history; an erasure cannot remove it.
 
 ADR-0015 records the index and the restore as open questions to the owner.
+
+[#GDR-STORE-28]
+== GDR-STORE-28: Typed Link
+
+Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-28[GDR-STORE-28].
+
+`TypedLink` is a sealed interface with two records. `TypedLink.parse(text)` reads a text into one of them, told apart
+by the `/` after the first `:`:
+
+* `DocumentLink(alias, kind, id, fragment)` for `<alias>:<kind>/<id>[#<fragment>]`;
+* `CatalogLink(catalog, id)` for `<catalog>:<id>`, without fragment.
+
+An alias, a kind and a catalog match `TypedLink.NAME`, `[a-z0-9-]+`, as a repository alias and a collection do
+(<<GDR-STORE-1>>, <<GDR-STORE-2>>). An id matches `TypedLink.ID`, `[A-Za-z0-9_-]+`, which holds every ULID and every
+id of a numbered collection. So an id has no `/`, no empty segment and no control character.
+
+The fragment is everything after a document link's first `#`. It must not be empty or hold a control character. It is
+kept as written and never interpreted.
+
+A text of neither form is `MALFORMED`. The detail names the broken rule, such as `link: kind: not of the form
+[a-z0-9-]+`, never the text (<<GDR-NFR-3>>). A record built directly checks its components by the same rules and
+throws an `IllegalArgumentException` that names the rule only.
+
+The store itself parses no link. The type lies here because two modules above it use it and neither depends on the
+other (owner's decision of 2026-12-22, D26 of
+xref:../../doc/adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]):
+
+* `git-forms` reads every field of the format `gdr-link` with it and checks the target
+  (xref:../../git-forms/doc/design.adoc#GDR-FORMS-8[`git-forms` Design, GDR-FORMS-8]);
+* `git-messaging` takes a `DocumentLink` as the document a message concerns
+  (xref:../../git-messaging/doc/design.adoc#GDR-MSG-4[`git-messaging` Design, GDR-MSG-4]).
+
+Test: `TypedLinkTest`.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-store`

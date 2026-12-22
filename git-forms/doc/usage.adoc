@@ -410,7 +410,8 @@ A field with `"format": "gdr-link"` holds `<alias>:<kind>/<id>[#<fragment>]` or 
 
 Source: `TypedLinkCheckTest.SCHEMA`. Every save checks through `LinkTargets` that the target exists. A missing target
 refuses the save as `Refused` with a `Violation` at the field and the message `link: no such target`.
-`TypedLink.parse(text)` reads a link outside a save.
+`TypedLink.parse(text)` of `git-store` reads a link outside a save
+(xref:../../git-store/doc/usage.adoc#_read_a_typed_link[Using `git-store`, Read a typed link]).
 
 === Name persons in a document
 

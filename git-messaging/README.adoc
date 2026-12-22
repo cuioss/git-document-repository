@@ -1,0 +1,76 @@
+= `git-messaging`
+
+The sending API of `git-document-repository`: one call sends one body to a list of recipients over one or more
+communication types and returns one outcome per recipient and type. The application adds the channels through an SPI.
+Module `de.cuioss.git.document.messaging`, optional, depending on `git-store`.
+
+image::../doc/resources/diagrams/messaging-model-and-channels.svg["The model of git-messaging in three columns: the call send with sender, attestation, recipients, a body of subject, text and document link, and the communication types, returning one DeliveryReport per recipient and type; the opened Messaging with the person directory, the mapping messaging.channels, the chain messaging.fallback and messaging.link-template; and the SPI MessageChannel, which receives a Delivery.Internal for the type internal or a Delivery.External for every other type and returns a ChannelResult",align=center]
+
+== What it is and what it is not
+
+A message is a subject, a plain text and a link to a document. `Messaging.send` resolves the sender and every
+recipient through the `PersonDirectory` of `git-store`, picks the address of each communication type from the
+recipient's contacts and hands the delivery to the channel the configuration maps the type to: at most one
+delivery per recipient and channel. For a recipient without a contact of a requested type, the types of
+`messaging.fallback` are tried in their order. Expected outcomes are
+`MessagingResult`s and `DeliveryReport`s, never exceptions.
+
+It ships no channel: no e-mail client, no chat client and no inbox. The channel of the type `internal` is the planned
+module `git-messaging-inbox`; every other channel is the application's. It stores nothing, retries nothing and
+schedules nothing. It reads the text of a message only to measure it, and never as markup.
+
+Rationale: xref:../doc/concepts/messaging.adoc[Messaging] and
+xref:../doc/adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014].
+
+== Coordinates and dependencies
+
+[source,xml]
+----
+<dependency>
+    <groupId>de.cuioss</groupId>
+    <artifactId>git-messaging</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+</dependency>
+----
+
+[cols="1,3"]
+|===
+|Dependency |Scope and reason
+
+|`de.cuioss:git-store` |`compile`, `requires transitive`: `Caller`, `Attestation`, `PersonDirectory`, `TypedLink` and
+`StoreResult` are part of the API; brings `git-core`, JGit and `cui-java-tools`
+|`de.cuioss:cui-java-tools` |`compile`: `CuiLogger`; `GitMessagingLogMessages` exposes its `LogRecord`
+|`org.jspecify:jspecify` |`compile`, `requires static`: null-safety annotations
+|===
+
+The module adds no third-party dependency of its own. The test scope adds `git-testing`, JUnit 5,
+`cui-test-generator`, `cui-test-juli-logger`, EasyMock and ArchUnit, none reaching a consumer.
+
+== Packages and entry types
+
+The table lists the public types of the package `de.cuioss.git.document.messaging`:
+
+[cols="1,3"]
+|===
+|Type |Purpose
+
+|`Messaging` |the entry point: `open` from the section `messaging`, the person directory and the channels; `send`
+|`MessageBody` |the body: subject, text and the document link as a `TypedLink.DocumentLink` of `git-store`
+|`CommunicationType` |an id of the communication-type catalog, with the constants `INTERNAL` and `EMAIL`
+|`DeliveryReport` |the outcome of one delivery: recipient, requested type, outcome, used type and detail
+|`SendReceipt` |holds the reports of a send as they become known, also when a channel throws
+|`MessagingOutcome`, `MessagingResult` |the closed outcome list and the result of a call
+|`MessageChannel` |the SPI: `id()` and `deliver(Delivery)`
+|`Delivery` |what a channel receives, sealed: `Delivery.Internal` and `Delivery.External`
+|`ChannelResult` |what a channel returns: delivered, failed, unavailable or a store outcome passed on
+|`GitMessagingLogMessages` |its `LogRecord` holder
+|===
+
+== Documentation
+
+* Requirements: xref:../doc/requirements/git-messaging.adoc[`git-messaging` Requirements] (`GDR-MSG-1` to `GDR-MSG-8`)
+* Design: xref:doc/design.adoc[`git-messaging` Design]
+* Usage: xref:doc/usage.adoc[Using `git-messaging`]
+* Extending: xref:doc/extending.adoc[Extending `git-messaging`]
+* Log messages: xref:doc/LogMessages.adoc[Log Messages for git-messaging]
+* Index of all modules: xref:../doc/README.adoc[Documentation]

@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: Messaging is two planned modules. git-messaging holds the model, the call send(sender, attestation, recipients, body, types...), the channel SPI and the mapping of communication types to channels; git-messaging-inbox is the application-local channel. A body is a subject and plain text, together at most 64 KiB, and a document link filled from messaging.link-template. Each type and recipient gets one outcome, with no retry; a recipient without an address falls back along messaging.fallback, at most once per channel. The inbox lives in the persons repository, one branch per recipient through a new collection kind of git-store, read through find(InboxQuery); done messages leave the current record after messaging.inbox.retention, and an erase operation the application calls with the directory erasure removes a person's messages. Tasks and due notifications are computed from the workflow, never stored.
+// summary: Messaging is two modules, git-messaging-inbox still planned. git-messaging holds the model, the call send(sender, attestation, recipients, body, types...), the channel SPI and the mapping of communication types to channels; git-messaging-inbox is the application-local channel. A body is a subject and plain text, together at most 64 KiB, and a document link filled from messaging.link-template. Each type and recipient gets one outcome, with no retry; a recipient without an address falls back along messaging.fallback, at most once per channel. The inbox lives in the persons repository, one branch per recipient through a new collection kind of git-store, read through find(InboxQuery); done messages leave the current record after messaging.inbox.retention, and an erase operation the application calls with the directory erasure removes a person's messages. Tasks and due notifications are computed from the workflow, never stored.
 // tags: messaging, inbox, spi, data-protection, erasure, workflow
 // affects: git-messaging, git-messaging-inbox, git-store, git-forms
 // supersedes:
@@ -33,8 +33,8 @@ always provide a fully qualified link to the document to edit. In addition the a
 main application can implement stuff like email, teams, ...
 ____
 
-The decisions D1 to D16 below are the owner's. Those of 2026-12-11 refine or replace earlier ones, as each says. The modules,
-the new collection kind and the query records are design: no code exists.
+The decisions D1 to D16 and D25 to D29 below are the owner's. Those of 2026-12-11 refine or replace earlier ones, as
+each says. `git-messaging` exists; `git-messaging-inbox`, the new collection kind and the query records are design.
 
 === Modules and the call
 
@@ -151,6 +151,36 @@ These rules close gaps the decisions above leave. The owner confirmed them on 20
 * *D24, a failed save stays failed.* A later send does not deliver the message of a failed delivery. A later save does
   not carry the change of a mark done that was reported as failed or as a conflict.
 
+=== Decisions of the module `git-messaging`
+
+The owner settled these on 2026-12-22, when the module was built. They close the questions D1 to D24 left open.
+
+* *D25, the attestation goes with `INTERNAL` only.* The channel SPI is one interface. A delivery of the type `INTERNAL`
+  carries the sender's authority and subject and the attestation, which the inbox needs for its signed save (D4).
+  A delivery of every other type carries the sender's pseudonym only. The library decides by the type of the
+  delivery, so a channel receives authority, subject and attestation only for the type `INTERNAL`, when the
+  application maps that type to it.
+* *D26, the typed link is a type of `git-store`.* `TypedLink` lies in `git-store`, where `git-forms` and
+  `git-messaging` both reach it. A body holds its document link `<alias>:<kind>/<id>`; `git-messaging` gets no edge
+  to `git-forms` (D1).
+* *D27, the closed outcome list.* `MessagingOutcome` holds these constants:
+** `OK`: the call ran. It says nothing about a single delivery.
+** `DELIVERED` and `DELIVERED_BY_FALLBACK`: the two successes of a delivery.
+** `NO_ADDRESS`, `UNKNOWN_RECIPIENT`, `NO_CHANNEL`, `DROPPED`, `FAILED` and `UNAVAILABLE`: a delivery that was not made.
+** A requested type without a mapped channel is `NO_CHANNEL` and does not fall back.
+** A store outcome is passed on: `MALFORMED` for a body, a link or a configuration, and the directory's outcome for a
+   sender or a recipient it cannot answer for.
+** A channel returns `DELIVERED`, `FAILED`, `UNAVAILABLE` or a store outcome it passes on, such as that of the inbox
+   save. A channel's `UNAVAILABLE` therefore differs from the directory's passed-on one.
+* *D28, dropped deliveries.* `DROPPED` is the one outcome of a delivery left out because its channel already serves
+  that recipient in the call (D9). It names the type whose delivery uses the channel.
+** A fallback that lands on such a channel is `DROPPED`, and its chain ends there.
+** Of two requested types on one channel, the first in argument order for which the recipient has a contact is
+   delivered to that contact. The later one is `DROPPED`.
+* *D29, the unknown pseudonym.* `PersonDirectory.entry` answers the passed-on `NOT_FOUND` for a pseudonym without an
+  entry, and `MALFORMED` for a text outside the provider's form of a pseudonym. `git-messaging` reports both, and a
+  former member, as `UNKNOWN_RECIPIENT` (D17). Every other non-success is the directory's and is passed on.
+
 The documents use the domain terms: a draft is finalized into a version
 (xref:0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011]).
 
@@ -182,6 +212,19 @@ application sending through its own channels alone would pull `git-forms`.
 The call is `send(sender, attestation, body, types...)`, and the body names its recipients.
 
 *Rejected on 2026-12-11 because* one body could not go to different people without being copied.
+
+=== A link type of its own in `git-messaging`
+
+`git-messaging` holds a value of alias, kind and id with the segment rules of the typed link.
+
+*Rejected on 2026-12-22 because* two types would then describe one link form, and their rules could drift apart (D26).
+
+=== A second channel interface for the attestation
+
+A sub-interface of the channel SPI receives the sender's authority, subject and attestation, whatever type it serves.
+
+*Rejected on 2026-12-22 because* an application could implement it for an external channel, which must receive the
+sender's pseudonym only (D4, D25).
 
 === Erasure through an edge to `git-directory`
 
@@ -228,7 +271,7 @@ keeps the window instead.
 * The history of `persons` keeps done, removed and erased messages until the next rotation.
 * The library neither retries nor schedules: the application owns both.
 * Assignment to a person and attachments are not available.
-* `git-messaging` needs the person directory work of PLAN-03 and the contacts and type catalog of PLAN-07 first.
+* `git-messaging` builds on the person directory work of PLAN-03 and the contacts and type catalog of PLAN-07.
 * `git-messaging-inbox` needs `git-messaging`, the workflow model of PLAN-15 and PLAN-16, the person search of PLAN-19
   and the document search of PLAN-20. PLAN-10 builds it, with the new collection kind and `find(InboxQuery)`.
 * The rotation of ADR-0012 does not yet say how the recipient branches are carried.

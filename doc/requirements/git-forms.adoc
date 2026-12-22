@@ -112,9 +112,10 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-7[GDR-FORMS-7].
 [#GDR-FORMS-8]
 == GDR-FORMS-8: Typed Links
 
-* A link must have the form `<alias>:<kind>/<id>`, such as `register:risk/R-042`, or `<catalog>:<id>`, such as
-  `team:payments`. A document link may end in `#<fragment>`, a part of the target the library does not
-  interpret.
+* A link field must hold a typed link of xref:git-store.adoc#GDR-STORE-28[GDR-STORE-28]: `<alias>:<kind>/<id>`, such
+  as `register:risk/R-042`, or `<catalog>:<id>`, such as `team:payments`. A document link may end in `#<fragment>`, a
+  part of the target the library does not interpret.
+* A text of neither form must prevent the save with the outcome invalid.
 * On save the library must check that every link target exists, ignoring a fragment. A missing target must prevent
   the save with the outcome invalid.
 * A retired target (a catalog entry with `retired: true`) must still resolve.

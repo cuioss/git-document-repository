@@ -1,0 +1,248 @@
+= Using `git-messaging`
+:toc: macro
+
+How an application sends a message with `git-messaging`. Behaviour: xref:design.adoc[`git-messaging` Design];
+requirements: xref:../../doc/requirements/git-messaging.adoc[`git-messaging` Requirements]; writing a channel:
+xref:extending.adoc[Extending `git-messaging`].
+
+toc::[]
+
+== Overview
+
+`git-messaging` has one entry point, `Messaging`. The application opens it once from the section `messaging`, the
+active `PersonDirectory` and its channels. It then calls `send` with a sender, an attestation, the recipients, a body
+and one or more communication types, and reads one `DeliveryReport` per recipient and type.
+
+The module ships no channel. Without a mapped channel every requested type is `NO_CHANNEL`.
+
+== Setup
+
+Dependency:
+
+[source,xml]
+----
+<dependency>
+    <groupId>de.cuioss</groupId>
+    <artifactId>git-messaging</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+</dependency>
+----
+
+`module-info.java` of a consumer:
+
+[source,java]
+----
+requires de.cuioss.git.document.messaging;
+----
+
+`git-store` is required transitively, so its types such as `Caller`, `Attestation`, `PersonDirectory` and `TypedLink`
+need no further `requires`.
+
+The configuration keys form the section `messaging` of the parsed configuration tree the application also passes to
+`StoreConfiguration.from`, which ignores the section:
+
+[cols="1,1,3"]
+|===
+|Key |Required |Semantics
+
+|`messaging.link-template` |yes |The template of the link to a document, such as
+`https://app.example/{alias}/{kind}/{id}`. It must hold `{id}` and give an absolute link without user information.
+Its placeholders lie in the path, the query or the fragment, and every `%` starts an escape of two hexadecimal digits
+|`messaging.fallback` |no |A list of ids of communication types, tried in this order for a recipient without a contact
+of a requested type. Default: `email`, then `internal`. An empty list turns the fallback off
+|`messaging.channels` |no |A map from the id of a communication type to the id of the channel that delivers it. Several
+types may name one channel
+|===
+
+[source,yaml]
+----
+messaging:
+  link-template: https://app.example/{alias}/{kind}/{id}
+  fallback: [email, internal]
+  channels:
+    email: mail
+    internal: inbox
+----
+
+Source: `MessagingFixtures.configuration`, which builds this section as the nested map the tests open with.
+
+== Wiring order
+
+. Read the configuration tree and select the providers of `git-store`, the `PersonDirectory` among them
+  (xref:../../git-store/doc/usage.adoc#_wiring_order[Using `git-store`, Wiring order]).
+. Build the channels. Each has the id `messaging.channels` names it by.
+. Open the messaging with `Messaging.open(configuration, persons, channels)`. Keep the instance: it is immutable and
+  serves every send.
+
+[source,java]
+----
+MessagingResult<Messaging> opened = Messaging.open(configuration, persons, List.of(mail, inbox));
+if (!opened.isOk()) {
+    // the passed-on MALFORMED; opened.detail() names the key or the channel id
+}
+Messaging messaging = opened.value();
+----
+
+Source: `MessagingOpenTest.Candidates.mapsEachTypeToItsChannel`.
+
+`Messaging.open(configuration, persons)` loads the channels through `ServiceLoader` instead
+(`MessagingOpenTest.Load.loadsRegisteredChannel`). Pass the channels yourself when a channel needs configuration or
+the application is built as a native image.
+
+A technical sender, such as a scheduler, needs a person entry before it sends: the directory resolves no pair without
+one (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3]).
+
+== Tasks
+
+=== Send a message
+
+[source,java]
+----
+var body = new MessageBody("Review requested", "The note waits for your review.",
+        new TypedLink.DocumentLink("register", "note", id, null));
+
+MessagingResult<List<DeliveryReport>> result = messaging.send(sender, Attestation.empty(),
+        List.of(recipient), body, CommunicationType.EMAIL);
+----
+
+Source: `MessagingSendTest.Deliveries.externalDeliveryCarriesPseudonymsAndAddress`, which sends a generated subject and
+text.
+
+* *The sender* is a `Caller` of authority and subject, as for a save of `git-store`.
+* *The recipients* are pseudonyms of the person directory.
+* *The subject* is one line. Subject and text are together at most 64 KiB in UTF-8.
+* *The link* names the document by alias, kind and id. `TypedLink.parse` reads it from its text form
+  (xref:../../git-store/doc/usage.adoc#_read_a_typed_link[Using `git-store`, Read a typed link]).
+* *The types* are `CommunicationType.INTERNAL`, `CommunicationType.EMAIL` or `CommunicationType.of("teams")` for an id
+  of the catalog `communication-type`.
+
+A result that is not `OK` delivered nothing: the body, the types or the sender were refused (<<_outcomes>>).
+
+=== Read the reports
+
+An `OK` result holds one `DeliveryReport` per recipient and type, in the order of the recipients and of the types:
+
+[source,java]
+----
+for (DeliveryReport report : result.value()) {
+    if (!report.isDelivered()) {
+        // report.recipient(), report.requested(), report.outcome(), report.used(), report.detail()
+    }
+}
+----
+
+Source: `MessagingSendTest.Recipients.oneReportPerRecipientAndType`.
+
+`report.used()` is the type the message went over. It differs from `report.requested()` after a fallback. The module
+retries nothing: the application decides from the reports whether to send again.
+
+=== Reach a recipient who lacks the requested type
+
+The fallback needs no call of its own. With the default `messaging.fallback`, a recipient without a contact of the
+requested type is tried by e-mail, else in the inbox. The report of a delivery is `DELIVERED_BY_FALLBACK` and names
+both types (`MessagingFallbackTest.recipientWithoutRequestedTypeIsReachedByFallback`).
+
+The fallback is an attempt, so read the report:
+
+* The requested type needs a mapped channel. Without one the report is `NO_CHANNEL`, and no fallback runs.
+* A step of the chain is tried only when it has a mapped channel and, unless it is `internal`, the recipient has a
+  contact of it. A chain without such a step is `NO_ADDRESS`.
+* A step whose channel already serves the recipient ends the chain as `DROPPED`.
+
+Set `messaging.fallback: []` to turn the fallback off. The report is then `NO_ADDRESS`
+(`MessagingFallbackTest.emptyFallbackTurnsItOff`).
+
+=== Send over several types
+
+[source,java]
+----
+messaging.send(sender, attestation, recipients, body, CommunicationType.of("teams"), CommunicationType.EMAIL);
+----
+
+Source: `MessagingFallbackTest.fallbackOntoRequestedChannelIsDropped`.
+
+A recipient receives at most one delivery per channel. Here a recipient with an e-mail address and no `teams` contact
+receives one e-mail: the report of `teams` is `DROPPED` and names `email`, the report of `email` is `DELIVERED`.
+
+=== Read what a send delivered, also when a channel throws
+
+[source,java]
+----
+var receipt = new SendReceipt();
+try {
+    messaging.send(sender, attestation, recipients, body, receipt, CommunicationType.EMAIL);
+} finally {
+    List<DeliveryReport> known = receipt.reports();
+}
+----
+
+Source: `SendReceiptTest.holdsDeliveriesBeforeChannelException`.
+
+An exception of a channel or of the directory leaves `send` unchanged, and the result is lost with it. The receipt
+holds every report known by then, in the order the outcomes became known.
+
+A send knows nothing of an earlier one, so sending again can deliver a second time over a channel the receipt
+already reports a delivery over:
+
+* *By fallback.* A type sent again may fall back onto such a channel. A `Messaging` opened with
+  `messaging.fallback: []` excludes this, and nothing else.
+* *Directly.* A type sent again whose channel another type already used is delivered over it again. Only the
+  application can exclude this: it leaves out every type whose channel the receipt reports as used.
+
+[#_outcomes]
+== Outcomes
+
+`Messaging.open` and `Messaging.send` return a `MessagingResult`. Its success is `OK`:
+
+[cols="1,2,3"]
+|===
+|Outcome of a call |When |Handling
+
+|`OK` |`open` built the messaging; `send` ran |Read the value: the messaging, or the reports.
+|passed-on `MALFORMED` |`open`: a key of the section is missing or malformed, or a mapped channel id is carried by no
+channel or by several. `send`: no type, or a body that breaks a rule |The detail names the key, the channel interface
+or the rule, never a value. Correct the configuration or the call.
+|passed-on `CONFLICT` |`send`: the sender expects another pseudonym than the directory answers
+(`Caller.IDENTITY_CHANGED`) |As for a write of `git-store`: the identity changed since the application resolved it.
+|another outcome passed on |`send`: the person directory gave the sender no pseudonym |The directory's outcome and
+detail, such as `UNAVAILABLE` or the `NOT_FOUND` of a pair without an entry.
+|===
+
+A `DeliveryReport` carries the outcome of one delivery:
+
+[cols="1,3,2"]
+|===
+|Outcome of a report |When |`used`
+
+|`DELIVERED` |the channel of the requested type made the delivery |the requested type
+|`DELIVERED_BY_FALLBACK` |a channel of `messaging.fallback` made it |the type of the chain
+|`DROPPED` |the channel already serves the recipient in this send |the type whose delivery uses the channel
+|`NO_ADDRESS` |no contact of the requested type, and the fallback is off or reached none |-
+|`NO_CHANNEL` |`messaging.channels` maps the requested type to no channel |-
+|`UNKNOWN_RECIPIENT` |a former member, or a pseudonym without an entry |-
+|`FAILED` |the channel reports a failed delivery |the type the channel was called with
+|`UNAVAILABLE` |the channel cannot be reached |the type the channel was called with
+|an outcome passed on |the directory cannot answer for the recipient, or the channel passes on a store outcome |the
+type the channel was called with, or -
+|===
+
+A channel that makes no delivery is logged as `GIT_MESSAGING-102`. It is not followed by a fallback. No detail, log
+message or rendering carries a subject, a text or an address. Log messages: xref:LogMessages.adoc[Log Messages for
+git-messaging].
+
+== Limits
+
+* Subject and text of a body: together at most 64 KiB in UTF-8 (`MessageBody.MAX_BYTES`).
+* One delivery per recipient and channel in a send.
+* The channel mapped to `internal` receives the sender's `Caller` and the `Attestation` with every delivery of that
+  type. Map `internal` only to a channel that is to receive them.
+* A send runs on the caller's thread and calls one channel after the other.
+
+== Known gaps
+
+* No channel is shipped. The channel of `internal` is the planned module `git-messaging-inbox`.
+* No attachments (xref:../../doc/concepts/messaging.adoc#_open_questions[Messaging, Open Questions]).
+* No retry and no schedule: a failed delivery stays failed until the application sends again.
+* A send to many recipients is not parallel and has no deadline of its own; a slow channel delays the recipients after
+  it.
+* No native image of `git-messaging` is built here.
