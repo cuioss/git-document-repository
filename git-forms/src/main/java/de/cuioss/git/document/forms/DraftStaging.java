@@ -142,7 +142,7 @@ final class DraftStaging {
             }
             document.putAll(Objects.requireNonNull(decoded.value()));
         }
-        Reserved.put(document, Reserved.STATE, call.transition().to());
+        Reserved.put(document, Reserved.STATE_KEY, call.transition().to());
         edits.add(new GitTreeEdit.Put(documentPath, context.codec().encode(document)));
         StoreResult<String> drafted = writer.draft(call.caller(), call.key(), edits, call.change().message());
         if (!drafted.isOk()) {

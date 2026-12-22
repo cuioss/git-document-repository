@@ -107,7 +107,7 @@ import org.jspecify.annotations.Nullable;
 final class TransitionStep implements SaveStep {
 
     /** The problem of a file whose reserved key is no mapping or holds a state that is no string. */
-    static final String NO_STATE = Reserved.KEY + ": no mapping, or its " + Reserved.STATE + " no string";
+    static final String NO_STATE = Reserved.KEY + ": no mapping, or its " + Reserved.STATE_KEY + " no string";
 
     /** The message of the violation of a link field whose target does not exist (GDR-FORMS-8). */
     static final String NO_SUCH_TARGET = "link: no such target";
@@ -304,22 +304,10 @@ final class TransitionStep implements SaveStep {
                     counterPath + ": behind the entries of the collection", null);
         }
         String draftDirectory = Objects.requireNonNull(layout.directory(unit).value(), "a key is a name segment");
-        String draftOutput = draftDirectory + "/" + DocumentLayout.OUTPUT_FILE;
         List<GitTreeEdit> further = new ArrayList<>();
         further.add(new GitTreeEdit.Delete(documentPath));
         further.add(new GitTreeEdit.Put(counterPath, COUNTER.encode(next)));
-        Map<String, String> moves = new LinkedHashMap<>();
-        for (String path : attempt.paths(draftDirectory)) {
-            if (path.equals(documentPath)) {
-                continue;
-            }
-            if (output.generates() && path.equals(draftOutput)) {
-                // the output is regenerated in the directory of the number; one the draft holds is not moved there
-                further.add(new GitTreeEdit.Delete(path));
-            } else {
-                moves.put(path, directory + path.substring(draftDirectory.length()));
-            }
-        }
+        Map<String, String> moves = relocated(attempt, draftDirectory, directory, further);
         Outcome outcome = checkedEdits(attempt, new Overlay(attempt, documentPath, content, null), content,
                 new Destination(unit, documentPath, assigned, directory + "/" + DocumentLayout.DOCUMENT_FILE, further,
                         moves),
@@ -332,6 +320,31 @@ final class TransitionStep implements SaveStep {
             }
         }
         return outcome;
+    }
+
+    /**
+     * The moves of the files of a draft's directory into the directory of its number: every file but the merged
+     * file, which the step writes itself. The generated output is regenerated in the directory of the number, so one
+     * the draft holds is deleted and not moved.
+     *
+     * @param attempt        the attempt
+     * @param draftDirectory the directory of the ULID draft key
+     * @param directory      the directory of the number
+     * @param further        the further edits of the step, which receive the deletion of a draft's output
+     * @return the moves, each from a path of the draft's directory to the same path below the directory of the number
+     */
+    private Map<String, String> relocated(Attempt attempt, String draftDirectory, String directory,
+            List<GitTreeEdit> further) {
+        String draftOutput = draftDirectory + "/" + DocumentLayout.OUTPUT_FILE;
+        Map<String, String> moves = new LinkedHashMap<>();
+        for (String path : attempt.paths(draftDirectory)) {
+            if (output.generates() && path.equals(draftOutput)) {
+                further.add(new GitTreeEdit.Delete(path));
+            } else if (!path.equals(documentPath)) {
+                moves.put(path, directory + path.substring(draftDirectory.length()));
+            }
+        }
+        return moves;
     }
 
     /**

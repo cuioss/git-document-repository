@@ -84,6 +84,9 @@ public final class DocumentLayout {
     /** The argument of the id of a document or entry, named in a refusal. */
     private static final String ID = "id";
 
+    /** The argument of the parts of a document, named in a refusal. */
+    private static final String PARTS = "parts";
+
     private final Kind kind;
     private final FormSchema schema;
 
@@ -272,7 +275,7 @@ public final class DocumentLayout {
     public FormsResult<Map<String, @Nullable Object>> join(Map<String, ?> document,
             Map<String, ? extends Map<String, ?>> parts) {
         Objects.requireNonNull(document, "document");
-        Objects.requireNonNull(parts, "parts");
+        Objects.requireNonNull(parts, PARTS);
         for (String property : parts.keySet()) {
             if (!schema.splitProperties().contains(property)) {
                 throw new IllegalArgumentException("parts: a property that is no split part");
@@ -382,7 +385,7 @@ public final class DocumentLayout {
          */
         public Split {
             Objects.requireNonNull(document, "document");
-            Objects.requireNonNull(parts, "parts");
+            Objects.requireNonNull(parts, PARTS);
             document = Collections.unmodifiableMap(new LinkedHashMap<>(document));
             parts = Collections.unmodifiableMap(new LinkedHashMap<>(parts));
         }

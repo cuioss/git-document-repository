@@ -495,7 +495,7 @@ class SaveStepTest {
 
     @Test
     @DisplayName("GDR-STORE-3: a move of a path that holds no file ends the save as MALFORMED, nothing pushed")
-    void moveOfAMissingFileIsMalformed(@Remote LocalRemote remote) throws Exception {
+    void moveOfAMissingFileIsMalformed(@Remote LocalRemote remote) {
         var key = key();
         var target = StoreReferences.target(key);
         var directory = word() + "a";
@@ -524,7 +524,7 @@ class SaveStepTest {
 
     @Test
     @DisplayName("GDR-STORE-3: a move that shares a path with an edit or another move ends the save as MALFORMED")
-    void moveNamingAPathTwiceIsMalformed(@Remote LocalRemote remote) throws Exception {
+    void moveNamingAPathTwiceIsMalformed(@Remote LocalRemote remote) {
         var key = key();
         var target = StoreReferences.target(key);
         var first = word() + "a";

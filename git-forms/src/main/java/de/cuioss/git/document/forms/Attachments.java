@@ -78,6 +78,9 @@ public final class Attachments {
     /** The most rewrites of {@value DocumentLayout#DOCUMENT_FILE} of one call after its first draft write. */
     static final int REWRITES = 3;
 
+    /** The argument of an attached file, named in a refusal. */
+    private static final String ATTACHMENT = "attachment";
+
     private final StoreWriter writer;
     private final Kind kind;
     private final DocumentLayout layout;
@@ -170,7 +173,7 @@ public final class Attachments {
     public FormsResult<String> detach(Caller caller, DocumentKey key, Attachment attachment, String message) {
         Objects.requireNonNull(caller, "caller");
         requireCollection(key);
-        Objects.requireNonNull(attachment, "attachment");
+        Objects.requireNonNull(attachment, ATTACHMENT);
         Objects.requireNonNull(message, "message");
         StoreResult<String> pseudonym = writer.pseudonym(caller);
         if (!pseudonym.isOk()) {
@@ -195,7 +198,7 @@ public final class Attachments {
      */
     public FormsResult<BinaryContent> open(DocumentKey key, Attachment attachment, String at) {
         requireCollection(key);
-        Objects.requireNonNull(attachment, "attachment");
+        Objects.requireNonNull(attachment, ATTACHMENT);
         Objects.requireNonNull(at, "at");
         StoreResult<BinaryContent> opened = writer.binaries().open(key, path(key, attachment), at);
         return opened.isOk() ? FormsResult.ok(Objects.requireNonNull(opened.value())) : FormsResult.passOn(opened);
@@ -212,7 +215,7 @@ public final class Attachments {
      */
     public String path(DocumentKey key, Attachment attachment) {
         requireCollection(key);
-        Objects.requireNonNull(attachment, "attachment");
+        Objects.requireNonNull(attachment, ATTACHMENT);
         return Objects.requireNonNull(
                 layout.file(key.id(), attachment.id(), attachment.extension().orElse(null)).value(),
                 "a key holds a valid name segment, an attached file a ULID and an extension of its form");
@@ -295,16 +298,16 @@ public final class Attachments {
     private static void putEntry(Map<String, @Nullable Object> document, Attachment attachment) {
         Map<String, @Nullable Object> files = Reserved.files(document);
         files.put(attachment.id(), attachment.entry());
-        Reserved.put(document, Reserved.FILES, files);
+        Reserved.put(document, Reserved.FILES_KEY, files);
     }
 
     private static void removeEntry(Map<String, @Nullable Object> document, String id) {
         Map<String, @Nullable Object> files = Reserved.files(document);
         files.remove(id);
         if (files.isEmpty()) {
-            Reserved.remove(document, Reserved.FILES);
+            Reserved.remove(document, Reserved.FILES_KEY);
         } else {
-            Reserved.put(document, Reserved.FILES, files);
+            Reserved.put(document, Reserved.FILES_KEY, files);
         }
     }
 

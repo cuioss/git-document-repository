@@ -16,6 +16,7 @@
 package de.cuioss.git.document.forms;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -28,7 +29,7 @@ import org.jspecify.annotations.Nullable;
  * which the library keeps what it writes itself into the data of a document, outside the names a schema declares.
  * <p>
  * The value of the key is a mapping, the block. In {@value DocumentLayout#DOCUMENT_FILE} the block holds
- * {@code gdr.state}, the current state of the workflow, and {@value #FILES}, the attached files by their ULID
+ * {@code gdr.state}, the current state of the workflow, and {@value #FILES_KEY}, the attached files by their ULID
  * ({@link Attachment}); in the file of a split part it holds {@code gdr.completion}, the completion of the stage of
  * that part. A schema declares no property of that name ({@link FormSchema#parse(String, byte[])} refuses one), and the
  * validator never sees the block ({@link #without}); a template and a condition see the data with it. A block that is
@@ -40,10 +41,10 @@ final class Reserved {
     static final String KEY = DocumentLayout.RESERVED_KEY;
 
     /** The key of the current state in the block of {@value DocumentLayout#DOCUMENT_FILE}. */
-    static final String STATE = "state";
+    static final String STATE_KEY = "state";
 
     /** The key of the attached files in the block of {@value DocumentLayout#DOCUMENT_FILE}. */
-    static final String FILES = "files";
+    static final String FILES_KEY = "files";
 
     private Reserved() {
     }
@@ -88,11 +89,11 @@ final class Reserved {
      * A mutable copy of the attached files of {@value DocumentLayout#DOCUMENT_FILE} by their ULID.
      *
      * @param data the decoded file
-     * @return the copy of {@value #FILES} of the block, empty when the block holds none as a mapping
+     * @return the copy of {@value #FILES_KEY} of the block, empty when the block holds none as a mapping
      */
     static Map<String, @Nullable Object> files(Map<?, ?> data) {
         Map<String, @Nullable Object> files = new LinkedHashMap<>();
-        if (get(data, FILES) instanceof Map<?, ?> held) {
+        if (get(data, FILES_KEY) instanceof Map<?, ?> held) {
             held.forEach((id, entry) -> files.put((String) id, entry));
         }
         return files;
@@ -146,10 +147,10 @@ final class Reserved {
         if (!(data.get(KEY) instanceof Map<?, ?> block)) {
             return Optional.empty();
         }
-        if (!block.containsKey(STATE)) {
+        if (!block.containsKey(STATE_KEY)) {
             return Optional.of(initialState);
         }
-        return block.get(STATE) instanceof String state ? Optional.of(state) : Optional.empty();
+        return block.get(STATE_KEY) instanceof String state ? Optional.of(state) : Optional.empty();
     }
 
     /**
@@ -158,14 +159,14 @@ final class Reserved {
      *
      * @param data  the data of a document joined with its parts
      * @param parts the split properties of the schema
-     * @return the data themselves when they hold no block, otherwise a copy without it; a part is copied only when it
-     *         holds a block
+     * @return a read-only view of the data when they hold no block, otherwise a copy without it; a part is copied only
+     *         when it holds a block
      */
-    static Map<String, ?> without(Map<String, ?> data, Collection<String> parts) {
+    static Map<String, @Nullable Object> without(Map<String, ?> data, Collection<String> parts) {
         boolean inParts = parts.stream()
                 .anyMatch(part -> data.get(part) instanceof Map<?, ?> held && held.containsKey(KEY));
         if (!data.containsKey(KEY) && !inParts) {
-            return data;
+            return Collections.unmodifiableMap(data);
         }
         Map<String, @Nullable Object> visible = new LinkedHashMap<>(data);
         visible.remove(KEY);

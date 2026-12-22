@@ -144,7 +144,7 @@ public record Attachment(String id, String name, String mediaType, long size) {
      */
     public static FormsResult<List<Attachment>> list(Map<String, ?> data) {
         Objects.requireNonNull(data, "data");
-        @Nullable Object files = Reserved.get(data, Reserved.FILES);
+        @Nullable Object files = Reserved.get(data, Reserved.FILES_KEY);
         if (files == null) {
             return FormsResult.ok(List.of());
         }

@@ -19,7 +19,6 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -247,7 +246,7 @@ class ReservedKeyTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-3: the data without the block is the data itself when it holds none")
+        @DisplayName("GDR-FORMS-3: the data without the block equal the data when they hold none")
         void without() {
             Map<String, Object> plain = Map.of("title", "First", "details", Map.of("reason", "late"));
             Map<String, Object> marked = Map.of("title", "First", "gdr", Map.of("state", "draft"),
@@ -255,7 +254,7 @@ class ReservedKeyTest {
                     "address", Map.of("gdr", "kept"));
 
             assertAll(
-                    () -> assertSame(plain, Reserved.without(plain, List.of("details")), "nothing to leave out"),
+                    () -> assertEquals(plain, Reserved.without(plain, List.of("details")), "nothing to leave out"),
                     () -> assertEquals(Map.of("title", "First", "details", Map.of("reason", "late"),
                                     "address", Map.of("gdr", "kept")), Reserved.without(marked, List.of("details")),
                             "the block of the document and of the split part, not a key of another mapping"));

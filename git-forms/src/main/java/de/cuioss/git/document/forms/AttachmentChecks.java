@@ -40,7 +40,7 @@ import org.jspecify.annotations.Nullable;
 final class AttachmentChecks {
 
     /** The pointer of the attached files in the data. */
-    static final String POINTER = "/" + Reserved.KEY + "/" + Reserved.FILES;
+    static final String POINTER = "/" + Reserved.KEY + "/" + Reserved.FILES_KEY;
 
     /** The message of files that are no mapping, and of an entry that is no entry of an attached file. */
     static final String NOT_AN_ENTRY = "attachment: not an entry of a name, a media type and a size by its ULID";
@@ -64,7 +64,7 @@ final class AttachmentChecks {
     static List<Violation> violations(Map<String, ?> data, Collection<String> files) {
         List<Violation> violations = new ArrayList<>();
         Set<String> unnamed = new LinkedHashSet<>(files);
-        @Nullable Object held = Reserved.get(data, Reserved.FILES);
+        @Nullable Object held = Reserved.get(data, Reserved.FILES_KEY);
         if (held != null && !(held instanceof Map<?, ?>)) {
             return List.of(new Violation(POINTER, NOT_AN_ENTRY));
         }

@@ -72,11 +72,11 @@ final class StateMerge {
             takeChanged(files, draftFiles, baseFiles, ids);
         }
         Map<String, @Nullable Object> block = tip == null ? new LinkedHashMap<>() : Reserved.block(tip);
-        block.put(Reserved.STATE, state);
+        block.put(Reserved.STATE_KEY, state);
         if (files.isEmpty()) {
-            block.remove(Reserved.FILES);
+            block.remove(Reserved.FILES_KEY);
         } else {
-            block.put(Reserved.FILES, files);
+            block.put(Reserved.FILES_KEY, files);
         }
         result.put(Reserved.KEY, block);
         return result;

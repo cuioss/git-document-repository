@@ -1105,7 +1105,6 @@ class StoreIndexTest {
         void throwingContributorHoldsBackOneNewDocumentOnMain(@Remote LocalRemote remote) throws Exception {
             var layout = layout(remote.repository());
             var poison = content();
-            var changed = content();
             var failing = value(DocumentKey.of(layout.documents(), Ulid.next()));
             var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
             Map<String, String> otherFiles = Map.of(path(other, ".json"), content());
@@ -1125,6 +1124,46 @@ class StoreIndexTest {
                 var callsAfterRetry = fixture.recorder().calls();
                 var mainAfterRetry = fixture.index().commitId(StoreReferences.MAIN);
                 var entriesAfterRetry = fixture.entries(StoreReferences.MAIN, layout.documents());
+
+                assertAll(
+                        () -> assertEquals(poison, failure.getMessage(), "the contributor's own exception"),
+                        () -> assertEquals(Optional.of(layout.mainTip().name()), mainAfterFailure,
+                                "the previous index stays published after the failure"),
+                        () -> assertEquals(List.of(), value(nothingMoved), "the next fetch moves nothing"),
+                        () -> assertEquals(1, Collections.frequency(callsAfterRetry, failing),
+                                "the contributor is called once for the failing content"),
+                        () -> assertEquals(Optional.of(outside.name()), mainAfterRetry,
+                                "main is published at its new tip by the next operation"),
+                        () -> assertEquals(entry(otherFiles), entriesAfterRetry.get(other),
+                                "with the other new document"),
+                        () -> assertFalse(entriesAfterRetry.containsKey(failing),
+                                "the failing new document stays out"));
+            }
+        }
+
+        /**
+         * The document {@link #throwingContributorHoldsBackOneNewDocumentOnMain} holds back, on a main that moves
+         * again: the finalize of another document is a new commit of the source, which calls the contributor once
+         * more; while main stays there, the document is skipped; a changed content of the document indexes it.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: a finalize of another document retries the held-back document once; changed content indexes it")
+        void finalizeOfAnotherDocumentRetriesTheHeldBackDocument(@Remote LocalRemote remote) throws Exception {
+            var layout = layout(remote.repository());
+            var poison = content();
+            var changed = content();
+            var failing = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            Map<String, String> otherFiles = Map.of(path(other, ".json"), content());
+
+            try (var fixture = open(remote, layout)) {
+                fixture.recorder().poison = poison;
+                commit(remote.repository(), StoreReferences.MAIN,
+                        merged(merged(layout.main(), otherFiles), Map.of(path(failing, ".json"), poison)),
+                        layout.mainTip());
+                var writer = fixture.writer();
+                assertThrows(IllegalStateException.class, writer::fetch, "the first refresh records the document");
+                assertDoesNotThrow(writer::fetch, "the next operation publishes main without the document");
                 fixture.recorder().reset();
                 var caller = persons.caller(pseudonym());
                 var otherDocument = layout.working();
@@ -1143,18 +1182,6 @@ class StoreIndexTest {
                 value(writer.finalizeVersion(persons.caller(author), ATTESTATION, failing));
 
                 assertAll(
-                        () -> assertEquals(poison, failure.getMessage(), "the contributor's own exception"),
-                        () -> assertEquals(Optional.of(layout.mainTip().name()), mainAfterFailure,
-                                "the previous index stays published after the failure"),
-                        () -> assertEquals(List.of(), value(nothingMoved), "the next fetch moves nothing"),
-                        () -> assertEquals(1, Collections.frequency(callsAfterRetry, failing),
-                                "the contributor is called once for the failing content"),
-                        () -> assertEquals(Optional.of(outside.name()), mainAfterRetry,
-                                "main is published at its new tip by the next operation"),
-                        () -> assertEquals(entry(otherFiles), entriesAfterRetry.get(other),
-                                "with the other new document"),
-                        () -> assertFalse(entriesAfterRetry.containsKey(failing),
-                                "the failing new document stays out"),
                         () -> assertEquals(poison, retried.getMessage(), "the retry throws the contributor's exception"),
                         () -> assertEquals(1, Collections.frequency(callsOfFinalize, failing),
                                 "a new commit of main retries the failing document once"),

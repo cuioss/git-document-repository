@@ -182,15 +182,6 @@ final class ListenerDispatch implements StoreEvents.Observer {
     }
 
     /**
-     * Whether the current thread must not wait for the lock of a subscription: inside a listener call, whose own
-     * subscription another thread may wait for, and inside a call of an index, whose lock the listener that holds the
-     * subscription may wait for with an operation of its own.
-     */
-    private boolean neverWaits() {
-        return inCallback() || insideIndex.get().getAsBoolean();
-    }
-
-    /**
      * Subscribes a listener to a branch, starting at the tip the branch has in the clone now, or at the tips of every
      * branch when the clone does not hold it. The subscription is registered first and its start read after, both
      * under its lock, so an event emitted meanwhile is delivered against that start once it is fixed.
@@ -486,6 +477,15 @@ final class ListenerDispatch implements StoreEvents.Observer {
         private List<ObjectId> delivered = List.of();
 
         private volatile boolean closed;
+
+        /**
+         * Whether the current thread must not wait for the lock of a subscription: inside a listener call, whose own
+         * subscription another thread may wait for, and inside a call of an index, whose lock the listener that holds the
+         * subscription may wait for with an operation of its own.
+         */
+        private boolean neverWaits() {
+            return inCallback() || insideIndex.get().getAsBoolean();
+        }
 
         /**
          * The number of the last exception that left a call of its listener, drawn from {@link #failures} in a finally
