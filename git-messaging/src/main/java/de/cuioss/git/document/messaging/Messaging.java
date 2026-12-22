@@ -149,14 +149,6 @@ public final class Messaging {
     }
 
     /**
-     * Picks the one candidate of every mapped channel id.
-     *
-     * @param mapping    the channel id of each mapped type
-     * @param candidates the candidate channels
-     * @return {@link StoreOutcome#OK} with the channel of each mapped type, or {@link StoreOutcome#MALFORMED} when the
-     *         id of a candidate cannot be read, or when no candidate or more than one candidate carries a mapped id
-     */
-    /**
      * Reads the id of a candidate. A candidate comes from outside the module, so its {@code id()} may return
      * {@code null} against its contract; an exception it throws propagates.
      *
@@ -168,6 +160,14 @@ public final class Messaging {
         return Optional.ofNullable(idOf.apply(candidate));
     }
 
+    /**
+     * Picks the one candidate of every mapped channel id.
+     *
+     * @param mapping    the channel id of each mapped type
+     * @param candidates the candidate channels
+     * @return {@link StoreOutcome#OK} with the channel of each mapped type, or {@link StoreOutcome#MALFORMED} when the
+     *         id of a candidate cannot be read, or when no candidate or more than one candidate carries a mapped id
+     */
     private static StoreResult<Map<CommunicationType, MessageChannel>> select(Map<CommunicationType, String> mapping,
             List<MessageChannel> candidates) {
         // the id of every candidate is read once, keyed by the instance; an instance given twice is one candidate
