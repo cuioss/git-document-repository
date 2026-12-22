@@ -267,6 +267,14 @@ public final class StoreIndex<E> implements AutoCloseable {
      */
     private final Map<String, Map<DocumentKey, Failure>> failures = new HashMap<>();
 
+    /**
+     * The recorded documents whose contributor completed in the refresh that runs, by source reference: their records
+     * are dropped once that refresh has published its index. A refresh that another document ends publishes nothing
+     * and leaves these records, so the next refresh calls the contributor again for a document no changed path names.
+     * Read and written only under the lock of the index, as {@link #failures}.
+     */
+    private final Map<String, Set<DocumentKey>> accepted = new HashMap<>();
+
     /** Whether the last refresh failed, so the index may lag behind the clone until a refresh succeeds. */
     private volatile boolean stale;
 
@@ -522,8 +530,9 @@ public final class StoreIndex<E> implements AutoCloseable {
      * dropped. Each source is read in isolation: one that cannot be read keeps its previous entries, or stays out when
      * it is new, is logged by its class and marks the index stale; the others are published fresh. A document recorded
      * as failed is skipped while its content is unchanged, keeping its previous entry; a record is dropped when a
-     * source is read at a commit that holds other files for its document, or none ({@link #read}), and the records of
-     * a source whose branch is gone are dropped before any contributor is called.
+     * source is read at a commit that holds other files for its document, or none ({@link #read}), when the refresh
+     * that called its contributor again with success has published its index, and the records of a source whose
+     * branch is gone are dropped before any contributor is called.
      * <p>
      * An exception a contributor throws is not caught: its document is recorded ({@link #contributeRecorded}), the
      * previous index stays published and is marked stale, and the exception propagates.
@@ -536,6 +545,7 @@ public final class StoreIndex<E> implements AutoCloseable {
         try {
             // reset before the references are read: a move nested from here on overtakes this refresh
             movedDuringRefresh = false;
+            accepted.clear();
             Map<String, Source<E>> before = current.get();
             Map<String, Source<E>> next = new HashMap<>();
             List<PresentSource> present = new ArrayList<>();
@@ -558,9 +568,12 @@ public final class StoreIndex<E> implements AutoCloseable {
                 }
             }
             current.set(Map.copyOf(next));
+            // the entries of the accepted retries are published: only now their records go
+            accepted.forEach((source, keys) -> keys.forEach(key -> forget(source, key)));
             stale = unread || movedDuringRefresh;
             published = true;
         } finally {
+            accepted.clear();
             if (!published) {
                 // an IOException of the references or an exception of a contributor: the previous index stays
                 // published, and the next save, finalize or fetch of the writer retries
@@ -780,7 +793,8 @@ public final class StoreIndex<E> implements AutoCloseable {
      * record matched here holds the files the document has at that commit. The call runs in a {@code try}/{@code
      * finally} with a completion flag: when it does not complete, the {@code finally} records the document with its
      * blob ids and the commit before the exception, which is not caught, leaves the refresh; when it completes, the
-     * record of the document is dropped, so a content that the contributor accepts clears it.
+     * record of the document is dropped once the refresh has published its index ({@link #accepted}), so a content
+     * that the contributor accepts clears it, and a refresh that another document ends calls the contributor again.
      *
      * @param previous the entry the document had on the source before, returned when it is skipped; {@code null} when
      *                 it had none
@@ -805,7 +819,9 @@ public final class StoreIndex<E> implements AutoCloseable {
             return value;
         } finally {
             if (completed) {
-                forget(source, key);
+                if (recorded != null) {
+                    accepted.computeIfAbsent(source, s -> new HashSet<>()).add(key);
+                }
             } else {
                 failures.computeIfAbsent(source, s -> new HashMap<>()).put(key,
                         new Failure(Map.copyOf(blobs), commit.copy()));
