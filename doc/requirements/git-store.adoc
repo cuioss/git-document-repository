@@ -26,7 +26,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-1[GDR-STORE-1].
 * The push refspec must carry `refs/heads/*`, the Git tags and `refs/notes/*`, never `refs/drafts/*`.
 * The store must list a user's drafts.
 
-NOTE: <<GDR-STORE-25>> moves this list to a finder. The method `StoreWriter.drafts` stays until PLAN-19 implements it.
+NOTE: <<GDR-STORE-25>> moves this list to a finder. The method `StoreWriter.drafts` stays until PLAN-20 implements it.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2].
 
@@ -258,7 +258,6 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-18[GDR-STORE-18].
 ** the pseudonym of an authority and a subject;
 ** the entry of a pseudonym (name, memberships, pairs of team and role, contacts, initials and a reference to an
    image), or a former-member marker with the memberships the provider still knows, possibly none;
-** the pseudonyms holding a role in a team;
 ** the image of a pseudonym, as a stream (xref:git-directory.adoc#GDR-DIR-17[GDR-DIR-17]); a provider without images
    answers it as not found.
 * `entry` must answer a pseudonym without an entry with the passed-on `NOT_FOUND`, and a text outside the provider's
@@ -275,10 +274,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-18[GDR-STORE-18].
 * Outside the provider's own entries, the store must write no data from the provider into a repository except
   pseudonyms.
 
-NOTE: The unbound entries holding a membership are no longer part of the interface. Until PLAN-19 the provider `git`
-offers them as `unbound(memberships)` (xref:git-directory.adoc#GDR-DIR-3[GDR-DIR-3]). The person search of
-<<GDR-STORE-24>> is where PLAN-19 provides them, together with the holders of a role in a team, which stay required
-here until then.
+NOTE: The holders of a role in a team and the unbound entries holding a membership are no operations of their own:
+the person search of <<GDR-STORE-24>> answers both.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19].
 
@@ -346,8 +343,6 @@ owner's decision D6 of 2026-12-08 and the owner's answers of 2026-12-08 on pagin
   xref:git-forms.adoc#GDR-FORMS-11[GDR-FORMS-11].
 * It must report every expected outcome as a result and throw for none.
 
-NOTE: Not met: design, implemented by PLAN-19.
-
 [#GDR-STORE-23]
 == GDR-STORE-23: Tag Criteria
 
@@ -365,8 +360,6 @@ and ADR-0010, owner's decision D5 of 2026-12-08 and the owner's decision of 2026
 * A finder must answer a criterion naming a tag of a tag catalog it cannot read as `UNAVAILABLE`, never as an unknown
   tag. The detail must name the criterion's position.
 
-NOTE: Not met: design, implemented by PLAN-19.
-
 [#GDR-STORE-24]
 == GDR-STORE-24: Person Search
 
@@ -381,10 +374,8 @@ Source: ADR-0010, owner's decision D3 of 2026-12-08.
 ** unbound entries;
 ** entries due for confirmation.
 * Each match, and the entry the directory returns for a pseudonym (<<GDR-STORE-19>>), must hold the person's tags.
-* The search must replace the holders of a role in a team of <<GDR-STORE-19>> and the unbound entries its NOTE names.
+* The search must answer the holders of a role in a team and the unbound entries the NOTE of <<GDR-STORE-19>> names.
 * A provider must answer a criterion it cannot evaluate, such as unbound entries, as `NOT_SUPPORTED`.
-
-NOTE: Not met: design, implemented by PLAN-19.
 
 [#GDR-STORE-25]
 == GDR-STORE-25: Draft Search
@@ -395,7 +386,7 @@ Source: ADR-0010, owner's decision of 2026-12-10.
   pseudonym.
 * That search must replace `StoreWriter.drafts`.
 
-NOTE: Not met: design, implemented by PLAN-19.
+NOTE: Not met: design, implemented by PLAN-20.
 
 [#GDR-STORE-26]
 == GDR-STORE-26: Allowed signers scoped by path

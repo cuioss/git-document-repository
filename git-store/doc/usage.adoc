@@ -672,6 +672,35 @@ resolves no target: `git-forms` checks the target of a link field
 (xref:../../git-forms/doc/usage.adoc#_link_documents_and_catalog_entries[Using `git-forms`, Link documents and catalog
 entries]).
 
+[#_search_persons]
+=== Search persons
+
+`PersonDirectory.find` returns the members a `PersonQuery` matches, in ascending order of their pseudonyms. A query
+record combines its criteria; a member matches when it satisfies each of them:
+
+[source,java]
+----
+var criteria = TagCriteria.anyOf("company:gip");
+var query = PersonQuery.tags(criteria).withAnyMembership(memberships).withSubTeams().withText(text)
+        .withBinding(PersonQuery.Binding.BOUND).withConfirmedBefore(date);
+
+StoreResult<List<PersonEntry.Member>> found = directory.find(query);
+----
+
+Source: `PersonQueryTest.combinesTheCriteria` for the query, `PersonQueryTest.providerAnswersNotSupported` for the call
+through the interface. `PersonQuery.all()` restricts nothing. `TagCriteria` holds the lists `allOf`, `anyOf` and
+`noneOf`; a member matches every list that is not empty.
+
+A search is a result, never an exception:
+
+* `MALFORMED` for a criterion the provider refuses, such as a text that is no tag reference or a tag no tag catalog
+  holds. The detail names the position, such as `tags.anyOf[0]`, and the rule, never the value.
+* `UNAVAILABLE` while the provider cannot read its source.
+* `NOT_SUPPORTED` for a criterion the provider cannot evaluate.
+
+What the provider `git` matches, its bound of the text and its tag catalogs:
+xref:../../git-directory/doc/usage.adoc#_search_persons[Using `git-directory`, Search persons].
+
 === Verify signatures and anchors from CI
 
 [source]
@@ -720,9 +749,9 @@ or version commit has no note of the provider (<<_findings_of_the_anchor_verific
 |`IMPRINT_MISMATCH`, `SIGNATURE_INVALID`, `CHAIN_BROKEN` |The `Finding.outcome()` of a `PROOF_REJECTED` finding, from
 the provider's `verify` of a stored proof; `SIGNATURE_INVALID` also for a note that is not base64
 (<<_findings_of_the_anchor_verification>>).
-|`NOT_SUPPORTED`, `MANAGED_BY_SOURCE` |No operation of `git-store` or of its providers raises them today: the
-`PersonDirectory` interface only reads. `NOT_SUPPORTED` is meant for a criterion of the person search a provider
-cannot evaluate (GDR-STORE-24, not yet implemented). To write persons, use the concrete provider, such as
+|`NOT_SUPPORTED`, `MANAGED_BY_SOURCE` |No operation of `git-store` or of the provider `git` raises them: the
+`PersonDirectory` interface only reads. `NOT_SUPPORTED` is the answer of a provider to a criterion of the person
+search it cannot evaluate (<<_search_persons>>). To write persons, use the concrete provider, such as
 `GitPersonDirectory`; over the operator's own source, the operator makes every change, an erasure included, there.
 |`PassedOn(CONFLICT)` |A conflicting save (`SaveResult.Conflicting` with the paths), a conflicting finalize merge, a
 draft write that lost every attempt, a draft expiry while another operation holds the repository, or a skipped garbage

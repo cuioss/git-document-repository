@@ -1111,18 +1111,26 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (!memberships.isOk()) {
             return new StoreResult<>(memberships.outcome(), null, memberships.detail());
         }
+        List<PersonIndex.Entry> candidates = Objects.requireNonNull(current).index()
+                .candidates(Objects.requireNonNull(memberships.value()), tags);
+        return StoreResult.ok(matching(candidates, query, source));
+    }
+
+    /** Returns the candidates that satisfy a query, each with the tags the person holds, in their order. */
+    private static List<PersonEntry.Member> matching(List<PersonIndex.Entry> candidates, PersonQuery query,
+            Catalogs source) {
+        @Nullable String text = query.text();
         @Nullable String folded = text == null ? null : SearchText.fold(text);
         List<PersonEntry.Member> matches = new ArrayList<>();
-        for (PersonIndex.Entry entry : Objects.requireNonNull(current).index()
-                .candidates(Objects.requireNonNull(memberships.value()), tags)) {
+        for (PersonIndex.Entry entry : candidates) {
             if (matches(entry, query, folded)) {
                 PersonEntry.Member member = holding(entry.member(), source);
-                if (tags.matches(member.tags())) {
+                if (query.tags().matches(member.tags())) {
                     matches.add(member);
                 }
             }
         }
-        return StoreResult.ok(List.copyOf(matches));
+        return List.copyOf(matches);
     }
 
     /** Tells whether an entry satisfies the binding, the confirmation date and the text of a query. */

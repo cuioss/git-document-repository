@@ -23,7 +23,9 @@ The module provides:
   (xref:doc/design.adoc#GDR-STORE-26[design], xref:doc/usage.adoc#_restrict_a_signing_key_to_paths[usage]);
 * the in-memory index the consumer fills, and post-commit listeners;
 * the anchoring, with `signed`, the store's own timestamp provider;
-* the person directory interface, through which the store resolves the author pseudonym of every write.
+* the person directory interface, through which the store resolves the author pseudonym of every write;
+* the search contract of the modules above it: `Finder`, the tag criteria and the query record of the person search
+  (xref:doc/design.adoc#GDR-STORE-22[design], xref:doc/usage.adoc#_search_persons[usage]).
 
 Every expected outcome is returned as a `StoreResult`, or a `SaveResult` for a save, never as an exception.
 
@@ -51,11 +53,18 @@ holds `store.binaries.max-size`
 |`FileSigningKeySource` |The built-in signing key source `file`: an OpenSSH Ed25519 key file
 |`AnchorProvider` |Service interface: obtains a proof that an object existed at a time, and verifies it
 |`SignedAnchorProvider` |The built-in anchor provider `signed`, the store's own timestamp
-|`PersonDirectory` |Service interface of the person directory: reads pseudonyms, entries, holders of a role and
-profile images; it has no write and answers no pair without an entry but for the save that writes it
-|`PersonEntry` |The entry of a pseudonym: `Member` (name, memberships, contacts, initials, image reference) or
+|`PersonDirectory` |Service interface of the person directory: reads pseudonyms, entries and profile images and is the
+`Finder` of its members over a `PersonQuery`; it has no write and answers no pair without an entry but for the save
+that writes it
+|`PersonEntry` |The entry of a pseudonym: `Member` (name, memberships, contacts, initials, image reference, tags) or
 `FormerMember`
 |`Membership` |A pair of team and role of a person entry
+|`Finder` |The search contract: one operation `find(query)` that returns the matches of a query record
+|`PersonQuery` |The query record of the person search: memberships with the option of the teams below, tag criteria, a
+text, the binding and the date of the last confirmation
+|`TagCriteria` |The tag criteria of a query record: the lists `allOf`, `anyOf` and `noneOf` of references
+`<catalog>:<id>`
+|`TagCatalog` |The declaration of a tag catalog: its name, what its tags apply to (`Carrier`) and its `Cardinality`
 |`StoreWriter` |The write path of one repository: drafts, save, finalize, expiry, fetch, anchoring, listeners. Its
 binary content is reached through `binaries()`. Also `repository()`, the bare clone it opened, and `heldBranches()` with
 its record `StoreWriter.HeldBranch`; its periodic fetch and due check are reached through `schedules()`

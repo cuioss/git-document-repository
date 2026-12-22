@@ -48,6 +48,8 @@ the application hands to `StoreConfiguration.from`:
 none of `role`, `team` and `communication-type`, unique), exactly one of `file` (a list file) and `directory` (one file `<id>.yaml` per
 entry), and `schema` (the JSON Schema of Draft 2020-12 every entry is validated against). Every path is relative to
 the root of the directory's repository.
+|`directory.catalogs[n].tag` |no |Makes the catalog a tag catalog: a mapping with `applies-to`, one or more of
+`persons`, `documents` and `entries`, and `cardinality`, `one` or `many`, both required (<<_declare_tag_catalogs>>).
 |`directory.confirmation-interval` |no |The confirmation interval of the bound entries, an ISO 8601 period as
 `java.time.Period.parse` reads it; absent disables the periodic confirmation.
 |===
@@ -124,7 +126,8 @@ subscribed. Before `attach`, every read is `UNAVAILABLE` with `directory: not at
 === Resolve a catalog reference
 
 `Catalogs.entry` resolves a reference `<catalog>:<id>` to a `CatalogEntry`: catalog, id, name, an optional
-description, the flag `retired`, an optional `parent` and the further fields of the entry:
+description, the flag `retired`, an optional `parent`, the texts per language, the display attributes and the further
+fields of the entry:
 
 [source,java]
 ----
@@ -141,6 +144,88 @@ check of `CatalogResolver`, answers `OK` with `true` for an existing entry, a re
 The built-in catalogs are `catalog/roles.yaml`, `catalog/teams.yaml` and `catalog/communication-types.yaml`; ids match
 `[A-Za-z0-9_-]+`.
 
+=== Write a catalog file
+
+The root of a list file is a mapping: the sequence `entries` and, optionally, the catalog's own `name`, `description`,
+the texts per language `names` and `descriptions`, and `order`. A root sequence is refused. A catalog of one file per
+entry keeps the same keys, without `entries`, in the file `catalog.meta.yaml` of its directory.
+
+[source,yaml]
+----
+# catalog/companies.yaml
+name: Company
+names:
+  de: Unternehmen
+order: [gip, acme]
+entries:
+  - id: acme
+    name: Acme
+  - id: gip
+    name: GIP
+    names:
+      de: GIP mbH
+    description: The operator
+    color: '#0969da'
+    icon: building
+----
+
+Source: `TagFixtures.COMPANIES`, read by `CatalogSearchTest`.
+
+* *Texts per language.* `names` and `descriptions` map a BCP 47 language tag to a text. The module chooses no language:
+  `entry.name("de")` and `entry.description("de")` answer the text of that language, written as in the file, and fall
+  back to the plain `name` and `description`; `Catalogs.texts(catalog)` returns the texts of the catalog itself the
+  same way (`CatalogSearchTest#shouldReadTextsPerLanguage`).
+* *Order.* The ids `order` lists come first, the other entries follow in id order; without `order`, id order.
+* *Display attributes.* Every entry may hold `color`, `#` and six hexadecimal digits, and `icon`, 1 to 64 characters of
+  `[a-z0-9-]`, read as `entry.display().color()` and `entry.display().icon()`; the module checks their syntax and
+  interprets neither (`CatalogSearchTest#shouldReadDisplayAttributes`). Quote a colour: an unquoted `#` starts a YAML
+  comment.
+* *Refusals.* A malformed language tag, a language twice, a blank text, an order naming no entry or an id twice, and a
+  `color` or `icon` of another syntax make the catalog unreadable: a resolution in it is `MALFORMED`, a search
+  `UNAVAILABLE`, and the file is logged with its path and the rule (`GIT_DIRECTORY-101`).
+
+=== List a catalog
+
+`Catalogs.find` lists the entries of a catalog for picking, in its declared order:
+
+[source,java]
+----
+var current = attached.catalogs().find(CatalogQuery.of(SKILL));
+var all = attached.catalogs().find(CatalogQuery.of(SKILL).withRetired());
+----
+
+Source: `CatalogSearchTest#shouldListCatalogWithAndWithoutRetiredEntries`, where `SKILL` is the catalog name `skill`.
+The retired entries are left out unless the query includes them. `withText(text)` restricts the list to the entries
+whose plain name or one of whose names per language contains the text, ignoring case and diacritics
+(`CatalogSearchTest#shouldFindByText`). A blank text and one longer than 128 characters are `MALFORMED` with
+`text: blank` or `text: longer than 128 characters`; a name that is no catalog is `MALFORMED` with
+`catalog: no catalog of the configuration`; an unreadable catalog is `UNAVAILABLE`. The text of a query reaches no
+detail and no log.
+
+[#_declare_tag_catalogs]
+=== Declare tag catalogs
+
+A tag catalog is an application catalog whose configuration item holds the mapping `tag`:
+
+[source,java]
+----
+section.put("catalogs", List.of(
+        catalog(COMPANY, COMPANIES_FILE, Map.of("applies-to", List.of("persons", "documents", "entries"),
+                "cardinality", "one")),
+        catalog(SKILL, SKILLS_FILE, Map.of("applies-to", List.of("persons"), "cardinality", "many")),
+        catalog(TOPIC, TOPICS_FILE, Map.of("applies-to", List.of("documents"), "cardinality", "many")),
+        catalog(SITE, SITES_FILE, null)));
+----
+
+Source: `TagFixtures.section`, whose `catalog(name, file, tag)` builds the item with `name`, `file`, `schema` and, when
+given, `tag`. Here a person holds at most one tag of `company` and any number of `skill`; `topic` does not apply to
+persons, and `site` is no tag catalog. `Catalogs.tagCatalogs()` returns the declarations and
+`Catalogs.tagCatalog(name)` one of them (`CatalogSearchTest#shouldExposeTagCatalogs`).
+
+A tag is an entry of the catalog, referenced as `<catalog>:<id>`, such as `company:gip`. Retire a tag instead of
+deleting it: persons that hold it keep it, and no write sets it anew. The module sets tags on persons only
+(<<_set_tags_of_a_person>>).
+
 === Declare the communication types
 
 The catalog `communication-type` names the types of contact a person may hold. The module ships none; the
@@ -150,6 +235,7 @@ match:
 
 [source,yaml]
 ----
+entries:
 - id: email
   name: E-mail
   pattern: '[^@\s]+@[^@\s]+'
@@ -211,23 +297,67 @@ the step to the save; a save without it, and a commit made outside the libraries
   answered the pseudonym it writes. The store calls it for the author of every write, so a
   user writes only once `create` or `bind` gave the pair an entry. The pair reaches the repository only as the subject
   hash, the SHA-256 over authority, a line feed and subject (xref:design.adoc#pseudonyms[Design, Pseudonyms]).
-* `entry(pseudonym)` returns a `PersonEntry`: a member with name, memberships, contacts, initials and the reference
-  of its image, or, for a pseudonym listed in `erasures.yaml`, a former member with the memberships recorded there. A
-  pseudonym without an entry is the passed-on `NOT_FOUND`.
-* `holders(team, role)` returns the pseudonyms holding a role in a team.
+* `entry(pseudonym)` returns a `PersonEntry`: a member with name, memberships, contacts, initials, the reference
+  of its image and its tags, or, for a pseudonym listed in `erasures.yaml`, a former member with the memberships
+  recorded there. A pseudonym without an entry is the passed-on `NOT_FOUND`.
+* `find(query)` returns the members a `PersonQuery` matches (<<_search_persons>>); the holders of a role in a team are
+  `find(PersonQuery.anyMembership(Set.of(new Membership(team, role))))` (`DirectoryFixtures.holdersOf`).
 * `image(pseudonym)` returns the profile image as a `BinaryContent` stream (<<_set_the_profile_image>>).
 
 `pseudonym`, `login`, `bind` and `create` refuse in one order: a directory that is not attached or stale answers
 `UNAVAILABLE` before any check of the input, then malformed input is `MALFORMED`, then the state of the directory
 decides (`GitPersonDirectoryTest#shouldAnswerUnavailableBeforeMalformedCreate` and its siblings for the other three).
 
+[#_search_persons]
+=== Search persons
+
+`find(PersonQuery)` returns the current entries, bound and unbound, that satisfy every criterion of the query, each
+with its tags, in ascending order of the pseudonyms. Every person of `company:gip`, prefilled entries included, is one
+call, and a membership narrows it:
+
+[source,java]
+----
+var ofGip = attached.directory().find(PersonQuery.tags(TagCriteria.allOf(GIP)));
+var champions = attached.directory().find(PersonQuery.tags(TagCriteria.allOf(GIP))
+        .withAnyMembership(Set.of(PAYMENTS_CHAMPION)));
+----
+
+Source: `PersonSearchTest#shouldFindEveryPersonOfACompany`, where `GIP` is the reference `company:gip` and
+`PAYMENTS_CHAMPION` a `Membership` of team and role.
+
+[cols="1,3"]
+|===
+|Criterion |Use
+
+|`PersonQuery.anyMembership(memberships)` |the persons holding one of the memberships; `withSubTeams()` also matches
+the teams below a named team along `parent` (`PersonSearchTest#shouldMatchSubTeamsOnRequest`)
+|`PersonQuery.tags(criteria)` |`TagCriteria.allOf`, `anyOf` and `noneOf` over the tags a person holds
+(`PersonSearchTest#shouldCombineTagCriteria`)
+|`PersonQuery.text(text)` |the persons whose name or initials contain the text, ignoring case and diacritics; at most
+128 characters (`PersonSearchTest#shouldFindByText`)
+|`withBinding(PersonQuery.Binding.UNBOUND)` |the prefilled entries; `BOUND` the bound ones
+|`PersonQuery.confirmedBefore(date)` |the bound entries last confirmed before the date (<<_periodic_confirmation>>)
+|===
+
+The `with…` methods combine the criteria in one query. A refused criterion is a result and never an empty list:
+
+* `MALFORMED` with `text: blank` or `text: longer than 128 characters`;
+* `MALFORMED` with the position of a tag criterion and its rule, such as `tags.allOf[0]: no entry of its tag catalog`,
+  for a text that is no reference, a catalog that is no tag catalog for persons or an id the catalog does not hold;
+* `UNAVAILABLE` for a tag whose catalog cannot be read, and for a tag criterion or `withSubTeams()` while the catalogs
+  are stale.
+
+No detail and no log record carries the text or a tag of a query. A membership names its team as the entries record
+it, `team:payments` or a bare id; `withSubTeams()` names the teams below in the same form.
+
 === First login
 
 . Call `login(authority, subject)`. It answers `OK` with the pseudonym for a bound pair and `ENTRY_REQUIRED`
   otherwise; then it holds a new pseudonym for the pair in memory, the only place one is created for a pair. The held
   pseudonym is not returned and authors nothing but the `create` that ends this first login.
-. On `ENTRY_REQUIRED`, create a bound entry or bind a prefilled one found among `unbound(memberships)`, *before the
-  first write of the pair*: until then the directory refuses the pair, and so the store refuses every draft, save and
+. On `ENTRY_REQUIRED`, create a bound entry or bind a prefilled one found among the binding candidates,
+  `find(PersonQuery.anyMembership(memberships).withBinding(PersonQuery.Binding.UNBOUND))`
+  (`DirectoryFixtures.unboundHolding`), *before the first write of the pair*: until then the directory refuses the pair, and so the store refuses every draft, save and
   finalize of it with `pseudonym: the pair has no entry`, nothing written. A create:
 +
 [source,java]
@@ -285,10 +415,12 @@ authored under the pseudonym it writes. An application calls `create` or `bind` 
 An administrator prepares entries for a first login to bind:
 
 * `saveUnbound(administrator, attestation, name, memberships, contacts)` saves an unbound entry with initials
-  assigned and returns its new pseudonym.
-* `save(administrator, attestation, member)` changes the name, the memberships and the contacts of an entry that is
-  still unbound and returns the entry as written. A bound entry is `REFUSED` with `entry: bound`: its name and
-  memberships stay fixed; its contacts, initials and image change by their own writes (<<_set_contacts>>).
+  assigned and returns its new pseudonym; with a further list `tags` it also writes the tags of the entry
+  (<<_set_tags_of_a_person>>).
+* `save(administrator, attestation, member)` changes the name, the memberships, the contacts and the tags of an entry
+  that is still unbound and returns the entry as written. A bound entry is `REFUSED` with `entry: bound`: its name and
+  memberships stay fixed; its contacts, initials and image change by their own writes (<<_set_contacts>>), its tags
+  with a confirmation.
 
 [source,java]
 ----
@@ -308,12 +440,24 @@ application passes the caller of the administrator's own entry, which must be bo
 
 With `directory.confirmation-interval` set:
 
-. `unconfirmed()` lists the bound entries whose `confirmed` date lies more than the interval before today.
-. `confirm(pseudonym, caller, attestation)` sets it to today, keeping every other line of the file:
+. `confirmationDueBefore()` returns the date a confirmation is due before, today less the interval, and the person
+  search lists the bound entries last confirmed before it:
 +
 [source,java]
 ----
-var before = value(persons.unconfirmed());
+Optional<LocalDate> dueBefore = persons.confirmationDueBefore();
+if (dueBefore.isEmpty()) {
+    return StoreResult.ok(List.of());
+}
+return pseudonyms(persons.find(PersonQuery.confirmedBefore(dueBefore.get())));
+----
++
+Source: `DirectoryFixtures.dueForConfirmation`, which `ConfirmationTest` lists the due entries with; `pseudonyms` maps
+the matches to their pseudonyms.
+. `confirm(pseudonym, caller, attestation)` sets `confirmed` to today, keeping every other line of the file:
++
+[source,java]
+----
 var confirmed = persons.confirm(due, caller(subject), attestation());
 ----
 +
@@ -322,6 +466,7 @@ bound to `due`.
 
 `confirm(pseudonym, caller, attestation, contacts)` confirms the contacts as well: the same commit sets `confirmed` and
 replaces the contacts with those given, checked as in <<_set_contacts>> (`ContactWritesTest`, `ConfirmationTest`).
+`confirm(pseudonym, caller, attestation, contacts, tags)` also replaces the tags (<<_set_tags_of_a_person>>).
 
 A confirmation that changes nothing writes no commit: one on the day the entry was last confirmed, without contacts or
 with the contacts the entry holds, changes no file, also for an entry file an operator extended or wrote by hand with
@@ -329,8 +474,8 @@ values in another form, such as unquoted. A confirmation with
 changed contacts writes its commit on that day as well, and an entry written by hand without initials gets them, which
 is then a commit too. Its attestation is checked all the same: one without a required trailer is `MALFORMED`.
 
-Without the interval, `unconfirmed()` lists nothing. The module schedules nothing: the application decides when to
-list and how to ask.
+Without the interval, `confirmationDueBefore()` is empty and no entry is due. The module schedules nothing: the
+application decides when to list and how to ask.
 
 === Erasure
 
@@ -385,6 +530,48 @@ make it `UNAVAILABLE` with `contacts: the communication types are not available 
 (`ContactWritesTest#shouldBeUnavailableWhenCatalogsDetachBeforeAnAttempt`).
 
 [[_set_the_profile_image]]
+[#_set_tags_of_a_person]
+=== Set tags of a person
+
+A person entry holds tags of the tag catalogs that apply to `persons` (<<_declare_tag_catalogs>>). Three attested
+writes set them, each writing exactly the list it is given:
+
+[source,java]
+----
+String pseudonym = value(recorded(persons.saveUnbound(administrator, attestation(), word(), MEMBERSHIPS,
+        List.of(), List.of(secret, JAVA, AUDIT))));
+var saved = value(recorded(persons.save(administrator, attestation(), changed(pseudonym, AUDIT, GIP))));
+----
+
+Source: `PersonTagWritesTest#shouldWriteTagsOfPrefilledEntry`, where `secret`, `JAVA`, `AUDIT` and `GIP` are tag
+references and `changed(pseudonym, tags…)` builds the `PersonEntry.Member` to save.
+
+[source,java]
+----
+String confirmed = value(recorded(persons.confirm(pseudonym, pair, attestation(), contacts,
+        List.of(GIP, JAVA))));
+----
+
+Source: `PersonTagWritesTest#shouldConfirmWithTags`; `pair` is the `Caller` of the person, and an administrator may
+confirm as well.
+
+* *Who sets what.* `saveUnbound` and `save` set the tags of a prefilled entry, the confirmation those of a bound one. A
+  first login (`create`) takes no tags, and `bind` keeps the tags of the prefilled entry
+  (`PersonTagWritesTest#shouldKeepTagsOnBind`). Every write that takes no tags keeps them as stored.
+* *The check.* A tag must be an entry of a tag catalog that applies to `persons`, stand once, and be the only one of a
+  catalog of the cardinality `one`. A retired tag stays with a person that holds it and is refused for anyone else.
+  A refusal is `MALFORMED` naming the position and the rule, such as `tags[1]: a retired tag`, never the tag, and
+  writes nothing (`PersonTagWritesTest#shouldRefuseTagAsResult`).
+* *Catalogs that cannot be read.* A write that sets tags is `UNAVAILABLE` while the tag catalog is unreadable or the
+  catalogs are stale; a write without tags proceeds.
+* *Reading.* `PersonEntry.Member.tags()` returns the tags the person holds. A stored tag that is invalid, by a later
+  change of the configuration or of the catalog or by an edit by hand, is ignored: neither returned nor matched, the
+  entry otherwise unchanged. A tag whose catalog cannot be read for now is returned unchecked.
+* *Erasure.* An erasure removes the tags with the entry; `erasures.yaml` records none
+  (`PersonTagWritesTest#shouldDropTagsOnErasure`).
+
+A tag of a person is personal data: no detail, log record or commit message carries one. No right derives from a tag.
+
 === Set the profile image
 
 `saveImage(author, attestation, pseudonym, content, length)` stores a PNG, JPEG or WebP image of at most 256 KiB and
@@ -447,9 +634,9 @@ attested write.
 Every write takes the application's `Attestation` and saves onto `main` of the persons' repository, the trailer
 `Actor` naming the author: for `create` and `bind` the pair's own pseudonym, for the administrator writes, `confirm`,
 `saveContacts`, `saveImage`, `removeImage` and `saveInitials` the pseudonym the writer resolves for the `Caller`
-passed. Hold the instance as `GitPersonDirectory` to write and to list the binding candidates (`unbound`): the
-`PersonDirectory` interface of `git-store` only reads (`id`, `pseudonym`, `entry`, `holders`, `image`) and declares no
-write.
+passed. Hold the instance as `GitPersonDirectory` to write and to compute the date a confirmation is due before
+(`confirmationDueBefore`): the `PersonDirectory` interface of `git-store` only reads (`id`, `pseudonym`, `entry`,
+`find`, `image`) and declares no write.
 
 == Outcomes
 
@@ -492,8 +679,8 @@ exception of a read propagates unchanged:
 === `UNAVAILABLE` after a failed read, and when it clears
 
 After a read of a new commit of `main` failed, as a result or by an exception, the instance fails closed: it serves no
-value of the former tip as current. Every read answers the passed-on `UNAVAILABLE`, `pseudonym`, `entry`, `holders`
-and `image` of the person directory and `resolve` and `entry` of the catalogs alike, and so do `login`, `bind` and
+value of the former tip as current. Every read answers the passed-on `UNAVAILABLE`, `pseudonym`, `entry`, `find`
+and `image` of the person directory and `resolve`, `entry`, `find` and `texts` of the catalogs alike, and so do `login`, `bind` and
 `create`, before they check their input:
 
 [source,java]
@@ -528,6 +715,9 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
 * A rewind or deletion of `main` delivers no commit and leaves the last published state.
 * A contact value is at most 320 characters; a profile image at most 262144 bytes and 4096 pixels wide and high;
   initials 2 to 6 letters `A`-`Z`.
+* The text of a person or catalog search is at most 128 characters; an icon name at most 64.
+* A search returns every match in one list, without paging: at most the 10000 entries of the directory or of a
+  catalog.
 * An image upload a refused save did not consume stays in the writer's clone until the application runs
   `StoreWriter.expireDrafts`.
 
@@ -542,6 +732,8 @@ What the application owes:
   pseudonym, so the application decides who may call them for whom.
 * *Declare the communication types* in `catalog/communication-types.yaml` before it writes contacts, and attach the
   catalogs the person directory takes.
+* *Derive no right from a tag*, and decide who may set the tags of whom: the module checks a tag against its catalog,
+  not the author's permission to set it.
 * *Close the subscription* `attach` returned when the instance is no longer used; this ends the store's calls.
 * *Initialise `erasures.yaml` as a block sequence or as the empty flow sequence `[]`* when creating it. A file that
   holds `[]` on a line of its own is appended to as an empty sequence; any other flow sequence refuses every erasure
@@ -561,6 +753,11 @@ What the application owes:
   the instance has not yet read, the save can still add a contact of that type. The contact is then held like any
   contact of a retired type: kept while unchanged, refused when new, from the next read of `main` on. No data is lost
   or exposed.
+* The check of a tag has the same gap: it reads the tag catalog the `Catalogs` instance has published, so a tag
+  retired by a commit the instance has not yet read can still be set once. It is then held like any retired tag.
+* No write changes the tags of a bound entry alone: they change with a confirmation, which also sets `confirmed`.
+* A catalog entry holds no tags, and `CatalogQuery` has no tag criteria
+  (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15]).
 * The bound on the match of a contact reads counts reads of characters. A catalog pattern that repeats a zero-width
   assertion or an empty group a very large number of times reads none and is not bounded, so such a pattern can hold
   the write lock of the directory; the catalog is written by the operators of the repository, and no check of the

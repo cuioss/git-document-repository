@@ -28,10 +28,10 @@ released together and consumed separately.
 |---|---|---|
 | `git-core` | Hardened repositories, remote policy, commit and reference identity, results, transport, reading (snapshot, history, changes, merge base, blame), cache repository, in-core writing, compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree of every change or of listed paths, working-tree status (package `worktrees`) | - |
 | `git-testing` | Generators and fixtures: local and in-memory repositories, a local remote | - |
-| `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection; write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, finalize into a version, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
+| `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection, the search contract (`Finder`, tag criteria, person query); write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, finalize into a version, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
 | `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
-| `git-directory` | Catalogs of roles, teams, communication types and application entries, the person directory `git` with first login, contacts, profile image, unique initials, periodic confirmation, erasure and prefilled entries, reference resolution (optional) | `git-forms` |
+| `git-directory` | Catalogs of roles, teams, communication types and application entries with texts per language, a declared order and display attributes, tag catalogs, the catalog search; the person directory `git` with first login, contacts, profile image, unique initials, tags, periodic confirmation, erasure and prefilled entries, reference resolution and the person search (optional) | `git-forms` |
 | `git-messaging` | Message model, the call `send` with one report per recipient and type, channel SPI, mapping of communication types to channels, fallback along `messaging.fallback`, link from `messaging.link-template` (optional) | `git-store` |
 | `git-messaging-inbox` (planned) | The channel `INTERNAL`: inbox per recipient in `persons`, done, retention, erase operation, tasks and due notifications of a workflow | `git-messaging`, `git-forms` (proposed) |
 
@@ -102,8 +102,13 @@ listeners, `repository()` for its bare clone) and `StoreIndex` with `IndexContri
 takes a `Caller` (authority, subject); the writer resolves the author pseudonym through the active `PersonDirectory`,
 which creates none and answers no pair without an entry but for the save that writes it, and `Author` is
 package-private. `PersonDirectory` reads
-pseudonyms, entries, holders and `image(pseudonym)` (a `BinaryContent`); a `PersonEntry.Member` carries contacts,
-initials and an image reference. With `Caller.expecting` a pseudonym, an operation of several
+pseudonyms, entries and `image(pseudonym)` (a `BinaryContent`) and is the `Finder` of its members: `find(PersonQuery)`
+answers the holders of a role in a team, the unbound entries and the entries due for confirmation, in pseudonym order,
+and a provider answers a criterion it cannot evaluate as `NOT_SUPPORTED`. `Finder<T, Q>` is the search contract of the
+modules above the store (one `find` over a query record; a refused criterion is `MALFORMED` naming its position, never
+its value; a stale or unreadable source is `UNAVAILABLE`); `TagCriteria` (`allOf`, `anyOf`, `noneOf`) and `TagCatalog`
+(name, carriers, cardinality) are its tag parts. A `PersonEntry.Member` carries contacts,
+initials, an image reference and tags. With `Caller.expecting` a pseudonym, an operation of several
 writes refuses a write the directory answers differently for (`CONFLICT`, `Caller.IDENTITY_CHANGED`). Save and
 version commits are SSH-signed and carry an `Attestation`'s trailers, a version commit also `Source-Commit`; `VerifySignatures` checks them in CI. A key of
 `signing.allowed-signers` may be restricted with `paths`; a commit outside them is `OUTSIDE_PATHS`, and the
@@ -180,10 +185,24 @@ messages: `GitTimestampLogMessages`. RFC 3161 is the module's own DER/CMS code; 
 Package `de.cuioss.git.document.directory`. Results: `DirectoryOutcome`, `DirectoryResult`, log messages
 `GitDirectoryLogMessages`. `Catalogs` with `CatalogEntry` is the `CatalogResolver` of `git-forms`; `Catalogs.saveStep()`
 is the `SaveStep` that refuses a catalog save as `MALFORMED` when the read would refuse or leave out an entry or an
-entry is deleted.
+entry is deleted. The root of a catalog list file is a mapping with the sequence `entries` and the catalog's own
+`name`, `description`, `names`, `descriptions` (texts per BCP 47 language tag; the module chooses no language) and
+`order`; a directory catalog keeps them in `catalog.meta.yaml`. An entry carries `names`, `descriptions` and the
+display attributes `color` and `icon` (`CatalogEntry.Display`), which the schema of an application catalog is not
+shown. `Catalogs` is the `Finder` of entries over `CatalogQuery` (catalog, retired entries on request, a text), in the
+declared order; an unreadable catalog is `UNAVAILABLE` there and `MALFORMED` for a resolution. An application catalog
+with the mapping `tag` (`applies-to`, `cardinality`) is a tag catalog (`Catalogs.tagCatalogs()`).
 `GitPersonDirectory` is the default `PersonDirectory` of `git-store`: first login, prefilled entries, contacts checked
 against the catalog `communication-type`, a profile image (PNG, JPEG or WebP, location and camera metadata stripped, a JPEG keeping its colour segments and orientation, 256 KiB) beside the
 entry, initials unique among the members, periodic confirmation and erasure, each write taking an `Attestation`. Its
+`find(PersonQuery)` is the person search (memberships with the teams below on request, tags, a text of at most 128
+characters over name and initials ignoring case and diacritics, binding, `confirmedBefore` with
+`confirmationDueBefore()`). A person holds `tags` of the tag catalogs
+that apply to `persons`: set by `saveUnbound`, `save` and the confirmation with tags, checked before the save and on
+every attempt (`MALFORMED` naming position and rule, `UNAVAILABLE` while the tag catalog cannot be read); `create`
+takes none, `bind` keeps them, a write without tags leaves the field as stored; a stored invalid tag is ignored, one
+whose catalog cannot be read is returned unchecked; an erasure drops them. No detail, log line or commit message
+carries a tag of a person or the text of a query. Its
 `pseudonym` refuses a pair without an entry on every thread, also during its first login, except to the save of that
 pair's own `create` or `bind` on its thread, so a new user writes nothing before `create` or `bind`. A write discards
 the draft a failed write of the same entry and author left, so it commits only its own changes. Both are built by `from` from the shared configuration (read by the package-private

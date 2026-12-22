@@ -327,7 +327,7 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
         if (!keys.containsKey(CARDINALITY)) {
             throw new Malformed(path + "." + CARDINALITY + MISSING_KEY);
         }
-        TagCatalog.Cardinality cardinality = keys.get(CARDINALITY) instanceof String word
+        TagCatalog.@Nullable Cardinality cardinality = keys.get(CARDINALITY) instanceof String word
                 ? TagCatalog.Cardinality.of(word).orElse(null) : null;
         if (cardinality == null) {
             throw new Malformed(path + "." + CARDINALITY + ": neither one nor many");
@@ -343,7 +343,7 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
         Set<TagCatalog.Carrier> carriers = new HashSet<>();
         for (int index = 0; index < words.size(); index++) {
             String at = path + "[" + index + "]";
-            TagCatalog.Carrier carrier = words.get(index) instanceof String word
+            TagCatalog.@Nullable Carrier carrier = words.get(index) instanceof String word
                     ? TagCatalog.Carrier.of(word).orElse(null) : null;
             if (carrier == null) {
                 throw new Malformed(at + ": none of persons, documents and entries");

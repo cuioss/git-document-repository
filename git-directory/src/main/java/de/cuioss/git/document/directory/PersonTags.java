@@ -154,22 +154,38 @@ final class PersonTags {
         Set<String> oneOf = new HashSet<>();
         for (int index = 0; index < tags.size(); index++) {
             String tag = Objects.requireNonNull(tags.get(index), FIELD);
-            String at = FIELD + "[" + index + "]: ";
-            Optional<TagCatalog> declared = declaration(tag, catalogs);
-            @Nullable String rule = declared.isEmpty() ? formRule(tag) : setRule(tag, declared.get(), kept, snapshot);
-            if (rule == null && !seen.add(tag)) {
-                rule = DUPLICATE;
-            }
-            if (rule == null && declared.orElseThrow().cardinality() == TagCatalog.Cardinality.ONE
-                    && !oneOf.add(catalog(tag))) {
-                rule = SECOND_OF_ONE;
-            }
+            @Nullable String rule = listRule(tag, kept, catalogs, snapshot, seen, oneOf);
             if (rule != null) {
-                return StoreResult.of(CATALOG_UNREADABLE.equals(rule) ? StoreOutcome.UNAVAILABLE
-                        : StoreOutcome.MALFORMED, at + rule);
+                return StoreResult.of(outcomeOf(rule), FIELD + "[" + index + "]: " + rule);
             }
         }
         return StoreResult.ok(List.copyOf(tags));
+    }
+
+    /**
+     * Returns the rule a tag of a list breaks, or {@code null}: the rule of the tag itself, then that of a tag the
+     * list held before it, which {@code seen} and {@code oneOf} collect.
+     */
+    private static @Nullable String listRule(String tag, Collection<String> kept, Catalogs catalogs,
+            CatalogSnapshot snapshot, Set<String> seen, Set<String> oneOf) {
+        Optional<TagCatalog> declared = declaration(tag, catalogs);
+        if (declared.isEmpty()) {
+            return formRule(tag);
+        }
+        @Nullable String rule = setRule(tag, declared.get(), kept, snapshot);
+        if (rule != null) {
+            return rule;
+        }
+        if (!seen.add(tag)) {
+            return DUPLICATE;
+        }
+        boolean second = declared.get().cardinality() == TagCatalog.Cardinality.ONE && !oneOf.add(catalog(tag));
+        return second ? SECOND_OF_ONE : null;
+    }
+
+    /** Returns the outcome of a broken rule: unavailable for a catalog that cannot be read, else malformed. */
+    private static StoreOutcome outcomeOf(String rule) {
+        return CATALOG_UNREADABLE.equals(rule) ? StoreOutcome.UNAVAILABLE : StoreOutcome.MALFORMED;
     }
 
     /** Returns the rule a text without a declaration breaks: its form, or its catalog. */

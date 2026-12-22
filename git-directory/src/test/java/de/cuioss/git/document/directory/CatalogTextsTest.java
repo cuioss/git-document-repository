@@ -89,7 +89,8 @@ class CatalogTextsTest {
     @DisplayName("the texts of a catalog fall back to the plain text, and to nothing without one")
     void shouldFallBackToThePlainTextOfTheCatalog() {
         var texts = new CatalogTexts("company", "Company", "The company", TRANSLATIONS);
-        var without = new CatalogTexts("skill", null, null, Translations.none());
+        var noTexts = Translations.none();
+        var without = new CatalogTexts("skill", null, null, noTexts);
 
         assertAll(
                 () -> assertEquals(Optional.of("Unternehmen"), texts.name("de"), "the name of the language"),
@@ -100,7 +101,7 @@ class CatalogTextsTest {
                 () -> assertEquals(Optional.empty(), without.name("de"), "no name at all"),
                 () -> assertEquals(Optional.empty(), without.description("de"), "no description at all"),
                 () -> assertThrows(NullPointerException.class,
-                        () -> new CatalogTexts(null, null, null, Translations.none()), "a null catalog"),
+                        () -> new CatalogTexts(null, null, null, noTexts), "a null catalog"),
                 () -> assertThrows(NullPointerException.class, () -> new CatalogTexts("skill", null, null, null),
                         "null translations"));
     }

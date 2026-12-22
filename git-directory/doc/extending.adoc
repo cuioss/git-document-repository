@@ -19,8 +19,9 @@ a catalog of its own, or replaces `git` by another `PersonDirectory` when it kee
 |===
 |Extension point |Supplied through |Called by
 
-|An application catalog |an entry of `directory.catalogs` with its file or directory and its schema |`Catalogs`, on
-every read of `main`; `entry` and `resolve`, from memory
+|An application catalog, optionally a tag catalog |an entry of `directory.catalogs` with its file or directory, its
+schema and, for a tag catalog, its mapping `tag` |`Catalogs`, on every read of `main`; `entry`, `resolve`, `find` and
+`texts`, from memory; `GitPersonDirectory` for the tags of a person
 |A further `PersonDirectory` of `git-store` |a candidate of `StoreProviders.select` or a `provides` directive, selected
 by `directory.persons.provider` |the application; `StoreProviders` by its `id()`, and `StoreWriter` by
 `pseudonym(authority, subject)` for the author of every draft, save and finalize
@@ -32,10 +33,21 @@ by `directory.persons.provider` |the application; `StoreProviders` by its `id()`
 
 * a `name`: the prefix of its references, `[a-z0-9-]+`, none of `role`, `team` and `communication-type`, unique;
 * exactly one of `file` (one list file of entries) and `directory` (one file `<id>.yaml` per entry);
-* a `schema`: a JSON Schema of Draft 2020-12 every entry is validated against.
+* a `schema`: a JSON Schema of Draft 2020-12 every entry is validated against;
+* optionally `tag`, which makes it a tag catalog: `applies-to`, one or more of `persons`, `documents` and `entries`,
+  and `cardinality`, `one` or `many` (xref:usage.adoc#_declare_tag_catalogs[Using `git-directory`, Declare tag
+  catalogs]).
 
 Every entry has an `id` matching `[A-Za-z0-9_-]+` and a `name`; `CatalogEntry.fields()` returns the further fields the
 schema allows. The reference is `<name>:<id>`.
+
+Besides `id` and `name`, the module reads six keys of an entry itself, whatever the schema says: `description`, `retired`, the texts per
+language `names` and `descriptions`, and the display attributes `color` and `icon`
+(xref:design.adoc#GDR-DIR-9[Design, GDR-DIR-9], xref:design.adoc#GDR-DIR-10[GDR-DIR-10]). The schema is shown `id`,
+`name`, `description`, `retired` and the further fields, and is not shown `names`, `descriptions`, `color` and `icon`:
+a schema with `additionalProperties: false` need not declare these four, and none of them is among
+`CatalogEntry.fields()`. A list file holds its entries under the root key `entries`; a catalog of one file per entry
+may keep its own texts and order in `catalog.meta.yaml`, which is never an entry.
 
 *Implementation.* Declare the catalog in the section `directory` and commit the schema and the entries to `main` of
 the directory's repository. The schema of the test catalog `system` requires an `owner`:
@@ -48,7 +60,8 @@ the directory's repository. The schema of the test catalog `system` requires an 
 ----
 
 Source: `CatalogsTest.SYSTEM_SCHEMA`. Its list file holds the entry `id: billing`, `name: Billing`, `owner: payments`
-(`CatalogsTest.SYSTEMS`), resolved as `system:billing`.
+(`CatalogsTest.SYSTEMS`), resolved as `system:billing`. A schema that allows no further property, with entries that
+carry texts per language, a colour and an icon: `TagFixtures.SCHEMA` and `TagFixtures.COMPANIES`.
 
 *Registration.* The entry of `directory.catalogs` (xref:usage.adoc#_setup[Using `git-directory`, Setup]). A schema or
 catalog file changes by a commit to `main`; the attached `Catalogs` reads it with that commit.
@@ -65,8 +78,13 @@ extension point: its rules cannot be replaced or extended.
 * An entry whose `id` or `name` is read as a number, a boolean or `null` is left out alone and logged as
   `GIT_DIRECTORY-100`; write such a value quoted.
 * A file that breaks any other rule, an entry violating the schema or a duplicate id included, makes its catalog
-  unreadable (`GIT_DIRECTORY-101`). A resolution in it is `MALFORMED` until a later commit repairs it; the other
-  catalogs stay served.
+  unreadable (`GIT_DIRECTORY-101`). A resolution in it is `MALFORMED` and a search of it `UNAVAILABLE` until a later
+  commit repairs it; the other catalogs stay served. So do a malformed text per language, a declared order that names
+  no entry or an id twice, and a `color` or `icon` of another syntax.
+* While a tag catalog is unreadable, the persons keep the tags of it they store, returned unchecked; a write that sets
+  one and a search that names one are `UNAVAILABLE`.
+* A malformed mapping `tag` refuses the whole section at `Catalogs.from` and `GitPersonDirectory.from` as `MALFORMED`,
+  the detail naming the key path, such as `directory.catalogs[1].tag.cardinality: neither one nor many`.
 * The schema validation's one declared exception, an `IllegalArgumentException` for data outside the JSON data model,
   makes the catalog unreadable the same way. Any other exception of the validation propagates: out of `attach`, or
   from a read after a commit of `main` to the caller of the `save`, `finalizeVersion` or `fetch` that delivered it,
@@ -80,10 +98,28 @@ extension point: its rules cannot be replaced or extended.
 
 *Contract.* The SPI is that of `git-store`
 (xref:../../git-store/doc/extending.adoc#_persondirectory[Extending `git-store`, `PersonDirectory`]): `id()`, the
-resolution (`pseudonym`, `entry`, `holders`) and the image read `image(pseudonym)`. The entry a provider returns is a
-`PersonEntry.Member` with its contacts, initials and image reference, or a `FormerMember`; a provider that keeps none
-of these answers an empty list and `null`, and for `image` the passed-on `NOT_FOUND` for every pseudonym. The interface
-has no write: the writes, `unbound`, the first login and the binding are methods of the concrete `GitPersonDirectory`.
+resolution (`pseudonym`, `entry`), the person search `find(query)` and the image read `image(pseudonym)`. The entry a
+provider returns is a `PersonEntry.Member` with its contacts, initials, image reference and tags, or a `FormerMember`;
+a provider that keeps none of these answers empty lists and `null`, and for `image` the passed-on `NOT_FOUND` for every
+pseudonym. The interface has no write: the writes, the first login and the binding are methods of the concrete
+`GitPersonDirectory`.
+
+*What a provider must answer for `find`.* The contract is that of `git-store`
+(xref:../../git-store/doc/extending.adoc#_persondirectory[Extending `git-store`, `PersonDirectory`]); the provider
+`git` answers it so (xref:design.adoc#GDR-DIR-13[Design, GDR-DIR-13]):
+
+* every current member that satisfies each criterion of the `PersonQuery`, with its tags, in ascending order of the
+  pseudonyms, in one list; never a former member;
+* the holders of a role in a team for `anyMembership`, which replaces a lookup of its own, with the teams below a team
+  for `includeSubTeams`;
+* `MALFORMED` naming the position for a blank or over-long text and for a tag criterion that names no tag, with the
+  bound of the text documented, as `git` documents 128 characters;
+* `UNAVAILABLE` while its source is stale or cannot be read, also for a criterion naming a tag whose catalog cannot be
+  read;
+* `NOT_SUPPORTED` with a fixed detail for a criterion it cannot evaluate, such as unbound entries or the date of a
+  confirmation in a source that keeps neither. `git` evaluates every criterion and never answers it;
+* no text, tag or other value of the query in a detail, a log record or an exception message.
+
 The provider `git` shows what a provider must do beyond the interface:
 
 * *Keep a pseudonym stable* for the same authority and subject while its entry exists, and give a new one, linked to
@@ -149,8 +185,8 @@ repository unattached; a test that writes contacts passes `attachedCatalogs(open
 
 *Failure behaviour.* That of the store (xref:../../git-store/doc/extending.adoc[Extending `git-store`]). An
 application that replaces `git` loses the operations of `GitPersonDirectory` outside the interface: the first login
-`login`, `unbound`, `create` and `bind`, the confirmation, the erasure and the other attested writes, those of the
-contacts, the profile image and the initials included.
+`login`, `create` and `bind`, the confirmation with `confirmationDueBefore`, the erasure and the other attested writes,
+those of the contacts, the tags, the profile image and the initials included.
 
 == What is not an extension point
 

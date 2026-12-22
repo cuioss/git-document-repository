@@ -1,8 +1,9 @@
 = `git-directory`
 
 The catalogs and the default person directory of `git-document-repository`: catalogs of roles, teams, communication
-types and application entries kept in Git, and the person directory `git` of `git-store` with first login, contacts, profile image, unique
-initials, periodic confirmation, erasure, prefilled entries and reference resolution. Module `de.cuioss.git.document.directory`, optional, depending on
+types and application entries kept in Git, tag catalogs among them, and the person directory `git` of `git-store` with
+first login, contacts, profile image, unique initials, tags, periodic confirmation, erasure, prefilled entries,
+reference resolution and the person search. Module `de.cuioss.git.document.directory`, optional, depending on
 `git-forms`.
 
 == What it is and what it is not
@@ -10,7 +11,10 @@ initials, periodic confirmation, erasure, prefilled entries and reference resolu
 The module reads two kinds of data from the tip of `main` of a store repository:
 
 * `Catalogs` reads `catalog/roles.yaml`, `catalog/teams.yaml`, `catalog/communication-types.yaml` and the
-  application's catalogs, and resolves a reference `<catalog>:<id>` to its entry for `git-forms`. Its `saveStep()` is the `SaveStep` of a catalog save: it refuses as
+  application's catalogs, and resolves a reference `<catalog>:<id>` to its entry for `git-forms`. Its `find` lists the
+  entries of a catalog in the catalog's declared order. A catalog and its entries carry optional texts per language,
+  an entry also a colour and an icon. An application catalog declared with a mapping `tag` is a tag catalog. Its
+  `saveStep()` is the `SaveStep` of a catalog save: it refuses as
   `MALFORMED`, before the commit, a change the read would refuse or leave out, and the deletion of an entry.
 * `GitPersonDirectory` reads the person entries `persons/<pseudonym>.yaml` and the former members of `erasures.yaml`,
   and resolves an authority and a subject to a pseudonym and a pseudonym to its entry. Its writes go onto `main` of the
@@ -19,19 +23,21 @@ The module reads two kinds of data from the tip of `main` of a store repository:
   `saveUnbound` creates one for a prefilled entry, which has neither yet; `pseudonym` only looks up the pseudonym of
   the pair's entry and refuses a pair without one, except to the save of its own `create` or `bind`, so a new user
   writes nothing before them. An entry
-  holds a name, memberships of team and role, contacts of the application's communication types, unique initials and
-  the reference to a profile image beside it. The `PersonDirectory` interface of `git-store` only reads, the image
-  included, so writing needs the concrete `GitPersonDirectory`.
+  holds a name, memberships of team and role, contacts of the application's communication types, unique initials,
+  the reference to a profile image beside it and tags of the tag catalogs. Its `find` is the person search: by
+  memberships, with the teams below a team on request, by tags, by a text in name or initials, by the binding and by
+  the date of the last confirmation. The `PersonDirectory` interface of `git-store` only reads, the image and the
+  search included, so writing needs the concrete `GitPersonDirectory`.
 
 Both read the tip when attached and again on every new commit of `main` the store delivers, and answer from memory.
 Every expected outcome is a `DirectoryResult` or a `StoreResult`, never an exception. Every read of a commit, tree or
 blob goes through `RepositoryReader` of `git-core`; the module keeps no conversion of JGit's parse failures of its own.
 
-image::../doc/resources/diagrams/directory-layout.svg["The repository layout of git-directory: catalog files, communication types included, in the directory's repository, persons/<pseudonym>.yaml, the profile image persons/<pseudonym>.<format> and erasures.yaml in the persons' repository, and the fields of a person entry",align=center]
+image::../doc/resources/diagrams/directory-layout.svg["The repository layout of git-directory: catalog files, communication types included, in the directory's repository, a list file being a mapping of entries with the catalog's texts and order; persons/<pseudonym>.yaml, the profile image persons/<pseudonym>.<format> and erasures.yaml in the persons' repository; and the fields of a person entry, tags included",align=center]
 
 The data structure of a person entry and the catalogs it references:
 
-image::../doc/resources/diagrams/person-entry-structure.svg["The person entry: memberships of team and role, contacts of a communication type, unique initials and the image reference format and id, with the image file beside the entry; the catalogs role, team and communication-type they reference",align=center]
+image::../doc/resources/diagrams/person-entry-structure.svg["The person entry: memberships of team and role, contacts of a communication type, unique initials, the image reference format and id with the image file beside the entry, and tags; the catalogs role, team and communication-type and a tag catalog they reference",align=center]
 
 * *Memberships* pair a team of the catalog `team` with a role of the catalog `role`.
 * *Contacts* each name a type of the catalog `communication-type` and a value matching the type's pattern; an entry
@@ -41,9 +47,12 @@ image::../doc/resources/diagrams/person-entry-structure.svg["The person entry: m
 * *The image* is the file `persons/<pseudonym>.<format>` beside the entry, PNG, JPEG or WebP with its metadata
   stripped: of a JPEG only the JFIF segment without its thumbnail, the ICC profile, the Adobe colour segment and the Exif orientation stay;
   the entry holds only `image: {format, id}` (xref:doc/design.adoc#GDR-DIR-17[design]).
+* *Tags* each reference an entry of a tag catalog, an application catalog whose `tag` mapping applies to `persons`,
+  within the catalog's cardinality `one` or `many`. A stored tag that is invalid is ignored and the entry stays
+  usable; no right derives from a tag (xref:doc/design.adoc#GDR-DIR-12[design]).
 
 The name and memberships of a bound entry stay as the first login wrote them; contacts, initials and image change by
-their own attested writes.
+their own attested writes, the tags with a confirmation.
 
 A person is named by a random pseudonym, `p-` and 26 Crockford base32 characters over 128 bits, never derived from the
 authority or the subject; the pair reaches the repository only as its SHA-256 subject hash. The pseudonym is held in
@@ -52,7 +61,7 @@ application drops it or a `create` is refused because the pseudonym is erased; n
 `create`, so the pair has no pseudonym until its entry exists
 (xref:doc/design.adoc#pseudonyms[`git-directory` Design, Pseudonyms]).
 
-image::../doc/resources/diagrams/first-login.svg["The first login: login answers the bound pseudonym or ENTRY_REQUIRED and holds a new pseudonym in memory, which pseudonym answers only to the save of create; the application gets the binding candidates, then completes with create or bind",align=center]
+image::../doc/resources/diagrams/first-login.svg["The first login: login answers the bound pseudonym or ENTRY_REQUIRED and holds a new pseudonym in memory, which pseudonym answers only to the save of create; the application gets the binding candidates from find(PersonQuery), then completes with create or bind, which keeps the tags of the prefilled entry",align=center]
 
 The module is not:
 
@@ -94,7 +103,7 @@ of a person entry and the trailers.
 |`de.cuioss:git-forms` |`compile`, `requires transitive`: `Catalogs` implements its `CatalogResolver`, and the public
 API returns `StoreResult` and takes a `StoreWriter` and a JGit `Repository`. `git-store`, `git-core`, JGit and
 `cui-java-tools` come through it.
-|`org.snakeyaml:snakeyaml-engine` 3.2 |`compile`, `requires org.snakeyaml.engine`: reads the catalog list files and
+|`org.snakeyaml:snakeyaml-engine` 3.2 |`compile`, `requires org.snakeyaml.engine`: reads the catalog files and
 `erasures.yaml`, whose root is a sequence the codec of `git-forms` does not decode. It comes with `git-forms`, so it
 adds no artifact; none of its types is in the public API.
 |`de.cuioss:cui-java-tools` |`compile`; logging through `CuiLogger`, and the public holder `GitDirectoryLogMessages`
@@ -113,12 +122,18 @@ The package `de.cuioss.git.document.directory` holds every type; its public top-
 |===
 |Type |Role
 
-|`Catalogs` |The catalogs; the `CatalogResolver` of `git-forms`, built by `Catalogs.from`; `saveStep()` checks a
-catalog save
-|`CatalogEntry` |A resolved catalog entry: catalog, id, name, description, `retired`, `parent` and further fields
+|`Catalogs` |The catalogs; the `CatalogResolver` of `git-forms` and the `Finder` of catalog entries, built by
+`Catalogs.from`; `saveStep()` checks a catalog save, `texts` returns the texts of a catalog, `tagCatalogs` the
+declared tag catalogs
+|`CatalogEntry` |A resolved catalog entry: catalog, id, name, description, `retired`, `parent`, the texts per language
+(`Translations`), the display attributes (`CatalogEntry.Display`) and further fields
+|`CatalogQuery` |The query record of the catalog search: the catalog, the retired entries on request and a text
+|`CatalogTexts` |The texts of a catalog itself: its plain name and description and those per language
+|`Translations` |The names and descriptions per language of a catalog or an entry
 |`GitPersonDirectory` |The person directory `git`, built by `GitPersonDirectory.from` and attached with the catalogs;
-its attested writes include `saveContacts`, `saveImage`, `removeImage` and `saveInitials`, its reads `image`; provided
-to `ServiceLoader` unconfigured
+its attested writes include `saveContacts`, `saveImage`, `removeImage` and `saveInitials`, its reads `image` and the
+person search `find`, with `confirmationDueBefore` for the periodic confirmation; provided to `ServiceLoader`
+unconfigured
 |`DirectoryResult` |The result of an operation: a `DirectoryOutcome` or a store outcome as `DirectoryResult.PassedOn`
 |`DirectoryOutcome` |The module's own outcomes: `OK`, `ENTRY_REQUIRED`, `NOT_BINDABLE`
 |`GitDirectoryLogMessages` |The holder of the module's `LogRecord` messages

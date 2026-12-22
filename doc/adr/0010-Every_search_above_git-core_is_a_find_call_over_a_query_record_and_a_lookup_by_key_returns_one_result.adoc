@@ -77,7 +77,7 @@ The migration, made by PLAN-19 and PLAN-20:
 
 [cols="2,3"]
 |===
-|Today |After this decision
+|At the time of this decision |After this decision
 
 |`PersonDirectory.holders(team, role)`
 |`PersonDirectory.find(PersonQuery)` with a membership criterion
@@ -112,9 +112,11 @@ The owner also settled four details on 2026-12-08:
 * *The document finder returns the key with its library entry*, so the caller can open the document.
 * *The inbox of PLAN-10 follows the convention* with `find(InboxQuery)`.
 
-`Finder`, the query records `PersonQuery`, `CatalogQuery`, `DocumentQuery`, `DraftQuery` and `TagCriteria`, and the
-library index entry are design. PLAN-19 builds them in `git-store` and `git-directory`, PLAN-20 in `git-forms`. The
-criteria of a tag search are part of
+`Finder`, `TagCriteria` and `PersonQuery` lie in `git-store`, `CatalogQuery` in `git-directory`. `PersonDirectory` and
+`Catalogs` are finders, and `holders`, `unbound` and `unconfirmed` do not exist: the first four rows of the migration
+are made. `DocumentQuery`, `DraftQuery`, the finder of drafts and the library index entry are design, implemented by
+PLAN-20; until then `Deadlines.Entry`, `Stages.Entry`, `Deadlines.due` and `StoreWriter.drafts` stay. The tag criteria
+of `CatalogQuery` are design, implemented by PLAN-26. The criteria of a tag search are part of
 xref:0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013].
 
 This decision amends the interface list of

@@ -13,12 +13,11 @@ xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox
 The module `git-messaging` exists: xref:../../git-messaging/README.adoc[its README] introduces the sending API and
 the channel SPI. The module `git-messaging-inbox` does not exist yet, so the inbox and the tasks below are design. Both
 build on the person directory of `git-directory`, which holds the contacts of a person and the catalog
-`communication-type` (xref:../requirements/git-directory.adoc#GDR-DIR-16[GDR-DIR-16]). The inbox builds on further
-designs:
+`communication-type` (xref:../requirements/git-directory.adoc#GDR-DIR-16[GDR-DIR-16]) and answers the person search
+(xref:../requirements/git-directory.adoc#GDR-DIR-13[GDR-DIR-13]). The inbox builds on further designs:
 
 * the person directory work of PLAN-03;
 * the workflow model of PLAN-15 and PLAN-16, with its `notify` key;
-* the person search of PLAN-19;
 * the document search of PLAN-20.
 
 PLAN-10 builds the inbox, with its search and the new collection kind
