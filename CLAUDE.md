@@ -6,6 +6,9 @@ Claude Code specifics, in addition to the shared guidance above.
 
 - The release runbook is the project skill `/release` (`.claude/skills/release/SKILL.md`). Use it for every
   release; do not improvise the steps.
+- Implementing one staged orchestrator spec in a single session, up to a merged pull request, is the project skill
+  `/land-spec` (`.claude/skills/land-spec/SKILL.md`). The user starts it with the spec path; it runs without a merge
+  confirmation (`AGENTS.md`, _Git Workflow_ 6).
 - Plan before changing the module structure or adding a module: the order and the open decisions are in
   `doc/concepts/module-structure.adoc`, the decisions in `doc/adr/`, and the open questions at the end of each concept.
 - Verify claims about JGit APIs against its documentation or source before relying on them, and name the JGit
