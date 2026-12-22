@@ -2251,7 +2251,9 @@ the three trees alone, which reads no commit (checked in the sources of JGit 8.0
 one name, two files or a file and a directory, `DirCacheBuilder` throws an `IllegalStateException` out of the merger;
 for a mode without a file type, such as `644`, `DirCacheEntry.setFileMode` throws an `IllegalArgumentException`). That
 method creates the merger and closes the merger's inserter and reader however the merge ends, so the hold creates no
-merger and leaves none open (`BranchHoldTest.closesTheMergeWhenItsBaseCannotBeRead`). It opens each of the three trees
+merger and leaves none open (`BranchHoldTest.closesTheMergeWhenItsBaseCannotBeRead`). For parents without a merge base
+it inserts the empty tree into the clone, an object no reference names (JGit 8.0.0 `ObjectDirectoryInserter.insert`
+writes a loose object at once unless the repository holds it). It opens each of the three trees
 as a tree first: a parent or a merge base whose tree line names a commit is an `IncorrectObjectTypeException`, where
 JGit's merger would merge that commit's tree (`BranchHoldTest.treeLineNamingACommitIsNotMerged`). Unlike `merge` of
 `InCoreMerger`, which returns a failed read as a result, the hold ends as `FAILED` when an object cannot be read.

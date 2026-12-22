@@ -325,7 +325,10 @@ public final class InCoreMerger {
      * <p>
      * Each id must name a tree: an id that names another object is an {@code IncorrectObjectTypeException}, because
      * JGit 8.0.0 {@code RevWalk.parseTree} would merge the tree of a commit it is given instead. A clean merge writes
-     * the merged tree to the object database, as {@link #merge(Repository, String, String)} does.
+     * the merged tree to the object database, as {@link #merge(Repository, String, String)} does. Without a merge base
+     * the empty tree is inserted as well, whatever the merge returns: a repository on disk writes it at once unless it
+     * holds it (JGit 8.0.0 {@code ObjectDirectoryInserter.insert} writes a loose object, its {@code flush} does
+     * nothing), and no reference names it.
      *
      * @param repository the repository holding the trees
      * @param baseTree   the tree of the merge base; {@code null} for tips without a common ancestor, which merge

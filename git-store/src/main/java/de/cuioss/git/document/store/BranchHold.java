@@ -891,7 +891,8 @@ final class BranchHold {
      * rejects, a tree with two entries of one name or a tree too large to load, by the rule of {@link InCoreMerger}
      * itself ({@link InCoreMerger#attempt(Repository, AnyObjectId, AnyObjectId, AnyObjectId)}, which maps each of them
      * in {@code git-core}). The merge is that of {@code git-core}, which creates the merger and closes its inserter and
-     * reader however the merge ends. It is given the trees alone, so it reads no commit beyond the merge base.
+     * reader however the merge ends. It is given the trees alone, so it reads no commit beyond the merge base. For a
+     * merge without a merge base it inserts the empty tree into the clone, which no reference names.
      * <p>
      * The merger reads the trees with JGit 8.0.0 {@code CanonicalTreeParser}, which reads a tree that ends inside an
      * entry past its end with an unchecked {@link ArrayIndexOutOfBoundsException}; no check of a commit reads a tree of
