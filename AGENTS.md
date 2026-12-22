@@ -154,11 +154,19 @@ Kinds and data: `KindConfiguration` (reads `kinds.yaml`), `FormSchema`, `SchemaV
 `YamlDocumentCodec` and `CounterCodec`. A document and an entry of a numbered kind are one directory each,
 `<collection>/<id>/` with `document.yaml`, `parts/<property>.yaml`, `narrative/<name>.adoc`, `files/<ulid>.<ext>` and
 `report.adoc`; the first save of a new entry moves the directory of its draft's ULID to that of its number. The
-library writes into the data only under the reserved key `gdr` (`state`, `files`, in a part `completion`), which a
-schema may not declare (`MALFORMED`) and the validator never sees. `Attachments` with `Attachment` attaches a file of
+library writes into the data only under the reserved key `gdr` (`kind`, `state`, `files`, in a part `completion`),
+which a schema may not declare (`MALFORMED`) and the validator never sees. Every save records the id of the kind as
+`gdr.kind`; a file that records another kind than the kind of its collection is `MALFORMED`, naming neither
+(GDR-FORMS-15). The schema keyword `gdr-title` marks one top-level string property as the name field of a kind
+(`FormSchema.titleProperty()`, `Stages.Entry.name()`; a second mark, one elsewhere or a non-boolean is `MALFORMED`);
+no path, reference, commit message, log record or detail carries a name (GDR-FORMS-14). `Attachments` with
+`Attachment` attaches a file of
 any type through `Binaries` of `git-store`, bounded by `store.binaries.max-size` or the lower `attachments.max-size`
 of the kind; its name, media type and size are `gdr.files.<ulid>`, and every save checks that entry and file belong
-together. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOutput`.
+together. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOutput`. The main class
+`ListDocuments [--names] <git-dir> <configuration-dir> <alias>` lists the documents and entries of a repository, one
+tab-separated line each (key, creation time in UTC, kind, state, name); it writes nothing and prints a name only with
+`--names` (GDR-FORMS-16). Both main classes read their files through the package-private `LocalFiles`.
 Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `LinkTargets` and `CatalogResolver` for
 the link fields (each a `TypedLink` of `git-store`; a text of neither form is `INVALID` at its field), and
 `RunningNumbers`. `DocumentTransitions` runs a transition or a stage operation over

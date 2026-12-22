@@ -62,8 +62,8 @@ The owner's decisions of 2026-12-08 that this ADR records:
   reason and must be converted
   (xref:0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013]).
 * *D7, one library index entry for documents.* It carries the state, the name, the stage status, the deadline fields
-  and the tags, and `find(DocumentQuery)` searches it. The name is the property a kind's schema marks with `gdr-title`,
-  a design of PLAN-14; a kind without it has none.
+  and the tags, and `find(DocumentQuery)` searches it. The name is the property a kind's schema marks with `gdr-title`
+  (xref:../requirements/git-forms.adoc#GDR-FORMS-14[GDR-FORMS-14]); a kind without it has none.
 
 The owner added three points later:
 

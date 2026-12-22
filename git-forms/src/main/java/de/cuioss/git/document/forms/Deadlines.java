@@ -124,8 +124,9 @@ public final class Deadlines {
      * keeps its state and the values of the fields the {@code field} rules name, each only when it is a string. When a
      * deadline of the workflow declares {@code when}, it also joins the document with its parts and keeps the positions
      * of the deadlines whose condition does not hold for those data (GDR-FORMS-6). A document without its file is left
-     * out; a file or a part that cannot be decoded, or whose {@code gdr.state} is no string, is kept as
-     * {@link Entry#unreadable()}, so that {@link #due} reports it.
+     * out; a file or a part that cannot be decoded, a file whose {@code gdr.state} is no string, and a file that
+     * records another kind than the kind of the collection (GDR-FORMS-15) is kept as {@link Entry#unreadable()}, so
+     * that {@link #due} reports it.
      *
      * @return the contributor
      */
@@ -146,7 +147,8 @@ public final class Deadlines {
 
     /**
      * The entry of one document for the index: {@code null} for a document of another collection or without its
-     * file, {@link Entry#unreadable()} for a file or part that cannot be decoded or whose state is no string, else the
+     * file, {@link Entry#unreadable()} for a file or part that cannot be decoded, whose state is no string or that
+     * records another kind, else the
      * entry with the kept fields and, when a deadline declares {@code when}, the positions that do not hold.
      */
     private @Nullable Entry entryOf(IndexContributor.Document document) {
@@ -164,7 +166,7 @@ public final class Deadlines {
         }
         Map<String, @Nullable Object> data = Objects.requireNonNull(decoded.value());
         Optional<String> state = Reserved.state(data, definition.workflow().initialState());
-        if (state.isEmpty()) {
+        if (state.isEmpty() || !Reserved.recordsNoOtherKind(data, definition.kind().id())) {
             return Entry.unreadable();
         }
         String current = state.get();
@@ -344,7 +346,7 @@ public final class Deadlines {
         if (content.isEmpty()) {
             return FormsResult.ok(false);
         }
-        FormsResult<String> earlier = TransitionStep.readState(codec, content, path,
+        FormsResult<String> earlier = TransitionStep.readState(codec, content, path, definition.kind().id(),
                 definition.workflow().initialState());
         if (!earlier.isOk()) {
             return new FormsResult<>(earlier.outcome(), null, earlier.detail());

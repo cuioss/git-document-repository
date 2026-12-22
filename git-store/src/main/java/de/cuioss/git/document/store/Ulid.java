@@ -149,7 +149,7 @@ public final class Ulid {
      * @return the creation time, to the millisecond
      * @throws IllegalArgumentException if {@code value} is no ULID
      */
-    static Instant time(String value) {
+    public static Instant time(String value) {
         if (!isValid(value)) {
             throw new IllegalArgumentException("not a ULID");
         }

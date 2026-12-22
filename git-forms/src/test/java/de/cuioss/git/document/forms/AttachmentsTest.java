@@ -209,10 +209,10 @@ class AttachmentsTest {
                             "the save keeps the file"),
                     () -> assertEquals(FormsResult.ok(List.of(attachment)), Attachment.list(document),
                             "the save keeps the entry"),
-                    () -> assertEquals(Map.of("state", "review", "files", Map.of(attachment.id(), Map.of(
+                    () -> assertEquals(Map.of("kind", "item", "state", "review", "files", Map.of(attachment.id(), Map.of(
                                     "name", "Offer 2026 (final).PDF", "media-type", PDF, "size",
                                     (long) CONTENT.length))), document.get("gdr"),
-                            "the entry is stored under gdr.files, beside the state"),
+                            "the entry is stored under gdr.files, beside the kind and the state"),
                     () -> assertArrayEquals(CONTENT, fromBranch, "opened at the target branch"));
         }
     }
@@ -281,8 +281,8 @@ class AttachmentsTest {
                     () -> assertTrue(afterFirst.containsKey(attachments.path(key, kept)), "the other file kept"),
                     () -> assertEquals(FormsResult.ok(List.of(kept)), Attachment.list(decoded(
                             afterFirst.get(directory(key) + DocumentLayout.DOCUMENT_FILE))), "the other entry kept"),
-                    () -> assertEquals(Map.of("state", "review"), decoded(afterSecond.get(directory(key)
-                            + DocumentLayout.DOCUMENT_FILE)).get("gdr"), "no files left: the state only"),
+                    () -> assertEquals(Map.of("kind", "item", "state", "review"), decoded(afterSecond.get(directory(key)
+                            + DocumentLayout.DOCUMENT_FILE)).get("gdr"), "no files left: the kind and the state only"),
                     () -> assertFalse(onBranch.keySet().stream().anyMatch(path -> path.contains("/files/")),
                             "the save removes the files from the tip"),
                     () -> assertArrayEquals(CONTENT, fromHistory,
@@ -476,6 +476,28 @@ class AttachmentsTest {
                             "and no file"));
         } finally {
             TestPersons.forget(caller);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-15: a file of the document that records another kind is MALFORMED, nothing drafted")
+    void otherKindRefused(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = document();
+        var documentPath = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        commit(remote.repository(), StoreReferences.target(key),
+                Map.of(documentPath, bytes("title: a\ngdr:\n  kind: invoice\n  state: draft\n")), main);
+        try (var fixture = open(remote)) {
+            value(fixture.writer().fetch());
+
+            var attached = attachments(fixture).attach(AUTHOR, key, "a.pdf", PDF, stream(CONTENT), CONTENT.length,
+                    "Attach");
+
+            assertAll(
+                    () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                                    documentPath + ": gdr.kind: not the kind of the collection")), attached,
+                            "the path and the rule, neither the recorded kind nor the kind of the collection"),
+                    () -> assertNull(tip(fixture.bareClone(), draftOf(AUTHOR, key)), "no draft written"));
         }
     }
 

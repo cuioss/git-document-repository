@@ -218,6 +218,12 @@ class DocumentTransitionsTest {
 
     /** Writes a commit holding exactly the files onto a reference, forcing it. */
     static ObjectId commit(Repository repository, String ref, Map<String, byte[]> files, ObjectId... parents) {
+        return commit(repository, ref, new PersonIdent("fixture", ""), files, parents);
+    }
+
+    /** Writes a commit of an author and committer holding exactly the files onto a reference, forcing it. */
+    static ObjectId commit(Repository repository, String ref, PersonIdent ident, Map<String, byte[]> files,
+            ObjectId... parents) {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
             DirCacheBuilder builder = index.builder();
@@ -229,7 +235,6 @@ class DocumentTransitionsTest {
             }
             builder.finish();
             var commit = new CommitBuilder();
-            var ident = new PersonIdent("fixture", "");
             commit.setTreeId(index.writeTree(inserter));
             commit.setParentIds(parents);
             commit.setAuthor(ident);
@@ -1287,7 +1292,7 @@ class DocumentTransitionsTest {
 
             performed(fixture.perform(TestPersons.caller("p-author"), ATTESTATION, key, "rework", List.of()));
 
-            assertEquals(Map.of("title", "Changed", "owner", "owner", "gdr", Map.of("state", "draft")),
+            assertEquals(Map.of("title", "Changed", "owner", "owner", "gdr", Map.of("kind", "item", "state", "draft")),
                     decoded(remote, target, key), "the concurrent title and the new state");
         }
     }
@@ -1309,7 +1314,7 @@ class DocumentTransitionsTest {
 
             performed(fixture.perform(author, ATTESTATION, key, "submit", List.of()));
 
-            assertEquals(Map.of("title", "Changed", "owner", "other", "gdr", Map.of("state", "review")),
+            assertEquals(Map.of("title", "Changed", "owner", "other", "gdr", Map.of("kind", "item", "state", "review")),
                     decoded(remote, target, key), "the draft's owner, the tip's title");
         }
     }
@@ -1359,7 +1364,7 @@ class DocumentTransitionsTest {
 
             performed(fixture.perform(author, ATTESTATION, key, "submit", List.of()));
 
-            assertEquals(Map.of("title", "Changed", "owner", "owner", "gdr", Map.of("state", "review")),
+            assertEquals(Map.of("title", "Changed", "owner", "owner", "gdr", Map.of("kind", "item", "state", "review")),
                     decoded(remote, target, key), "the note removed, the tip's title kept");
         }
     }

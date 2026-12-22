@@ -282,6 +282,10 @@ public final class Attachments {
                         documentPath + ": " + decoded.detail()));
             }
             document.putAll(Objects.requireNonNull(decoded.value()));
+            if (!Reserved.recordsNoOtherKind(document, kind.id())) {
+                return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                        documentPath + ": " + Reserved.OTHER_KIND));
+            }
         }
         entry.accept(document);
         return FormsResult.ok(codec.encode(document));

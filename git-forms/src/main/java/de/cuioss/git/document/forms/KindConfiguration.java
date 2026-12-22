@@ -185,6 +185,38 @@ public final class KindConfiguration {
     public static FormsResult<KindConfiguration> fromDirectory(Path directory, RepositoryRegistry repositories) {
         Objects.requireNonNull(directory, "directory");
         Objects.requireNonNull(repositories, "repositories");
+        return fromDirectory(directory, registered(repositories));
+    }
+
+    /**
+     * Loads the kinds of documents from the file {@value #FILE} at the root of a directory without a repository
+     * registry, for a main class that reads a repository without the application ({@link ListDocuments}): every
+     * {@code repository} of the form {@code [a-z0-9-]+}, the form of an alias of the registry, counts as known and as a
+     * repository of its own, so two kinds may not share a collection under one alias. Every other rule is that of
+     * {@link #fromDirectory(Path, RepositoryRegistry)}.
+     *
+     * @param directory the configuration directory
+     * @return the result of {@link #fromDirectory(Path, RepositoryRegistry)}, {@code repository: unknown alias} for a
+     *         {@code repository} outside that form
+     */
+    static FormsResult<KindConfiguration> fromDirectory(Path directory) {
+        Objects.requireNonNull(directory, "directory");
+        return fromDirectory(directory, alias -> NAME.matcher(alias).matches() ? Optional.of(alias)
+                : Optional.empty());
+    }
+
+    /**
+     * The aliases of a registry, each naming the physical repository the registry exposes for it: its remote
+     * ({@code StoreRepository.remote()}), normalised by {@link #normalisedRemote(String)}, which parses it with JGit's
+     * {@link URIish}, as the registry and {@code RemotePolicy.permits} do. Two aliases the registry holds for one remote
+     * name one repository, so they share its branch namespace, also when their remotes differ only in a spelling the
+     * key conflates (see {@link #normalisedRemote(String)}), a local path and its {@code file} URL included.
+     */
+    private static Aliases registered(RepositoryRegistry repositories) {
+        return alias -> repositories.find(alias).map(found -> normalisedRemote(found.remote()));
+    }
+
+    private static FormsResult<KindConfiguration> fromDirectory(Path directory, Aliases aliases) {
         Path file = directory.resolve(FILE);
         if (Files.isSymbolicLink(file)) {
             return malformed("a symbolic link, not read");
@@ -201,7 +233,7 @@ public final class KindConfiguration {
         if (content.length > MAX_FILE_BYTES) {
             return malformed(TOO_LARGE);
         }
-        return load(content, repositories, "directory " + directory);
+        return load(content, aliases, "directory " + directory);
     }
 
     /**
@@ -248,12 +280,15 @@ public final class KindConfiguration {
         } catch (IOException e) {
             return failed(e);
         }
-        return load(content, repositories, "commit " + commit.commitId());
+        return load(content, registered(repositories), "commit " + commit.commitId());
     }
 
-    /** Decodes, reads and checks the configuration, and logs the loaded kinds. */
-    private static FormsResult<KindConfiguration> load(byte[] content, RepositoryRegistry repositories,
-            String source) {
+    /**
+     * Decodes, reads and checks the configuration, and logs the loaded kinds.
+     *
+     * @param aliases the aliases the {@code repository} of a kind is looked up in
+     */
+    private static FormsResult<KindConfiguration> load(byte[] content, Aliases aliases, String source) {
         String text = YamlReader.decodeUtf8(content);
         if (text == null) {
             return malformed("not UTF-8");
@@ -263,7 +298,7 @@ public final class KindConfiguration {
             return malformed(Objects.requireNonNull(read.detail()));
         }
         try {
-            KindConfiguration configuration = new KindConfiguration(kinds(read.value(), repositories));
+            KindConfiguration configuration = new KindConfiguration(kinds(read.value(), aliases));
             LOGGER.info(GitFormsLogMessages.INFO.KINDS_LOADED, configuration.byId.size(), source);
             return FormsResult.ok(configuration);
         } catch (Malformed e) {
@@ -272,7 +307,7 @@ public final class KindConfiguration {
     }
 
     /** Checks the root of the configuration and builds the kinds by id. */
-    private static Map<String, Kind> kinds(@Nullable Object root, RepositoryRegistry repositories) {
+    private static Map<String, Kind> kinds(@Nullable Object root, Aliases aliases) {
         Map<String, @Nullable Object> top = mapping(root, "the root", Set.of(KINDS));
         if (!(require(top, KINDS, KINDS) instanceof List<?> list)) {
             throw new Malformed(KINDS + ": not a list");
@@ -281,28 +316,18 @@ public final class KindConfiguration {
         Set<List<String>> namespaces = new HashSet<>();
         for (int index = 0; index < list.size(); index++) {
             String path = KINDS + "[" + index + "]";
-            Kind kind = kind(list.get(index), path, repositories);
+            Kind kind = kind(list.get(index), path, aliases);
             if (byId.putIfAbsent(kind.id(), kind) != null) {
                 throw new Malformed(path + "." + ID + ": duplicate id");
             }
-            if (!namespaces.add(List.of(physical(repositories, kind.repository()), kind.collection()))) {
+            // kind(...) has refused an unknown alias already
+            String physical = aliases.physical(kind.repository())
+                    .orElseThrow(() -> new Malformed(REPOSITORY + ": unknown alias"));
+            if (!namespaces.add(List.of(physical, kind.collection()))) {
                 throw new Malformed(path + "." + COLLECTION + ": a collection another kind of the same repository uses");
             }
         }
         return byId;
-    }
-
-    /**
-     * The physical repository of an alias, as the registry exposes it: its remote ({@code StoreRepository.remote()}),
-     * normalised by {@link #normalisedRemote(String)}, which parses it with JGit's {@link URIish}, as the registry and
-     * {@code RemotePolicy.permits} do. Two aliases the registry holds for one remote name one repository, so they share
-     * its branch namespace, also when their remotes differ only in a spelling the key conflates (see
-     * {@link #normalisedRemote(String)}), a local path and its {@code file} URL included.
-     */
-    private static String physical(RepositoryRegistry repositories, String alias) {
-        // kind(...) has refused an unknown alias already
-        return normalisedRemote(repositories.find(alias)
-                .orElseThrow(() -> new Malformed(REPOSITORY + ": unknown alias")).remote());
     }
 
     /**
@@ -427,11 +452,11 @@ public final class KindConfiguration {
     }
 
     /** Checks one kind. */
-    private static Kind kind(@Nullable Object entry, String path, RepositoryRegistry repositories) {
+    private static Kind kind(@Nullable Object entry, String path, Aliases aliases) {
         Map<String, @Nullable Object> keys = mapping(entry, path, KIND_KEYS);
         String id = name(keys, ID, path);
         String repository = string(keys, REPOSITORY, path);
-        if (repositories.find(repository).isEmpty()) {
+        if (aliases.physical(repository).isEmpty()) {
             throw new Malformed(path + "." + REPOSITORY + ": unknown alias");
         }
         String collection = name(keys, COLLECTION, path);
@@ -579,6 +604,19 @@ public final class KindConfiguration {
      */
     public Optional<Kind> find(String id) {
         return Optional.ofNullable(byId.get(id));
+    }
+
+    /** The aliases the {@code repository} of a kind is looked up in. */
+    @FunctionalInterface
+    private interface Aliases {
+
+        /**
+         * The physical repository an alias names.
+         *
+         * @param alias the {@code repository} of a kind
+         * @return a key that two aliases of one physical repository share, or empty for an alias that is not known
+         */
+        Optional<String> physical(String alias);
     }
 
     /** A configuration the loader does not accept, carrying the detail: the key path and the problem. */

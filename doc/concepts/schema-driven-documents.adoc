@@ -57,8 +57,8 @@ A kind whose schema declares a split (keyword `gdr-split`) stores those fields i
 edited part, below `parts/`
 (xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[`git-forms`, Data Layout and Serialisation]).
 
-* *The library's own keys stay out of the schema.* The workflow state, the completion of a stage and the attached
-  files lie under the one reserved key `gdr`; a schema declares only its own fields.
+* *The library's own keys stay out of the schema.* The id of the kind, the workflow state, the completion of a stage
+  and the attached files lie under the one reserved key `gdr`; a schema declares only its own fields.
 * *An attached file is evidence.* It is stored as uploaded, bounded in size, under a ULID. Its name is a field of
   `document.yaml`, never a path, so it shows in no tree listing or log.
 
@@ -188,7 +188,8 @@ Both are design that PLAN-20 implements:
   names the due deadlines and their due instants.
 * *A document it cannot decode* fails the whole search as `MALFORMED`, naming the document's key (owner, 2026-12-10).
   So nobody takes a partial list for a complete one.
-* *The name* is the property a kind's schema marks with `gdr-title`, a design of PLAN-14. A kind without it has none.
+* *The name* is the property a kind's schema marks with `gdr-title`
+  (xref:../requirements/git-forms.adoc#GDR-FORMS-14[GDR-FORMS-14]). A kind without it has none.
 
 == Running Numbers
 

@@ -29,9 +29,9 @@ import org.jspecify.annotations.Nullable;
  * which the library keeps what it writes itself into the data of a document, outside the names a schema declares.
  * <p>
  * The value of the key is a mapping, the block. In {@value DocumentLayout#DOCUMENT_FILE} the block holds
- * {@code gdr.state}, the current state of the workflow, and {@value #FILES_KEY}, the attached files by their ULID
- * ({@link Attachment}); in the file of a split part it holds {@code gdr.completion}, the completion of the stage of
- * that part. A schema declares no property of that name ({@link FormSchema#parse(String, byte[])} refuses one), and the
+ * {@code gdr.kind}, the id of the kind of the document (GDR-FORMS-15), {@code gdr.state}, the current state of the
+ * workflow, and {@value #FILES_KEY}, the attached files by their ULID ({@link Attachment}); in the file of a split
+ * part it holds {@code gdr.completion}, the completion of the stage of that part. A schema declares no property of that name ({@link FormSchema#parse(String, byte[])} refuses one), and the
  * validator never sees the block ({@link #without}); a template and a condition see the data with it. A block that is
  * no mapping holds no key.
  */
@@ -39,6 +39,15 @@ final class Reserved {
 
     /** The reserved key. */
     static final String KEY = DocumentLayout.RESERVED_KEY;
+
+    /** The key of the id of the kind in the block of {@value DocumentLayout#DOCUMENT_FILE}. */
+    static final String KIND_KEY = "kind";
+
+    /**
+     * The problem of a file that records another kind than the kind of its collection; it names neither the recorded
+     * kind nor the kind of the collection.
+     */
+    static final String OTHER_KIND = KEY + "." + KIND_KEY + ": not the kind of the collection";
 
     /** The key of the current state in the block of {@value DocumentLayout#DOCUMENT_FILE}. */
     static final String STATE_KEY = "state";
@@ -151,6 +160,18 @@ final class Reserved {
             return Optional.of(initialState);
         }
         return block.get(STATE_KEY) instanceof String state ? Optional.of(state) : Optional.empty();
+    }
+
+    /**
+     * Whether the data of {@value DocumentLayout#DOCUMENT_FILE} record no other kind than the kind of their collection
+     * (GDR-FORMS-15): they hold no {@code gdr.kind}, which the next save writes, or they hold the id of the kind.
+     *
+     * @param data the decoded file
+     * @param kind the id of the kind of the collection
+     * @return {@code false} when the block holds the key with any other value, one that is no string included
+     */
+    static boolean recordsNoOtherKind(Map<?, ?> data, String kind) {
+        return !has(data, KIND_KEY) || kind.equals(get(data, KIND_KEY));
     }
 
     /**

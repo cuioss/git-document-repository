@@ -150,11 +150,11 @@ class DocumentDirectoryTest {
             var reworked = decoded(schema, stored(remote, key).get(key.id() + "/document.yaml"));
             assertAll(
                     () -> assertEquals(Map.of("title", "First", "owner", "owner", "state", "Bavaria",
-                                    "gdr", Map.of("state", "review")), submitted,
+                                    "gdr", Map.of("kind", "item", "state", "review")), submitted,
                             "the field keeps its value, the state is written under the reserved key, and the "
                                     + "closed schema does not refuse the key"),
                     () -> assertEquals(Map.of("title", "First", "owner", "owner", "state", "Bavaria",
-                                    "gdr", Map.of("state", "draft")), reworked,
+                                    "gdr", Map.of("kind", "item", "state", "draft")), reworked,
                             "the next transition reads the state from the reserved key, not from the field"));
         }
     }
@@ -230,10 +230,10 @@ class DocumentDirectoryTest {
                             "attachment: no file of this entry")), violations(entryOnly), "an entry without its file"),
                     () -> assertEquals("%PDF", stored.get(complete.id() + "/files/" + attachment + ".pdf"),
                             "the file is stored by its ULID and the extension of its name, lower-cased"),
-                    () -> assertEquals(Map.of("state", "review", "files", Map.of(attachment, Map.of(
+                    () -> assertEquals(Map.of("kind", "item", "state", "review", "files", Map.of(attachment, Map.of(
                                     "name", "Offer 2026.PDF", "media-type", "application/pdf", "size", 4L))),
                             decoded(schema, stored.get(complete.id() + "/document.yaml")).get("gdr"),
-                            "the entry holds the display name, the media type and the size, beside the state"));
+                            "the entry holds the display name, the media type and the size, beside the kind and the state"));
         }
     }
 
