@@ -3,7 +3,7 @@
 epic: libraries-iteration-2
 workstream: WS-05
 
-> Staged plan spec — one shippable unit of work, ready for `/plan-marshall` hand-off. This spec is SELF-SUFFICIENT:
+> Staged plan spec — one shippable unit of work, ready for the `/land-spec` hand-off. This spec is SELF-SUFFICIENT:
 > the emitted command is a one-line pointer and carries no brief. See
 > `persona-plan-orchestrator/standards/orchestration-model.md` for the tier and hand-off contract.
 
@@ -75,7 +75,7 @@ Target layout (per-document kind, numbered kind alike):
 
 - **The ULID sentence.** PLAN-01's landing asked that the layout documents state why the document directory is named by
   the ULID. The documentation step of this plan (the `git-store` and `git-forms` layout text it rewrites) states it in
-  one sentence; the reason is read from ADR-0003 and the layout concept at outline, not from this note. Not a deliverable.
+  one sentence; the reason is read from ADR-0003 and the layout concept before building on it, not from this note. Not a deliverable.
 
 ## Inbound from PLAN-17's landing, the lock-order lead (2026-12-16, handle-open)
 
@@ -120,7 +120,7 @@ document is retried on a new commit) meets it. `SaveStep.Edits` gained the compo
   OPERATOR'S SELECTION — the question tool names each finding key, the progress record records the selection as
   `operator-selected: {issue-key}: {reason}`, and the key is transmitted through
   `plan-marshall:workflow-integration-sonar:sonar_rest transition --issue-key {key} --transition {falsepositive|wontfix}`.
-  The lane never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
+  The run never records a dismissal of its own. The merge gate reads the open-finding count at the head — `0`, or every
   remaining key operator-selected; an `undecidable` read blocks.
 
 ## Done when
@@ -169,7 +169,7 @@ document is retried on a new commit) meets it. `SaveStep.Edits` gained the compo
 ## Hand-Off Command
 
 ```text
-/plan-marshall task="implement .plan/orchestrator/libraries-iteration-2/plans/PLAN-11-layout-revision.md"
+claude --model claude-fable-5-2 --effort high "/land-spec .plan/orchestrator/libraries-iteration-2/plans/PLAN-11-layout-revision.md effort=high"
 ```
 
 ## Write-Boundary
