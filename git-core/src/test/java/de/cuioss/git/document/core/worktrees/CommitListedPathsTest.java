@@ -197,6 +197,31 @@ class CommitListedPathsTest {
                 () -> assertEquals(Set.of(untracked), status.untracked(), "the new file stays untracked"));
     }
 
+    @Test
+    @DisplayName("GDR-CORE-20: a listed path below a directory of HEAD is carried, the other file of the directory not")
+    void belowACommittedDirectory(@LocalRepository Repository source) throws Exception {
+        var main = JGitWorktreeOperationsTest.mainTree(source, temp);
+        var directory = name();
+        var listed = directory + "/" + name() + "/" + name();
+        var other = directory + "/" + name();
+        Files.createDirectories(main.root().resolve(listed).getParent());
+        Files.writeString(main.root().resolve(listed), content());
+        Files.writeString(main.root().resolve(other), content());
+        commitAll(main.root());
+        edit(main.root().resolve(listed));
+        edit(main.root().resolve(other));
+        var expected = new TreeMap<>(tree(main.root(), Constants.HEAD));
+        expected.put(listed, entry(FileMode.REGULAR_FILE, blob(main.root().resolve(listed))));
+
+        var result = operations.commit(input(main.root(), listed));
+
+        var commit = committed(result);
+        var status = Objects.requireNonNull(operations.worktreeStatus(main.root()).value(), "the status");
+        assertAll(
+                () -> assertEquals(expected, tree(main.root(), commit.id()), "only the listed path differs"),
+                () -> assertEquals(Set.of(other), status.changed(), "the other edit stays in the working tree"));
+    }
+
     private static String head(Path root) throws Exception {
         try (Git git = Git.open(root.toFile())) {
             return Objects.requireNonNull(git.getRepository().resolve(Constants.HEAD), "the head").name();

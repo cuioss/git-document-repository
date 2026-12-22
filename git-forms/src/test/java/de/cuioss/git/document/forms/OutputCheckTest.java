@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 
 
@@ -143,12 +144,18 @@ class OutputCheckTest {
 
     /** Commits the files as the only commit of {@link #BRANCH} and returns its id. */
     static ObjectId commit(Repository repository, Map<String, byte[]> files) throws IOException {
+        return commit(repository, files, Set.of());
+    }
+
+    /** As {@link #commit(Repository, Map)}, the named paths committed as symbolic links. */
+    private static ObjectId commit(Repository repository, Map<String, byte[]> files, Set<String> links)
+            throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
             DirCacheBuilder builder = index.builder();
             for (Map.Entry<String, byte[]> file : new TreeMap<>(files).entrySet()) {
                 var entry = new DirCacheEntry(file.getKey());
-                entry.setFileMode(FileMode.REGULAR_FILE);
+                entry.setFileMode(links.contains(file.getKey()) ? FileMode.SYMLINK : FileMode.REGULAR_FILE);
                 entry.setObjectId(inserter.insert(Constants.OBJ_BLOB, file.getValue()));
                 builder.add(entry);
             }
@@ -210,6 +217,18 @@ class OutputCheckTest {
 
         assertMismatch(edited, result);
         assertFalse(Objects.requireNonNull(result.detail()).contains(document.title()), "no data in the detail");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-4: an output committed as a symbolic link is no output: it mismatches whatever the link holds")
+    void outputAsSymbolicLink(@InMemory Repository repository) throws Exception {
+        var document = Document.generate();
+        commit(repository, document.files(document.output()), Set.of(document.outputPath()));
+
+        var comparison = check(perDocument()).compare(repository, BRANCH);
+
+        assertEquals(FormsResult.ok(new OutputCheck.Comparison(List.of(document.outputPath()),
+                List.of(document.outputPath()))), comparison, "checked and mismatching");
     }
 
     @Test
