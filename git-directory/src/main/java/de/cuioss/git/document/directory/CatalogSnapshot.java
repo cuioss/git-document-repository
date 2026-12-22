@@ -815,7 +815,10 @@ final class CatalogSnapshot {
             if (file != null) {
                 addFile(files, file);
             } else {
-                files.putAll(directoryFiles(Objects.requireNonNull(catalog.directory())));
+                String directory = Objects.requireNonNull(catalog.directory());
+                files.putAll(directoryFiles(directory));
+                // the reserved file is no entry file, but a change of it alone changes the catalog
+                addFile(files, directory + "/" + META_FILE);
             }
             if (reused(catalog.name(), files)) {
                 return;

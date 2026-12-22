@@ -626,10 +626,14 @@ class GitPersonDirectoryTest {
             value(attached.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             var malformed = attached.entry(word());
+            // a blank team is refused by Membership itself, so the team that is no text stands for the malformed one
+            var noTeam = holdersOf(attached, word() + "\uD83D", ROLE);
 
             assertAll(
                     () -> assertEquals(StoreOutcome.MALFORMED, malformed.outcome(), "a pseudonym outside the form"),
                     () -> assertEquals(GitPersonDirectory.NOT_A_PSEUDONYM, malformed.detail(), "the detail"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, noTeam.outcome(), "a team that is no text"),
+                    () -> assertEquals(GitPersonDirectory.MEMBERSHIP_NO_TEXT, noTeam.detail(), "the detail"),
                     () -> assertEquals(StoreOutcome.MALFORMED, attached.find(PersonQuery.text(" ")).outcome(),
                             "a blank text criterion"));
         }

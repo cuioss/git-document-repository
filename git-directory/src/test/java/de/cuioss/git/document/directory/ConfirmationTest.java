@@ -26,6 +26,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.fileOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.phone;
+import static de.cuioss.git.document.directory.DirectoryFixtures.pseudonyms;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
@@ -43,6 +44,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
@@ -52,6 +54,7 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.PersonQuery;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -217,8 +220,11 @@ class ConfirmationTest {
 
             assertAll(
                     () -> assertEquals(List.of(due), value(dueForConfirmation(withInterval)), "only the due entry"),
-                    () -> assertEquals(List.of(), value(dueForConfirmation(withoutInterval)),
-                            "no listing without the interval"));
+                    () -> assertEquals(Optional.empty(), withoutInterval.confirmationDueBefore(),
+                            "without the interval no date is due, so nothing is asked for"),
+                    () -> assertEquals(List.of(due, boundary),
+                            value(pseudonyms(withoutInterval.find(PersonQuery.confirmedBefore(TODAY)))),
+                            "a search by a date of the caller answers without the interval"));
         } finally {
             opened.forEach(DirectoryFixtures.Opened::close);
         }
@@ -562,11 +568,13 @@ class ConfirmationTest {
             // today minus this interval lies before LocalDate.MIN, so no confirmation can be older
             var persons = attached(remote, alias, "P1999999990Y", opened);
 
-            var listed = dueForConfirmation(persons);
+            var dueBefore = persons.confirmationDueBefore();
+            var listed = persons.find(PersonQuery.confirmedBefore(LocalDate.MIN));
             var confirmed = persons.confirm(bound, caller(subject), attestation());
 
             assertAll(
-                    () -> assertEquals(List.of(), value(listed), "nothing is due"),
+                    () -> assertEquals(Optional.empty(), dueBefore, "no date lies that far back"),
+                    () -> assertEquals(List.of(), value(listed), "and nothing is confirmed before the earliest date"),
                     () -> assertEquals(bound, value(confirmed), "the confirmation still works"),
                     () -> assertEquals(List.of(), value(dueForConfirmation(persons)), "nothing is due afterwards"));
         } finally {

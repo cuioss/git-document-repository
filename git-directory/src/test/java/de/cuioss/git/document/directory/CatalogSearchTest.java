@@ -69,7 +69,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * those of {@link TagFixtures}.
  */
 @EnableGeneratorController
-@EnableTestLogger(rootLevel = TestLogLevel.INFO)
+@EnableTestLogger(rootLevel = TestLogLevel.TRACE)
 @DisplayName("Catalog search, texts per language, order and display attributes: GDR-DIR-9, -10, -11, -14")
 class CatalogSearchTest {
 
@@ -307,8 +307,13 @@ class CatalogSearchTest {
                     () -> assertEquals("GIP", gip.name(), "the plain name"),
                     () -> assertEquals(Optional.of("Beschäftigte und Auftragnehmer der GIP"), gip.description("de"),
                             "the entry's description in German"),
-                    () -> assertEquals(Optional.of("Employees and contractors of GIP"), gip.description("fr"),
+                    () -> assertEquals(Optional.of("Salariés et prestataires de GIP"), gip.description("fr"),
+                            "and in French"),
+                    () -> assertEquals(Optional.of("Employees and contractors of GIP"), gip.description("it"),
                             "the plain description is the fallback"),
+                    () -> assertEquals(Map.of("de", "Beschäftigte und Auftragnehmer der GIP", "fr",
+                                    "Salariés et prestataires de GIP"), gip.translations().descriptions(),
+                            "the descriptions per language"),
                     () -> assertEquals(Map.of("de", "GIP mbH", "fr", "GIP SARL"), gip.translations().names(),
                             "the names per language"),
                     () -> assertEquals("Acme", acme.name("de"), "an entry without names per language"),
@@ -319,6 +324,8 @@ class CatalogSearchTest {
                     () -> assertEquals(Optional.of("Company"), company.name("fr"), "the plain name is the fallback"),
                     () -> assertEquals(Optional.of("Das Unternehmen einer Person"), company.description("de"),
                             "the catalog's description in German"),
+                    () -> assertEquals(Optional.of("L'entreprise d'une personne"), company.description("fr"),
+                            "and in French"),
                     () -> assertEquals(Optional.of("The company a person works for"), company.description("en-GB"),
                             "the plain description is the fallback"),
                     () -> assertEquals(new CatalogTexts(SKILL, null, null, Translations.none()), skill,
@@ -441,6 +448,52 @@ class CatalogSearchTest {
                     () -> assertEquals(Optional.of("Standards"), texts.name("fr"), "the plain name"),
                     () -> assertEquals(Optional.of("The standards a system follows"), texts.description("de"),
                             "the plain description"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-9: a commit that changes only catalog.meta.yaml is read: its order and texts, a broken rule and its repair")
+    void shouldRereadAChangedMetaFile(@Remote LocalRemote remote) throws Exception {
+        String meta = STANDARDS + "/" + CatalogSnapshot.META_FILE;
+        var files = TagFixtures.files();
+        files.put(STANDARDS + "/iso-27001.yaml", "id: iso-27001\nname: ISO 27001\n");
+        files.put(STANDARDS + "/bsi.yaml", "id: bsi\nname: BSI\n");
+        files.put(meta, "name: Standards\norder: [iso-27001]\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        Map<String, Object> section = TagFixtures.section(alias);
+        section.put("catalogs", List.of(Map.of("name", STANDARD, "directory", STANDARDS, "schema",
+                TagFixtures.SCHEMA_FILE)));
+        var catalogs = value(Catalogs.from(tree(section, DirectoryFixtures.EMPTY_DIRECTORY_ID)));
+
+        try (var opened = open(remote, alias, tree(section, DirectoryFixtures.EMPTY_DIRECTORY_ID), temp)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+            var first = ids(catalogs.find(CatalogQuery.of(STANDARD)));
+
+            files.put(meta, "name: Norms\norder: [bsi]\n");
+            commitOnMain(remote.repository(), files);
+            value(opened.writer().fetch());
+            var changed = ids(catalogs.find(CatalogQuery.of(STANDARD)));
+            var changedName = value(catalogs.texts(STANDARD)).name("de");
+
+            files.put(meta, "order: [nope]\n");
+            commitOnMain(remote.repository(), files);
+            value(opened.writer().fetch());
+            var broken = catalogs.find(CatalogQuery.of(STANDARD)).outcome();
+
+            files.put(meta, "name: Norms\n");
+            commitOnMain(remote.repository(), files);
+            value(opened.writer().fetch());
+            var repaired = catalogs.find(CatalogQuery.of(STANDARD));
+
+            assertAll(
+                    () -> assertEquals(List.of("iso-27001", "bsi"), first, "the order of the first read"),
+                    () -> assertEquals(List.of("bsi", "iso-27001"), changed, "the order of the changed file"),
+                    () -> assertEquals(Optional.of("Norms"), changedName, "the name of the changed file"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, broken, "an order naming no entry"),
+                    () -> assertEquals(List.of("bsi", "iso-27001"), ids(repaired), "readable after the repair"),
+                    () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                            meta + ": the root.order[0]: no entry of the catalog"));
         }
     }
 

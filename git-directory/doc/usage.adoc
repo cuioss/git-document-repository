@@ -164,12 +164,12 @@ entries:
     name: GIP
     names:
       de: GIP mbH
-    description: The operator
+    description: Employees and contractors of GIP
     color: '#0969da'
     icon: building
 ----
 
-Source: `TagFixtures.COMPANIES`, read by `CatalogSearchTest`.
+Source: shortened from `TagFixtures.COMPANIES`, read by `CatalogSearchTest`.
 
 * *Texts per language.* `names` and `descriptions` map a BCP 47 language tag to a text. The module chooses no language:
   `entry.name("de")` and `entry.description("de")` answer the text of that language, written as in the file, and fall
@@ -341,7 +341,9 @@ the teams below a named team along `parent` (`PersonSearchTest#shouldMatchSubTea
 
 The `with…` methods combine the criteria in one query. A refused criterion is a result and never an empty list:
 
-* `MALFORMED` with `text: blank` or `text: longer than 128 characters`;
+* `MALFORMED` with `text: blank` or `text: longer than 128 characters`; a text of combining marks alone is blank;
+* `MALFORMED` with `anyMembership: a team or role that is no well-formed text` for a membership holding an unpaired
+  surrogate (`PersonSearchTest#shouldRefuseMalformedMembership`);
 * `MALFORMED` with the position of a tag criterion and its rule, such as `tags.allOf[0]: no entry of its tag catalog`,
   for a text that is no reference, a catalog that is no tag catalog for persons or an id the catalog does not hold;
 * `UNAVAILABLE` for a tag whose catalog cannot be read, and for a tag criterion or `withSubTeams()` while the catalogs
@@ -529,7 +531,6 @@ detail is fixed: `contacts: refused by the communication types at the save`; cat
 make it `UNAVAILABLE` with `contacts: the communication types are not available at the save`
 (`ContactWritesTest#shouldBeUnavailableWhenCatalogsDetachBeforeAnAttempt`).
 
-[[_set_the_profile_image]]
 [#_set_tags_of_a_person]
 === Set tags of a person
 
@@ -572,6 +573,7 @@ confirm as well.
 
 A tag of a person is personal data: no detail, log record or commit message carries one. No right derives from a tag.
 
+[[_set_the_profile_image]]
 === Set the profile image
 
 `saveImage(author, attestation, pseudonym, content, length)` stores a PNG, JPEG or WebP image of at most 256 KiB and
@@ -716,8 +718,8 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
 * A contact value is at most 320 characters; a profile image at most 262144 bytes and 4096 pixels wide and high;
   initials 2 to 6 letters `A`-`Z`.
 * The text of a person or catalog search is at most 128 characters; an icon name at most 64.
-* A search returns every match in one list, without paging: at most the 10000 entries of the directory or of a
-  catalog.
+* A search returns every match in one list, without paging: at most the 10000 entry files of `persons/` or of a
+  catalog of one file per entry, or the entries of a list file of at most 1 MiB.
 * An image upload a refused save did not consume stays in the writer's clone until the application runs
   `StoreWriter.expireDrafts`.
 

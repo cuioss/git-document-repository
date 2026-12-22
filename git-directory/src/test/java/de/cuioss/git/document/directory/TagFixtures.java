@@ -75,6 +75,7 @@ final class TagFixtures {
             description: The company a person works for
             descriptions:
               de: Das Unternehmen einer Person
+              fr: L'entreprise d'une personne
             order: [gip, acme]
             entries:
             - id: acme
@@ -87,6 +88,7 @@ final class TagFixtures {
               description: Employees and contractors of GIP
               descriptions:
                 de: Beschäftigte und Auftragnehmer der GIP
+                fr: Salariés et prestataires de GIP
               color: '#0969da'
               icon: building
             - id: former

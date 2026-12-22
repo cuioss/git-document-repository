@@ -159,6 +159,8 @@ operator's requirements D14 R2 and R3 and the owner's answers of 2026-12-09.
 * A file breaking one of these rules must make its catalog unreadable, as other invalid catalog content does. So must
   an order that repeats an id or names no entry. A resolution in that catalog must be `MALFORMED`.
 
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-9[GDR-DIR-9].
+
 [#GDR-DIR-10]
 == GDR-DIR-10: Display Attributes
 
@@ -169,6 +171,8 @@ Source: ADR-0013, owner's decision D9 of 2026-12-08.
 * `color` must be `#` and six hexadecimal digits; `icon` must be at most 64 characters of `[a-z0-9-]`.
 * A `color` or `icon` of another syntax must make its catalog unreadable (<<GDR-DIR-9>>).
 * The module must check their syntax only, never interpret them, and hold no image or URL nor fetch anything for them.
+
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-10[GDR-DIR-10].
 
 [#GDR-DIR-11]
 == GDR-DIR-11: Tag Catalogs
@@ -190,6 +194,8 @@ Source: ADR-0013, owner's decision D1 of 2026-12-08, the owner's decisions of 20
 
 NOTE: Met in part: tag catalogs and the tags of a person exist. The tags of a catalog entry (<<GDR-DIR-15>>) are
 design, implemented by PLAN-26, those of a document (xref:git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10]) by PLAN-20.
+
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-11[GDR-DIR-11].
 
 [#GDR-DIR-12]
 == GDR-DIR-12: Tags on Persons
@@ -216,6 +222,8 @@ NOTE: Met in part: the tags of a bound entry change with a confirmation (<<GDR-D
 administrator may make at any time and which also sets `confirmed`. An attested write of the tags alone is design,
 implemented by PLAN-26.
 
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-12[GDR-DIR-12].
+
 [#GDR-DIR-13]
 == GDR-DIR-13: Person Search of the Provider `git`
 
@@ -236,6 +244,8 @@ and ADR-0013, owner's decision D3 of 2026-12-08 and operator's requirements D14 
 
 NOTE: The initials are those of <<GDR-DIR-18>>.
 
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-13[GDR-DIR-13].
+
 [#GDR-DIR-14]
 == GDR-DIR-14: Catalog Search
 
@@ -254,6 +264,8 @@ decisions of 2026-12-09.
 
 NOTE: Met in part: `CatalogQuery` names the catalog, the retired entries and a text criterion. Its tag criteria are
 design, implemented by PLAN-26 with <<GDR-DIR-15>>.
+
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-14[GDR-DIR-14].
 
 [#GDR-DIR-15]
 == GDR-DIR-15: Tags on Catalog Entries

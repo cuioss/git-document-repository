@@ -110,8 +110,8 @@ pseudonym. The interface has no write: the writes, the first login and the bindi
 
 * every current member that satisfies each criterion of the `PersonQuery`, with its tags, in ascending order of the
   pseudonyms, in one list; never a former member;
-* the holders of a role in a team for `anyMembership`, which replaces a lookup of its own, with the teams below a team
-  for `includeSubTeams`;
+* the holders of a role in a team for `anyMembership`, for which the contract has no operation of its own, with the
+  teams below a team for `includeSubTeams`;
 * `MALFORMED` naming the position for a blank or over-long text and for a tag criterion that names no tag, with the
   bound of the text documented, as `git` documents 128 characters;
 * `UNAVAILABLE` while its source is stale or cannot be read, also for a criterion naming a tag whose catalog cannot be

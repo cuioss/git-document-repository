@@ -35,7 +35,7 @@ final class SearchText {
     /** The greatest length of a text criterion, in characters (UTF-16 code units). */
     static final int MAX_LENGTH = 128;
 
-    /** The rule of a text that is empty or holds white space only. */
+    /** The rule of a text that is empty, holds white space only or leaves nothing once folded. */
     static final String BLANK = "blank";
 
     /** The rule of a text longer than {@link #MAX_LENGTH}. */
@@ -50,14 +50,19 @@ final class SearchText {
      * Checks a text criterion.
      *
      * @param text the text as the query holds it
-     * @return the rule the text breaks, {@link #BLANK} or {@link #TOO_LONG}, or empty for a text a search accepts
+     * @return the rule the text breaks, {@link #BLANK} or {@link #TOO_LONG}, or empty for a text a search accepts;
+     *         a text is blank also when nothing is left of it once folded, as of combining marks alone, since every
+     *         value would contain it
      */
     static Optional<String> refusal(String text) {
         Objects.requireNonNull(text, "text");
         if (text.isBlank()) {
             return Optional.of(BLANK);
         }
-        return text.length() > MAX_LENGTH ? Optional.of(TOO_LONG) : Optional.empty();
+        if (text.length() > MAX_LENGTH) {
+            return Optional.of(TOO_LONG);
+        }
+        return fold(text).isEmpty() ? Optional.of(BLANK) : Optional.empty();
     }
 
     /**

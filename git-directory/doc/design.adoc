@@ -294,7 +294,8 @@ tree alone. The modes come from one walk per directory and side, never from `mod
 tree from its root for every path.
 
 *Reuse by blob id.* The read of the attempt's tip reuses the snapshot `Catalogs` published, stale or not, for every
-catalog whose files have the same blob ids at the same paths. The read of the produced tree reuses that of the tip for
+catalog whose files have the same blob ids at the same paths; its files are its schema, its list file or its entry
+files, and the reserved file `catalog.meta.yaml` of a directory catalog. The read of the produced tree reuses that of the tip for
 every such catalog the tip holds whole, readable and without an entry left out (`CatalogSnapshot.Reuse.WHOLE_CATALOGS`);
 a catalog of the tip that is not whole is parsed again, so its refusal is logged. An attempt therefore parses only the
 catalogs the draft or a new tip changed and those that are not whole. The source lists the blob ids and the modes of
@@ -930,12 +931,12 @@ entries:
     name: GIP
     names:
       de: GIP mbH
-    description: The operator
+    description: Employees and contractors of GIP
     color: '#0969da'
     icon: building
 ----
 
-Source: the fixture `TagFixtures.COMPANIES`. Tests: `CatalogSearchTest` (texts in two languages with the plain name as
+Source: shortened from the fixture `TagFixtures.COMPANIES`. Tests: `CatalogSearchTest` (texts in two languages with the plain name as
 the fallback, a malformed language tag, the declared order with id order as the fallback, the refused orders, the root
 sequence, `catalog.meta.yaml` read and refused), `CatalogTextsTest`, `MainTipTest` (the reserved file beyond the bound
 of its directory).
@@ -1136,7 +1137,8 @@ role, named in the form the query uses. A team the catalog does not hold has no 
 cycle of teams (<<GDR-DIR-1>>), so the walk ends.
 
 *Text.* `SearchText` bounds and folds the text. A text is refused when it is blank or longer than 128 characters
-(UTF-16 code units). The comparison ignores case and diacritics: text and value are stripped of surrounding white
+(UTF-16 code units). A text of which nothing is left once folded, as one of combining marks alone, is blank: every
+value would contain it. The comparison ignores case and diacritics: text and value are stripped of surrounding white
 space, decomposed by Unicode NFD with the marks dropped, the letters without a decomposition replaced as the initials
 replace them (<<GDR-DIR-18>>), and put in upper and then lower case, so the sharp s reads as `ss`. A value matches
 when it contains the folded text, a prefix included.
@@ -1151,6 +1153,8 @@ when it contains the folded text, a prefix included.
 main failed` |`UNAVAILABLE`
 |a blank text |`text: blank` |`MALFORMED`
 |a text of more than 128 characters |`text: longer than 128 characters` |`MALFORMED`
+|a membership whose team or role holds an unpaired surrogate |`anyMembership: a team or role that is no well-formed
+text` |`MALFORMED`
 |a criterion that is no reference |`tags.allOf[0]: not of the form <catalog>:<id>` |`MALFORMED`
 |a criterion of no tag catalog that applies to `persons` |`tags.anyOf[1]: no tag catalog that applies to persons`
 |`MALFORMED`

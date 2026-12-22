@@ -291,6 +291,9 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** The position of the text criterion of a query, the prefix of the detail of its refusal. */
     static final String TEXT_POSITION = "text: ";
 
+    /** The detail of a search whose membership criterion holds a team or role with an unpaired surrogate. */
+    static final String MEMBERSHIP_NO_TEXT = "anyMembership: a team or role that is no well-formed text";
+
     /** The detail of an author whose pseudonym names no bound entry, so neither the entry's pair nor an administrator. */
     static final String AUTHOR_NOT_BOUND_DETAIL = "author: names no bound entry";
 
@@ -1075,8 +1078,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param query the query record; its text and its tags are never logged or named in a detail
      * @return {@link StoreOutcome#OK} with the matches in ascending order of their pseudonyms, possibly none, each
      *         holding the tags of the person; {@link StoreOutcome#MALFORMED} with {@code text: } and the rule for a
-     *         blank or over-long text, or with {@code tags.<list>[<index>]: } and the rule for a criterion that is no
-     *         reference, names no tag catalog applying to persons or names no entry of its catalog;
+     *         blank or over-long text, with the detail {@value #MEMBERSHIP_NO_TEXT}, or with
+     *         {@code tags.<list>[<index>]: } and the rule for a criterion that is no reference, names no tag catalog
+     *         applying to persons or names no entry of its catalog;
      *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
      *         {@link #attach(StoreWriter, Repository, Catalogs)}, with the detail {@value #STALE} after a failed read,
      *         with the detail of the catalogs while they are stale and the query names a tag or asks for the teams
@@ -1096,16 +1100,11 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (source == null) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
-        @Nullable String text = query.text();
-        Optional<String> refusal = text == null ? Optional.empty() : SearchText.refusal(text);
-        if (refusal.isPresent()) {
-            return StoreResult.of(StoreOutcome.MALFORMED, TEXT_POSITION + refusal.get());
-        }
-        TagCriteria tags = query.tags();
-        Optional<StoreResult<List<PersonEntry.Member>>> refused = PersonTags.checkQuery(tags, source);
+        Optional<StoreResult<List<PersonEntry.Member>>> refused = refusal(query, source);
         if (refused.isPresent()) {
             return refused.get();
         }
+        TagCriteria tags = query.tags();
         StoreResult<Set<Membership>> memberships = query.includeSubTeams()
                 ? withSubTeams(query.anyMembership(), source) : StoreResult.ok(query.anyMembership());
         if (!memberships.isOk()) {
@@ -1114,6 +1113,22 @@ public final class GitPersonDirectory implements PersonDirectory {
         List<PersonIndex.Entry> candidates = Objects.requireNonNull(current).index()
                 .candidates(Objects.requireNonNull(memberships.value()), tags);
         return StoreResult.ok(matching(candidates, query, source));
+    }
+
+    /**
+     * Returns the refusal of a query, or empty for one the search takes: its text first, then its memberships, then
+     * its tags.
+     */
+    private static Optional<StoreResult<List<PersonEntry.Member>>> refusal(PersonQuery query, Catalogs source) {
+        @Nullable String text = query.text();
+        Optional<String> rule = text == null ? Optional.empty() : SearchText.refusal(text);
+        if (rule.isPresent()) {
+            return Optional.of(StoreResult.of(StoreOutcome.MALFORMED, TEXT_POSITION + rule.get()));
+        }
+        if (hasBlank(query.anyMembership())) {
+            return Optional.of(StoreResult.of(StoreOutcome.MALFORMED, MEMBERSHIP_NO_TEXT));
+        }
+        return PersonTags.checkQuery(query.tags(), source);
     }
 
     /** Returns the candidates that satisfy a query, each with the tags the person holds, in their order. */

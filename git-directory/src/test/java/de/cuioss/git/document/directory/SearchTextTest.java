@@ -78,6 +78,10 @@ class SearchTextTest {
         assertAll(
                 () -> assertEquals(Optional.of("blank"), SearchText.refusal(""), "the empty text"),
                 () -> assertEquals(Optional.of("blank"), SearchText.refusal(" \t\n"), "white space only"),
+                () -> assertEquals(Optional.of("blank"), SearchText.refusal("\u0301"), "a combining mark only"),
+                () -> assertEquals(Optional.of("blank"), SearchText.refusal(" \u0301\u0308 "),
+                        "marks and white space only: the folded text is empty and would match every value"),
+                () -> assertEquals(Optional.empty(), SearchText.refusal("e\u0301"), "a letter with a mark"),
                 () -> assertEquals(Optional.of("longer than 128 characters"),
                         SearchText.refusal("x".repeat(SearchText.MAX_LENGTH + 1)), "129 characters"),
                 () -> assertEquals(Optional.empty(), SearchText.refusal("x".repeat(SearchText.MAX_LENGTH)),

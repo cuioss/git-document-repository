@@ -27,6 +27,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -492,6 +493,27 @@ class CatalogCheckTest {
                 () -> assertRefused(outcome),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                         "the file " + path + ": the root: does not match the schema of the catalog"));
+    }
+
+    @Test
+    @DisplayName("a change of the reserved file of an application directory alone that breaks a rule is refused, one that keeps the rules is saved")
+    void shouldCheckChangedMetaFileOfDirectory(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), applicationFiles());
+        var alias = word();
+        var path = STANDARDS + "/" + CatalogSnapshot.META_FILE;
+
+        var refused = saveOnMain(remote, alias, applicationSection(alias),
+                List.of(new GitTreeEdit.Put(path, "order: [nope]\n".getBytes(UTF_8))), true);
+        var other = word();
+        var saved = saveOnMain(remote, other, applicationSection(other),
+                List.of(new GitTreeEdit.Put(path, "name: Standards\norder: [iso-27001]\n".getBytes(UTF_8))), true);
+
+        assertAll(
+                () -> assertRefused(refused),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + path + ": the root.order[0]: no entry of the catalog"),
+                () -> assertEquals(StoreOutcome.OK, saved.saved().outcome(), "a file that keeps the rules is saved"),
+                () -> assertNotEquals(saved.before(), saved.after(), "and pushed"));
     }
 
     @Test

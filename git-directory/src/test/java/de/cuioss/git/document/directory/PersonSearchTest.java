@@ -394,6 +394,7 @@ class PersonSearchTest {
         try (var attached = attached(remote)) {
             var directory = attached.directory();
             var blank = directory.find(PersonQuery.text("  "));
+            var marksOnly = directory.find(PersonQuery.text("\u0301"));
             var long129 = directory.find(PersonQuery.text(tooLong));
             var long128 = directory.find(PersonQuery.text(longest));
             var query = PersonQuery.text(secret).withTags(TagCriteria.allOf(GIP));
@@ -403,6 +404,8 @@ class PersonSearchTest {
             assertAll(
                     () -> assertEquals(StoreOutcome.MALFORMED, blank.outcome(), "a blank text"),
                     () -> assertEquals("text: blank", blank.detail(), "its position and rule"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, marksOnly.outcome(), "a text of marks only"),
+                    () -> assertEquals("text: blank", marksOnly.detail(), "is blank once folded"),
                     () -> assertEquals(StoreOutcome.MALFORMED, long129.outcome(), "129 characters"),
                     () -> assertEquals("text: longer than 128 characters", long129.detail(), "its position and rule"),
                     () -> assertEquals(List.of(), value(long128), "128 characters are searched"),
@@ -417,6 +420,27 @@ class PersonSearchTest {
             for (String text : logTexts()) {
                 assertFalse(text.contains(secret), () -> "a query text in the log: " + text);
             }
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-13 and GDR-NFR-3: a membership whose team or role holds an unpaired surrogate is MALFORMED naming the position, never an empty result")
+    void shouldRefuseMalformedMembership(@Remote LocalRemote remote) throws Exception {
+        String unpaired = word() + "\uD83D";
+
+        try (var attached = attached(remote)) {
+            var directory = attached.directory();
+            var team = directory.find(PersonQuery.anyMembership(Set.of(new Membership(unpaired, "role:champion"))));
+            var role = directory.find(PersonQuery.anyMembership(Set.of(PAYMENTS_CHAMPION,
+                    new Membership("team:payments", unpaired))).withSubTeams());
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, team.outcome(), "a team that is no text"),
+                    () -> assertEquals("anyMembership: a team or role that is no well-formed text", team.detail(),
+                            "its position and rule"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, role.outcome(), "a role that is no text"),
+                    () -> assertEquals("anyMembership: a team or role that is no well-formed text", role.detail(),
+                            "its position and rule"));
         }
     }
 
