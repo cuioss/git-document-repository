@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 
+
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;

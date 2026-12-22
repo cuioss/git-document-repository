@@ -361,14 +361,20 @@ class KindConfigurationTest {
                     yaml(with(limited.perDocument(), "attachments", "{ max-size: " + maxSize + " }"),
                             unlimited.numbered("3"))), registry(limited.alias())));
 
+            var id = limited.id();
+            var alias = limited.alias();
+            var collection = limited.collection();
+            var schema = limited.schema();
+            var template = limited.template();
+            var workflow = limited.workflow();
             assertAll(
                     () -> assertEquals(maxSize, configuration.find(limited.id()).orElseThrow().attachmentsMaxSize(),
                             "the limit in bytes, beyond the range of an int as well"),
                     () -> assertNull(configuration.find(unlimited.id()).orElseThrow().attachmentsMaxSize(),
                             "no limit of the kind: the limit of the store applies"),
-                    () -> assertThrows(IllegalArgumentException.class, () -> new Kind(limited.id(), limited.alias(),
-                                    limited.collection(), limited.schema(), limited.template(), limited.workflow(), null,
-                                    0L), "a kind refuses a limit below 1"));
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> new Kind(id, alias, collection, schema, template, workflow, null, 0L),
+                            "a kind refuses a limit below 1"));
         }
 
         @Test

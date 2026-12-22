@@ -20,9 +20,9 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,9 +31,9 @@ import java.util.Objects;
 
 
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.store.IndexContributor;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.Ulid;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

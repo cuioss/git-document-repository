@@ -381,7 +381,7 @@ class DocumentTransitionsTest {
 
     /** The services a fixture is opened over. */
     private record Wiring(SigningKeySource signing, @Nullable IdentityVerifier verifier,
-            RepositoryOperations operations) {
+    RepositoryOperations operations) {
     }
 
     private static Fixture open(Path temp, LocalRemote remote, DocumentTransitions.Definition definition,

@@ -215,7 +215,7 @@ public final class SchemaValidator {
             }
             validator.registerSchema(APPLIED, DataNode.root(Map.of("$defs", definitions)));
             return Optional.of(new Prepared(validator, uri, Collections.unmodifiableMap(applied)));
-        } catch (JsonSchemaException | IllegalArgumentException e) {
+        } catch (JsonSchemaException | IllegalArgumentException _) {
             // dev.harrel:json-schema 1.9.1 (checked against its source) refuses a schema by a JsonSchemaException:
             // InvalidSchemaException against the meta-schema, MetaSchemaResolvingException, SchemaNotFoundException,
             // VocabularyException; and by an IllegalArgumentException for an $id JsonParser rejects or a $id, $schema
@@ -245,7 +245,7 @@ public final class SchemaValidator {
         String fragment;
         try {
             fragment = URI.create(location).getFragment();
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             return null;
         }
         @Nullable Object node = SchemaResources.pointer(schema, fragment == null ? "" : fragment);

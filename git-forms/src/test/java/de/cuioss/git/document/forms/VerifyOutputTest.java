@@ -87,7 +87,7 @@ class VerifyOutputTest {
         try {
             Files.createSymbolicLink(link, target);
             return true;
-        } catch (IOException | UnsupportedOperationException | SecurityException e) {
+        } catch (IOException | UnsupportedOperationException | SecurityException _) {
             return false;
         }
     }

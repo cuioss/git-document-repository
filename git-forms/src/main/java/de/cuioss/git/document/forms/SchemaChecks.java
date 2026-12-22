@@ -203,7 +203,7 @@ final class SchemaChecks {
         try {
             Pattern.compile(pattern);
             return true;
-        } catch (PatternSyntaxException e) {
+        } catch (PatternSyntaxException _) {
             return false;
         }
     }

@@ -370,7 +370,7 @@ public final class Deadlines {
                         : Optional.of(latestOccurrence(entered, amount, at));
                 case Deadline.DateField(var name) -> date(fields.get(name));
             };
-        } catch (DateTimeException | ArithmeticException e) {
+        } catch (DateTimeException | ArithmeticException _) {
             // an amount that leaves the range of Instant is due never
             return Optional.empty();
         }
@@ -416,7 +416,7 @@ public final class Deadlines {
     private static boolean occursAfter(Instant entered, TemporalAmount amount, long times, Instant at) {
         try {
             return plus(entered, amount, times).isAfter(at);
-        } catch (DateTimeException | ArithmeticException e) {
+        } catch (DateTimeException | ArithmeticException _) {
             return true;
         }
     }
@@ -438,10 +438,10 @@ public final class Deadlines {
         }
         try {
             return Optional.of(LocalDate.parse(value).atStartOfDay(ZoneOffset.UTC).toInstant());
-        } catch (DateTimeParseException notADate) {
+        } catch (DateTimeParseException _) {
             try {
                 return Optional.of(OffsetDateTime.parse(value).toInstant());
-            } catch (DateTimeParseException notADateTime) {
+            } catch (DateTimeParseException _) {
                 return Optional.empty();
             }
         }

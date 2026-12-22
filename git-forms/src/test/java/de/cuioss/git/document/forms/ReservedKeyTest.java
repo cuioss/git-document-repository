@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+
 import de.cuioss.git.document.store.StoreOutcome;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -61,32 +62,32 @@ class ReservedKeyTest {
             return Stream.of(
                     Arguments.of("a property of the document",
                             """
-                            { "properties": { "gdr": { "type": "object" } } }"""),
+                                    { "properties": { "gdr": { "type": "object" } } }"""),
                     Arguments.of("a required name of the document",
                             """
-                            { "properties": { "title": { "type": "string" } }, "required": ["title", "gdr"] }"""),
+                                    { "properties": { "title": { "type": "string" } }, "required": ["title", "gdr"] }"""),
                     Arguments.of("a property of a split part",
                             """
-                            { "properties": { "details": { "type": "object", "gdr-split": true,
-                                "properties": { "gdr": { "type": "string" } } } } }"""),
+                                    { "properties": { "details": { "type": "object", "gdr-split": true,
+                                        "properties": { "gdr": { "type": "string" } } } } }"""),
                     Arguments.of("a required name of a split part",
                             """
-                            { "properties": { "details": { "type": "object", "gdr-split": true,
-                                "required": ["gdr"] } } }"""),
+                                    { "properties": { "details": { "type": "object", "gdr-split": true,
+                                        "required": ["gdr"] } } }"""),
                     Arguments.of("a property of the document behind a reference",
                             """
-                            { "$ref": "#/$defs/base",
-                              "$defs": { "base": { "properties": { "gdr": { "type": "string" } } } } }"""),
+                                    { "$ref": "#/$defs/base",
+                                      "$defs": { "base": { "properties": { "gdr": { "type": "string" } } } } }"""),
                     Arguments.of("a property of the document inside allOf",
                             """
-                            { "allOf": [ { "properties": { "title": { "type": "string" } } },
-                                         { "properties": { "gdr": { "type": "string" } } } ] }"""),
+                                    { "allOf": [ { "properties": { "title": { "type": "string" } } },
+                                                 { "properties": { "gdr": { "type": "string" } } } ] }"""),
                     Arguments.of("a property of a split part behind a reference",
                             """
-                            { "properties": { "details": { "type": "object", "gdr-split": true,
-                                                           "$ref": "#/$defs/part" } },
-                              "$defs": { "part": { "type": "object",
-                                  "properties": { "gdr": { "type": "string" } } } } }"""));
+                                    { "properties": { "details": { "type": "object", "gdr-split": true,
+                                                                   "$ref": "#/$defs/part" } },
+                                      "$defs": { "part": { "type": "object",
+                                          "properties": { "gdr": { "type": "string" } } } } }"""));
         }
 
         @ParameterizedTest(name = "GDR-FORMS-3: gdr as {0} is MALFORMED at load")

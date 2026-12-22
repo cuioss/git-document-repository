@@ -161,7 +161,7 @@ final class DraftStaging {
         @Nullable Result refused = overtaken.isEmpty() ? null : new Result.Conflicting(overtaken);
         try {
             return new Drafted(null, new Restoring(draftRef, commitId, restoring(commitId, edits)), refused);
-        } catch (ReadFailure e) {
+        } catch (ReadFailure _) {
             // the draft is written; what it held before cannot be told, so a restore reports FAILED and writes nothing
             return new Drafted(null, new Restoring(draftRef, commitId, null), refused);
         }
@@ -235,7 +235,7 @@ final class DraftStaging {
         List<GitTreeEdit> edits;
         try {
             edits = restoreEdits(restoring, paths);
-        } catch (ReadFailure e) {
+        } catch (ReadFailure _) {
             return Restoration.FAILED;
         }
         if (edits.isEmpty()) {
@@ -320,7 +320,7 @@ final class DraftStaging {
             if (applied(restoring)) {
                 return Restoration.SKIPPED;
             }
-        } catch (ReadFailure e) {
+        } catch (ReadFailure _) {
             return Restoration.FAILED;
         }
         return restore(call, drafted);

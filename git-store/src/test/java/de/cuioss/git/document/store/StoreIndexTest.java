@@ -1127,8 +1127,9 @@ class StoreIndexTest {
                 var entriesAfterRetry = fixture.entries(StoreReferences.MAIN, layout.documents());
                 fixture.recorder().reset();
                 var caller = persons.caller(pseudonym());
+                var otherDocument = layout.working();
                 var retried = assertThrows(IllegalStateException.class,
-                        () -> writer.finalizeVersion(caller, ATTESTATION, layout.working()),
+                        () -> writer.finalizeVersion(caller, ATTESTATION, otherDocument),
                         "the finalize of another document moves main, which retries the failing document once");
                 var callsOfFinalize = fixture.recorder().calls();
                 fixture.recorder().reset();
@@ -1863,7 +1864,7 @@ class StoreIndexTest {
             var workingTip = remote.repository().resolve(target);
 
             try (var fixture = open(remote, layout, gate);
-                 var subscription = fixture.writer().subscribe(target, (branch, commitId) -> {
+                 var _ = fixture.writer().subscribe(target, (_, commitId) -> {
                      handed.add(commitId);
                      if (handed.size() == 1) {
                          inListener.countDown();

@@ -792,8 +792,8 @@ public final class StoreIndex<E> implements AutoCloseable {
             @Nullable E previous, RevCommit commit) throws IOException {
         @Nullable Failure recorded = failures.getOrDefault(source, Map.of()).get(key);
         if (recorded != null && blobs.equals(recorded.blobs()) && recorded.commit().equals(commit)) {
-            LOGGER.warn(GitStoreLogMessages.WARN.INDEX_DOCUMENT_SKIPPED, alias, source,
-                    key.collection().name() + "/" + key.id());
+            LOGGER.warn(GitStoreLogMessages.WARN.INDEX_DOCUMENT_SKIPPED, alias, source, key.collection().name(),
+                    key.id());
             return previous;
         }
         IndexContributor<? extends E> contributor = contributor(key);
