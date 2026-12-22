@@ -418,6 +418,15 @@ Done when every staged plan has landed and nothing the first epic left open is u
   touched (PLAN-11 claim 1 `PersonSave.java:62-63,669` with the image file beside it; PLAN-16 `finalizeVersion` at
   `StoreWriter.java:596`; PLAN-19 `holders`/`unbound`/`unconfirmed` now at `GitPersonDirectory.java:1024,1131,1978`,
   `Catalogs` read methods `resolve` 464 and `entry` 487; PLAN-26 `CatalogEntry` and the missing `tags`).
+- 2026-12-21 — **PLAN-25 gets a seventh deliverable; the next iterations run on Fable** (operator: "make it seventh. For the
+  next iterations we use fable"). (1) The pm-mcp-core request `pm-mcp-core-providers-001` (an optional `@Nullable CredentialsProvider`
+  on `GitFetchCommitInput`, `https` only, to the host of its URL, no trace in a log line or `toString`) became **deliverable 7 of
+  PLAN-25** through `corpus append-deliverable` (surface +3 files of `git-core`, all inside the declared surface; PLAN-25 is 7 of 7,
+  past the scope-bloat guide of about six on the operator's word, rationale: the same module, the same files, one small change).
+  PLAN-25 still waits for PLAN-27. (2) **Model:** the plans after PLAN-27 run on Fable 5.2 with the short runbook
+  `.plan/temp/implement-spec.md`, one session each, exclusive; nothing is emitted while another plan runs. PLAN-27's landing
+  analysis (Residue) tells what the short runbook missed before the next plan starts, and the usage is read as before and after
+  (baseline for PLAN-27: Fable 0, weekly 29%).
 
 ## Open Defects
 
@@ -575,7 +584,9 @@ Done when every staged plan has landed and nothing the first epic left open is u
   [keep: owed_outside — the Audit Notary read of (4); the GDR-DIR-17 wording is done]
 - **pm-mcp-core asks for an optional credential on `GitFetchCommitInput`** (`pm-mcp-core-providers-001`, archived
   2026-12-21; observed, no plan staged): PLAN-25 is 6 of 6, so a seventh deliverable or a new plan is the operator's
-  decision. [keep: open_item — the operator decides: a seventh deliverable of PLAN-25, or a new plan]
+  decision.
+  **Decided 2026-12-21 (operator: "make it seventh"):** deliverable 7 of PLAN-25 (see Decisions).
+  [keep: open_item — retire when PLAN-25 ships]
 
 
 <!-- condensed: history.md -->
