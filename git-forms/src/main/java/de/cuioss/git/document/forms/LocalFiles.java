@@ -86,14 +86,14 @@ final class LocalFiles {
      * @param reference the relative path of the file, which a refusal names
      * @param maxBytes  the largest size read
      * @return {@link FormsOutcome#OK} with the content, or the passed-on {@link StoreOutcome#MALFORMED}, also for a
-     *         reference that is no path of the file system
+     *         reference that is no path of the file system, which the detail does not carry
      */
     static FormsResult<byte[]> read(Path directory, String reference, int maxBytes) {
         Path file;
         try {
             file = Path.of(reference);
         } catch (InvalidPathException _) {
-            return malformed(reference, "not a valid path");
+            return malformed("reference", "not a valid path");
         }
         return read(directory, file, reference, maxBytes);
     }

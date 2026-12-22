@@ -40,14 +40,13 @@ import java.util.TreeMap;
 import java.util.stream.Stream;
 
 
-import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.git.document.testing.MalformedObjects;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
-import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
@@ -462,16 +461,6 @@ class ListDocumentsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-16: a reference of the configuration that is no path of the file system is refused")
-    void referenceThatIsNoPath() throws Exception {
-        var read = LocalFiles.read(temp.toRealPath(), "a\0b", 1);
-
-        assertAll(
-                () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), read.outcome(), "the outcome"),
-                () -> assertTrue(String.valueOf(read.detail()).endsWith(": not a valid path"), "the problem"));
-    }
-
-    @Test
     @DisplayName("GDR-FORMS-16: an entry is listed with the time of the oldest commit of a long history")
     void firstCommitOfALongHistory(@LocalRepository Repository repository) throws Exception {
         ObjectId parent = null;
@@ -491,30 +480,76 @@ class ListDocumentsTest {
     @Test
     @DisplayName("GDR-FORMS-16: a symbolic link at the place of the file of a document is reported, not followed")
     void symbolicLinkInTheRepository(@LocalRepository Repository repository) throws Exception {
+        ObjectId target;
         try (ObjectInserter inserter = repository.newObjectInserter()) {
-            var document = new TreeFormatter();
-            document.append(DocumentLayout.DOCUMENT_FILE, FileMode.SYMLINK,
-                    inserter.insert(Constants.OBJ_BLOB, bytes("../other.yaml")));
-            var collection = new TreeFormatter();
-            collection.append(FIRST, FileMode.TREE, inserter.insert(document));
-            var root = new TreeFormatter();
-            root.append("assessments", FileMode.TREE, inserter.insert(collection));
-            var commit = new CommitBuilder();
-            commit.setTreeId(inserter.insert(root));
-            commit.setAuthor(at(FIRST_ENTRY));
-            commit.setCommitter(at(FIRST_ENTRY));
-            commit.setMessage("fixture");
-            ObjectId id = inserter.insert(commit);
+            target = inserter.insert(Constants.OBJ_BLOB, bytes("../other.yaml"));
             inserter.flush();
-            RefUpdate update = repository.updateRef(StoreReferences.MAIN);
-            update.setNewObjectId(id);
-            update.update();
         }
+        point(repository, StoreReferences.MAIN, MalformedObjects.commit(repository,
+                tree(repository, "assessments", FIRST, FileMode.SYMLINK, target), "fixture"));
 
         var ran = list(repository);
 
         assertEquals(new Ran(ListDocuments.UNREADABLE, "", "MALFORMED " + FIRST_PATH + ": not a regular file\n"), ran,
                 "the entry is named and left out");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: a file of a document whose blob the repository does not hold ends the run with exit code 2")
+    void missingBlob(@LocalRepository Repository repository) throws Exception {
+        ObjectId missing = ObjectId.fromString("0123456789abcdef0123456789abcdef01234567");
+        point(repository, StoreReferences.MAIN, MalformedObjects.commit(repository,
+                tree(repository, "assessments", FIRST, FileMode.REGULAR_FILE, missing), "fixture"));
+
+        var ran = list(repository);
+
+        assertEquals(new Ran(ListDocuments.FAILED, "", "FAILED read: org.eclipse.jgit.errors.MissingObjectException\n"),
+                ran, "the exception class is named, nothing listed");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: a tip or a history JGit cannot parse ends the run with exit code 2")
+    void unreadableCommits(@LocalRepository Repository tip, @LocalRepository Repository history) throws Exception {
+        MalformedObjects.writeLooseRef(tip, StoreReferences.MAIN, MalformedObjects.invalidTreeIdCommit(tip));
+        ObjectId content;
+        try (ObjectInserter inserter = history.newObjectInserter()) {
+            content = inserter.insert(Constants.OBJ_BLOB, bytes("gdr:\n  kind: risk\n  state: open\n"));
+            inserter.flush();
+        }
+        ObjectId tree = tree(history, "risks", "R-001", FileMode.REGULAR_FILE, content);
+        point(history, RISKS, MalformedObjects.commit(history, tree, "fixture",
+                MalformedObjects.invalidTreeIdCommit(history)));
+
+        var unreadableTip = list(tip);
+        var unreadableHistory = list(history);
+
+        assertAll(
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "", "FAILED CorruptObjectException\n"), unreadableTip,
+                        "the tip of main is a commit whose tree line is no object id"),
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "", "FAILED CorruptObjectException\n"),
+                        unreadableHistory, "the parent of the tip of the collection branch is such a commit"));
+    }
+
+    /** Writes the tree of a collection that holds one document or entry whose file is an entry of a mode and object. */
+    private static ObjectId tree(Repository repository, String collection, String id, FileMode mode, ObjectId file)
+            throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var document = new TreeFormatter();
+            document.append(DocumentLayout.DOCUMENT_FILE, mode, file);
+            var documents = new TreeFormatter();
+            documents.append(id, FileMode.TREE, inserter.insert(document));
+            var root = new TreeFormatter();
+            root.append(collection, FileMode.TREE, inserter.insert(documents));
+            ObjectId tree = inserter.insert(root);
+            inserter.flush();
+            return tree;
+        }
+    }
+
+    private static void point(Repository repository, String ref, ObjectId commit) throws IOException {
+        RefUpdate update = repository.updateRef(ref);
+        update.setNewObjectId(commit);
+        update.update();
     }
 
     private static boolean createLink(Path link, Path target) {

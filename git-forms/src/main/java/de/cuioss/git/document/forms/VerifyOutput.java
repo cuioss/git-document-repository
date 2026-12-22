@@ -143,7 +143,7 @@ public final class VerifyOutput {
             gitDir = Path.of(args[0]);
             schemaFile = Path.of(args[4]);
             templateFile = Path.of(args[5]);
-        } catch (InvalidPathException e) {
+        } catch (InvalidPathException _) {
             err.println(INVALID_PATH);
             return FAILED;
         }
@@ -171,7 +171,7 @@ public final class VerifyOutput {
         try {
             check = new OutputCheck(kind(args[3], NUMBERED.equals(args[2])), Objects.requireNonNull(schema.value()),
                     template.value());
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             err.println(StoreOutcome.MALFORMED + " collection: not a name segment");
             return FAILED;
         }
