@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.testing.InMemory;
@@ -45,6 +46,7 @@ import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /**
  * The merge base of two revisions (GDR-CORE-17) against the in-memory fixture of {@code git-testing}: the commit two
@@ -300,19 +302,16 @@ class RepositoryReaderMergeBaseTest {
         ObjectId commit = commitAt(repository, start());
         String name = commit.name();
 
-        assertAll(
-                () -> assertThrows(NullPointerException.class, () -> reader.mergeBase(nullValue(), name, name)),
-                () -> assertThrows(NullPointerException.class, () -> reader.mergeBase(repository, nullValue(), name)),
-                () -> assertThrows(NullPointerException.class, () -> reader.mergeBase(repository, name, nullValue())),
-                () -> {
-                    try (ObjectReader objects = repository.newObjectReader()) {
-                        assertAll(
-                                () -> assertThrows(NullPointerException.class,
-                                        () -> RepositoryReader.mergeBases(objects, nullValue(), commit)),
-                                () -> assertThrows(NullPointerException.class,
-                                        () -> RepositoryReader.mergeBases(objects, commit, nullValue())));
-                    }
-                });
+        try (ObjectReader objects = repository.newObjectReader()) {
+            assertAll(Stream.<Executable>of(
+                    () -> reader.mergeBase(nullValue(), name, name),
+                    () -> reader.mergeBase(repository, nullValue(), name),
+                    () -> reader.mergeBase(repository, name, nullValue()),
+                    () -> RepositoryReader.mergeBases(objects, nullValue(), commit),
+                    () -> RepositoryReader.mergeBases(objects, commit, nullValue()))
+                    .<Executable>map(call -> () -> assertThrows(NullPointerException.class, call,
+                            "null is rejected")));
+        }
     }
 
     /** Passes {@code null} where the signature forbids it, to exercise the null checks. */

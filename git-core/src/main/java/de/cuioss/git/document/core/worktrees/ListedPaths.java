@@ -197,19 +197,32 @@ final class ListedPaths {
         if (!link && (index.getEntriesWithin(path).length > 0 || isDirectory(findEntry(reader, head, path)))) {
             return TRACKED_DIRECTORY;
         }
+        return parentReason(workTree, index, reader, head, path);
+    }
+
+    /**
+     * The reason a path is refused for by one of its parent paths: the index or {@code HEAD} holds a file there, or
+     * they hold a directory there that the working tree holds as a file or a symbolic link.
+     */
+    private static @Nullable String parentReason(Path workTree, DirCache index, ObjectReader reader,
+            @Nullable RevTree head, String path) throws IOException {
         for (int end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) {
             String parent = path.substring(0, end);
             Optional<PathEntry> tracked = findEntry(reader, head, parent);
             if (index.getEntry(parent) != null || tracked.isPresent() && !isDirectory(tracked)) {
                 return PARENT_IS_FILE;
             }
-            Path held = workTree.resolve(parent);
-            if (Files.exists(held, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(held, LinkOption.NOFOLLOW_LINKS)
+            if (isNoDirectory(workTree.resolve(parent))
                     && (index.getEntriesWithin(parent).length > 0 || isDirectory(tracked))) {
                 return PARENT_NO_DIRECTORY;
             }
         }
         return null;
+    }
+
+    /** Whether the working tree holds something at the path that is no directory; a symbolic link is not followed. */
+    private static boolean isNoDirectory(Path held) {
+        return Files.exists(held, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(held, LinkOption.NOFOLLOW_LINKS);
     }
 
     /**

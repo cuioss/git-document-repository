@@ -397,21 +397,17 @@ class RepositoryReaderBlameTest {
         var identity = commit.author();
         var when = commit.committedAt();
 
-        assertAll(
-                () -> assertThrows(NullPointerException.class,
-                        () -> reader.blame(nullValue(), commit.id(), path, null)),
-                () -> assertThrows(NullPointerException.class,
-                        () -> reader.blame(repository, nullValue(), path, null)),
-                () -> assertThrows(NullPointerException.class,
-                        () -> reader.blame(repository, commit.id(), nullValue(), null)),
-                () -> assertThrows(NullPointerException.class,
-                        () -> new BlameLine(1, nullValue(), commit.id(), identity, when)),
-                () -> assertThrows(NullPointerException.class,
-                        () -> new BlameLine(1, path, nullValue(), identity, when)),
-                () -> assertThrows(NullPointerException.class,
-                        () -> new BlameLine(1, path, commit.id(), nullValue(), when)),
-                () -> assertThrows(NullPointerException.class,
-                        () -> new BlameLine(1, path, commit.id(), identity, nullValue())));
+        var id = commit.id();
+
+        assertAll(Stream.<Executable>of(
+                () -> reader.blame(nullValue(), id, path, null),
+                () -> reader.blame(repository, nullValue(), path, null),
+                () -> reader.blame(repository, id, nullValue(), null),
+                () -> new BlameLine(1, nullValue(), id, identity, when),
+                () -> new BlameLine(1, path, nullValue(), identity, when),
+                () -> new BlameLine(1, path, id, nullValue(), when),
+                () -> new BlameLine(1, path, id, identity, nullValue()))
+                .<Executable>map(call -> () -> assertThrows(NullPointerException.class, call, "null is rejected")));
     }
 
     /** Passes {@code null} where the signature forbids it, to exercise the null checks. */

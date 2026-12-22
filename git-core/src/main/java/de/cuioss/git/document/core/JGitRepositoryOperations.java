@@ -978,20 +978,9 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
                 pin(repository, commit);
                 return GitResult.ok(commit.name());
             }
-            try (Transport transport = Transport.open(repository, uri)) {
-                // JGit 8.0.0 Transport starts with CredentialsProvider.getDefault(), the process-wide provider: the
-                // guard sets exactly the credentials of the input, none for an anonymous fetch
-                guardedTransport(input.policy(), input.credentials()).configure(transport);
-                if (transport.getURI().getUser() != null || transport.getURI().getPass() != null) {
-                    return GitResult.of(GitOutcome.REFUSED_BY_POLICY, display(transport.getURI())
-                            + (input.credentials() == null ? ": user information in an anonymous fetch"
-                            : ": user information in the URL of the transport"));
-                }
-                transport.setTimeout(TRANSPORT_TIMEOUT_SECONDS);
-                transport.setTagOpt(TagOpt.NO_TAGS);
-                transport.setCheckFetchedObjects(true);
-                transport.fetch(NullProgressMonitor.INSTANCE,
-                        List.of(new RefSpec("+" + commit.name() + ":" + PINNED_REFS + commit.name())));
+            Optional<GitResult<String>> refused = fetchOverTransport(repository, uri, commit, input);
+            if (refused.isPresent()) {
+                return refused.get();
             }
             if (!isCommit(repository, commit)) {
                 return GitResult.of(GitOutcome.UNSERVED, display(uri) + " did not serve " + commit.name());
@@ -1008,6 +997,34 @@ public final class JGitRepositoryOperations implements RepositoryOperations {
             return unservedOrFailed(e, uri, commit);
         } catch (IOException | JGitInternalException e) {
             return transportFailure(e, display(uri), display(uri));
+        }
+    }
+
+    /**
+     * Fetches one commit over a transport that carries exactly the credentials of the input, none for an anonymous
+     * fetch.
+     *
+     * @return the refusal of a transport whose own URL carries user information, before it connects, or empty once
+     *         the fetch has run
+     * @throws TransportException as {@code Transport.open} and {@code Transport.fetch}
+     */
+    private static Optional<GitResult<String>> fetchOverTransport(Repository repository, URIish uri, ObjectId commit,
+            GitFetchCommitInput input) throws TransportException {
+        try (Transport transport = Transport.open(repository, uri)) {
+            // JGit 8.0.0 Transport starts with CredentialsProvider.getDefault(), the process-wide provider: the
+            // guard sets exactly the credentials of the input, none for an anonymous fetch
+            guardedTransport(input.policy(), input.credentials()).configure(transport);
+            if (transport.getURI().getUser() != null || transport.getURI().getPass() != null) {
+                return Optional.of(GitResult.of(GitOutcome.REFUSED_BY_POLICY, display(transport.getURI())
+                        + (input.credentials() == null ? ": user information in an anonymous fetch"
+                                : ": user information in the URL of the transport")));
+            }
+            transport.setTimeout(TRANSPORT_TIMEOUT_SECONDS);
+            transport.setTagOpt(TagOpt.NO_TAGS);
+            transport.setCheckFetchedObjects(true);
+            transport.fetch(NullProgressMonitor.INSTANCE,
+                    List.of(new RefSpec("+" + commit.name() + ":" + PINNED_REFS + commit.name())));
+            return Optional.empty();
         }
     }
 

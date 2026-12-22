@@ -937,10 +937,8 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 }
                 differing.forEach(command::setOnly);
             }
-            RevCommit commit;
-            try {
-                commit = command.call();
-            } catch (EmptyCommitException _) {
+            @Nullable RevCommit commit = committed(command);
+            if (commit == null) {
                 return nothingToCommit(repository, before);
             }
             if (linked) {
@@ -953,6 +951,20 @@ public final class JGitWorktreeOperations implements WorktreeOperations {
                 | IllegalArgumentException e) {
             // IllegalArgumentException: an invalid working-tree configuration value the staging reads
             return failure(e);
+        }
+    }
+
+    /**
+     * Runs the commit.
+     *
+     * @return the commit, or {@code null} when the staged state equals {@code HEAD}
+     * @throws GitAPIException as {@code CommitCommand.call}, but for its {@code EmptyCommitException}
+     */
+    private static @Nullable RevCommit committed(CommitCommand command) throws GitAPIException {
+        try {
+            return command.call();
+        } catch (EmptyCommitException _) {
+            return null;
         }
     }
 

@@ -193,10 +193,14 @@ class RepositoryReaderSnapshotTest {
     void nullArguments(@InMemory Repository repository) throws Exception {
         var commit = commit(repository, Map.of(TestCommits.name(), file())).name();
 
-        assertAll(Stream.<Executable>of(
-                () -> assertThrows(NullPointerException.class, () -> reader.snapshot(nullValue(), commit, null)),
-                () -> assertThrows(NullPointerException.class, () -> reader.snapshot(repository, nullValue(), null)),
-                () -> assertEquals(GitOutcome.OK, reader.snapshot(repository, commit, null).outcome())));
+        Executable noRepository = () -> reader.snapshot(nullValue(), commit, null);
+        Executable noRevision = () -> reader.snapshot(repository, nullValue(), null);
+
+        assertAll(
+                () -> assertThrows(NullPointerException.class, noRepository, "a null repository is rejected"),
+                () -> assertThrows(NullPointerException.class, noRevision, "a null revision is rejected"),
+                () -> assertEquals(GitOutcome.OK, reader.snapshot(repository, commit, null).outcome(),
+                        "a null prefix is none"));
     }
 
     private static ObjectId commitOf(Repository repository, ObjectId tree) throws IOException {
@@ -232,7 +236,9 @@ class RepositoryReaderSnapshotTest {
     @Test
     @DisplayName("isRepositoryPath refuses a missing path")
     void pathRuleRefusesNull() {
-        assertThrows(NullPointerException.class, () -> RepositoryReader.isRepositoryPath(nullValue()));
+        Executable noPath = () -> RepositoryReader.isRepositoryPath(nullValue());
+
+        assertThrows(NullPointerException.class, noPath, "a null path is rejected");
     }
 
     @SuppressWarnings("unchecked")
