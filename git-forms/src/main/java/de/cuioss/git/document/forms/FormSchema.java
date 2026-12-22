@@ -35,13 +35,16 @@ import org.jspecify.annotations.Nullable;
  * The JSON Schema of a kind of document (GDR-FORMS-2, GDR-FORMS-3), in the dialect JSON Schema Draft 2020-12.
  * <p>
  * The schema is plain JSON Schema: a validator outside the library that supports the dialect uses it unchanged. Its
- * key {@code $schema} is absent or {@value #DIALECT}. Beyond the dialect the library reads two things from it: the
+ * key {@code $schema} is absent or {@value #DIALECT}. Beyond the dialect the library reads three things from it: the
  * declaration order of the {@code properties} of every object, nested objects and the items of an array by their
  * sub-schema, also where a branch of {@code allOf} or a {@code $ref} within the file declares them (but not a
  * {@code $dynamicRef}, {@code anyOf}, {@code oneOf} or a conditional, which apply depending on the data), which orders
  * the keys of the YAML the {@link YamlDocumentCodec} writes; and the annotation keyword
  * {@value #SPLIT}, which a validator outside the library ignores as an unknown keyword: with the value {@code true} on a
- * top-level property of type {@code object} it stores that part as a file of its own ({@link DocumentLayout}).
+ * top-level property of type {@code object} it stores that part as a file of its own ({@link DocumentLayout}); and the
+ * annotation keyword {@value #TITLE}, ignored outside the library in the same way: with the value {@code true} on one
+ * top-level property of type {@code string} it marks the name field of the kind ({@link #titleProperty()},
+ * GDR-FORMS-14), the field whose value names a document to a person. A kind without the keyword has no name field.
  * <p>
  * A schema the library does not accept is the passed-on {@link StoreOutcome#MALFORMED}, its detail naming the schema
  * file and the problem, never content of the schema (GDR-NFR-3): text that is not UTF-8 or not JSON within the JSON
@@ -60,7 +63,9 @@ import org.jspecify.annotations.Nullable;
  * {@value InPlaceCycles#MAX_IN_PLACE_CHAIN} schemas applied to the same value (for example a {@code $ref} to a schema
  * whose {@code $ref} leads on, link after link), whose validation recurses once per link at every level of the data,
  * {@value #SPLIT} that is not a boolean or not
- * on a top-level property of type {@code object} (also in a schema only a reference selects), {@code required} that is
+ * on a top-level property of type {@code object} (also in a schema only a reference selects), {@value #TITLE} that is
+ * not a boolean, not on a top-level property of type {@code string} (also in a schema only a reference selects) or on
+ * more than one property, {@code required} that is
  * not an array of unique strings, {@code required} in a sub-schema of {@code oneOf}, {@code anyOf}, {@code not},
  * {@code if}, {@code then}, {@code else} or {@code contains} (also in a schema such a sub-schema references), where
  * deferring it to
@@ -84,6 +89,9 @@ public final class FormSchema {
 
     /** The annotation keyword that marks a top-level property of type {@code object} as a part of its own. */
     public static final String SPLIT = "gdr-split";
+
+    /** The annotation keyword that marks one top-level property of type {@code string} as the name field of the kind. */
+    public static final String TITLE = "gdr-title";
 
     private static final YamlReader YAML = new YamlReader();
 
@@ -135,6 +143,7 @@ public final class FormSchema {
     private final Map<String, @Nullable Object> schema;
     private final Shape shape;
     private final List<String> splitProperties;
+    private final @Nullable String titleProperty;
     private final SchemaResources resources;
     private final SchemaValidator.Prepared prepared;
 
@@ -147,6 +156,7 @@ public final class FormSchema {
         this.prepared = prepared;
         this.shape = Shape.of(resources, schema);
         this.splitProperties = List.copyOf(splitProperties);
+        this.titleProperty = titleProperty(schema);
     }
 
     /**
@@ -250,6 +260,22 @@ public final class FormSchema {
     }
 
     /**
+     * The top-level property with {@value #TITLE} {@code true}; {@link SchemaChecks} has refused a second one.
+     *
+     * @return the name of the property, or {@code null} for a schema without the keyword
+     */
+    private static @Nullable String titleProperty(Map<String, @Nullable Object> schema) {
+        if (schema.get(PROPERTIES) instanceof Map<?, ?> properties) {
+            for (Map.Entry<?, ?> entry : properties.entrySet()) {
+                if (entry.getValue() instanceof Map<?, ?> property && Boolean.TRUE.equals(property.get(TITLE))) {
+                    return (String) entry.getKey();
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
      * A copy of the schema file without the keyword {@code required} in every schema object a validator may apply
      * ({@link SchemaResources#schemaObjects()}): the root, every sub-schema, and every object a reference selects, also
      * through the dynamic scope of a {@code $dynamicRef}, wherever it sits, also under a keyword the dialect does not
@@ -314,6 +340,30 @@ public final class FormSchema {
      */
     public List<String> splitProperties() {
         return splitProperties;
+    }
+
+    /**
+     * Returns the name field of the kind (GDR-FORMS-14): the property whose value names a document to a person, in a
+     * list or a search result.
+     *
+     * @return the name of the top-level property of type {@code string} with {@value #TITLE} {@code true}, or empty
+     *         for a schema without the keyword, whose kind has no name field
+     */
+    public Optional<String> titleProperty() {
+        return Optional.ofNullable(titleProperty);
+    }
+
+    /**
+     * The name a document holds: the value of the name field in the decoded content of
+     * {@value DocumentLayout#DOCUMENT_FILE}. The name is data of the document: it is returned to the caller and never
+     * written into a detail or a log message (GDR-NFR-3).
+     *
+     * @param document the decoded content of {@value DocumentLayout#DOCUMENT_FILE}
+     * @return the value of the name field, or {@code null} for a schema without a name field and for a document that
+     *         holds no string there
+     */
+    @Nullable String titleOf(Map<String, ?> document) {
+        return titleProperty != null && document.get(titleProperty) instanceof String title ? title : null;
     }
 
     /** The schema as read. */

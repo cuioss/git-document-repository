@@ -209,7 +209,7 @@ class AttachmentsTest {
                             "the save keeps the file"),
                     () -> assertEquals(FormsResult.ok(List.of(attachment)), Attachment.list(document),
                             "the save keeps the entry"),
-                    () -> assertEquals(Map.of("state", "review", "files", Map.of(attachment.id(), Map.of(
+                    () -> assertEquals(Map.of("kind", "item", "state", "review", "files", Map.of(attachment.id(), Map.of(
                                     "name", "Offer 2026 (final).PDF", "media-type", PDF, "size",
                                     (long) CONTENT.length))), document.get("gdr"),
                             "the entry is stored under gdr.files, beside the state"),
@@ -281,7 +281,7 @@ class AttachmentsTest {
                     () -> assertTrue(afterFirst.containsKey(attachments.path(key, kept)), "the other file kept"),
                     () -> assertEquals(FormsResult.ok(List.of(kept)), Attachment.list(decoded(
                             afterFirst.get(directory(key) + DocumentLayout.DOCUMENT_FILE))), "the other entry kept"),
-                    () -> assertEquals(Map.of("state", "review"), decoded(afterSecond.get(directory(key)
+                    () -> assertEquals(Map.of("kind", "item", "state", "review"), decoded(afterSecond.get(directory(key)
                             + DocumentLayout.DOCUMENT_FILE)).get("gdr"), "no files left: the state only"),
                     () -> assertFalse(onBranch.keySet().stream().anyMatch(path -> path.contains("/files/")),
                             "the save removes the files from the tip"),

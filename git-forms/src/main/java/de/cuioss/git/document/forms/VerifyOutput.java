@@ -19,27 +19,18 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
 import java.io.PrintStream;
-import java.nio.channels.Channels;
-import java.nio.channels.SeekableByteChannel;
-import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
-import java.nio.file.LinkOption;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.store.StoreOutcome;
-import de.cuioss.git.document.store.StoreResult;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -52,7 +43,8 @@ import org.jspecify.annotations.Nullable;
  * It describes the kind to check by its arguments, so it needs neither the configuration of the kinds nor the
  * repository registry: the layout ({@code per-document} or {@code numbered}), the collection, and the schema and the
  * template files, read from the file system, never through a symbolic link in any component of the path as given, the
- * parent directories included. It opens the repository at {@code <git-dir>} on a {@link RefusingFS},
+ * parent directories included, and bounded at {@value DocumentTemplate#MAX_TEMPLATE_BYTES} bytes each (the
+ * package-private {@code LocalFiles}). It opens the repository at {@code <git-dir>} on a {@link RefusingFS},
  * runs {@link OutputCheck} on the commit of {@code <revision>}, and prints one line per mismatching output path to
  * standard output. It exits with
  * <ul>
@@ -95,6 +87,9 @@ public final class VerifyOutput {
 
     /** The diagnostic of an argument that is no valid path; it names neither the argument nor the path. */
     static final String INVALID_PATH = "MALFORMED arguments: not a valid path";
+
+    /** The diagnostic of a git directory that holds no repository or cannot be opened. */
+    static final String NOT_A_REPOSITORY = GitOutcome.NOT_A_REPOSITORY + " git-dir: not a repository";
 
     private static final int ARGUMENTS = 6;
 
@@ -152,11 +147,13 @@ public final class VerifyOutput {
             err.println(INVALID_PATH);
             return FAILED;
         }
-        FormsResult<byte[]> schemaContent = read(schemaFile, SCHEMA_FILE);
+        FormsResult<byte[]> schemaContent = LocalFiles.read(null, schemaFile, SCHEMA_FILE,
+                DocumentTemplate.MAX_TEMPLATE_BYTES);
         if (!schemaContent.isOk()) {
             return failed(err, schemaContent);
         }
-        FormsResult<byte[]> templateContent = read(templateFile, TEMPLATE_FILE);
+        FormsResult<byte[]> templateContent = LocalFiles.read(null, templateFile, TEMPLATE_FILE,
+                DocumentTemplate.MAX_TEMPLATE_BYTES);
         if (!templateContent.isOk()) {
             return failed(err, templateContent);
         }
@@ -178,15 +175,12 @@ public final class VerifyOutput {
             err.println(StoreOutcome.MALFORMED + " collection: not a name segment");
             return FAILED;
         }
-        Repository opened;
-        try {
-            opened = new FileRepositoryBuilder().setGitDir(gitDir.toFile()).setFS(new RefusingFS())
-                    .setMustExist(true).build();
-        } catch (IOException | IllegalArgumentException e) {
-            err.println(GitOutcome.NOT_A_REPOSITORY + " git-dir: not a repository");
+        Optional<Repository> opened = LocalFiles.repository(gitDir);
+        if (opened.isEmpty()) {
+            err.println(NOT_A_REPOSITORY);
             return FAILED;
         }
-        try (Repository repository = opened) {
+        try (Repository repository = opened.get()) {
             FormsResult<OutputCheck.Comparison> compared = check.compare(repository, args[1]);
             if (!compared.isOk()) {
                 return failed(err, compared);
@@ -232,49 +226,13 @@ public final class VerifyOutput {
     }
 
     /**
-     * Reads a file of at most {@value DocumentTemplate#MAX_TEMPLATE_BYTES} bytes, never through a symbolic link: a path
-     * any component of which, the file or a parent directory, is a symbolic link is refused unread.
+     * Prints a non-success as {@code <outcome> <detail>} on one line.
+     *
+     * @param err    where it is printed
+     * @param result the non-success
+     * @return {@value #FAILED}
      */
-    private static FormsResult<byte[]> read(Path file, String argument) {
-        if (holdsSymbolicLink(file)) {
-            return malformed(argument, "a symbolic link, not read");
-        }
-        byte[] content;
-        try (SeekableByteChannel channel = Files.newByteChannel(file, StandardOpenOption.READ,
-                     LinkOption.NOFOLLOW_LINKS); InputStream in = Channels.newInputStream(channel)) {
-            content = in.readNBytes(DocumentTemplate.MAX_TEMPLATE_BYTES + 1);
-        } catch (NoSuchFileException e) {
-            return malformed(argument, "missing file");
-        } catch (IOException e) {
-            return malformed(argument, "not readable");
-        }
-        if (content.length > DocumentTemplate.MAX_TEMPLATE_BYTES) {
-            return malformed(argument, "too large, more than " + DocumentTemplate.MAX_TEMPLATE_BYTES + " bytes");
-        }
-        return FormsResult.ok(content);
-    }
-
-    /**
-     * Whether a component of the path as given is a symbolic link: each prefix below the root, from the first element
-     * down to the file itself, is tested without following a link. The path is neither normalised nor resolved, which
-     * would hide a link; a prefix that does not exist is no link, so a missing file stays a missing file.
-     */
-    private static boolean holdsSymbolicLink(Path file) {
-        @Nullable Path prefix = file.getRoot();
-        for (Path element : file) {
-            prefix = prefix == null ? element : prefix.resolve(element);
-            if (Files.isSymbolicLink(prefix)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static <T> FormsResult<T> malformed(String argument, String problem) {
-        return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, argument + ": " + problem));
-    }
-
-    private static int failed(PrintStream err, FormsResult<?> result) {
+    static int failed(PrintStream err, FormsResult<?> result) {
         err.println(printable(TransitionOutcomes.name(result.outcome()) + " " + result.detail()));
         return FAILED;
     }

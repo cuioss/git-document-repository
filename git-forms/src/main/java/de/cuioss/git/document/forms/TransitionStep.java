@@ -25,6 +25,7 @@ import java.util.Optional;
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
@@ -121,6 +122,7 @@ final class TransitionStep implements SaveStep {
     private static final StoreResult.Outcome NO_ENTRY = new StoreResult.PassedOn(GitOutcome.NOT_FOUND);
 
     private final Transition transition;
+    private final String kind;
     private final String initialState;
     private final FormSchema schema;
     private final SchemaValidator validator;
@@ -144,8 +146,8 @@ final class TransitionStep implements SaveStep {
      * Creates the step of one save.
      *
      * @param transition   the transition
-     * @param initialState the initial state of the workflow
-     * @param schema       the schema of the kind
+     * @param definition   the kind, whose id every attempt records and expects in the file (GDR-FORMS-15), its schema
+     *                     and its workflow, of which the step reads the initial state
      * @param output       the output of the kind, which reads the data and regenerates the output
      * @param links        the resolution of the targets of the link fields
      * @param persons      the person directory that decides about a newly entered person field
@@ -158,15 +160,16 @@ final class TransitionStep implements SaveStep {
      * @param stageChecks  the stage checks of the save for a kind whose workflow declares stages, with the stage
      *                     operation of a {@code complete} or {@code reopen}; {@code null} for a kind without stages
      */
-    // package-private, built at one site: the eleven values are the independent inputs of one save, and a holder for
+    // package-private, built at one site: the ten values are the independent inputs of one save, and a holder for
     // them would only move the parameter list
     @SuppressWarnings("java:S107")
-    TransitionStep(Transition transition, String initialState, FormSchema schema, OutputCheck output,
+    TransitionStep(Transition transition, Definition definition, OutputCheck output,
             LinkTargets links, PersonDirectory persons, String unit, String documentPath,
             Map<String, @Nullable Object> base, @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
         this.transition = transition;
-        this.initialState = initialState;
-        this.schema = schema;
+        this.kind = definition.kind().id();
+        this.initialState = definition.workflow().initialState();
+        this.schema = definition.schema();
         this.validator = new SchemaValidator();
         this.codec = new YamlDocumentCodec(schema);
         this.output = output;
@@ -197,7 +200,7 @@ final class TransitionStep implements SaveStep {
         allocated = null;
         recordKey(receiptKey);
         Optional<byte[]> tipContent = attempt.tipContent(documentPath);
-        FormsResult<String> current = readState(codec, tipContent, documentPath, initialState);
+        FormsResult<String> current = readState(codec, tipContent, documentPath, kind, initialState);
         if (!current.isOk()) {
             return refuse(current.outcome(), Objects.requireNonNull(current.detail()), null);
         }
@@ -418,7 +421,7 @@ final class TransitionStep implements SaveStep {
             }
             tip = decoded.value();
         }
-        return FormsResult.ok(codec.encode(StateMerge.merge(tip, Objects.requireNonNull(draft.value()), base,
+        return FormsResult.ok(codec.encode(StateMerge.merge(tip, Objects.requireNonNull(draft.value()), base, kind,
                 transition.to())));
     }
 
@@ -663,12 +666,14 @@ final class TransitionStep implements SaveStep {
      * @param codec        the codec of the file
      * @param content      the content, or empty when there is no file
      * @param path         the path of the file, named in the detail of a refusal
+     * @param kind         the id of the kind of the collection, which the file may record as {@code gdr.kind}
      * @param initialState the initial state of the workflow
      * @return {@link FormsOutcome#OK} with the value of {@code gdr.state}, the initial state for a missing file or a file
-     *         without it; the passed-on {@link StoreOutcome#MALFORMED} for a file that cannot be read or whose
-     *         {@code gdr.state} is no string; the detail names the path, never a value
+     *         without it; the passed-on {@link StoreOutcome#MALFORMED} for a file that cannot be read, that records
+     *         another kind than the kind of the collection (GDR-FORMS-15) or whose {@code gdr.state} is no string; the
+     *         detail names the path, never a value
      */
-    static FormsResult<String> readState(YamlDocumentCodec codec, Optional<byte[]> content, String path,
+    static FormsResult<String> readState(YamlDocumentCodec codec, Optional<byte[]> content, String path, String kind,
             String initialState) {
         if (content.isEmpty()) {
             return FormsResult.ok(initialState);
@@ -677,7 +682,27 @@ final class TransitionStep implements SaveStep {
         if (!decoded.isOk()) {
             return malformed(path + ": " + decoded.detail());
         }
-        Optional<String> state = Reserved.state(Objects.requireNonNull(decoded.value()), initialState);
+        return stateOf(Objects.requireNonNull(decoded.value()), path, kind, initialState);
+    }
+
+    /**
+     * Reads the current state from the decoded file of a document or entry, after checking the kind it records.
+     *
+     * @param data         the decoded file
+     * @param path         the path of the file, named in the detail of a refusal
+     * @param kind         the id of the kind of the collection, which the file may record as {@code gdr.kind}
+     * @param initialState the initial state of the workflow
+     * @return {@link FormsOutcome#OK} with the value of {@code gdr.state}, the initial state for a file without it; the
+     *         passed-on {@link StoreOutcome#MALFORMED} for a file that records another kind than the kind of the
+     *         collection (GDR-FORMS-15) or whose {@code gdr.state} is no string; the detail names the path, never a
+     *         value
+     */
+    static FormsResult<String> stateOf(Map<String, @Nullable Object> data, String path, String kind,
+            String initialState) {
+        if (!Reserved.recordsNoOtherKind(data, kind)) {
+            return malformed(path + ": " + Reserved.OTHER_KIND);
+        }
+        Optional<String> state = Reserved.state(data, initialState);
         return state.<FormsResult<String>>map(FormsResult::ok)
                 .orElseGet(() -> malformed(path + ": " + NO_STATE));
     }

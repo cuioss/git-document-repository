@@ -1,0 +1,528 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.forms;
+
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Stream;
+
+
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.git.document.testing.LocalRepository;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.CommitBuilder;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.RefUpdate;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.lib.TreeFormatter;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The main class that lists the documents and entries of a repository (GDR-FORMS-16) through
+ * {@link ListDocuments#run}, against a local repository that holds a per-document and a numbered kind and a
+ * configuration directory with their {@code kinds.yaml}, schemas and workflows.
+ * <p>
+ * The configuration, the keys, the times and the printed lines are literals, being the contract of the tool; the two
+ * ULIDs are fixed so that the times they encode are known. The name of a document is generated, being a value the tool
+ * only carries.
+ */
+@DisplayName("ListDocuments (GDR-FORMS-16)")
+@EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
+class ListDocumentsTest {
+
+    /** The alias the kinds of the listed repository are configured for. */
+    private static final String ALIAS = "register";
+
+    /** Two kinds of the listed repository, and one of another repository whose files do not exist. */
+    private static final String KINDS = """
+            kinds:
+              - id: assessment
+                repository: register
+                collection: assessments
+                schema: schemas/assessment.schema.json
+                template: templates/assessment.adoc.tpl
+                workflow: workflows/approval.yaml
+              - id: risk
+                repository: register
+                collection: risks
+                schema: schemas/risk.schema.json
+                workflow: workflows/risk.yaml
+                numbering: { prefix: R-, digits: 3 }
+              - id: memo
+                repository: archive
+                collection: memos
+                schema: schemas/memo.schema.json
+                template: templates/memo.adoc.tpl
+                workflow: workflows/memo.yaml
+            """;
+
+    /** The schema of the per-document kind, whose property {@code subject} is its name field. */
+    private static final String ASSESSMENT_SCHEMA = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "properties": {"subject": {"type": "string", "gdr-title": true}, "owner": {"type": "string"}}}
+            """;
+
+    /** The schema of the numbered kind, which has no name field. */
+    private static final String RISK_SCHEMA = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "properties": {"subject": {"type": "string"}}}
+            """;
+
+    private static final String APPROVAL = """
+            states: [draft, review, approved]
+            transitions:
+              - { name: submit,  from: draft,  to: review,   mechanism: save }
+              - { name: approve, from: review, to: approved, mechanism: finalize }
+            """;
+
+    private static final String RISK_WORKFLOW = """
+            states: [open, closed]
+            transitions:
+              - { name: close, from: open, to: closed, mechanism: save }
+            """;
+
+    /** A ULID whose first ten characters encode 2016-07-30T23:54:10.259Z, the example of the ULID specification. */
+    private static final String FIRST = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+
+    /** A ULID whose first ten characters encode 2024-06-08T23:41:42.739Z. */
+    private static final String SECOND = "01HZX3NDEKTSV4RRFFQ69G5FAV";
+
+    private static final String FIRST_PATH = "assessments/" + FIRST + "/document.yaml";
+    private static final String SECOND_PATH = "assessments/" + SECOND + "/document.yaml";
+    private static final String FIRST_BRANCH = "refs/heads/assessments/" + FIRST;
+    private static final String RISKS = "refs/heads/risks";
+
+    /** The time of the commit that added the first entry of the numbered kind. */
+    private static final Instant FIRST_ENTRY = Instant.parse("2026-03-04T05:06:07Z");
+
+    /** The time of the commit that added the second entry and changed the first. */
+    private static final Instant SECOND_ENTRY = Instant.parse("2026-05-06T07:08:09Z");
+
+    @TempDir
+    Path temp;
+
+    /** What a run printed and returned. */
+    private record Ran(int code, String out, String err) {
+
+        List<String> lines() {
+            return out.lines().toList();
+        }
+
+        List<String> diagnostics() {
+            return err.lines().toList();
+        }
+    }
+
+    private static Ran run(String... args) {
+        var out = new ByteArrayOutputStream();
+        var err = new ByteArrayOutputStream();
+        int code;
+        try (var outStream = new PrintStream(out, true, StandardCharsets.UTF_8);
+             var errStream = new PrintStream(err, true, StandardCharsets.UTF_8)) {
+            code = ListDocuments.run(args, outStream, errStream);
+        }
+        return new Ran(code, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
+    }
+
+    private static String line(String... columns) {
+        return String.join("\t", columns);
+    }
+
+    private static PersonIdent at(Instant time) {
+        return new PersonIdent("fixture", "", time, ZoneOffset.UTC);
+    }
+
+    /**
+     * The configuration directory, below the real path of the temporary directory: the tool refuses a file reached
+     * through a symbolic link below the configuration directory, and takes the directory itself as given.
+     */
+    private Path configuration() throws IOException {
+        return configuration("configuration", ASSESSMENT_SCHEMA, RISK_WORKFLOW);
+    }
+
+    /** A configuration directory of a name with the schema of the first kind and the workflow of the second. */
+    private Path configuration(String name, String assessmentSchema, String riskWorkflow) throws IOException {
+        Path directory = temp.toRealPath().resolve(name);
+        if (Files.notExists(directory)) {
+            Files.createDirectories(directory.resolve("schemas"));
+            Files.createDirectories(directory.resolve("workflows"));
+            Files.writeString(directory.resolve(KindConfiguration.FILE), KINDS);
+            Files.writeString(directory.resolve("schemas/assessment.schema.json"), assessmentSchema);
+            Files.writeString(directory.resolve("schemas/risk.schema.json"), RISK_SCHEMA);
+            Files.writeString(directory.resolve("workflows/approval.yaml"), APPROVAL);
+            Files.writeString(directory.resolve("workflows/risk.yaml"), riskWorkflow);
+        }
+        return directory;
+    }
+
+    private Ran list(Repository repository, String... options) throws IOException {
+        List<String> args = new ArrayList<>(List.of(options));
+        args.addAll(List.of(repository.getDirectory().toString(), configuration().toString(), ALIAS));
+        return run(args.toArray(String[]::new));
+    }
+
+    /**
+     * The fixture repository: a document on its own branch with an older state on {@code main}, a document on
+     * {@code main} only that records neither kind nor state, and two entries of the numbered kind on its collection
+     * branch, the first added by an earlier commit than the second.
+     *
+     * @param name the name of the first document
+     */
+    private static void fixture(Repository repository, String name) {
+        commit(repository, StoreReferences.MAIN, Map.of(
+                "README.adoc", bytes("= Register\n"),
+                FIRST_PATH, bytes("subject: " + name + "\ngdr:\n  kind: assessment\n  state: draft\n"),
+                SECOND_PATH, bytes("owner: p-7f3a2c\n"),
+                "assessments/" + SECOND + "/report.adoc", bytes("= Report\n")));
+        commit(repository, FIRST_BRANCH, Map.of(
+                FIRST_PATH, bytes("subject: " + name + "\ngdr:\n  kind: assessment\n  state: review\n")));
+        ObjectId first = commit(repository, RISKS, at(FIRST_ENTRY), Map.of(
+                "risks/.counter", bytes("1\n"),
+                "risks/R-001/document.yaml", bytes("subject: " + name + "\ngdr:\n  kind: risk\n  state: open\n")));
+        commit(repository, RISKS, at(SECOND_ENTRY), Map.of(
+                "risks/.counter", bytes("2\n"),
+                "risks/R-001/document.yaml", bytes("subject: " + name + "\ngdr:\n  kind: risk\n  state: closed\n"),
+                "risks/R-002/document.yaml", bytes("gdr:\n  kind: risk\n  state: open\n")), first);
+    }
+
+    /** Every reference of the repository with the object it points at. */
+    private static Map<String, String> references(Repository repository) throws IOException {
+        Map<String, String> references = new TreeMap<>();
+        for (Ref ref : repository.getRefDatabase().getRefs()) {
+            references.put(ref.getName(), String.valueOf(ref.getObjectId()));
+        }
+        return references;
+    }
+
+    /** Every file below the git directory. */
+    private static List<String> files(Repository repository) throws IOException {
+        try (Stream<Path> paths = Files.walk(repository.getDirectory().toPath())) {
+            return paths.filter(Files::isRegularFile).map(Path::toString).sorted().toList();
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: one line per document and entry of a per-document and a numbered kind")
+    void listsBothKinds(@LocalRepository Repository repository) throws Exception {
+        fixture(repository, GitGenerators.distinctTexts().next());
+
+        var ran = list(repository);
+
+        assertAll(
+                () -> assertEquals(List.of(
+                        line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment", "review", "-"),
+                        line("assessments/" + SECOND, "2024-06-08T23:41:42Z", "assessment", "draft", "-"),
+                        line("risks/R-001", "2026-03-04T05:06:07Z", "risk", "closed", "-"),
+                        line("risks/R-002", "2026-05-06T07:08:09Z", "risk", "open", "-")), ran.lines(),
+                        "key, creation time in UTC, kind, state and no name: the file of the branch before that of"
+                                + " main, the initial state for a file without one, the first commit of an entry"),
+                () -> assertEquals("", ran.err(), "no diagnostic"),
+                () -> assertEquals(ListDocuments.LISTED, ran.code(), "the exit code"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16, GDR-NFR-3: the name is printed with --names only, to standard output, and never logged")
+    void namesOnlyWithTheFlag(@LocalRepository Repository repository) throws Exception {
+        var name = GitGenerators.distinctTexts().next();
+        fixture(repository, name);
+
+        var without = list(repository);
+        var with = list(repository, ListDocuments.NAMES);
+
+        assertAll(
+                () -> assertFalse(without.out().contains(name), "without the option the name is not printed"),
+                () -> assertEquals(List.of(
+                        line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment", "review", name),
+                        line("assessments/" + SECOND, "2024-06-08T23:41:42Z", "assessment", "draft", "-"),
+                        line("risks/R-001", "2026-03-04T05:06:07Z", "risk", "closed", "-"),
+                        line("risks/R-002", "2026-05-06T07:08:09Z", "risk", "open", "-")), with.lines(),
+                        "the name of the document that has one; none for a document without the field and for a"
+                                + " kind without a name field, whatever its property of the same name holds"),
+                () -> assertEquals("", without.err() + with.err(), "standard error carries no name"),
+                () -> assertAll(List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
+                        .map(logged -> () -> assertFalse(String.valueOf(logged.getMessage()).contains(name)
+                                || Arrays.toString(logged.getParameters()).contains(name), "no log record"))));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: a name is printed on one line")
+    void nameOnOneLine(@LocalRepository Repository repository) throws Exception {
+        commit(repository, FIRST_BRANCH, Map.of(FIRST_PATH, bytes("subject: \"first\\nsecond\\tthird\"\n")));
+
+        var ran = list(repository, ListDocuments.NAMES);
+
+        assertEquals(List.of(line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment", "draft",
+                "first\\u000asecond\\u0009third")), ran.lines(), "a line feed and a tabulator are escaped");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: the listing writes nothing into the repository")
+    void writesNothing(@LocalRepository Repository repository) throws Exception {
+        fixture(repository, GitGenerators.distinctTexts().next());
+        var references = references(repository);
+        var files = files(repository);
+
+        var ran = list(repository, ListDocuments.NAMES);
+
+        assertAll(
+                () -> assertEquals(ListDocuments.LISTED, ran.code(), "listed"),
+                () -> assertEquals(references, references(repository), "no reference created or moved"),
+                () -> assertEquals(files, files(repository), "no object, index or other file written"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-15, GDR-FORMS-16: a document that cannot be read is reported and left out, the others listed")
+    void unreadableDocumentsAreReported(@LocalRepository Repository repository) throws Exception {
+        var name = GitGenerators.distinctTexts().next();
+        String otherKind = "assessments/01HZX3NDEKTSV4RRFFQ69G5FA0/document.yaml";
+        String noYaml = "assessments/01HZX3NDEKTSV4RRFFQ69G5FA1/document.yaml";
+        String noState = "assessments/01HZX3NDEKTSV4RRFFQ69G5FA2/document.yaml";
+        String tooLarge = "assessments/01HZX3NDEKTSV4RRFFQ69G5FA3/document.yaml";
+        byte[] large = new byte[OutputCheck.MAX_FILE_BYTES + 1];
+        Arrays.fill(large, (byte) 'a');
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files.put(FIRST_PATH, bytes("subject: " + name + "\ngdr:\n  kind: assessment\n  state: review\n"));
+        files.put(otherKind, bytes("subject: " + name + "\ngdr:\n  kind: risk\n  state: review\n"));
+        files.put(noYaml, bytes("subject: [" + name + "\n"));
+        files.put(noState, bytes("subject: " + name + "\ngdr:\n  state: 7\n"));
+        files.put(tooLarge, large);
+        commit(repository, StoreReferences.MAIN, files);
+
+        var ran = list(repository, ListDocuments.NAMES);
+
+        assertAll(
+                () -> assertEquals(List.of(line("assessments/" + FIRST, "2016-07-30T23:54:10Z", "assessment",
+                        "review", name)), ran.lines(), "the readable document is listed"),
+                () -> assertEquals(4, ran.diagnostics().size(), "one diagnostic per unreadable document"),
+                () -> assertEquals("MALFORMED " + otherKind + ": gdr.kind: not the kind of the collection",
+                        ran.diagnostics().getFirst(), "a document that records another kind"),
+                () -> assertTrue(ran.diagnostics().get(1).startsWith("MALFORMED " + noYaml + ": "),
+                        "a file that is no YAML"),
+                () -> assertEquals("MALFORMED " + noState + ": gdr: no mapping, or its state no string",
+                        ran.diagnostics().get(2), "a state that is no string"),
+                () -> assertEquals("MALFORMED " + tooLarge + ": too large, more than " + OutputCheck.MAX_FILE_BYTES
+                        + " bytes", ran.diagnostics().get(3), "a file above the limit of the store"),
+                () -> assertFalse(ran.err().contains(name), "no diagnostic carries a value of a document"),
+                () -> assertEquals(ListDocuments.UNREADABLE, ran.code(), "the exit code"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: what is no document of a kind is not listed")
+    void otherContentIsNotListed(@LocalRepository Repository repository) throws Exception {
+        commit(repository, StoreReferences.MAIN, Map.of(
+                "README.adoc", bytes("= Register\n"),
+                "assessments/README.adoc", bytes("= Assessments\n"),
+                "assessments/" + FIRST + "/report.adoc", bytes("= Report\n"),
+                "assessments/own-id/document.yaml", bytes("owner: p-7f3a2c\n"),
+                "memos/" + SECOND + "/document.yaml", bytes("owner: p-7f3a2c\n"),
+                "risks/.counter", bytes("0\n")));
+        commit(repository, "refs/heads/assessments/" + SECOND, Map.of("README.adoc", bytes("= Register\n")));
+        commit(repository, "refs/drafts/p-7f3a2c/assessments/" + SECOND, Map.of(SECOND_PATH, bytes("owner: p\n")));
+
+        var ran = list(repository);
+
+        assertEquals(new Ran(ListDocuments.LISTED, line("assessments/own-id", "-", "assessment", "draft", "-")
+                + "\n", ""), ran, "a directory without document.yaml, a branch without the file, a draft and the"
+                        + " collection of another repository are left out; an id that is no ULID has no time");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: a repository without a document lists nothing")
+    void emptyRepository(@LocalRepository Repository repository) throws Exception {
+        var ran = list(repository);
+
+        assertEquals(new Ran(ListDocuments.LISTED, "", ""), ran, "neither main nor a branch of a collection");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: exit code 2 for a usage error")
+    void usage(@LocalRepository Repository repository) throws Exception {
+        String gitDir = repository.getDirectory().toString();
+        String configuration = configuration().toString();
+        var usage = new Ran(ListDocuments.FAILED, "", ListDocuments.USAGE + "\n");
+
+        assertAll(
+                () -> assertEquals(usage, run(), "no argument"),
+                () -> assertEquals(usage, run(gitDir, configuration), "too few"),
+                () -> assertEquals(usage, run(gitDir, configuration, ALIAS, "more"), "too many"),
+                () -> assertEquals(usage, run("--other", gitDir, configuration, ALIAS), "an unknown option"),
+                () -> assertEquals(usage, run(gitDir, configuration, ALIAS, ListDocuments.NAMES),
+                        "the option after the arguments"),
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "", "MALFORMED arguments: not a valid path\n"),
+                        run("a\0b", configuration, ALIAS), "an argument that is no path"),
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "", "MALFORMED arguments: not a valid path\n"),
+                        run(gitDir, "a\0b", ALIAS), "a configuration directory that is no path"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: exit code 2 for a configuration or a repository that cannot be read")
+    void failures(@LocalRepository Repository repository) throws Exception {
+        fixture(repository, GitGenerators.distinctTexts().next());
+        String gitDir = repository.getDirectory().toString();
+        String configuration = configuration().toString();
+        Path empty = Files.createDirectory(temp.toRealPath().resolve("empty"));
+        String noSchema = configuration("no-schema", ASSESSMENT_SCHEMA.replace("\"gdr-title\": true",
+                "\"gdr-title\": 7"), RISK_WORKFLOW).toString();
+        String noWorkflow = configuration("no-workflow", ASSESSMENT_SCHEMA, "states: 7\n").toString();
+
+        assertAll(
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "", "NOT_A_REPOSITORY git-dir: not a repository\n"),
+                        run(empty.toString(), configuration, ALIAS), "no repository"),
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "", "MALFORMED kinds.yaml: missing file\n"),
+                        run(gitDir, empty.toString(), ALIAS), "no kinds.yaml"),
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "", "MALFORMED alias: no kind of this repository\n"),
+                        run(gitDir, configuration, "unknown"), "an alias without a kind"),
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "",
+                        "MALFORMED schemas/memo.schema.json: missing file\n"),
+                        run(gitDir, configuration, "archive"), "a kind whose schema file is missing"),
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "",
+                        "MALFORMED schemas/assessment.schema.json: gdr-title: not a boolean\n"),
+                        run(gitDir, noSchema, ALIAS), "a schema the library does not accept"),
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "",
+                        "MALFORMED workflows/risk.yaml: states: not a list\n"),
+                        run(gitDir, noWorkflow, ALIAS), "a workflow the library does not accept"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: the configuration is read without a registry, an alias being any name of its form")
+    void configurationWithoutRegistry(@LocalRepository Repository repository) throws Exception {
+        String gitDir = repository.getDirectory().toString();
+        Path noAlias = configuration("no-alias", ASSESSMENT_SCHEMA, RISK_WORKFLOW);
+        Files.writeString(noAlias.resolve(KindConfiguration.FILE), KINDS.replace("repository: archive",
+                "repository: Not_An_Alias"));
+        Path shared = configuration("shared", ASSESSMENT_SCHEMA, RISK_WORKFLOW);
+        Files.writeString(shared.resolve(KindConfiguration.FILE), KINDS.replace("collection: risks",
+                "collection: assessments"));
+
+        assertAll(
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "",
+                        "MALFORMED kinds.yaml: kinds[2].repository: unknown alias\n"),
+                        run(gitDir, noAlias.toString(), ALIAS), "a repository outside the form of an alias"),
+                () -> assertEquals(new Ran(ListDocuments.FAILED, "", "MALFORMED kinds.yaml: kinds[1].collection:"
+                        + " a collection another kind of the same repository uses\n"),
+                        run(gitDir, shared.toString(), ALIAS), "two kinds of one alias with one collection"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: a file of the configuration is never read through a symbolic link")
+    void linkedConfigurationFile(@LocalRepository Repository repository) throws Exception {
+        Path linked = configuration("linked", ASSESSMENT_SCHEMA, RISK_WORKFLOW);
+        Files.delete(linked.resolve("workflows/risk.yaml"));
+        assumeTrue(createLink(linked.resolve("workflows/risk.yaml"), linked.resolve("workflows/approval.yaml")),
+                "the file system creates symbolic links");
+
+        var ran = run(repository.getDirectory().toString(), linked.toString(), ALIAS);
+
+        assertEquals(new Ran(ListDocuments.FAILED, "", "MALFORMED workflows/risk.yaml: a symbolic link, not read\n"),
+                ran, "the reference is named, the file not read");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: a reference of the configuration that is no path of the file system is refused")
+    void referenceThatIsNoPath() throws Exception {
+        var read = LocalFiles.read(temp.toRealPath(), "a\0b", 1);
+
+        assertAll(
+                () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), read.outcome(), "the outcome"),
+                () -> assertTrue(String.valueOf(read.detail()).endsWith(": not a valid path"), "the problem"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: an entry is listed with the time of the oldest commit of a long history")
+    void firstCommitOfALongHistory(@LocalRepository Repository repository) throws Exception {
+        ObjectId parent = null;
+        for (int number = 0; number <= 2 * Deadlines.FIRST_PAGE; number++) {
+            Map<String, byte[]> files = Map.of("risks/R-001/document.yaml", bytes("subject: s" + number + "\n"));
+            PersonIdent ident = at(FIRST_ENTRY.plusSeconds(60L * number));
+            parent = parent == null ? commit(repository, RISKS, ident, files)
+                    : commit(repository, RISKS, ident, files, parent);
+        }
+
+        var ran = list(repository);
+
+        assertEquals(new Ran(ListDocuments.LISTED, line("risks/R-001", "2026-03-04T05:06:07Z", "risk", "open", "-")
+                + "\n", ""), ran, "the first of 33 commits, read over three pages of the history");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-16: a symbolic link at the place of the file of a document is reported, not followed")
+    void symbolicLinkInTheRepository(@LocalRepository Repository repository) throws Exception {
+        try (ObjectInserter inserter = repository.newObjectInserter()) {
+            var document = new TreeFormatter();
+            document.append(DocumentLayout.DOCUMENT_FILE, FileMode.SYMLINK,
+                    inserter.insert(Constants.OBJ_BLOB, bytes("../other.yaml")));
+            var collection = new TreeFormatter();
+            collection.append(FIRST, FileMode.TREE, inserter.insert(document));
+            var root = new TreeFormatter();
+            root.append("assessments", FileMode.TREE, inserter.insert(collection));
+            var commit = new CommitBuilder();
+            commit.setTreeId(inserter.insert(root));
+            commit.setAuthor(at(FIRST_ENTRY));
+            commit.setCommitter(at(FIRST_ENTRY));
+            commit.setMessage("fixture");
+            ObjectId id = inserter.insert(commit);
+            inserter.flush();
+            RefUpdate update = repository.updateRef(StoreReferences.MAIN);
+            update.setNewObjectId(id);
+            update.update();
+        }
+
+        var ran = list(repository);
+
+        assertEquals(new Ran(ListDocuments.UNREADABLE, "", "MALFORMED " + FIRST_PATH + ": not a regular file\n"), ran,
+                "the entry is named and left out");
+    }
+
+    private static boolean createLink(Path link, Path target) {
+        try {
+            Files.createSymbolicLink(link, target);
+            return true;
+        } catch (IOException | UnsupportedOperationException | SecurityException _) {
+            return false;
+        }
+    }
+}
