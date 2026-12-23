@@ -465,6 +465,24 @@ final class PersonIndex {
     }
 
     /**
+     * Tells whether an entry file stores its tags as the reading returns them: it holds no key {@value #TAGS}, or a
+     * sequence of strings only. Any other value, a scalar, a key without a value or a sequence with an item that is no
+     * string, holds more than {@link #parse} returns of it, so a write of the tags must replace it also when the entry
+     * reads as the tags given.
+     *
+     * @param content the content of {@code persons/<pseudonym>.yaml}
+     * @return whether the stored tags are the tags read; {@code true} also for a file that is no YAML mapping, which
+     *         the reading leaves out
+     */
+    static boolean storesTagsAsRead(byte[] content) {
+        StoreResult<Object> read = DirectoryYaml.read(content);
+        if (!read.isOk() || !(read.value() instanceof Map<?, ?> keys) || !keys.containsKey(TAGS)) {
+            return true;
+        }
+        return keys.get(TAGS) instanceof List<?> items && items.stream().allMatch(String.class::isInstance);
+    }
+
+    /**
      * Parses the content of an entry file as the reading does, without logging; the check of a save step on a tip.
      *
      * @param content   the content of {@code persons/<pseudonym>.yaml}

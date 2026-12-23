@@ -97,4 +97,20 @@ class SearchTextTest {
                 () -> assertEquals(128, SearchText.MAX_LENGTH, "the bound"),
                 () -> assertThrows(NullPointerException.class, () -> SearchText.refusal(null), "null"));
     }
+
+    @Test
+    @DisplayName("a text holding an unpaired surrogate is refused as no well-formed text, a surrogate pair is taken")
+    void shouldRefuseUnpairedSurrogate() {
+        assertAll(
+                () -> assertEquals(Optional.of("no well-formed text"), SearchText.refusal("\uD800"),
+                        "a high surrogate alone"),
+                () -> assertEquals(Optional.of("no well-formed text"), SearchText.refusal("a\uDC00b"),
+                        "a low surrogate within"),
+                () -> assertEquals(Optional.of("no well-formed text"), SearchText.refusal("ab\uD83D"),
+                        "a high surrogate at the end"),
+                () -> assertEquals(Optional.of("longer than 128 characters"),
+                        SearchText.refusal("\uD800" + "x".repeat(SearchText.MAX_LENGTH)),
+                        "the length is refused before the form"),
+                () -> assertEquals(Optional.empty(), SearchText.refusal("\uD83D\uDE00"), "a surrogate pair"));
+    }
 }

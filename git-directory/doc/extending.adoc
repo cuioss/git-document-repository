@@ -21,7 +21,8 @@ a catalog of its own, or replaces `git` by another `PersonDirectory` when it kee
 
 |An application catalog, optionally a tag catalog |an entry of `directory.catalogs` with its file or directory, its
 schema and, for a tag catalog, its mapping `tag` |`Catalogs`, on every read of `main`; `entry`, `resolve`, `find` and
-`texts`, from memory; `GitPersonDirectory` for the tags of a person
+`texts`, from memory; for a tag catalog, `GitPersonDirectory` for the tags of a person and `Catalogs` for the tags
+of the entries of the other catalogs
 |A further `PersonDirectory` of `git-store` |a candidate of `StoreProviders.select` or a `provides` directive, selected
 by `directory.persons.provider` |the application; `StoreProviders` by its `id()`, and `StoreWriter` by
 `pseudonym(authority, subject)` for the author of every draft, save and finalize
@@ -41,13 +42,17 @@ by `directory.persons.provider` |the application; `StoreProviders` by its `id()`
 Every entry has an `id` matching `[A-Za-z0-9_-]+` and a `name`; `CatalogEntry.fields()` returns the further fields the
 schema allows. The reference is `<name>:<id>`.
 
-Besides `id` and `name`, the module reads six keys of an entry itself, whatever the schema says: `description`, `retired`, the texts per
-language `names` and `descriptions`, and the display attributes `color` and `icon`
-(xref:design.adoc#GDR-DIR-9[Design, GDR-DIR-9], xref:design.adoc#GDR-DIR-10[GDR-DIR-10]). The schema is shown `id`,
-`name`, `description`, `retired` and the further fields, and is not shown `names`, `descriptions`, `color` and `icon`:
-a schema with `additionalProperties: false` need not declare these four, one that lists one of them under `required`
-is violated by every entry, and none of them is among `CatalogEntry.fields()`. A list file holds its entries under the root key `entries`; a catalog of one file per entry
-may keep its own texts and order in `catalog.meta.yaml`, which is never an entry.
+Besides `id` and `name`, the module reads seven keys of an entry itself, whatever the schema says: `description`,
+`retired`, the texts per language `names` and `descriptions`, the display attributes `color` and `icon`, and `tags`
+(xref:design.adoc#GDR-DIR-9[Design, GDR-DIR-9], xref:design.adoc#GDR-DIR-10[GDR-DIR-10],
+xref:design.adoc#GDR-DIR-15[GDR-DIR-15]). The schema is shown `id`, `name`, `description`, `retired` and the further
+fields, and is not shown `names`, `descriptions`, `color`, `icon` and `tags`: a schema with
+`additionalProperties: false` need not declare these five, one that lists one of them under `required` is violated by
+every entry, and none of them is among `CatalogEntry.fields()`. `tags` holds references to tag catalogs that apply to
+`entries` (xref:usage.adoc#_tag_catalog_entries[Using `git-directory`, Tag catalog entries]); an entry of a tag
+catalog holds none, and an application catalog names no field of its own so. A list file holds its entries under the
+root key `entries`; a catalog of one file per entry may keep its own texts and order in `catalog.meta.yaml`, which is
+never an entry.
 
 *Implementation.* Declare the catalog in the section `directory` and commit the schema and the entries to `main` of
 the directory's repository. The schema of the test catalog `system` requires an `owner`:
@@ -80,9 +85,15 @@ extension point: its rules cannot be replaced or extended.
 * A file that breaks any other rule, an entry violating the schema or a duplicate id included, makes its catalog
   unreadable (`GIT_DIRECTORY-101`). A resolution in it is `MALFORMED` and a search of it `UNAVAILABLE` until a later
   commit repairs it; the other catalogs stay served. So do a malformed text per language, a declared order that names
-  no entry or an id twice, and a `color` or `icon` of another syntax.
-* While a tag catalog is unreadable, the persons keep the tags of it they store, returned unchecked; a write that sets
-  one and a search that names one are `UNAVAILABLE`.
+  no entry or an id twice, a `color` or `icon` of another syntax, and an invalid tag of an entry: one that is no
+  reference, names no tag catalog that applies to `entries` or no entry of it, stands twice or exceeds the
+  cardinality, and any `tags` in an entry of a tag catalog.
+* While a tag catalog is unreadable, the persons and the catalog entries keep the tags of it they store, returned
+  unchecked, and the catalogs of those entries stay readable; a write of a person that sets such a tag and a search
+  that names one are `UNAVAILABLE`.
+* An entry of a tag catalog that a commit outside the catalog check removes makes every catalog whose entries carry
+  that tag unreadable until the tag or the entry is back; retire a tag, never delete it. The entries of such a catalog
+  stay protected: the check refuses a save that drops one of them while it repairs the tag.
 * A malformed mapping `tag` refuses the whole section at `Catalogs.from` and `GitPersonDirectory.from` as `MALFORMED`,
   the detail naming the key path, such as `directory.catalogs[1].tag.cardinality: neither one nor many`.
 * The schema validation's one declared exception, an `IllegalArgumentException` for data outside the JSON data model,
@@ -112,8 +123,9 @@ pseudonym. The interface has no write: the writes, the first login and the bindi
   pseudonyms, in one list; never a former member;
 * the holders of a role in a team for `anyMembership`, for which the contract has no operation of its own, with the
   teams below a team for `includeSubTeams`;
-* `MALFORMED` naming the position for a blank or over-long text and for a tag criterion that names no tag, with the
-  bound of the text documented, as `git` documents 128 characters;
+* `MALFORMED` naming the position for a blank or over-long text, as `git` answers one holding an unpaired surrogate
+  too, and for a tag criterion that names no tag, with the bound of the text documented, as `git` documents 128
+  characters;
 * `UNAVAILABLE` while its source is stale or cannot be read, also for a criterion naming a tag whose catalog cannot be
   read;
 * `NOT_SUPPORTED` with a fixed detail for a criterion it cannot evaluate, such as unbound entries or the date of a

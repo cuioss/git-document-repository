@@ -28,8 +28,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * An entry of a catalog (GDR-DIR-1): the common fields every entry carries, the parent of a team, the further fields
- * of an entry of an application catalog, the texts per language (GDR-DIR-9) and the display attributes (GDR-DIR-10).
- * An entry of a tag catalog is a tag, referenced as {@link #reference()} (GDR-DIR-11).
+ * of an entry of an application catalog, the texts per language (GDR-DIR-9), the display attributes (GDR-DIR-10) and
+ * the tags the entry itself holds (GDR-DIR-15). An entry of a tag catalog is a tag, referenced as {@link #reference()}
+ * (GDR-DIR-11), and holds no tags.
  *
  * @param catalog     the name of the catalog: {@code role}, {@code team} or the name of an application catalog
  * @param id          the id of the entry, unique in its catalog, of the form {@code [A-Za-z0-9_-]+}
@@ -40,18 +41,24 @@ import org.jspecify.annotations.Nullable;
  * @param parent      the reference {@code team:<id>} of the parent team of a team, or {@code null}
  * @param fields       the fields of an application entry beyond the common ones, in the order of the source, values of
  *                     the JSON data model; empty for a role and a team. The keys {@code names}, {@code descriptions},
- *                     {@code color} and {@code icon} are common ones and never among them
+ *                     {@code color}, {@code icon} and {@code tags} are common ones and never among them
  * @param translations the name and the description per language, beside the plain ones
  * @param display      the display attributes {@code color} and {@code icon}
+ * @param tags         the tags the entry holds, references {@code <catalog>:<id>} to entries of tag catalogs that
+ *                     apply to {@code entries}, each once and in the order of the source; none for an entry of a tag
+ *                     catalog. An entry the catalogs serve holds valid tags only, since an invalid one makes its
+ *                     catalog unreadable; a tag whose tag catalog cannot be read is held unchecked for an entry of
+ *                     that id
  * @since 0.1
  */
 public record CatalogEntry(String catalog, String id, String name, @Nullable String description, boolean retired,
-@Nullable String parent, Map<String, @Nullable Object> fields, Translations translations, Display display) {
+@Nullable String parent, Map<String, @Nullable Object> fields, Translations translations, Display display,
+List<String> tags) {
 
     /**
      * Checks the components and copies the fields into an unmodifiable map; every nested mapping and sequence is copied
      * into an unmodifiable one as well, in the order of the source, so a published entry cannot be changed at any
-     * nesting level. A {@code null} value stays allowed.
+     * nesting level. A {@code null} value stays allowed. The tags are copied into an unmodifiable list.
      *
      * @param catalog     the catalog
      * @param id          the id
@@ -62,8 +69,9 @@ public record CatalogEntry(String catalog, String id, String name, @Nullable Str
      * @param fields       the further fields
      * @param translations the texts per language
      * @param display      the display attributes
-     * @throws NullPointerException if {@code catalog}, {@code id}, {@code name}, {@code fields}, {@code translations}
-     *                              or {@code display} is {@code null}
+     * @param tags         the tags the entry holds
+     * @throws NullPointerException if {@code catalog}, {@code id}, {@code name}, {@code fields}, {@code translations},
+     *                              {@code display}, {@code tags} or a tag is {@code null}
      */
     public CatalogEntry {
         Objects.requireNonNull(catalog, "catalog");
@@ -72,10 +80,11 @@ public record CatalogEntry(String catalog, String id, String name, @Nullable Str
         fields = unmodifiableCopy(Objects.requireNonNull(fields, "fields"));
         Objects.requireNonNull(translations, "translations");
         Objects.requireNonNull(display, "display");
+        tags = List.copyOf(Objects.requireNonNull(tags, "tags"));
     }
 
     /**
-     * Creates an entry without texts per language and without display attributes.
+     * Creates an entry without texts per language, without display attributes and without tags.
      *
      * @param catalog     the catalog
      * @param id          the id
@@ -88,7 +97,7 @@ public record CatalogEntry(String catalog, String id, String name, @Nullable Str
      */
     public CatalogEntry(String catalog, String id, String name, @Nullable String description, boolean retired,
             @Nullable String parent, Map<String, @Nullable Object> fields) {
-        this(catalog, id, name, description, retired, parent, fields, Translations.none(), Display.none());
+        this(catalog, id, name, description, retired, parent, fields, Translations.none(), Display.none(), List.of());
     }
 
     /** Copies a mapping, its values copied by {@link #unmodifiableValue(Object)}, into an unmodifiable map in order. */

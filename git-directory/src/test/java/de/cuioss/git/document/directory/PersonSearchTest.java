@@ -424,6 +424,24 @@ class PersonSearchTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-13: a text holding an unpaired surrogate is MALFORMED naming the position, never an empty result")
+    void shouldRefuseTextWithUnpairedSurrogate(@Remote LocalRemote remote) throws Exception {
+        try (var attached = attached(remote)) {
+            var directory = attached.directory();
+            var alone = directory.find(PersonQuery.text("\uD800"));
+            var within = directory.find(PersonQuery.text(word() + "\uDC00" + word()));
+            var paired = directory.find(PersonQuery.text("\uD83D\uDE00"));
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, alone.outcome(), "a high surrogate alone"),
+                    () -> assertEquals("text: no well-formed text", alone.detail(), "its position and rule"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, within.outcome(), "a low surrogate within a text"),
+                    () -> assertEquals("text: no well-formed text", within.detail(), "its position and rule"),
+                    () -> assertEquals(List.of(), value(paired), "a surrogate pair is a text and is searched"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-13 and GDR-NFR-3: a membership whose team or role holds an unpaired surrogate is MALFORMED naming the position, never an empty result")
     void shouldRefuseMalformedMembership(@Remote LocalRemote remote) throws Exception {
         String unpaired = word() + "\uD83D";
@@ -607,7 +625,7 @@ class PersonSearchTest {
     }
 
     @Test
-    @DisplayName("GDR-DIR-13: while the catalogs are stale a search naming a tag or the teams below a team is UNAVAILABLE, every other search answers")
+    @DisplayName("GDR-DIR-13: while the catalogs are stale a search naming a tag or the teams below the team of a membership is UNAVAILABLE, every other search answers, also one that asks for the teams below without a membership")
     void shouldBeUnavailableForTagsWhileTheCatalogsAreStale(@Remote LocalRemote remote) throws Exception {
         try (var attached = attached(remote)) {
             Persons persons = attached.persons();
@@ -619,12 +637,22 @@ class PersonSearchTest {
             var byTag = attached.directory().find(PersonQuery.tags(TagCriteria.allOf(GIP)));
             var bySubTeams = attached.directory().find(PersonQuery.anyMembership(Set.of(PAYMENTS_CHAMPION))
                     .withSubTeams());
+            var subTeamsOfNoMembership = attached.directory().find(PersonQuery.all().withSubTeams());
+            var subTeamsOfNoMembershipWithText = attached.directory().find(PersonQuery.text(word())
+                    .withSubTeams().withBinding(PersonQuery.Binding.BOUND));
 
             assertAll(
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, byTag.outcome(), "a search naming a tag"),
                     () -> assertEquals(Catalogs.STALE, byTag.detail(), "the detail of the catalogs"),
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, bySubTeams.outcome(), "a search over sub-teams"),
                     () -> assertEquals(Catalogs.STALE, bySubTeams.detail(), "the detail of the catalogs"),
+                    () -> assertEquals(StoreOutcome.OK, subTeamsOfNoMembership.outcome(),
+                            "without a membership there is no team to widen, so no catalog is read"),
+                    () -> assertEquals(value(attached.directory().find(PersonQuery.all())),
+                            value(subTeamsOfNoMembership), "and the search answers as without the option"),
+                    () -> assertEquals(9, value(subTeamsOfNoMembership).size(), "every person of the fixture"),
+                    () -> assertEquals(List.of(), value(subTeamsOfNoMembershipWithText),
+                            "beside other criteria as well"),
                     () -> assertEquals(List.of(persons.renee()),
                             found(attached, PersonQuery.anyMembership(Set.of(PAYMENTS_CHAMPION))),
                             "a search that needs no catalog answers"),

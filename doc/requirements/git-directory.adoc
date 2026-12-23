@@ -192,8 +192,8 @@ Source: ADR-0013, owner's decision D1 of 2026-12-08, the owner's decisions of 20
 * On a catalog entry that rule binds whoever edits the catalog. The module writes no catalog. It can check a catalog
   save that an application passes its check to; that check need not refuse a retired tag.
 
-NOTE: Met in part: tag catalogs and the tags of a person exist. The tags of a catalog entry (<<GDR-DIR-15>>) are
-design, implemented by PLAN-26, those of a document (xref:git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10]) by PLAN-20.
+NOTE: Met in part: tag catalogs and the tags of a person and of a catalog entry (<<GDR-DIR-15>>) exist. The tags of
+a document (xref:git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10]) are design, implemented by PLAN-20.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-11[GDR-DIR-11].
 
@@ -217,10 +217,6 @@ Source: ADR-0013, owner's decisions D2 and D4 of 2026-12-08 and the owner's deci
 * No right may derive from a tag.
 * A tag of a person must never appear in a commit message, trailer, log line, exception message or result detail.
 * An erasure (<<GDR-DIR-6>>) must drop the tags; `erasures.yaml` must record none.
-
-NOTE: Met in part: the tags of a bound entry change with a confirmation (<<GDR-DIR-5>>), which the person or an
-administrator may make at any time and which also sets `confirmed`. An attested write of the tags alone is design,
-implemented by PLAN-26.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-12[GDR-DIR-12].
 
@@ -262,9 +258,6 @@ decisions of 2026-12-09.
 * A search must leave out retired entries unless the query asks for them.
 * The matches must follow the catalog's declared order (<<GDR-DIR-9>>).
 
-NOTE: Met in part: `CatalogQuery` names the catalog, the retired entries and a text criterion. Its tag criteria are
-design, implemented by PLAN-26 with <<GDR-DIR-15>>.
-
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-14[GDR-DIR-14].
 
 [#GDR-DIR-15]
@@ -282,7 +275,7 @@ Source: ADR-0013, owner's decisions of 2026-12-09 and 2026-12-10.
   whether those tags exist goes unchecked.
 * A search naming such a tag must answer as xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23] states.
 
-NOTE: Not met: design, implemented by PLAN-26.
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-15[GDR-DIR-15].
 
 [#GDR-DIR-16]
 == GDR-DIR-16: Communication Types and Contacts

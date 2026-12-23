@@ -1,10 +1,10 @@
 = `git-directory`
 
 The catalogs and the default person directory of `git-document-repository`: catalogs of roles, teams, communication
-types and application entries kept in Git, tag catalogs among them, and the person directory `git` of `git-store` with
-first login, contacts, profile image, unique initials, tags, periodic confirmation, erasure, prefilled entries,
-reference resolution and the person search. Module `de.cuioss.git.document.directory`, optional, depending on
-`git-forms`.
+types and application entries kept in Git, tag catalogs among them, with tags on the entries of the other catalogs,
+and the person directory `git` of `git-store` with first login, contacts, profile image, unique initials, tags,
+periodic confirmation, erasure, prefilled entries, reference resolution and the person search. Module
+`de.cuioss.git.document.directory`, optional, depending on `git-forms`.
 
 == What it is and what it is not
 
@@ -12,8 +12,10 @@ The module reads two kinds of data from the tip of `main` of a store repository:
 
 * `Catalogs` reads `catalog/roles.yaml`, `catalog/teams.yaml`, `catalog/communication-types.yaml` and the
   application's catalogs, and resolves a reference `<catalog>:<id>` to its entry for `git-forms`. Its `find` lists the
-  entries of a catalog in the catalog's declared order. A catalog and its entries carry optional texts per language,
-  an entry also a colour and an icon. An application catalog declared with a mapping `tag` is a tag catalog. Its
+  entries of a catalog in the catalog's declared order, on request those holding given tags. A catalog and its entries
+  carry optional texts per language, an entry also a colour and an icon. An application catalog declared with a
+  mapping `tag` is a tag catalog; an entry of every other catalog may hold tags of the tag catalogs that apply to
+  `entries`, and an invalid one makes its catalog unreadable (xref:doc/design.adoc#GDR-DIR-15[design]). Its
   `saveStep()` is the `SaveStep` of a catalog save: it refuses as
   `MALFORMED`, before the commit, a change the read would refuse or leave out, and the deletion of an entry.
 * `GitPersonDirectory` reads the person entries `persons/<pseudonym>.yaml` and the former members of `erasures.yaml`,
@@ -51,8 +53,8 @@ image::../doc/resources/diagrams/person-entry-structure.svg["The person entry: m
   within the catalog's cardinality `one` or `many`. A stored tag that is invalid is ignored and the entry stays
   usable; no right derives from a tag (xref:doc/design.adoc#GDR-DIR-12[design]).
 
-The name and memberships of a bound entry stay as the first login wrote them; contacts, initials and image change by
-their own attested writes, the tags with a confirmation.
+The name and memberships of a bound entry stay as the first login wrote them; contacts, initials, image and tags
+change by their own attested writes, the tags also with a confirmation.
 
 A person is named by a random pseudonym, `p-` and 26 Crockford base32 characters over 128 bits, never derived from the
 authority or the subject; the pair reaches the repository only as its SHA-256 subject hash. The pseudonym is held in
@@ -126,14 +128,15 @@ The package `de.cuioss.git.document.directory` holds every type; its public top-
 `Catalogs.from`; `saveStep()` checks a catalog save, `texts` returns the texts of a catalog, `tagCatalogs` the
 declared tag catalogs
 |`CatalogEntry` |A resolved catalog entry: catalog, id, name, description, `retired`, `parent`, the texts per language
-(`Translations`), the display attributes (`CatalogEntry.Display`) and further fields
-|`CatalogQuery` |The query record of the catalog search: the catalog, the retired entries on request and a text
+(`Translations`), the display attributes (`CatalogEntry.Display`), the tags and further fields
+|`CatalogQuery` |The query record of the catalog search: the catalog, the retired entries on request, a text and tag
+criteria
 |`CatalogTexts` |The texts of a catalog itself: its plain name and description and those per language
 |`Translations` |The names and descriptions per language of a catalog or an entry
 |`GitPersonDirectory` |The person directory `git`, built by `GitPersonDirectory.from` and attached with the catalogs;
-its attested writes include `saveContacts`, `saveImage`, `removeImage` and `saveInitials`, its reads `image` and the
-person search `find`, with `confirmationDueBefore` for the periodic confirmation; provided to `ServiceLoader`
-unconfigured
+its attested writes include `saveContacts`, `saveTags`, `saveImage`, `removeImage` and `saveInitials`, its reads
+`image` and the person search `find`, with `confirmationDueBefore` for the periodic confirmation; provided to
+`ServiceLoader` unconfigured
 |`DirectoryResult` |The result of an operation: a `DirectoryOutcome` or a store outcome as `DirectoryResult.PassedOn`
 |`DirectoryOutcome` |The module's own outcomes: `OK`, `ENTRY_REQUIRED`, `NOT_BINDABLE`
 |`GitDirectoryLogMessages` |The holder of the module's `LogRecord` messages

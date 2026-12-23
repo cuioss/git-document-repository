@@ -597,6 +597,24 @@ class CatalogSearchTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-14: a text holding an unpaired surrogate is MALFORMED naming the position, never an empty result")
+    void shouldRefuseTextWithUnpairedSurrogate(@Remote LocalRemote remote) throws Exception {
+        try (var attached = attached(remote, TagFixtures.files())) {
+            var catalogs = attached.catalogs();
+            var alone = catalogs.find(CatalogQuery.of(COMPANY).withText("\uD800"));
+            var within = catalogs.find(CatalogQuery.of(COMPANY).withText(word() + "\uDC00" + word()));
+            var paired = catalogs.find(CatalogQuery.of(COMPANY).withText("\uD83D\uDE00"));
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, alone.outcome(), "a high surrogate alone"),
+                    () -> assertEquals("text: no well-formed text", alone.detail(), "its position and rule"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, within.outcome(), "a low surrogate within a text"),
+                    () -> assertEquals("text: no well-formed text", within.detail(), "its position and rule"),
+                    () -> assertEquals(List.of(), ids(paired), "a surrogate pair is a text and is searched"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-14: a name that is no catalog is MALFORMED; before the attach and after a failed read the search is UNAVAILABLE, before any other refusal")
     void shouldRefuseUnknownCatalogAndAnswerUnavailableFirst(@Remote LocalRemote remote) throws Exception {
         var detached = catalogs(word());
