@@ -25,6 +25,7 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 
+import de.cuioss.git.document.store.TypedLink;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -74,6 +75,13 @@ final class SchemaChecks {
 
     /** The reason of a schema that marks more than one property as the name field. */
     static final String SECOND_TITLE = FormSchema.TITLE + ": on more than one property";
+
+    /** The problem of {@value FormSchema#CATALOGS} whose value names no catalogs; it quotes nothing of the schema. */
+    static final String NO_CATALOG_NAMES = FormSchema.CATALOGS + ": not a non-empty array of unique catalog names";
+
+    /** The problem of {@value FormSchema#CATALOGS} in a schema object that declares no link field. */
+    static final String CATALOGS_WITHOUT_LINK = FormSchema.CATALOGS + ": only beside the format "
+            + LinkFields.LINK_FORMAT;
 
     /** The reason of a {@value #PATTERN} or a key of {@value #PATTERN_PROPERTIES} that does not compile. */
     static final String NOT_A_PATTERN = "not a regular expression that compiles";
@@ -282,7 +290,7 @@ final class SchemaChecks {
 
     /**
      * Checks the keywords of one schema object that the library reads itself: its references, the keywords and the
-     * {@code format} values with the reserved prefix, the two annotation keywords and {@code required}.
+     * {@code format} values with the reserved prefix, the annotation keywords and {@code required}.
      *
      * @param topLevelProperty whether the schema is the schema of a top-level property
      * @return the first problem, or {@code null} when there is none
@@ -299,15 +307,40 @@ final class SchemaChecks {
             problem = checkMark(schema, FormSchema.TITLE, "string", topLevelProperty);
         }
         if (problem == null) {
+            problem = checkCatalogs(schema);
+        }
+        if (problem == null) {
             problem = checkRequired(schema);
         }
         return problem;
     }
 
     /**
+     * Checks the keyword {@value FormSchema#CATALOGS} (GDR-FORMS-12): a non-empty array of unique strings, each the
+     * name of a catalog as a catalog link spells it, in a schema object whose {@code format} is
+     * {@value LinkFields#LINK_FORMAT}. The validator applies the format and the restriction together only when one
+     * schema object declares both, so the keyword anywhere else would restrict nothing and say nothing.
+     *
+     * @return the problem, or {@code null} for a schema without the keyword or with an accepted one
+     */
+    private static @Nullable String checkCatalogs(Map<?, ?> schema) {
+        if (!schema.containsKey(FormSchema.CATALOGS)) {
+            return null;
+        }
+        boolean names = schema.get(FormSchema.CATALOGS) instanceof List<?> list && !list.isEmpty()
+                && list.stream().allMatch(name -> name instanceof String text && TypedLink.NAME.matcher(text).matches())
+                && new HashSet<>(list).size() == list.size();
+        if (!names) {
+            return NO_CATALOG_NAMES;
+        }
+        return LinkFields.LINK_FORMAT.equals(schema.get(FORMAT)) ? null : CATALOGS_WITHOUT_LINK;
+    }
+
+    /**
      * Refuses what a schema object spells with the reserved prefix {@value #RESERVED_PREFIX} and the library does not
-     * define (GDR-FORMS-2): a keyword other than {@value FormSchema#SPLIT} and {@value FormSchema#TITLE}, and a
-     * {@code format} other than {@value LinkFields#LINK_FORMAT} and {@value LinkFields#PERSON_FORMAT}. A validator
+     * define (GDR-FORMS-2): a keyword other than {@value FormSchema#SPLIT}, {@value FormSchema#TITLE} and
+     * {@value FormSchema#CATALOGS}, and a {@code format} other than {@value LinkFields#LINK_FORMAT},
+     * {@value LinkFields#PERSON_FORMAT} and {@value LinkFields#TAG_FORMAT}. A validator
      * ignores a keyword and a format it does not know, so a misspelt one would otherwise change nothing and say
      * nothing. Only the keywords of a schema object are looked at: a property may be named with the prefix. The
      * problem quotes nothing of the schema.

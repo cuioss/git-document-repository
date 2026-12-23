@@ -45,6 +45,8 @@ import org.jspecify.annotations.Nullable;
  * annotation keyword {@value #TITLE}, ignored outside the library in the same way: with the value {@code true} on one
  * top-level property of type {@code string} it marks the name field of the kind ({@link #titleProperty()},
  * GDR-FORMS-14), the field whose value names a document to a person. A kind without the keyword has no name field.
+ * A fourth thing is the annotation keyword {@value #CATALOGS} beside {@code "format": "gdr-link"}: the catalogs a link
+ * field may reference (GDR-FORMS-12), checked on every save and ignored outside the library like the other two.
  * <p>
  * A schema the library does not accept is the passed-on {@link StoreOutcome#MALFORMED}, its detail naming the schema
  * file and the problem, never content of the schema (GDR-NFR-3): text that is not UTF-8 or not JSON within the JSON
@@ -65,7 +67,8 @@ import org.jspecify.annotations.Nullable;
  * {@value #SPLIT} that is not a boolean or not
  * on a top-level property of type {@code object} (also in a schema only a reference selects), {@value #TITLE} that is
  * not a boolean, not on a top-level property of type {@code string} (also in a schema only a reference selects) or on
- * more than one property, {@code required} that is
+ * more than one property, {@value #CATALOGS} that is no non-empty array of unique catalog names or stands in a schema
+ * object without {@code "format": "gdr-link"}, {@code required} that is
  * not an array of unique strings, {@code required} in a sub-schema of {@code oneOf}, {@code anyOf}, {@code not},
  * {@code if}, {@code then}, {@code else} or {@code contains} (also in a schema such a sub-schema references), where
  * deferring it to
@@ -94,10 +97,17 @@ public final class FormSchema {
     public static final String TITLE = "gdr-title";
 
     /**
+     * The annotation keyword that restricts a link field to the catalogs it names (GDR-FORMS-12): a non-empty array of
+     * unique catalog names, each of the form {@code [a-z0-9-]+}, in a schema object that declares
+     * {@code "format": "gdr-link"}.
+     */
+    public static final String CATALOGS = "gdr-catalogs";
+
+    /**
      * The annotation keywords of the library, each with the reserved prefix: the one list of them. A keyword with
      * that prefix that is not in it is refused when a schema is parsed.
      */
-    static final Set<String> KEYWORDS = Set.of(SPLIT, TITLE);
+    static final Set<String> KEYWORDS = Set.of(SPLIT, TITLE, CATALOGS);
 
     private static final YamlReader YAML = new YamlReader();
 
@@ -150,6 +160,7 @@ public final class FormSchema {
     private final Shape shape;
     private final List<String> splitProperties;
     private final @Nullable String titleProperty;
+    private final boolean declaresTags;
     private final SchemaResources resources;
     private final SchemaValidator.Prepared prepared;
 
@@ -163,6 +174,8 @@ public final class FormSchema {
         this.shape = Shape.of(resources, schema);
         this.splitProperties = List.copyOf(splitProperties);
         this.titleProperty = titleProperty(schema);
+        this.declaresTags = resources.schemaObjects().stream()
+                .anyMatch(object -> LinkFields.TAG_FORMAT.equals(object.get("format")));
     }
 
     /**
@@ -371,6 +384,16 @@ public final class FormSchema {
     @Nullable
     String titleOf(Map<String, ?> document) {
         return titleProperty != null && document.get(titleProperty) instanceof String title ? title : null;
+    }
+
+    /**
+     * Whether a schema object of the file declares {@code "format": "gdr-tag"} (GDR-FORMS-10): only a document of
+     * such a schema can hold a tag, so only its data are evaluated for their tag fields.
+     *
+     * @return whether the schema declares a tag field
+     */
+    boolean declaresTags() {
+        return declaresTags;
     }
 
     /** The schema as read. */

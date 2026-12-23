@@ -70,6 +70,7 @@ import java.util.logging.LogRecord;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.store.BinaryContent;
 import de.cuioss.git.document.store.Caller;
+import de.cuioss.git.document.store.DraftQuery;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
@@ -686,7 +687,7 @@ class FirstLoginTest {
                             () -> "create answers the entry that holds the subject hash: " + created.detail()),
                     () -> assertEquals(boundByOther.get(), value(persons.pseudonym(AUTHORITY, subject)),
                             "the pair resolves to it"),
-                    () -> assertEquals(1, value(opened.writer().drafts(held)).size(),
+                    () -> assertEquals(1, value(opened.writer().draftFinder().find(DraftQuery.of(held))).size(),
                             "the draft written under the held pseudonym stays in the clone"),
                     () -> assertEquals(boundByOther.get(), mainCommit(remote.repository()).getAuthorIdent().getName(),
                             "the last commit of main is the other instance's"),

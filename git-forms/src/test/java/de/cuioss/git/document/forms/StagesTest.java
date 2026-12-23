@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 
 import de.cuioss.git.document.store.DocumentKey;
@@ -141,7 +142,7 @@ class StagesTest {
     @DisplayName("GDR-FORMS-3: the contributor reads the fields and the parts of a document, not its attached files")
     void contributorReadsNoAttachedFile() {
         DocumentKey key = document();
-        var contributor = stages().contributor();
+        var contributor = DocumentIndex.contributor(definition());
 
         assertAll(
                 () -> assertFalse(contributor.reads(directory(key) + "files/" + Ulid.next() + ".pdf"),
@@ -161,17 +162,18 @@ class StagesTest {
         Map<String, byte[]> unreadablePart = new LinkedHashMap<>(files);
         unreadablePart.put(directory(key) + "parts/triage.yaml", bytes("relevant: [\n"));
 
-        var entry = stages().contributor().contribute(indexed(key, files));
+        var entry = DocumentIndex.contributor(definition()).contribute(indexed(key, files));
 
         assertAll(
-                () -> assertEquals(new Stages.Entry("review", Map.of("triage", StageStatus.COMPLETED, "assessment",
-                                StageStatus.NOT_APPLICABLE, "response", StageStatus.OPEN), null), entry,
+                () -> assertEquals(new DocumentEntry("review", null, Map.of("triage", StageStatus.COMPLETED,
+                                "assessment", StageStatus.NOT_APPLICABLE, "response", StageStatus.OPEN), Map.of(),
+                                Set.of(), Set.of(), List.of()), entry,
                         "the state and the statuses, no other data"),
                 () -> assertEquals(List.of("triage", "assessment", "response"),
-                        List.copyOf(Objects.requireNonNull(entry).status().keySet()), "in workflow order"),
-                () -> assertEquals(Stages.Entry.unreadable(), stages().contributor()
+                        List.copyOf(Objects.requireNonNull(entry).stages().keySet()), "in workflow order"),
+                () -> assertEquals(DocumentEntry.unreadable(), DocumentIndex.contributor(definition())
                         .contribute(indexed(key, unreadablePart)), "a part that cannot be decoded"),
-                () -> assertNull(stages().contributor().contribute(indexed(key, Map.of())), "no document file"));
+                () -> assertNull(DocumentIndex.contributor(definition()).contribute(indexed(key, Map.of())), "no document file"));
     }
 
     private static IndexContributor.Document indexed(DocumentKey key, Map<String, byte[]> files) {

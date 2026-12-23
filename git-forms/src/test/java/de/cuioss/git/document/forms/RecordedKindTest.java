@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -158,8 +159,8 @@ class RecordedKindTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-15: the index contributors keep a file that records another kind as unreadable")
-    void contributorsKeepAnotherKindAsUnreadable() {
+    @DisplayName("GDR-FORMS-15: the index contributor keeps a file that records another kind as unreadable")
+    void contributorKeepsAnotherKindAsUnreadable() {
         var key = document();
         var definition = perDocumentDefinition(Workflow.defaultWorkflow());
         var path = directory(key) + DocumentLayout.DOCUMENT_FILE;
@@ -168,14 +169,11 @@ class RecordedKindTest {
         var other = new IndexContributor.Document(key, StoreReferences.target(key),
                 Map.of(path, bytes(FIELDS + "gdr:\n  kind: invoice\n  state: review\n")));
 
+        var contributor = DocumentIndex.contributor(definition);
+
         assertAll(
-                () -> assertEquals(new Stages.Entry("review", Map.of(), null),
-                        new Stages(definition).contributor().contribute(own), "the kind of the collection"),
-                () -> assertEquals(Stages.Entry.unreadable(), new Stages(definition).contributor().contribute(other),
-                        "another kind, to the stages"),
-                () -> assertEquals("review", Objects.requireNonNull(new Deadlines(definition).contributor()
-                        .contribute(own)).state(), "the kind of the collection, to the deadlines"),
-                () -> assertEquals(Deadlines.Entry.unreadable(), new Deadlines(definition).contributor()
-                        .contribute(other), "another kind, to the deadlines"));
+                () -> assertEquals(DueSearch.entry("review", Map.of(), Set.of()), contributor.contribute(own),
+                        "the kind of the collection"),
+                () -> assertEquals(DocumentEntry.unreadable(), contributor.contribute(other), "another kind"));
     }
 }

@@ -1,0 +1,583 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.forms;
+
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.COLLECTION;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
+import java.util.stream.Stream;
+
+
+import de.cuioss.git.document.store.DocumentCollection;
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.IndexContributor;
+import de.cuioss.git.document.store.StoreIndex;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TagCriteria;
+import de.cuioss.git.document.store.Ulid;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import org.eclipse.jgit.internal.storage.dfs.DfsRepositoryDescription;
+import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.Repository;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * The document search of GDR-FORMS-11 over a real {@link StoreIndex} of a {@code git-testing} local remote and the
+ * catalogs of {@link TestCatalogs}: one {@code find} answers every document of a kind in a state tagged
+ * {@code company:gip}, and one combines tags with a due deadline and an open stage; the matches come in key order,
+ * and by earliest due instant then key for a due search, each with its library index entry; a malformed or unknown
+ * criterion is {@code MALFORMED} naming its position and never its value; a stale index, a tag catalog that cannot be
+ * read and a state history that cannot be read are {@code UNAVAILABLE}; one document that cannot be decoded fails the
+ * whole search as {@code MALFORMED} naming its key. A document tagged through a save is searched in
+ * {@link CatalogFieldCheckTest}.
+ * <p>
+ * The schema, the workflow, the catalogs and the instants are literals, being the contract; the keys are generated
+ * ULIDs.
+ */
+@DisplayName("Document search (GDR-FORMS-11)")
+class DocumentSearchTest {
+
+    /** The instant the documents of the tests entered {@code review}. */
+    private static final Instant T = Instant.parse("2026-03-10T08:30:00Z");
+
+    /** The schema of the item: a name field, the tag field {@code labels} and the split part {@code triage}. */
+    private static final String SCHEMA = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "properties": {"title": {"type": "string", "gdr-title": true}, "owner": {"type": "string"},
+                            "labels": {"type": "array", "items": {"type": "string", "format": "gdr-tag"}},
+                            "triage": {"type": "object", "gdr-split": true,
+                                       "properties": {"relevant": {"type": "boolean"}}}}}
+            """;
+
+    /** {@code review} is due within 14 days; the stage {@code triage} is the part of the same name. */
+    private static final String WORKFLOW = """
+            states: [draft, review, closed]
+            transitions:
+              - { id: submit, from: draft,  to: review, mechanism: save }
+              - { id: close,  from: review, to: closed, mechanism: save }
+            deadlines:
+              - { state: review, within: P14D }
+            stages:
+              - { name: triage, part: triage }
+            """;
+
+    /** The schema of the second kind of the repository, without tag field and stage. */
+    private static final String NOTE_SCHEMA = """
+            {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+             "properties": {"title": {"type": "string"}}}
+            """;
+
+    private static final String NOTE_WORKFLOW = """
+            states: [open, done]
+            transitions:
+              - { id: finish, from: open, to: done, mechanism: save }
+            """;
+
+    private static final String GIP = "company:gip";
+
+    private static final String ACME = "company:acme";
+
+    private static final String REVIEW = "review";
+
+    @TempDir
+    Path temp;
+
+    /** A template of the title alone, so that a save needs no narrative. */
+    private static DocumentTemplate template() {
+        return Objects.requireNonNull(DocumentTemplate.parse("templates/plain.adoc.tpl", bytes("= {{title}}\n"))
+                .value());
+    }
+
+    private static FormSchema schema() {
+        return Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SCHEMA)).value());
+    }
+
+    private static DocumentTransitions.Definition items() {
+        return DocumentTransitionsTest.defined(
+                new Kind("item", "register", COLLECTION, "schemas/item.schema.json", "templates/plain.adoc.tpl",
+                        "workflows/approval.yaml", null),
+                schema(), Objects.requireNonNull(Workflow.parse("workflows/approval.yaml", bytes(WORKFLOW)).value()),
+                template());
+    }
+
+    private static DocumentTransitions.Definition notes() {
+        return DocumentTransitionsTest.defined(
+                new Kind("note", "register", "annotations", "schemas/note.schema.json", "templates/plain.adoc.tpl",
+                        "workflows/note.yaml", null),
+                Objects.requireNonNull(FormSchema.parse("schemas/note.schema.json", bytes(NOTE_SCHEMA)).value()),
+                Objects.requireNonNull(Workflow.parse("workflows/note.yaml", bytes(NOTE_WORKFLOW)).value()),
+                template());
+    }
+
+    private static DocumentKey item() {
+        return new DocumentKey(DocumentTransitionsTest.collection(items().kind()), Ulid.next());
+    }
+
+    private static String directory(DocumentKey key) {
+        return key.collection().name() + "/" + key.id() + "/";
+    }
+
+    /** The files of an item in a state with its tags; its stage {@code triage} completed or open. */
+    private static Map<String, byte[]> files(DocumentKey key, String state, List<String> tags, boolean triaged) {
+        var codec = new YamlDocumentCodec(schema());
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("title", "Item " + key.id());
+        data.put("owner", "owner");
+        data.put("labels", tags);
+        data.put("gdr", Map.of("state", state));
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files.put(directory(key) + DocumentLayout.DOCUMENT_FILE, codec.encode(data));
+        if (triaged) {
+            Map<String, @Nullable Object> triage = new LinkedHashMap<>();
+            triage.put("relevant", true);
+            triage.put("gdr", Map.of(Stages.COMPLETION, Map.of("at", "2026-03-11T09:00:00Z", "by", "p-7f3a2c")));
+            files.put(directory(key) + "parts/triage.yaml", codec.part("triage").encode(triage));
+        }
+        return files;
+    }
+
+    /** Writes an item onto its working branch on the remote, committed at an instant, and returns its key. */
+    private static DocumentKey seeded(LocalRemote remote, ObjectId main, String state, List<String> tags,
+            boolean triaged, Instant at) {
+        var key = item();
+        DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(key),
+                files(key, state, tags, triaged), at, main);
+        return key;
+    }
+
+    private static DocumentKey seeded(LocalRemote remote, ObjectId main, String state, String... tags) {
+        return seeded(remote, main, state, List.of(tags), false, T);
+    }
+
+    /** The search of the items over a fresh writer on the remote, its index and the catalogs. */
+    private record Search(DocumentTransitionsTest.Fixture fixture, StoreIndex<DocumentEntry> index,
+            DocumentIndex documents) implements AutoCloseable {
+
+        StoreResult<List<DocumentIndex.Hit>> find(DocumentQuery query) {
+            return documents.find(query);
+        }
+
+        List<DocumentKey> keys(DocumentQuery query) {
+            return value(find(query)).stream().map(DocumentIndex.Hit::key).toList();
+        }
+
+        @Override
+        public void close() {
+            index.close();
+            fixture.close();
+        }
+    }
+
+    private Search open(LocalRemote remote, CatalogResolver catalogs) {
+        return open(remote, catalogs, List.of(items()), Function.identity());
+    }
+
+    private Search open(LocalRemote remote, CatalogResolver catalogs,
+            List<DocumentTransitions.Definition> definitions,
+            Function<IndexContributor<DocumentEntry>, IndexContributor<DocumentEntry>> wrap) {
+        var fixture = DocumentTransitionsTest.open(temp, remote, definitions.getFirst(),
+                new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
+        value(fixture.writer().fetch());
+        Map<DocumentCollection, IndexContributor<DocumentEntry>> contributors = new LinkedHashMap<>();
+        DocumentIndex.contributors(definitions)
+                .forEach((collection, contributor) -> contributors.put(collection, wrap.apply(contributor)));
+        StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(), contributors));
+        return new Search(fixture, index, new DocumentIndex(definitions, index, fixture.bareClone(), catalogs));
+    }
+
+    private static List<DocumentKey> sorted(DocumentKey... keys) {
+        return Stream.of(keys).sorted(Comparator.comparing((DocumentKey key) -> key.collection().name())
+                .thenComparing(DocumentKey::id)).toList();
+    }
+
+    private static DocumentQuery tagged(String... tags) {
+        return DocumentQuery.all().withTags(TagCriteria.allOf(tags));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: one find answers every document of a kind in a state tagged company:gip, in key order")
+    void kindStateAndTag(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var first = seeded(remote, main, REVIEW, GIP);
+        var second = seeded(remote, main, REVIEW, GIP, "priority:high");
+        seeded(remote, main, REVIEW, ACME);
+        seeded(remote, main, "draft", GIP);
+        seeded(remote, main, REVIEW);
+        try (var search = open(remote, new TestCatalogs())) {
+
+            var found = search.find(DocumentQuery.kind("item").withState(REVIEW).withTags(TagCriteria.allOf(GIP)));
+
+            var hits = value(found);
+            var expected = sorted(first, second);
+            assertAll(
+                    () -> assertEquals(expected, hits.stream().map(DocumentIndex.Hit::key).toList(),
+                            "the two documents in review tagged company:gip, by key"),
+                    () -> assertEquals(List.of(REVIEW, REVIEW), hits.stream().map(hit -> hit.entry().state()).toList(),
+                            "each match carries its entry: the state"),
+                    () -> assertEquals(expected.stream().map(key -> "Item " + key.id()).toList(),
+                            hits.stream().map(hit -> hit.entry().name()).toList(), "the name"),
+                    () -> assertTrue(hits.stream().allMatch(hit -> Objects.requireNonNull(hit.entry().tags())
+                            .contains(GIP)), "the tags"),
+                    () -> assertTrue(hits.stream().allMatch(hit -> hit.due().isEmpty()),
+                            "no due deadlines without the criterion"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: one find combines tags with a due deadline and an open stage")
+    void tagsDueDeadlineAndOpenStage(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var dueAndOpen = seeded(remote, main, REVIEW, List.of(GIP), false, T);
+        var triaged = seeded(remote, main, REVIEW, List.of(GIP), true, T);
+        var later = seeded(remote, main, REVIEW, List.of(GIP), false, T.plus(Duration.ofDays(10)));
+        seeded(remote, main, REVIEW, List.of(ACME), false, T);
+        seeded(remote, main, "closed", List.of(GIP), false, T);
+        var in14Days = T.plus(Duration.ofDays(14));
+        var in30Days = T.plus(Duration.ofDays(30));
+        var deadline = items().workflow().deadlines().getFirst();
+        try (var search = open(remote, new TestCatalogs())) {
+
+            var combined = value(search.find(tagged(GIP).withDueAtOrBefore(in14Days).withOpenStages("triage")));
+            var before = search.keys(tagged(GIP).withDueAtOrBefore(in14Days.minusMillis(1)).withOpenStages("triage"));
+            var open = search.keys(tagged(GIP).withState(REVIEW).withOpenStages("triage"));
+            var due = value(search.find(tagged(GIP).withDueAtOrBefore(in30Days)));
+
+            List<DocumentKey> byDue = new ArrayList<>(sorted(dueAndOpen, triaged));
+            byDue.add(later);
+            assertAll(
+                    () -> assertEquals(List.of(dueAndOpen), combined.stream().map(DocumentIndex.Hit::key).toList(),
+                            "tagged, due and its stage open: one document"),
+                    () -> assertEquals(List.of(new DocumentIndex.Due(deadline, in14Days)),
+                            combined.getFirst().due(), "the match names its due deadline and the due instant"),
+                    () -> assertEquals(StageStatus.OPEN, combined.getFirst().entry().stages().get("triage"),
+                            "and carries the status of its stages"),
+                    () -> assertEquals(List.of(), before, "not due one millisecond before"),
+                    () -> assertEquals(sorted(dueAndOpen, later), open, "the open stage alone, in key order"),
+                    () -> assertEquals(byDue, due.stream().map(DocumentIndex.Hit::key).toList(),
+                            "a due search is ordered by the earliest due instant, then by key"),
+                    () -> assertEquals(in14Days.plus(Duration.ofDays(10)), due.getLast().due().getFirst().due(),
+                            "the later one is due ten days later"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: anyOf and noneOf select by the tags of a document, no criterion selects every document")
+    void anyAndNone(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var gip = seeded(remote, main, REVIEW, GIP);
+        var acme = seeded(remote, main, REVIEW, ACME);
+        var both = seeded(remote, main, "draft", GIP, ACME);
+        var untagged = seeded(remote, main, "draft");
+        try (var search = open(remote, new TestCatalogs())) {
+
+            var any = search.keys(DocumentQuery.all().withTags(TagCriteria.anyOf(GIP, ACME)));
+            var none = search.keys(DocumentQuery.all().withTags(TagCriteria.noneOf(GIP)));
+            var all = search.keys(DocumentQuery.all());
+            var allOf = search.keys(tagged(GIP, ACME));
+
+            assertAll(
+                    () -> assertEquals(sorted(gip, acme, both), any, "one of the tags"),
+                    () -> assertEquals(sorted(acme, untagged), none, "not the tag"),
+                    () -> assertEquals(sorted(gip, acme, both, untagged), all, "every document"),
+                    () -> assertEquals(List.of(both), allOf, "every tag"));
+        }
+    }
+
+    static Stream<Arguments> refusedCriteria() {
+        return Stream.of(
+                Arguments.of("a kind the search was not built for", DocumentQuery.kind("invoice"),
+                        DocumentIndex.UNKNOWN_KIND, "invoice"),
+                Arguments.of("a state no searched kind has", DocumentQuery.all().withState("archived"),
+                        DocumentIndex.UNKNOWN_STATE, "archived"),
+                Arguments.of("a stage no searched kind declares", DocumentQuery.all().withOpenStages("signoff"),
+                        DocumentIndex.UNKNOWN_STAGE, "signoff"),
+                Arguments.of("a tag that is no reference", tagged(GIP, "urgent!"),
+                        "tags.allOf[1]: " + DocumentIndex.NOT_A_REFERENCE, "urgent!"),
+                Arguments.of("a tag of a catalog that does not apply to documents",
+                        DocumentQuery.all().withTags(TagCriteria.anyOf("skill:java")),
+                        "tags.anyOf[0]: " + DocumentIndex.NOT_FOR_DOCUMENTS, "skill:java"),
+                Arguments.of("an entry of a catalog that is no tag catalog",
+                        DocumentQuery.all().withTags(TagCriteria.noneOf("team:payments")),
+                        "tags.noneOf[0]: " + DocumentIndex.NOT_FOR_DOCUMENTS, "team:payments"),
+                Arguments.of("an unknown tag", DocumentQuery.all().withTags(TagCriteria.allOf(GIP).andAnyOf(ACME,
+                        "company:nobody")), "tags.anyOf[1]: " + DocumentIndex.UNKNOWN_TAG, "company:nobody"));
+    }
+
+    @ParameterizedTest(name = "GDR-FORMS-11: {0} is MALFORMED naming its position, never an empty list")
+    @MethodSource("refusedCriteria")
+    void criterionRefused(String what, DocumentQuery query, String detail, String value, @Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        seeded(remote, main, REVIEW, GIP);
+        try (var search = open(remote, new TestCatalogs())) {
+
+            var result = search.find(query);
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), "a result, no exception"),
+                    () -> assertNull(result.value(), "no list"),
+                    () -> assertEquals(detail, result.detail(), "the position and the rule"),
+                    () -> assertFalse(detail.contains(value), "never the value"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: a tag catalog that cannot be read is UNAVAILABLE, never an empty list")
+    void unreadableCatalog(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        seeded(remote, main, REVIEW, GIP);
+        var catalogs = new TestCatalogs();
+        try (var search = open(remote, catalogs)) {
+            catalogs.fail(StoreOutcome.MALFORMED);
+
+            var result = search.find(tagged(GIP));
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, result.outcome(), "the source of the answer is gone"),
+                    () -> assertEquals("tags.allOf[0]: " + DocumentIndex.CATALOG_UNREADABLE, result.detail(),
+                            "the position and the rule"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: a stale index is UNAVAILABLE, and answers again once it is current")
+    void staleIndex(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var present = seeded(remote, main, REVIEW, GIP);
+        var failing = new AtomicBoolean();
+        Function<IndexContributor<DocumentEntry>, IndexContributor<DocumentEntry>> wrap = contributor -> document -> {
+            if (failing.get()) {
+                throw new IllegalStateException("contributor fixture");
+            }
+            return contributor.contribute(document);
+        };
+        try (var search = open(remote, new TestCatalogs(), List.of(items()), wrap)) {
+            var current = search.keys(DocumentQuery.all());
+            failing.set(true);
+            var added = seeded(remote, main, REVIEW, GIP);
+            var writer = search.fixture().writer();
+            assertThrows(IllegalStateException.class, writer::fetch, "the contributor throws for the new document");
+
+            var stale = search.find(DocumentQuery.all());
+            failing.set(false);
+            DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(added),
+                    files(added, "closed", List.of(GIP), false), T.plusSeconds(60),
+                    Objects.requireNonNull(DocumentTransitionsTest.tip(remote.repository(),
+                            StoreReferences.target(added))));
+            value(writer.fetch());
+            var again = search.keys(DocumentQuery.all());
+
+            assertAll(
+                    () -> assertEquals(List.of(present), current, "a current index answers"),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, DocumentIndex.STALE), stale,
+                            "a stale index answers nothing, not the list it still holds"),
+                    () -> assertEquals(sorted(present, added), again, "current again"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: one document that cannot be decoded fails the whole search as MALFORMED, naming its key")
+    void undecodableDocument(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        seeded(remote, main, REVIEW, GIP);
+        var undecodable = item();
+        var title = "undecodable-title-" + undecodable.id();
+        DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(undecodable),
+                Map.of(directory(undecodable) + DocumentLayout.DOCUMENT_FILE,
+                        bytes("title: " + title + "\nowner: [\n")), main);
+        try (var search = open(remote, new TestCatalogs())) {
+
+            var result = search.find(DocumentQuery.kind("item").withState(REVIEW));
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), "a result, no exception"),
+                    () -> assertNull(result.value(), "no partial list, though the other document matches"),
+                    () -> assertEquals("documents: " + COLLECTION + "/" + undecodable.id() + ": "
+                            + DocumentIndex.UNDECODABLE, result.detail(), "the key and the problem"),
+                    () -> assertFalse(String.valueOf(result.detail()).contains(title), "no value of the file"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: a document whose data do not match the schema fails a tag search, naming its key")
+    void tagsThatCannotBeTold(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var tagged = seeded(remote, main, REVIEW, GIP);
+        var mismatched = item();
+        DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(mismatched),
+                Map.of(directory(mismatched) + DocumentLayout.DOCUMENT_FILE,
+                        bytes("title: 7\nlabels: [company:gip]\ngdr:\n  state: review\n")), main);
+        try (var search = open(remote, new TestCatalogs())) {
+
+            var byTag = search.find(tagged(GIP));
+            var byState = search.keys(DocumentQuery.all().withState(REVIEW));
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "documents: " + COLLECTION + "/"
+                            + mismatched.id() + ": " + DocumentIndex.TAGS_UNKNOWN), byTag,
+                            "its tag fields cannot be told, so no tag search is complete"),
+                    () -> assertEquals(sorted(tagged, mismatched), byState, "a search without tags reads its state"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: a state history that cannot be read is UNAVAILABLE, never the Git outcome")
+    void unreadableHistory(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var key = seeded(remote, main, REVIEW, GIP);
+        var at = T.plus(Duration.ofDays(14));
+        try (var search = open(remote, new TestCatalogs());
+             Repository empty = new InMemoryRepository(new DfsRepositoryDescription("empty"))) {
+            var elsewhere = new DocumentIndex(List.of(items()), search.index(), empty, new TestCatalogs());
+
+            var result = elsewhere.find(DocumentQuery.all().withDueAtOrBefore(at));
+            var readable = search.keys(DocumentQuery.all().withDueAtOrBefore(at));
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, "documents: " + COLLECTION + "/"
+                            + key.id() + ": " + DocumentIndex.HISTORY_UNREADABLE), result,
+                            "the clone does not hold the indexed commit"),
+                    () -> assertEquals(List.of(key), readable, "over the clone of the index it is due"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: an earlier version that cannot be decoded fails a due search as MALFORMED, naming the key")
+    void undecodableEarlierVersion(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var key = item();
+        var earlier = DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
+                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, bytes("title: a\ngdr:\n  state: 3\n")), main);
+        DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(key),
+                files(key, REVIEW, List.of(GIP), false), T, earlier);
+        try (var search = open(remote, new TestCatalogs())) {
+
+            var result = search.find(DocumentQuery.all().withDueAtOrBefore(Instant.now().plus(Duration.ofDays(365))));
+
+            assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "documents: " + COLLECTION + "/" + key.id() + ": "
+                    + DocumentIndex.UNDECODABLE_VERSION), result, "the document the search cannot decode");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: the search covers the kinds of one repository, in key order, or the one a query names")
+    void severalKinds(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var item = seeded(remote, main, REVIEW, GIP);
+        var note = new DocumentKey(DocumentTransitionsTest.collection(notes().kind()), Ulid.next());
+        DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(note),
+                Map.of(directory(note) + DocumentLayout.DOCUMENT_FILE, bytes("title: A note\n")), main);
+        try (var search = open(remote, new TestCatalogs(), List.of(items(), notes()), Function.identity())) {
+
+            var all = search.keys(DocumentQuery.all());
+            var notes = value(search.find(DocumentQuery.kind("note").withState("open")));
+            var done = search.keys(DocumentQuery.all().withState("done"));
+            var tagged = search.keys(tagged(GIP));
+            var staged = search.keys(DocumentQuery.all().withOpenStages("triage"));
+
+            assertAll(
+                    () -> assertEquals(List.of(note, item), all, "by the name of the collection, then by the id"),
+                    () -> assertEquals(List.of(note), notes.stream().map(DocumentIndex.Hit::key).toList(),
+                            "the kind a query names, in its initial state"),
+                    () -> assertEquals(List.of(), done, "a state one searched kind has is a criterion, no refusal"),
+                    () -> assertEquals(List.of(item), tagged, "a kind without tag field holds no tag"),
+                    () -> assertEquals(List.of(item), staged, "a kind without the stage has it not open"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: a search refuses kinds it cannot tell apart and a query that is null")
+    void construction(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var elsewhere = DocumentTransitionsTest.defined(new Kind("memo", "archive", "memos",
+                "schemas/note.schema.json", "templates/plain.adoc.tpl", "workflows/note.yaml", null), notes().schema(),
+                notes().workflow(), template());
+        var sameCollection = DocumentTransitionsTest.defined(new Kind("memo", "register", "annotations",
+                "schemas/note.schema.json", "templates/plain.adoc.tpl", "workflows/note.yaml", null), notes().schema(),
+                notes().workflow(), template());
+        var catalogs = new TestCatalogs();
+        try (var search = open(remote, catalogs)) {
+            var index = search.index();
+            var clone = search.fixture().bareClone();
+            List<DocumentTransitions.Definition> none = List.of();
+            var twice = List.of(items(), items());
+            var twoRepositories = List.of(items(), elsewhere);
+            var oneCollection = List.of(notes(), sameCollection);
+            var documents = search.documents();
+
+            assertAll(
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> new DocumentIndex(none, index, clone, catalogs), "no kind"),
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> new DocumentIndex(twice, index, clone, catalogs), "one kind twice"),
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> new DocumentIndex(twoRepositories, index, clone, catalogs), "two repositories"),
+                    () -> assertThrows(IllegalArgumentException.class,
+                            () -> DocumentIndex.contributors(oneCollection), "two kinds of one collection"),
+                    () -> assertThrows(NullPointerException.class, () -> documents.find(null), "a null query"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11, GDR-NFR-3: the text form of a query, an entry and a match carries no value")
+    void textFormsCarryNoValue() {
+        var key = item();
+        var query = DocumentQuery.kind("item").withState(REVIEW).withTags(TagCriteria.allOf(GIP))
+                .withOpenStages("triage").withDueAtOrBefore(T);
+        var entry = new DocumentEntry(REVIEW, "A name", Map.of("triage", StageStatus.OPEN), Map.of("due-by",
+                "2026-12-01"), Set.of(), Set.of(), List.of(GIP));
+        var hit = new DocumentIndex.Hit(key, entry, List.of());
+
+        assertAll(
+                () -> assertEquals("DocumentQuery", query.toString(), "the query names its record only"),
+                () -> assertEquals(Set.of("triage"), query.openStages(), "and holds its criteria"),
+                () -> assertFalse(entry.toString().contains(GIP), "no tag"),
+                () -> assertFalse(entry.toString().contains("A name"), "no name"),
+                () -> assertFalse(entry.toString().contains("2026-12-01"), "no field value"),
+                () -> assertFalse(hit.toString().contains(GIP), "a match renders its entry, so no tag either"),
+                () -> assertTrue(entry.isReadable(), "an entry with a state is readable"),
+                () -> assertFalse(DocumentEntry.unreadable().isReadable(), "one that cannot be read is not"),
+                () -> assertNull(DocumentEntry.unreadable().tags(), "and tells no tags"));
+    }
+}

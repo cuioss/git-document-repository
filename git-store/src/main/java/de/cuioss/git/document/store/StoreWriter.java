@@ -316,16 +316,24 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
-     * Lists the drafts of a user, sorted by reference name (GDR-STORE-2).
+     * Returns the draft search of this writer (GDR-STORE-25): the {@link Finder} of the drafts of one user
+     * (GDR-STORE-2) over the query record {@link DraftQuery}. The finder reads the draft references of the clone on
+     * every call, under the shared side of the maintenance lock, and keeps nothing between two calls; it answers for
+     * this repository only.
+     * <p>
+     * Its {@code find} returns {@link StoreOutcome#OK} with the drafts kept under the pseudonym of the query, possibly
+     * none, in key order: by the name of the collection, then by the id. A reference below the drafts of the user
+     * whose tip is no commit is no draft and is left out. It returns {@link StoreOutcome#MALFORMED} with the detail
+     * {@code pseudonym: invalid} for a pseudonym outside {@code [A-Za-z0-9-]+}, and
+     * {@link StoreOutcome#UNAVAILABLE} when the drafts cannot be answered: with the detail
+     * {@code drafts: the writer is closed} after {@link #close()}, and with {@code drafts: } and the class of the
+     * exception when a draft reference or a draft commit cannot be read. No detail names the pseudonym. A
+     * {@code null} query is a {@link NullPointerException}.
      *
-     * @param pseudonym the pseudonym of the user
-     * @return {@link StoreOutcome#OK} with the drafts, possibly none; {@link StoreOutcome#MALFORMED} for a pseudonym
-     *         outside {@code [A-Za-z0-9-]+}; or the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}
-     * @throws NullPointerException if {@code pseudonym} is {@code null}
+     * @return the finder of the drafts; it holds no state and may serve every thread
      */
-    public StoreResult<List<Draft>> drafts(String pseudonym) {
-        Objects.requireNonNull(pseudonym, "pseudonym");
-        return binaries.storeClone().writes().drafts(pseudonym);
+    public Finder<Draft, DraftQuery> draftFinder() {
+        return binaries.storeClone().writes()::findDrafts;
     }
 
     /**

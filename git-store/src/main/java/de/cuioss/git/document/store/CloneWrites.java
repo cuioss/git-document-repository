@@ -273,9 +273,20 @@ final class CloneWrites {
                 : new StoreResult<>(checked.outcome(), null, checked.detail());
     }
 
-    /** Lists the drafts of a user under the shared side of the maintenance lock; see {@link StoreWriter#drafts}. */
-    StoreResult<List<Draft>> drafts(String pseudonym) {
-        return clone.guard().shared(() -> parts.drafts().list(pseudonym));
+    /** The detail of a draft search on a writer that was closed. */
+    static final String DRAFTS_CLOSED = "drafts: the writer is closed";
+
+    /**
+     * Searches the drafts of a user under the shared side of the maintenance lock; see
+     * {@link StoreWriter#draftFinder()}. A closed writer no longer answers for its clone, so its search is
+     * {@link StoreOutcome#UNAVAILABLE} without a read.
+     */
+    StoreResult<List<Draft>> findDrafts(DraftQuery query) {
+        Objects.requireNonNull(query, "query");
+        if (clone.closed().get()) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, DRAFTS_CLOSED);
+        }
+        return clone.guard().shared(() -> parts.drafts().list(query.pseudonym()));
     }
 
     /**

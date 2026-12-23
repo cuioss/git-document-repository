@@ -94,6 +94,11 @@ public final class LinkTargets {
         };
     }
 
+    /** The resolver of the catalogs, which the checks of the tag fields and the restricted link fields ask. */
+    CatalogResolver catalogs() {
+        return catalogs;
+    }
+
     private FormsResult<Boolean> documentExists(TypedLink.DocumentLink link) {
         Optional<Kind> found = kinds.find(link.kind());
         if (found.isEmpty() || !found.get().repository().equals(link.alias())) {

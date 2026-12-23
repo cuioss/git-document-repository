@@ -26,13 +26,10 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAmount;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -43,31 +40,29 @@ import de.cuioss.git.document.forms.CloneReader.ReadFailure;
 import de.cuioss.git.document.forms.DocumentTransitions.Definition;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.IndexContributor;
 import de.cuioss.git.document.store.StoreIndex;
 import de.cuioss.git.document.store.StoreOutcome;
-import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The deadlines of one kind of document (GDR-FORMS-6): which documents have a deadline of their workflow due at or
- * before an instant, and the status of every deadline of a document that has a due instant, {@link Status#OPEN},
+ * The deadlines of one kind of document (GDR-FORMS-6): the status of every deadline of a document that has a due
+ * instant, {@link Status#OPEN},
  * {@link Status#MET} or {@link Status#MISSED}, computed from the in-memory index of {@code git-store} and never stored.
  * <p>
- * The application registers {@link #contributor()} for the collection of the kind when it opens its
- * {@link StoreIndex}; the contributor keeps of every document or entry only its state, the values of the top-level
- * fields the {@code field} rules of the workflow name, the positions of the deadlines whose {@code when} does not
- * hold for the document joined with its parts and the positions of the deadlines whose {@code met-by} field is set,
- * never other data. {@link #statuses(StoreIndex, Repository, Instant)}
+ * The application registers {@link DocumentIndex#contributor} for the collection of the kind when it opens its
+ * {@link StoreIndex}; the library index entry it builds ({@link DocumentEntry}) holds of the deadlines the state, the
+ * values of the top-level fields the {@code field} rules of the workflow name, the positions of the deadlines whose
+ * {@code when} does not hold for the document joined with its parts and the positions of the deadlines whose
+ * {@code met-by} field is set. {@link #statuses(StoreIndex, Repository, Instant)}
  * then reads, per document, the current state from the indexed target branch of its key, else from {@code main}, as
  * {@link DocumentTransitions} does, and evaluates the deadlines of that state ({@link Workflow#deadlines(String)}),
  * without those whose condition does not hold and those whose rule gives no due instant, by the rules of
  * {@link Deadline}: a deadline whose {@code met-by}
  * field is set is {@link Status#MET}, every other one {@link Status#MISSED} when its due instant is at or before the
- * instant asked about and {@link Status#OPEN} before it. {@link #due(StoreIndex, Repository, Instant)} lists the
- * missed ones. The instant a document entered its
+ * instant asked about and {@link Status#OPEN} before it. The document search lists the missed ones
+ * ({@link DocumentQuery#withDueAtOrBefore}, GDR-FORMS-11). The instant a document entered its
  * current state is the commit time of the oldest commit of the trailing run of commits that changed its file and whose
  * file holds that state, read with {@link RepositoryReader#history(Repository, String, String, int)} of
  * {@code git-core} from the indexed commit of the source; a save that keeps the state continues the run, and a state
@@ -79,7 +74,7 @@ import org.jspecify.annotations.Nullable;
  * Nothing is stored and nothing is written: no file, reference or object. A document whose file cannot be decoded, or
  * whose history cannot be read, ends the call with the passed-on outcome, never with an exception; a detail names the
  * key and the problem, never a data value or a pseudonym (GDR-NFR-3). An instance holds no state of its own beyond the
- * definition and may serve every thread; {@code due} and {@code statuses} read the clone and the index only.
+ * definition and may serve every thread; {@code statuses} reads the clone and the index only.
  *
  * @since 0.1
  */
@@ -92,12 +87,6 @@ public final class Deadlines {
     private final DocumentCollection collection;
     private final DocumentLayout layout;
     private final YamlDocumentCodec codec;
-    private final Set<String> fields;
-    /**
-     * Whether the contributor joins the parts of a document: a deadline of the workflow declares {@code when}, which
-     * is evaluated on the whole document, or names a split property as {@code met-by}, which a part holds.
-     */
-    private final boolean joined;
     private final RepositoryReader reader = new RepositoryReader();
 
     /**
@@ -110,160 +99,9 @@ public final class Deadlines {
     public Deadlines(Definition definition) {
         this.definition = Objects.requireNonNull(definition, "definition");
         Kind kind = definition.kind();
-        StoreResult<DocumentCollection> named = DocumentCollection.of(kind.collection(),
-                kind.isNumbered() ? DocumentCollection.Kind.NUMBERED : DocumentCollection.Kind.PER_DOCUMENT);
-        if (!named.isOk()) {
-            throw new IllegalArgumentException("collection: " + named.detail());
-        }
-        this.collection = Objects.requireNonNull(named.value());
+        this.collection = DocumentEntries.collection(kind);
         this.layout = new DocumentLayout(kind, definition.schema());
         this.codec = new YamlDocumentCodec(definition.schema());
-        Set<String> dateFields = new LinkedHashSet<>();
-        for (Deadline deadline : definition.workflow().deadlines()) {
-            switch (deadline.rule()) {
-                case Deadline.DateField(String name) -> dateFields.add(name);
-                case Deadline.FieldOffset(String name, var _) -> dateFields.add(name);
-                case Deadline.Within _, Deadline.ReviewInterval _ -> {
-                    // due from the instant the state was entered, not from a field
-                }
-            }
-        }
-        this.fields = Set.copyOf(dateFields);
-        List<String> parts = definition.schema().splitProperties();
-        this.joined = definition.workflow().deadlines().stream().anyMatch(
-                deadline -> deadline.when() != null || deadline.metBy() != null && parts.contains(deadline.metBy()));
-    }
-
-    /**
-     * The contributor to register for the collection of the kind: it decodes the file of the document or entry and
-     * keeps its state and the values of the fields the {@code field} rules name, each only when it is a string. When a
-     * deadline of the workflow declares {@code when}, it also joins the document with its parts and keeps the positions
-     * of the deadlines whose condition does not hold for those data (GDR-FORMS-6). A document without its file is left
-     * out; a file or a part that cannot be decoded, a file whose {@code gdr.state} is no string, and a file that
-     * records another kind than the kind of the collection (GDR-FORMS-15) is kept as {@link Entry#unreadable()}, so
-     * that {@link #due} reports it.
-     *
-     * @return the contributor
-     */
-    public IndexContributor<Entry> contributor() {
-        return new IndexContributor<>() {
-
-            @Override
-            public @Nullable Entry contribute(Document document) {
-                return entryOf(document);
-            }
-
-            @Override
-            public boolean reads(String path) {
-                return layout.isRead(path);
-            }
-        };
-    }
-
-    /**
-     * The entry of one document for the index: {@code null} for a document of another collection or without its
-     * file, {@link Entry#unreadable()} for a file or part that cannot be decoded, whose state is no string or that
-     * records another kind, else the
-     * entry with the kept fields, the positions whose {@code met-by} the document holds and, when a deadline
-     * declares {@code when}, the positions that do not hold. The last two are read from the document with its parts
-     * joined when a deadline needs them.
-     */
-    private @Nullable Entry entryOf(IndexContributor.Document document) {
-        DocumentKey key = document.key();
-        if (!key.collection().equals(collection)) {
-            return null;
-        }
-        byte[] content = document.files().get(documentPath(key));
-        if (content == null) {
-            return null;
-        }
-        StoreResult<Map<String, @Nullable Object>> decoded = codec.decode(content);
-        if (!decoded.isOk()) {
-            return Entry.unreadable();
-        }
-        Map<String, @Nullable Object> data = Objects.requireNonNull(decoded.value());
-        Optional<String> state = Reserved.state(data, definition.workflow().initialState());
-        if (state.isEmpty() || !Reserved.recordsNoOtherKind(data, definition.kind().id())) {
-            return Entry.unreadable();
-        }
-        String current = state.get();
-        Map<String, String> kept = keptFields(data);
-        if (!joined) {
-            return new Entry(current, kept, Set.of(), met(data));
-        }
-        Optional<Map<String, @Nullable Object>> whole = layout.joinFiles(key.id(), data, document.files(), codec);
-        if (whole.isEmpty()) {
-            return Entry.unreadable();
-        }
-        return new Entry(current, kept, notHolding(whole.get()), met(whole.get()));
-    }
-
-    /**
-     * The positions in the workflow of the deadlines whose {@code met-by} field the data hold with a value other
-     * than an empty string: the data of the document, with its parts joined when a {@code met-by} names one.
-     */
-    private Set<Integer> met(Map<String, @Nullable Object> data) {
-        Set<Integer> positions = new LinkedHashSet<>();
-        List<Deadline> deadlines = definition.workflow().deadlines();
-        for (int position = 0; position < deadlines.size(); position++) {
-            @Nullable String field = deadlines.get(position).metBy();
-            @Nullable Object value = field == null ? null : data.get(field);
-            if (value != null && !"".equals(value)) {
-                positions.add(position);
-            }
-        }
-        return positions;
-    }
-
-    /** The values of the fields the {@code field} rules name, each only when it is a string. */
-    private Map<String, String> keptFields(Map<String, @Nullable Object> data) {
-        Map<String, String> kept = new LinkedHashMap<>();
-        for (String field : fields) {
-            if (data.get(field) instanceof String value) {
-                kept.put(field, value);
-            }
-        }
-        return kept;
-    }
-
-    /** The positions in the workflow of the deadlines whose {@code when} does not hold for the data. */
-    private Set<Integer> notHolding(Map<String, @Nullable Object> data) {
-        Set<Integer> positions = new LinkedHashSet<>();
-        List<Deadline> deadlines = definition.workflow().deadlines();
-        for (int position = 0; position < deadlines.size(); position++) {
-            Condition when = deadlines.get(position).when();
-            if (when != null && !when.holds(data)) {
-                positions.add(position);
-            }
-        }
-        return positions;
-    }
-
-    /**
-     * Lists every document or entry of the kind whose deadline in its current state is due at or before an instant
-     * and not met: the deadlines {@link #statuses(StoreIndex, Repository, Instant)} reports as {@link Status#MISSED}.
-     *
-     * @param index the index of the repository of the kind, opened with {@link #contributor()} for its collection
-     * @param clone the bare clone of the writer the index reads, only read, for the history of a document file
-     * @param at    the instant
-     * @return {@link FormsOutcome#OK} with every due deadline, sorted by due instant and then by key; the passed-on
-     *         {@link StoreOutcome#MALFORMED} for a document whose file cannot be read, or the Git outcome of a history
-     *         that cannot be read passed on; the detail names the key and the problem, never a value. The first such
-     *         failure ends the whole listing, by the lane design decision of PLAN-29: one unreadable document yields no
-     *         partial list, so a caller never takes an incomplete listing for a complete one
-     * @throws NullPointerException if an argument is {@code null}
-     */
-    public FormsResult<List<Due>> due(StoreIndex<Entry> index, Repository clone, Instant at) {
-        Objects.requireNonNull(index, "index");
-        Objects.requireNonNull(clone, "clone");
-        Objects.requireNonNull(at, "at");
-        FormsResult<List<Tracked>> tracked = statuses(index, clone, at);
-        if (!tracked.isOk()) {
-            return new FormsResult<>(tracked.outcome(), null, tracked.detail());
-        }
-        return FormsResult.ok(Objects.requireNonNull(tracked.value()).stream()
-                .filter(found -> found.status() == Status.MISSED)
-                .map(found -> new Due(found.key(), found.state(), found.deadline(), found.due())).toList());
     }
 
     /**
@@ -274,20 +112,25 @@ public final class Deadlines {
      * the document does not hold as a date, is not listed, also when its {@code met-by} field is set. Nothing is
      * stored: the status is computed on every call.
      *
-     * @param index the index of the repository of the kind, opened with {@link #contributor()} for its collection
+     * @param index the index of the repository of the kind, opened with {@link DocumentIndex#contributor} for its
+     *              collection
      * @param clone the bare clone of the writer the index reads, only read, for the history of a document file
      * @param at    the instant
      * @return {@link FormsOutcome#OK} with every deadline that has a due instant, sorted by due instant and then by
-     *         key; or the non-success of {@link #due(StoreIndex, Repository, Instant)}, which ends the whole listing
+     *         key; the passed-on {@link StoreOutcome#MALFORMED} for a document whose file cannot be read, or the Git
+     *         outcome of a history that cannot be read passed on; the detail names the key and the problem, never a
+     *         value. The first such failure ends the whole listing: one unreadable document yields no partial list,
+     *         so a caller never takes an incomplete listing for a complete one
      * @throws NullPointerException if an argument is {@code null}
      */
-    public FormsResult<List<Tracked>> statuses(StoreIndex<Entry> index, Repository clone, Instant at) {
+    public FormsResult<List<Tracked>> statuses(StoreIndex<DocumentEntry> index, Repository clone, Instant at) {
         Objects.requireNonNull(index, "index");
         Objects.requireNonNull(clone, "clone");
         Objects.requireNonNull(at, "at");
         CloneReader files = new CloneReader(clone);
         List<Tracked> tracked = new ArrayList<>();
-        for (Map.Entry<DocumentKey, Indexed> current : current(index).entrySet()) {
+        for (Map.Entry<DocumentKey, DocumentIndex.Indexed> current : DocumentIndex.current(index, collection)
+                .entrySet()) {
             FormsResult<List<Tracked>> found = tracked(clone, files, current.getKey(), current.getValue(), at);
             if (!found.isOk()) {
                 return found;
@@ -299,32 +142,12 @@ public final class Deadlines {
     }
 
     /**
-     * The current entry of every document: the one of the indexed target branch of its key, else the one of
-     * {@code main}, with the commit of the source it was read from. The commit and the entries of a source are read
-     * from one published index ({@link StoreIndex#sourceEntries}), so a refresh in between cannot pair them wrongly.
+     * The deadlines of one document that have a due instant, each with its status; shared with the document search
+     * ({@link DocumentIndex}).
      */
-    private Map<DocumentKey, Indexed> current(StoreIndex<Entry> index) {
-        Map<DocumentKey, Indexed> current = new LinkedHashMap<>();
-        for (String source : index.sources()) {
-            boolean main = StoreReferences.MAIN.equals(source);
-            Optional<StoreIndex.SourceEntries<Entry>> read = index.sourceEntries(source, collection);
-            if (read.isEmpty()) {
-                continue;
-            }
-            String commit = read.get().commitId();
-            read.get().entries().forEach((key, entry) -> {
-                if (main ? !current.containsKey(key) : source.equals(StoreReferences.target(key))) {
-                    current.put(key, new Indexed(commit, entry));
-                }
-            });
-        }
-        return current;
-    }
-
-    /** The deadlines of one document that have a due instant, each with its status. */
-    private FormsResult<List<Tracked>> tracked(Repository clone, CloneReader files, DocumentKey key,
-            Indexed indexed, Instant at) {
-        Entry entry = indexed.entry();
+    FormsResult<List<Tracked>> tracked(Repository clone, CloneReader files, DocumentKey key,
+            DocumentIndex.Indexed indexed, Instant at) {
+        DocumentEntry entry = indexed.entry();
         String state = entry.state();
         if (state == null) {
             return malformed(key, "the file cannot be read");
@@ -351,7 +174,7 @@ public final class Deadlines {
         List<Tracked> tracked = new ArrayList<>();
         for (Applicable found : deadlines) {
             Deadline deadline = found.deadline();
-            dueInstant(deadline.rule(), entered, entry.fields(), at).ifPresent(instant -> tracked
+            dueInstant(deadline.rule(), entered, entry.deadlineFields(), at).ifPresent(instant -> tracked
                     .add(new Tracked(key, state, deadline, instant, status(found.met(), instant, at))));
         }
         return FormsResult.ok(tracked);
@@ -540,77 +363,6 @@ public final class Deadlines {
     private record Applicable(Deadline deadline, boolean met) {
     }
 
-    /** The entry of a document and the indexed commit of the source it was read from. */
-    private record Indexed(String commitId, Entry entry) {
-    }
-
-    /**
-     * The value the index keeps for a document or entry of the kind: its state, the values of the fields the
-     * {@code field} rules of the workflow name, the positions of the deadlines whose {@code when} does not hold and
-     * the positions of the deadlines whose {@code met-by} field is set, nothing else.
-     *
-     * @param state      the current state, or {@code null} when the file cannot be decoded, records another kind than
-     *                   the kind of its collection (GDR-FORMS-15) or its {@code gdr.state} is no string
-     * @param fields     the string value of every field a {@code field} rule names that the document holds as a string
-     * @param notHolding the positions in {@link Workflow#deadlines()}, counted from 0, of the deadlines whose condition
-     *                   does not hold for the document, which give it no deadline (GDR-FORMS-6)
-     * @param met        the positions in {@link Workflow#deadlines()}, counted from 0, of the deadlines whose
-     *                   {@code met-by} field the document holds with a value other than an empty string
-     * @since 0.1
-     */
-    public record Entry(@Nullable String state, Map<String, String> fields, Set<Integer> notHolding,
-    Set<Integer> met) {
-
-        /**
-         * Copies the fields and the positions.
-         *
-         * @param state      the state
-         * @param fields     the fields
-         * @param notHolding the positions of the deadlines whose condition does not hold
-         * @param met        the positions of the deadlines whose {@code met-by} field is set
-         * @throws NullPointerException if {@code fields}, a name, a value, {@code notHolding}, {@code met} or a
-         *                              position is {@code null}
-         */
-        public Entry {
-            fields = Map.copyOf(Objects.requireNonNull(fields, "fields"));
-            notHolding = Set.copyOf(Objects.requireNonNull(notHolding, "notHolding"));
-            met = Set.copyOf(Objects.requireNonNull(met, "met"));
-        }
-
-        /**
-         * Creates the entry of a document none of whose deadlines is met.
-         *
-         * @param state      the state
-         * @param fields     the fields
-         * @param notHolding the positions of the deadlines whose condition does not hold
-         * @throws NullPointerException if {@code fields}, a name, a value, {@code notHolding} or a position is
-         *                              {@code null}
-         */
-        public Entry(@Nullable String state, Map<String, String> fields, Set<Integer> notHolding) {
-            this(state, fields, notHolding, Set.of());
-        }
-
-        /**
-         * The entry of a document whose file or a part of it cannot be read.
-         *
-         * @return the entry, without state, fields and positions
-         */
-        public static Entry unreadable() {
-            return new Entry(null, Map.of(), Set.of(), Set.of());
-        }
-
-        /**
-         * Renders the state, the names of the fields and the positions only, never a value (GDR-NFR-3).
-         *
-         * @return the rendering
-         */
-        @Override
-        public String toString() {
-            return "Entry[state=" + state + ", fields=" + fields.keySet() + ", notHolding=" + notHolding + ", met="
-                    + met + "]";
-        }
-    }
-
     /**
      * The status of a deadline of a document at an instant (GDR-FORMS-6), computed and never stored.
      *
@@ -657,34 +409,6 @@ public final class Deadlines {
             Objects.requireNonNull(deadline, "deadline");
             Objects.requireNonNull(due, "due");
             Objects.requireNonNull(status, "status");
-        }
-    }
-
-    /**
-     * A deadline that is due.
-     *
-     * @param key      the document or entry
-     * @param state    its current state
-     * @param deadline the deadline of that state
-     * @param due      the instant the deadline is due at, at or before the instant asked about
-     * @since 0.1
-     */
-    public record Due(DocumentKey key, String state, Deadline deadline, Instant due) {
-
-        /**
-         * Checks the components.
-         *
-         * @param key      the key
-         * @param state    the state
-         * @param deadline the deadline
-         * @param due      the due instant
-         * @throws NullPointerException if a component is {@code null}
-         */
-        public Due {
-            Objects.requireNonNull(key, "key");
-            Objects.requireNonNull(state, "state");
-            Objects.requireNonNull(deadline, "deadline");
-            Objects.requireNonNull(due, "due");
         }
     }
 }

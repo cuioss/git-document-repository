@@ -342,15 +342,19 @@ final class DraftReferences {
         return new GitCommitMetadata(identities.author(author, now), identities.committer(now), message, null);
     }
 
+    /** The detail prefix of a search whose drafts cannot be read; the class of the exception follows it. */
+    static final String UNREADABLE = "drafts: ";
+
     /**
-     * Lists the drafts of a user, sorted by reference name.
+     * Lists the drafts of a user in key order: by the name of the collection, then by the id.
      *
      * @param pseudonym the pseudonym of the user
      * @return {@link StoreOutcome#OK} with the drafts, possibly none, without a reference whose tip is no commit;
-     *         {@link StoreOutcome#MALFORMED} for an invalid pseudonym; the passed-on {@link GitOutcome#FAILED} for an
-     *         I/O failure, also for a draft commit JGit cannot parse or whose committer line it cannot read or whose
-     *         committer time lies outside the range of {@link java.time.Instant}, read through {@link RepositoryReader} as a
-     *         {@code CorruptObjectException} (detail {@code refs/drafts/<pseudonym>/: CorruptObjectException})
+     *         {@link StoreOutcome#MALFORMED} for an invalid pseudonym; {@link StoreOutcome#UNAVAILABLE} for drafts that
+     *         cannot be read: an I/O failure, also a draft commit JGit cannot parse or whose committer line it cannot
+     *         read or whose committer time lies outside the range of {@link java.time.Instant}, read through
+     *         {@link RepositoryReader} as a {@code CorruptObjectException} (detail
+     *         {@code drafts: CorruptObjectException}, the class of the exception and never the pseudonym)
      * @throws NullPointerException if {@code pseudonym} is {@code null}
      */
     StoreResult<List<Draft>> list(String pseudonym) {
@@ -361,14 +365,16 @@ final class DraftReferences {
         String prefix = StoreReferences.drafts(pseudonym);
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             List<Ref> refs = new ArrayList<>(repository.getRefDatabase().getRefsByPrefix(prefix));
-            refs.sort(Comparator.comparing(Ref::getName));
             List<Draft> drafts = new ArrayList<>(refs.size());
             for (Ref ref : refs) {
                 draft(walk, prefix, ref).ifPresent(drafts::add);
             }
+            drafts.sort(Comparator.comparing(Draft::collection).thenComparing(Draft::id));
             return StoreResult.ok(List.copyOf(drafts));
         } catch (IOException e) {
-            return StoreResult.passOn(failure(alias, prefix, e));
+            String type = e.getClass().getSimpleName();
+            LOGGER.debug("I/O failure on the draft references of a user in %s: %s", alias, type);
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, UNREADABLE + type);
         }
     }
 

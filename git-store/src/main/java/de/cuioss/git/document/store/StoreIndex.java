@@ -343,6 +343,13 @@ public final class StoreIndex<E> implements AutoCloseable {
      */
     private volatile boolean movedDuringRefresh;
 
+    /**
+     * Whether the published index holds a document at the entry it had before its contributor threw, or leaves it out,
+     * because {@link #failures} records it: set by the refresh that publishes, under the lock of the index, from the
+     * records left after that publication.
+     */
+    private volatile boolean holdsFailedDocument;
+
     private StoreIndex(String alias, Repository repository, StoreEvents events,
             Map<DocumentCollection, IndexContributor<? extends E>> contributors) {
         this.alias = alias;
@@ -430,6 +437,28 @@ public final class StoreIndex<E> implements AutoCloseable {
      */
     public Set<String> sources() {
         return new TreeSet<>(current.get().keySet());
+    }
+
+    /**
+     * Tells whether the index may differ from the branches of the clone it was last asked to read (GDR-STORE-22): the
+     * question a {@link Finder} built on the index asks before it answers, so that it returns
+     * {@link StoreOutcome#UNAVAILABLE} and never a list read from entries that are not current.
+     * <p>
+     * The index is stale when its last refresh did not publish every source at its tip: the references of the clone
+     * could not be read, a source could not be read and kept its previous entries, a contributor threw, or a move was
+     * reported while the refresh ran. It is stale as well while it holds a document whose contributor threw, at the
+     * entry that document had before or without an entry: a later refresh skips such a document and publishes the
+     * rest, so the index is complete but for that document. The answer becomes {@code false} again with the first
+     * refresh that reads every source and leaves no such document, which the next save, finalize or fetch of the
+     * writer runs.
+     * <p>
+     * The answer says nothing about commits the clone has not fetched: an index follows its clone, and a clone is as
+     * current as its last fetch.
+     *
+     * @return whether the index is stale; read without a lock, so a refresh that runs meanwhile may change it
+     */
+    public boolean isStale() {
+        return stale || holdsFailedDocument;
     }
 
     /**
@@ -632,6 +661,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             // the entries of the accepted retries are published: only now their records go
             accepted.forEach((source, keys) -> keys.forEach(key -> forget(source, key)));
             settle(unread);
+            holdsFailedDocument = failures.values().stream().anyMatch(recorded -> !recorded.isEmpty());
             stale = !unread.isEmpty() || movedDuringRefresh;
             published = true;
         } finally {

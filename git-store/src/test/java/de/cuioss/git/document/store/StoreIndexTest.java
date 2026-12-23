@@ -445,6 +445,7 @@ class StoreIndexTest {
             try (var index = value(StoreIndex.open(alias, repository, events, contributors))) {
                 var workingBefore = index.entries(layout.workingBranch(), layout.documents());
                 var workingCommit = index.commitId(layout.workingBranch());
+                boolean staleWhenBuilt = index.isStale();
                 var broken = brokenCommit(repository, layout.workingBranch(), path(layout.working(), ".json"),
                         ObjectId.fromString(workingCommit.orElseThrow()));
                 Map<String, String> mainNow = merged(layout.main(), Map.of(path(layout.finalized(), ".json"),
@@ -458,6 +459,8 @@ class StoreIndexTest {
                         broken.name())));
 
                 assertAll(
+                        () -> assertFalse(staleWhenBuilt, "an index that read every source is not stale"),
+                        () -> assertTrue(index.isStale(), "GDR-STORE-22: an unread source makes the index stale"),
                         () -> assertEquals(workingBefore, index.entries(layout.workingBranch(), layout.documents()),
                                 "the unreadable source keeps its previous entries"),
                         () -> assertEquals(workingCommit, index.commitId(layout.workingBranch()),
@@ -1456,6 +1459,42 @@ class StoreIndexTest {
                         () -> assertTrue(skipped.getFirst().endsWith("document " + key),
                                 "it names the key of the document"),
                         () -> assertEquals(skipped, naming, "no other record names the skipped document"));
+            }
+        }
+
+        /**
+         * The question a finder asks: the index is stale from the refresh a contributor ends, stays stale while a
+         * later refresh skips the recorded document, whose entry is not current, and is current again once a retry
+         * of the document completed.
+         */
+        @Test
+        @DisplayName("GDR-STORE-22: an index is stale while it holds a document whose contributor threw")
+        void staleWhileADocumentIsHeld(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var poison = content();
+            var failing = value(DocumentKey.of(layout.documents(), Ulid.next()));
+
+            try (var fixture = open(remote, layout)) {
+                boolean built = fixture.index().isStale();
+                fixture.recorder().poison = poison;
+                Map<String, String> withFailing = merged(layout.main(), Map.of(path(failing, ".json"), poison));
+                var failed = commit(remote.repository(), StoreReferences.MAIN, withFailing, layout.mainTip());
+                var writer = fixture.writer();
+                assertThrows(IllegalStateException.class, writer::fetch, "the contributor throws for the document");
+                boolean afterFailure = fixture.index().isStale();
+                assertDoesNotThrow(writer::fetch, "the next operation skips the recorded document");
+                boolean whileSkipped = fixture.index().isStale();
+                fixture.recorder().poison = null;
+                commit(remote.repository(), StoreReferences.MAIN,
+                        merged(withFailing, Map.of(path(layout.finalized(), ".json"), content())), failed);
+                assertDoesNotThrow(writer::fetch, "the new commit of the source retries the document");
+                boolean afterRetry = fixture.index().isStale();
+
+                assertAll(
+                        () -> assertFalse(built, "a built index is not stale"),
+                        () -> assertTrue(afterFailure, "the refresh the contributor ended leaves it stale"),
+                        () -> assertTrue(whileSkipped, "a skipped document keeps it stale: its entry is not current"),
+                        () -> assertFalse(afterRetry, "the completed retry ends it"));
             }
         }
 
