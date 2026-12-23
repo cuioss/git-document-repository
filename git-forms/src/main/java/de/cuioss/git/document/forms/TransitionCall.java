@@ -129,12 +129,28 @@ Transition transition, Change change, String documentPath, @Nullable StageOperat
     /**
      * The attestation the store writes into a save or version commit of the transition: the frozen attestation,
      * marked through {@link Attestation#verified(Attestation)} when the identity was verified, so the commit carries
-     * the trailer {@code Identity-Verification: performed} after it, and unmarked otherwise.
+     * the trailer {@code Identity-Verification: performed} after it, and unmarked otherwise; and naming the operation
+     * through {@link Attestation#operation(Attestation, Trailer)}, so the commit carries {@link #operationTrailer()}
+     * directly after {@code Actor} (GDR-FORMS-5).
      *
      * @return the attestation of the commits
      */
     Attestation commitAttestation() {
-        return verified ? Attestation.verified(attestation) : attestation;
+        return Attestation.operation(verified ? Attestation.verified(attestation) : attestation, operationTrailer());
+    }
+
+    /**
+     * The trailer that names the operation in every save and version commit of the call (GDR-FORMS-5):
+     * {@code Transition: <id>} for a transition, {@code Stage: <stage> complete} or {@code Stage: <stage> reopen} for a
+     * stage operation. The id and the stage name are configured names of the workflow, which holds each to one line
+     * without whitespace ({@link Workflow}), never data.
+     *
+     * @return the trailer of the operation
+     */
+    Trailer operationTrailer() {
+        @Nullable StageOperation operated = stageOperation;
+        return operated == null ? new Trailer(Attestation.TRANSITION, transition.id())
+                : new Trailer(Attestation.STAGE, operated.stage().name() + " " + operated.operation().label());
     }
 
     /**
@@ -162,7 +178,7 @@ Transition transition, Change change, String documentPath, @Nullable StageOperat
         }
 
         /**
-         * The name of the operation, the name of the self-loop transition it runs as.
+         * The name of the operation, the id of the self-loop transition it runs as.
          *
          * @return {@code complete} or {@code reopen}
          */
@@ -171,13 +187,13 @@ Transition transition, Change change, String documentPath, @Nullable StageOperat
         }
 
         /**
-         * Whether the operation on a stage requires identity verification (GDR-FORMS-7).
+         * What the operation on a stage requires of its caller (GDR-FORMS-5, GDR-FORMS-7).
          *
          * @param stage the stage
-         * @return {@code complete.verify-identity} or {@code reopen.verify-identity} of the stage
+         * @return the declarations {@code complete} or {@code reopen} of the stage
          */
-        boolean verifyIdentity(Stage stage) {
-            return this == COMPLETE ? stage.completeVerifyIdentity() : stage.reopenVerifyIdentity();
+        Stage.Requirements requirements(Stage stage) {
+            return this == COMPLETE ? stage.complete() : stage.reopen();
         }
     }
 }

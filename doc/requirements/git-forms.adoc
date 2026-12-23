@@ -24,8 +24,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-1[GDR-FORMS-1].
   document missing mandatory fields can be saved.
 * A validation failure must prevent the save and be reported per field: JSON Pointer
   (link:https://www.rfc-editor.org/rfc/rfc6901[RFC 6901]) and message.
-* A transition leaving the workflow's first state, and every `finalize` transition, must also check `required`. It must
-  be refused with the outcome mandatory fields missing, naming each missing field's JSON Pointer.
+* A transition leaving the workflow's initial state (<<GDR-FORMS-5>>), and every `finalize` transition, must also check
+  `required`. It must be refused with the outcome mandatory fields missing, naming each missing field's JSON Pointer.
 * For a workflow with stages (<<GDR-FORMS-5>>), that check must cover the document part, the applicable stages' parts
   and every split part of no stage. While an applicable stage is open, such a transition must be refused with the
   outcome stages open, naming them.
@@ -68,16 +68,42 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
 [#GDR-FORMS-5]
 == GDR-FORMS-5: Workflow
 
-* A workflow must declare its states, under its own names, and the allowed transitions.
+* A workflow must declare its states, under its own names, and the allowed transitions. It may name its initial
+  state; without that the first state must be the initial one.
+* One workflow file must serve the library and the application: every transition must be identified by an `id` that
+  is unique within the workflow, a key that starts with `x-` must be kept for the application and never read, and
+  every other unknown key must be refused on loading. A condition takes no key of the application: one that starts
+  with `x-` must be refused there as every unknown key. An id that starts with `gdr-` is reserved for the library and
+  must be refused on loading.
 * Every transition must map onto a store mechanism: `intermediate-save` (xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2]),
   `save` (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]) or `finalize` (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]).
+  A transition may declare it. Without a declaration, a transition into a state the workflow marks as finalized must
+  be a `finalize` and every other a `save`.
 * A disallowed transition must be refused with the outcome transition refused.
+* A state may name the holders of a role in a team that a document in that state is brought to. The library must make
+  the declaration available and must not interpret it.
+* A transition, a stage operation and a state may each declare a right, a name the library never interprets. The
+  library must ask the application's access check for a declared right: for the right of a transition or stage
+  operation on every call of it, and for the right of the current state on every such call that carries edits of the
+  caller and on every attaching and detaching of a file. It must ask before the identity verification
+  (<<GDR-FORMS-7>>) and before any write. A denial must end the call with the outcome access denied; an undecided
+  check must never count as a denial. A workflow that declares a right must not be usable without an access check.
+* The library must answer, for a document and a user, the transitions the workflow allows from the document's current
+  state, each with its id, the state it enters, its right, whether it requires identity verification, whether it
+  finalizes and whether the user holds its right, and whether the user may change the content. The answer must be
+  computed from the rules that decide the transition and must write nothing.
+* Every save and version commit of a transition must carry the id of the transition, and every save commit of a stage
+  operation the stage and the operation, as a trailer (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
 * A workflow of a per-document kind may declare stages within a document, each bound to one split part, with
   predecessors, an applicability condition and narrative fragments. A stage's status (not applicable, open,
   completed) must be derived from the data and available in the index.
 * The stage operations complete and reopen must run as saves. Completion must be refused while a predecessor stage is
   open (outcome stages open) or a mandatory field of its part is missing. A completed part must be read-only until
   reopened.
+
+Source: the format, the rights and the query are the features of the application's user interface, placed by
+xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016];
+the state's right asked for a change of content and the trailer keys are the owner's decisions of 2026-12-23.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
 
@@ -104,11 +130,11 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[GDR-FORMS-6].
 [#GDR-FORMS-7]
 == GDR-FORMS-7: Identity Verification per Transition
 
-* A transition may declare with the boolean `verify-identity` whether it requires identity verification. Without it,
+* A transition may declare with the boolean `step-up` whether it requires identity verification. Without it,
   a `finalize` transition (every approval is one) must require it; every other must not.
 * An `intermediate-save` transition must not require it; a workflow declaring it for one must be refused on loading.
-* A transition requiring it must call the application's verifier once per perform, before any write, and run only
-  on its confirmation. A refusal must end it with the outcome identity not verified; an
+* A transition requiring it must call the application's verifier once per perform, after the access check
+  (<<GDR-FORMS-5>>) and before any write, and run only on its confirmation. A refusal must end it with the outcome identity not verified; an
   undecided verifier must never count as a refusal.
 * `git-forms` must never decide which proof of identity is enough.
 * Every save and version commit of a verified transition must carry evidence that a verification ran.

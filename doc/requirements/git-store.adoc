@@ -168,16 +168,18 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-12[GDR-STORE-12].
 
 * Every save or version commit must carry the trailer `Actor` with the acting user's pseudonym, then the
   application's attestation trailers, verbatim and in order. Checkpoints and notes carry none.
+* A caller may name the operation a save or finalize belongs to with one trailer of the key `Transition` or `Stage`.
+  The commit must carry it directly after `Actor`. The store must check its syntax only.
 * The store must check only an attestation's syntax, never interpret it; a malformed one must end the save or finalize
   before any write.
 * Every save and version commit must carry the trailer keys of `commit.required-trailers`.
 * The commit of an attestation marked as verified must carry `Identity-Verification: performed` after it.
 * Every version commit must carry, last, the trailer `Source-Commit` with the full id of the finalized source commit.
-* `Actor`, `Identity-Verification` and `Source-Commit` are reserved to the store: an attestation using one of them is
-  malformed.
+* `Actor`, `Transition`, `Stage`, `Identity-Verification` and `Source-Commit` are reserved to the store: an
+  attestation using one of them is malformed.
 
-Source: the owner's confirmation of 2026-12-16 of the trailer `Source-Commit` last on every version commit and of the
-three reserved keys.
+Source: the owner's confirmation of 2026-12-16 of the trailer `Source-Commit` last on every version commit, and the
+owner's decision of 2026-12-23 of the trailer of the operation and of the five reserved keys.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-13[GDR-STORE-13].
 
@@ -290,8 +292,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19].
 * `commit.email` must be a boolean; otherwise `MALFORMED`, detail `commit.email is malformed`: the key, never the
   value.
 * `commit.required-trailers` must be a list of strings, each a trailer key of <<GDR-STORE-13>>: ASCII
-  letters, digits and `-`, at most 64 characters, none of `Actor`, `Identity-Verification` and `Source-Commit`,
-  ignoring case. Otherwise
+  letters, digits and `-`, at most 64 characters, none of the reserved keys `Actor`, `Transition`, `Stage`,
+  `Identity-Verification` and `Source-Commit`, ignoring case. Otherwise
   `MALFORMED`, detail `commit.required-trailers[<index>] is malformed`, zero-based.
 * The list may hold at most 32 distinct keys, ignoring case. More are `MALFORMED`, detail
   `commit.required-trailers has more than 32 distinct keys`: the rule, never a key.

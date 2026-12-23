@@ -51,6 +51,9 @@ the index and the listeners first; where this spec differs, they apply.
 4. The finder contract is tested on shipped code (landings/PLAN-19.md L2-2). `git-store/src/test/java/de/cuioss/git/document/store/PersonQueryTest.java` (:140-176 at `a6b18dfc`) checks the refusals of the test double `TestPersonDirectory`, so no defect of shipped refusal logic can fail it, and `git-store/doc/design.adoc` (:2182) cites one of them as a test of the finder contract. Move those cases to what `git-store` itself ships (the records `PersonQuery` and `TagCriteria` and any checking they own) or drop them, and make the design cite tests that exercise shipped code; the refusals of `GitPersonDirectory.find` stay tested in `git-directory`.
    - Skills: pm-dev-java:junit-core
    - Persona: implementer
+5. The `git-timestamp` tests read a copy of the log records (handle-open 2026-12-23). `Rfc3161ObtainTest.logTexts` (:153), `Rfc3161VerifyTest` (:1477), `TimestampSecretsTest` (:128) and `TimestampConfigurationTest` (:399) iterate `TestLoggerFactory.getTestHandler().getRecords()` directly; the first failed with a `ConcurrentModificationException` while a mock-server thread logged. Each iterates `List.copyOf(...)`, as `AGENTS.md` asks. Test code only
+   - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-testing
+   - Persona: implementer
 
 ## Standing Constraints
 
@@ -97,6 +100,7 @@ the index and the listeners first; where this spec differs, they apply.
 - A grep of the main sources for a broad catch or broad throw finds only `LocalRepositoryExtension`.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
 - No test of `git-store` asserts a refusal that only `TestPersonDirectory` produces; every test the design of GDR-STORE-22 and GDR-STORE-23 cites exercises a type `git-store` ships.
+- No test of `git-timestamp` iterates or streams the live record list of the test log handler
 
 ## Claim Labels
 
@@ -128,6 +132,10 @@ the index and the listeners first; where this spec differs, they apply.
 - HYPOTHESIS: `AGENTS.md`
 - OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/PersonQueryTest.java`
 - OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/TestPersonDirectory.java`
+- OBSERVED: `git-timestamp/src/test/java/de/cuioss/git/document/timestamp/Rfc3161ObtainTest.java`
+- OBSERVED: `git-timestamp/src/test/java/de/cuioss/git/document/timestamp/Rfc3161VerifyTest.java`
+- OBSERVED: `git-timestamp/src/test/java/de/cuioss/git/document/timestamp/TimestampSecretsTest.java`
+- OBSERVED: `git-timestamp/src/test/java/de/cuioss/git/document/timestamp/TimestampConfigurationTest.java`
 
 ## Dependencies and Sequencing
 

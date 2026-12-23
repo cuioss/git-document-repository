@@ -30,29 +30,29 @@ import org.jspecify.annotations.Nullable;
  * {@link StageStatus#COMPLETED} when its part holds the key {@code gdr.completion}, and {@link StageStatus#OPEN}
  * else. The operations {@code complete} and {@code reopen} of {@link DocumentTransitions} write and remove that key.
  *
- * @param name                   the name of the stage, unique in its workflow; a configured name, never data
- * @param part                   the top-level split property of the schema whose part the stage owns
- * @param after                  the names of the stages it comes after, its predecessors, in file order
- * @param when                   the condition under which the stage applies, or {@code null} for a stage that always
- *                               applies
- * @param narrative              the names of the narrative fragments that belong to the stage, in file order
- * @param completeVerifyIdentity whether {@code complete} requires identity verification (GDR-FORMS-7)
- * @param reopenVerifyIdentity   whether {@code reopen} requires identity verification (GDR-FORMS-7)
+ * @param name      the name of the stage, unique in its workflow; a configured name, never data; written in the
+ *                  trailer {@code Stage} of the commits of its operations
+ * @param part      the top-level split property of the schema whose part the stage owns
+ * @param after     the names of the stages it comes after, its predecessors, in file order
+ * @param when      the condition under which the stage applies, or {@code null} for a stage that always applies
+ * @param narrative the names of the narrative fragments that belong to the stage, in file order
+ * @param complete  what {@code complete} requires of its caller (GDR-FORMS-5, GDR-FORMS-7)
+ * @param reopen    what {@code reopen} requires of its caller (GDR-FORMS-5, GDR-FORMS-7)
  * @since 0.1
  */
 public record Stage(String name, String part, List<String> after, @Nullable Condition when, List<String> narrative,
-boolean completeVerifyIdentity, boolean reopenVerifyIdentity) {
+Requirements complete, Requirements reopen) {
 
     /**
      * Checks and copies the components.
      *
-     * @param name                   the name
-     * @param part                   the part
-     * @param after                  the predecessors
-     * @param when                   the condition, or {@code null}
-     * @param narrative              the fragment names
-     * @param completeVerifyIdentity whether {@code complete} requires identity verification
-     * @param reopenVerifyIdentity   whether {@code reopen} requires identity verification
+     * @param name      the name
+     * @param part      the part
+     * @param after     the predecessors
+     * @param when      the condition, or {@code null}
+     * @param narrative the fragment names
+     * @param complete  what {@code complete} requires
+     * @param reopen    what {@code reopen} requires
      * @throws NullPointerException if a component other than {@code when}, or a name of a list, is {@code null}
      */
     public Stage {
@@ -60,5 +60,35 @@ boolean completeVerifyIdentity, boolean reopenVerifyIdentity) {
         Objects.requireNonNull(part, "part");
         after = List.copyOf(Objects.requireNonNull(after, "after"));
         narrative = List.copyOf(Objects.requireNonNull(narrative, "narrative"));
+        Objects.requireNonNull(complete, "complete");
+        Objects.requireNonNull(reopen, "reopen");
+    }
+
+    /**
+     * What an operation on a stage requires of its caller, as the mapping {@code complete} or {@code reopen} of the
+     * stage declares it.
+     *
+     * @param stepUp whether the operation requires identity verification ({@code step-up}, GDR-FORMS-7)
+     * @param right  the right a caller needs for the operation ({@code right}, GDR-FORMS-5), an opaque name the
+     *               library never interprets, or {@code null} for an operation open to every caller
+     * @since 0.1
+     */
+    public record Requirements(boolean stepUp, @Nullable String right) {
+
+        /** An operation that requires nothing: no identity verification and no right. */
+        public static final Requirements NONE = new Requirements(false, null);
+
+        /**
+         * Checks the components.
+         *
+         * @param stepUp whether identity verification is required
+         * @param right  the right, or {@code null}
+         * @throws IllegalArgumentException if {@code right} is blank
+         */
+        public Requirements {
+            if (right != null && right.isBlank()) {
+                throw new IllegalArgumentException("right: blank");
+            }
+        }
     }
 }

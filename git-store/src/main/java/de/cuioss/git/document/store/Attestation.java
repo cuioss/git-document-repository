@@ -20,17 +20,17 @@ import java.util.Objects;
 
 /**
  * What an application attests about the user behind a save or a finalize: an ordered list of {@link Trailer}s that the
- * store writes verbatim, in their order, after the trailer {@code Actor} into the signed save or version commit
- * (GDR-STORE-13).
+ * store writes verbatim, in their order, after the trailer {@code Actor} and the trailer of an operation
+ * ({@link #operation(Attestation, Trailer)}) into the signed save or version commit (GDR-STORE-13).
  * <p>
  * The store never interprets an attestation. It reads {@link #trailers()} exactly once per save or finalize, before
  * anything is read from or written to the clone, and checks the syntax only: every key consists of ASCII letters,
  * digits and {@code -}, the form of a trailer key of {@code git interpret-trailers} (checked against its manual of Git
  * 2.56.1), of at most 64 characters; every value is on one line, without a control character, without U+2028 or
  * U+2029 and without the bidirectional formatting characters U+202A to U+202E, of at most 1024 characters; there are
- * at most 32 trailers; no key occurs twice and none is reserved ({@code Actor}, {@code Identity-Verification} or
- * {@code Source-Commit}, the trailer a version commit names its finalized source commit with), each compared without
- * regard to case, as Git compares trailer keys. A violation ends
+ * at most 32 trailers; no key occurs twice and none is reserved ({@code Actor}, {@value #TRANSITION}, {@value #STAGE},
+ * {@code Identity-Verification} or {@code Source-Commit}, the trailer a version commit names its finalized source
+ * commit with), each compared without regard to case, as Git compares trailer keys. A violation ends
  * the save or finalize with {@link StoreOutcome#MALFORMED} before anything is written, with a detail naming the position
  * and the rule, never a key or a value; so does a key that the configuration list {@code commit.required-trailers}
  * names and the attestation lacks.
@@ -50,10 +50,28 @@ import java.util.Objects;
  * {@code Identity-Verification: performed}. The factory is public, so the trailer records that the caller of the store
  * states that a verification ran: the store checks no verification and cannot check one. {@code git-forms} marks an
  * attestation only after the verifier of the application confirmed the identity of the user.
+ * <p>
+ * {@link #operation(Attestation, Trailer)} names the operation the commits of a save or finalize belong to: the store
+ * writes that one trailer, of the key {@value #TRANSITION} or {@value #STAGE}, directly after {@code Actor}. Both keys
+ * are reserved, so no attestation of an application carries them; the factory is public, as
+ * {@link #verified(Attestation)} is, so the trailer records what the caller of the store states. {@code git-forms}
+ * names the transition or the stage operation of its workflow there, which the store never reads.
  *
  * @since 0.1
  */
 public interface Attestation {
+
+    /**
+     * The reserved key of the trailer that names the transition a commit belongs to ({@code Transition: <id>}),
+     * written through {@link #operation(Attestation, Trailer)} only.
+     */
+    String TRANSITION = "Transition";
+
+    /**
+     * The reserved key of the trailer that names the operation on a stage a commit belongs to
+     * ({@code Stage: <stage> <operation>}), written through {@link #operation(Attestation, Trailer)} only.
+     */
+    String STAGE = "Stage";
 
     /**
      * Returns the trailers to write, in their order.
@@ -103,5 +121,25 @@ public interface Attestation {
         Objects.requireNonNull(attestation, "attestation");
         return attestation instanceof IdentityTrailers.Verified ? attestation
                 : new IdentityTrailers.Verified(attestation);
+    }
+
+    /**
+     * Names the operation the commits of a save or finalize belong to: the store writes the trailer directly after
+     * {@code Actor}, before the trailers of the attestation. The store interprets neither the key nor the value. The
+     * trailer is checked when a save or finalize reads the attestation, as every trailer is: a key other than
+     * {@value #TRANSITION} and {@value #STAGE}, spelled so, or a value that is blank, not on one line, holds a control
+     * character or is longer than 1024 characters ends that call with {@link StoreOutcome#MALFORMED} and the detail
+     * {@code attestation: operation: <rule>}, never the key or the value, with nothing written. Of two operations put
+     * around one attestation the outer one is written.
+     *
+     * @param attestation the attestation, marked as verified or not
+     * @param operation   the trailer of the operation
+     * @return the attestation naming the operation, whose {@link #trailers()} are those of {@code attestation}
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    static Attestation operation(Attestation attestation, Trailer operation) {
+        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(operation, "operation");
+        return new IdentityTrailers.Operation(attestation, operation);
     }
 }

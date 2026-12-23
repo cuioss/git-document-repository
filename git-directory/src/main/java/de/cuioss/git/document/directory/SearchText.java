@@ -41,6 +41,12 @@ final class SearchText {
     /** The rule of a text longer than {@link #MAX_LENGTH}. */
     static final String TOO_LONG = "longer than " + MAX_LENGTH + " characters";
 
+    /**
+     * The rule of a text that holds an unpaired surrogate: no stored value holds one, UTF-8 being unable to carry it,
+     * so the search would answer such a text with an empty result, as if nothing matched.
+     */
+    static final String NO_TEXT = "no well-formed text";
+
     private static final Pattern MARKS = Pattern.compile("\\p{M}+");
 
     private SearchText() {
@@ -50,9 +56,10 @@ final class SearchText {
      * Checks a text criterion.
      *
      * @param text the text as the query holds it
-     * @return the rule the text breaks, {@link #BLANK} or {@link #TOO_LONG}, or empty for a text a search accepts;
-     *         a text is blank also when nothing but white space is left of it once folded, as of combining marks
-     *         alone, since every value, or every value with a space, would contain it
+     * @return the rule the text breaks, or empty for a text a search accepts: {@link #BLANK} for a blank text, then
+     *         {@link #TOO_LONG}, then {@link #NO_TEXT}, and last {@link #BLANK} again for a text of which nothing but
+     *         white space is left once folded, as of combining marks alone, since every value, or every value with a
+     *         space, would contain it
      */
     static Optional<String> refusal(String text) {
         Objects.requireNonNull(text, "text");
@@ -61,6 +68,9 @@ final class SearchText {
         }
         if (text.length() > MAX_LENGTH) {
             return Optional.of(TOO_LONG);
+        }
+        if (PersonYaml.hasUnpairedSurrogate(text)) {
+            return Optional.of(NO_TEXT);
         }
         return fold(text).isBlank() ? Optional.of(BLANK) : Optional.empty();
     }

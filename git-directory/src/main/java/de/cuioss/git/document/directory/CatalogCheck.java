@@ -50,8 +50,10 @@ import org.jspecify.annotations.Nullable;
  * readable without an entry left out ({@link CatalogSnapshot.Reuse#WHOLE_CATALOGS}), so an attempt parses only the
  * catalogs the draft or a new tip changed and those that are not whole. It answers
  * {@code new Refusal(StoreOutcome.MALFORMED)} when the produced tree holds a catalog the reader makes unreadable, when
- * the reader leaves out an entry of it, or when an entry the tip serves, by catalog and id, is missing from it; an entry
- * is retired, never deleted. Otherwise it answers {@code new Edits(List.of())}: the check adds nothing to the save.
+ * the reader leaves out an entry of it, or when an entry the tip holds, by catalog and id, is missing from it: an
+ * entry the tip serves, or one of a catalog the tip reads and holds back only for a tag naming no entry of its tag
+ * catalog; an entry is retired, never deleted. Otherwise it answers {@code new Edits(List.of())}: the check adds
+ * nothing to the save.
  * <p>
  * Every refusal is logged once, with the path and the rule only (GDR-NFR-3): the refusal's detail is the store's fixed
  * text naming the target, so the log is where an operator finds the file and the rule. The read of the produced tree

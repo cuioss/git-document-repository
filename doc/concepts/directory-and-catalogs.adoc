@@ -113,9 +113,9 @@ Serialisation]). `git-directory` reads them with its own bounded YAML reader and
 * the optional typed fields `names`, `descriptions`, `color` and `icon` of every entry, roles and teams included
   (<<_catalog_files>>, <<_display_attributes>>);
 * for roles and teams: no further field except a team's `parent`, which names another team without a cycle;
-* for communication types: the required `pattern` (<<_communication_types_and_contacts>>).
-
-The field `tags` of an entry is design, implemented by PLAN-26 (<<_tags_on_catalog_entries>>).
+* for communication types: the required `pattern` (<<_communication_types_and_contacts>>);
+* the optional typed field `tags` of every entry of a catalog other than a tag catalog
+  (<<_tags_on_catalog_entries>>).
 
 It uses `git-forms` only to validate application catalog entries against their schema, and offers the catalogs back
 as its `CatalogResolver` for document links.
@@ -229,17 +229,17 @@ A `color` or `icon` of another syntax makes its catalog unreadable. The librarie
 interpret the values. They hold no image or URL and fetch nothing; how
 an entry is displayed is the application's matter. `CatalogEntry.display()` returns `color` and `icon` as a
 `CatalogEntry.Display`. The schema of an application catalog is not shown the typed keys `names`, `descriptions`,
-`color` and `icon`.
+`color`, `icon` and `tags`.
 
 == Tags
 
 A tag gives persons, documents and catalog entries a meaning an application can filter by, for example the company a
 person works for. A tag is an entry of a tag catalog: an application catalog of `directory.catalogs` with a `tag` block
 (xref:../adr/0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013]).
-`git-directory` reads the tag catalogs and keeps the tags of persons
+`git-directory` reads the tag catalogs, keeps the tags of persons and reads those of catalog entries
 (xref:../requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11],
-xref:../requirements/git-directory.adoc#GDR-DIR-12[GDR-DIR-12]). Tags on documents are design, implemented by PLAN-20;
-tags on catalog entries are design, implemented by PLAN-26.
+xref:../requirements/git-directory.adoc#GDR-DIR-12[GDR-DIR-12],
+xref:../requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15]). Tags on documents are design, implemented by PLAN-20.
 
 [source,yaml]
 ----
@@ -294,10 +294,15 @@ each catalog's `cardinality`.
 ** `saveUnbound(administrator, attestation, name, memberships, contacts, tags)` and
    `save(administrator, attestation, entry)` write those of a prefilled entry;
 ** `confirm(pseudonym, author, attestation, contacts, tags)` writes those of a bound entry, by the person or an
+   administrator, with the confirmation and the contacts;
+** `saveTags(author, attestation, pseudonym, tags)` writes those of a bound entry alone, by the person or an
    administrator.
-* *When they change:* at any time, also on a bound entry (owner, 2026-12-09), with a confirmation, which writes the
-  contacts and the tags together. Its name and memberships stay. A write that changes only the tags of a bound entry
-  is design, implemented by PLAN-26.
+* *When they change:* at any time, also on a bound entry (owner, 2026-12-09). `saveTags` changes the tags alone, so it
+  leaves the periodic confirmation as it is; a confirmation writes the contacts and the tags together. The name and
+  memberships of a bound entry stay. As every attested write of an entry, `saveTags` assigns initials to an entry
+  written by hand without them (<<_initials>>).
+* *A write sets exactly the tags it is given.* The entry the directory returns holds no stored tag the read ignores,
+  so an entry read, edited and written back loses those tags from its file.
 * *No right derives from a tag.* The person sets their own tags, so a right derived from one would be self-granted.
 * *First login takes no tags.* Binding a prefilled entry keeps the tags it holds.
 * *A write refuses an invalid tag* as `MALFORMED`, naming its position and the rule, never the value:
@@ -328,14 +333,13 @@ the window of <<_tags>>.
 
 === Tags on Catalog Entries
 
-This section is design, implemented by PLAN-26.
-
-An entry of a role, team or application catalog may hold the field `tags`, so a team can be tagged with its company
-(owner, 2026-12-09):
+An entry of a role, a team, a communication type or an application catalog that is no tag catalog may hold the field
+`tags`, so a team can be tagged with its company (owner, 2026-12-09;
+xref:../requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15]):
 
 [source,yaml]
 ----
-# catalog/teams.yaml (design)
+# catalog/teams.yaml
 entries:
   - id: payments
     name: Payments
@@ -345,13 +349,19 @@ entries:
 * The tags come from tag catalogs whose `applies-to` names `entries`, within each catalog's `cardinality`.
 * An entry of a tag catalog holds no tags, so tag hierarchies stay open.
 * A team's tags do not reach its members; inheritance is open (<<_open_questions>>).
-* An invalid tag has the disposition of another invalid catalog value: its catalog is unreadable.
+* An invalid tag has the disposition of another invalid catalog value: its catalog is unreadable. A tag is invalid
+  when it is no reference `<catalog>:<id>`, names no entry of its tag catalog or a catalog that does not apply to
+  `entries`, stands twice, or is a second tag of a catalog of the cardinality `one`.
+* `tags` is a typed field of the libraries: it is not among the further fields of an entry, and the schema of an
+  application catalog is not shown it.
+* `CatalogEntry.tags()` returns the tags of an entry, and the catalog search finds entries by them (<<_search>>).
 * Whoever edits a catalog must add no retired tag. The libraries write no catalog, and the check they offer for a
   catalog save does not refuse a retired tag, so they do not enforce this rule.
 * While a tag catalog cannot be read, the catalogs carrying its tags stay usable (owner, 2026-12-10). Only those tags
-  cannot be checked or searched.
+  cannot be checked or searched: an entry returns them unchecked, and a search naming one is `UNAVAILABLE`.
 
-Source: the design of ADR-0013.
+Source: ADR-0013; the behaviour in detail is in
+xref:../../git-directory/doc/design.adoc#GDR-DIR-15[`git-directory` Design, GDR-DIR-15].
 
 == Search
 
@@ -361,10 +371,8 @@ Every search above `git-core` is one call `find(<query record>)` of a `Finder`
 (xref:../requirements/git-store.adoc#GDR-STORE-22[GDR-STORE-22] to
 xref:../requirements/git-store.adoc#GDR-STORE-24[GDR-STORE-24],
 xref:../requirements/git-directory.adoc#GDR-DIR-13[GDR-DIR-13],
-xref:../requirements/git-directory.adoc#GDR-DIR-14[GDR-DIR-14]). These parts are design:
-
-* the finder of drafts and the document finder, implemented by PLAN-20;
-* the tag criteria of `CatalogQuery`, implemented by PLAN-26.
+xref:../requirements/git-directory.adoc#GDR-DIR-14[GDR-DIR-14]). The finder of drafts and the document finder are
+design, implemented by PLAN-20.
 
 `StoreIndex`, the substrate under the finders, stays as it is.
 
@@ -380,7 +388,7 @@ image::../resources/diagrams/tag-catalog-and-search.svg["Tags: the tag catalog i
 
 |`Catalogs`
 |`CatalogQuery`
-|The catalog, a text over the plain and per-language names, retired entries on request; tags (design, PLAN-26)
+|The catalog, a text over the plain and per-language names, retired entries on request, the tags of the entries
 
 |The finder of drafts in `git-store` (design, PLAN-20)
 |`DraftQuery`
@@ -479,8 +487,8 @@ commits and documents carry only the pseudonym; xref:data-protection.adoc[Data P
 erasure. The field `tags` holds the tags of <<_tags_on_persons>>.
 
 The name and memberships of a bound entry stay as the first login entered them. Contacts, initials and image change
-at any time, each by an attested write of its own, by the person or an administrator (owner, 2026-12-18). The tags
-change with a confirmation (<<_tags_on_persons>>).
+at any time, each by an attested write of its own, by the person or an administrator (owner, 2026-12-18). So do the
+tags, which a confirmation may also write (<<_tags_on_persons>>).
 
 === Communication Types and Contacts
 

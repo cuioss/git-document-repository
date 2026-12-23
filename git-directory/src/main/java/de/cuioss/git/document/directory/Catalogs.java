@@ -44,7 +44,8 @@ import org.jspecify.annotations.Nullable;
  * {@link Finder} of catalog entries over {@link CatalogQuery}.
  * <p>
  * {@link #find(CatalogQuery)} lists the entries of one catalog in the catalog's declared order, so an application can
- * offer them for picking; {@link #texts(String)} returns the catalog's own name and description, and
+ * offer them for picking, also restricted by the tags the entries themselves hold (GDR-DIR-15);
+ * {@link #texts(String)} returns the catalog's own name and description, and
  * {@link #tagCatalogs()} the declarations of the tag catalogs of the configuration (GDR-DIR-11).
  * <p>
  * {@link #from(Map)} builds the catalogs from the section {@code directory} of the shared configuration map, unattached.
@@ -518,16 +519,22 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
     /**
      * Lists the entries of a catalog (GDR-DIR-14), from the published snapshot only: in the catalog's declared order,
      * the ids its {@code order} lists first and the others after them in id order, without the retired entries unless
-     * the query asks for them, and restricted to the entries whose plain name or one of whose names per language
-     * contains the text of the query, ignoring case and diacritics.
+     * the query asks for them, restricted to the entries whose plain name or one of whose names per language
+     * contains the text of the query, ignoring case and diacritics, and to the entries whose own tags (GDR-DIR-15)
+     * satisfy the tag criteria of the query. A tag criterion must name a tag: a reference to an entry, a retired one
+     * included, of a tag catalog that applies to {@code entries}.
      *
-     * @param query the query record; its text is never logged or named in a detail
+     * @param query the query record; its text and its tags are never logged or named in a detail
      * @return {@link StoreOutcome#OK} with the matches in the declared order of the catalog, possibly none;
      *         {@link StoreOutcome#MALFORMED} with the detail {@value #NO_CATALOG} for a name that is neither a built-in
-     *         catalog nor one of the configuration, or with a detail naming {@code text} for a text that is blank or
-     *         longer than {@value SearchText#MAX_LENGTH} characters; {@link StoreOutcome#UNAVAILABLE} with the detail
-     *         {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}, with the detail {@value #STALE}
-     *         after a failed read, or with the detail {@value #UNREADABLE} for a catalog whose files are unreadable
+     *         catalog nor one of the configuration, with a detail naming {@code text} for a text that is blank, longer
+     *         than {@value SearchText#MAX_LENGTH} characters or no well-formed text, or with
+     *         {@code tags.<list>[<index>]: } and the rule for a tag criterion that is no reference, names no tag
+     *         catalog applying to {@code entries} or names no entry of its catalog; {@link StoreOutcome#UNAVAILABLE}
+     *         with the detail {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository)}, with the detail
+     *         {@value #STALE} after a failed read, with {@code tags.<list>[<index>]: catalog: unreadable} for a tag
+     *         criterion whose tag catalog cannot be read, or with the detail {@value #UNREADABLE} for a catalog whose
+     *         files are unreadable
      * @throws NullPointerException if {@code query} is {@code null}
      */
     @Override
@@ -547,8 +554,14 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
         if (refusal.isPresent()) {
             return StoreResult.of(StoreOutcome.MALFORMED, TEXT_POSITION + refusal.get());
         }
-        return Objects.requireNonNull(current).snapshot().listed(query.catalog(), query.includeRetired(),
-                text == null ? null : SearchText.fold(text));
+        CatalogSnapshot snapshot = Objects.requireNonNull(current).snapshot();
+        Optional<StoreResult<List<CatalogEntry>>> refusedTag = EntryTags.checkQuery(query.tags(),
+                configuration::tagCatalog, snapshot);
+        if (refusedTag.isPresent()) {
+            return refusedTag.get();
+        }
+        return snapshot.listed(query.catalog(), query.includeRetired(), text == null ? null : SearchText.fold(text),
+                query.tags());
     }
 
     /**

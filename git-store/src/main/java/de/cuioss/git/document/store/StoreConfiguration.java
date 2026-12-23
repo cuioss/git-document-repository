@@ -122,7 +122,8 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
      * default its section documents, among them {@code commit.email} (a boolean, default
      * {@value Commit#DEFAULT_EMAIL}) and {@code commit.required-trailers} (a list of trailer keys, default none; an
      * entry outside the form of a trailer key, longer than 64 characters or reserved, {@code Actor},
-     * {@code Identity-Verification} or {@code Source-Commit} without regard to case, is malformed with the detail
+     * {@code Transition}, {@code Stage}, {@code Identity-Verification} or {@code Source-Commit} without regard to
+     * case, is malformed with the detail
      * {@code commit.required-trailers[<index>] is malformed}; more than 32 distinct keys, compared without regard to
      * case, are malformed with the detail {@code commit.required-trailers has more than 32 distinct keys}, because no
      * attestation carries more than 32 trailers), and {@code store.binaries.max-size} (a positive integer of bytes,

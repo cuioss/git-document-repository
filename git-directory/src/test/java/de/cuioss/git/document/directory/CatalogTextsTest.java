@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,8 +33,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The texts per language of a catalog and of an entry (GDR-DIR-9) and the display attributes of an entry (GDR-DIR-10)
- * as values: {@link Translations}, {@link CatalogTexts} and the texts and the {@link CatalogEntry.Display} of a
- * {@link CatalogEntry}. The values never choose a language: a caller names it, and the plain text is the fallback.
+ * as values: {@link Translations}, {@link CatalogTexts} and the texts, the {@link CatalogEntry.Display} and the tags
+ * (GDR-DIR-15) of a {@link CatalogEntry}. The values never choose a language: a caller names it, and the plain text
+ * is the fallback.
  */
 @DisplayName("Texts per language and display attributes: GDR-DIR-9, GDR-DIR-10")
 class CatalogTextsTest {
@@ -108,20 +110,31 @@ class CatalogTextsTest {
     }
 
     @Test
-    @DisplayName("the texts of an entry fall back to its plain name and description, and an entry built without them carries no translation and no display attribute")
+    @DisplayName("the texts of an entry fall back to its plain name and description, and an entry built without them carries no translation, no display attribute and no tag")
     void shouldFallBackToThePlainTextOfTheEntry() {
         var display = new CatalogEntry.Display("#0969da", "building");
-        var entry = new CatalogEntry("company", "gip", "GIP", "Of GIP", false, null, Map.of(), TRANSLATIONS, display);
+        List<String> tags = new ArrayList<>(List.of("company:gip"));
+        var entry = new CatalogEntry("team", "payments", "Payments", "Of GIP", false, null, Map.of(), TRANSLATIONS,
+                display, tags);
         var plain = new CatalogEntry("company", "acme", "Acme", null, false, null, Map.of());
         Map<String, Object> noFields = Map.of();
+        List<String> noTags = List.of();
+        List<String> nullTag = new ArrayList<>();
+        nullTag.add(null);
+        tags.add("company:acme");
+        List<String> held = entry.tags();
 
         assertAll(
                 () -> assertEquals("Unternehmen", entry.name("de"), "the name of the language"),
-                () -> assertEquals("GIP", entry.name("fr"), "the plain name"),
+                () -> assertEquals("Payments", entry.name("fr"), "the plain name"),
                 () -> assertEquals(Optional.of("L'entreprise"), entry.description("fr"),
                         "the description of the language"),
                 () -> assertEquals(Optional.of("Of GIP"), entry.description("it"), "the plain description"),
                 () -> assertEquals(display, entry.display(), "the display attributes"),
+                () -> assertEquals(List.of("company:gip"), held, "the tags, copied when the entry was built"),
+                () -> assertThrows(UnsupportedOperationException.class, () -> held.add("company:acme"),
+                        "and not to be changed"),
+                () -> assertEquals(List.of(), plain.tags(), "an entry built without tags holds none"),
                 () -> assertEquals("Acme", plain.name("de"), "an entry without translations"),
                 () -> assertEquals(Optional.empty(), plain.description("de"), "and without a description"),
                 () -> assertSame(Translations.none(), plain.translations(), "carries no translation"),
@@ -129,8 +142,12 @@ class CatalogTextsTest {
                 () -> assertEquals(new CatalogEntry.Display(null, null), CatalogEntry.Display.none(),
                         "none holds neither color nor icon"),
                 () -> assertThrows(NullPointerException.class, () -> new CatalogEntry("company", "gip", "GIP", null,
-                        false, null, noFields, null, display), "null translations"),
+                        false, null, noFields, null, display, noTags), "null translations"),
                 () -> assertThrows(NullPointerException.class, () -> new CatalogEntry("company", "gip", "GIP", null,
-                        false, null, noFields, TRANSLATIONS, null), "a null display"));
+                        false, null, noFields, TRANSLATIONS, null, noTags), "a null display"),
+                () -> assertThrows(NullPointerException.class, () -> new CatalogEntry("company", "gip", "GIP", null,
+                        false, null, noFields, TRANSLATIONS, display, null), "null tags"),
+                () -> assertThrows(NullPointerException.class, () -> new CatalogEntry("company", "gip", "GIP", null,
+                        false, null, noFields, TRANSLATIONS, display, nullTag), "a null tag"));
     }
 }

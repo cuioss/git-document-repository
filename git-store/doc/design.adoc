@@ -1463,14 +1463,16 @@ it is not logged as `GIT_STORE-110`.
 
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13].
 
-Every save and version commit ends with a trailer block: the actor, the application's attestation and, when marked,
-the evidence of an identity verification; a version commit also names its finalized source commit.
+Every save and version commit ends with a trailer block: the actor, the operation when the caller names one, the
+application's attestation and, when marked, the evidence of an identity verification; a version commit also names its
+finalized source commit.
 
 [cols="1,2,2"]
 |===
 |Trailer |Value |Source
 
 |`Actor` |pseudonym (`p-…`) |the active `PersonDirectory`, asked for the `Caller` of the call (<<GDR-STORE-19>>)
+|`Transition` or `Stage` |what the caller names as the operation |an attestation wrapped by `Attestation.operation`
 |the trailers of the attestation |what the application attests, verbatim |the `Attestation` of the call
 |`Identity-Verification` |`performed` |an attestation marked by `Attestation.verified`
 |`Source-Commit` |the full id of the finalized source commit |a version commit only: the commit of the working or
@@ -1500,8 +1502,8 @@ collection branch whose state the version holds (<<GDR-STORE-6>>)
      without U+2028 LINE SEPARATOR or U+2029 PARAGRAPH SEPARATOR, which end a line for a reader that follows Unicode,
      and without the bidirectional formatting characters U+202A to U+202E.
   ** At most 32 trailers, a bound tested before the list is copied, so an oversized list is never copied; no key
-     twice, none of the reserved keys `Actor`, `Identity-Verification` and `Source-Commit`; keys compare ignoring case,
-     as in Git.
+     twice, none of the reserved keys `Actor`, `Transition`, `Stage`, `Identity-Verification` and `Source-Commit`;
+     keys compare ignoring case, as in Git.
 * *Required trailers.* `commit.required-trailers` (<<GDR-STORE-20>>) names the keys every save and version commit
   must carry. Lacking one is `MALFORMED` before anything is written (`attestation: required trailer <n>: missing`,
   `<n>` the list position).
@@ -1510,6 +1512,16 @@ collection branch whose state the version holds (<<GDR-STORE-6>>)
   states a verification ran: the factory is public, and the store cannot check a verification, since the application
   holds the signing key. `git-forms` marks an attestation only after the application's verifier returned `VERIFIED`
   (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]).
+* *The operation.* `Attestation.operation(attestation, trailer)` names the operation the commits of a save or
+  finalize belong to, with one trailer of the key `Transition` or `Stage` (`Attestation.TRANSITION`,
+  `Attestation.STAGE`). The store writes it directly after `Actor` and never reads it. It is checked with the
+  attestation, before anything is written: a violation is `MALFORMED` (`attestation: operation: <rule>`), the rule
+  one of `key no operation key`, `value blank`, `value not on one line`, `value control character` and
+  `value too long`. Of two operations around one attestation the outer one is written, and the mark of
+  `Attestation.verified` is kept through the wrapper in either order. Both keys are reserved, so the trailer never
+  comes from the trailers of an application. The factory is public, as `verified` is: the trailer records what the
+  store's caller states. `git-forms` names the transition or the stage operation of its workflow there
+  (xref:../../git-forms/doc/design.adoc#operation-trailer[design of GDR-FORMS-5]).
 * *Personal data.* Every value stays in the history for good, so what goes into an attestation is the application's
   duty (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The store keeps every value out of its
   details, exceptions and logs.
@@ -1522,12 +1534,14 @@ one per line), after the message with its trailing line breaks stripped and one 
 <message>
 
 Actor: <pseudonym>
+Transition: <id>                     (only for an attestation that names an operation; or Stage: <stage> <operation>)
 <the trailers of the attestation, verbatim and in their order>
 Identity-Verification: performed     (only for an attestation marked as verified)
 Source-Commit: <full id>             (only for a version commit: the finalized source commit)
 ----
 
-`FinalizeVersionTest` and `IdentityVerificationTest` of `git-forms` assert the complete block of a version commit.
+`FinalizeVersionTest` and `IdentityVerificationTest` of `git-forms` assert the complete block of a version commit;
+`IdentityTrailersTest` and `OperationTrailerTest` of `git-forms` assert the trailer of the operation.
 Version tags stay lightweight; the source commit is named in the version commit, not in a tag object.
 
 *Message.* A caller's save message with a line that starts with `---` is `MALFORMED`, detail
@@ -2052,8 +2066,8 @@ range of `OffsetDateTime`; any other period is `MALFORMED` naming the key at con
 |`commit.email` |boolean, default `false`: whether author and committer of every commit `git-store` writes carry an
 e-mail address (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3], <<GDR-STORE-8>>)
 |`commit.required-trailers` |list of trailer keys, default none: the keys every save and version commit must carry,
-at most 32 distinct ones, none of the reserved `Actor`, `Identity-Verification` and `Source-Commit`, ignoring case
-(<<GDR-STORE-13>>)
+at most 32 distinct ones, none of the reserved `Actor`, `Transition`, `Stage`, `Identity-Verification` and
+`Source-Commit`, ignoring case (<<GDR-STORE-13>>)
 |`fetch.interval` |required; ISO 8601 duration of the periodic fetch
 |`signing.key-source`, `signing.key` |the commit-signing key; source default `file`
 |`signing.allowed-signers` |required for verification; public commit-signing keys with validity periods and optional

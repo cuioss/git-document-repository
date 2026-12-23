@@ -115,8 +115,8 @@ The owner also settled four details on 2026-12-08:
 `Finder`, `TagCriteria` and `PersonQuery` lie in `git-store`, `CatalogQuery` in `git-directory`. `PersonDirectory` and
 `Catalogs` are finders, and `holders`, `unbound` and `unconfirmed` do not exist: the first four rows of the migration
 are made. `DocumentQuery`, `DraftQuery`, the finder of drafts and the library index entry are design, implemented by
-PLAN-20; until then `Deadlines.Entry`, `Stages.Entry`, `Deadlines.due` and `StoreWriter.drafts` stay. The tag criteria
-of `CatalogQuery` are design, implemented by PLAN-26. The criteria of a tag search are part of
+PLAN-20; until then `Deadlines.Entry`, `Stages.Entry`, `Deadlines.due` and `StoreWriter.drafts` stay. `CatalogQuery`
+holds tag criteria, matched against the tags of the entries. The criteria of a tag search are part of
 xref:0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013].
 
 This decision amends the interface list of

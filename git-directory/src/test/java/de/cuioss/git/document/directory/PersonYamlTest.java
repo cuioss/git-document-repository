@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
@@ -416,6 +417,39 @@ class PersonYamlTest {
                 () -> assertTrue(handWritten.contacts().isEmpty(), "a hand-written entry holds no contacts"),
                 () -> assertNull(handWritten.initials(), "and no initials"),
                 () -> assertNull(handWritten.image(), "and no image"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-12: a file stores its tags as read when it holds no tags or a sequence of strings, and updated() rewrites any other field for an operation that owns the tags")
+    void shouldTellAStoredTagFieldTheReadingShortens() {
+        String head = BOUND_HEAD + "confirmed: 2020-01-01\nname: x\nmemberships: []\n";
+        String tail = "since: 2020-01-01\n";
+        byte[] shortened = (head + "tags: [17, \"skill:java\"]\n" + tail).getBytes(UTF_8);
+        PersonIndex.Entry read = PersonIndex.parse(shortened, PSEUDONYM).orElseThrow();
+
+        byte @Nullable [] byTheTagWrite = PersonYaml.updated(shortened, read, Set.of(PersonYaml.Key.TAGS));
+        byte @Nullable [] byAnotherWrite = PersonYaml.updated(shortened, read, Set.of(PersonYaml.Key.CONTACTS));
+
+        assertAll(
+                () -> assertEquals(List.of("skill:java"), read.member().tags(),
+                        "the control: the reading leaves 17 out"),
+                () -> assertTrue(PersonIndex.storesTagsAsRead((head + tail).getBytes(UTF_8)), "no field"),
+                () -> assertTrue(PersonIndex.storesTagsAsRead((head + "tags: []\n" + tail).getBytes(UTF_8)),
+                        "an empty sequence"),
+                () -> assertTrue(PersonIndex.storesTagsAsRead((head + "tags: [a, 'b']\n" + tail).getBytes(UTF_8)),
+                        "strings in any form"),
+                () -> assertFalse(PersonIndex.storesTagsAsRead(shortened), "an item that is no string"),
+                () -> assertFalse(PersonIndex.storesTagsAsRead((head + "tags: 5\n" + tail).getBytes(UTF_8)),
+                        "a scalar"),
+                () -> assertFalse(PersonIndex.storesTagsAsRead((head + "tags:\n" + tail).getBytes(UTF_8)),
+                        "a key without a value"),
+                () -> assertTrue(PersonIndex.storesTagsAsRead("- tags: 5\n".getBytes(UTF_8)),
+                        "no mapping, which the reading leaves out"),
+                () -> assertTrue(PersonIndex.storesTagsAsRead("tags: [\n".getBytes(UTF_8)),
+                        "no YAML, which the reading leaves out"),
+                () -> assertEquals(head + "tags:\n  - \"skill:java\"\n" + tail, text(byTheTagWrite),
+                        "the write of the tags leaves exactly the tags read"),
+                () -> assertSame(shortened, byAnotherWrite, "a write that does not own the tags keeps the field"));
     }
 
     @Test
