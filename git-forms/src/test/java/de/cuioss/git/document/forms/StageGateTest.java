@@ -58,9 +58,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The stage gate of the transition out of the first state and of every finalize (GDR-FORMS-2, GDR-FORMS-5) against a
+ * The stage gate of the transition out of the initial state and of every finalize (GDR-FORMS-2, GDR-FORMS-5) against a
  * {@code git-testing} local remote: a stage that does not apply never blocks with its mandatory fields, an applicable
- * stage still open blocks with {@code STAGES_OPEN} naming it, on the leave of the first state and on every finalize, a
+ * stage still open blocks with {@code STAGES_OPEN} naming it, on the leave of the initial state and on every finalize, a
  * finalize from a later state, the verification of a save that ran no step and a resumed finalize included, with nothing
  * saved or finalized, a completed applicable stage whose part lacks a mandatory field still blocks with
  * {@code MANDATORY_FIELDS_MISSING}, and a workflow without stages checks {@code required} on the whole document.
@@ -181,7 +181,7 @@ class StageGateTest {
 
             assertAll(
                     () -> assertEquals(STAGES_OPEN, result, "the open applicable stage named on a finalize that does "
-                            + "not leave the first state"),
+                            + "not leave the initial state"),
                     () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
                             "nothing saved"),
                     () -> assertNothingFinalized(remote, key, mainBefore));

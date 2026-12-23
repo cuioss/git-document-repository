@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: The application's user interface defines which workflow features exist; one rule places each: the library holds what must hold for every writer and be verifiable from the repository alone, the library declares and calls while the application decides what needs the application's login or rights, and presentation and domain stay in the application, as configuration where the library offers a mechanism. One workflow file serves both: transitions with an id, an optional initial state, step-up, an optional mechanism derived from a state marked finalized, notify on a state, rights as opaque names asked through the callback AccessCheck, keys under x- kept for the application. The library lists the transitions possible for a user and writes the transition or stage operation of every commit as a reserved trailer.
+// summary: The application's user interface defines which workflow features exist; one rule places each: the library holds what must hold for every writer and be verifiable from the repository alone, the library declares and calls while the application decides what needs the application's login or rights, and presentation and domain stay in the application, as configuration where the library offers a mechanism. One workflow file serves both: transitions with an id, an optional initial state, step-up, an optional mechanism derived from a state marked finalized, notify on a state, rights as opaque names asked through the callback AccessCheck, keys under x- kept for the application. The library lists the transitions possible for a user and writes the transition or stage operation into every save and version commit it makes for one, as a reserved trailer.
 // tags: workflow, rights, access-check, placement, trailers, configuration
 // affects: git-forms, git-store
 // supersedes:
@@ -63,7 +63,8 @@ and its REST and use-case documents), as the placement of 2026-12-08 names it.
 |xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]
 
 |The kind of each history entry (which transition, which stage operation)
-|the library: the trailer `Transition` or `Stage` in every commit
+|the library: the trailer `Transition` or `Stage` in every save and version commit of a transition or a stage
+operation
 |xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]
 
 |Step-up before a transition
@@ -219,7 +220,8 @@ store writes under a reserved key is signed with the commit and cannot be set by
 * The actions a user interface shows come from the rules that decide them: the query asks the same check for the same
   rights as the transition.
 * A user without a right is never asked to verify their identity, since the access check runs first.
-* The history of a document names the transition and the stage operation of every commit.
+* The history of a document names the transition or the stage operation of every save and version commit made for
+  one. A commit the store writes for another save, and a draft commit, carries neither trailer.
 
 === Accepted costs
 

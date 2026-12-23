@@ -181,8 +181,8 @@ stage operation over `StoreWriter`, on a `Definition` built by `Definition.of`, 
 match the schema or the template as `MALFORMED`; its `possible(caller, key)` answers the transitions of the current
 state with whether the caller holds their rights (`PossibleTransitions`), and its save and version commits carry the
 trailer `Transition: <id>` or `Stage: <stage> complete|reopen` after `Actor`, both keys reserved by `git-store`.
-`OutputCheck.check` refuses a document that records another kind (`MALFORMED`); `VerifyOutput` is the one read that
-does not compare it. Every save checks a newly entered field of the format `gdr-person` for a current member of the
+`OutputCheck.check` of a kind with a template refuses a document that records another kind (`MALFORMED`); a kind
+without a template is checked for nothing, and `VerifyOutput` is the one read that does not compare the kind. Every save checks a newly entered field of the format `gdr-person` for a current member of the
 `PersonDirectory` the transitions take (GDR-FORMS-13). `perform`, `complete` and `reopen` each have an overload taking
 a `SaveReceipt`, which holds the commit, the version of a completed finalize and the key of an allocated running
 number also when a callback throws after the push; a callback that throws on the save before a finalize leaves the

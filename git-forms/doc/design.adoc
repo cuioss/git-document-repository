@@ -1355,6 +1355,16 @@ document's current state on every call, before the content is read and before an
 `Attachments` takes the `Workflow` and the `AccessCheck` for it. A document whose state cannot be read is the
 `MALFORMED` of that read, before the check is asked.
 
+*The time of the decision.* A right is decided once per call, against the state the local target holds when the call
+reads it. A call that writes into the caller's draft and saves nothing, an `intermediate-save`, an `attach` or a
+`detach`, is decided then and not again: a later attempt of the same call asks nothing, and a document that another
+caller moves to another state afterwards leaves the draft as it was accepted. Through `DocumentTransitions` a draft
+reaches the document only with a transition or a stage operation of its author, which asks the right of that
+operation, and the right of the state the document holds then only when that call carries edits. A call without
+edits that saves a draft filled in an earlier state therefore does not ask the right of the later state. An
+application that needs it asked passes the edits with the saving call, or discards the draft
+(`StoreWriter.discardDraft`) when the state of the document changes.
+
 *Fail-closed construction.* The constructor of `DocumentTransitions` refuses a `null` check with an
 `IllegalArgumentException` when a transition, a stage operation or a state of the workflow declares a right, naming
 which. The constructor of `Attachments` refuses it when a state declares one. So a declared right is never skipped

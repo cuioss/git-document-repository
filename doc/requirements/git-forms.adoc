@@ -24,8 +24,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-1[GDR-FORMS-1].
   document missing mandatory fields can be saved.
 * A validation failure must prevent the save and be reported per field: JSON Pointer
   (link:https://www.rfc-editor.org/rfc/rfc6901[RFC 6901]) and message.
-* A transition leaving the workflow's first state, and every `finalize` transition, must also check `required`. It must
-  be refused with the outcome mandatory fields missing, naming each missing field's JSON Pointer.
+* A transition leaving the workflow's initial state (<<GDR-FORMS-5>>), and every `finalize` transition, must also check
+  `required`. It must be refused with the outcome mandatory fields missing, naming each missing field's JSON Pointer.
 * For a workflow with stages (<<GDR-FORMS-5>>), that check must cover the document part, the applicable stages' parts
   and every split part of no stage. While an applicable stage is open, such a transition must be refused with the
   outcome stages open, naming them.
@@ -72,7 +72,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   state; without that the first state must be the initial one.
 * One workflow file must serve the library and the application: every transition must be identified by an `id` that
   is unique within the workflow, a key that starts with `x-` must be kept for the application and never read, and
-  every other unknown key must be refused on loading. An id that starts with `gdr-` is reserved for the library and
+  every other unknown key must be refused on loading. A condition takes no key of the application: one that starts
+  with `x-` must be refused there as every unknown key. An id that starts with `gdr-` is reserved for the library and
   must be refused on loading.
 * Every transition must map onto a store mechanism: `intermediate-save` (xref:git-store.adoc#GDR-STORE-2[GDR-STORE-2]),
   `save` (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3]) or `finalize` (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]).

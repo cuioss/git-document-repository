@@ -31,7 +31,7 @@ A *JSON Schema* per kind drives the form and validates the data before every sav
 (owner's decision, 2026-11-21; link:https://json-schema.org/draft/2020-12[JSON Schema, Draft 2020-12]).
 
 Mandatory fields are the exception: a save accepts them missing, so unfinished work can be shared. The transition out
-of the workflow's first state, such as submitting for review, and a finalize refuse it
+of the workflow's initial state, such as submitting for review, and a finalize refuse it
 (xref:../requirements/git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2]).
 
 Any Draft 2020-12 validator can check the same data outside the application. The reverse does not hold: `git-forms`
@@ -111,8 +111,8 @@ approval
 |a last finalize marking the document withdrawn, for example when another replaces it; earlier versions stay
 |===
 
-A transition of the application's own, such as `approve` or `publish`, binds to the mechanism `finalize`: it enters a
-state the workflow marks as finalized. One workflow file serves the library and the application, which adds its own
+A transition of the application's own, such as `approve` or `publish`, binds to the mechanism `finalize`: it declares
+that mechanism, or it declares none and enters a state the workflow marks as finalized, which selects `finalize`. One workflow file serves the library and the application, which adds its own
 keys under `x-`
 (xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016]).
 
@@ -145,7 +145,7 @@ in xref:../../git-forms/doc/design.adoc#stages[`git-forms`, Stages].
   `if`, `then` and `else` stays refused.
 * *Complete and reopen* are saves. `complete` records pseudonym and time in the part, which with its fragments is then
   read-only until `reopen` removes the record, even while the condition does not hold. Editing is never gated.
-* *The gate*: leaving the first state and every finalize are refused while an applicable stage is open, naming it.
+* *The gate*: leaving the initial state and every finalize are refused while an applicable stage is open, naming it.
   They check the mandatory fields of every part except those of stages that do not apply.
 
 A stage's status (not applicable, open, completed) is derived from the data and offered to the index. Stages exist

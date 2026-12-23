@@ -648,7 +648,7 @@ Source: the Javadoc of `VerifyOutput` (xref:design.adoc#GDR-FORMS-4[`git-forms` 
 * `2`: every other failure.
 
 In code, `new OutputCheck(kind, schema, template).check(repository, revision)` returns the checked paths or `MISMATCH`
-(`OutputCheckTest.check`). It refuses a document whose `gdr.kind` records another kind than `kind` as the passed-on
+(`OutputCheckTest.check`). For a kind with a template it refuses a document whose `gdr.kind` records another kind than `kind` as the passed-on
 `MALFORMED`, naming neither kind (`OutputCheckTest.otherKindRecorded`). The main class is given a collection and no
 kind, so it does not compare the recorded kind.
 
