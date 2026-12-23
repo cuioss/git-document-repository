@@ -127,8 +127,8 @@ worktree from one call to the next.
 
 ## Gates
 
-1. Build with `"verify -Ppre-commit"` (the canonical `quality-gate` of `resolve` omits the profile). A green run that
-   rewrote nothing is the gate: the profile adds the license headers, OpenRewrite and a Javadoc check to `verify` and
+1. Build with `"verify -Ppre-commit"` (the canonical `quality-gate` of `resolve` is the same command). A green run
+   that rewrote nothing is the gate: the profile adds the license headers, OpenRewrite and a Javadoc check to `verify` and
    skips no test, so it compiled and tested the head. When it rewrote a file, commit that and build with `"verify"`: the
    rewritten sources were not compiled or tested. Whether it rewrote one is read from `git status` in the worktree,
    after every run of this gate and before the push: a green run has reindented a single wrapped line of a test, and a
