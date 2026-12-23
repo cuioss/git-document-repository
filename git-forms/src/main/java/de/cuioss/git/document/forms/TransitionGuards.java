@@ -33,8 +33,8 @@ import org.jspecify.annotations.Nullable;
  * The rules of a workflow that hold for the commit a call saves, whoever else writes meanwhile: the frozen state
  * (GDR-FORMS-17), the reviewed commit (GDR-FORMS-19), the persons a performer must differ from (GDR-FORMS-20) and the
  * right of the state for changed content (GDR-FORMS-5). {@link TransitionRunner} applies them to the clone before
- * anything is written, so a call that breaks one is refused before the verifier is called, and {@link TransitionStep}
- * applies them again to every attempt of the save, against the tip the attempt commits on: a document another writer
+ * anything is written, so a call that saves and breaks one is refused before the verifier is called (a resumed
+ * finalize, which saves nothing, is verified and fetched first), and {@link TransitionStep} applies them again to every attempt of the save, against the tip the attempt commits on: a document another writer
  * froze, a branch that moved on, a commit another call added or a draft written since the first check refuses the
  * attempt, and nothing is saved.
  * <p>
@@ -113,8 +113,21 @@ final class TransitionGuards {
      * @param state the state of the document or entry on the tip
      * @return {@link FormsOutcome#DOCUMENT_FROZEN} for a state marked {@code frozen}, else empty
      */
-    Optional<Refused> frozen(String state) {
+    Optional<Refused> frozenIn(String state) {
         return workflow.isFrozen(state) ? Optional.of(new Refused(FormsOutcome.DOCUMENT_FROZEN, FROZEN))
+                : Optional.empty();
+    }
+
+    /**
+     * The stage operation on a finalized document of a workflow with {@code reopen-on-save} (GDR-FORMS-18): such an
+     * operation would save a finalized document and leave it finalized, so it waits until the document is reopened.
+     *
+     * @param state the current state of the document
+     * @return {@link FormsOutcome#TRANSITION_REFUSED} for a finalized state of a workflow with the option, else empty
+     */
+    Optional<Refused> finalizedBeforeReopening(String state) {
+        return workflow.reopenOnSave().isPresent() && workflow.isFinalized(state)
+                ? Optional.of(new Refused(FormsOutcome.TRANSITION_REFUSED, TransitionOutcomes.STAGE_AFTER_REOPENING))
                 : Optional.empty();
     }
 
@@ -277,7 +290,7 @@ final class TransitionGuards {
 
     /**
      * Whether the {@code distinct-from} of a transition names a person among commits (GDR-FORMS-20): the person is
-     * the {@code Actor} of the newest commit that carries one of the listed transition ids, or, with
+     * the {@code Actor} of the one newest commit that carries any of the listed transition ids, or, with
      * {@value Transition.Distinct#EDITORS}, of any commit that does not carry the id of the transition itself.
      *
      * @param transition the performed transition
@@ -287,9 +300,9 @@ final class TransitionGuards {
      */
     static boolean names(Transition transition, String pseudonym, List<Saved> commits) {
         Transition.Distinct distinct = transition.distinct();
-        boolean named = distinct.transitions().stream().anyMatch(id -> commits.stream()
-                .filter(saved -> saved.transitions().contains(id)).findFirst()
-                .filter(saved -> saved.actors().contains(pseudonym)).isPresent());
+        boolean named = commits.stream()
+                .filter(saved -> saved.transitions().stream().anyMatch(distinct.transitions()::contains)).findFirst()
+                .filter(saved -> saved.actors().contains(pseudonym)).isPresent();
         return named || distinct.editors() && commits.stream()
                 .anyMatch(saved -> !saved.transitions().contains(transition.id())
                         && saved.actors().contains(pseudonym));

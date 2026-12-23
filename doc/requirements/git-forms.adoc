@@ -328,7 +328,9 @@ the name of the outcome is the owner's decision of 2026-12-08.
 
 * A workflow must be able to mark a finalized state as frozen.
 * Once a document is in a frozen state, every transition, every stage operation, every intermediate save and every
-  attaching and detaching of a file must be refused with the outcome document frozen, before any write.
+  attaching and detaching of a file must be refused before any write, with the outcome document frozen. Only a
+  repeated call of the transition that entered the state may be refused by its access check or its identity
+  verification first.
 * The refusal must hold for the commit a save writes: every attempt of a save must check the state on the tip it
   commits on, so a save that races the finalize into a frozen state is refused.
 * A frozen state must have no transition that leaves it, and a transition into it must finalize; a workflow that
@@ -349,6 +351,8 @@ the reserved prefix `gdr-` and the next version number are the owner's decisions
 * In such a workflow the first save of a document in a finalized state that is not frozen must move it to that state
   in the same commit as the saved content.
 * That commit must carry the transition id `gdr-reopen`, which only the library writes (<<GDR-FORMS-5>>).
+* No other save may leave such a document finalized: a stage operation on it must be refused until it is reopened,
+  and a workflow that declares a save from a finalized state into a finalized state must be refused on loading.
 * The next finalize of the document must give the next version.
 * A transition the workflow declares from a finalized state must stay valid beside it.
 

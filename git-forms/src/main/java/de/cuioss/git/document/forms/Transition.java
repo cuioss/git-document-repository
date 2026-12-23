@@ -101,9 +101,9 @@ public record Transition(String id, String from, String to, Mechanism mechanism,
      * The persons the performer of a transition must differ from (GDR-FORMS-20): the key {@code distinct-from} of the
      * transition, a list of transition ids of the workflow and the word {@value #EDITORS}.
      * <p>
-     * The rule looks at the commits that changed the document or entry since its last version. For every id listed,
-     * the performer must not be the {@code Actor} of the newest of those commits that carries the trailer
-     * {@code Transition: <id>}; an id no such commit carries names nobody. With {@value #EDITORS} the performer must
+     * The rule looks at the commits that changed the document or entry since its last version. The performer must
+     * not be the {@code Actor} of the one newest of those commits that carries the trailer {@code Transition} of any
+     * listed id; when no such commit carries one, the list names nobody. With {@value #EDITORS} the performer must
      * not be the {@code Actor} of any of those commits, and the call itself must save no content of its own, since its
      * performer would then be an editor of what it saves.
      *

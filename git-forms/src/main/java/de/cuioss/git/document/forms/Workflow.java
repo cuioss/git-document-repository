@@ -139,6 +139,10 @@ public final class Workflow {
 
     private static final String STATES = "states";
     private static final String INITIAL = "initial";
+
+    private static final String NOT_A_NAME = ": not a non-blank string";
+
+    private static final String NO_STATE = ": names no state of the workflow";
     private static final String TRANSITIONS = "transitions";
     private static final String DEADLINES = "deadlines";
     private static final String NAME = "name";
@@ -284,6 +288,10 @@ public final class Workflow {
             if (transitions.putIfAbsent(transition.id(), transition) != null) {
                 throw new Malformed(path + "." + ID + ": duplicate transition id");
             }
+            if (reopen != null && staysFinalized(transition, states)) {
+                throw new Malformed(path + "." + MECHANISM + ": with " + REOPEN_ON_SAVE
+                        + ", a save of a finalized document enters a state that is not finalized");
+            }
         }
         refuseUnknownDistinct(transitions, reopen != null);
         List<Deadline> deadlines = new ArrayList<>();
@@ -297,14 +305,23 @@ public final class Workflow {
         return new Workflow(states, new Entry(first, reopen), transitions, deadlines, stages);
     }
 
+    /**
+     * Whether a transition saves a finalized document and leaves it finalized, which a workflow with
+     * {@code reopen-on-save} does not declare (GDR-FORMS-18): there the first save of a finalized document reopens it.
+     */
+    private static boolean staysFinalized(Transition transition, Map<String, State> states) {
+        return transition.mechanism() == Mechanism.SAVE && states.get(transition.from()).finalized()
+                && states.get(transition.to()).finalized();
+    }
+
     /** The state {@code reopen-on-save} names: a state of the workflow that is not marked {@code finalized}. */
     private static String reopenState(Map<String, @Nullable Object> keys, Map<String, State> states) {
         if (!(require(keys, REOPEN_ON_SAVE, REOPEN_ON_SAVE) instanceof String declared) || declared.isBlank()) {
-            throw new Malformed(REOPEN_ON_SAVE + ": not a non-blank string");
+            throw new Malformed(REOPEN_ON_SAVE + NOT_A_NAME);
         }
         State state = states.get(declared);
         if (state == null) {
-            throw new Malformed(REOPEN_ON_SAVE + ": names no state of the workflow");
+            throw new Malformed(REOPEN_ON_SAVE + NO_STATE);
         }
         if (state.finalized()) {
             throw new Malformed(REOPEN_ON_SAVE + ": a finalized state");
@@ -332,10 +349,10 @@ public final class Workflow {
     /** The declared initial state, which names a state of the workflow. */
     private static String initial(Map<String, @Nullable Object> keys, Map<String, State> states) {
         if (!(require(keys, INITIAL, INITIAL) instanceof String declared) || declared.isBlank()) {
-            throw new Malformed(INITIAL + ": not a non-blank string");
+            throw new Malformed(INITIAL + NOT_A_NAME);
         }
         if (!states.containsKey(declared)) {
-            throw new Malformed(INITIAL + ": names no state of the workflow");
+            throw new Malformed(INITIAL + NO_STATE);
         }
         return declared;
     }
@@ -740,7 +757,7 @@ public final class Workflow {
             Collection<String> states) {
         String state = string(keys, key, path);
         if (!states.contains(state)) {
-            throw new Malformed(path + "." + key + ": names no state of the workflow");
+            throw new Malformed(path + "." + key + NO_STATE);
         }
         return state;
     }
@@ -782,7 +799,7 @@ public final class Workflow {
     private static String string(Map<String, @Nullable Object> keys, String key, String path) {
         String keyPath = path + "." + key;
         if (!(require(keys, key, keyPath) instanceof String text) || text.isBlank()) {
-            throw new Malformed(keyPath + ": not a non-blank string");
+            throw new Malformed(keyPath + NOT_A_NAME);
         }
         return text;
     }

@@ -93,7 +93,7 @@ class FourEyesTest {
 
     private Fixture open(LocalRemote remote, AtomicInteger verifications) {
         return DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(IntegrityFixtures.workflow(DISTINCT)),
-                new TestSigning(Integer.MAX_VALUE), request -> {
+                new TestSigning(Integer.MAX_VALUE), _ -> {
                     verifications.incrementAndGet();
                     return VerificationResult.VERIFIED;
                 });
@@ -143,6 +143,27 @@ class FourEyesTest {
                     () -> assertEquals(List.of(ObjectId.fromString(submitted)), DocumentTransitionsTest.parents(
                                     remote.repository(), tip(remote.repository(), target)),
                             "the refused call saved nothing before the approving one"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: of several listed transitions the one newest commit that carries any of them counts")
+    void newestAmongTheListedTransitions(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var listed = perDocumentDefinition(IntegrityFixtures.workflow(DISTINCT.replace("[submit]", "[submit, note]")));
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, listed, new TestSigning(Integer.MAX_VALUE),
+                _ -> VerificationResult.VERIFIED)) {
+            submitted(fixture, key);
+            performed(fixture.perform(REVIEWER, ATTESTATION, key, "note", List.of(summary(key, "Noted.\n"))));
+
+            var byTheNewest = perform(fixture, REVIEWER, key, "approve");
+            var byAnEarlier = performed(perform(fixture, AUTHOR, key, "approve"));
+
+            assertAll(
+                    () -> assertEquals(SAME_PERSON, byTheNewest, "who wrote the newest commit of a listed transition"),
+                    () -> assertEquals(1, Objects.requireNonNull(byAnEarlier.version()).number(),
+                            "who wrote an earlier commit of another listed transition"));
         }
     }
 

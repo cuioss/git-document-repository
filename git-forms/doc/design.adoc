@@ -1413,8 +1413,11 @@ whoever wrote it and however: an autosave through `StoreWriter.draft`, an attach
 state or under a right revoked since. `TransitionContext.draftHoldsContent` compares the files of the directory of the
 document or entry in the draft with those of the commit the draft started from, the merge base of the merge rule. The
 package-private `ContentChange` counts a difference as changed content unless it is what the library writes itself:
-`gdr.kind` and `gdr.state` of `document.yaml`, the `gdr.completion` of a part, and the generated output. A file
-added, removed or of other bytes is changed content, and so is a file that cannot be decoded.
+`gdr.kind` and `gdr.state` of `document.yaml`, the `gdr.completion` of a part, and the generated output of a kind
+with a template. A file added, removed or of other bytes is changed content, and so is a file that cannot be decoded
+and the file `report.adoc` of a kind without a template, which nothing regenerates. A document or entry that does not
+exist yet is created with content when the call would save a file beside `document.yaml` and the generated output,
+or more in `document.yaml` than the kind and the state.
 
 A call that saves no changed content asks only the right of its operation: a transition that only moves the state, a
 `complete` of a part as the branch holds it, a call of a caller without a draft. A transition on `intermediate-save`
@@ -1920,7 +1923,10 @@ or in one it references:
   the start of that day in UTC. An offset with a time part, a `java.time.Duration` such as `PT72H`, would add hours to
   a value that names no time of day.
 
-Every other combination, a field the schema does not declare or declares without one of the two formats included, is
+Only the `format` of the property itself and of the schemas it references with `$ref` is read: a `format` under
+`anyOf`, `oneOf` or `allOf` of the property is not, so a nullable date is declared as
+`"type": ["string", "null"], "format": "date-time"`. Every other combination, a field the schema does not declare or
+declares without one of the two formats included, is
 the passed-on `MALFORMED` with the detail `deadlines[<n>].offset: the field is not declared with the format date-time,
 or with the format date for an offset of whole days` (the owner's decision of 2026-12-08). The validator does not
 assert `format` (<<GDR-FORMS-2>>), so a value of another form in such a field is no validation error: it gives no
@@ -2619,6 +2625,13 @@ store expires it (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STO
 through `DocumentTransitions` and `Attachments`: a save an application makes through `StoreWriter` directly runs no
 step of `git-forms` and is not checked.
 
+The rule, like every check of a save (<<GDR-FORMS-5>>), reads the directory of the document or entry the call names.
+Neither `git-forms` nor the store restricts the paths of the edits of a call, or of a draft, to that directory. A file
+of another document or entry in them is therefore saved without the checks of that other one, its frozen state
+included: on the collection branch of a numbered kind, which every entry shares, with the save; for a per-document
+kind on the working branch of the document the call names, and in `main` with its finalize, which merges that branch.
+An application passes only paths of the document or entry a call names.
+
 Tests: `FrozenStateTest`: every transition, both stage operations, `attach` and `detach` on a frozen document, with
 the branch, `main` and the drafts unchanged; `possible`; a save and a stage operation that race the finalize into the
 frozen state, written onto the remote between the check on the clone and the save; the refusals of the file.
@@ -2665,15 +2678,26 @@ Source: `ReopenOnSaveTest#firstSaveReopens`.
   `TRANSITION_REFUSED` (`transition: not allowed in the current state`), in a frozen state `DOCUMENT_FROZEN`
   (<<GDR-FORMS-17>>).
 
-The library does not turn another call into a reopening: an `intermediate-save` or a stage operation in a finalized
-state runs as the workflow declares it, and a transition the workflow does not allow there stays refused. So what a
-call does is the transition its caller named, and the trailer of its commit says so.
+*No other save keeps the document finalized.* The library does not turn another call into a reopening: what a call
+does is the transition its caller named, and the trailer of its commit says so. A save commit carries one operation
+trailer (<<operation-trailer>>), so the commit of a stage operation, which carries `Stage`, cannot also carry
+`Transition: gdr-reopen`. So in a workflow with the option:
 
-`Workflow.parse` refuses a `reopen-on-save` that is no non-blank string, names no state of the workflow or names a
-finalized one (`reopen-on-save: a finalized state`). `Workflow.transitions()` returns the transitions of the file,
+* `complete` and `reopen` of a stage on a document in a finalized state are `TRANSITION_REFUSED` with the detail
+  `stage: a finalized document is reopened by its first save`, before a right is asked and before anything is
+  written. The application performs `gdr-reopen` first, with or without edits, and the stage operation then;
+* a transition on `save` from a finalized state into a finalized state cannot be declared: `Workflow.parse` refuses it
+  as `MALFORMED` (`transitions[6].mechanism: with reopen-on-save, a save of a finalized document enters a state that
+  is not finalized`);
+* a transition on `intermediate-save` in a finalized state writes a draft and no commit of the branch, and a
+  transition on `finalize` creates a version.
+
+`Workflow.parse` also refuses a `reopen-on-save` that is no non-blank string, names no state of the workflow or names
+a finalized one (`reopen-on-save: a finalized state`). `Workflow.transitions()` returns the transitions of the file,
 without `gdr-reopen`.
 
-Tests: `ReopenOnSaveTest`: the first save of an approved document, its commit, its trailer and the version `v2` of
+Tests: `ReopenOnSaveTest`: a stage operation on a finalized document before and after the reopening; the first
+save of an approved document, its commit, its trailer and the version `v2` of
 the next `approve`; `revise` beside it; no reopening in a state that is not finalized, in a frozen state and without
 the option; the refusals of the file.
 
@@ -2761,15 +2785,19 @@ written by the store under reserved keys
 
 *The rule* (`TransitionGuards.names`). The performer of the transition is refused when its pseudonym is:
 
-* for a listed transition, the `Actor` of the newest of those commits that carries its id. Only the newest counts:
-  after a `rework` and a second `submit` by another person, the first submitter may approve;
+* for the listed transitions, the `Actor` of the one newest of those commits that carries the id of any of them.
+  Only that commit counts: after a `rework` and a second `submit` by another person, the first submitter may approve,
+  and with `[submit, note]` the person who submitted may approve after another person wrote the `note`;
 * for `editors`, the `Actor` of any of those commits that does not carry the id of the performed transition itself.
   That is every save, whatever wrote it: a transition, a stage operation, a save without a trailer. The exception
   keeps a retry possible: the save commit of an unfinished finalize carries the id of its own transition and the
   pseudonym of its performer, who resumes it.
 
 With `editors`, a call that would save changed content itself makes its performer an editor of the commit it writes,
-so it is refused too (`distinct-from: the call saves content of its own`).
+so it is refused too (`distinct-from: the call saves content of its own`). That refusal is what keeps the exception
+safe: `DocumentTransitions` never writes a commit that carries the id of such a transition and changed content.
+`VerifyFourEyes` applies the same exception and does not look into such a commit, so content a writer outside
+`DocumentTransitions` saved under the id of the transition is not reported.
 
 *Where it is checked.* On the clone, after the access check and before the verifier, so a person the rule names is
 not asked to verify their identity; on every attempt of the save, against the tip the attempt commits on, so a commit

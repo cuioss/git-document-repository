@@ -53,7 +53,8 @@ import org.jspecify.annotations.Nullable;
  * state: when it carries edits of the caller, and when it carries none but would save changed content from the draft
  * of the caller, whoever wrote that draft. Content is changed when a file of the directory of the document or entry
  * in the draft differs from the commit the draft started from, apart from what the library writes itself:
- * {@code gdr.kind}, {@code gdr.state}, the {@code gdr.completion} of a part and the generated output. A call that
+ * {@code gdr.kind}, {@code gdr.state}, the {@code gdr.completion} of a part and the generated output of a kind with
+ * a template. A call that
  * saves no changed content asks only the right of its operation, and a resumed finalize, which saves nothing, only
  * the right of its transition. The answer holds for the content the call saves: a save that was not asked for the
  * right of the state refuses, on every attempt, a commit that would hold changed content after all, as a draft
@@ -113,14 +114,19 @@ import org.jspecify.annotations.Nullable;
  * {@link #perform}, {@link #complete} and {@link #reopen} end {@link FormsOutcome#DOCUMENT_FROZEN} before a right is
  * asked and before anything is written, a draft write included, and every attempt of a save checks the state of the
  * tip it commits on first, so a save whose branch a frozen finalize reached during the call is refused the same way.
- * Only the resumption of the finalize that entered the frozen state, described below, still runs. A write through
+ * Only a call of the finalize transition that entered the frozen state runs further: its right is asked and its
+ * identity verification runs, as for the resumption described below, and it ends
+ * {@link FormsOutcome#DOCUMENT_FROZEN} when the version exists already. A write through
  * {@link StoreWriter} that does not pass these calls is not checked.
  * <p>
  * A workflow with {@code reopen-on-save} has, in every finalized state that is not frozen, the transition
  * {@value Workflow#REOPEN_ID} on {@code save} (GDR-FORMS-18), which the application performs for the first save of a
  * finalized document: its one commit holds the edits and the state the option names and carries the trailer
  * {@code Transition: gdr-reopen}, and the next finalize gives the next version. It needs the right of the state it
- * leaves and no identity verification.
+ * leaves and no identity verification. In such a workflow no other save keeps a finalized document finalized:
+ * {@link #complete} and {@link #reopen} on a document in a finalized state are
+ * {@link FormsOutcome#TRANSITION_REFUSED} with the detail {@value TransitionOutcomes#STAGE_AFTER_REOPENING}, and the
+ * workflow declares no transition on {@code save} from a finalized state into a finalized state.
  * <p>
  * A {@link Change} may name the commit its reviewer saw ({@link Change#reviewed(String)}, GDR-FORMS-19). Such a call
  * saves no content of its own and is performed only while the branch still holds what was reviewed: the tip of the
@@ -130,8 +136,8 @@ import org.jspecify.annotations.Nullable;
  * {@link FormsOutcome#CHANGED_SINCE_REVIEW}, nothing saved. The finalize is pinned to the commit that save wrote.
  * <p>
  * A transition that declares {@code distinct-from} is performed only by a person the rule does not name
- * (GDR-FORMS-20, {@link Transition.Distinct}): not by the {@code Actor} of the newest commit since the last version
- * of the document or entry that carries one of the listed transitions, and, with {@code editors}, not by the
+ * (GDR-FORMS-20, {@link Transition.Distinct}): not by the {@code Actor} of the one newest commit since the last
+ * version of the document or entry that carries any of the listed transitions, and, with {@code editors}, not by the
  * {@code Actor} of any save since the last version, nor by a call that saves changed content itself. The commits are
  * those that changed the directory of the document or entry and that its highest version does not hold. For a call
  * that saves, the rule is checked on the clone after the rights and before the verifier, and on every attempt of the

@@ -408,7 +408,10 @@ transitions.perform(caller, attestation, key, Workflow.REOPEN_ID, Change.of(edit
 Source: `ReopenOnSaveTest#firstSaveReopens`. The one save commit holds the edits and the state `draft` and carries the
 trailer `Transition: gdr-reopen`; the next `approve` creates version 2. The transition needs the right of the
 finalized state and no identity verification. A transition the file declares from a finalized state, `revise` here,
-stays valid beside it (xref:design.adoc#GDR-FORMS-18[Design, GDR-FORMS-18]).
+stays valid beside it. No other save keeps the document finalized: `complete` and `reopen` of a stage on a finalized
+document are `TRANSITION_REFUSED` (`stage: a finalized document is reopened by its first save`) until `gdr-reopen`
+was performed, and a workflow with the option cannot declare a transition on `save` from a finalized state into a
+finalized state (xref:design.adoc#GDR-FORMS-18[Design, GDR-FORMS-18]).
 
 *The reviewed commit.* A call that finalizes what a reviewer saw names the commit the application showed, the tip
 of the document's target branch at that time:
@@ -425,8 +428,9 @@ commit. Such a call carries no edits of content and its caller holds no draft wi
 kind the entry must be unchanged since the commit; saves of other entries do not count. `shown` is a full commit id;
 a call without `reviewed` finalizes the tip its save finds (xref:design.adoc#GDR-FORMS-19[Design, GDR-FORMS-19]).
 
-*Distinct performers.* `distinct-from` on a transition lists the transitions whose last performer since the last
-version may not perform it, and `editors` for every author of a save since the last version. With the two keys above,
+*Distinct performers.* `distinct-from` on a transition lists transitions: the person who performed the newest of
+them since the last version may not perform it. `editors` in the list stands for every author of a save since the
+last version. With the two keys above,
 `approve` is refused for the person who submitted, `release` for everyone who saved the document since its last
 version, each as
 `SAME_PERSON`, before the identity verification and nothing saved. A call on a transition with `editors` carries no
@@ -1021,6 +1025,11 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   is `INVALID` at that field (xref:design.adoc#GDR-FORMS-15[Design, GDR-FORMS-15]).
 * The rules of a workflow for every writer (frozen state, reopen on save, reviewed commit, distinct performers) hold
   for `DocumentTransitions` and `Attachments`; a save through `StoreWriter` directly is not checked.
+* A call checks the directory of the document or entry it names. Pass only paths of that directory in its edits and
+  in the draft: a file of another document or entry there is saved without the checks of that other one, its frozen
+  state included (xref:design.adoc#GDR-FORMS-17[Design, GDR-FORMS-17, Limits]).
+* The field of a deadline with `offset` declares its `format` on the property itself or in a schema it references;
+  a `format` under `anyOf` or `oneOf` is not read.
 * `VerifyFourEyes` judges every version by the workflow as configured when it runs; `--since` bounds it.
 * The field of a deadline (`field`, `met-by`) is a top-level property of the document's data.
 * The tests run on the class path only; a run on the module path, with `dev.harrel:json-schema` as an automatic module,

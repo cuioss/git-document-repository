@@ -39,10 +39,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
 
+import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -190,9 +192,49 @@ class ReopenOnSaveTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-18: with reopen-on-save a stage operation on a finalized document is refused until the"
+            + " document is reopened")
+    void stageOperationWaitsForTheReopening(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var approved = StageOperationsTest.seed(remote, key, "approved",
+                StageOperationsTest.completed(Map.of("relevant", false)), null, null);
+        var definition = StageOperationsTest.definition(StageOperationsTest.workflow("""
+                reopen-on-save: draft
+                states: [draft, review, { name: approved, finalized: true }]
+                transitions:
+                  - { id: submit,  from: draft,  to: review,   mechanism: save }
+                  - { id: approve, from: review, to: approved, mechanism: finalize, step-up: false }
+                """, false));
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition, new TestSigning(Integer.MAX_VALUE))) {
+            DocumentTransitionsTest.value(fixture.writer().fetch());
+            var change = DocumentTransitions.Change.of(List.of(), "Reopen triage");
+
+            var finalized = fixture.transitions().reopen(AUTHOR, ATTESTATION, key, "triage", change);
+            var saved = tip(remote.repository(), target);
+            performed(perform(fixture, AUTHOR, key, "gdr-reopen"));
+            var reopened = performed(fixture.transitions().reopen(AUTHOR, ATTESTATION, key, "triage", change));
+
+            assertAll(
+                    () -> assertEquals(refused(FormsOutcome.TRANSITION_REFUSED,
+                            "stage: a finalized document is reopened by its first save"), finalized,
+                            "no save keeps a finalized document finalized"),
+                    () -> assertEquals(approved, saved, "nothing saved by the refused call"),
+                    () -> assertEquals("draft", state(remote.repository(), target,
+                            directory(key) + DocumentLayout.DOCUMENT_FILE), "reopened"),
+                    () -> assertEquals(reopened.commitId(), Objects.requireNonNull(tip(remote.repository(), target))
+                            .name(), "the stage operation saved in the reopened document"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-18: reopen-on-save names a state of the workflow that is not finalized")
     void optionInTheWorkflowFile() {
         assertAll(
+                () -> assertEquals("workflows/w.yaml: transitions[6].mechanism: with reopen-on-save, a save of a"
+                                + " finalized document enters a state that is not finalized",
+                        detail(REOPENING.replace("from: approved, to: draft",
+                                "from: approved, to: approved, mechanism: save")), "a save that stays finalized"),
                 () -> assertEquals("workflows/w.yaml: reopen-on-save: names no state of the workflow",
                         detail("reopen-on-save: archived\n" + WORKFLOW), "an unknown state"),
                 () -> assertEquals("workflows/w.yaml: reopen-on-save: a finalized state",

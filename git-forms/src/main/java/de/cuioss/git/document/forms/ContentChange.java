@@ -67,13 +67,15 @@ final class ContentChange {
      * @param directory    the directory of the document or entry
      * @param documentPath the path of its {@value DocumentLayout#DOCUMENT_FILE}
      * @param written      the content of that file as the step writes it
+     * @param generated    whether the kind generates the output file, which is then no content
      * @return whether the attempt changes content
      */
-    static boolean of(SaveStep.Attempt attempt, String directory, String documentPath, byte[] written) {
+    static boolean of(SaveStep.Attempt attempt, String directory, String documentPath, byte[] written,
+            boolean generated) {
         Function<String, Optional<byte[]>> produced = path -> path.equals(documentPath) ? Optional.of(written)
                 : attempt.content(path);
         return between(new Side(attempt.tipBlobIds(directory), attempt::tipContent),
-                new Side(attempt.blobIds(directory), produced), directory, documentPath);
+                new Side(attempt.blobIds(directory), produced), directory, documentPath, generated);
     }
 
     /**
@@ -83,17 +85,19 @@ final class ContentChange {
      * @param after        the files after
      * @param directory    the directory of the document or entry
      * @param documentPath the path of its {@value DocumentLayout#DOCUMENT_FILE}
+     * @param generated    whether the kind generates the output file, which is then no content; the output file of a
+     *                     kind without a template is a file like any other
      * @return whether the content differs
      */
-    static boolean between(Side before, Side after, String directory, String documentPath) {
+    static boolean between(Side before, Side after, String directory, String documentPath, boolean generated) {
+        @Nullable String output = generated ? directory + "/" + DocumentLayout.OUTPUT_FILE : null;
         Optional<byte[]> document = before.content().apply(documentPath);
         if (document.isEmpty()) {
-            return !after.blobIds().isEmpty() || after.content().apply(documentPath).isPresent();
+            return created(after, documentPath, output);
         }
         if (!sameData(document, after.content().apply(documentPath), Reserved.KIND_KEY, Reserved.STATE_KEY)) {
             return true;
         }
-        String output = directory + "/" + DocumentLayout.OUTPUT_FILE;
         String parts = directory + "/" + DocumentLayout.PARTS_DIRECTORY + "/";
         Set<String> paths = new LinkedHashSet<>(before.blobIds().keySet());
         paths.addAll(after.blobIds().keySet());
@@ -108,6 +112,20 @@ final class ContentChange {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether a document or entry that did not exist is created with content: with a file beside its
+     * {@value DocumentLayout#DOCUMENT_FILE} and its generated output, or with more in that file than the kind and the
+     * state the library writes. A file that is no mapping counts as content.
+     */
+    private static boolean created(Side after, String documentPath, @Nullable String output) {
+        if (after.blobIds().keySet().stream().anyMatch(path -> !path.equals(documentPath) && !path.equals(output))) {
+            return true;
+        }
+        Optional<byte[]> document = after.content().apply(documentPath);
+        @Nullable Map<String, @Nullable Object> data = data(document, Reserved.KIND_KEY, Reserved.STATE_KEY);
+        return document.isPresent() && (data == null || !data.isEmpty());
     }
 
     /** Whether two YAML files hold the same data once the named keys of {@code gdr} are left out of both. */

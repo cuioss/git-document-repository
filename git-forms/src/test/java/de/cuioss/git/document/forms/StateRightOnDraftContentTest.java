@@ -221,6 +221,24 @@ class StateRightOnDraftContentTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5: a new document performed without edits and without a draft holds no content: the right"
+            + " of the state is not asked, and the save is not refused as content written meanwhile")
+    void newDocumentWithoutContent(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var key = document();
+        var check = new Recording(Map.of("edit", AccessResult.DENIED));
+        try (var fixture = open(remote, check)) {
+            var created = perform(fixture, key, "submit");
+
+            assertAll(
+                    () -> assertEquals(List.of("submit"), check.rights(), "the right of the transition alone"),
+                    () -> assertEquals(FormsOutcome.STAGES_OPEN, created.outcome(),
+                            "the save went on to its checks, which find the stage of a document without data open"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: content written into the draft after the check is not saved; the retry asks the right"
             + " of the state")
     void draftWrittenAfterTheCheckDoesNotSlipPast(@Remote LocalRemote remote) {

@@ -55,6 +55,8 @@ final class TransitionContext {
     /** The trailer of a version commit that names the full id of its finalized source commit, written by the store. */
     static final String SOURCE_COMMIT = "Source-Commit";
 
+    private static final String VALID_KEY = "a key holds a valid name segment";
+
     private final Definition definition;
     private final Repository repository;
     private final CloneReader clone;
@@ -124,7 +126,7 @@ final class TransitionContext {
             return FormsResult.ok(false);
         }
         String directory = Objects.requireNonNull(layout.directory(key.id()).value(),
-                "a key holds a valid name segment");
+                VALID_KEY);
         var after = clone.savedCommit(draft.get());
         Optional<String> start = clone.startCommit(named.value(), branchOf(key));
         if (start.isEmpty()) {
@@ -133,7 +135,8 @@ final class TransitionContext {
         var before = clone.savedCommit(start.get());
         return FormsResult.ok(ContentChange.between(
                 new ContentChange.Side(before.blobIds(directory), before::content),
-                new ContentChange.Side(after.blobIds(directory), after::content), directory, documentPath(key)));
+                new ContentChange.Side(after.blobIds(directory), after::content), directory, documentPath(key),
+                output.generates()));
     }
 
     /**
@@ -189,7 +192,7 @@ final class TransitionContext {
      * @return the repository-relative path of {@value DocumentLayout#DOCUMENT_FILE} in its directory
      */
     String documentPath(DocumentKey key) {
-        return Objects.requireNonNull(layout.document(key.id()).value(), "a key holds a valid name segment");
+        return Objects.requireNonNull(layout.document(key.id()).value(), VALID_KEY);
     }
 
     /**
@@ -462,7 +465,7 @@ final class TransitionContext {
                     && Arrays.equals(finalized.get(), saved.get()));
         }
         String directory = Objects.requireNonNull(layout.directory(key.id()).value(),
-                "a key holds a valid name segment");
+                VALID_KEY);
         GitResult<List<GitCommitInfo>> history = reader.history(repository, savedCommitId, directory, 1);
         if (!history.isOk()) {
             return FormsResult.passOn(StoreResult.passOn(history));

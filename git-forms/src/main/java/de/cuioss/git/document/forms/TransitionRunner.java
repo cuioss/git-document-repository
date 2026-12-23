@@ -204,7 +204,8 @@ final class TransitionRunner {
         boolean verify = required.stepUp();
         var selfLoop = new Transition(operation.label(), state, state, Mechanism.SAVE, verify, required.right());
         String mechanism = Mechanism.SAVE.fileName();
-        Optional<TransitionGuards.Refused> barred = context.guards().frozen(state)
+        Optional<TransitionGuards.Refused> barred = context.guards().frozenIn(state)
+                .or(() -> context.guards().finalizedBeforeReopening(state))
                 .or(() -> TransitionGuards.reviewedForm(change.reviewedCommitId(), Mechanism.SAVE));
         if (barred.isPresent()) {
             return report(mechanism, TransitionOutcomes.notPerformed(barred.get().result()));
@@ -279,7 +280,7 @@ final class TransitionRunner {
                     transition.stepUp(), transition.mechanism() == Mechanism.FINALIZE,
                     Boolean.TRUE.equals(granted.value()), Boolean.TRUE.equals(samePerson.value())));
         }
-        boolean frozen = context.guards().frozen(state).isPresent();
+        boolean frozen = context.guards().frozenIn(state).isPresent();
         return FormsResult.ok(new PossibleTransitions(state, !frozen && Boolean.TRUE.equals(editable.value()), frozen,
                 entries));
     }
@@ -500,7 +501,7 @@ final class TransitionRunner {
      */
     private Resolution resume(Invocation caller, Sought sought, FormsResult<Transition> found) {
         String state = sought.state();
-        Result notResumed = context.guards().frozen(state)
+        Result notResumed = context.guards().frozenIn(state)
                 .map(frozen -> TransitionOutcomes.notPerformed(frozen.result()))
                 .orElseGet(() -> TransitionOutcomes.notPerformed(found));
         Optional<Transition> resumable = context.resumable(sought.transition(), state);

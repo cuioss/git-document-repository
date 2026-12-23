@@ -118,6 +118,8 @@ final class TransitionStep implements SaveStep {
 
     private static final CounterCodec COUNTER = new CounterCodec();
 
+    private static final String NAME_SEGMENT = "a key is a name segment";
+
     /** The outcome the directory passes on for a pseudonym without entry. */
     private static final StoreResult.Outcome NO_ENTRY = new StoreResult.PassedOn(GitOutcome.NOT_FOUND);
 
@@ -207,7 +209,7 @@ final class TransitionStep implements SaveStep {
         if (!current.isOk()) {
             return refuse(current.outcome(), Objects.requireNonNull(current.detail()), null);
         }
-        Optional<TransitionGuards.Refused> frozen = guarded.guards().frozen(Objects.requireNonNull(current.value()));
+        Optional<TransitionGuards.Refused> frozen = guarded.guards().frozenIn(Objects.requireNonNull(current.value()));
         if (frozen.isPresent()) {
             return refuse(frozen.get().outcome(), frozen.get().detail(), null);
         }
@@ -219,9 +221,9 @@ final class TransitionStep implements SaveStep {
             return refuse(written.outcome(), Objects.requireNonNull(written.detail()), null);
         }
         byte[] content = Objects.requireNonNull(written.value());
-        String directory = Objects.requireNonNull(output.layout().directory(unit).value(), "a key is a name segment");
+        String directory = Objects.requireNonNull(output.layout().directory(unit).value(), NAME_SEGMENT);
         Optional<TransitionGuards.Refused> guard = guarded.guards().attempt(guarded.call(), attempt,
-                ContentChange.of(attempt, directory, documentPath, content));
+                ContentChange.of(attempt, directory, documentPath, content, output.generates()));
         if (guard.isPresent()) {
             return refuse(guard.get().outcome(), guard.get().detail(), null);
         }
@@ -319,7 +321,7 @@ final class TransitionStep implements SaveStep {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                     counterPath + ": behind the entries of the collection", null);
         }
-        String draftDirectory = Objects.requireNonNull(layout.directory(unit).value(), "a key is a name segment");
+        String draftDirectory = Objects.requireNonNull(layout.directory(unit).value(), NAME_SEGMENT);
         List<GitTreeEdit> further = new ArrayList<>();
         further.add(new GitTreeEdit.Delete(documentPath));
         further.add(new GitTreeEdit.Put(counterPath, COUNTER.encode(next)));
@@ -498,7 +500,7 @@ final class TransitionStep implements SaveStep {
      * @return the refusal, or empty when the entries and the files match
      */
     private Optional<Refusal> checkAttachments(Map<String, @Nullable Object> values, Attempt attempt, String name) {
-        String directory = Objects.requireNonNull(output.layout().directory(name).value(), "a key is a name segment")
+        String directory = Objects.requireNonNull(output.layout().directory(name).value(), NAME_SEGMENT)
                 + "/" + DocumentLayout.FILES_DIRECTORY;
         Map<String, GitTreeEdit.Mode> files = new LinkedHashMap<>();
         attempt.modes(directory).forEach((path, mode) -> files.put(path.substring(directory.length() + 1), mode));
