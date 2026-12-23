@@ -127,7 +127,7 @@ class WorkflowFormatTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a key that starts with x- is kept for the application in every mapping, with any value")
+    @DisplayName("GDR-FORMS-5: a key that starts with x- is kept for the application in every mapping but a condition")
     void applicationKeys() {
         var workflow = WorkflowTest.workflow("""
                 x-version: 3
@@ -180,6 +180,8 @@ class WorkflowFormatTest {
                         "states[0].notify: not <team>/<role>"),
                 Arguments.of("states: [{ name: a, notify: 1 }]\ntransitions: []",
                         "states[0].notify: not a non-blank string"),
+                Arguments.of(states + "transitions: []\ndeadlines: [{ state: draft, within: P1D, "
+                        + "when: { field: /a, equals: b, x-note: c } }]", "deadlines[0].when: unknown key"),
                 Arguments.of(states + "transitions: [{ id: gdr-create, from: draft, to: done }]",
                         "transitions[0].id: the prefix gdr- is reserved"),
                 Arguments.of(states + "transitions: [{ id: \"a b\", from: draft, to: done }]",

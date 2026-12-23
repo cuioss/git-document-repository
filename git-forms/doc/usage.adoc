@@ -190,7 +190,7 @@ of the format `gdr-person` (see _Name persons in a document_ below); it must ans
 does, because it is asked while a save holds the store's locks. The verifier may be `null` only when no transition and
 no stage operation of the workflow requires identity verification. The default workflow requires it on `approve` and
 `supersede`. The access check may be `null` only when the workflow declares no right; the constructor without it is
-for such a workflow (`DocumentTransitionsTest.open`). A `null` where the workflow needs one is an
+for such a workflow (`IdentityVerificationTest`). A `null` where the workflow needs one is an
 `IllegalArgumentException`.
 . On shutdown, close the index, the clone and the writer, in that order (`DocumentTransitionsTest.Fixture#close`). Close
   the clone only when the application opened it itself, as above: a handle from `writer.repository()` belongs to the
@@ -246,8 +246,8 @@ transitions:
     step-up: true
 ----
 
-Source: the test resource `test-note-workflow.yaml`, parsed unchanged by `WorkflowApplicationFileTest`; it is a copy
-of the workflow of the category `test-note` of `cuioss/Audit-Notary` at commit `724264a`. No state of this file is
+Source: the test resource `test-note-workflow.yaml`, parsed unchanged by `WorkflowApplicationFileTest`, which names
+where the file was copied from. No state of this file is
 marked `finalized`, so both transitions are on `save` and `test-note.release` creates no version. To create one,
 write the state as `- { name: released, finalized: true }`, or declare `mechanism: finalize` on the transition.
 
@@ -272,11 +272,12 @@ else `save`
 only
 |transition |`right` |the right a caller needs to perform the transition
 |stage |`complete`, `reopen` |each a mapping with the optional `step-up` (default `false`) and `right`
-|every mapping |`x-…` |a key of the application: accepted with any value and never read
+|root, state, transition, deadline, stage, stage operation |`x-…` |a key of the application: accepted with any
+value and never read. A condition (`when`) takes none
 |===
 
 Every other key is refused when the file is loaded, as the passed-on `MALFORMED` naming the file, the key path and
-the rule (`workflows/approval.yaml: transitions[0]: unknown key`). Source: `WorkflowFormatTest`.
+the rule (`workflows/approval.yaml: transitions[0]: unknown key`). Source: `WorkflowFormatTest` and `WorkflowTest`.
 
 A right is a name `git-forms` passes to the application's `AccessCheck` and never interprets
 (xref:extending.adoc#_the_access_check[Extending `git-forms`, The access check]). The check is asked for the right
@@ -299,7 +300,8 @@ Source: `PossibleTransitionsTest#initialState`. The answer holds the current sta
 content, and every transition the workflow has from that state, in file order. A transition whose right the check
 denied is listed with `granted()` `false`, so a user interface shows it disabled with its reason. The call writes
 nothing. It asks the access check once per distinct right; a check that cannot decide ends it as the passed-on
-`UNAVAILABLE`. `granted()` covers the right only: a transition can still be refused for the data when it is performed.
+`UNAVAILABLE`. `granted()` covers the right of the transition only: a call with edits also needs `editable()`, and a
+transition can still be refused for the data when it is performed.
 
 === Perform a transition
 

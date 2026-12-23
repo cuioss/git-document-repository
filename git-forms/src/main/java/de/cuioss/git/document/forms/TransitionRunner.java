@@ -44,7 +44,7 @@ import org.jspecify.annotations.Nullable;
  * The run of one transition of {@link DocumentTransitions}: the collection check of the key, the resolution of the
  * pseudonym, the freeze and syntax check of the attestation ({@link TransitionCall#freeze}), the current state, the
  * lookup of the transition in that state, the resumption of a finalize transition whose finalize did not complete (a
- * transition on {@code finalize} of that name whose {@code to} is the current state, checked after a fetch of the
+ * transition on {@code finalize} of that id whose {@code to} is the current state, checked after a fetch of the
  * writer, so the clone mirrors the remote's versions, and only when no version holds the saved tip,
  * {@link TransitionContext#tipWithoutVersion}, and its state was entered from the transition's {@code from},
  * {@link TransitionContext#enteredFrom}), the calls of the {@link AccessCheck} for the rights the workflow declares
@@ -367,7 +367,7 @@ final class TransitionRunner {
      * @param state        the current state
      * @param found        the failed lookup of the transition in the current state
      * @return {@link Allowed} with the finalize transition, the tip without a version and whether it was verified;
-     *         otherwise {@link Ended} with the lookup failure when no finalize transition of that name leads to the
+     *         otherwise {@link Ended} with the lookup failure when no finalize transition of that id leads to the
      *         state, no tip without a version exists or its state was not entered from {@code from}, the refusal of the
      *         access check or of the verification, the passed-on failure of the fetch or of the history, the failed state read of the file of
      *         the tip or of an older revision of it ({@link TransitionStep#readState}), checked before the entering of

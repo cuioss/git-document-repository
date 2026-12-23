@@ -153,8 +153,9 @@ transitions:
 * `notify: <team>/<role>` on a state names the holders of a role a document in that state is brought to. `git-forms`
   exposes it and never interprets it; the module that sends messages reads it
   (xref:0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]).
-* A key that starts with `x-` is the application's, in every mapping of the file; the library reads none. Every
-  other unknown key is refused when the file is loaded.
+* A key that starts with `x-` is the application's, in the root and in the mapping of a state, a transition, a
+  deadline, a stage and a stage operation; the library reads none. Every other unknown key is refused when the file
+  is loaded. A condition (`when`) is of the library's condition language and takes no such key.
 
 === Rights are declared and asked, never decided
 

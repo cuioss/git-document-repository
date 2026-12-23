@@ -213,7 +213,7 @@ class AccessCheckTest {
         inReview(remote, key);
         List<String> order = new ArrayList<>();
         var check = new Recording(Map.of(), order);
-        IdentityVerifier verifier = request -> {
+        IdentityVerifier verifier = _ -> {
             order.add("identity");
             return VerificationResult.VERIFIED;
         };
@@ -273,8 +273,10 @@ class AccessCheckTest {
         try (var fixture = open(remote, throwing)) {
             value(fixture.writer().fetch());
 
+            List<GitTreeEdit> noEdits = List.of();
+
             var thrown = assertThrows(IllegalStateException.class,
-                    () -> fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
+                    () -> fixture.perform(AUTHOR, ATTESTATION, key, "approve", noEdits));
 
             assertAll(
                     () -> assertSame(failure, thrown, "the exception of the check, not a wrapper"),

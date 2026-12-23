@@ -2066,8 +2066,8 @@ range of `OffsetDateTime`; any other period is `MALFORMED` naming the key at con
 |`commit.email` |boolean, default `false`: whether author and committer of every commit `git-store` writes carry an
 e-mail address (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3], <<GDR-STORE-8>>)
 |`commit.required-trailers` |list of trailer keys, default none: the keys every save and version commit must carry,
-at most 32 distinct ones, none of the reserved `Actor`, `Identity-Verification` and `Source-Commit`, ignoring case
-(<<GDR-STORE-13>>)
+at most 32 distinct ones, none of the reserved `Actor`, `Transition`, `Stage`, `Identity-Verification` and
+`Source-Commit`, ignoring case (<<GDR-STORE-13>>)
 |`fetch.interval` |required; ISO 8601 duration of the periodic fetch
 |`signing.key-source`, `signing.key` |the commit-signing key; source default `file`
 |`signing.allowed-signers` |required for verification; public commit-signing keys with validity periods and optional

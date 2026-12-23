@@ -44,10 +44,12 @@ import java.util.Objects;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
+import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.Trailer;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import org.eclipse.jgit.lib.ObjectId;
@@ -101,6 +103,22 @@ class OperationTrailerTest {
     private static List<GitTreeEdit> complete(DocumentKey key) {
         return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", null)),
                 new GitTreeEdit.Put(directory(key) + "narrative/summary.adoc", bytes("A summary.\n")));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: an operation the caller wraps its attestation in is replaced by the transition performed")
+    void callerOperationIsReplaced(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var forged = Attestation.operation(ATTESTATION, new Trailer(Attestation.TRANSITION, "approve"));
+        try (var fixture = open(remote, Workflow.defaultWorkflow(), new TestSigning(Integer.MAX_VALUE))) {
+            performed(fixture.perform(AUTHOR, forged, key, "submit", complete(key)));
+
+            var saved = trailers(remote.repository(), tip(remote.repository(), StoreReferences.target(key)));
+
+            assertEquals(List.of(ACTOR, "Transition: submit", ATTESTATION_LINE), saved,
+                    "the transition performed, not the one the caller named");
+        }
     }
 
     @Test

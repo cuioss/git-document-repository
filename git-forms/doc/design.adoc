@@ -24,8 +24,8 @@ its only module dependency. It holds:
 Its closed outcome list is `FormsOutcome`, its result `FormsResult`, and it has its own log messages
 (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3],
 xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of `FormsOutcome`:
-`OK`, `INVALID`, `MANDATORY_FIELDS_MISSING`, `MISMATCH`, `TRANSITION_REFUSED`, `IDENTITY_NOT_VERIFIED`,
-`SAVED_NOT_FINALIZED` and `STAGES_OPEN`. It passes on the outcomes of the store, `MALFORMED` among them. Every
+`OK`, `INVALID`, `MANDATORY_FIELDS_MISSING`, `MISMATCH`, `TRANSITION_REFUSED`, `ACCESS_DENIED`,
+`IDENTITY_NOT_VERIFIED`, `SAVED_NOT_FINALIZED` and `STAGES_OPEN`. It passes on the outcomes of the store, `MALFORMED` among them. Every
 requirement <<GDR-FORMS-1>> to <<GDR-FORMS-9>> and <<GDR-FORMS-13>> to <<GDR-FORMS-16>> is implemented;
 xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10] to
 xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12] stay design.
@@ -1014,8 +1014,9 @@ is unrelated to the draft references of `git-store`, which hold intermediate sav
 One file serves the library and the application
 (xref:../../doc/adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016]):
 the library reads the keys below, and every key that starts with `x-` is kept for the application. Such a key is
-accepted with any value, in the root and in every mapping of the file (a state, a transition, a deadline, a stage, a
-stage operation), and the library reads none. Every other unknown key is refused.
+accepted with any value, in the root and in the mapping of a state, a transition, a deadline, a stage and a stage
+operation, and the library reads none. Every other unknown key is refused. A condition (`when`) is of the condition
+language (<<GDR-FORMS-6>>) and takes no key of the application.
 
 `Workflow.parse(path, content)` reads a workflow file of at most 1 MiB through the `YamlReader` of <<GDR-FORMS-1>>,
 with its bounds. `Workflow.defaultWorkflow()` is the example above, available without a file. The file holds:
@@ -1072,10 +1073,8 @@ currentState)` returns the transition or `TRANSITION_REFUSED`: `transition: not 
 `transition: not allowed in the current state` when its `from` is not the current state.
 
 Tests: `WorkflowTest`, `WorkflowFormatTest` (the format, one row per refusal) and `WorkflowApplicationFileTest`, which
-parses the workflow file of the application unchanged. Its resource `test-note-workflow.yaml` is a copy of the
-workflow of the kind `note` of the category `test-note` of Audit-Notary (`note/workflow.yaml` in
-`web-mock/src/main/resources/scenarios/data/admin-category-test-note.json`, commit `724264a` of
-`cuioss/Audit-Notary`).
+parses a workflow file of the application unchanged. Its resource `test-note-workflow.yaml` is a copy of that file;
+the test names the repository, the path and the commit it was copied from.
 
 === Performing a Transition
 
@@ -1346,8 +1345,10 @@ service. A user without the right is therefore never asked to verify their ident
   rights are the same name, the check is asked once.
 
 A transition, an operation or a state without a right asks nothing and stays open to every caller. The call of a
-transition that is refused in the current state, or of a stage the workflow does not have, ends as
-`TRANSITION_REFUSED` before the check.
+transition or a stage the workflow does not have ends as `TRANSITION_REFUSED` before the check. So does the call of
+a transition the current state does not allow, unless it is a finalize transition that leads to the current state:
+the resume rule asks the right of that transition before it decides whether a finalize is left to resume
+(<<GDR-FORMS-5>>).
 
 *Attached files.* `Attachments.attach` and `detach` change the content of a document, so each asks the right of the
 document's current state on every call, before the content is read and before anything is written (<<attached-files>>).
@@ -1380,8 +1381,10 @@ It returns a `FormsResult` of the record `PossibleTransitions(state, editable, t
 
 The query resolves the caller's pseudonym, reads the state and asks the check once per distinct right, first the
 right of the state, then the rights of the transitions in file order. It writes nothing, fetches nothing, calls no
-verifier and logs nothing. `granted` says nothing about the state of the data: a granted transition can still be
-refused for a missing mandatory field or an open stage when it is performed. A finalize left incomplete
+verifier and logs nothing. `granted` covers the right of the transition only. A transition performed with edits also
+needs the right of the state, which `editable` answers, so a granted transition of a state that is not editable is
+denied when its call carries edits. `granted` says nothing about the state of the data either: a granted transition
+can still be refused for a missing mandatory field or an open stage when it is performed. A finalize left incomplete
 (<<GDR-FORMS-5>>, the resume rule) is not listed, since its `from` is no longer the current state.
 
 A non-success ends the query without a list: the directory's outcome for a caller without a pseudonym, the failure of
@@ -1402,7 +1405,9 @@ transition or stage operation wrote a commit, without a comparison of states.
 `TransitionCall.commitAttestation()` wraps the frozen attestation with `Attestation.operation` of `git-store`, which
 checks the trailer as the store checks every trailer; the id and the stage name satisfy that check by the form
 `Workflow.parse` requires of them (<<GDR-FORMS-5>>). The store reserves both keys: an attestation of the application
-that uses `Transition` or `Stage` is `MALFORMED`, so the trailer of a commit is always the library's. The trailer is
+that uses `Transition` or `Stage` is `MALFORMED`, so the trailer of a commit is always the library's. An operation
+the caller wraps its own attestation in is not carried: the call freezes the trailers of the attestation and names
+the transition it performs (`OperationTrailerTest#callerOperationIsReplaced`). The trailer is
 written on the save commit, on the second save that rewrites a stale output, on the version commit of a finalize and
 on the version commit of a resumed finalize, which carries the id of the resumed transition. The draft commit of an
 `intermediate-save` and every draft a transition writes before its save carry none: a draft is not a save.
@@ -1801,8 +1806,8 @@ transitions:
   - { id: approve, from: review, to: approved, step-up: false }
 ----
 
-The example deviates from the default both ways: submission into review requires identity verification, approval
-does not. The workflow decides only where verification is required; how the identity is verified is the application's
+The example, over the states of the default workflow, deviates from the default both ways: submission into review
+requires identity verification, and approval, a finalize, does not. The workflow decides only where verification is required; how the identity is verified is the application's
 decision
 (xref:../../doc/adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
 

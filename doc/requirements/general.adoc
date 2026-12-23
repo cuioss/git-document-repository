@@ -204,6 +204,8 @@ exactly its constants:
 (xref:git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2])
 |`MISMATCH` |mismatch |check of the generated output
 |`TRANSITION_REFUSED` |transition refused |workflow
+|`ACCESS_DENIED` |access denied |a transition, a stage operation or a change of content whose right the application's
+access check denies (xref:git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5])
 |`IDENTITY_NOT_VERIFIED` |identity not verified |a transition that requires identity verification, when the
 application's verifier returns not verified (xref:git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7])
 |`SAVED_NOT_FINALIZED` |saved, not finalized |transition on `finalize` whose finalize completed only an earlier one

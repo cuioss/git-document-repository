@@ -54,8 +54,8 @@ Login-Time: 2026-11-12T14:03:11Z
 Identity-Verification: performed <4>
 ----
 <1> The pseudonym from the person directory, written by the store.
-<2> The transition of the workflow the commit belongs to, written by `git-forms`; a stage operation writes
-    `Stage: <stage> complete` or `Stage: <stage> reopen` instead
+<2> The transition of the workflow the commit belongs to, named by `git-forms` and written by the store; a stage
+    operation gives `Stage: <stage> complete` or `Stage: <stage> reopen` instead
     (xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
 <3> The application's attestation, here two example keys, written verbatim and in order; the libraries check only
     their syntax.

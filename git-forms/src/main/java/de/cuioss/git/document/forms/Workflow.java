@@ -43,7 +43,8 @@ import org.jspecify.annotations.Nullable;
  * The workflow of a kind of document (GDR-FORMS-5, GDR-FORMS-7): its states, the allowed transitions between them,
  * each on a mechanism of the store, and its deadlines. One file serves the library and the application: the library
  * reads the keys below, and every key that starts with {@code x-} is kept for the application, in the root and in
- * every mapping of the file; the library accepts such a key with any value and reads none.
+ * the mapping of a state, a transition, a deadline, a stage and a stage operation; the library accepts such a key with
+ * any value and reads none. A condition ({@code when}) is of the condition language and takes no such key.
  * <p>
  * The workflow file holds these keys:
  * <ul>
@@ -176,16 +177,16 @@ public final class Workflow {
 
     private final Map<String, State> statesByName;
     private final List<String> stateNames;
-    private final String initial;
+    private final String initialState;
     private final Map<String, Transition> transitionsById;
     private final List<Deadline> declaredDeadlines;
     private final List<Stage> declaredStages;
 
-    private Workflow(Map<String, State> states, String initial, Map<String, Transition> transitions,
+    private Workflow(Map<String, State> states, String initialState, Map<String, Transition> transitions,
             List<Deadline> deadlines, List<Stage> stages) {
         this.statesByName = states;
         this.stateNames = List.copyOf(states.keySet());
-        this.initial = initial;
+        this.initialState = initialState;
         this.transitionsById = transitions;
         this.declaredDeadlines = List.copyOf(deadlines);
         this.declaredStages = List.copyOf(stages);
@@ -238,7 +239,7 @@ public final class Workflow {
     private static Workflow workflow(Map<String, @Nullable Object> root) {
         Map<String, @Nullable Object> keys = mapping(root, "the root", WORKFLOW_KEYS);
         Map<String, State> states = states(list(require(keys, STATES, STATES), STATES));
-        String initial = keys.containsKey(INITIAL) ? initial(keys, states) : states.keySet().iterator().next();
+        String first = keys.containsKey(INITIAL) ? initial(keys, states) : states.keySet().iterator().next();
         Map<String, Transition> transitions = new LinkedHashMap<>();
         List<?> declared = list(require(keys, TRANSITIONS, TRANSITIONS), TRANSITIONS);
         for (int index = 0; index < declared.size(); index++) {
@@ -256,7 +257,7 @@ public final class Workflow {
             }
         }
         List<Stage> stages = keys.containsKey(STAGES) ? stages(list(require(keys, STAGES, STAGES), STAGES)) : List.of();
-        return new Workflow(states, initial, transitions, deadlines, stages);
+        return new Workflow(states, first, transitions, deadlines, stages);
     }
 
     /** The declared initial state, which names a state of the workflow. */
@@ -360,7 +361,7 @@ public final class Workflow {
             after.put(stage.name(), stage.after());
             unsettled.put(stage.name(), stage.after().size());
             for (String predecessor : stage.after()) {
-                successors.computeIfAbsent(predecessor, name -> new ArrayList<>()).add(stage.name());
+                successors.computeIfAbsent(predecessor, _ -> new ArrayList<>()).add(stage.name());
             }
         }
         ArrayDeque<String> ready = new ArrayDeque<>();
@@ -731,7 +732,7 @@ public final class Workflow {
      * @return the initial state
      */
     public String initialState() {
-        return initial;
+        return initialState;
     }
 
     /**

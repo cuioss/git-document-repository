@@ -194,6 +194,9 @@ public final class DocumentTransitions {
     /** The name of the receipt argument in its null check. */
     private static final String RECEIPT = "receipt";
 
+    /** The name of the argument that holds the caller, for a {@code NullPointerException}. */
+    private static final String CALLER_ARGUMENT = "caller";
+
     private final TransitionRunner runner;
 
     /**
@@ -398,7 +401,7 @@ public final class DocumentTransitions {
     public Result perform(Caller caller, Attestation attestation, DocumentKey key, String transition, Change change,
             SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
-        Objects.requireNonNull(caller, "caller");
+        Objects.requireNonNull(caller, CALLER_ARGUMENT);
         Objects.requireNonNull(attestation, "attestation");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(transition, "transition");
@@ -564,7 +567,7 @@ public final class DocumentTransitions {
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
     public FormsResult<PossibleTransitions> possible(Caller caller, DocumentKey key) {
-        Objects.requireNonNull(caller, "caller");
+        Objects.requireNonNull(caller, CALLER_ARGUMENT);
         Objects.requireNonNull(key, "key");
         return runner.possible(caller, key);
     }
@@ -572,7 +575,7 @@ public final class DocumentTransitions {
     private Result operate(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change,
             TransitionCall.Operation operation, SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
-        Objects.requireNonNull(caller, "caller");
+        Objects.requireNonNull(caller, CALLER_ARGUMENT);
         Objects.requireNonNull(attestation, "attestation");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(stage, "stage");

@@ -83,8 +83,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   the declaration available and must not interpret it.
 * A transition, a stage operation and a state may each declare a right, a name the library never interprets. The
   library must ask the application's access check for a declared right: for the right of a transition or stage
-  operation on every call of it, and for the right of the current state on every call that changes the content of the
-  document, attaching and detaching a file included. It must ask before the identity verification
+  operation on every call of it, and for the right of the current state on every such call that carries edits of the
+  caller and on every attaching and detaching of a file. It must ask before the identity verification
   (<<GDR-FORMS-7>>) and before any write. A denial must end the call with the outcome access denied; an undecided
   check must never count as a denial. A workflow that declares a right must not be usable without an access check.
 * The library must answer, for a document and a user, the transitions the workflow allows from the document's current
