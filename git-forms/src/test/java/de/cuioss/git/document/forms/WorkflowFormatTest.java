@@ -160,6 +160,9 @@ class WorkflowFormatTest {
         return Stream.of(
                 Arguments.of(states + "initial: other\ntransitions: []", "initial: names no state of the workflow"),
                 Arguments.of(states + "initial: 1\ntransitions: []", "initial: not a non-blank string"),
+                Arguments.of(states + "initial: \" \"\ntransitions: []", "initial: not a non-blank string"),
+                Arguments.of("states: [{ name: a, 2: b }]\ntransitions: []",
+                        "line 1, column 21: a key that is not a string"),
                 Arguments.of(states + "transitions: []\nextra: 1", "the root: unknown key"),
                 Arguments.of(states + "transitions: []\nX-upper: 1", "the root: unknown key"),
                 Arguments.of("states: [{ finalized: true }]\ntransitions: []", "states[0].name: missing key"),
@@ -186,6 +189,8 @@ class WorkflowFormatTest {
                         "transitions[0].id: the prefix gdr- is reserved"),
                 Arguments.of(states + "transitions: [{ id: \"a b\", from: draft, to: done }]",
                         "transitions[0].id: whitespace, a control character or more than 255 characters"),
+                Arguments.of(states + "transitions: [{ id: \"a\\u00A0b\", from: draft, to: done }]",
+                        "transitions[0].id: whitespace, a control character or more than 255 characters"),
                 Arguments.of(states + "transitions: [{ id: \"a\\u0085b\", from: draft, to: done }]",
                         "transitions[0].id: whitespace, a control character or more than 255 characters"),
                 Arguments.of(states + "transitions: [{ id: \"a\\u202Eb\", from: draft, to: done }]",
@@ -209,7 +214,7 @@ class WorkflowFormatTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: an id of 255 characters and one with the prefix inside are accepted")
+    @DisplayName("GDR-FORMS-5: an id of 255 characters, one with the prefix inside and one of letters beyond ASCII are accepted")
     void acceptedIds() {
         var longest = "a".repeat(Workflow.MAX_NAME_LENGTH);
         var workflow = WorkflowTest.workflow("""
@@ -217,10 +222,11 @@ class WorkflowFormatTest {
                 transitions:
                   - { id: %s, from: draft, to: done }
                   - { id: note.gdr-create, from: draft, to: done }
+                  - { id: "pr\u00FCfung.\u4E2D", from: draft, to: done }
                 """.formatted(longest));
 
-        assertEquals(List.of(longest, "note.gdr-create"), workflow.transitions().stream().map(Transition::id).toList(),
-                "both ids");
+        assertEquals(List.of(longest, "note.gdr-create", "pr\u00FCfung.\u4E2D"),
+                workflow.transitions().stream().map(Transition::id).toList(), "the three ids");
     }
 
     @Test

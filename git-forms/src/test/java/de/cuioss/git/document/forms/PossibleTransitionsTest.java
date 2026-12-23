@@ -172,6 +172,23 @@ class PossibleTransitionsTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5: a check that cannot decide the right of the state ends the query as UNAVAILABLE")
+    void unavailableStateRight(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var check = new Recording(Map.of("edit", AccessResult.UNAVAILABLE));
+        try (var fixture = open(temp, remote, check)) {
+            var possible = fixture.transitions().possible(AUTHOR, key);
+
+            assertAll(
+                    () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.UNAVAILABLE,
+                            "access: the check could not decide")), possible, "passed on, no partial answer"),
+                    () -> assertEquals(List.of("edit"), check.rights(),
+                            "the query ends with the right of the state, no transition is asked"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: a caller without a pseudonym and an unreadable state are passed on, the check not asked")
     void failuresBeforeTheCheck(@Remote LocalRemote remote) {
         var main = seedMain(remote);
