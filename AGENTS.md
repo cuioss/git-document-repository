@@ -135,13 +135,15 @@ refusal `InCoreMerger.attempt` maps), and `StoreIndex.snapshot` of a malformed c
 truncated tree is the passed-on `FAILED`; `StoreEvents.Emission`
 emits an operation's updates however it ends. A callback exception still propagates, but its effects are contained:
 `SaveReceipt`, passed to an overload of `save` and `finalizeVersion`, holds the commit and the version a call wrote
-even when a contributor or listener throws; an index holds a contributor failure to its document, skips that
-document while its files and the commit of its source are unchanged (WARN `GIT_STORE-117`) and retries it once with
-every new commit of the source; a thread that holds the lock of the indexes never waits for the lock of a
+even when a contributor or listener throws; an index holds a contributor failure, of `contribute` or of `reads`, to
+its document, skips that document while its files and the commit of its source are unchanged (WARN `GIT_STORE-117`)
+and retries it once with every new commit of the source; a thread that holds the lock of the indexes never waits for the lock of a
 subscription, so a contributor and a listener that both call the writer cannot deadlock; a listener left
 uncalled receives the commit with a later save, finalize or fetch that moves a reference, also one made from within
 another listener's call, each other listener whose call an exception leaves and each newly failing document delaying it by at
-most one such operation, and a listener that keeps failing never keeps it from its commits; an exception of a listener
+most one such operation, and neither a listener nor a document that keeps failing keeps it from its commits: an
+operation whose refresh ends at a document the index already holds a failure of calls the listeners before that
+exception reaches its caller; an exception of a listener
 reached by an operation made from within another listener's call also leaves that call, unless that listener handles it;
 a schedule that ends logs `GIT_STORE-116` and `FetchSchedule.failure()` /
 `AnchorSchedule.failure()` return the exception. Log messages: `GitStoreLogMessages`. Details:

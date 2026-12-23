@@ -222,14 +222,14 @@ class SaveStepTest {
 
     /** The log records of the save, the class that runs the step. */
     private static List<LogRecord> saveRecords() {
-        return TestLoggerFactory.getTestHandler().getRecords().stream()
+        return List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
                 .filter(logRecord -> ExplicitSave.class.getName().equals(logRecord.getLoggerName())).toList();
     }
 
     /** Every text a captured log record carries: message, parameters and the chain of its throwable. */
     private static List<String> logTexts() {
         List<String> texts = new ArrayList<>();
-        for (LogRecord logRecord : TestLoggerFactory.getTestHandler().getRecords()) {
+        for (LogRecord logRecord : List.copyOf(TestLoggerFactory.getTestHandler().getRecords())) {
             texts.add(String.valueOf(logRecord.getMessage()));
             Object[] parameters = logRecord.getParameters();
             if (parameters != null) {

@@ -835,8 +835,10 @@ public final class StoreWriter implements AutoCloseable {
      * new commit of the branch, oldest first, after every save or finalize this writer pushed onto it and after every
      * fetch of this writer that moved it, on the thread of that operation, once it released every lock of the store
      * and every index over this writer was called. When an {@link IndexContributor} threw, an index may not hold the
-     * commit when the listener is called: an index whose refresh threw keeps its previous state until a later save, finalize or fetch
-     * refreshes it, and the document the contributor threw on keeps its previous entry while its content is unchanged.
+     * commit when the listener is called: an index whose refresh threw keeps its previous state until a later save,
+     * finalize or fetch refreshes it, and the document the contributor threw on keeps its previous entry until its
+     * content changes or a retry completes, the contributor being called for it again, once, with every new commit of
+     * its source.
      * The subscription starts at the tip the branch has in the clone
      * now, or at the tip of every branch of the clone when the branch does not exist yet; every commit reachable from
      * the branch and not from that start is delivered once, whatever order the events of concurrent operations arrive
@@ -850,7 +852,10 @@ public final class StoreWriter implements AutoCloseable {
      * subscription whose listener was not called, because another listener or an {@link IndexContributor} threw,
      * receives the commit with a later save, finalize or fetch of this writer that moves a reference, whichever branch
      * it moves, also one another listener makes from within its call; each other listener whose call an exception
-     * leaves and each document whose contributor newly fails can delay it by at most one such operation. An operation a
+     * leaves and each document whose contributor newly fails can delay it by at most one such operation, and a document
+     * whose contributor threw before delays it no further: an operation whose index refresh ends at such a document
+     * calls the listeners before that exception reaches its caller, an exception of a listener then being added to it
+     * as suppressed. An operation a
      * listener makes from within its call can call other listeners, those of the branches it moves and those it catches
      * up, but no listener whose call is in progress on that thread; an exception one of them throws ends that operation
      * and, unless the calling listener handles it, the calling listener's call, which then counts as a call left by an

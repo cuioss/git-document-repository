@@ -172,6 +172,25 @@ class AttestationTest {
         }
 
         @ParameterizedTest(name = "key {0}")
+        @ValueSource(strings = {"Transition", "transition", "TRANSITION"})
+        @DisplayName("GDR-STORE-13: the key Transition, in any case, is reserved")
+        void reservedTransition(String key) {
+            var other = valid(1);
+            var reserved = new Trailer(key, value());
+
+            assertMalformed("attestation: trailer 2: key reserved", of(other, reserved), other);
+        }
+
+        @ParameterizedTest(name = "key {0}")
+        @ValueSource(strings = {"Stage", "stage", "STAGE"})
+        @DisplayName("GDR-STORE-13: the key Stage, in any case, is reserved")
+        void reservedStage(String key) {
+            var reserved = new Trailer(key, value() + " complete");
+
+            assertMalformed("attestation: trailer 1: key reserved", of(reserved));
+        }
+
+        @ParameterizedTest(name = "key {0}")
         @ValueSource(strings = {"Identity-Verification", "identity-verification", "IDENTITY-VERIFICATION"})
         @DisplayName("GDR-STORE-13: the key Identity-Verification, in any case, is reserved")
         void reservedIdentityVerification(String key) {

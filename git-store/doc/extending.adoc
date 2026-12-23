@@ -213,8 +213,7 @@ does; a provider with images returns a stream the caller closes, bounded as the 
   `text` matches as the provider states and documents, with its bound; `binding` tells bound from unbound entries;
   `confirmedBefore` matches a bound member last confirmed before the date.
 * *A criterion it cannot evaluate* is `NOT_SUPPORTED` with a fixed detail, never an empty list: a provider that knows
-  no unbound entry answers `binding` `UNBOUND` so, one without tags a query whose tag criteria are not empty, as
-  `TestPersonDirectory.find` does for unbound entries.
+  no unbound entry answers `binding` `UNBOUND` so, one without tags a query whose tag criteria are not empty.
 * *A malformed or unknown criterion* is `MALFORMED`: a text of `tags` that is no reference
   (`TagCriteria.isReference`), a reference to a tag no tag catalog for persons holds, a blank or over-long `text`. The
   detail names the position, which `TagCriteria.firstPosition` gives for a reference, and the rule.
@@ -286,13 +285,22 @@ Source: `IndexFootprintTest`, constant `FIELD_MAP`.
 *Registration.* None; one contributor per `DocumentCollection` in the map passed to `StoreIndex.open`. A collection
 without one is not indexed.
 
-*Failure behaviour.* An exception of the contributor is not caught; the index holds it to the document it was thrown
-for.
+*Failure behaviour.* An exception of the contributor, from `contribute` or from `reads`, is not caught; the index
+holds it to the document it was thrown for (`StoreIndexTest.throwingReadsIsRecordedForItsDocument` for `reads`).
 
-* *During a refresh* it propagates out of the save, finalize or fetch whose refresh called it, once. That operation
-  keeps what it pushed or mirrored, still calls every other index of the writer and then calls no listener; a caller
-  that passed a `SaveReceipt` still reads what was written. The index keeps its previous entries for that refresh, is
-  marked stale, and records the document on its source with its content and the commit the source was read at.
+* *During a refresh* it propagates out of the save, finalize or fetch whose refresh called it, once for the commit the
+  source is at. That operation keeps what it pushed or mirrored and still calls every other index of the writer; a
+  caller that passed a `SaveReceipt` still reads what was written. The index keeps its previous entries for that
+  refresh, is marked stale, and records the document on its source with its content and the commit the source was
+  read at.
+* *Listeners.* The operation in which a document fails for the first time calls no listener; the listeners receive
+  its commits with the next operation that moves a reference. An operation whose refresh ends at a document the index
+  held a record of when the refresh began, by a retry that throws again or by a changed content that fails as well,
+  calls the listeners before the exception reaches its caller, so a document that keeps failing keeps no listener
+  from its commits; an exception a listener throws then is added as suppressed to the one of the contributor
+  (`CommitListenerTest.documentThatKeepsFailingKeepsNoListenerBehind`,
+  `CommitListenerTest.retryThatKeepsThrowingKeepsNoListenerBehind`,
+  `CommitListenerTest.listenerExceptionAfterARecordedDocumentIsSuppressed`).
 * *Several indexes throwing in one operation* are all called; the exception of the first one that throws propagates,
   and that of each later one is added as suppressed to the exception of the previous one that threw, so each is
   reachable from the one that propagates, unless that previous exception was created with suppression disabled
@@ -307,8 +315,10 @@ for.
   source and the document key.
 * *A new commit of the source retries the document*: the first refresh that reads the source at another commit calls
   the contributor for it again, once, also when its files are unchanged. A call that throws again costs one operation
-  and records the document at that commit. So a contributor that throws for a document for good costs one operation
-  per commit of that source: return `null` or a marker value for data the contributor cannot use, and throw nothing.
+  and records the document at that commit. So a contributor that throws for a document for good throws into one
+  operation per commit of that source, and while every operation moves that source the index keeps the state it
+  published last, until an operation leaves the source where it is: return `null` or a marker value for data the
+  contributor cannot use, and throw nothing.
 * *Further failing documents.* A refresh ends at the first document whose contributor throws, so each failing document costs one
   operation: with several, every other document is indexed once each of them was recorded, one per operation. A
   refresh that reads the source at a commit at which the document has other content than recorded, or none, drops the
@@ -400,7 +410,10 @@ or fetch that triggered the call, or out of `subscribe` when the subscription de
 * A subscription left uncalled, because another listener or an `IndexContributor` threw, keeps the move queued and
   receives the commit with a later save, finalize or fetch of the writer that moves a reference, whichever branch it
   moves, also one another listener makes from within its call. Each other listener whose call an exception leaves and
-  each newly failing document can delay it by at most one such operation (`CommitListenerTest`).
+  each newly failing document can delay it by at most one such operation (`CommitListenerTest`). A document the index
+  already holds a failure of delays it no further: an operation whose refresh ends at such a document calls the
+  listeners before that exception reaches its caller, and an exception a listener throws then is added to it as
+  suppressed (`CommitListenerTest.documentThatKeepsFailingKeepsNoListenerBehind`).
 * A save, finalize or fetch a listener makes from within its call delivers the branches it moves and catches the other
   subscriptions up, except those whose listener's call is in progress on that thread
   (`CommitListenerTest.saveWithinAListenerCallCatchesUpASkippedSubscription`). An exception a listener called there
@@ -409,8 +422,9 @@ or fetch that triggered the call, or out of `subscribe` when the subscription de
   (`CommitListenerTest.listenerCaughtUpWithinAnotherCallThrowsOutOfThatCall`). So a listener that saves from within its
   call handles, or lets through, the exceptions of every other listener, not only of those of the branch it saves.
 * The indexes are called before any listener, but when a contributor threw, an index may not hold the commit when the
-  listener gets it: an index whose refresh threw keeps its previous state until a later save, finalize or fetch refreshes it, and
-  the document the contributor threw on keeps its previous entry while its content is unchanged.
+  listener gets it: an index whose refresh threw keeps its previous state until a later save, finalize or fetch
+  refreshes it, and the document the contributor threw on keeps its previous entry until its content changes or a
+  retry completes, the contributor being called for it again, once, with every new commit of its source.
 * The listeners are called in ascending order of when a call of theirs was last left by an exception, one whose calls
   never were first and equal ones in the order they subscribed. Such a listener goes behind every listener whose call
   no exception has left since, so a listener that keeps failing never keeps another from its commits

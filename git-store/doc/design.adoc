@@ -1043,9 +1043,10 @@ below `refs/tags/`, or a full commit id, and builds a separate `StoreIndex.Snaps
 version or commit the clone lacks is the passed-on `NOT_FOUND` of `RepositoryReader.snapshot`, detail naming the field `revision`.
 
 *Contributor failure.* A contributor is not isolated, but its failure is held to the document it was called for (the
-owner's decision of 2026-12-14: per document, not per source). Its exception during a refresh is not caught: it ends
-the refresh and propagates unchanged to the caller of the save, finalize or fetch whose refresh called it. That
-operation keeps what it pushed or mirrored, still calls every other index of the writer, and then calls no listener.
+owner's decision of 2026-12-14: per document, not per source). Its exception during a refresh, from `contribute` or
+from `reads`, is not caught: it ends the refresh and propagates unchanged to the caller of the save, finalize or fetch
+whose refresh called it. That operation keeps what it pushed or mirrored and still calls every other index of the
+writer; whether it calls the listeners depends on whether the document failed before (_Listeners_ below).
 
 * *Several indexes.* Every index of the writer is called also when the contributor of another one threw (the owner's
   decision of 2026-12-14), so the first newly failing document of each index is recorded by the same operation.
@@ -1062,16 +1063,21 @@ operation keeps what it pushed or mirrored, still calls every other index of the
   retry of a stale index by a save, finalize or fetch that moves nothing (`StoreEvents.Observer.unchanged`) calls every index the
   same way.
 
-* *Record.* The contributor of each document is called in a `try`/`finally` with a completion flag. When the call does
-  not complete, the `finally` records the document on its source with the content it failed with, the blob id of each
-  of its files, and the commit the source was read at. A completed call drops the document's record.
-* *Once.* The refresh that ended so publishes nothing and marks the previous index stale, so the next save,
+* *Record.* The contributor of each document is called twice, for the paths it reads (`reads`) and, once their blobs
+  were read, for the entry (`contribute`), each in a `try`/`finally` with a completion flag (`StoreIndex.recording`).
+  When a call does not complete, the `finally` records the document on its source with the content it failed with,
+  the blob id of each of its files, and the commit the source was read at. When both complete, the document's record
+  is dropped. The blobs are read between the two calls and outside both, so an `IOException` of a blob read writes no
+  record (`StoreIndexTest.throwingReadsIsRecordedForItsDocument`: `reads` is called once for that content and commit,
+  the next refresh at the same commit skips the document, and a save that moves another source does not throw again).
+* *Once per commit.* The refresh that ended so publishes nothing and marks the previous index stale, so the next save,
   finalize or fetch, even one that moves nothing, refreshes again. That refresh does not call the contributor for a recorded document
   while its content on that source is unchanged and the source is at the recorded commit: the document keeps the entry
   it had there before, or stays out when it had none. The other documents of the source are read, but a refresh still ends at the first one whose contributor
   throws: a second failing document ends the next refresh in turn and is recorded then. So each failing document costs
-  one operation, its exception reaches a caller once, and once every failing document is recorded the source, `main`
-  included, is published at its new tip. Skipping a recorded document leaves the source current, not stale.
+  one operation, its exception reaches a caller once for the commit its source is at and again with every new commit
+  of the source the contributor throws at (_Retry on a new commit_), and once every failing document is recorded the
+  source, `main` included, is published at its new tip. Skipping a recorded document leaves the source current, not stale.
 * *Skip is logged.* Every refresh that skips a recorded document logs one WARN `GIT_STORE-117` with the alias, the
   full name of the source and the key of the document as `<collection>/<id>`; no other record names a skipped
   document (`StoreIndexTest.skippedDocumentIsLoggedOnce`). The source is never a draft reference, so the record names
@@ -1087,7 +1093,10 @@ operation keeps what it pushed or mirrored, still calls every other index of the
   (`StoreIndexTest.retryThatThrowsAgainCostsOneOperation`). So a failure that came from outside the document's files,
   a fault of the contributor itself for example, is tried again with every commit of the source, and k newly failing
   documents still cost k operations. A document whose contributor throws for good therefore costs one operation per
-  commit of its source: that operation throws, calls no listener, and ends a periodic fetch that ran it. A file the
+  commit of its source: that operation throws and ends a periodic fetch that ran it, after it called the listeners
+  (_Listeners_). While every operation moves that source, each refresh ends at the retry and publishes nothing: the
+  index keeps the state it published last until an operation leaves the source where it is, whose refresh skips the
+  document. A file the
   index cannot read, one above the bound of a blob for example, is no contributor failure and writes no record: it
   leaves its whole source unread (_Per-source failure_ above).
 * *Retry on changed content.* A refresh compares every record of a source with the files the document has at the commit it reads the
@@ -1103,6 +1112,24 @@ operation keeps what it pushed or mirrored, still calls every other index of the
   indexed content before the next refresh, whose failing content comes back later
   (`StoreIndexTest.failingDocumentRestoredBeforeTheNextRefreshDropsItsRecord`, also when another document throws in
   the restoring refresh: `StoreIndexTest.restoredDocumentDropsItsRecordWhenAnotherDocumentThrows`).
+* *Listeners.* Only the first failure of a document keeps the listeners from the commits of an operation
+  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10]; the owner's decision of 2026-12-22). A
+  refresh remembers, per source, the documents that held a record when it began. When a contributor ends it for one
+  of them, by a retry at a new commit that throws again or by a changed content that fails as well, the index marks
+  the call of the emission (`StoreEvents.Call.repeated`). `StoreEvents` hands the moves to the listener dispatch
+  through the resource of a try-with-resources around the index calls (`StoreEvents.Delivery`): it always queues them
+  and delivers them unless an exception left a call of an index unmarked. So an operation that a known failing
+  document ends calls the listeners before the exception reaches its caller, and one that a document without a record
+  ends calls none, as do the exceptions of two indexes of which one is unmarked. An exception a listener throws in
+  that delivery is added as suppressed to the exception of the contributor, by the semantics of try-with-resources.
+  The delivery runs after the index returned from its call and released its lock, so no thread waits for a
+  subscription while it holds the lock of an index, and a delivery made from within an index call takes a
+  subscription only while it is free (`ListenerDispatch.Subscription.neverWaits`). Tests:
+  `CommitListenerTest.documentThatKeepsFailingKeepsNoListenerBehind` (a document whose content changes with every
+  save and fails each time: the listener holds every commit at the latest with the operation after the first
+  failure), `CommitListenerTest.retryThatKeepsThrowingKeepsNoListenerBehind` (unchanged files, retried with every new
+  commit of the source), `CommitListenerTest.listenerExceptionAfterARecordedDocumentIsSuppressed` and
+  `StoreIndexTest.listenerAndContributorThatFetchDoNotDeadlock`.
 * *Limit.* The document's entry stays at its previous content until its content changes or its source gets a new
   commit. The same content on another
   source, for example after the document is finalized onto `main`, is a new document there, for which the contributor
@@ -1167,23 +1194,28 @@ A listener learns of every new commit on one branch, oldest first and exactly on
 name below `refs/heads/`; the listener gets the branch's full name and each new commit's full id. It returns a
 `CommitListener.Subscription`, an `AutoCloseable` whose `close` unsubscribes and throws nothing. `close` takes the
 subscription's lock: a call in progress on another thread ends first, and none starts afterwards. A listener may close
-its own subscription. A `close` from a listener of another subscription does not wait, so cannot deadlock, and stops
-the calls not yet started.
+its own subscription. A `close` from a listener of another subscription, or from within a call of an index of the
+writer (an `IndexContributor`), does not wait for a call in progress on another thread, so cannot deadlock: that call
+ends on its own, and `close` stops the calls not yet started
+(`CommitListenerTest.closeFromWithinAContributorDoesNotWait`).
 
 *Triggers.* The dispatch is the last observer of the writer's `StoreEvents` (<<GDR-STORE-9>>), after a save that pushed
 onto the branch, a finalize that pushed `main`, or a fetch that moved the branch. It runs on that operation's thread
 once every store lock is released and every index of the writer was called, or on the thread of a concurrent trigger
 already delivering to the subscription. So a listener may call the store, a save included, without deadlock.
 
-Once every index was called, also when one threw (a `finally` around the index calls), the emission hands the moves to
+Once every index was called, also when one threw (the resource of a try-with-resources around the index calls,
+`StoreEvents.Delivery`), the emission hands the moves to
 the dispatch, which queues the new id of each moved branch for every subscription of that branch
-(`StoreEvents.Observer.queue`); queuing never waits. Queuing only then keeps every thread, also one already draining a
+(`StoreEvents.Observer.queue`); queuing never waits. The dispatch then delivers, unless an index threw for a document
+it held no failure of (<<GDR-STORE-9>>, _Listeners_ under _Contributor failure_). Queuing only then keeps every thread, also one already draining a
 subscription for an earlier operation, from handing a commit to a listener before the indexes were called with it
 (`CommitListenerTest.listenerFindsTheIndexRefreshedAcrossThreads`). Called is not the same as holding the commit: when
 a contributor threw, an index may not hold the commit when the listener gets it. An index whose refresh a contributor
 ended keeps its previous published state until a later save, finalize or fetch of the writer refreshes it, and another thread's
-dispatch may deliver the queued move before that; a document whose contributor threw keeps its previous entry while its
-content is unchanged (<<GDR-STORE-9>>). The delivery then drains every subscription with a
+dispatch may deliver the queued move before that; a document whose contributor threw keeps its previous entry until
+its content changes or a retry completes, the contributor being called for it again, once, with every new commit of
+its source (<<GDR-STORE-9>>). The delivery then drains every subscription with a
 queued id, not only those of the branches the operation moved, in ascending order of when a call of its listener was
 last left by an exception (see _Listener failure_): one of a moved branch waiting for its lock outside a listener call,
 any other only while its lock is free (`tryLock`), whose holder drains the queue before it lets go. A delivery within a
@@ -1254,10 +1286,14 @@ commit stays pushed, and the listeners of the subscriptions after it are not cal
   its queued id and receives the commit with a later save, finalize or fetch of the writer that moves a reference,
   whichever branch that operation moves, also one another listener makes from within its call (_Nested dispatch_); a
   draft written or expired by the writer moves references but dispatches nothing, so it hands over nothing. Each other listener
-  whose call an exception leaves and each newly failing document (a contributor that throws on a content the index has
-  not recorded as failing) can delay it by at most one such operation: a refresh that throws ends the emission before
-  the dispatch, but only after every other index was called, so the first newly failing document of each index is
-  recorded by that one operation, and a listener whose call an exception left goes behind every listener whose call
+  whose call an exception leaves and each newly failing document (a contributor that throws for a document the index
+  holds no failure of) can delay it by at most one such operation: a refresh that throws for such a document ends the
+  emission before the dispatch, but only after every other index was called, so the first newly failing document of
+  each index is recorded by that one operation. A document the index held a failure of when its refresh began delays
+  nothing: the emission delivers before that exception leaves it (<<GDR-STORE-9>>, _Listeners_), so a document that
+  keeps failing never keeps a listener from its commits
+  (`CommitListenerTest.documentThatKeepsFailingKeepsNoListenerBehind`,
+  `retryThatKeepsThrowingKeepsNoListenerBehind`). And a listener whose call an exception left goes behind every listener whose call
   none has left since, checked again once a dispatch holds its lock, so also when two operations overlap (_Order_). A
   listener that keeps failing therefore never keeps it from its commits
   (`CommitListenerTest`: with one throwing listener, the second of two subscriptions receives the commit with the next
@@ -1540,8 +1576,9 @@ Identity-Verification: performed     (only for an attestation marked as verified
 Source-Commit: <full id>             (only for a version commit: the finalized source commit)
 ----
 
-`FinalizeVersionTest` and `IdentityVerificationTest` of `git-forms` assert the complete block of a version commit;
-`IdentityTrailersTest` and `OperationTrailerTest` of `git-forms` assert the trailer of the operation.
+`FinalizeVersionTest` of `git-store` and `IdentityVerificationTest` of `git-forms` assert the complete block of a
+version commit; `IdentityTrailersTest` of `git-store` and `OperationTrailerTest` of `git-forms` assert the trailer of
+the operation, and `AttestationTest` of `git-store` that an attestation carries none of the reserved keys.
 Version tags stay lightweight; the source commit is named in the version commit, not in a tag object.
 
 *Message.* A caller's save message with a line that starts with `---` is `MALFORMED`, detail
@@ -2193,8 +2230,10 @@ A lookup by key is no search: `PersonDirectory.entry(pseudonym)` and a catalog r
 `NOT_FOUND` for a key without an entry. `StoreIndex` with its `IndexContributor` is the substrate a finder is built
 on, not a finder.
 
-Tests: `PersonQueryTest.providerAnswersNotSupported` (a finder behind the interface), `TagCriteriaTest` (the position
-of a refused reference).
+Tests: `TagCriteriaTest.namesThePositionOfARefusedReference` (the position of a refused reference) and
+`PersonQueryTest.holdsAMalformedCriterionAsGiven` (a query holds what a finder refuses, and the criteria name its
+position). The refusals of a finder are asserted on the two finders, in `git-directory`: `PersonSearchTest` and
+`CatalogSearchTest`.
 
 [#GDR-STORE-23]
 == GDR-STORE-23: Tag Criteria
@@ -2280,8 +2319,8 @@ position. `toString()` tells whether a text is set and never renders it (`Person
 
 Each match is a `PersonEntry.Member` with the tags the person holds, as `entry(pseudonym)` returns it
 (<<GDR-STORE-19>>). A provider answers a criterion it cannot evaluate as `NOT_SUPPORTED` with a fixed detail, never as
-nobody: a provider over the operator's own source of persons knows no unbound entry, and the test double
-`TestPersonDirectory` answers `binding` `UNBOUND` so. What the provider `git` matches, with its bounds and refusals:
+nobody: a provider over the operator's own source of persons knows no unbound entry and answers `binding` `UNBOUND`
+so. What the provider `git` matches, with its bounds and refusals:
 xref:../../git-directory/doc/design.adoc#GDR-DIR-13[`git-directory` Design, GDR-DIR-13].
 
 Tests: `PersonQueryTest`, `PersonEntryTest`.
@@ -2685,15 +2724,18 @@ does a malformed commit (`RepositoryReader.next`; `CommitListenerTest.malformedC
 or tree is read.
 
 | `StoreIndex`, the call of an `IndexContributor`
-| The contributor throws.
+| The contributor throws, from `contribute` or from `reads`.
 | Not caught (<<GDR-STORE-9>>): propagates to the caller of `open`, `snapshot` or the refreshing operation. During a
-refresh, a `finally` with a completion flag records the document on its source with its blob ids and the commit the
-source was read at; the next refresh skips it while that content is unchanged and the source is at that commit,
-keeping its previous entry and logging `GIT_STORE-117`, and reads the other documents. *When a failed document is
-retried:* the first refresh that reads the source at another commit calls the contributor for it again, once, also
-when its files are unchanged; a call that throws again records it at that commit and costs one operation; a refresh ends at
-the first document that throws, so each failing document costs one operation, its exception reaches a caller once, and
-the source is published at its new tip once every failing document is recorded. A refresh that reads the source at a
+refresh, a `finally` with a completion flag around each of the two calls records the document on its source with its
+blob ids and the commit the source was read at; the next refresh skips it while that content is unchanged and the
+source is at that commit, keeping its previous entry and logging `GIT_STORE-117`, and reads the other documents.
+*When a failed document is retried:* the first refresh that reads the source at another commit calls the contributor
+for it again, once, also when its files are unchanged; a call that throws again records it at that commit and costs
+one operation; a refresh ends at the first document that throws, so each failing document costs one operation, its
+exception reaches a caller once per commit of its source the contributor throws at, and the source is published at
+its new tip once every failing document is recorded. *Listeners:* the operation in which a document fails for the
+first time calls none; one whose refresh ends at a document that held a record when the refresh began calls them
+before the exception reaches its caller, an exception of a listener then being added to it as suppressed. A refresh that reads the source at a
 commit at which the document has other content than recorded, or none, drops the record before it calls any
 contributor of that source; from then on a refresh that finds the document changed against the indexed commit calls
 the contributor again. `open` and `snapshot` record nothing and propagate each time. A refresh that did not publish

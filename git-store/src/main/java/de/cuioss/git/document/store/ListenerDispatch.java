@@ -103,10 +103,14 @@ import org.jspecify.annotations.Nullable;
  * dispatch of the writer, whichever branch that dispatch moved: each other subscription, which goes behind it once an
  * exception left a call of its listener, and each document whose contributor newly fails, which keeps its emission from
  * reaching the dispatch, can delay that by at most one save, finalize or fetch that moves a reference: every index is called also
- * when another one throws, so the first newly failing document of each index is recorded by the same operation.
+ * when another one throws, so the first newly failing document of each index is recorded by the same operation. A
+ * document an index already holds a record of delays nothing: an emission whose index refresh ends at such a document,
+ * by a retry that throws again, reaches the dispatch before that exception leaves the emission
+ * ({@link StoreEvents}), and an exception a listener throws then is kept as suppressed.
  * The indexes were called before the dispatch, but that does not mean they hold the commit: an index whose refresh a
- * contributor ended keeps its previous state until a later save, finalize or fetch refreshes it, and the document the contributor
- * threw on keeps its previous entry while its content is unchanged. Every commit of the move a listener was handed
+ * contributor ended keeps its previous state until a later save, finalize or fetch refreshes it, and the document the
+ * contributor threw on keeps its previous entry until its content changes or a retry completes, the contributor being
+ * called for it again with every new commit of its source. Every commit of the move a listener was handed
  * when an exception left its call, the one of that call included, counts as delivered, so none is delivered again;
  * the later commits of that move stay queued, its new id put back, and are delivered, oldest first, by the next
  * delivery of the subscription, also when the next move of the branch no longer reaches them, unless the hold of the
@@ -249,7 +253,9 @@ final class ListenerDispatch implements StoreEvents.Observer {
     /**
      * Queues the new id of every moved branch for each subscription of that branch, once every index was called and
      * before any listener is, also when an index threw, so no thread hands the move to a listener before the indexes
-     * were called and an exception of an index cannot keep the move from the subscription's next delivery. Queuing
+     * were called and an exception of an index cannot keep the move from the subscription's next delivery: the
+     * delivery of the same emission when the index threw for a document it holds a record of, a later one when the
+     * document newly fails ({@link StoreEvents}). Queuing
      * never waits. A move to an id the branch of the clone no longer reaches when the event arrives is not queued while
      * the hold of the writer holds the branch: the event is emitted after its operation released its locks, so a later
      * hold may already have taken the branch back before the id (GDR-STORE-26); its commits reach the listener with the
