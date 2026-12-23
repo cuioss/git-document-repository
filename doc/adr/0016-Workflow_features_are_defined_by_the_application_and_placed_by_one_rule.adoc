@@ -221,7 +221,8 @@ store writes under a reserved key is signed with the commit and cannot be set by
   rights as the transition.
 * A user without a right is never asked to verify their identity, since the access check runs first.
 * The history of a document names the transition or the stage operation of every save and version commit made for
-  one. A commit the store writes for another save, and a draft commit, carries neither trailer.
+  one. Another save carries such a trailer only when its caller passes one with `Attestation.operation`, and a draft
+  commit carries neither.
 
 === Accepted costs
 
