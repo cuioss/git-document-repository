@@ -57,6 +57,9 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
    amended; the state diagram updated.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
+7. The names the configuration may use are settled (operator and handle-open, 2026-12-23). (a) The `id` of a kind never changes once a document is saved under it: GDR-FORMS-15 states it as a requirement (today only `git-forms/doc/design.adoc`:2054), and `usage.adoc` and the Javadoc of `KindConfiguration` tell an administrator what breaks (documents `MALFORMED`, also in history reads, and stored document links). No former ids. (b) `kinds.yaml` accepts and ignores a key starting with `x-` at every mapping level, as the workflow file does since PLAN-15; every other unknown key stays `MALFORMED`. (c) The prefix `gdr-` is reserved in schemas: a keyword starting with `gdr-` the library does not know, or a `format` value starting with `gdr-` it does not know, makes the schema `MALFORMED` at load, checked at schema objects only, so a property may still be named so; the detail quotes nothing of the schema. (b) and (c) get their requirement line in `git-forms.adoc`
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-documents:ref-asciidoc
+   - Persona: implementer
 
 ## Inbound from the descriptor-contracts finding (2026-12-14)
 
@@ -96,6 +99,7 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
   release whose tip moved after the review.
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19). The plan-marshall `quality-gate` command runs plain `verify` and omits the profile (owner 2026-12-13: the profile stays the gate): run `verify -Ppre-commit` explicitly as the last task of the plan, commit what it rewrites and record the run.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- A test loads a `kinds.yaml` with an `x-` key at the root, in a kind and in `numbering`, and a test refuses another unknown key; a test refuses a schema with a misspelt `gdr-` keyword and one with a misspelt `gdr-` format, and accepts a property whose name starts with `gdr-`; GDR-FORMS-15 states that the id of a kind is fixed
 
 ## Claim Labels
 
@@ -115,6 +119,10 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 - HYPOTHESIS: `doc/resources/diagrams/`
 - HYPOTHESIS: `AGENTS.md`
 - OBSERVED: `git-forms/README.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `git-forms/src/main/java/de/cuioss/git/document/forms/KindConfiguration.java`
+- OBSERVED: `git-forms/src/main/java/de/cuioss/git/document/forms/SchemaChecks.java`
+- OBSERVED: `git-forms/src/test/java/de/cuioss/git/document/forms/KindConfigurationTest.java`
+- OBSERVED: `git-forms/doc/usage.adoc`
 
 ## Dependencies and Sequencing
 
