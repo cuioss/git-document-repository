@@ -125,16 +125,17 @@ merge-restore copy and the merge-base walk, `BranchHold.java:875`, are still its
 ## Claim Labels
 
 - OBSERVED: a link is `<alias>:<kind>/<id>` or `<catalog>:<id>` (`TypedLink.java` 48, 51, 54; `doc/requirements/git-forms.adoc` 112; `doc/concepts/schema-driven-documents.adoc` 151 at `d48de1c`).
-  - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: TypedLink.java:30-34,57 DocumentLink alias:kind/id[#fragment] and CatalogLink catalog:id
+  - verdict: corroborated | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: TypedLink.java:32, :35, :59, :134, :163; git-forms.adoc:124-125; schema-driven-documents.adoc:160.
 - OBSERVED: the registry addresses a repository by one alias and answers `find(alias)` (`RepositoryRegistry.java` 33, 80, 130 at `d48de1c`).
-  - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: RepositoryRegistry.java:33 one alias, find(String alias) at 130
+  - verdict: corroborated | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: RepositoryRegistry.java:41 and :130 find(String alias).
 - OBSERVED: a kind names a repository alias of the registry (`KindConfiguration.java` 73 at `d48de1c`).
-  - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: Kind.java:32,40 repository is a registry alias; KindConfiguration.java:424 refuses an unknown alias
+  - verdict: corroborated | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: Kind.java:32 and :43; KindConfiguration.java:458-459 refuses an unknown alias.
 - HYPOTHESIS: the registry entry has no path inside the repository — confirm or refute at the entry record of `RepositoryRegistry` and `StoreConfiguration` (verify before building on it).
-  - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: StoreRepository.java:41 record StoreRepository(alias, remote, confidentiality, retention): no path inside the repository
+  - verdict: corroborated | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: StoreRepository.java:41 record (alias, remote, confidentiality, retention) has no path.
 - HYPOTHESIS: the in-memory index can answer which repository holds a document key across several sources — confirm or refute at `StoreIndex` and `DocumentKey` (verify before building on it).
-  - verdict: contradicted | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: StoreIndex.java:54 is the index of one repository; DocumentKey.java:33 carries no alias; no cross-repository lookup exists; spec carries an inbound note of 2026-12-16
+  - verdict: contradicted | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: re-grounded at a6b18dfc: StoreIndex.java:55 is the index of one repository; DocumentKey.java:33 carries no alias (already rescoped).
 - Verify-first clause: the line numbers Audit Notary cites in its message were read at `0f7c7f8` and have moved since PLAN-01's documents; Audit Notary's statements about its own repository are leads, not facts.
+  - verdict: unverifiable | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: a caution about line numbers in another repository (Audit Notary at 0f7c7f8), not a claim about HEAD.
 
 ## Expected Surface
 
@@ -162,6 +163,12 @@ merge-restore copy and the merge-base walk, `BranchHold.java:875`, are still its
 - OBSERVED: `git-core/src/test/java/de/cuioss/git/document/core/worktrees/`
 - OBSERVED: `git-core/doc/design.adoc` [append]
 - OBSERVED: `doc/requirements/git-core.adoc` [append]
+- OBSERVED: `doc/adr/` (re-grounding 2026-12-23)
+- OBSERVED: `git-directory/doc/` (re-grounding 2026-12-23)
+- OBSERVED: `git-directory/README.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `doc/requirements/git-directory.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `doc/requirements/git-messaging.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `git-messaging/` (re-grounding 2026-12-23)
 
 ## Inbound from PLAN-27's landing (2026-12-22)
 
@@ -183,6 +190,16 @@ escapes). No new surface.
 - Depends on: PLAN-20, PLAN-23
 - Overlaps with: PLAN-19 and PLAN-20 (the catalog reference and the link field), PLAN-23 (`git-store` sources); it follows all three.
 - Adjacent to: PLAN-18's third ADR (two repositories, rotation of `persons`); this plan makes placement an administrator's choice and leaves the rotation as designed.
+
+## Re-grounding at `a6b18dfc` (cleanup, 2026-12-23)
+
+The orchestrator re-read this spec against `main` at `a6b18dfc` (after #197, #199, #204, #206, #208). Where the text above
+differs from a point below, the point below applies.
+
+1. Deliverable 3: #208 added tag references `<catalog>:<id>` (`TagCriteria.isReference`, `PersonTags`, stored person tags, GDR-STORE-23); state whether they keep that form or move to `catalogs/<catalog>/<id>`.
+2. Deliverable 3: #197 made `git-messaging` a user of `TypedLink` (`MessageBody` holds a `DocumentLink`; `LinkTemplate.java:49-55` fills `{alias}/{kind}/{id}`); the link template handles the nested pairs (GDR-MSG-4).
+3. Done when: #199 moved `mergeBases` to `RepositoryReader` (`BranchHold.java:871-872` only delegates); the copies left are `merged` (:825), `baseEntries` (:850) and `threeWay` (:863). `BranchHold.refused` (:905-916) now calls `InCoreMerger.attempt`, which still writes the merged tree and, without a base, the empty tree (`InCoreMerger.java:224`, `:301-305`): the empty-tree question goes to the owner as the PLAN-27 inbound says. The restart of `decide` is at `BranchHold.java:628-629`, the call of the PLAN-27 inbound at `:585`.
+4. Beyond the listed surface the narrative needs `doc/adr/` (deliverable 1), `git-directory/doc/` and `git-directory/README.adoc`, `doc/requirements/git-directory.adoc`, `doc/requirements/git-messaging.adoc` and `git-messaging/`.
 
 ## Hand-Off Command
 

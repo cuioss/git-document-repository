@@ -115,12 +115,34 @@ Read the requirements on `main` first (GDR-FORMS-10 to -12, ADR-0010); where thi
 - OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/StoreWriterDraftTest.java`
 - OBSERVED: `doc/requirements/git-store.adoc`
 - OBSERVED: `git-store/doc/design.adoc`
+- OBSERVED: `git-store/src/main/java/de/cuioss/git/document/store/StoreIndex.java` (re-grounding 2026-12-23)
+- OBSERVED: `git-store/doc/usage.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `git-directory/src/test/java/de/cuioss/git/document/directory/` (re-grounding 2026-12-23)
+- OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/WritePathSecretsTest.java` (re-grounding 2026-12-23)
+- OBSERVED: `doc/requirements/git-forms.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `doc/requirements/git-directory.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `doc/concepts/directory-and-catalogs.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `doc/concepts/schema-driven-documents.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `doc/README.adoc` (re-grounding 2026-12-23)
 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-19, PLAN-16
 - The end of the `git-forms` chain (PLAN-04, 17, 11, 14, 15, 16): it replaces the index entries PLAN-14 and PLAN-16
   extend. PLAN-10 builds its inbox reads and workflow tasks on this plan's `DocumentQuery`.
+
+## Re-grounding at `a6b18dfc` (cleanup, 2026-12-23)
+
+The orchestrator re-read this spec against `main` at `a6b18dfc` (after #197, #199, #204, #206, #208). Where the text above
+differs from a point below, the point below applies.
+
+1. Objective and deliverable 2: #206 delivered the name of a document — `gdr-title` (`FormSchema.java:94`), `Stages.Entry(state, status, name)` (`Stages.java:237`); an entry is also unreadable when `gdr.kind` records another kind (`Stages.java:214`). The library entry takes the name over with the recorded-kind check.
+2. Deliverable 2: GDR-FORMS-11 (`doc/requirements/git-forms.adoc:180`) requires the search to replace `Deadlines.due`; it is replaced, not built upon.
+3. Deliverable 1: #208 shipped `TagCatalog` and `Catalogs.tagCatalog` (`Catalogs.java:594`). `CatalogResolver` (`CatalogResolver.java:45-57`) is still a functional interface with `resolve` only, which answers `true` for retired entries: it needs a default method for the tag declaration and a way to tell a retired target.
+4. Deliverable 3: `StoreIndex` keeps its staleness private (`StoreIndex.java:280`), and the design of GDR-STORE-22 says there is no public question for it; add one for the finder.
+5. Done when: the NOTE lines of GDR-STORE-25 already name PLAN-20 (`doc/requirements/git-store.adoc` ~:29, ~:395); remove both when the finder exists. The same holds for the NOTE lines of `git-forms.adoc` (:99, :161, :190, :205) and `git-directory.adoc` (:196), and for the concept sentences "design, implemented by PLAN-20".
+6. The inbound bullet of PLAN-18 about `git-forms/README.adoc` naming GDR-FORMS-1 to -9 is settled (:92 names 1 to 16).
+7. Callers of `writer.drafts(pseudonym)` beyond the listed surface: `git-store/doc/usage.adoc:198`, `WritePathSecretsTest.java:299`, and in `git-directory` tests `CatalogCheckTest`, `PersonSaveTest`, `FirstLoginTest`, `IdentityScopeTest`.
 
 ## Hand-Off Command
 

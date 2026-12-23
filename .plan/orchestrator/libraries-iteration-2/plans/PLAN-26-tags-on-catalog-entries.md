@@ -40,6 +40,9 @@ the tag catalogs, the catalog search and the tags a person entry carries through
    and GDR-DIR-15 name what is met and by which plan; the `AGENTS.md` paragraph of `git-directory`.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
+4. Corrections of PLAN-19's landing in `git-directory` (landings/PLAN-19.md L3-3, L3-2, L3-1, L2-1, L3-5). (a) `SearchText.refusal` (`SearchText.java:57-66` at `a6b18dfc`) refuses a text criterion holding an unpaired surrogate as `MALFORMED` naming its position, as the membership check does (`GitPersonDirectory.java:1132`) and as `Finder` promises (`Finder.java:32-34`: a malformed criterion is never answered with an empty list). (b) `git-directory/doc/usage.adoc` (:573-575) warns that `entry()` returns only the valid tags and `save` writes exactly the given list, so a read, edit and `save` drops every ignored stored tag, and a `Member` built without tags drops all of them; the behaviour stays (owner answer 2 of PLAN-19). (c) `withSubTeams()` without a membership: either it is `UNAVAILABLE` while the catalogs are stale, as `usage.adoc:354-355` and the design (:1169) say, or the documents say it answers as without the flag; the run decides and records it. (d) Tests reach the tag check on the tip for `save` and for the confirmation (`GitPersonDirectory.java:2158`, `:2464`), not only for `saveUnbound`. (e) Javadoc: the stale `@param contacts` at `GitPersonDirectory.java:2367` and `:2441`, the missing `@param tags` of `Entered` (:1660-1668) and `@param current` of `PersonTags.java:229-237`, the line above 120 characters at `PersonTags.java:52`.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java:javadoc, pm-documents:ref-asciidoc
+   - Persona: implementer
 
 ## Standing Constraints
 
@@ -77,6 +80,7 @@ the tag catalogs, the catalog search and the tags a person entry carries through
 - The `NOTE: Not met` lines of GDR-DIR-12 and GDR-DIR-15 are gone or name what remains.
 - A grep of the main sources for a broad catch or broad throw finds only `LocalRepositoryExtension`.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- `find(PersonQuery.text("\uD800"))` and the same text in a `CatalogQuery` answer `MALFORMED` naming the position (tests that fail at `a6b18dfc`); a `save` and a confirmation that set a tag the tip no longer admits are refused (tests); `usage.adoc` states that a `save` writes exactly the given tags; the `withSubTeams()` case behaves as its documents say (test).
 
 ## Claim Labels
 
@@ -85,14 +89,14 @@ the tag catalogs, the catalog search and the tags a person entry carries through
   catalogs, the catalog search and the tags a person entry takes through `create`, `bind`, `saveUnbound` and `save`
   (PLAN-19 spec read 2026-12-16), and none holds the `tags` field of a catalog entry or a write of a bound entry's tags
   alone.
-  - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: git-directory.adoc GDR-DIR-12 (:207) and GDR-DIR-15 (:268) still carry 'NOTE: Not met: design, implemented by PLAN-19' (:228, :283); PLAN-07 added GDR-DIR-16 to 18. Earlier evidence: doc/requirements/git-directory.adoc GDR-DIR-12 (third bullet) and GDR-DIR-15 read 2026-12-16; GDR-DIR-15 NOTE says implemented by PLAN-19; PLAN-19 spec deliverables 3 and 4 read: catalogs, search, person tags only
+  - verdict: contradicted | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: yes | evidence: re-grounded at a6b18dfc: git-directory.adoc:285 (GDR-DIR-15) now says implemented by PLAN-26 and :221-223 (GDR-DIR-12) says Met in part; the substance holds: no catalog-entry tags and no tags-only write exist. Rescoped by the re-grounding section of the spec (cleanup 2026-12-23).
 - HYPOTHESIS: `CatalogSnapshot` reads a catalog entry into `CatalogEntry` with free `fields`, and PLAN-19 deliverable 3
   moves `color` and `icon` out of `fields`; whether `tags` can follow the same path without a second read is to be
   confirmed before building on it.
-  - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: CatalogEntry.java:43-44 has no tags component, and 'tags' occurs in no main source of git-directory or in PersonEntry.java. Earlier evidence: CatalogSnapshot.java:824-829 builds CatalogEntry with application fields in a LinkedHashMap; CatalogEntry.java:43-44 has no tags or display component; whether tags can follow the color/icon path without a second read stays an outline question
+  - verdict: corroborated | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: CatalogSnapshot.checkedEntry (:1162-1180) builds the entry from one key map, color/icon are typed keys (:164, :1180; CatalogEntry.java:48-49); checking referenced tags against other catalogs is a separate step.
 - HYPOTHESIS: the existing person-entry write `save` of PLAN-19 deliverable 4 cannot change tags alone, so deliverable 2
   is a call of its own; confirm or refute before building on it.
-  - verdict: unverifiable | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: GitPersonDirectory.java at 0e1620d9 has create, bind, saveUnbound and contacts but no tag field ('tags' occurs in no main source); PLAN-19 deliverable 4 has not landed. Earlier evidence: forward claim on PLAN-19 deliverable 4, not landed at 93e48158; GitPersonDirectory.java at HEAD has create, bind, saveUnbound and attested writes but no tag field
+  - verdict: corroborated | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: GitPersonDirectory.java:2043-2044 and :2056 refuse a bound entry in save; confirm(..., contacts, tags) at :2323 changes tags only together with contacts and confirmed.
 
 ## Expected Surface
 
@@ -102,13 +106,33 @@ the tag catalogs, the catalog search and the tags a person entry carries through
 - HYPOTHESIS: `git-directory/README.adoc`
 - HYPOTHESIS: `doc/requirements/git-directory.adoc` (the two `NOTE` lines only, on the owner's word)
 - HYPOTHESIS: `AGENTS.md`
+- OBSERVED: `git-directory/src/main/java/de/cuioss/git/document/directory/SearchText.java`
+- OBSERVED: `git-directory/src/main/java/de/cuioss/git/document/directory/GitPersonDirectory.java`
+- OBSERVED: `git-directory/src/main/java/de/cuioss/git/document/directory/PersonTags.java`
+- OBSERVED: `git-directory/src/test/java/de/cuioss/git/document/directory/PersonTagWritesTest.java`
+- OBSERVED: `git-directory/src/test/java/de/cuioss/git/document/directory/SearchTextTest.java`
+- OBSERVED: `git-directory/doc/usage.adoc` [append]
+- OBSERVED: `doc/concepts/directory-and-catalogs.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `doc/README.adoc` (re-grounding 2026-12-23)
 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-19
 - Runs after PLAN-19 (the tag catalogs, `CatalogQuery`, the tags of a person entry; same `Catalogs`, `GitPersonDirectory`
   and `DirectoryConfiguration` files) and before or beside PLAN-20 (`git-forms`, which reads tag catalogs through the
-  `CatalogResolver`); never in parallel with PLAN-07 or PLAN-19.
+  `CatalogResolver`; both touch `Catalogs.java`, so never in parallel with PLAN-20).
+
+## Re-grounding at `a6b18dfc` (cleanup, 2026-12-23)
+
+The orchestrator re-read this spec against `main` at `a6b18dfc` (after #197, #199, #204, #206, #208). Where the text above
+differs from a point below, the point below applies.
+
+1. Objective, claims and Done when: #208 changed the requirement notes. GDR-DIR-12 reads "Met in part … PLAN-26" (`doc/requirements/git-directory.adoc:221-223`), GDR-DIR-15 says implemented by PLAN-26 (:285), and GDR-DIR-11 (:195-196) and GDR-DIR-14 (:265-266) also name PLAN-26. Deliverable 3 updates all four NOTE lines; the owner's word given at staging covers GDR-DIR-12 and -15, ask it for GDR-DIR-11 and -14.
+2. Deliverable 2: bound tags already change through `confirm(..., contacts, tags)` (`GitPersonDirectory.java:2323`), which also sets the confirmation; the tags-only write is still missing. `saveContacts`, `saveInitials` and `saveImage` are the pattern for a single-field write; put the name to the owner (for example `saveTags`).
+3. Deliverable 1: today the `tags` key of an application entry is an ordinary schema-validated field in `fields`, and role and team entries refuse it as unknown (`CatalogSnapshot.java:1174-1196`, `:1305-1320`). `tags` becomes a typed key of every catalog other than a tag catalog, removed from the schema view and from `fields`: a behaviour change, documented. A catalog list file has a mapping at its root since #208.
+4. Deliverable 1: "GDR-DIR-14's last bullet" is the tag-criteria bullet, the fourth (`git-directory.adoc:261`).
+5. Deliverable 4 (corrections of PLAN-19) is appended from `landings/PLAN-19.md`.
+6. The concept `doc/concepts/directory-and-catalogs.adoc` (:118, :242, :300, :331, :367, :383) and `doc/README.adoc` (:310-314) say "design of PLAN-26"; update them.
 
 ## Hand-Off Command
 

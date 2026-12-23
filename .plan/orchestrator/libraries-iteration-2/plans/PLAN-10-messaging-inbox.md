@@ -105,6 +105,13 @@ is not staged). `TypedLink` is `de.cuioss.git.document.store.TypedLink` (D26). N
 - HYPOTHESIS: `doc/requirements/git-messaging-inbox.adoc`
 - HYPOTHESIS: `git-store/src/main/java/de/cuioss/git/document/store/` (the new collection kind, Q6)
 - HYPOTHESIS: `git-store/src/test/java/de/cuioss/git/document/store/` (likewise)
+- OBSERVED: `doc/requirements/git-store.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `doc/requirements/general.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `git-store/doc/` (re-grounding 2026-12-23)
+- OBSERVED: `doc/concepts/messaging.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `doc/concepts/module-structure.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `doc/README.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `doc/resources/diagrams/` (re-grounding 2026-12-23)
 
 ## Dependencies and Sequencing
 
@@ -114,6 +121,18 @@ is not staged). `TypedLink` is `de.cuioss.git.document.store.TypedLink` (D26). N
   `find(InboxQuery)` over the recipient's branch (Q20); the documents in a `notify` state are `find(DocumentQuery)`
   over PLAN-20's library index entry, per repository (Q25), and the holders of a role are
   `PersonDirectory.find(PersonQuery)` of PLAN-19 (`holders` no longer exists).
+
+## Re-grounding at `a6b18dfc` (cleanup, 2026-12-23)
+
+The orchestrator re-read this spec against `main` at `a6b18dfc` (after #197, #199, #204, #206, #208). Where the text above
+differs from a point below, the point below applies.
+
+1. The inbound point of PLAN-08 "`git-store` cannot discard a failed draft" is out of date: `StoreWriter.discardDraft` exists (`StoreWriter.java:285`, since #174); use it, or otherwise avoid reuse, so a later send delivers no message of a failed one (`doc/concepts/messaging.adoc` ~:121-127 leaves its use to this plan).
+2. The inbound point "GDR-INBOX-8 against GDR-GEN-8: amend one": `doc/requirements/git-messaging-inbox.adoc:100-102` already states GDR-INBOX-8 as an exception to GDR-GEN-8; what is left is whether GDR-GEN-8 should name the exception (`doc/requirements/general.adoc`, :394 also says the inbox does not exist yet) — the owner's word.
+3. Deliverable 3: GDR-INBOX-7 (`git-messaging-inbox.adoc:88-91`) asks for a `find` over a query record holding the window, not `dueNotifications(since, until)`; build the finder form.
+4. Deliverable 4: `doc/resources/diagrams/messaging-inbox-life-cycle.svg` already exists; the README embeds it, updated where the build differs.
+5. Deliverable 1: PLAN-09 is shipped and archived; the model for the module is `git-messaging/` at HEAD (pom with its `module-layering` includes, `module-info`).
+6. `doc/requirements/git-messaging-inbox.adoc` exists with GDR-INBOX-1 to -8 (observed, no longer a hypothesis).
 
 ## Hand-Off Command
 
