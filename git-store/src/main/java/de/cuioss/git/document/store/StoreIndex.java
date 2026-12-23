@@ -88,7 +88,7 @@ import org.jspecify.annotations.Nullable;
  * the next refresh in turn and is recorded then: each failing document costs one operation, its exception reaches the
  * caller of that operation, once for the commit its source is at, and once every failing document is recorded the
  * source, {@code main} included, is published at its new tip. Skipping a recorded document is no unread source and
- * does not keep the index stale.
+ * makes no later operation run the refresh again; {@link #isStale()} stays {@code true} while the record is held.
  * <p>
  * A recorded document is retried when its source moves: a refresh that reads the source at another commit than the
  * recorded one calls the contributor again, once, also when the new commit leaves every file of the document as it
@@ -337,6 +337,9 @@ public final class StoreIndex<E> implements AutoCloseable {
     /** Whether the last refresh failed, so the index may lag behind the clone until a refresh succeeds. */
     private volatile boolean stale;
 
+    /** Whether the index was closed, so it no longer follows the clone. */
+    private volatile boolean closed;
+
     /**
      * Whether a move was reported from a contributor while a refresh or snapshot held the lock of the index, so the
      * running refresh read references that are no longer current; reset when a refresh starts.
@@ -449,8 +452,9 @@ public final class StoreIndex<E> implements AutoCloseable {
      * reported while the refresh ran. It is stale as well while it holds a document whose contributor threw, at the
      * entry that document had before or without an entry: a later refresh skips such a document and publishes the
      * rest, so the index is complete but for that document. The answer becomes {@code false} again with the first
-     * refresh that reads every source and leaves no such document, which the next save, finalize or fetch of the
-     * writer runs.
+     * refresh that reads every source and leaves no such document: after a failed refresh the next save, finalize or
+     * fetch of the writer runs it, and a held document is read again when its source moves. A closed index no longer
+     * follows its clone and stays stale.
      * <p>
      * The answer says nothing about commits the clone has not fetched: an index follows its clone, and a clone is as
      * current as its last fetch.
@@ -458,7 +462,7 @@ public final class StoreIndex<E> implements AutoCloseable {
      * @return whether the index is stale; read without a lock, so a refresh that runs meanwhile may change it
      */
     public boolean isStale() {
-        return stale || holdsFailedDocument;
+        return stale || holdsFailedDocument || closed;
     }
 
     /**
@@ -591,9 +595,13 @@ public final class StoreIndex<E> implements AutoCloseable {
         }
     }
 
-    /** Stops the refreshes of the index; the entries stay readable as they were. */
+    /**
+     * Stops the refreshes of the index; the entries stay readable as they were, and {@link #isStale()} answers
+     * {@code true} from then on.
+     */
     @Override
     public void close() {
+        closed = true;
         events.unregister(observer);
     }
 
@@ -661,7 +669,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             // the entries of the accepted retries are published: only now their records go
             accepted.forEach((source, keys) -> keys.forEach(key -> forget(source, key)));
             settle(unread);
-            holdsFailedDocument = failures.values().stream().anyMatch(recorded -> !recorded.isEmpty());
+            holdsFailedDocument = !failures.isEmpty();
             stale = !unread.isEmpty() || movedDuringRefresh;
             published = true;
         } finally {
@@ -830,7 +838,7 @@ public final class StoreIndex<E> implements AutoCloseable {
                 continue;
             }
             Map<String, ObjectId> files = documentFiles(enumerated, commit.getTree(), key);
-            Map<DocumentKey, E> values = entries.computeIfAbsent(key.collection(), c -> new LinkedHashMap<>());
+            Map<DocumentKey, E> values = entries.computeIfAbsent(key.collection(), _ -> new LinkedHashMap<>());
             @Nullable E value = files.isEmpty() ? null
                     : contributeRecorded(key, source, files, values.get(key), commit);
             if (value == null) {
@@ -873,7 +881,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             document.getValue().forEach(path -> own.put(path, files.get(path)));
             @Nullable E value = call.contribute(key, own);
             if (value != null) {
-                entries.computeIfAbsent(key.collection(), c -> new LinkedHashMap<>()).put(key, value);
+                entries.computeIfAbsent(key.collection(), _ -> new LinkedHashMap<>()).put(key, value);
             }
         }
         return immutable(entries);

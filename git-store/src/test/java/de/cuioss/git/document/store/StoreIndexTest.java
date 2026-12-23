@@ -1498,6 +1498,24 @@ class StoreIndexTest {
             }
         }
 
+        @Test
+        @DisplayName("GDR-STORE-22: a closed index is stale and keeps its entries")
+        void staleOnceClosed(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+
+            try (var fixture = open(remote, layout)) {
+                var index = fixture.index();
+                boolean open = index.isStale();
+                var sources = index.sources();
+                index.close();
+
+                assertAll(
+                        () -> assertFalse(open, "an open index is not stale"),
+                        () -> assertTrue(index.isStale(), "a closed one no longer follows its clone"),
+                        () -> assertEquals(sources, index.sources(), "its entries stay readable"));
+            }
+        }
+
         /** The formatted messages of the WARN records that carry an identifier. */
         private static List<String> skips(String identifier) {
             List<String> skips = new ArrayList<>();

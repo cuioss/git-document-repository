@@ -163,11 +163,14 @@ class CatalogFieldCheckTest {
     }
 
     /** Asserts a save refused as {@code INVALID} at one field, naming no value, with nothing saved. */
-    private static void assertRefusedAt(LocalRemote remote, DocumentKey key, DocumentTransitions.Result result,
-            String pointer, String message, String value) {
+    private static void assertRefusedAt(String what, LocalRemote remote, DocumentKey key,
+            DocumentTransitions.Result result, Expected expected) {
+        String pointer = expected.pointer();
+        String message = expected.message();
+        String value = expected.value();
         var refusal = refused(result);
         assertAll(
-                () -> assertEquals(FormsOutcome.INVALID, refusal.outcome(), "a result, no exception"),
+                () -> assertEquals(FormsOutcome.INVALID, refusal.outcome(), what + ": a result, no exception"),
                 () -> assertEquals(invalid(pointer, message), refusal.findings(), "the pointer of the field"),
                 () -> assertFalse(String.valueOf(refusal.detail()).contains(value), "the detail names no value"),
                 () -> assertFalse(String.valueOf(refusal.findings()).contains(value), "the finding names no value"),
@@ -197,17 +200,21 @@ class CatalogFieldCheckTest {
                         CatalogReferences.NOT_A_TAG, "urgent!"));
     }
 
-    @ParameterizedTest(name = "GDR-FORMS-10: {0} is refused INVALID at its field, nothing saved")
-    @MethodSource("refusedTags")
-    void tagRefused(String what, Map<String, Object> fields, String pointer, String message, String value,
+    @ParameterizedTest(name = "GDR-FORMS-10, GDR-FORMS-12: {0} is refused INVALID at its field, nothing saved")
+    @MethodSource({"refusedTags", "refusedLinks"})
+    void referenceRefused(String what, Map<String, Object> fields, String pointer, String message, String value,
             @Remote LocalRemote remote) {
         var key = document();
         try (var saving = open(remote, new TestCatalogs())) {
 
             var result = saving.submit(key, fields);
 
-            assertRefusedAt(remote, key, result, pointer, message, value);
+            assertRefusedAt(what, remote, key, result, new Expected(pointer, message, value));
         }
+    }
+
+    /** The field a save is refused at, the rule it breaks and the value no text may carry. */
+    private record Expected(String pointer, String message, String value) {
     }
 
     @Test
@@ -271,8 +278,8 @@ class CatalogFieldCheckTest {
                     () -> performed(kept),
                     () -> assertEquals(invalid("/marks/0", CatalogReferences.RETIRED_TAG), added.findings(),
                             "the field that newly holds the retired tag, not the one that held it"),
-                    () -> assertRefusedAt(remote, assigning, assigned, "/labels/1", CatalogReferences.RETIRED_TAG,
-                            "company:former"));
+                    () -> assertRefusedAt("a newly assigned retired tag", remote, assigning, assigned,
+                            new Expected("/labels/1", CatalogReferences.RETIRED_TAG, "company:former")));
         }
     }
 
@@ -306,19 +313,6 @@ class CatalogFieldCheckTest {
                         "/team", CatalogReferences.OTHER_CATALOG, "01JD8X0000000000000000000A"),
                 Arguments.of("no entry of the named catalog", Map.of("team", "team:nobody"), "/team",
                         CatalogReferences.NO_SUCH_TARGET, "team:nobody"));
-    }
-
-    @ParameterizedTest(name = "GDR-FORMS-12: {0} in a restricted link field is refused INVALID at its field")
-    @MethodSource("refusedLinks")
-    void restrictedLinkRefused(String what, Map<String, Object> fields, String pointer, String message, String value,
-            @Remote LocalRemote remote) {
-        var key = document();
-        try (var saving = open(remote, new TestCatalogs())) {
-
-            var result = saving.submit(key, fields);
-
-            assertRefusedAt(remote, key, result, pointer, message, value);
-        }
     }
 
     @Test
@@ -358,8 +352,8 @@ class CatalogFieldCheckTest {
                     () -> performed(kept),
                     () -> assertEquals(invalid("/contact", CatalogReferences.RETIRED_TARGET), moved.findings(),
                             "another field newly holds the retired entry"),
-                    () -> assertRefusedAt(remote, assigning, assigned, "/team", CatalogReferences.RETIRED_TARGET,
-                            "team:legacy"),
+                    () -> assertRefusedAt("a newly assigned retired target", remote, assigning, assigned,
+                            new Expected("/team", CatalogReferences.RETIRED_TARGET, "team:legacy")),
                     () -> performed(free));
         }
     }
@@ -390,7 +384,7 @@ class CatalogFieldCheckTest {
         var result = FormSchema.parse("schemas/item.schema.json", bytes(schema));
 
         assertAll(
-                () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), result.outcome(), "MALFORMED"),
+                () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), result.outcome(), what),
                 () -> assertEquals("schemas/item.schema.json: " + problem, result.detail(),
                         "the path and the rule, nothing of the schema"));
     }

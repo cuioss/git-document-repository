@@ -243,6 +243,11 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
                 return failed.get();
             }
         }
+        // a refresh that began after the first question marks the index before it publishes: the entries read above
+        // may be those of two published indexes, so the question is asked again before the list is returned
+        if (index.isStale()) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+        }
         Comparator<Hit> byKey = Comparator.comparing(Hit::key, KEY_ORDER);
         hits.sort(query.dueAtOrBefore() == null ? byKey
                 : Comparator.comparing((Hit hit) -> hit.due().getFirst().due()).thenComparing(byKey));
@@ -473,6 +478,16 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
         public Due {
             Objects.requireNonNull(deadline, "deadline");
             Objects.requireNonNull(due, "due");
+        }
+
+        /**
+         * Returns a text form without the due instant, which for a deadline of a field is a value of the document.
+         *
+         * @return the record name with the rule of the deadline
+         */
+        @Override
+        public String toString() {
+            return "Due[rule=" + deadline.rule().getClass().getSimpleName() + "]";
         }
     }
 }

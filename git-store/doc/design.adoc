@@ -1079,7 +1079,8 @@ writer; whether it calls the listeners depends on whether the document failed be
   throws: a second failing document ends the next refresh in turn and is recorded then. So each failing document costs
   one operation, its exception reaches a caller once for the commit its source is at and again with every new commit
   of the source the contributor throws at (_Retry on a new commit_), and once every failing document is recorded the
-  source, `main` included, is published at its new tip. Skipping a recorded document leaves the source current, not stale.
+  source, `main` included, is published at its new tip. Skipping a recorded document makes no later operation run the
+  refresh again; `StoreIndex.isStale()` stays `true` while the record is held (<<GDR-STORE-22>>).
 * *Skip is logged.* Every refresh that skips a recorded document logs one WARN `GIT_STORE-117` with the alias, the
   full name of the source and the key of the document as `<collection>/<id>`; no other record names a skipped
   document (`StoreIndexTest.skippedDocumentIsLoggedOnce`). The source is never a draft reference, so the record names
@@ -2235,7 +2236,7 @@ What an implementation answers:
   last refresh did not publish every source at its tip (the references or a source could not be read, a contributor
   threw, or a move was reported while the refresh ran), and while the index holds a document whose contributor threw,
   which later refreshes skip. It is `false` again with the first refresh that reads every source and leaves no such
-  document. The answer follows the clone and says nothing about commits not yet fetched. The document search of
+  document. A closed index no longer follows its clone and stays stale. The answer follows the clone and says nothing about commits not yet fetched. The document search of
   `git-forms` is built on it
   (xref:../../git-forms/doc/design.adoc#GDR-FORMS-11[`git-forms` Design, GDR-FORMS-11]).
 * *No exception for an expected outcome.* A `null` query is a `NullPointerException`; every other outcome is a result.
@@ -2248,7 +2249,7 @@ Tests: `TagCriteriaTest.namesThePositionOfARefusedReference` (the position of a 
 `PersonQueryTest.holdsAMalformedCriterionAsGiven` (a query holds what a finder refuses, and the criteria name its
 position). The refusals of a finder are asserted on the finders: `PersonSearchTest` and `CatalogSearchTest` in
 `git-directory`, `DocumentSearchTest` in `git-forms` and `StoreWriterDraftTest.Listing` here. `StoreIndex.isStale()`:
-`StoreIndexTest` (`unreadableSourceKeepsItsEntries`, `staleWhileADocumentIsHeld`).
+`StoreIndexTest` (`unreadableSourceKeepsItsEntries`, `staleWhileADocumentIsHeld`, `staleOnceClosed`).
 
 [#GDR-STORE-23]
 == GDR-STORE-23: Tag Criteria

@@ -66,7 +66,8 @@ public interface CatalogResolver {
      * Tells whether an entry is retired, for the fields that refuse a newly assigned retired entry: a tag field
      * (GDR-FORMS-10) and a link field restricted to named catalogs (GDR-FORMS-12). It is called like
      * {@link #resolve(String, String)}, inside the per-attempt step of a save, after that call answered {@code true}
-     * for the same entry, and only for a value the document does not hold already.
+     * for the same entry: once for every tag and for every link of a restricted field that resolved, whether or not
+     * the document holds the value already.
      * <p>
      * The default answers {@code false} for every entry: a resolver that does not implement the method knows no
      * retired entry, and no save is refused for one.

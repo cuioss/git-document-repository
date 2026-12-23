@@ -119,6 +119,9 @@ final class TransitionStep implements SaveStep {
 
     private static final String NAME_SEGMENT = "a key is a name segment";
 
+    /** The detail of a refusal a catalog resolver passed on without one. */
+    private static final String NO_DETAIL = "catalog: the resolver gave no detail";
+
     /** The outcome the directory passes on for a pseudonym without entry. */
     private static final StoreResult.Outcome NO_ENTRY = new StoreResult.PassedOn(GitOutcome.NOT_FOUND);
 
@@ -589,7 +592,7 @@ final class TransitionStep implements SaveStep {
     private Optional<Refusal> refusal(CatalogReferences.Checked checked) {
         FormsResult<?> failure = checked.failure();
         if (failure != null) {
-            return Optional.of(refuse(failure.outcome(), Objects.requireNonNull(failure.detail()), null));
+            return Optional.of(refuse(failure.outcome(), Objects.requireNonNullElse(failure.detail(), NO_DETAIL), null));
         }
         return invalid(checked.violations());
     }

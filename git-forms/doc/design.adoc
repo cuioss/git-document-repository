@@ -2372,7 +2372,9 @@ then by key.
 The refusals, in this order:
 
 . A stale index is `UNAVAILABLE` (`documents: the index is stale`). `StoreIndex.isStale()` says so
-  (xref:../../git-store/doc/design.adoc#GDR-STORE-22[design of GDR-STORE-22]).
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-22[design of GDR-STORE-22]), for a closed index too
+  (`DocumentSearchTest#closedIndex`). The finder asks before it reads the entries and again before it returns the
+  list, so a refresh that starts in between ends the search as `UNAVAILABLE`.
 . A criterion that is malformed or unknown is `MALFORMED`, the detail naming its position and never its value: a
   `kind` the search was not built for, a `state` no searched kind has, a stage of `openStages` no searched kind
   declares, and a tag criterion (`tags.allOf[0]`) that is no reference, names no tag catalog applying to documents or

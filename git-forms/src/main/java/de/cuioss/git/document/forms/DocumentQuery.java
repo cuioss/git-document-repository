@@ -16,6 +16,7 @@
 package de.cuioss.git.document.forms;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -140,7 +141,7 @@ public record DocumentQuery(@Nullable String kind, @Nullable String state, TagCr
      * @throws NullPointerException if a name is {@code null}
      */
     public DocumentQuery withOpenStages(String... stages) {
-        return new DocumentQuery(kind, state, tags, dueAtOrBefore, Set.of(stages));
+        return new DocumentQuery(kind, state, tags, dueAtOrBefore, Set.copyOf(List.of(stages)));
     }
 
     /**

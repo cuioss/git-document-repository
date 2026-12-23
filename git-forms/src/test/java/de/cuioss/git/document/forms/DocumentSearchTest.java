@@ -355,10 +355,10 @@ class DocumentSearchTest {
             var result = search.find(query);
 
             assertAll(
-                    () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), "a result, no exception"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(), what + ": a result, no exception"),
                     () -> assertNull(result.value(), "no list"),
                     () -> assertEquals(detail, result.detail(), "the position and the rule"),
-                    () -> assertFalse(detail.contains(value), "never the value"));
+                    () -> assertFalse(String.valueOf(result.detail()).contains(value), "never the value"));
         }
     }
 
@@ -377,6 +377,24 @@ class DocumentSearchTest {
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, result.outcome(), "the source of the answer is gone"),
                     () -> assertEquals("tags.allOf[0]: " + DocumentIndex.CATALOG_UNREADABLE, result.detail(),
                             "the position and the rule"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: a closed index is UNAVAILABLE: it no longer follows its clone")
+    void closedIndex(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var present = seeded(remote, main, REVIEW, GIP);
+        try (var search = open(remote, new TestCatalogs())) {
+            var open = search.keys(DocumentQuery.all());
+            search.index().close();
+
+            var closed = search.find(DocumentQuery.all());
+
+            assertAll(
+                    () -> assertEquals(List.of(present), open, "an open index answers"),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, DocumentIndex.STALE), closed,
+                            "a closed one may lag behind every later save"));
         }
     }
 
@@ -567,7 +585,8 @@ class DocumentSearchTest {
                 .withOpenStages("triage").withDueAtOrBefore(T);
         var entry = new DocumentEntry(REVIEW, "A name", Map.of("triage", StageStatus.OPEN), Map.of("due-by",
                 "2026-12-01"), Set.of(), Set.of(), List.of(GIP));
-        var hit = new DocumentIndex.Hit(key, entry, List.of());
+        var hit = new DocumentIndex.Hit(key, entry, List.of(new DocumentIndex.Due(
+                new Deadline(REVIEW, new Deadline.DateField("due-by"), null, null), T)));
 
         assertAll(
                 () -> assertEquals("DocumentQuery", query.toString(), "the query names its record only"),
@@ -576,6 +595,9 @@ class DocumentSearchTest {
                 () -> assertFalse(entry.toString().contains("A name"), "no name"),
                 () -> assertFalse(entry.toString().contains("2026-12-01"), "no field value"),
                 () -> assertFalse(hit.toString().contains(GIP), "a match renders its entry, so no tag either"),
+                () -> assertFalse(hit.toString().contains(T.toString()),
+                        "nor a due instant, which may be the value of a field"),
+                () -> assertTrue(hit.toString().contains("Due[rule=DateField]"), "a due deadline names its rule"),
                 () -> assertTrue(entry.isReadable(), "an entry with a state is readable"),
                 () -> assertFalse(DocumentEntry.unreadable().isReadable(), "one that cannot be read is not"),
                 () -> assertNull(DocumentEntry.unreadable().tags(), "and tells no tags"));
