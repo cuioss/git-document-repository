@@ -32,8 +32,8 @@ checkpoint stays anchoring's technical term, and "tag" means the tags of this wo
   the `gdr-tag` format, one library index entry for documents and `DocumentQuery` (PLAN-20); the display attributes
   `description`, `color`, `icon` of every catalog entry (PLAN-18, PLAN-19); the naming ADR (PLAN-18) and the renames
   of release to finalize and version above `git-core` (PLAN-22).
-- Out of scope: `git-core` and the `StoreIndex` substrate; tag hierarchies, inheritance through a team, tags on
-  catalog entries, rights derived from tags, sending to a tag (open questions of the concept).
+- Out of scope: `git-core` and the `StoreIndex` substrate; tag hierarchies, inheritance through a team,
+  rights derived from tags, sending to a tag (open questions of the concept).
 
 ## Plans
 
@@ -42,6 +42,7 @@ checkpoint stays anchoring's technical term, and "tag" means the tags of this wo
 | PLAN-18-labels-concept | staged | documents only, after PLAN-01 |
 | PLAN-19-person-search-and-labels | staged | after PLAN-18 and PLAN-07 |
 | PLAN-20-document-search-and-labels | staged | after PLAN-19 and PLAN-16 |
+| PLAN-26-tags-on-catalog-entries | shipped | #211; GDR-DIR-15 and the own tag write of a bound entry |
 | PLAN-22-domain-terms | staged | after PLAN-02, PLAN-05 and PLAN-18, alone, before PLAN-03 and PLAN-08; release becomes finalize and version above `git-core` |
 
 ## Sequencing and Surface Notes
