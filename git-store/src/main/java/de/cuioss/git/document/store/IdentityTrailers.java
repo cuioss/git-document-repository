@@ -214,14 +214,18 @@ final class IdentityTrailers {
             boolean verified = false;
             @Nullable Trailer operation = null;
             while (true) {
-                if (source instanceof Verified(Attestation marked)) {
-                    verified = true;
-                    source = marked;
-                } else if (source instanceof Operation(Attestation marked, Trailer named)) {
-                    operation = operation == null ? named : operation;
-                    source = marked;
-                } else {
-                    return new Unwrapped(source, verified, operation);
+                switch (source) {
+                    case Verified(Attestation marked) -> {
+                        verified = true;
+                        source = marked;
+                    }
+                    case Operation(Attestation marked, Trailer named) -> {
+                        operation = operation == null ? named : operation;
+                        source = marked;
+                    }
+                    default -> {
+                        return new Unwrapped(source, verified, operation);
+                    }
                 }
             }
         }
