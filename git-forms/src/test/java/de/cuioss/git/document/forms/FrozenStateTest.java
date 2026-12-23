@@ -37,6 +37,7 @@ import static de.cuioss.git.document.forms.IntegrityFixtures.submitted;
 import static de.cuioss.git.document.forms.IntegrityFixtures.summary;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -179,7 +180,7 @@ class FrozenStateTest {
             assertAll(
                     () -> assertEquals(released.commitId(), performed(retried).commitId(),
                             "the retry completes the finalize with the version commit main holds"),
-                    () -> assertTrue(remote.repository().exactRef(version) != null,
+                    () -> assertNotNull(remote.repository().exactRef(version),
                             "and the remote holds the reference of the version"));
         }
     }
