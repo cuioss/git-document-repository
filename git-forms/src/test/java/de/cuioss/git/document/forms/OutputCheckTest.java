@@ -435,7 +435,7 @@ class OutputCheckTest {
         String detail = String.valueOf(result.detail());
         assertAll(
                 () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
-                        document.directory() + DocumentLayout.DOCUMENT_FILE + ": gdr.kind: not the kind of the collection")),
+                                document.directory() + DocumentLayout.DOCUMENT_FILE + ": gdr.kind: not the kind of the collection")),
                         result, "refused at the path of the file, with the rule"),
                 () -> assertFalse(detail.contains(kind), "not the kind of the collection"),
                 () -> assertFalse(detail.contains(recorded), "not the recorded kind"));

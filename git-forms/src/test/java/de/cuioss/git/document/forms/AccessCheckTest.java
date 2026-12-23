@@ -251,7 +251,7 @@ class AccessCheckTest {
 
         assertAll(
                 () -> assertEquals(new DocumentTransitions.Result.NotPerformed(
-                        new FormsResult.PassedOn(StoreOutcome.UNAVAILABLE), "access: the check could not decide"),
+                                new FormsResult.PassedOn(StoreOutcome.UNAVAILABLE), "access: the check could not decide"),
                         unavailable, "passed on, not a denial"),
                 () -> assertEquals(new DocumentTransitions.Result.NotPerformed(
                         new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),

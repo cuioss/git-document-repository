@@ -125,11 +125,11 @@ class WorkflowStagesTest {
 
         assertAll(
                 () -> assertEquals(List.of(
-                        new Stage("triage", "triage", List.of(), null, List.of(), Stage.Requirements.NONE,
-                                Stage.Requirements.NONE),
-                        new Stage("assessment", "assessment", List.of("triage"),
-                                new Condition.Equals("/triage/relevant", true), List.of("assessment-notes"),
-                                new Stage.Requirements(true, null), new Stage.Requirements(false, "reopen-stage"))),
+                                new Stage("triage", "triage", List.of(), null, List.of(), Stage.Requirements.NONE,
+                                        Stage.Requirements.NONE),
+                                new Stage("assessment", "assessment", List.of("triage"),
+                                        new Condition.Equals("/triage/relevant", true), List.of("assessment-notes"),
+                                        new Stage.Requirements(true, null), new Stage.Requirements(false, "reopen-stage"))),
                         workflow.stages(), "the stages, the defaults false and no right"),
                 () -> assertEquals(List.of(), Workflow.defaultWorkflow().stages(), "no stages by default"));
     }

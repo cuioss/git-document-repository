@@ -66,8 +66,8 @@ class WorkflowApplicationFileTest {
                 () -> assertEquals("draft", workflow.initialState(), "initial"),
                 () -> assertEquals(List.of("draft", "in-review", "released"), workflow.states(), "the states"),
                 () -> assertEquals(List.of(
-                        new Transition("test-note.submit", "draft", "in-review", Mechanism.SAVE, false, "edit"),
-                        new Transition("test-note.release", "in-review", "released", Mechanism.SAVE, true, "approve")),
+                                new Transition("test-note.submit", "draft", "in-review", Mechanism.SAVE, false, "edit"),
+                                new Transition("test-note.release", "in-review", "released", Mechanism.SAVE, true, "approve")),
                         workflow.transitions(),
                         "the ids, the rights and the step-up; no state is marked finalized, so both are on save"));
     }

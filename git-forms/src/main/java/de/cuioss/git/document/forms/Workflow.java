@@ -554,7 +554,7 @@ public final class Workflow {
         String to = state(keys, TO, path, states.keySet());
         Mechanism mechanism = keys.containsKey(MECHANISM)
                 ? Mechanism.fromFileName(string(keys, MECHANISM, path))
-                        .orElseThrow(() -> new Malformed(path + "." + MECHANISM + ": unknown mechanism"))
+                .orElseThrow(() -> new Malformed(path + "." + MECHANISM + ": unknown mechanism"))
                 : Transition.defaultMechanism(states.get(to).finalized());
         boolean stepUp = flag(keys, STEP_UP, path, Transition.defaultStepUp(mechanism));
         if (mechanism == Mechanism.INTERMEDIATE_SAVE && stepUp) {

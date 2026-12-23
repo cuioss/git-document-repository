@@ -105,9 +105,9 @@ class PossibleTransitionsTest {
 
             assertAll(
                     () -> assertEquals(FormsResult.ok(new PossibleTransitions("draft", false, List.of(
-                            new PossibleTransitions.Entry("edit", "draft", null, false, false, true),
-                            new PossibleTransitions.Entry("amend", "draft", "edit", false, false, false),
-                            new PossibleTransitions.Entry("submit", "review", "submit", false, false, true)))),
+                                    new PossibleTransitions.Entry("edit", "draft", null, false, false, true),
+                                    new PossibleTransitions.Entry("amend", "draft", "edit", false, false, false),
+                                    new PossibleTransitions.Entry("submit", "review", "submit", false, false, true)))),
                             possible, "the state, no edit, and the transitions from draft in file order"),
                     () -> assertEquals(List.of(new AccessRequest("p-author", key, "edit"),
                                     new AccessRequest("p-author", key, "submit")), check.requests,
@@ -132,9 +132,9 @@ class PossibleTransitionsTest {
 
             assertAll(
                     () -> assertEquals(FormsResult.ok(new PossibleTransitions("review", true, List.of(
-                            new PossibleTransitions.Entry("approve", "approved", "approve", true, true, true),
-                            new PossibleTransitions.Entry("rework", "draft", "approve", false, false, true),
-                            new PossibleTransitions.Entry("note", "review", null, false, false, true)))),
+                                    new PossibleTransitions.Entry("approve", "approved", "approve", true, true, true),
+                                    new PossibleTransitions.Entry("rework", "draft", "approve", false, false, true),
+                                    new PossibleTransitions.Entry("note", "review", null, false, false, true)))),
                             possible, "the state, editable, and the transitions from review in file order"),
                     () -> assertEquals(List.of("approve"), check.rights(),
                             "two transitions declare the same right: asked once; none for the state"),
@@ -193,7 +193,7 @@ class PossibleTransitionsTest {
 
             assertAll(
                     () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.UNAVAILABLE,
-                            "the test directory knows one authority")), withoutPseudonym,
+                                    "the test directory knows one authority")), withoutPseudonym,
                             "the outcome of the directory"),
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), malformed.outcome(),
                             "the unreadable file"),
@@ -213,8 +213,8 @@ class PossibleTransitionsTest {
             var possible = fixture.transitions().possible(AUTHOR, key);
 
             assertEquals(FormsResult.ok(new PossibleTransitions("draft", true, List.of(
-                    new PossibleTransitions.Entry("edit", "draft", null, false, false, true),
-                    new PossibleTransitions.Entry("submit", "review", null, false, false, true)))), possible,
+                            new PossibleTransitions.Entry("edit", "draft", null, false, false, true),
+                            new PossibleTransitions.Entry("submit", "review", null, false, false, true)))), possible,
                     "the transitions of the default workflow from draft");
         }
     }

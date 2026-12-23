@@ -183,7 +183,8 @@ final class TransitionContext {
      * @param state a state
      * @return the right, or {@code null} for a state that stays open to every caller
      */
-    @Nullable String stateRight(String state) {
+    @Nullable
+    String stateRight(String state) {
         return definition.workflow().right(state).orElse(null);
     }
 
