@@ -38,6 +38,9 @@ document to edit, and the tasks that `git-forms` workflows produce.
    `AGENTS.md` paragraph.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
    - Persona: documenter
+5. The index retries every document whose contributor failed, and the `git-store` documents say what happens (landings/PLAN-28.md F1, F2, F3, F5, F6; lines at `8f3aea01`). (a) A document whose record a refresh dropped for a changed content, in a refresh another document ended before it published, is published with its older entry when a later commit restores the content it failed with: no changed path names it and it has no record, so it is neither skipped with WARN `GIT_STORE-117` nor retried (`StoreIndex.java`:795-797, `dropChanged`, `known`). It is called again, as the retry of GDR-STORE-9's design promises. (b) `git-store/doc/design.adoc`: :2667-2668 names the source commit and the retry; :2670 says the moves are queued by the resource `StoreEvents.Delivery`, not in a `finally`; :1154 no longer lists a finalize of another document as not throwing; :1121 and `StoreIndex.java`:324 hold for case (a). (c) `git-store/doc/usage.adoc`:825 says that the whole index keeps the state it published last while a contributor keeps throwing and every operation moves that source, and what ends it
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-documents:ref-asciidoc
+   - Persona: implementer
 
 ## Inbound from PLAN-08's landing (2026-12-11)
 
@@ -96,6 +99,7 @@ is not staged). `TypedLink` is `de.cuioss.git.document.store.TypedLink` (D26). N
 - Every GDR-INBOX requirement has a design section and a test.
 - The module README shows the inbox life cycle as a diagram.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- A test publishes an index that skips a failing document, changes the document in a commit whose refresh another document ends, restores the failing content in a third commit, and shows that the contributor is called for the document again (it fails at `8f3aea01`); a search of `git-store/doc` and `git-store/src/main` that also matches across line breaks finds no "content is unchanged" without the commit and the retry; the four statements of deliverable 5 (b) and (c) agree with the code and with `StoreIndexTest.finalizeOfAnotherDocumentRetriesTheHeldBackDocument`
 
 ## Expected Surface
 
@@ -112,6 +116,10 @@ is not staged). `TypedLink` is `de.cuioss.git.document.store.TypedLink` (D26). N
 - OBSERVED: `doc/concepts/module-structure.adoc` (re-grounding 2026-12-23)
 - OBSERVED: `doc/README.adoc` (re-grounding 2026-12-23)
 - OBSERVED: `doc/resources/diagrams/` (re-grounding 2026-12-23)
+- OBSERVED: `git-store/src/main/java/de/cuioss/git/document/store/StoreIndex.java`
+- OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/StoreIndexTest.java`
+- OBSERVED: `git-store/doc/design.adoc`
+- OBSERVED: `git-store/doc/usage.adoc`
 
 ## Dependencies and Sequencing
 

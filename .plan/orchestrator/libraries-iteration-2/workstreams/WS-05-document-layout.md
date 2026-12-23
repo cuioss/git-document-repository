@@ -27,6 +27,7 @@ the identity (owner, 2026-12-08, after the adversarial review of name-based dire
 | PLAN-12-name-slugs-concept | retired | adversarial review kept in `plans/archive/`; ULID stays |
 | PLAN-13-name-slugs | retired | dropped with PLAN-12 |
 | PLAN-14-document-inspection | staged | after PLAN-11 |
+| PLAN-28-index-failure-containment | shipped | #218 `8f3aea01`, landings/PLAN-28.md |
 | PLAN-29-personal-data-in-schemas | staged | after PLAN-16 and PLAN-20; the keyword `gdr-personal` (owner, 2026-12-23) |
 
 ## Sequencing and Surface Notes
