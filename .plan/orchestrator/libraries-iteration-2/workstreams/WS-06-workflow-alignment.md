@@ -28,7 +28,7 @@ application owns presentation and its domain** (lenses, grouping, redirects, dom
 | Plan | Status | Notes |
 |------|--------|-------|
 | PLAN-15-workflow-format-and-rights | shipped | #212; one workflow format, rights, possible transitions, trailer |
-| PLAN-16-workflow-integrity | staged | after PLAN-15 (shipped); eight deliverables |
+| PLAN-16-workflow-integrity | shipped | #220; frozen state, reopen on save, reviewed revision, four-eyes, deadline rules |
 
 ## Sequencing and Surface Notes
 

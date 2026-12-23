@@ -124,6 +124,9 @@ Read the requirements on `main` first (GDR-FORMS-10 to -12, ADR-0010); where thi
 - OBSERVED: `doc/concepts/directory-and-catalogs.adoc` (re-grounding 2026-12-23)
 - OBSERVED: `doc/concepts/schema-driven-documents.adoc` (re-grounding 2026-12-23)
 - OBSERVED: `doc/README.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `doc/adr/` (landing of PLAN-16)
+- OBSERVED: `doc/concepts/messaging.adoc` (landing of PLAN-16)
+- OBSERVED: `doc/concepts/module-structure.adoc` (landing of PLAN-16)
 
 ## Dependencies and Sequencing
 
@@ -143,6 +146,26 @@ differs from a point below, the point below applies.
 5. Done when: the NOTE lines of GDR-STORE-25 already name PLAN-20 (`doc/requirements/git-store.adoc` ~:29, ~:395); remove both when the finder exists. The same holds for the NOTE lines of `git-forms.adoc` (:99, :161, :190, :205) and `git-directory.adoc` (:196), and for the concept sentences "design, implemented by PLAN-20".
 6. The inbound bullet of PLAN-18 about `git-forms/README.adoc` naming GDR-FORMS-1 to -9 is settled (:92 names 1 to 16).
 7. Callers of `writer.drafts(pseudonym)` beyond the listed surface: `git-store/doc/usage.adoc:198`, `WritePathSecretsTest.java:299`, and in `git-directory` tests `CatalogCheckTest`, `PersonSaveTest`, `FirstLoginTest`, `IdentityScopeTest`.
+
+## Re-grounding at `9a7e031a` (landing of PLAN-16, 2026-12-23)
+
+PLAN-16 (#220) and PLAN-28 (#218) have landed. Where the text above differs from a point below, the point below applies.
+
+1. Deliverable 1: the prefix `gdr-` is reserved, so a schema with `"format": "gdr-tag"` is `MALFORMED` today. Add the value to
+   `LinkFields.FORMATS` (`LinkFields.java:60`). A keyword of deliverable 5 that starts with `gdr-` joins
+   `FormSchema.KEYWORDS` (`FormSchema.java:100`); any other name is no concern of the reserved prefix.
+2. Deliverable 2: `Deadlines.Entry` is now `Entry(state, fields, notHolding, met)` (`Deadlines.java:561`), and the workflow has
+   deadlines with `offset` and `met-by` (GDR-FORMS-6). The library entry carries what they need.
+3. Deliverables 2 and 3: beside `Deadlines.due` (:256) there is `Deadlines.statuses` (:284), which answers `OPEN`, `MET` or
+   `MISSED` per deadline (`Tracked`, :642), and `due` is computed from it. GDR-FORMS-11 replaces `due` by the search;
+   `statuses` belongs to GDR-FORMS-6 and stays, over the library entry. A met deadline is not due.
+4. Deliverable 4: `git-forms/README.adoc:105` names GDR-FORMS-1 to -16; there are 20 now.
+5. The NOTE lines moved: `git-forms.adoc` :157, :219, :248, :263; `git-store.adoc` :29, :397; `git-directory.adoc` :196.
+   "PLAN-20" also stands in ADR-0010 (:118), ADR-0013, ADR-0014 (:276), `doc/README.adoc` (:294, :304, :314),
+   `messaging.adoc:21`, `module-structure.adoc:174` and `tag-catalog-and-search.svg`: correct each that is no longer true.
+6. Deliverable 6: `StoreWriter.drafts` is at `StoreWriter.java:326`; the staleness of an index is the private field at
+   `StoreIndex.java:338`. PLAN-28 changed what a failing contributor does: read GDR-STORE-9's design before deliverable 3
+   decides when a search is `UNAVAILABLE`.
 
 ## Hand-Off Command
 

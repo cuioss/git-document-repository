@@ -49,6 +49,9 @@ into this epic on 2026-12-23. The mark supports a control; it does not prove law
    paragraph.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
+6. The four-eyes rule sees every performed transition it names, and the documents of the rules for every writer are true (landings/PLAN-16.md M1 to M5; lines at `9a7e031a`). (a) A transition that a `distinct-from` names and whose save changes nothing answers `Performed` without a commit (`UnchangedSave.verifySaved`), so no `Actor` is recorded, the same person may perform the guarded transition, and `VerifyFourEyes` reports nothing. Proposed, unless the owner has decided otherwise in `epic.md` by the start of the run: such a call is refused as a result that says nothing was recorded, and the usage guide advises a state of its own for a sign-off without edits. The same transition with edits stays allowed. (b) `TransitionContext.draftHoldsContent` (:119-139) compares the draft with what the save applies: the changes since the applied draft when the draft descends from it (`SaveTrees.changes` of `git-store`), else since the merge base; `design.adoc`:1457 is then true. (c) The reviewed commit is passed per call (`Change.reviewed`) and declared nowhere: `usage.adoc`:370, `extending.adoc`:315, ADR 0016 (:9, :188), `git-forms/README.adoc`:30; ADR 0016:189 says what `Attachments` checks and when. (d) `usage.adoc`:928 names the retry after a finalize that failed after its save: the commit first reviewed, not the current tip. (e) `design.adoc`:2697, the Javadoc of `Workflow.REOPEN_ID` and ADR 0016:210 do not say that only the library can write `Transition: gdr-reopen`: a caller of `StoreWriter` can, through `Attestation.operation`
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-documents:ref-asciidoc
+   - Persona: implementer
 
 ## Owner decisions (2026-12-23, binding, do not ask again)
 
@@ -96,6 +99,7 @@ into this epic on 2026-12-23. The mark supports a control; it does not prove law
   message of a save that succeeds and of one the validation refuses.
 - `extending.adoc` names every keyword and format of `git-forms`.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- Tests that fail at `9a7e031a`: a person performs a self-loop transition named by a `distinct-from` without edits and cannot then perform the guarded transition with the first call reported as performed; after a save that kept a newer draft, a call without edits whose draft adds no content is not asked for the right of the state, and one whose draft takes the saved content back is asked for it and does not end as `CONFLICT` for a holder of the right; the statements named in (c), (d) and (e) are corrected
 
 ## Claim Labels
 
@@ -106,6 +110,7 @@ into this epic on 2026-12-23. The mark supports a control; it does not prove law
 - OBSERVED: the concept says documents name no person, have no encrypted field type, and no rotation applies to a content
   repository (`doc/concepts/data-protection.adoc`), at `9ec6ac77`.
 - HYPOTHESIS: PLAN-16 deliverable 7 (the prefix `gdr-` reserved) has landed; confirm at `SchemaChecks.java`.
+  - verdict: corroborated | checked_at: 9a7e031a | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: landed with #220: SchemaChecks.java:320 and :325 refuse an unknown gdr- keyword or format, the known ones are FormSchema.KEYWORDS (:100) and LinkFields.FORMATS (:60)
 - HYPOTHESIS: PLAN-20 (the library index entry, `DocumentQuery`, its `Finder`) has landed; confirm in
   `git-forms/src/main/java/de/cuioss/git/document/forms/`.
 - HYPOTHESIS: a message of the JSON Schema validator can quote a value of the data; confirm or refute at
@@ -123,6 +128,11 @@ into this epic on 2026-12-23. The mark supports a control; it does not prove law
 - OBSERVED: `doc/adr/`
 - OBSERVED: `doc/README.adoc`
 - OBSERVED: `AGENTS.md`
+- OBSERVED: `git-forms/src/main/java/de/cuioss/git/document/forms/UnchangedSave.java`
+- OBSERVED: `git-forms/src/main/java/de/cuioss/git/document/forms/TransitionContext.java`
+- OBSERVED: `git-forms/src/test/java/de/cuioss/git/document/forms/FourEyesTest.java`
+- OBSERVED: `git-forms/src/test/java/de/cuioss/git/document/forms/StateRightOnDraftContentTest.java`
+- OBSERVED: `doc/adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc`
 
 ## Dependencies and Sequencing
 
