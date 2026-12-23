@@ -127,6 +127,41 @@ final class TransitionGuards {
     }
 
     /**
+     * The rules for the save of one call.
+     *
+     * @param call the transition or stage operation
+     * @return the rules, bound to the call
+     */
+    OfCall of(TransitionCall call) {
+        return new OfCall(call, this);
+    }
+
+    /**
+     * The rules that hold for the commit a call saves, with the call: what the step of its save asks on every
+     * attempt.
+     *
+     * @param call   the transition or stage operation
+     * @param guards the rules of the kind
+     */
+    record OfCall(TransitionCall call, TransitionGuards guards) {
+
+        /** The transition of the call, for a stage operation its self-loop. */
+        Transition transition() {
+            return call.transition();
+        }
+
+        /** {@link TransitionGuards#frozenIn(String)} for the state on the tip of an attempt. */
+        Optional<Refused> frozenIn(String state) {
+            return guards.frozenIn(state);
+        }
+
+        /** {@link TransitionGuards#attempt(TransitionCall, SaveStep.Attempt, String, byte[])} for the call. */
+        Optional<Refused> attempt(SaveStep.Attempt attempt, String directory, byte[] written) {
+            return guards.attempt(call, attempt, directory, written);
+        }
+    }
+
+    /**
      * The frozen state (GDR-FORMS-17).
      *
      * @param state the state of the document or entry on the tip

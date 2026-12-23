@@ -64,8 +64,6 @@ final class SchemaChecks {
     static final String UNKNOWN_FORMAT = FORMAT + ": a value with the prefix " + RESERVED_PREFIX
             + " that the library does not define";
 
-    private static final Set<String> KEYWORDS = Set.of(FormSchema.SPLIT, FormSchema.TITLE);
-    private static final Set<String> FORMATS = Set.of(LinkFields.LINK_FORMAT, LinkFields.PERSON_FORMAT);
     private static final String PROPERTIES = "properties";
     private static final String PATTERN = "pattern";
     private static final String PATTERN_PROPERTIES = "patternProperties";
@@ -318,12 +316,13 @@ final class SchemaChecks {
      */
     private static @Nullable String checkPrefix(Map<?, ?> schema) {
         for (Object keyword : schema.keySet()) {
-            if (keyword instanceof String name && name.startsWith(RESERVED_PREFIX) && !KEYWORDS.contains(name)) {
+            if (keyword instanceof String name && name.startsWith(RESERVED_PREFIX)
+                    && !FormSchema.KEYWORDS.contains(name)) {
                 return UNKNOWN_KEYWORD;
             }
         }
         return schema.get(FORMAT) instanceof String format && format.startsWith(RESERVED_PREFIX)
-                && !FORMATS.contains(format) ? UNKNOWN_FORMAT : null;
+                && !LinkFields.FORMATS.contains(format) ? UNKNOWN_FORMAT : null;
     }
 
     private static @Nullable String checkConditional(SchemaResources resources, Object keyword, Map<?, ?> subSchema) {

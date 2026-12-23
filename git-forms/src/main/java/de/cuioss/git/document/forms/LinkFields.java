@@ -53,6 +53,12 @@ final class LinkFields {
     /** The format that marks a person field, whose value is a pseudonym of the person directory (GDR-FORMS-13). */
     static final String PERSON_FORMAT = "gdr-person";
 
+    /**
+     * The values of {@code format} the library defines, each with the reserved prefix: the one list of them. A value
+     * with that prefix that is not in it is refused when a schema is parsed.
+     */
+    static final Set<String> FORMATS = Set.of(LINK_FORMAT, PERSON_FORMAT);
+
     private LinkFields() {
     }
 

@@ -144,7 +144,7 @@ final class TransitionRunner {
         FormsResult<Transition> found = context.transition(transition, state);
         Resolution resolution = found.isOk()
                 ? admit(invocation, Objects.requireNonNull(found.value()), change)
-                : resume(invocation, new Sought(documentPath, transition, state, change), found);
+                : resume(invocation, transition, state, change, found);
         return switch (resolution) {
             case Ended(String mechanism, Result ended) -> report(mechanism, ended);
             case Allowed allowed -> run(invocation, change, documentPath, allowed, receipt);
@@ -445,17 +445,6 @@ final class TransitionRunner {
     }
 
     /**
-     * A transition that was not found in the current state.
-     *
-     * @param documentPath the path of the file of the document or entry
-     * @param transition   the id of the transition
-     * @param state        the current state
-     * @param change       the edits and the reviewed commit of the call
-     */
-    private record Sought(String documentPath, String transition, String state, Change change) {
-    }
-
-    /**
      * A result that ends the transition before its mechanism runs.
      *
      * @param mechanism the mechanism named in the log: {@code none}, or that of a transition whose access check
@@ -483,9 +472,11 @@ final class TransitionRunner {
      * reviewed state (GDR-FORMS-19), and the persons the performer must differ from are read from the tip
      * (GDR-FORMS-20).
      *
-     * @param caller the caller, its pseudonym, the attestation and the key of the call, without a transition yet
-     * @param sought the id of the transition, the current state, the path of the file and the input of the call
-     * @param found  the failed lookup of the transition in the current state
+     * @param caller     the caller, its pseudonym, the attestation and the key of the call, without a transition yet
+     * @param transition the id of the transition, which the current state does not have
+     * @param state      the current state
+     * @param change     the edits and the reviewed commit of the call
+     * @param found      the failed lookup of the transition in the current state
      * @return {@link Allowed} with the finalize transition, the tip without a version and whether it was verified;
      *         otherwise {@link Ended} with the lookup failure, or {@link FormsOutcome#DOCUMENT_FROZEN} in a frozen
      *         state, when no finalize transition of that id leads to the
@@ -494,18 +485,18 @@ final class TransitionRunner {
      *         the tip or of an older revision of it ({@link TransitionStep#readState}), checked before the entering of
      *         the state, the refusal of a rule of {@link TransitionGuards}, or the read failure of the clone
      */
-    private Resolution resume(Invocation caller, Sought sought, FormsResult<Transition> found) {
-        String state = sought.state();
+    private Resolution resume(Invocation caller, String transition, String state, Change change,
+            FormsResult<Transition> found) {
         Result notResumed = context.guards().frozenIn(state)
                 .map(frozen -> TransitionOutcomes.notPerformed(frozen.result()))
                 .orElseGet(() -> TransitionOutcomes.notPerformed(found));
-        Optional<Transition> resumable = context.resumable(sought.transition(), state);
+        Optional<Transition> resumable = context.resumable(transition, state);
         if (resumable.isEmpty()) {
             return new Ended(notResumed);
         }
         Transition finalizing = resumable.get();
         Optional<TransitionGuards.Refused> malformed = TransitionGuards
-                .reviewedForm(sought.change().reviewedCommitId(), finalizing.mechanism());
+                .reviewedForm(change.reviewedCommitId(), finalizing.mechanism());
         if (malformed.isPresent()) {
             return new Ended(finalizing.mechanism().fileName(),
                     TransitionOutcomes.notPerformed(malformed.get().result()));
@@ -529,50 +520,46 @@ final class TransitionRunner {
             return new Ended(TransitionOutcomes.passOn(fetched));
         }
         try {
-            return located(caller, sought, new Resumable(finalizing, verified, notResumed));
+            return located(caller, change.reviewedCommitId(), finalizing, verified, notResumed);
         } catch (ReadFailure e) {
             return new Ended(TransitionOutcomes.readFailed(e));
         }
     }
 
     /**
-     * A finalize transition a retry may resume, once its right and its identity verification passed.
-     *
-     * @param finalizing the transition on {@code finalize}
-     * @param verified   whether its identity verification ran
-     * @param notResumed the result of a call that resumes nothing
-     */
-    private record Resumable(Transition finalizing, boolean verified, Result notResumed) {
-    }
-
-    /**
      * Locates what a resumed finalize finalizes on the fetched clone: the tip no version holds, the commit that
      * entered its state through the transition, and the rules of {@link TransitionGuards} on them.
      *
+     * @param caller     the caller, its pseudonym and the key of the call
+     * @param reviewed   the reviewed commit of the call, or {@code null}
+     * @param finalizing the transition on {@code finalize} a retry may resume, its right and its identity
+     *                   verification passed
+     * @param verified   whether its identity verification ran
+     * @param notResumed the result of a call that resumes nothing
+     * @return {@link Allowed} with the tip without a version, or {@link Ended}
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    private Resolution located(Invocation caller, Sought sought, Resumable resumable) {
-        Transition finalizing = resumable.finalizing();
+    private Resolution located(Invocation caller, @Nullable String reviewed, Transition finalizing, boolean verified,
+            Result notResumed) {
         DocumentKey key = caller.key();
-        FormsResult<Optional<String>> located = context.tipWithoutVersion(key, sought.documentPath(), finalizing);
+        String documentPath = context.documentPath(key);
+        FormsResult<Optional<String>> located = context.tipWithoutVersion(key, documentPath, finalizing);
         if (!located.isOk()) {
             return new Ended(TransitionOutcomes.notPerformed(located));
         }
         Optional<String> tip = Objects.requireNonNull(located.value());
         if (tip.isEmpty()) {
-            return new Ended(resumable.notResumed());
+            return new Ended(notResumed);
         }
         String unfinalized = tip.get();
-        FormsResult<Optional<String>> entered = context.enteredThrough(unfinalized, sought.documentPath(),
-                finalizing);
+        FormsResult<Optional<String>> entered = context.enteredThrough(unfinalized, documentPath, finalizing);
         if (!entered.isOk()) {
             return new Ended(TransitionOutcomes.notPerformed(entered));
         }
         Optional<String> entering = Objects.requireNonNull(entered.value());
         if (entering.isEmpty()) {
-            return new Ended(resumable.notResumed());
+            return new Ended(notResumed);
         }
-        @Nullable String reviewed = sought.change().reviewedCommitId();
         Optional<TransitionGuards.Refused> barred = reviewed == null ? Optional.empty()
                 : context.guards().resumesReviewed(key, reviewed, entering.get(), unfinalized);
         if (barred.isEmpty()) {
@@ -580,7 +567,7 @@ final class TransitionRunner {
         }
         return barred.<Resolution>map(refused -> new Ended(finalizing.mechanism().fileName(),
                 TransitionOutcomes.notPerformed(refused.result())))
-                .orElseGet(() -> new Allowed(finalizing, unfinalized, resumable.verified(), false));
+                .orElseGet(() -> new Allowed(finalizing, unfinalized, verified, false));
     }
 
     /**

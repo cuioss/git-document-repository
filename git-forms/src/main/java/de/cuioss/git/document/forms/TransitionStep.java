@@ -137,7 +137,7 @@ final class TransitionStep implements SaveStep {
     private final Map<String, @Nullable Object> base;
     private final @Nullable Allocation allocation;
     private final @Nullable StageChecks stageChecks;
-    private final Guarded guarded;
+    private final TransitionGuards.OfCall guarded;
 
     private @Nullable Captured captured;
     private @Nullable String allocated;
@@ -161,16 +161,16 @@ final class TransitionStep implements SaveStep {
      *                     which receives its running number on every attempt; {@code null} otherwise
      * @param stageChecks  the stage checks of the save for a kind whose workflow declares stages, with the stage
      *                     operation of a {@code complete} or {@code reopen}; {@code null} for a kind without stages
-     * @param guarded      the call and the rules that hold for the commit it saves ({@link TransitionGuards})
+     * @param guarded      the rules that hold for the commit the call saves, with the call
      */
     // package-private, built at one site: the values are the independent inputs of one save, and a holder for
     // them would only move the parameter list
     @SuppressWarnings("java:S107")
-    TransitionStep(Guarded guarded, Definition definition, OutputCheck output,
+    TransitionStep(TransitionGuards.OfCall guarded, Definition definition, OutputCheck output,
             LinkTargets links, PersonDirectory persons, String unit, String documentPath,
             Map<String, @Nullable Object> base, @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
         this.guarded = guarded;
-        this.transition = guarded.call().transition();
+        this.transition = guarded.transition();
         this.kind = definition.kind().id();
         this.initialState = definition.workflow().initialState();
         this.schema = definition.schema();
@@ -208,7 +208,7 @@ final class TransitionStep implements SaveStep {
         if (!current.isOk()) {
             return refuse(current.outcome(), Objects.requireNonNull(current.detail()), null);
         }
-        Optional<TransitionGuards.Refused> frozen = guarded.guards().frozenIn(Objects.requireNonNull(current.value()));
+        Optional<TransitionGuards.Refused> frozen = guarded.frozenIn(Objects.requireNonNull(current.value()));
         if (frozen.isPresent()) {
             return refuse(frozen.get().outcome(), frozen.get().detail(), null);
         }
@@ -221,8 +221,7 @@ final class TransitionStep implements SaveStep {
         }
         byte[] content = Objects.requireNonNull(written.value());
         String directory = Objects.requireNonNull(output.layout().directory(unit).value(), NAME_SEGMENT);
-        Optional<TransitionGuards.Refused> guard = guarded.guards().attempt(guarded.call(), attempt, directory,
-                content);
+        Optional<TransitionGuards.Refused> guard = guarded.attempt(attempt, directory, content);
         if (guard.isPresent()) {
             return refuse(guard.get().outcome(), guard.get().detail(), null);
         }
@@ -719,15 +718,6 @@ final class TransitionStep implements SaveStep {
         Optional<String> state = Reserved.state(data, initialState);
         return state.<FormsResult<String>>map(FormsResult::ok)
                 .orElseGet(() -> malformed(path + ": " + NO_STATE));
-    }
-
-    /**
-     * The call of a step with the rules that hold for the commit it saves.
-     *
-     * @param call   the transition or stage operation
-     * @param guards the rules of the kind, applied to every attempt
-     */
-    record Guarded(TransitionCall call, TransitionGuards guards) {
     }
 
     /**

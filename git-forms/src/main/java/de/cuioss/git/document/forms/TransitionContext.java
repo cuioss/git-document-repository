@@ -486,7 +486,7 @@ final class TransitionContext {
      * @return a fresh step
      */
     TransitionStep step(TransitionCall call, Map<String, @Nullable Object> base) {
-        return new TransitionStep(new TransitionStep.Guarded(call, guards), definition, output, links, persons,
+        return new TransitionStep(guards.of(call), definition, output, links, persons,
                 call.key().id(),
                 call.documentPath(), base, allocation(call.key()), stageChecks(call));
     }
