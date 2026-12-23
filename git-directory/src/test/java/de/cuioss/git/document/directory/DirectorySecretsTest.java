@@ -18,9 +18,11 @@ package de.cuioss.git.document.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.attestation;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.holdersOf;
 import static de.cuioss.git.document.directory.DirectoryFixtures.open;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.unboundHolding;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static java.nio.charset.StandardCharsets.US_ASCII;
@@ -192,10 +194,10 @@ class DirectorySecretsTest {
                 rendering(entry.value());
                 rendering(entry);
             }
-            var holders = persons.holders(TEAM, ROLE);
+            var holders = holdersOf(persons, TEAM, ROLE);
             rendering(holders);
             var memberships = Set.of(new Membership(TEAM, ROLE));
-            detail(persons.unbound(memberships).detail());
+            detail(unboundHolding(persons, memberships).detail());
             rendering(persons);
         }
 
@@ -410,10 +412,10 @@ class DirectorySecretsTest {
     @Test
     @DisplayName("GDR-NFR-3: the catalogs and the configuration name no configured value and no looked-up id")
     void shouldNotDiscloseSecretsOfCatalogsAndConfiguration(@Remote LocalRemote remote) throws Exception {
-        commitOnMain(remote.repository(), Map.of(CatalogSnapshot.ROLES, "- id: auditor\n  name: Auditor\n  "
+        commitOnMain(remote.repository(), Map.of(CatalogSnapshot.ROLES, "entries:\n- id: auditor\n  name: Auditor\n  "
                 + secrets.next() + ": " + secrets.next() + "\n", CatalogSnapshot.TEAMS,
-                "- id: payments\n  name: Payments\n", CatalogSnapshot.COMMUNICATION_TYPES,
-                "- id: email\n  name: E-mail\n  pattern: '(" + secrets.next() + "'\n"));
+                "entries:\n- id: payments\n  name: Payments\n", CatalogSnapshot.COMMUNICATION_TYPES,
+                "entries:\n- id: email\n  name: E-mail\n  pattern: '(" + secrets.next() + "'\n"));
         var alias = word();
         Map<String, Object> refusedSection = directory(alias);
         refusedSection.put("catalogs", List.of(Map.of("name", "system", "file", "/" + secrets.next(), "schema",
@@ -449,6 +451,7 @@ class DirectorySecretsTest {
     void shouldNotDiscloseContactValues(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), Map.of(CatalogSnapshot.COMMUNICATION_TYPES,
                 """
+                        entries:
                         - id: email
                           name: E-mail
                           pattern: '[^@ ]+@[^@ ]+'

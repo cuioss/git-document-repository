@@ -186,6 +186,19 @@ final class PersonSave {
         CONTACTS_UNAVAILABLE,
 
         /**
+         * A tag the write sets breaks a rule of {@link PersonTags} against the tag catalogs the catalogs publish at
+         * the attempt, the tags the entry stores on the tip counting as kept: a tag retired or removed meanwhile, for
+         * example.
+         */
+        TAGS_REFUSED,
+
+        /**
+         * The write sets tags while the catalogs are detached or stale, or the catalog of a tag is unreadable, at the
+         * attempt, so the tags cannot be checked.
+         */
+        TAGS_UNAVAILABLE,
+
+        /**
          * The pseudonym of the author names no bound entry on the tip, so the author is neither the pair of the entry
          * written nor a bound administrator.
          */

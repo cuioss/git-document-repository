@@ -18,6 +18,7 @@ package de.cuioss.git.document.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.holdersOf;
 import static de.cuioss.git.document.directory.DirectoryFixtures.open;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
@@ -148,11 +149,11 @@ class PersonResolutionTest {
             value(persons.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             assertAll(
-                    () -> assertEquals(List.of(BOUND, UNBOUND), value(persons.holders(PAYMENTS, CHAMPION)),
+                    () -> assertEquals(List.of(BOUND, UNBOUND), value(holdersOf(persons, PAYMENTS, CHAMPION)),
                             "the holders, former members excluded"),
-                    () -> assertEquals(List.of(OTHER_ROLE), value(persons.holders(PAYMENTS, LEAD)), "another role"),
-                    () -> assertEquals(List.of(BOUND), value(persons.holders(BILLING, LEAD)), "another team"),
-                    () -> assertEquals(List.of(), value(persons.holders(BILLING, CHAMPION)), "nobody"));
+                    () -> assertEquals(List.of(OTHER_ROLE), value(holdersOf(persons, PAYMENTS, LEAD)), "another role"),
+                    () -> assertEquals(List.of(BOUND), value(holdersOf(persons, BILLING, LEAD)), "another team"),
+                    () -> assertEquals(List.of(), value(holdersOf(persons, BILLING, CHAMPION)), "nobody"));
         }
     }
 
@@ -245,7 +246,7 @@ class PersonResolutionTest {
                     () -> assertEquals(GitPersonDirectory.NO_ENTRY, persons.entry(numbered).detail(),
                             "the entry is left out"),
                     () -> assertEquals(BOUND, value(persons.entry(BOUND)).pseudonym(), "the others are read"),
-                    () -> assertEquals(List.of(BOUND, UNBOUND), value(persons.holders(PAYMENTS, CHAMPION)),
+                    () -> assertEquals(List.of(BOUND, UNBOUND), value(holdersOf(persons, PAYMENTS, CHAMPION)),
                             "the holders without the entry left out"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                             "GIT_DIRECTORY-100: Skipped the entry " + PersonIndex.PERSONS + numbered + ".yaml: name"),
@@ -300,7 +301,7 @@ class PersonResolutionTest {
                                 + position + ":"));
             }
             checks.add(() -> assertEquals(BOUND, value(persons.entry(BOUND)).pseudonym(), "the others are read"));
-            checks.add(() -> assertEquals(List.of(BOUND, UNBOUND), value(persons.holders(PAYMENTS, CHAMPION)),
+            checks.add(() -> assertEquals(List.of(BOUND, UNBOUND), value(holdersOf(persons, PAYMENTS, CHAMPION)),
                     "the holders without the entries left out"));
             assertAll(checks);
         }

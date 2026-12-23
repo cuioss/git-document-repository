@@ -25,6 +25,9 @@ import java.time.LocalDate;
 import java.time.Period;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -51,9 +54,11 @@ import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.PersonQuery;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
+import de.cuioss.git.document.store.TagCriteria;
 import de.cuioss.tools.logging.CuiLogger;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
@@ -63,13 +68,17 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The person directory {@value #PROVIDER_ID} (GDR-DIR-2), the default provider of the {@link PersonDirectory} of
- * {@code git-store}, with the resolution of a pseudonym to its entry and of a role in a team to its holders (GDR-DIR-4),
- * and the first login with its binding (GDR-DIR-3): {@link #login(String, String)}, {@link #unbound(Set)},
+ * {@code git-store}, with the resolution of a pseudonym to its entry (GDR-DIR-4), the person search (GDR-DIR-13):
+ * {@link #find(PersonQuery)}, which answers the holders of a role in a team, the persons holding a tag, the unbound
+ * entries and the entries due for their confirmation as criteria of one query record,
+ * and the first login with its binding (GDR-DIR-3): {@link #login(String, String)},
  * {@link #create} and {@link #bind(String, String, String, String, Set, List, Attestation)}, and the prefilled entries
  * (GDR-DIR-7): {@link #saveUnbound(Caller, Attestation, String, Set, List)} and
- * {@link #save(Caller, Attestation, PersonEntry.Member)}, the periodic confirmation (GDR-DIR-5): {@link #unconfirmed()},
- * {@link #confirm(String, Caller, Attestation)} and {@link #confirm(String, Caller, Attestation, List)}, which confirms
- * the contacts as well, the change of the contacts of a bound entry (GDR-DIR-16):
+ * {@link #save(Caller, Attestation, PersonEntry.Member)}, the periodic confirmation (GDR-DIR-5):
+ * {@link #confirmationDueBefore()},
+ * {@link #confirm(String, Caller, Attestation)}, {@link #confirm(String, Caller, Attestation, List)}, which confirms
+ * the contacts as well, and {@link #confirm(String, Caller, Attestation, List, List)}, which confirms the contacts and
+ * the tags, the change of the contacts of a bound entry (GDR-DIR-16):
  * {@link #saveContacts(Caller, Attestation, String, List)}, the profile image (GDR-DIR-17):
  * {@link #saveImage(Caller, Attestation, String, InputStream, long)}, {@link #removeImage(Caller, Attestation, String)}
  * and its read {@link #image(String)}, the change of the initials (GDR-DIR-18):
@@ -81,7 +90,11 @@ import org.jspecify.annotations.Nullable;
  * confirmation, the contacts of a bound entry, the image and the initials, one write of the instance at a time; after a
  * save the published index is read again, so the next resolution returns the entry. Every write that sets contacts checks them against the communication types of the catalogs
  * ({@link Contacts}) before the save and on the tip of every attempt; no detail, log line or commit message names a
- * contact value. The name and the memberships of a bound entry are changed by no write. A profile image is checked and
+ * contact value. The tags of a person (GDR-DIR-12) are set by the saves of an unbound entry and by the confirmation
+ * with tags, each checked against the tag catalogs ({@link PersonTags}) before the save and on the tip of every
+ * attempt; a first login takes none, a bind keeps those the prefilled entry stores, every write that sets no tags
+ * leaves the stored ones as they are, and an erasure drops them with the entry. No detail, log line or commit message
+ * names a tag. The name and the memberships of a bound entry are changed by no write. A profile image is checked and
  * stripped of its metadata in memory ({@link ProfileImage}), uploaded through {@link StoreWriter#binaries()} and saved
  * as the file {@code persons/<pseudonym>.<format>} beside the entry, which references it as {@code image: {format, id}}
  * only; the index never holds an image byte.
@@ -259,6 +272,28 @@ public final class GitPersonDirectory implements PersonDirectory {
     static final String CONTACTS_UNAVAILABLE_DETAIL = PersonIndex.CONTACTS
             + ": the communication types are not available at the save";
 
+    /**
+     * The detail of a write whose tags break a rule of the check against the tag catalogs the catalogs publish at an
+     * attempt of the save; it names no position and no tag.
+     */
+    static final String TAGS_REFUSED_DETAIL = PersonIndex.TAGS + ": refused by the tag catalogs at the save";
+
+    /**
+     * The detail of a write that sets tags while the catalogs that hold the tag catalogs are detached or stale, or a
+     * tag catalog is unreadable, at an attempt of the save.
+     */
+    static final String TAGS_UNAVAILABLE_DETAIL = PersonIndex.TAGS
+            + ": the tag catalogs are not available at the save";
+
+    /** The detail of a search that widens a membership to the teams below its team while the team catalog is unreadable. */
+    static final String SUB_TEAMS_UNREADABLE = "includeSubTeams: " + CatalogSnapshot.UNREADABLE;
+
+    /** The position of the text criterion of a query, the prefix of the detail of its refusal. */
+    static final String TEXT_POSITION = "text: ";
+
+    /** The detail of a search whose membership criterion holds a team or role with an unpaired surrogate. */
+    static final String MEMBERSHIP_NO_TEXT = "anyMembership: a team or role that is no well-formed text";
+
     /** The detail of an author whose pseudonym names no bound entry, so neither the entry's pair nor an administrator. */
     static final String AUTHOR_NOT_BOUND_DETAIL = "author: names no bound entry";
 
@@ -318,14 +353,7 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /** The keys the administrator's change writes into an unbound entry; every other line of the file stays. */
     private static final Set<PersonYaml.Key> SAVE_KEYS = Set.of(PersonYaml.Key.NAME, PersonYaml.Key.MEMBERSHIPS,
-            PersonYaml.Key.CONTACTS);
-
-    /** The key a confirmation writes into a bound entry; every other line of the file stays. */
-    private static final Set<PersonYaml.Key> CONFIRM_KEYS = Set.of(PersonYaml.Key.CONFIRMED);
-
-    /** The keys a confirmation with contacts writes into a bound entry; every other line of the file stays. */
-    private static final Set<PersonYaml.Key> CONFIRM_CONTACTS_KEYS = Set.of(PersonYaml.Key.CONFIRMED,
-            PersonYaml.Key.CONTACTS);
+            PersonYaml.Key.CONTACTS, PersonYaml.Key.TAGS);
 
     /** The key a change of the contacts writes into a bound entry; every other line of the file stays. */
     private static final Set<PersonYaml.Key> CONTACTS_KEYS = Set.of(PersonYaml.Key.CONTACTS);
@@ -981,7 +1009,9 @@ public final class GitPersonDirectory implements PersonDirectory {
 
     /**
      * Returns the entry of a pseudonym (GDR-DIR-4): the member, bound or unbound, or the former member with the
-     * memberships {@code erasures.yaml} records.
+     * memberships {@code erasures.yaml} records. A member holds the tags of the person (GDR-DIR-12): those the entry
+     * stores without every invalid one, which is neither returned nor matched by {@link #find(PersonQuery)}; while
+     * the catalogs are stale or the tag catalog of a stored tag is unreadable, that tag is returned unchecked.
      *
      * @param pseudonym the pseudonym
      * @return {@link StoreOutcome#OK} with the entry; {@link StoreOutcome#MALFORMED} with the detail
@@ -1005,33 +1035,210 @@ public final class GitPersonDirectory implements PersonDirectory {
         if (entry.isEmpty()) {
             return StoreResult.passOn(GitResult.of(GitOutcome.NOT_FOUND, NO_ENTRY));
         }
+        if (entry.get() instanceof PersonEntry.Member member) {
+            return StoreResult.ok(holding(member, catalogs()));
+        }
         return StoreResult.ok(entry.get());
     }
 
     /**
-     * Returns the pseudonyms of the current entries holding a role in a team (GDR-DIR-4), former members excluded.
+     * Returns a member with the tags the person holds of those the entry stores (GDR-DIR-12): an invalid stored tag
+     * is left out, as {@link PersonTags#effective(List, Catalogs)} decides it.
+     */
+    private static PersonEntry.Member holding(PersonEntry.Member member, @Nullable Catalogs source) {
+        if (member.tags().isEmpty()) {
+            return member;
+        }
+        // a directory detached meanwhile has no declarations to check a tag against, so it answers none
+        return member.withTags(source == null ? List.of() : PersonTags.effective(member.tags(), source));
+    }
+
+    /**
+     * Returns the current entries that satisfy every criterion of a query (GDR-DIR-13), bound and unbound, from the
+     * published index only; a former member never matches. The candidates come from the index's maps from a membership
+     * and from a tag to the pseudonyms.
+     * <ul>
+     * <li>{@code anyMembership}: the entry holds at least one of the memberships, each as the entries record it. With
+     * {@code includeSubTeams} a membership also matches every team of the catalog {@code team} whose chain of
+     * {@code parent} reaches its team; the membership names its team by its reference {@code team:<id>} or by its
+     * bare id, and the teams below are matched in the same form. A team the catalog does not hold has no teams
+     * below it.</li>
+     * <li>{@code tags}: the tags the person holds, as {@link #entry(String)} returns them, satisfy the criteria. A
+     * criterion must name a tag: a reference to an entry, a retired one included, of a tag catalog that applies to
+     * persons.</li>
+     * <li>{@code text}: the name or the initials contain the text, ignoring case and diacritics; the text is not blank
+     * and at most {@value SearchText#MAX_LENGTH} characters long.</li>
+     * <li>{@code binding}: the entry is bound, is unbound, or either. The unbound entries holding a membership are the
+     * binding candidates of a first login (GDR-DIR-3).</li>
+     * <li>{@code confirmedBefore}: the entry is bound and its {@code confirmed} lies before the date
+     * (GDR-DIR-5); {@link #confirmationDueBefore()} gives the date of the configured interval.</li>
+     * </ul>
+     * No detail names a value of the query: a refusal names the position of its criterion.
      *
-     * @param team the team, as the entries record it
-     * @param role the role, as the entries record it
-     * @return {@link StoreOutcome#OK} with the pseudonyms in ascending order, possibly empty;
-     *         {@link StoreOutcome#MALFORMED} with the detail {@value #BLANK_MEMBERSHIP}; {@link StoreOutcome#UNAVAILABLE}
-     *         with the detail {@value #NOT_ATTACHED} before {@link #attach(StoreWriter, Repository, Catalogs)}, or with the
-     *         detail {@value #STALE} after a failed read
-     * @throws NullPointerException if an argument is {@code null}
+     * @param query the query record; its text and its tags are never logged or named in a detail
+     * @return {@link StoreOutcome#OK} with the matches in ascending order of their pseudonyms, possibly none, each
+     *         holding the tags of the person; {@link StoreOutcome#MALFORMED} with {@code text: } and the rule for a
+     *         blank or over-long text, with the detail {@value #MEMBERSHIP_NO_TEXT}, or with
+     *         {@code tags.<list>[<index>]: } and the rule for a criterion that is no reference, names no tag catalog
+     *         applying to persons or names no entry of its catalog;
+     *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
+     *         {@link #attach(StoreWriter, Repository, Catalogs)}, with the detail {@value #STALE} after a failed read,
+     *         with the detail of the catalogs while they are stale and the query names a tag or asks for the teams
+     *         below a team, with {@code tags.<list>[<index>]: catalog: unreadable} for a tag whose catalog cannot be
+     *         read, or with {@value #SUB_TEAMS_UNREADABLE}
+     * @throws NullPointerException if {@code query} is {@code null}
      */
     @Override
-    public StoreResult<List<String>> holders(String team, String role) {
-        Objects.requireNonNull(team, "team");
-        Objects.requireNonNull(role, "role");
+    public StoreResult<List<PersonEntry.Member>> find(PersonQuery query) {
+        Objects.requireNonNull(query, "query");
         Published current = state.get();
-        StoreResult<List<String>> unavailable = unavailable(current);
+        StoreResult<List<PersonEntry.Member>> unavailable = unavailable(current);
         if (unavailable != null) {
             return unavailable;
         }
-        if (team.isBlank() || role.isBlank()) {
-            return StoreResult.of(StoreOutcome.MALFORMED, BLANK_MEMBERSHIP);
+        Catalogs source = catalogs();
+        if (source == null) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
         }
-        return StoreResult.ok(Objects.requireNonNull(current).index().holders(new Membership(team, role)));
+        // one snapshot of the catalogs answers the whole search: the check of the query, the teams below a team and
+        // the tags of every candidate, so a reread between two candidates cannot judge one tag in two ways
+        StoreResult<CatalogSnapshot> published = source.current();
+        Optional<StoreResult<List<PersonEntry.Member>>> refused = refusal(query, source, published);
+        if (refused.isPresent()) {
+            return refused.get();
+        }
+        TagCriteria tags = query.tags();
+        StoreResult<Set<Membership>> memberships = query.includeSubTeams()
+                ? withSubTeams(query.anyMembership(), published) : StoreResult.ok(query.anyMembership());
+        if (!memberships.isOk()) {
+            return new StoreResult<>(memberships.outcome(), null, memberships.detail());
+        }
+        List<PersonIndex.Entry> candidates = Objects.requireNonNull(current).index()
+                .candidates(Objects.requireNonNull(memberships.value()), tags);
+        return StoreResult.ok(matching(candidates, query, source, published.isOk() ? published.value() : null));
+    }
+
+    /**
+     * Returns the refusal of a query, or empty for one the search takes: its text first, then its memberships, then
+     * its tags.
+     */
+    private static Optional<StoreResult<List<PersonEntry.Member>>> refusal(PersonQuery query, Catalogs source,
+            StoreResult<CatalogSnapshot> published) {
+        @Nullable String text = query.text();
+        Optional<String> rule = text == null ? Optional.empty() : SearchText.refusal(text);
+        if (rule.isPresent()) {
+            return Optional.of(StoreResult.of(StoreOutcome.MALFORMED, TEXT_POSITION + rule.get()));
+        }
+        if (hasBlank(query.anyMembership())) {
+            return Optional.of(StoreResult.of(StoreOutcome.MALFORMED, MEMBERSHIP_NO_TEXT));
+        }
+        return PersonTags.checkQuery(query.tags(), source, published);
+    }
+
+    /**
+     * Returns the candidates that satisfy a query, each with the tags the person holds in the snapshot of the
+     * search, in their order.
+     */
+    private static List<PersonEntry.Member> matching(List<PersonIndex.Entry> candidates, PersonQuery query,
+            Catalogs source, @Nullable CatalogSnapshot snapshot) {
+        @Nullable String text = query.text();
+        @Nullable String folded = text == null ? null : SearchText.fold(text);
+        List<PersonEntry.Member> matches = new ArrayList<>();
+        for (PersonIndex.Entry entry : candidates) {
+            if (matches(entry, query, folded)) {
+                PersonEntry.Member member = entry.member();
+                if (!member.tags().isEmpty()) {
+                    member = member.withTags(PersonTags.effective(member.tags(), source, snapshot));
+                }
+                if (query.tags().matches(member.tags())) {
+                    matches.add(member);
+                }
+            }
+        }
+        return List.copyOf(matches);
+    }
+
+    /** Tells whether an entry satisfies the binding, the confirmation date and the text of a query. */
+    private static boolean matches(PersonIndex.Entry entry, PersonQuery query, @Nullable String folded) {
+        boolean bound = switch (query.binding()) {
+            case ANY -> true;
+            case BOUND -> entry.bound();
+            case UNBOUND -> !entry.bound();
+        };
+        @Nullable LocalDate before = query.confirmedBefore();
+        @Nullable LocalDate confirmed = entry.confirmed();
+        if (!bound || before != null && (confirmed == null || !confirmed.isBefore(before))) {
+            return false;
+        }
+        if (folded == null) {
+            return true;
+        }
+        @Nullable String initials = entry.member().initials();
+        return SearchText.matches(entry.member().name(), folded)
+                || initials != null && SearchText.matches(initials, folded);
+    }
+
+    /**
+     * Widens memberships to the teams below their teams: for every membership also one per team of the catalog
+     * {@code team} whose chain of parents reaches its team, with the same role, named as the membership names its
+     * team, by its reference {@code team:<id>} or by its bare id.
+     */
+    private static StoreResult<Set<Membership>> withSubTeams(Set<Membership> memberships,
+            StoreResult<CatalogSnapshot> snapshot) {
+        if (memberships.isEmpty()) {
+            return StoreResult.ok(memberships);
+        }
+        if (!snapshot.isOk()) {
+            return new StoreResult<>(snapshot.outcome(), null, snapshot.detail());
+        }
+        Map<String, CatalogEntry> teams = Objects.requireNonNull(snapshot.value())
+                .entries(DirectoryConfiguration.TEAM);
+        if (teams == null) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, SUB_TEAMS_UNREADABLE);
+        }
+        String prefix = DirectoryConfiguration.TEAM + ":";
+        Map<String, List<String>> below = new HashMap<>();
+        for (CatalogEntry team : teams.values()) {
+            String parent = team.parent();
+            if (parent != null) {
+                below.computeIfAbsent(parent.substring(prefix.length()), _ -> new ArrayList<>()).add(team.id());
+            }
+        }
+        Set<Membership> widened = new HashSet<>(memberships);
+        for (Membership membership : memberships) {
+            String team = membership.team();
+            // a team below is named as the membership names its team: by its reference or by its bare id
+            String form = team.startsWith(prefix) ? prefix : "";
+            List<String> open = new ArrayList<>(below.getOrDefault(team.substring(form.length()), List.of()));
+            // the catalog holds no cycle of teams, so the walk ends
+            while (!open.isEmpty()) {
+                String sub = open.removeLast();
+                widened.add(new Membership(form + sub, membership.role()));
+                open.addAll(below.getOrDefault(sub, List.of()));
+            }
+        }
+        return StoreResult.ok(widened);
+    }
+
+    /**
+     * Returns the date the periodic confirmation is due before (GDR-DIR-5): today less
+     * {@code directory.confirmation-interval}. A bound entry confirmed before it is due, so
+     * {@code find(PersonQuery.confirmedBefore(date))} lists the entries to confirm.
+     *
+     * @return the date; or empty when no interval is configured, so no entry is ever due, or when the date lies before
+     *         the earliest date, so no confirmation can be older than it
+     */
+    public Optional<LocalDate> confirmationDueBefore() {
+        DirectoryConfiguration section = configuration;
+        @Nullable Period interval = section == null ? null : section.confirmationInterval();
+        if (interval == null) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(LocalDate.now(clock).minus(interval));
+        } catch (DateTimeException | ArithmeticException _) {
+            return Optional.empty();
+        }
     }
 
     /**
@@ -1117,37 +1324,14 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Returns the binding candidates of a first login (GDR-DIR-3): the unbound entries holding at least one of the
-     * memberships, from the published index only.
-     *
-     * @param memberships the memberships the user entered
-     * @return {@link StoreOutcome#OK} with the entries in ascending order of their pseudonyms, possibly none;
-     *         {@link StoreOutcome#MALFORMED} with the detail {@value #BLANK_MEMBERSHIP};
-     *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
-     *         {@link #attach(StoreWriter, Repository, Catalogs)}, or with the detail {@value #STALE} after a failed read
-     * @throws NullPointerException if {@code memberships} is {@code null}
-     */
-    public StoreResult<List<PersonEntry.Member>> unbound(Set<Membership> memberships) {
-        Objects.requireNonNull(memberships, MEMBERSHIPS_ARGUMENT);
-        Published current = state.get();
-        StoreResult<List<PersonEntry.Member>> unavailable = unavailable(current);
-        if (unavailable != null) {
-            return unavailable;
-        }
-        if (hasBlank(memberships)) {
-            return StoreResult.of(StoreOutcome.MALFORMED, BLANK_MEMBERSHIP);
-        }
-        return StoreResult.ok(Objects.requireNonNull(current).index().unbound(memberships));
-    }
-
-    /**
      * The first login of a user (GDR-DIR-3): the pseudonym of the bound entry holding the subject hash of the pair, or
      * the report that an entry is required. For a pair without a bound entry the login holds a new pseudonym in memory,
      * the same one for every login of the pair until an entry holds its subject hash, {@link #drop(String, String)}
      * releases it or a {@link #create} is refused because {@code erasures.yaml} records it. The held pseudonym authors
      * nothing but the save of {@link #create}: {@link #pseudonym(String, String)} answers it only to that save, so every
      * other write of the pair is refused until the pair has an entry. The user gets the binding candidates from
-     * {@link #unbound(Set)} and completes the first login with {@link #create}, under the held pseudonym, or
+     * {@link #find(PersonQuery)}, the unbound entries holding a membership the user entered, and completes the first
+     * login with {@link #create}, under the held pseudonym, or
      * {@link #bind(String, String, String, String, Set, List, Attestation)}; the application keeps its own prefill. An
      * entry bound while the call runs wins: its pseudonym is returned and the pseudonym held for the pair is dropped.
      * The refusals come in the order of {@link #pseudonym(String, String)}: an unavailable directory first, then a
@@ -1410,7 +1594,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (!checked.isOk()) {
                 return DirectoryResult.passOn(checked);
             }
-            var entered = new Entered(name, memberships, Objects.requireNonNull(checked.value()));
+            var entered = new Entered(name, memberships, Objects.requireNonNull(checked.value()), null);
             LocalDate today = LocalDate.now(clock);
             byte[] content = PersonYaml.entry(subjectHash, today, entered.applyTo(chosen.get().member()),
                     chosen.get().since());
@@ -1480,19 +1664,57 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param memberships the memberships
      * @param contacts    the contacts, in their given order
      */
-    private record Entered(String name, Set<Membership> memberships, List<PersonEntry.Contact> contacts) {
+    private record Entered(String name, Set<Membership> memberships, List<PersonEntry.Contact> contacts,
+    @Nullable List<String> tags) {
 
         /** Returns the member with what was entered, keeping the pseudonym, initials and image reference it holds. */
         PersonEntry.Member applyTo(PersonEntry.Member member) {
             return new PersonEntry.Member(member.pseudonym(), name, memberships, contacts, member.initials(),
-                    member.image());
+                    member.image(), tags == null ? member.tags() : tags);
         }
     }
 
     /** Returns a member with new contacts, keeping everything else it holds. */
     private static PersonEntry.Member withContacts(PersonEntry.Member member, List<PersonEntry.Contact> contacts) {
         return new PersonEntry.Member(member.pseudonym(), member.name(), member.memberships(), contacts,
-                member.initials(), member.image());
+                member.initials(), member.image(), member.tags());
+    }
+
+    /**
+     * Checks the tags a write sets (GDR-DIR-12) against the tag catalogs the catalogs publish.
+     *
+     * @param source the catalogs of the attachment, or {@code null} before the attach
+     * @param tags   the tags to set, or {@code null} for a write that sets none and keeps those the entry stores
+     * @param kept   the tags the entry stores already, which may stay although retired
+     * @return the tags; {@link StoreOutcome#MALFORMED} with the position and the rule of the first invalid tag;
+     *         {@link StoreOutcome#UNAVAILABLE} when the catalogs are detached or stale or a tag catalog is unreadable
+     */
+    private static StoreResult<List<String>> checkedTags(@Nullable Catalogs source, @Nullable List<String> tags,
+            Collection<String> kept) {
+        if (tags == null || tags.isEmpty()) {
+            return StoreResult.ok(List.of());
+        }
+        if (source == null) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, NOT_ATTACHED);
+        }
+        return PersonTags.check(tags, kept, source);
+    }
+
+    /**
+     * Checks the tags a write sets on the tip of an attempt, against the tag catalogs the catalogs publish then.
+     *
+     * @return the refusal {@link PersonSave.Reason#TAGS_REFUSED} or {@link PersonSave.Reason#TAGS_UNAVAILABLE}, or
+     *         empty when the tags pass
+     */
+    private static Optional<PersonSave.Decision> tagsOnTip(@Nullable Catalogs source, @Nullable List<String> tags,
+            Collection<String> kept) {
+        StoreResult<List<String>> checked = checkedTags(source, tags, kept);
+        if (checked.isOk()) {
+            return Optional.empty();
+        }
+        PersonSave.Reason reason = checked.outcome() == StoreOutcome.UNAVAILABLE
+                ? PersonSave.Reason.TAGS_UNAVAILABLE : PersonSave.Reason.TAGS_REFUSED;
+        return Optional.of(new PersonSave.Refuse(reason, null));
     }
 
     /** Returns the catalogs of the attachment, or {@code null} before the attach. */
@@ -1642,7 +1864,7 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** Returns a member with new initials, keeping everything else it holds. */
     private static PersonEntry.Member withInitials(PersonEntry.Member member, String initials) {
         return new PersonEntry.Member(member.pseudonym(), member.name(), member.memberships(), member.contacts(),
-                initials, member.image());
+                initials, member.image(), member.tags());
     }
 
     /** The reason an entry cannot be bound with the entered memberships, or {@code null} when it can. */
@@ -1690,7 +1912,9 @@ public final class GitPersonDirectory implements PersonDirectory {
      * pseudonym, with the name, the memberships, the initials assigned to it (GDR-DIR-18), {@code since} today, and
      * neither {@code subject-hash} nor
      * {@code confirmed}, onto {@code main}; the administrator is the author and the {@code Actor} of the commit. The
-     * entry resolves like a bound one and is a binding candidate of {@link #unbound(Set)} until a first login binds it.
+     * entry resolves like a bound one and is a binding candidate, a match of {@link #find(PersonQuery)} for the unbound
+     * entries holding a membership, until a first login binds it. It holds no tags;
+     * {@link #saveUnbound(Caller, Attestation, String, Set, List, List)} sets them.
      * The new entry file is refused when the tip of an attempt holds {@value PersonIndex#MAX_ENTRY_FILES} entry files
      * already, since every read of the directory would fail with one more; it may take the last of them.
      *
@@ -1715,11 +1939,38 @@ public final class GitPersonDirectory implements PersonDirectory {
      */
     public DirectoryResult<String> saveUnbound(Caller administrator, Attestation attestation, String name,
             Set<Membership> memberships, List<PersonEntry.Contact> contacts) {
+        return saveUnbound(administrator, attestation, name, memberships, contacts, List.of());
+    }
+
+    /**
+     * Saves an unbound entry prefilled by an administrator together with the tags of the person (GDR-DIR-7,
+     * GDR-DIR-12), as {@link #saveUnbound(Caller, Attestation, String, Set, List)} saves it. Each tag must be a
+     * reference to an entry that is not retired of a tag catalog that applies to persons, none twice, and at most one
+     * of a catalog of the cardinality {@code one}; the tags are checked before the save and on the tip of every
+     * attempt, against the tag catalogs the catalogs publish then. A tag is personal data: no detail, log line or
+     * commit message carries one, a refusal names its position and the rule.
+     *
+     * @param administrator the administrator who saves the entry
+     * @param attestation   what the application attests about the administrator
+     * @param name          the name of the person, non-blank
+     * @param memberships   the memberships, at least one
+     * @param contacts      the contacts of the person, possibly none
+     * @param tags          the tags of the person, possibly none
+     * @return as {@link #saveUnbound(Caller, Attestation, String, Set, List)}; and the passed-on
+     *         {@link StoreOutcome#MALFORMED} with {@code tags[<index>]: } and the rule of the first tag
+     *         {@link PersonTags} refuses, or with the detail {@value #TAGS_REFUSED_DETAIL} for tags refused on the tip
+     *         of an attempt, or the passed-on {@link StoreOutcome#UNAVAILABLE} while the catalogs are detached or
+     *         stale or the tag catalog of a tag is unreadable, nothing written
+     * @throws NullPointerException if an argument or a tag is {@code null}
+     */
+    public DirectoryResult<String> saveUnbound(Caller administrator, Attestation attestation, String name,
+            Set<Membership> memberships, List<PersonEntry.Contact> contacts, List<String> tags) {
         Objects.requireNonNull(administrator, ADMINISTRATOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(memberships, MEMBERSHIPS_ARGUMENT);
         Objects.requireNonNull(contacts, CONTACTS_ARGUMENT);
+        Objects.requireNonNull(tags, PersonIndex.TAGS);
         synchronized (writeLock) {
             Published current = state.get();
             StoreResult<String> unavailable = unavailable(current);
@@ -1736,6 +1987,11 @@ public final class GitPersonDirectory implements PersonDirectory {
                 return DirectoryResult.passOn(checked);
             }
             List<PersonEntry.Contact> entered = Objects.requireNonNull(checked.value());
+            StoreResult<List<String>> checkedTags = checkedTags(source, tags, List.of());
+            if (!checkedTags.isOk()) {
+                return DirectoryResult.passOn(checkedTags);
+            }
+            List<String> set = Objects.requireNonNull(checkedTags.value());
             StoreResult<String> resolved = authorPseudonym(administrator);
             if (!resolved.isOk()) {
                 return DirectoryResult.passOn(resolved);
@@ -1748,7 +2004,7 @@ public final class GitPersonDirectory implements PersonDirectory {
             String path = PersonSave.path(pseudonym);
             var created = new PersonIndex.Entry(null, null, LocalDate.now(clock), new PersonEntry.Member(pseudonym,
                     name, memberships, entered, assigned(Objects.requireNonNull(current).index(), name, pseudonym),
-                    null));
+                    null, set));
             byte[] content = PersonYaml.entry(null, null, created.member(), created.since());
             if (tooLarge(content)) {
                 return entryTooLarge();
@@ -1762,6 +2018,7 @@ public final class GitPersonDirectory implements PersonDirectory {
                             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_EXISTS, null);
                         }
                         return contactsOnTip(source, entered, List.of())
+                                .or(() -> tagsOnTip(source, set, List.of()))
                                 .orElseGet(() -> newEntryAdmitted(tip, created));
                     });
             return switch (result) {
@@ -1773,21 +2030,25 @@ public final class GitPersonDirectory implements PersonDirectory {
     }
 
     /**
-     * Changes the name, the memberships and the contacts of an unbound entry (GDR-DIR-7), keeping its pseudonym,
+     * Changes the name, the memberships, the contacts and the tags of an unbound entry (GDR-DIR-7, GDR-DIR-12), keeping
+     * its pseudonym,
      * {@code since} and every other line of the file, so the keys and comments an operator added stay, in one commit on
      * {@code main} authored by the administrator; a file that would then be larger than the reading reads is refused as
      * {@value #ENTRY_TOO_LARGE}, and one that can neither be edited line by line nor be rewritten in the canonical form
      * without dropping a further key or a comment as {@value #ENTRY_NOT_EDITABLE_DETAIL}. The step checks the entry on
      * the tip of every attempt:
-     * it must exist and be unbound, and the contacts must pass the check against the communication types, those the
-     * entry holds on the tip counting as kept; the edit of a bound entry is not offered, its contacts change through
-     * {@link #saveContacts(Caller, Attestation, String, List)}.
+     * it must exist and be unbound, the contacts must pass the check against the communication types, those the
+     * entry holds on the tip counting as kept, and the tags must pass the check against the tag catalogs: the save
+     * writes exactly the tags of the given entry, so a tag the entry stores and the given entry lacks is dropped, and
+     * a retired tag may stay only when the entry stores it on the tip. The edit of a bound entry is not offered, its
+     * contacts change through {@link #saveContacts(Caller, Attestation, String, List)}.
      *
      * @param administrator the administrator who changes the entry, whose pseudonym the writer resolves through its
      *                      person directory; a pseudonym that names an unbound entry is refused
      * @param attestation   what the application attests about the administrator
-     * @param entry         the entry with its pseudonym, the new name, non-blank, the new memberships, at least one, and
-     *                      the new contacts, possibly none; its initials and image reference are not written
+     * @param entry         the entry with its pseudonym, the new name, non-blank, the new memberships, at least one,
+     *                      the new contacts, possibly none, and the new tags, possibly none; its initials and image
+     *                      reference are not written
      * @return {@link DirectoryOutcome#OK} with the entry as the save wrote it on the tip, with the initials it holds
      *         or, for a file written by hand without them, those the save assigned (GDR-DIR-18); the passed-on
      *         non-success of the resolution of the
@@ -1797,10 +2058,11 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         entry kept as it is; the passed-on {@link GitOutcome#NOT_FOUND} with the detail {@value #NO_ENTRY};
      *         the passed-on {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_PSEUDONYM},
      *         {@value #BLANK_NAME}, {@value #NO_MEMBERSHIP}, {@value #BLANK_MEMBERSHIP}, {@value #ENTRY_TOO_LARGE} or
-     *         {@value #CONTACTS_REFUSED_DETAIL}, or with the detail of a contact {@link Contacts} refuses, nothing
-     *         written and the entry kept as it is; the passed-on {@link StoreOutcome#UNAVAILABLE} before the attach or
-     *         while stale, the directory or, for contacts, the catalogs; or the passed-on outcome of a save that failed
-     *         or conflicted
+     *         {@value #CONTACTS_REFUSED_DETAIL} or {@value #TAGS_REFUSED_DETAIL}, or with the detail of a contact
+     *         {@link Contacts} refuses or of a tag {@link PersonTags} refuses, which names its position and the rule,
+     *         nothing written and the entry kept as it is; the passed-on {@link StoreOutcome#UNAVAILABLE} before the
+     *         attach or while stale, the directory or, for contacts and tags, the catalogs, or for a tag whose catalog
+     *         is unreadable; or the passed-on outcome of a save that failed or conflicted
      * @throws NullPointerException if an argument is {@code null}
      */
     public DirectoryResult<PersonEntry.Member> save(Caller administrator, Attestation attestation,
@@ -1844,7 +2106,12 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (!checked.isOk()) {
                 return DirectoryResult.passOn(checked);
             }
-            var entered = new Entered(entry.name(), entry.memberships(), Objects.requireNonNull(checked.value()));
+            StoreResult<List<String>> checkedTags = checkedTags(source, entry.tags(), before.get().member().tags());
+            if (!checkedTags.isOk()) {
+                return DirectoryResult.passOn(checkedTags);
+            }
+            var entered = new Entered(entry.name(), entry.memberships(), Objects.requireNonNull(checked.value()),
+                    Objects.requireNonNull(checkedTags.value()));
             String path = PersonSave.path(pseudonym);
             PersonEntry.Member changed = entered.applyTo(before.get().member());
             byte[] content = PersonYaml.entry(null, null, changed, before.get().since());
@@ -1887,7 +2154,8 @@ public final class GitPersonDirectory implements PersonDirectory {
             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_BOUND, null);
         }
         PersonEntry.Member member = onTip.get().member();
-        return contactsOnTip(source, entered.contacts(), member.contacts()).orElseGet(() -> {
+        return contactsOnTip(source, entered.contacts(), member.contacts())
+                .or(() -> tagsOnTip(source, entered.tags(), member.tags())).orElseGet(() -> {
             var onThisTip = new PersonIndex.Entry(null, null, onTip.get().since(), entered.applyTo(member));
             written.set(withAssignedInitials(tip, onThisTip).member());
             return ownedKeysWrittenOn(tip, path, file.get(), onThisTip, SAVE_KEYS);
@@ -1957,6 +2225,9 @@ public final class GitPersonDirectory implements PersonDirectory {
                     CONTACTS_REFUSED_DETAIL));
             case CONTACTS_UNAVAILABLE -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.UNAVAILABLE,
                     CONTACTS_UNAVAILABLE_DETAIL));
+            case TAGS_REFUSED -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, TAGS_REFUSED_DETAIL));
+            case TAGS_UNAVAILABLE -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.UNAVAILABLE,
+                    TAGS_UNAVAILABLE_DETAIL));
             case AUTHOR_NOT_BOUND -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
                     AUTHOR_NOT_BOUND_DETAIL));
             case INITIALS_TAKEN -> DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED,
@@ -1964,34 +2235,6 @@ public final class GitPersonDirectory implements PersonDirectory {
             case ENTRY_BOUND, SUBJECT_HASH_BOUND, NO_MATCHING_MEMBERSHIP ->
                 DirectoryResult.passOn(StoreResult.of(StoreOutcome.REFUSED, ENTRY_BOUND_DETAIL));
         };
-    }
-
-    /**
-     * Lists the bound entries due for their periodic confirmation (GDR-DIR-5): those whose {@code confirmed} lies more
-     * than {@code directory.confirmation-interval} before today.
-     *
-     * @return {@link DirectoryOutcome#OK} with their pseudonyms in ascending order, empty when the interval is not
-     *         configured or reaches from today to before the earliest date; the passed-on
-     *         {@link StoreOutcome#UNAVAILABLE} before the attach or while stale
-     */
-    public DirectoryResult<List<String>> unconfirmed() {
-        Published current = state.get();
-        StoreResult<List<String>> unavailable = unavailable(current);
-        if (unavailable != null) {
-            return DirectoryResult.passOn(unavailable);
-        }
-        @Nullable Period interval = Objects.requireNonNull(configuration).confirmationInterval();
-        if (interval == null) {
-            return DirectoryResult.ok(List.of());
-        }
-        LocalDate dueBefore;
-        try {
-            dueBefore = LocalDate.now(clock).minus(interval);
-        } catch (DateTimeException | ArithmeticException _) {
-            // the due date lies before the earliest date, so no confirmation can be older than it
-            return DirectoryResult.ok(List.of());
-        }
-        return DirectoryResult.ok(Objects.requireNonNull(current).index().unconfirmed(dueBefore));
     }
 
     /**
@@ -2020,7 +2263,7 @@ public final class GitPersonDirectory implements PersonDirectory {
         Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
         Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
-        return confirmed(pseudonym, author, attestation, null);
+        return confirmed(pseudonym, author, attestation, new Confirmed(null, null));
     }
 
     /**
@@ -2050,7 +2293,72 @@ public final class GitPersonDirectory implements PersonDirectory {
         Objects.requireNonNull(author, AUTHOR_ARGUMENT);
         Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
         Objects.requireNonNull(contacts, CONTACTS_ARGUMENT);
-        return confirmed(pseudonym, author, attestation, contacts);
+        return confirmed(pseudonym, author, attestation, new Confirmed(contacts, null));
+    }
+
+    /**
+     * Confirms a bound entry together with its contacts and its tags (GDR-DIR-5, GDR-DIR-12): sets its
+     * {@code confirmed} to today, its {@code contacts} to the confirmed ones and its {@code tags} to the confirmed
+     * ones in one commit on {@code main}, keeping every other line of the file, so the periodic confirmation covers
+     * the tags as well. It checks as {@link #confirm(String, Caller, Attestation, List)} does. The tags must pass the
+     * check against the tag catalogs before the save and on the tip of every attempt: each a reference to an entry of
+     * a tag catalog that applies to persons, none twice, at most one of a catalog of the cardinality {@code one}, and
+     * a retired tag only when the entry stores it already. The confirmation writes exactly the given tags, so a tag
+     * the entry stores and the list lacks is dropped; a confirmation without tags,
+     * {@link #confirm(String, Caller, Attestation)} or {@link #confirm(String, Caller, Attestation, List)}, keeps the
+     * tags as the entry stores them.
+     *
+     * @param pseudonym   the pseudonym of the bound entry
+     * @param author      the caller of the commit, the person who confirms or an administrator
+     * @param attestation what the application attests about the author
+     * @param contacts    the confirmed contacts, possibly none, which replace those of the entry
+     * @param tags        the confirmed tags, possibly none, which replace those of the entry
+     * @return as {@link #confirm(String, Caller, Attestation, List)}; and the passed-on {@link StoreOutcome#MALFORMED}
+     *         with {@code tags[<index>]: } and the rule of the first tag {@link PersonTags} refuses, or with the detail
+     *         {@value #TAGS_REFUSED_DETAIL} for tags refused on the tip of an attempt, or the passed-on
+     *         {@link StoreOutcome#UNAVAILABLE} while the catalogs are detached or stale or the tag catalog of a tag is
+     *         unreadable, nothing written
+     * @throws NullPointerException if an argument or a tag is {@code null}
+     */
+    public DirectoryResult<String> confirm(String pseudonym, Caller author, Attestation attestation,
+            List<PersonEntry.Contact> contacts, List<String> tags) {
+        Objects.requireNonNull(pseudonym, PSEUDONYM_ARGUMENT);
+        Objects.requireNonNull(author, AUTHOR_ARGUMENT);
+        Objects.requireNonNull(attestation, ATTESTATION_ARGUMENT);
+        Objects.requireNonNull(contacts, CONTACTS_ARGUMENT);
+        Objects.requireNonNull(tags, PersonIndex.TAGS);
+        return confirmed(pseudonym, author, attestation, new Confirmed(contacts, tags));
+    }
+
+    /**
+     * What a confirmation writes beside the date: the contacts and the tags, each {@code null} when the confirmation
+     * keeps what the entry holds on the tip.
+     */
+    private record Confirmed(@Nullable List<PersonEntry.Contact> contacts, @Nullable List<String> tags) {
+
+        /** Tells whether the confirmation changes a value of the entry, which only a bound author may. */
+        boolean changes() {
+            return contacts != null || tags != null;
+        }
+
+        /** Returns the keys the confirmation writes. */
+        Set<PersonYaml.Key> keys() {
+            Set<PersonYaml.Key> keys = EnumSet.of(PersonYaml.Key.CONFIRMED);
+            if (contacts != null) {
+                keys.add(PersonYaml.Key.CONTACTS);
+            }
+            if (tags != null) {
+                keys.add(PersonYaml.Key.TAGS);
+            }
+            return keys;
+        }
+
+        /** Returns a member with the confirmed contacts and tags, each kept when the confirmation names none. */
+        PersonEntry.Member applyTo(PersonEntry.Member member) {
+            return new PersonEntry.Member(member.pseudonym(), member.name(), member.memberships(),
+                    contacts == null ? member.contacts() : contacts, member.initials(), member.image(),
+                    tags == null ? member.tags() : tags);
+        }
     }
 
     /**
@@ -2059,7 +2367,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param contacts the confirmed contacts, or {@code null} to keep those of the entry
      */
     private DirectoryResult<String> confirmed(String pseudonym, Caller author, Attestation attestation,
-            @Nullable List<PersonEntry.Contact> contacts) {
+            Confirmed given) {
         synchronized (writeLock) {
             StoreResult<String> resolved = authorPseudonym(author);
             if (!resolved.isOk()) {
@@ -2074,26 +2382,22 @@ public final class GitPersonDirectory implements PersonDirectory {
             if (!before.bound()) {
                 return prefillRefused(PersonSave.Reason.ENTRY_UNBOUND);
             }
-            if (contacts != null) {
+            if (given.changes()) {
                 PersonIndex published = index();
                 if (published == null || !namesBound(published, authorPseudonym)) {
                     return prefillRefused(PersonSave.Reason.AUTHOR_NOT_BOUND);
                 }
             }
             Catalogs source = catalogs();
-            List<PersonEntry.Contact> confirmed = before.member().contacts();
-            if (contacts != null) {
-                StoreResult<List<PersonEntry.Contact>> checked = checkedContacts(source, contacts, confirmed);
-                if (!checked.isOk()) {
-                    return DirectoryResult.passOn(checked);
-                }
-                confirmed = Objects.requireNonNull(checked.value());
+            StoreResult<Confirmed> checked = checkedConfirmation(source, given, before.member());
+            if (!checked.isOk()) {
+                return DirectoryResult.passOn(checked);
             }
-            // the contacts the confirmation writes, or null when it keeps those the entry holds on the tip
-            @Nullable List<PersonEntry.Contact> written = contacts == null ? null : confirmed;
+            // the contacts and tags the confirmation writes, each null when it keeps those the entry holds on the tip
+            Confirmed written = Objects.requireNonNull(checked.value());
             LocalDate today = LocalDate.now(clock);
             String path = PersonSave.path(pseudonym);
-            byte[] content = PersonYaml.entry(before.subjectHash(), today, withContacts(before.member(), confirmed),
+            byte[] content = PersonYaml.entry(before.subjectHash(), today, written.applyTo(before.member()),
                     before.since());
             PersonSave.Result result = saved("confirm", author.expecting(authorPseudonym), pseudonym,
                     List.of(new GitTreeEdit.Put(path, content)), attestation,
@@ -2106,6 +2410,28 @@ public final class GitPersonDirectory implements PersonDirectory {
         }
     }
 
+    /** Checks the contacts and the tags a confirmation writes, those the entry holds counting as kept. */
+    private static StoreResult<Confirmed> checkedConfirmation(@Nullable Catalogs source, Confirmed given,
+            PersonEntry.Member held) {
+        @Nullable List<PersonEntry.Contact> contacts = given.contacts();
+        if (contacts != null) {
+            StoreResult<List<PersonEntry.Contact>> checked = checkedContacts(source, contacts, held.contacts());
+            if (!checked.isOk()) {
+                return new StoreResult<>(checked.outcome(), null, checked.detail());
+            }
+            contacts = checked.value();
+        }
+        @Nullable List<String> tags = given.tags();
+        if (tags != null) {
+            StoreResult<List<String>> checked = checkedTags(source, tags, held.tags());
+            if (!checked.isOk()) {
+                return new StoreResult<>(checked.outcome(), null, checked.detail());
+            }
+            tags = checked.value();
+        }
+        return StoreResult.ok(new Confirmed(contacts, tags));
+    }
+
     /**
      * The decision of a confirmation on one attempt: with contacts the author's pseudonym must name a bound entry, it
      * must name no unbound entry, and the entry must exist on the tip and be bound; then {@code confirmed} is set to
@@ -2115,8 +2441,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * @param contacts the confirmed contacts, or {@code null} to keep those of the entry
      */
     private PersonSave.Decision confirmedOnTip(PersonSave.TipView tip, String pseudonym, String author,
-            Catalogs source, LocalDate today, @Nullable List<PersonEntry.Contact> contacts) {
-        if (contacts != null && !namesBound(tip, author)) {
+            Catalogs source, LocalDate today, Confirmed written) {
+        if (written.changes() && !namesBound(tip, author)) {
             return new PersonSave.Refuse(PersonSave.Reason.AUTHOR_NOT_BOUND, null);
         }
         if (namesUnbound(tip, author)) {
@@ -2132,13 +2458,12 @@ public final class GitPersonDirectory implements PersonDirectory {
             return new PersonSave.Refuse(PersonSave.Reason.ENTRY_UNBOUND, null);
         }
         PersonIndex.Entry bound = onTip.get();
-        if (contacts == null) {
-            return ownedKeysWrittenOn(tip, path, file.get(), new PersonIndex.Entry(bound.subjectHash(), today,
-                    bound.since(), bound.member()), CONFIRM_KEYS);
-        }
-        return contactsOnTip(source, contacts, bound.member().contacts())
+        @Nullable List<PersonEntry.Contact> contacts = written.contacts();
+        Optional<PersonSave.Decision> refused = contacts == null ? Optional.empty()
+                : contactsOnTip(source, contacts, bound.member().contacts());
+        return refused.or(() -> tagsOnTip(source, written.tags(), bound.member().tags()))
                 .orElseGet(() -> ownedKeysWrittenOn(tip, path, file.get(), new PersonIndex.Entry(bound.subjectHash(),
-                        today, bound.since(), withContacts(bound.member(), contacts)), CONFIRM_CONTACTS_KEYS));
+                        today, bound.since(), written.applyTo(bound.member())), written.keys()));
     }
 
     /**
@@ -2651,7 +2976,7 @@ public final class GitPersonDirectory implements PersonDirectory {
     /** Returns a member with a new image reference, keeping everything else it holds. */
     private static PersonEntry.Member withImage(PersonEntry.Member member, PersonEntry.@Nullable Image image) {
         return new PersonEntry.Member(member.pseudonym(), member.name(), member.memberships(), member.contacts(),
-                member.initials(), image);
+                member.initials(), image, member.tags());
     }
 
     /** Tells whether the pseudonym of an author names a bound entry of the published index. */
@@ -2903,7 +3228,8 @@ public final class GitPersonDirectory implements PersonDirectory {
                 DirectoryResult.of(DirectoryOutcome.NOT_BINDABLE, NOT_BINDABLE_DETAIL);
             case ENTRY_MISSING, ENTRY_EXISTS, PSEUDONYM_ERASED, AUTHOR_UNBOUND, ENTRY_UNBOUND, ENTRY_TOO_LARGE,
                 ENTRY_NOT_EDITABLE, TOO_MANY_ENTRIES, ERASURES_NOT_A_SEQUENCE, ERASURES_TOO_LARGE,
-                ERASURES_UNREADABLE, CONTACTS_REFUSED, CONTACTS_UNAVAILABLE, AUTHOR_NOT_BOUND, INITIALS_TAKEN ->
+                ERASURES_UNREADABLE, CONTACTS_REFUSED, CONTACTS_UNAVAILABLE, TAGS_REFUSED, TAGS_UNAVAILABLE,
+                AUTHOR_NOT_BOUND, INITIALS_TAKEN ->
                 prefillRefused(reason);
         };
     }

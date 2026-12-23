@@ -31,6 +31,8 @@ Implemented are:
   (<<GDR-STORE-18>>).
 * *Person directory:* the interface with provider selection; the author pseudonym of every draft, save and finalize
   resolved through it (<<GDR-STORE-19>>).
+* *Search contract:* `Finder` (<<GDR-STORE-22>>), `TagCriteria` with `TagCatalog` (<<GDR-STORE-23>>) and the person
+  search over `PersonQuery` (<<GDR-STORE-24>>).
 
 JGit citations name JGit 8.0.0 (tag `v8.0.0.202612020050-r`), the version the root POM manages.
 
@@ -62,7 +64,8 @@ configuration names each provider. `SigningKeySource` and `PersonDirectory` have
 KMS or HSM sources supplied by the application
 |`AnchorProvider` |Obtains and verifies a proof that an object existed at a time (<<GDR-STORE-15>>) |`signed` in
 `git-store`, `rfc3161` in xref:../../git-timestamp/doc/design.adoc[`git-timestamp`]
-|`PersonDirectory` |Reads pseudonyms, person entries, holders of a role and profile images (<<GDR-STORE-19>>) |`git` in
+|`PersonDirectory` |Reads pseudonyms, person entries and profile images (<<GDR-STORE-19>>) and searches its members
+(<<GDR-STORE-24>>) |`git` in
 xref:../../git-directory/doc/design.adoc[`git-directory`], or a provider for the operator's own source
 |===
 
@@ -90,18 +93,21 @@ Each interface has `String id()`, the value configuration names the provider by.
 ** A provider whose `id()` lies outside the alphabet can never be selected; the start stops with
    `AnchorProvider: no provider with the id of anchor.provider`.
 * `PersonDirectory`:
-** `pseudonym(authority, subject)` and `holders(team, role)`. `pseudonym` answers only the pseudonym of the pair's
-   entry; a pair without an entry is a non-success, also while its first login is in progress (<<GDR-STORE-19>>).
-** `entry(pseudonym)` returns a `PersonEntry`: a `Member` (pseudonym, name, memberships, contacts, initials, image) or a
-   `FormerMember` (pseudonym, the memberships still known, possibly none).
+** `pseudonym(authority, subject)` answers only the pseudonym of the pair's entry; a pair without an entry is a
+   non-success, also while its first login is in progress (<<GDR-STORE-19>>).
+** `entry(pseudonym)` returns a `PersonEntry`: a `Member` (pseudonym, name, memberships, contacts, initials, image,
+   tags) or a `FormerMember` (pseudonym, the memberships still known, possibly none).
+** `find(query)` returns the members a `PersonQuery` matches, in ascending order of their pseudonyms
+   (<<GDR-STORE-24>>).
 ** `image(pseudonym)` returns the profile image as a `BinaryContent` (<<GDR-STORE-27>>). A provider without images
    answers the passed-on `NOT_FOUND` for every pseudonym.
 ** The interface only reads. Writing entries, binding and erasure are operations of a concrete provider, such as
    `GitPersonDirectory` of `git-directory`.
 ** A `Membership` is team and role, neither blank. A `PersonEntry.Contact` is a communication type, a value and the
-   flag `preferred`; a `PersonEntry.Image` the format and the blob id of the image file. Memberships and contacts are
-   copied immutably, contacts in their order; `initials` and `image` may be `null`. `Member.toString()` renders no name
-   and no contact value, `Contact.toString()` its type and preferred flag only
+   flag `preferred`; a `PersonEntry.Image` the format and the blob id of the image file. Memberships, contacts and
+   tags are copied immutably, contacts and tags in their order; `initials` and `image` may be `null`.
+   `Member.toString()` renders no name, no contact value and no tag, `Contact.toString()` its type and preferred flag
+   only
    (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3], `PersonEntryTest`).
 
 `ServiceLoader` finds a module provider through the `provides` directive of its module declaration, for an application
@@ -1988,8 +1994,8 @@ A detail never carries a name, a subject, an e-mail address or another contact v
 (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 A provider for the operator's own source of persons, such as a directory service, reads names, memberships and
-contacts there and keeps its own mapping to pseudonyms. It implements the five reads of the interface and answers no
-write, because the operator writes and erases there. The writes of the provider `git`, its first login, binding,
+contacts there and keeps its own mapping to pseudonyms. It implements the reads of the interface, the search
+(<<GDR-STORE-24>>) among them, and answers no write, because the operator writes and erases there. The writes of the provider `git`, its first login, binding,
 prefilled entries, contacts, initials, profile image, confirmation and erasure, are methods of `GitPersonDirectory`,
 not of the interface. Rationale:
 xref:../../doc/concepts/data-protection.adoc#_the_person_directory[Data Protection, The Person Directory].
@@ -2015,8 +2021,9 @@ its author to the pseudonym it writes. A provider that assigns pseudonyms assign
 outside the interface; for the provider `git` that is `login`, whose pseudonym is held for `create` and answered by
 `pseudonym` only to that save (xref:../../git-directory/doc/design.adoc#pseudonyms[`git-directory` Design, Pseudonyms]).
 
-*Contract of `entry` and `image`.* A `Member` carries its contacts, an empty list when it has none, and its initials and
-the reference of its image, both `null` when the provider keeps none; a former member has no image. `image(pseudonym)` opens the image
+*Contract of `entry` and `image`.* A `Member` carries its contacts and its tags, each an empty list when it has none,
+and its initials and the reference of its image, both `null` when the provider keeps none; a former member has no
+image. `image(pseudonym)` opens the image
 as a stream of `BinaryContent`, which the caller closes. For a pseudonym without an entry, `entry` answers the
 passed-on `GitOutcome.NOT_FOUND`; for a text outside the provider's form of a pseudonym, `MALFORMED`. Only these two
 say that the text names no entry: every other non-success, such as `UNAVAILABLE`, says nothing about the pseudonym. A
@@ -2138,6 +2145,132 @@ answers the size of the result, while opening loads the whole delta chain whatev
 the bound stored as a delta against a larger object still loads that object. Here too the requirement is met in part;
 the owner chose on 2026-12-03 to record the limit. `ExplicitSaveBlobBoundTest` pins it: a blob within the bound, packed
 as a delta against a base above it, is read and its base loaded, so a change of that JGit behaviour shows.
+
+[#GDR-STORE-22]
+== GDR-STORE-22: Search Contract
+
+Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-22[GDR-STORE-22].
+
+`Finder<T, Q>` is a functional interface with the one operation `StoreResult<List<T>> find(Q query)`: `T` is the type
+of a match, `Q` the query record whose components are the criteria. The store defines the contract and, with
+`PersonDirectory`, its first finder (<<GDR-STORE-24>>); the finders themselves are in the modules above, such as
+`Catalogs` of `git-directory`
+(xref:../../git-directory/doc/design.adoc#GDR-DIR-14[`git-directory` Design, GDR-DIR-14]). The decision:
+xref:../../doc/adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010].
+
+What an implementation answers:
+
+* *All matches.* The result is one list with every match and takes no page.
+* *One order.* A finder states the order of its matches and returns the same order for the same data.
+* *One repository.* A finder answers for the repository it reads; a search over several repositories is several calls.
+* *Every criterion.* A match satisfies every criterion the record sets. A criterion left at its default restricts
+  nothing, and an option that widens a search, such as the teams below a team, restricts nothing either.
+* *A refused criterion is a result.* A malformed or unknown criterion is `MALFORMED`, never an empty list, so a typing
+  error is told from a search without a match. The detail names the position of the criterion, such as
+  `tags.allOf[1]`, and the rule, never the value: a value may be a name
+  (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
+* *A source that cannot answer.* A stale source and one that cannot be read are `UNAVAILABLE`. A finder learns that
+  from its own source: the finders of `git-directory` answer from an index they reread on every new commit of `main`
+  and mark stale when a reread fails. `StoreIndex` has no public question for it, and neither finder is built on
+  `StoreIndex`.
+* *No exception for an expected outcome.* A `null` query is a `NullPointerException`; every other outcome is a result.
+
+A lookup by key is no search: `PersonDirectory.entry(pseudonym)` and a catalog resolution return one result and
+`NOT_FOUND` for a key without an entry. `StoreIndex` with its `IndexContributor` is the substrate a finder is built
+on, not a finder.
+
+Tests: `PersonQueryTest.providerAnswersNotSupported` (a finder behind the interface), `TagCriteriaTest` (the position
+of a refused reference).
+
+[#GDR-STORE-23]
+== GDR-STORE-23: Tag Criteria
+
+Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-23[GDR-STORE-23].
+
+`TagCriteria` is a record of three lists of tag references, the component of a query record that restricts a search
+by tags:
+
+[cols="1,3"]
+|===
+|List |Matches a subject that
+
+|`allOf` |holds every tag listed
+|`anyOf` |holds at least one tag listed
+|`noneOf` |holds none of the tags listed
+|===
+
+A subject matches when it matches every non-empty list; an empty list restricts nothing, and `TagCriteria.none()`
+restricts nothing at all. `matches(held)` evaluates the criteria against the tags a subject holds. The factories
+`allOf`, `anyOf` and `noneOf` build criteria of one list, `andAllOf`, `andAnyOf` and `andNoneOf` add to a list and
+return new criteria; the lists are copied immutably.
+
+A reference is `<catalog>:<id>`, the catalog of the form `TypedLink.NAME` and the id of the form `TypedLink.ID`
+(<<GDR-STORE-28>>); `TagCriteria.isReference(text)` tells. The record holds its references as given and checks none of
+them, so that a finder refuses a malformed one as a result and names its position: `firstPosition(refused)` returns the
+position of the first reference a predicate refuses, as `allOf[0]`, the lists in the order `allOf`, `anyOf`, `noneOf`.
+
+What a finder answers for a criterion it cannot evaluate:
+
+[cols="2,1"]
+|===
+|Criterion |Result
+
+|a text that is no reference |`MALFORMED`
+|a reference to a catalog that is no tag catalog for the subjects searched |`MALFORMED`
+|a reference to a tag its tag catalog does not hold |`MALFORMED`
+|a reference to a tag of a tag catalog the finder cannot read |`UNAVAILABLE`
+|===
+
+Each detail names the position and the rule, never the reference. A retired tag is a tag: a query may name it. The
+person search of `git-directory` answers so
+(xref:../../git-directory/doc/design.adoc#GDR-DIR-13[`git-directory` Design, GDR-DIR-13]).
+
+`TagCatalog` is the declaration of a tag catalog a finder checks references against: its name, the carriers its tags
+apply to (`Carrier`: `PERSONS`, `DOCUMENTS`, `ENTRIES`, at least one) and its `Cardinality` (`ONE` or `MANY`). Each
+enum constant has the key the configuration names it by (`key()`, read back by `of(key)`). The store reads no tag
+catalog: the declarations come from the configuration of the module that holds the catalogs
+(xref:../../git-directory/doc/design.adoc#GDR-DIR-11[`git-directory` Design, GDR-DIR-11]). The decision:
+xref:../../doc/adr/0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013].
+
+Tests: `TagCriteriaTest`, `TagCatalogTest`.
+
+[#GDR-STORE-24]
+== GDR-STORE-24: Person Search
+
+Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-24[GDR-STORE-24].
+
+`PersonDirectory` extends `Finder<PersonEntry.Member, PersonQuery>`: every provider answers `find(PersonQuery)` with
+the members that match, in ascending order of their pseudonyms. A former member is never a match. The search answers
+the holders of a role in a team and the unbound entries that hold a membership, so the interface has no operation of
+its own for either.
+
+`PersonQuery` is a record; each component is one criterion, and its default restricts nothing:
+
+[cols="1,1,3"]
+|===
+|Component |Default |Matches a member that
+
+|`anyMembership` |empty |holds at least one of the memberships, pairs of team and role
+|`includeSubTeams` |`false` |with `anyMembership`: also holds the role in a team below a named team. It widens the
+memberships and restricts nothing
+|`tags` |`TagCriteria.none()` |matches the tag criteria (<<GDR-STORE-23>>) with the tags it holds
+|`text` |`null` |contains the text, as the provider states; the provider `git` matches name and initials
+|`binding` |`ANY` |is bound to a person key (`BOUND`) or is not (`UNBOUND`)
+|`confirmedBefore` |`null` |is bound and was last confirmed before the date
+|===
+
+`PersonQuery.all()` sets no criterion. The factories `tags`, `anyMembership`, `text` and `confirmedBefore` set one,
+and `withAnyMembership`, `withSubTeams`, `withTags`, `withText`, `withBinding` and `withConfirmedBefore` add one to a
+query. The record holds its texts and references as given, so a provider refuses a malformed one as a result with its
+position. `toString()` tells whether a text is set and never renders it (`PersonQueryTest`).
+
+Each match is a `PersonEntry.Member` with the tags the person holds, as `entry(pseudonym)` returns it
+(<<GDR-STORE-19>>). A provider answers a criterion it cannot evaluate as `NOT_SUPPORTED` with a fixed detail, never as
+nobody: a provider over the operator's own source of persons knows no unbound entry, and the test double
+`TestPersonDirectory` answers `binding` `UNBOUND` so. What the provider `git` matches, with its bounds and refusals:
+xref:../../git-directory/doc/design.adoc#GDR-DIR-13[`git-directory` Design, GDR-DIR-13].
+
+Tests: `PersonQueryTest`, `PersonEntryTest`.
 
 [#GDR-STORE-26]
 == GDR-STORE-26: Allowed Signers Scoped by Path

@@ -185,8 +185,9 @@ built-in provider `signed` is `SignedAnchorProvider`, built by the selection fro
 
 *Contract.* A provider implements five operations, all of them reads. `String id()` is the value
 `directory.persons.provider` names. `pseudonym(authority, subject)`, `entry(pseudonym)` (a `PersonEntry`: `Member` or
-`FormerMember`), `holders(team, role)` and `image(pseudonym)` (a `BinaryContent`) each return a `StoreResult`. No
-detail carries a name, a subject, an e-mail address or another contact value.
+`FormerMember`), `find(query)` (the members a `PersonQuery` matches) and `image(pseudonym)` (a `BinaryContent`) each
+return a `StoreResult`. No detail carries a name, a subject, an e-mail address, another contact value, a tag of a
+person or a text of a query.
 
 `pseudonym(authority, subject)` looks a pseudonym up and creates nothing: it answers the pseudonym of the pair's entry
 and a non-success for a pair without an entry, also while the pair's first login is in progress. The store calls it
@@ -200,6 +201,27 @@ provider keeps none), `initials` and `image` (a `PersonEntry.Image`: format and 
 keeps none. A provider without
 images answers `image(pseudonym)` with the passed-on `GitOutcome.NOT_FOUND` for every pseudonym, as `TestPersonDirectory`
 does; a provider with images returns a stream the caller closes, bounded as the provider states.
+
+`find(query)` is the person search (xref:design.adoc#GDR-STORE-24[GDR-STORE-24]) under the contract of a `Finder`
+(xref:design.adoc#GDR-STORE-22[GDR-STORE-22]). What a provider must answer:
+
+* *The matches.* Every current member that satisfies each criterion the query sets, as a `Member` with the tags it
+  holds (`tags`, an empty list when the provider keeps none), in ascending order of the pseudonyms and without paging.
+  A former member is no match. `PersonQuery.all()` returns every current member.
+* *The criteria.* `anyMembership` matches a member holding one of the pairs of team and role, with
+  `includeSubTeams` also in a team below a named one; `tags` matches by `TagCriteria.matches` over the member's tags;
+  `text` matches as the provider states and documents, with its bound; `binding` tells bound from unbound entries;
+  `confirmedBefore` matches a bound member last confirmed before the date.
+* *A criterion it cannot evaluate* is `NOT_SUPPORTED` with a fixed detail, never an empty list: a provider that knows
+  no unbound entry answers `binding` `UNBOUND` so, one without tags a query whose tag criteria are not empty, as
+  `TestPersonDirectory.find` does for unbound entries.
+* *A malformed or unknown criterion* is `MALFORMED`: a text of `tags` that is no reference
+  (`TagCriteria.isReference`), a reference to a tag no tag catalog for persons holds, a blank or over-long `text`. The
+  detail names the position, which `TagCriteria.firstPosition` gives for a reference, and the rule.
+* *A source it cannot read* is `UNAVAILABLE`, also for a criterion naming a tag whose tag catalog cannot be read: such
+  a tag is never answered as unknown.
+* *No value in a detail.* The record holds texts and references as the caller gave them. No detail, log line or
+  exception message carries the text of a query, a tag reference of a criterion or a tag of a person.
 
 The interface has no write. Writing entries, a first login, binding and erasure are operations of the concrete
 provider, such as `GitPersonDirectory`; a provider over the operator's own source of persons implements the five reads
@@ -222,6 +244,8 @@ the selection and `pseudonym` during the write path.
 
 * A non-success of `pseudonym` is the result of the draft, save or finalize, passed on with nothing read or written
   (`StoreWriterSignatureTest`). An exception of `pseudonym` is not caught and propagates to the caller of the operation.
+* The store never calls `find`, `entry` or `image` itself; the modules above and the application do. A non-success is
+  their result, and an exception propagates to them.
 * `id()` returning `null` ends the selection as `MALFORMED` with `PersonDirectory: a provider id cannot be read`.
 * An exception of `id()` propagates out of the selection (`StoreProviders.IdSnapshot.readId`).
 * A provider `ServiceLoader` cannot load or instantiate (`ServiceConfigurationError`), or whose class fails to link

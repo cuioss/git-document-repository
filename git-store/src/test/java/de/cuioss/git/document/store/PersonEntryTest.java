@@ -166,6 +166,44 @@ class PersonEntryTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-24: holds the tags in their given order, copied immutably, and none by default")
+        void holdsTheTags() {
+            List<String> tags = new ArrayList<>(List.of("company:gip", "site:" + word()));
+            var expected = List.copyOf(tags);
+            var withoutTags = new PersonEntry.Member(word(), word(), Set.of(), List.of(), null, null);
+
+            var member = new PersonEntry.Member(word(), word(), Set.of(), List.of(), null, null, tags);
+            tags.add("company:other");
+            var copied = member.tags();
+            List<String> withNull = new ArrayList<>();
+            withNull.add(null);
+
+            assertAll(
+                    () -> assertEquals(expected, copied, "the order is kept and later changes do not leak"),
+                    () -> assertThrows(UnsupportedOperationException.class, () -> copied.add("company:x"),
+                            "the tags are immutable"),
+                    () -> assertEquals(List.of(), withoutTags.tags(), "a member without tags holds none"),
+                    () -> assertEquals(expected, withoutTags.withTags(expected).tags(), "with other tags"),
+                    () -> assertEquals(withoutTags.name(), withoutTags.withTags(expected).name(),
+                            "everything else is kept"),
+                    () -> assertThrows(NullPointerException.class, () -> withoutTags.withTags(null), "no tags"),
+                    () -> assertThrows(NullPointerException.class, () -> withoutTags.withTags(withNull), "a tag"));
+        }
+
+        @Test
+        @DisplayName("renders the number of the tags, never a tag (GDR-NFR-3)")
+        void rendersNoTag() {
+            var tag = "company:" + word();
+
+            var rendering = new PersonEntry.Member(word(), word(), Set.of(), List.of(), null, null, List.of(tag))
+                    .toString();
+
+            assertAll(
+                    () -> assertFalse(rendering.contains(tag), "a tag of a person is personal data"),
+                    () -> assertTrue(rendering.contains("tags=1"), "the rendering names their number"));
+        }
+
+        @Test
         @DisplayName("renders the pseudonym and the memberships, never the name (GDR-NFR-3)")
         void rendersNoName() {
             var pseudonym = word();

@@ -21,6 +21,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.commitMissingBl
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.deleteMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.holdersOf;
 import static de.cuioss.git.document.directory.DirectoryFixtures.open;
 import static de.cuioss.git.document.directory.DirectoryFixtures.rewindMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
@@ -60,6 +61,7 @@ import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.CommitListener;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.PersonQuery;
 import de.cuioss.git.document.store.StoreConfiguration;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreProviders;
@@ -440,7 +442,7 @@ class GitPersonDirectoryTest {
             var failed = persons.attach(opened.writer(), opened.repository(), catalogs(opened));
             var pseudonym = persons.pseudonym(AUTHORITY, subject);
             var entry = persons.entry(bound);
-            var holders = persons.holders(TEAM, ROLE);
+            var holders = holdersOf(persons, TEAM, ROLE);
 
             commitOnMain(opened.repository(), Map.of(path(bound), bound(hash(subject), word())));
             var again = persons.attach(opened.writer(), opened.repository(), catalogs(opened));
@@ -613,8 +615,8 @@ class GitPersonDirectoryTest {
                         "pseudonym"),
                 () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.entry(new Pseudonyms().next()).outcome(),
                         "entry"),
-                () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.holders(TEAM, ROLE).outcome(), "holders"),
-                () -> assertEquals(GitPersonDirectory.NOT_ATTACHED, persons.holders(TEAM, ROLE).detail(),
+                () -> assertEquals(StoreOutcome.UNAVAILABLE, holdersOf(persons, TEAM, ROLE).outcome(), "holders"),
+                () -> assertEquals(GitPersonDirectory.NOT_ATTACHED, holdersOf(persons, TEAM, ROLE).detail(),
                         "the detail"));
 
         commitOnMain(remote.repository(), Map.of("README.md", word()));
@@ -624,12 +626,16 @@ class GitPersonDirectoryTest {
             value(attached.attach(opened.writer(), opened.repository(), catalogs(opened)));
 
             var malformed = attached.entry(word());
+            // a blank team is refused by Membership itself, so the team that is no text stands for the malformed one
+            var noTeam = holdersOf(attached, word() + "\uD83D", ROLE);
 
             assertAll(
                     () -> assertEquals(StoreOutcome.MALFORMED, malformed.outcome(), "a pseudonym outside the form"),
                     () -> assertEquals(GitPersonDirectory.NOT_A_PSEUDONYM, malformed.detail(), "the detail"),
-                    () -> assertEquals(StoreOutcome.MALFORMED, attached.holders(" ", ROLE).outcome(),
-                            "a blank team"));
+                    () -> assertEquals(StoreOutcome.MALFORMED, noTeam.outcome(), "a team that is no text"),
+                    () -> assertEquals(GitPersonDirectory.MEMBERSHIP_NO_TEXT, noTeam.detail(), "the detail"),
+                    () -> assertEquals(StoreOutcome.MALFORMED, attached.find(PersonQuery.text(" ")).outcome(),
+                            "a blank text criterion"));
         }
     }
 
@@ -761,7 +767,7 @@ class GitPersonDirectoryTest {
             persons.refresh();
             var pseudonym = persons.pseudonym(AUTHORITY, subject);
             var entry = persons.entry(bound);
-            var holders = persons.holders(TEAM, ROLE);
+            var holders = holdersOf(persons, TEAM, ROLE);
             commitOnMain(opened.repository(), files);
             persons.refresh();
 
@@ -1111,7 +1117,7 @@ class GitPersonDirectoryTest {
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.MALFORMED), failed.outcome(),
                             "the read fails"),
                     () -> assertEquals(PersonIndex.TOO_MANY_ENTRIES, failed.detail(), "the detail"),
-                    () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.holders(TEAM, ROLE).outcome(),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, holdersOf(persons, TEAM, ROLE).outcome(),
                             "nothing is published"));
         }
     }

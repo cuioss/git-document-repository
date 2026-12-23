@@ -125,6 +125,34 @@ class MainTipTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-9: the reserved file of a directory catalog is collected whatever the number of entry files the walk meets before it")
+    void shouldCollectAFileTheScopeNamesBeyondTheBoundOfItsDirectory(@Remote LocalRemote remote) throws Exception {
+        String directory = "catalog/standards";
+        String meta = directory + "/" + CatalogSnapshot.META_FILE;
+        Map<String, String> files = new TreeMap<>();
+        // one content, so the many files share one blob; their names sort before the reserved file
+        String content = "name: " + word() + "\n";
+        for (int index = 0; index < CatalogSnapshot.MAX_ENTRY_FILES + OUTSIDE; index++) {
+            files.put(directory + "/a-" + index + ".yaml", content);
+        }
+        files.put(meta, "name: Standards\n");
+        commitOnMain(remote.repository(), files);
+        Map<String, Object> section = new LinkedHashMap<>(directory(word()));
+        section.put("catalogs", List.of(Map.of("name", "standard", "directory", directory, "schema",
+                "catalog/standard.schema.json")));
+        var configuration = value(DirectoryConfiguration.from(tree(section, DirectoryFixtures.EMPTY_DIRECTORY_ID)));
+
+        var tip = value(MainTip.read(remote.repository(), CatalogSnapshot.scope(configuration)));
+
+        assertAll(
+                () -> assertTrue(files.keySet().stream().filter(path -> !path.equals(meta))
+                        .allMatch(path -> path.compareTo(meta) < 0), "the fixture: every entry file sorts before it"),
+                () -> assertTrue(tip.has(meta), "the reserved file is collected"),
+                () -> assertEquals(CatalogSnapshot.MAX_ENTRY_FILES + 2, tip.files().size(),
+                        "beside the bound of entry files plus one, which it does not count against"));
+    }
+
+    @Test
     @DisplayName("GDR-DIR-2: more than MAX_ENTRY_FILES entry files are still TOO_MANY_ENTRIES, collecting at most one beyond the bound")
     void shouldStopCollectingOneBeyondTheBound(@Remote LocalRemote remote) throws Exception {
         Map<String, String> files = new TreeMap<>();

@@ -26,6 +26,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.mainCommit;
 import static de.cuioss.git.document.directory.DirectoryFixtures.member;
 import static de.cuioss.git.document.directory.DirectoryFixtures.openPersons;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
+import static de.cuioss.git.document.directory.DirectoryFixtures.unboundHolding;
 import static de.cuioss.git.document.directory.DirectoryFixtures.value;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static de.cuioss.git.document.directory.DirectoryFixtures.wordStartingOtherThan;
@@ -72,6 +73,7 @@ import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.PersonQuery;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -882,8 +884,8 @@ class FirstLoginTest {
         }
 
         @Override
-        public StoreResult<List<String>> holders(String team, String role) {
-            return directory.holders(team, role);
+        public StoreResult<List<PersonEntry.Member>> find(PersonQuery query) {
+            return directory.find(query);
         }
 
         @Override
@@ -904,7 +906,7 @@ class FirstLoginTest {
 
         try (var ignored = attached(remote, alias, persons)) {
             String held = heldAfterLogin(persons, subject);
-            var candidates = value(persons.unbound(MEMBERSHIPS));
+            var candidates = value(unboundHolding(persons, MEMBERSHIPS));
 
             var bound = recorded(persons.bind(chosen, AUTHORITY, subject, name, MEMBERSHIPS, List.of(), attestation()));
             var entry = persons.entry(chosen);
@@ -929,7 +931,7 @@ class FirstLoginTest {
                     () -> assertTrue(file.contains("subject-hash: \"" + hash(subject) + "\""), "the subject hash"),
                     () -> assertTrue(file.contains("confirmed: \"" + TODAY + "\""), "confirmed today"),
                     () -> assertTrue(file.contains("\nsince: " + SINCE + "\n"), "since is kept as written"),
-                    () -> assertTrue(value(persons.unbound(MEMBERSHIPS)).isEmpty(), "no candidate is left"));
+                    () -> assertTrue(value(unboundHolding(persons, MEMBERSHIPS)).isEmpty(), "no candidate is left"));
             assertNotDisclosed(remote.repository(), name, subject, hash(subject));
         }
     }

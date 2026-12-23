@@ -20,7 +20,6 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -38,6 +37,7 @@ import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonEntry;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TagCriteria;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
@@ -52,8 +52,12 @@ import org.jspecify.annotations.Nullable;
  * {@code contacts} (a sequence of mappings with the non-blank strings {@code type} and {@code value} and the optional
  * boolean {@code preferred}, in their order), the optional {@code initials} (2 to 6 letters A-Z), the optional
  * {@code image} (a mapping with {@code format} and {@code id}, the 40 lowercase hex digits of the image blob; the index
- * holds this reference only, never the bytes) and {@code since} (an ISO 8601 calendar date); an entry without
- * {@code contacts}, {@code initials} or {@code image} reads with none. The index keeps the initials of the current
+ * holds this reference only, never the bytes), the optional {@code tags} (a sequence of strings, the tags of the person
+ * as stored, GDR-DIR-12) and {@code since} (an ISO 8601 calendar date); an entry without
+ * {@code contacts}, {@code initials}, {@code image} or {@code tags} reads with none. The index holds the tags as the
+ * entry stores them and checks none: a {@code tags} that is no sequence reads as no tags and an item that is no string
+ * is left out, so an entry with an invalid tag stays an entry; which of the stored tags the person holds,
+ * {@link PersonTags} decides against the catalogs when the directory answers. The index keeps the initials of the current
  * members, the values {@link Initials} must not assign and a chosen value must not take (GDR-DIR-18); the reading does
  * not refuse an entry for initials another entry holds as well, which only a hand-written file can give it. Further
  * keys are ignored, since the operator may
@@ -167,6 +171,9 @@ final class PersonIndex {
     /** The blob id of the profile image. */
     static final String ID = "id";
 
+    /** The key of the tags of a person. */
+    static final String TAGS = "tags";
+
     /** The form of the format of a profile image. */
     private static final Pattern FORMAT_FORM = Pattern.compile("[a-z0-9]+");
 
@@ -180,7 +187,13 @@ final class PersonIndex {
     private final Map<String, String> pseudonymBySubjectHash;
     private final Map<String, Entry> members;
     private final Map<String, PersonEntry.FormerMember> formerMembers;
-    private final Map<Membership, List<String>> holders;
+    private final Map<Membership, Set<String>> holders;
+
+    /** The pseudonyms of the current entries that store a tag, by the tag as stored. */
+    private final Map<String, Set<String>> byTag;
+
+    /** The current entries in ascending order of their pseudonyms. */
+    private final List<Entry> ordered;
 
     /** The initials the current members hold, by their holder; former members hold none. */
     private final Map<String, String> initialsByHolder;
@@ -201,20 +214,25 @@ final class PersonIndex {
         this.parsed = Map.copyOf(parsed);
         this.erasuresBlobId = erasuresBlobId;
         Map<Membership, Set<String>> byMembership = new HashMap<>();
+        Map<String, Set<String>> tagged = new HashMap<>();
         Map<String, String> initials = new HashMap<>();
         for (Entry entry : members.values()) {
+            String pseudonym = entry.member().pseudonym();
             for (Membership membership : entry.member().memberships()) {
-                byMembership.computeIfAbsent(membership, key -> new TreeSet<>()).add(entry.member().pseudonym());
+                byMembership.computeIfAbsent(membership, _ -> new HashSet<>()).add(pseudonym);
+            }
+            for (String tag : entry.member().tags()) {
+                tagged.computeIfAbsent(tag, _ -> new HashSet<>()).add(pseudonym);
             }
             String held = entry.member().initials();
             if (held != null) {
-                initials.put(entry.member().pseudonym(), held);
+                initials.put(pseudonym, held);
             }
         }
         this.initialsByHolder = Map.copyOf(initials);
-        Map<Membership, List<String>> sorted = new HashMap<>();
-        byMembership.forEach((membership, pseudonyms) -> sorted.put(membership, List.copyOf(pseudonyms)));
-        this.holders = Collections.unmodifiableMap(sorted);
+        this.holders = Collections.unmodifiableMap(byMembership);
+        this.byTag = Collections.unmodifiableMap(tagged);
+        this.ordered = new TreeMap<>(members).values().stream().toList();
     }
 
     /**
@@ -374,7 +392,25 @@ final class PersonIndex {
         PersonEntry.@Nullable Image image = keys.containsKey(IMAGE) ? image(keys.get(IMAGE)) : null;
         LocalDate since = date(keys, SINCE, ROOT);
         return new Entry(subjectHash, confirmed, since,
-                new PersonEntry.Member(pseudonym, name, memberships, contacts, initials, image));
+                new PersonEntry.Member(pseudonym, name, memberships, contacts, initials, image,
+                        tags(keys.get(TAGS))));
+    }
+
+    /**
+     * Reads the tags of an entry as stored: the strings of a sequence, in their order. Another shape reads as no tags
+     * and an item that is no string is left out, so an invalid tag never costs the entry (GDR-DIR-12).
+     */
+    private static List<String> tags(@Nullable Object value) {
+        if (!(value instanceof List<?> items)) {
+            return List.of();
+        }
+        List<String> tags = new ArrayList<>(items.size());
+        for (Object item : items) {
+            if (item instanceof String tag) {
+                tags.add(tag);
+            }
+        }
+        return List.copyOf(tags);
     }
 
     /**
@@ -610,35 +646,49 @@ final class PersonIndex {
     }
 
     /**
-     * Returns the unbound entries holding at least one of the memberships, the binding candidates of a first login.
+     * Returns the candidates of a person search (GDR-DIR-13): the current entries that hold at least one of the
+     * memberships and store every tag of {@code allOf} and at least one of {@code anyOf}, read from the maps from a
+     * membership and from a stored tag to the pseudonyms. An empty set and an empty list restrict nothing. The caller
+     * decides on the tags a person holds of those stored, and on every other criterion.
      *
-     * @param memberships the memberships
-     * @return the entries in ascending order of their pseudonyms, possibly none
+     * @param anyMembership the memberships a candidate holds at least one of, possibly none
+     * @param tags          the tag criteria; {@code noneOf} is left to the caller
+     * @return the candidates in ascending order of their pseudonyms, possibly none
      */
-    List<PersonEntry.Member> unbound(Set<Membership> memberships) {
-        return members.values().stream()
-                .filter(entry -> !entry.bound())
-                .map(Entry::member)
-                .filter(member -> member.memberships().stream().anyMatch(memberships::contains))
-                .sorted(Comparator.comparing(PersonEntry.Member::pseudonym))
-                .toList();
+    List<Entry> candidates(Set<Membership> anyMembership, TagCriteria tags) {
+        if (anyMembership.isEmpty() && tags.allOf().isEmpty() && tags.anyOf().isEmpty()) {
+            return ordered;
+        }
+        @Nullable Set<String> pseudonyms = null;
+        if (!anyMembership.isEmpty()) {
+            pseudonyms = union(anyMembership, holders);
+        }
+        for (String tag : tags.allOf()) {
+            pseudonyms = both(pseudonyms, byTag.getOrDefault(tag, Set.of()));
+        }
+        if (!tags.anyOf().isEmpty()) {
+            pseudonyms = both(pseudonyms, union(tags.anyOf(), byTag));
+        }
+        return new TreeSet<>(Objects.requireNonNull(pseudonyms)).stream()
+                .map(pseudonym -> Objects.requireNonNull(members.get(pseudonym))).toList();
     }
 
-    /**
-     * Returns the bound entries due for their periodic confirmation (GDR-DIR-5).
-     *
-     * @param dueBefore the first date that is not due: an entry confirmed before it is listed
-     * @return the pseudonyms in ascending order, possibly none
-     */
-    List<String> unconfirmed(LocalDate dueBefore) {
-        return members.values().stream()
-                .filter(entry -> {
-                    LocalDate confirmed = entry.confirmed();
-                    return confirmed != null && confirmed.isBefore(dueBefore);
-                })
-                .map(entry -> entry.member().pseudonym())
-                .sorted()
-                .toList();
+    /** Returns the pseudonyms a map holds for at least one of the keys. */
+    private static <K> Set<String> union(Iterable<K> keys, Map<K, Set<String>> map) {
+        Set<String> union = new HashSet<>();
+        for (K key : keys) {
+            union.addAll(map.getOrDefault(key, Set.of()));
+        }
+        return union;
+    }
+
+    /** Returns the pseudonyms of both sets; {@code null} stands for every pseudonym. */
+    private static Set<String> both(@Nullable Set<String> first, Set<String> second) {
+        if (first == null) {
+            return new HashSet<>(second);
+        }
+        first.retainAll(second);
+        return first;
     }
 
     /**
@@ -677,16 +727,6 @@ final class PersonIndex {
      */
     static boolean isEntryFile(String path) {
         return isEntryPath(path);
-    }
-
-    /**
-     * Returns the pseudonyms of the current entries holding a membership, former members excluded.
-     *
-     * @param membership the membership
-     * @return the pseudonyms in ascending order, possibly empty
-     */
-    List<String> holders(Membership membership) {
-        return holders.getOrDefault(membership, List.of());
     }
 
     /**

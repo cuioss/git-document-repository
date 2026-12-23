@@ -288,8 +288,7 @@ binary content
 a|* xref:requirements/git-store.adoc#GDR-STORE-27[GDR-STORE-27]: met in part. JGit 8.0.0 holds a binary sent
 deltified whole on download and in each save and finalize that copies it. The index and the restore of `git-forms`
 read binaries whole, bounded at 16 MiB.
-* xref:requirements/git-store.adoc#GDR-STORE-22[GDR-STORE-22] to
-xref:requirements/git-store.adoc#GDR-STORE-25[GDR-STORE-25]: design, implemented by PLAN-19.
+* xref:requirements/git-store.adoc#GDR-STORE-25[GDR-STORE-25]: design, implemented by PLAN-20.
 * xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21]: met in part. JGit 8.0.0.202612020050-r loads an object whole when a pack stores it
 as a delta, also for a blob or commit within the bound. The owner accepted this for commits and recorded it for blobs
 (2026-12-03).
@@ -308,12 +307,12 @@ xref:requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12]: design, implemented
 |xref:requirements/git-directory.adoc[git-directory]
 |Catalogs, persons, first login, contacts, profile image, initials, resolution, confirmation, erasure, wiring, catalog
 files, display attributes, tag catalogs, tags on persons, person and catalog search, tags on catalog entries
-a|* xref:requirements/git-directory.adoc#GDR-DIR-9[GDR-DIR-9] and
-xref:requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11] to
-xref:requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15], and the field `tags` that
-xref:requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] now allows: design, implemented by PLAN-19.
-* xref:requirements/git-directory.adoc#GDR-DIR-10[GDR-DIR-10]: met in part. `description` exists; `color` and `icon`
-are design of PLAN-19.
+a|* xref:requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15]: design, implemented by PLAN-26.
+* xref:requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11],
+xref:requirements/git-directory.adoc#GDR-DIR-12[GDR-DIR-12] and
+xref:requirements/git-directory.adoc#GDR-DIR-14[GDR-DIR-14]: met in part. The tags of a catalog entry, the tag
+criteria of the catalog search and a write of a bound entry's tags alone are design of PLAN-26; a confirmation changes
+the tags of a bound entry.
 * xref:requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: one open defect. Only `git-directory`'s own writes
 check that an unbound pseudonym authors no save before its binding commit.
 

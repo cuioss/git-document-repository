@@ -24,12 +24,14 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TagCatalog;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -43,7 +45,9 @@ import org.jspecify.annotations.Nullable;
  * references, {@code [a-z0-9-]+}, none of {@code role}, {@code team} and {@code communication-type}, unique), exactly
  * one of {@code file} (a list file) and {@code directory} (one file {@code <id>.yaml} per entry), and {@code schema}
  * (the JSON Schema of Draft 2020-12 every entry is validated against); every path is relative to the root of the
- * directory's repository.</li>
+ * directory's repository. The optional mapping {@code tag} makes the catalog a tag catalog (GDR-DIR-11): its
+ * {@code applies-to} is a non-empty list of {@code persons}, {@code documents} and {@code entries}, none twice, and its
+ * {@code cardinality} is {@code one} or {@code many}; both are required and the mapping holds no other key.</li>
  * <li>{@value #KEY_CONFIRMATION_INTERVAL} is optional: the confirmation interval of the bound person entries
  * (GDR-DIR-5), an ISO 8601 period as {@link Period#parse(CharSequence)} reads it, positive and no longer than the range
  * of a date ({@link LocalDate#MAX} minus it is computable); absent disables the periodic confirmation.</li>
@@ -107,8 +111,16 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
     private static final String SCHEMA = "schema";
     private static final String CONFIRMATION_INTERVAL_SEGMENT = "confirmation-interval";
 
+    private static final String TAG = "tag";
+    private static final String APPLIES_TO = "applies-to";
+    private static final String CARDINALITY = "cardinality";
+    private static final String MISSING_KEY = ": missing key";
+
     /** The keys of an application catalog. */
-    private static final Set<String> CATALOG_KEYS = Set.of(NAME_KEY, FILE, DIRECTORY, SCHEMA);
+    private static final Set<String> CATALOG_KEYS = Set.of(NAME_KEY, FILE, DIRECTORY, SCHEMA, TAG);
+
+    /** The keys of the mapping {@code tag} of an application catalog. */
+    private static final Set<String> TAG_KEYS = Set.of(APPLIES_TO, CARDINALITY);
 
     /**
      * An application catalog of the configuration.
@@ -117,8 +129,10 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
      * @param file      the path of its list file, or {@code null} when it is a directory catalog
      * @param directory the path of its directory of one file per entry, or {@code null} when it is a list file
      * @param schema    the path of its JSON Schema
+     * @param tag       its declaration as a tag catalog, or {@code null} when its entries are no tags
      */
-    record Catalog(String name, @Nullable String file, @Nullable String directory, String schema) {
+    record Catalog(String name, @Nullable String file, @Nullable String directory, String schema,
+    @Nullable TagCatalog tag) {
 
         Catalog {
             Objects.requireNonNull(name, NAME_KEY);
@@ -133,6 +147,37 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
     }
 
     /**
+     * Returns the declarations of the tag catalogs (GDR-DIR-11): the application catalogs with a mapping {@code tag}.
+     *
+     * @return the declarations, in configuration order, possibly none
+     */
+    List<TagCatalog> tagCatalogs() {
+        return catalogs.stream().map(Catalog::tag).filter(Objects::nonNull).toList();
+    }
+
+    /**
+     * Tells whether a name is a catalog: a built-in one or an application catalog of the configuration.
+     *
+     * @param name a name
+     * @return whether the directory reads a catalog of that name
+     */
+    boolean isCatalog(String name) {
+        return CatalogSnapshot.BuiltIn.named(name).isPresent()
+                || catalogs.stream().anyMatch(catalog -> catalog.name().equals(name));
+    }
+
+    /**
+     * Returns the declaration of a tag catalog.
+     *
+     * @param name the name of a catalog
+     * @return the declaration, or empty for a catalog that is no tag catalog or is not configured
+     */
+    Optional<TagCatalog> tagCatalog(String name) {
+        return catalogs.stream().filter(catalog -> catalog.name().equals(name)).map(Catalog::tag)
+                .filter(Objects::nonNull).findFirst();
+    }
+
+    /**
      * Reads the section {@value #SECTION} of a configuration.
      *
      * @param configuration the root of the configuration, nested maps keyed by segment
@@ -144,7 +189,7 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
         Objects.requireNonNull(configuration, "configuration");
         try {
             if (!configuration.containsKey(SECTION)) {
-                throw new Malformed(KEY_REPOSITORY + ": missing key");
+                throw new Malformed(KEY_REPOSITORY + MISSING_KEY);
             }
             if (!(configuration.get(SECTION) instanceof Map<?, ?> section)) {
                 throw new Malformed(SECTION + ": not a mapping");
@@ -171,7 +216,7 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
     /** Checks an alias. */
     private static String alias(@Nullable Object value, String key) {
         if (value == null) {
-            throw new Malformed(key + ": missing key");
+            throw new Malformed(key + MISSING_KEY);
         }
         if (!(value instanceof String text) || !NAME.matcher(text).matches()) {
             throw new Malformed(key + ": not an alias of the form [a-z0-9-]+");
@@ -242,7 +287,7 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
         }
         @Nullable Object nameValue = keys.get(NAME_KEY);
         if (nameValue == null) {
-            throw new Malformed(path + "." + NAME_KEY + ": missing key");
+            throw new Malformed(path + "." + NAME_KEY + MISSING_KEY);
         }
         if (!(nameValue instanceof String name) || !NAME.matcher(name).matches()) {
             throw new Malformed(path + "." + NAME_KEY + ": not of the form [a-z0-9-]+");
@@ -258,10 +303,56 @@ record DirectoryConfiguration(String repository, String personsRepository, List<
         @Nullable String file = hasFile ? relativePath(keys.get(FILE), path + "." + FILE) : null;
         @Nullable String directory = hasDirectory ? relativePath(keys.get(DIRECTORY), path + "." + DIRECTORY) : null;
         if (!keys.containsKey(SCHEMA)) {
-            throw new Malformed(path + "." + SCHEMA + ": missing key");
+            throw new Malformed(path + "." + SCHEMA + MISSING_KEY);
         }
         String schema = relativePath(keys.get(SCHEMA), path + "." + SCHEMA);
-        return new Catalog(name, file, directory, schema);
+        @Nullable TagCatalog tag = keys.containsKey(TAG) ? tagCatalog(name, keys.get(TAG), path + "." + TAG) : null;
+        return new Catalog(name, file, directory, schema, tag);
+    }
+
+    /** Checks the mapping {@code tag} of an application catalog, which makes it a tag catalog. */
+    private static TagCatalog tagCatalog(String name, @Nullable Object value, String path) {
+        if (!(value instanceof Map<?, ?> keys)) {
+            throw new Malformed(path + ": not a mapping");
+        }
+        for (Object key : keys.keySet()) {
+            if (!(key instanceof String text) || !TAG_KEYS.contains(text)) {
+                throw new Malformed(path + ": unknown key");
+            }
+        }
+        if (!keys.containsKey(APPLIES_TO)) {
+            throw new Malformed(path + "." + APPLIES_TO + MISSING_KEY);
+        }
+        Set<TagCatalog.Carrier> carriers = carriers(keys.get(APPLIES_TO), path + "." + APPLIES_TO);
+        if (!keys.containsKey(CARDINALITY)) {
+            throw new Malformed(path + "." + CARDINALITY + MISSING_KEY);
+        }
+        TagCatalog.@Nullable Cardinality cardinality = keys.get(CARDINALITY) instanceof String word
+                ? TagCatalog.Cardinality.of(word).orElse(null) : null;
+        if (cardinality == null) {
+            throw new Malformed(path + "." + CARDINALITY + ": neither one nor many");
+        }
+        return new TagCatalog(name, carriers, cardinality);
+    }
+
+    /** Checks what a tag catalog applies to: a non-empty list of the words of the carriers, none twice. */
+    private static Set<TagCatalog.Carrier> carriers(@Nullable Object value, String path) {
+        if (!(value instanceof List<?> words) || words.isEmpty()) {
+            throw new Malformed(path + ": not a non-empty list");
+        }
+        Set<TagCatalog.Carrier> carriers = new HashSet<>();
+        for (int index = 0; index < words.size(); index++) {
+            String at = path + "[" + index + "]";
+            TagCatalog.@Nullable Carrier carrier = words.get(index) instanceof String word
+                    ? TagCatalog.Carrier.of(word).orElse(null) : null;
+            if (carrier == null) {
+                throw new Malformed(at + ": none of persons, documents and entries");
+            }
+            if (!carriers.add(carrier)) {
+                throw new Malformed(at + ": a duplicate");
+            }
+        }
+        return carriers;
     }
 
     /**

@@ -18,6 +18,7 @@ package de.cuioss.git.document.directory;
 import static de.cuioss.git.document.directory.DirectoryFixtures.catalogs;
 import static de.cuioss.git.document.directory.DirectoryFixtures.commitOnMain;
 import static de.cuioss.git.document.directory.DirectoryFixtures.directory;
+import static de.cuioss.git.document.directory.DirectoryFixtures.holdersOf;
 import static de.cuioss.git.document.directory.DirectoryFixtures.open;
 import static de.cuioss.git.document.directory.DirectoryFixtures.tree;
 import static de.cuioss.git.document.directory.DirectoryFixtures.word;
@@ -95,7 +96,7 @@ class ServiceLookupTest {
                             "pseudonym"),
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.entry(new Pseudonyms().next()).outcome(),
                             "entry"),
-                    () -> assertEquals(StoreOutcome.UNAVAILABLE, persons.holders(TEAM, ROLE).outcome(), "holders"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, holdersOf(persons, TEAM, ROLE).outcome(), "holders"),
                     () -> assertEquals(new DirectoryResult.PassedOn(StoreOutcome.UNAVAILABLE),
                             persons.login(AUTHORITY, word()).outcome(), "login"),
                     () -> assertFalse(persons.toString().isBlank(), "a rendering"));

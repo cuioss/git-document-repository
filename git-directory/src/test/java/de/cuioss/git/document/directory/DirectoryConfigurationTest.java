@@ -21,15 +21,19 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Period;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.TagCatalog;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -115,9 +119,92 @@ class DirectoryConfigurationTest {
 
         assertAll(
                 () -> assertEquals(persons, configuration.personsRepository(), "directory.persons.repository"),
-                () -> assertEquals(List.of(new DirectoryConfiguration.Catalog("systems", file, null, schema),
-                                new DirectoryConfiguration.Catalog("standards", null, directory, schema)),
+                () -> assertEquals(List.of(new DirectoryConfiguration.Catalog("systems", file, null, schema, null),
+                                new DirectoryConfiguration.Catalog("standards", null, directory, schema, null)),
                         configuration.catalogs(), "the catalogs in configuration order"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-11: the mapping tag makes an application catalog a tag catalog with what it applies to and its cardinality")
+    void shouldReadTagCatalogs() {
+        var alias = word();
+        var catalogs = List.of(
+                catalog("name", "company", "file", "companies.yaml", "schema", "tag.json", "tag",
+                        Map.of("applies-to", List.of("persons", "documents", "entries"), "cardinality", "one")),
+                catalog("name", "skill", "directory", "skills", "schema", "tag.json", "tag",
+                        Map.of("applies-to", List.of("persons"), "cardinality", "many")),
+                catalog("name", "site", "file", "sites.yaml", "schema", "tag.json"));
+
+        var configuration = value(DirectoryConfiguration.from(withCatalogs(alias, catalogs)));
+        var company = new TagCatalog("company", Set.of(TagCatalog.Carrier.PERSONS, TagCatalog.Carrier.DOCUMENTS,
+                TagCatalog.Carrier.ENTRIES), TagCatalog.Cardinality.ONE);
+        var skill = new TagCatalog("skill", Set.of(TagCatalog.Carrier.PERSONS), TagCatalog.Cardinality.MANY);
+
+        assertAll(
+                () -> assertEquals(List.of(company, skill), configuration.tagCatalogs(),
+                        "the tag catalogs in configuration order"),
+                () -> assertEquals(Optional.of(skill), configuration.tagCatalog("skill"), "one by its name"),
+                () -> assertEquals(Optional.empty(), configuration.tagCatalog("site"),
+                        "a catalog without the mapping is no tag catalog"),
+                () -> assertEquals(Optional.empty(), configuration.tagCatalog(DirectoryConfiguration.ROLE),
+                        "nor is a built-in catalog"),
+                () -> assertEquals(company, configuration.catalogs().get(0).tag(), "the declaration of the catalog"),
+                () -> assertNull(configuration.catalogs().get(2).tag(), "none without the mapping"),
+                () -> assertTrue(configuration.isCatalog("site"), "an application catalog is a catalog"),
+                () -> assertTrue(configuration.isCatalog(DirectoryConfiguration.TEAM), "a built-in catalog is one"),
+                () -> assertTrue(configuration.isCatalog(DirectoryConfiguration.COMMUNICATION_TYPE),
+                        "the communication types are one"),
+                () -> assertFalse(configuration.isCatalog(word()), "another name is none"));
+    }
+
+    /** A catalog of the configuration whose mapping {@code tag} is the given value. */
+    private static Map<String, ?> tagged(String alias, Object tag) {
+        return withCatalogs(alias, List.of(
+                catalog("name", "site", "file", "sites.yaml", "schema", "tag.json"),
+                catalog("name", "company", "file", "companies.yaml", "schema", "tag.json", "tag", tag)));
+    }
+
+    /** The refused mappings {@code tag}: a description, the configuration, the expected detail, the planted value. */
+    static Stream<Arguments> tagRefusals() {
+        var planted = word();
+        String alias = word();
+        Map<String, Object> noCarriers = new LinkedHashMap<>();
+        noCarriers.put("applies-to", null);
+        noCarriers.put("cardinality", "one");
+        Map<Object, Object> numberedKey = new LinkedHashMap<>();
+        numberedKey.put(7L, planted);
+        String at = "directory.catalogs[1].tag";
+        return Stream.of(
+                Arguments.of("tag not a mapping", tagged(alias, planted), at + ": not a mapping", planted),
+                Arguments.of("an unknown key of tag", tagged(alias, Map.of("applies-to", List.of("persons"),
+                        "cardinality", "one", planted, planted)), at + ": unknown key", planted),
+                Arguments.of("a key of tag that is no string", tagged(alias, numberedKey), at + ": unknown key",
+                        planted),
+                Arguments.of("no applies-to", tagged(alias, Map.of("cardinality", "one")),
+                        at + ".applies-to: missing key", planted),
+                Arguments.of("applies-to without a value", tagged(alias, noCarriers),
+                        at + ".applies-to: not a non-empty list", planted),
+                Arguments.of("applies-to not a list", tagged(alias, Map.of("applies-to", planted, "cardinality",
+                        "one")), at + ".applies-to: not a non-empty list", planted),
+                Arguments.of("an empty applies-to", tagged(alias, Map.of("applies-to", List.of(), "cardinality",
+                        "one")), at + ".applies-to: not a non-empty list", planted),
+                Arguments.of("an unknown carrier", tagged(alias, Map.of("applies-to", List.of("persons", planted),
+                        "cardinality", "one")), at + ".applies-to[1]: none of persons, documents and entries",
+                        planted),
+                Arguments.of("a carrier that is no string", tagged(alias, Map.of("applies-to", List.of(7L),
+                        "cardinality", "one")), at + ".applies-to[0]: none of persons, documents and entries",
+                        planted),
+                Arguments.of("a carrier in upper case", tagged(alias, Map.of("applies-to", List.of("Persons"),
+                        "cardinality", "one")), at + ".applies-to[0]: none of persons, documents and entries",
+                        planted),
+                Arguments.of("a carrier twice", tagged(alias, Map.of("applies-to", List.of("persons", "entries",
+                        "persons"), "cardinality", "one")), at + ".applies-to[2]: a duplicate", planted),
+                Arguments.of("no cardinality", tagged(alias, Map.of("applies-to", List.of("persons"))),
+                        at + ".cardinality: missing key", planted),
+                Arguments.of("an unknown cardinality", tagged(alias, Map.of("applies-to", List.of("persons"),
+                        "cardinality", planted)), at + ".cardinality: neither one nor many", planted),
+                Arguments.of("a cardinality that is no string", tagged(alias, Map.of("applies-to",
+                        List.of("persons"), "cardinality", 1L)), at + ".cardinality: neither one nor many", planted));
     }
 
     /** The refused configurations: a description, the configuration, the expected detail and the planted value. */
@@ -194,7 +281,7 @@ class DirectoryConfigurationTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("refusals")
+    @MethodSource({"refusals", "tagRefusals"})
     @DisplayName("a refusal is MALFORMED naming the key path and the rule, never the configured value")
     void shouldRefuseNamingKeyPathOnly(String description, Map<String, ?> configuration, String detail,
             String planted) {

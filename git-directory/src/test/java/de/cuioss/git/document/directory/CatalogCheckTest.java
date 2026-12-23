@@ -27,6 +27,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -94,6 +95,7 @@ class CatalogCheckTest {
     private static final String DIRECTORY_ID = "catalog-check-directory";
 
     private static final String ROLES = """
+            entries:
             - id: security-champion
               name: Security champion
             - id: auditor
@@ -101,6 +103,7 @@ class CatalogCheckTest {
             """;
 
     private static final String TEAMS = """
+            entries:
             - id: payments
               name: Payments
             - id: payments-api
@@ -119,6 +122,7 @@ class CatalogCheckTest {
             """;
 
     private static final String SYSTEMS = """
+            entries:
             - id: billing
               name: Billing
               owner: payments
@@ -237,6 +241,7 @@ class CatalogCheckTest {
     @DisplayName("a change that deletes an entry is refused")
     void shouldRefuseDeletedEntry(@Remote LocalRemote remote) throws Exception {
         var outcome = save(remote, Map.of(CatalogSnapshot.ROLES, """
+                entries:
                 - id: security-champion
                   name: Security champion
                 """), false);
@@ -253,7 +258,7 @@ class CatalogCheckTest {
         assertAll(
                 () -> assertRefused(outcome),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                        "[2].parent: no team of the catalog"));
+                        "entries[2].parent: no team of the catalog"));
     }
 
     @Test
@@ -293,6 +298,7 @@ class CatalogCheckTest {
     @DisplayName("a valid change, a new entry and a retired flag set, is saved onto main")
     void shouldSaveValidChange(@Remote LocalRemote remote) throws Exception {
         var roles = """
+                entries:
                 - id: security-champion
                   name: Security champion
                 - id: auditor
@@ -341,6 +347,7 @@ class CatalogCheckTest {
     void shouldSaveReplacementOfSymbolicLinkOnTip(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), files(), Set.of(CatalogSnapshot.ROLES));
         var roles = """
+                entries:
                 - id: security-champion
                   name: Security champion
                 """;
@@ -371,7 +378,7 @@ class CatalogCheckTest {
                 () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
                         "GIT_DIRECTORY-101"),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                        "the file " + CatalogSnapshot.TEAMS + ": [2].parent: a cycle of teams"));
+                        "the file " + CatalogSnapshot.TEAMS + ": entries[2].parent: a cycle of teams"));
     }
 
     @Test
@@ -390,7 +397,7 @@ class CatalogCheckTest {
                 () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
                         "GIT_DIRECTORY-100"),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                        "the entry " + CatalogSnapshot.ROLES + ": [2].id: not a string"),
+                        "the entry " + CatalogSnapshot.ROLES + ": entries[2].id: not a string"),
                 () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-101"));
     }
 
@@ -398,6 +405,7 @@ class CatalogCheckTest {
     @DisplayName("a change that deletes an entry logs the catalog file and the rule once")
     void shouldLogDeletedEntry(@Remote LocalRemote remote) throws Exception {
         var outcome = save(remote, Map.of(CatalogSnapshot.ROLES, """
+                entries:
                 - id: security-champion
                   name: Security champion
                 """), false);
@@ -468,7 +476,7 @@ class CatalogCheckTest {
         assertAll(
                 () -> assertRefused(outcome),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                        "the file " + SYSTEMS_FILE + ": [1]: does not match the schema of the catalog"));
+                        "the file " + SYSTEMS_FILE + ": entries[1]: does not match the schema of the catalog"));
     }
 
     @Test
@@ -485,6 +493,27 @@ class CatalogCheckTest {
                 () -> assertRefused(outcome),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                         "the file " + path + ": the root: does not match the schema of the catalog"));
+    }
+
+    @Test
+    @DisplayName("a change of the reserved file of an application directory alone that breaks a rule is refused, one that keeps the rules is saved")
+    void shouldCheckChangedMetaFileOfDirectory(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), applicationFiles());
+        var alias = word();
+        var path = STANDARDS + "/" + CatalogSnapshot.META_FILE;
+
+        var refused = saveOnMain(remote, alias, applicationSection(alias),
+                List.of(new GitTreeEdit.Put(path, "order: [nope]\n".getBytes(UTF_8))), true);
+        var other = word();
+        var saved = saveOnMain(remote, other, applicationSection(other),
+                List.of(new GitTreeEdit.Put(path, "name: Standards\norder: [iso-27001]\n".getBytes(UTF_8))), true);
+
+        assertAll(
+                () -> assertRefused(refused),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + path + ": the root.order[0]: no entry of the catalog"),
+                () -> assertEquals(StoreOutcome.OK, saved.saved().outcome(), "a file that keeps the rules is saved"),
+                () -> assertNotEquals(saved.before(), saved.after(), "and pushed"));
     }
 
     @Test
@@ -518,7 +547,7 @@ class CatalogCheckTest {
                 () -> assertTrue(schema.contains("contact"), "the schema requires a further field"),
                 () -> assertRefused(outcome),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                        "the file " + SYSTEMS_FILE + ": [0]: does not match the schema of the catalog"));
+                        "the file " + SYSTEMS_FILE + ": entries[0]: does not match the schema of the catalog"));
     }
 
     @Test
@@ -545,13 +574,14 @@ class CatalogCheckTest {
         assertAll(
                 () -> assertRefused(outcome),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                        "[2].parent: the team itself"));
+                        "entries[2].parent: the team itself"));
     }
 
     @Test
     @DisplayName("a change that deletes a parent team, so the chain of parents of its child runs through no team, is refused")
     void shouldRefuseChainThroughDeletedParent(@Remote LocalRemote remote) throws Exception {
         var outcome = save(remote, Map.of(CatalogSnapshot.TEAMS, """
+                entries:
                 - id: payments-api
                   name: Payments API
                   parent: team:payments
@@ -560,7 +590,7 @@ class CatalogCheckTest {
         assertAll(
                 () -> assertRefused(outcome),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                        "[0].parent: no team of the catalog"));
+                        "entries[0].parent: no team of the catalog"));
     }
 
     @Test
@@ -587,6 +617,7 @@ class CatalogCheckTest {
     void shouldRefuseDeletedCommunicationType(@Remote LocalRemote remote) throws Exception {
         commitOnMain(remote.repository(), communicationFiles());
         var types = """
+                entries:
                 - id: email
                   name: E-mail
                   pattern: '[^@\\s]+@[^@\\s]+'
@@ -611,7 +642,7 @@ class CatalogCheckTest {
 
         assertAll(
                 () -> assertRefused(outcome),
-                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "[3].pattern: missing key"));
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "entries[3].pattern: missing key"));
     }
 
     @Test
@@ -624,7 +655,7 @@ class CatalogCheckTest {
         assertAll(
                 () -> assertRefused(outcome),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                        "[3].pattern: not a Java regular expression that compiles"),
+                        "entries[3].pattern: not a Java regular expression that compiles"),
                 () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, unclosed));
     }
 
@@ -635,7 +666,7 @@ class CatalogCheckTest {
 
         assertAll(
                 () -> assertRefused(outcome),
-                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "[3]: unknown key"));
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "entries[3]: unknown key"));
     }
 
     @Test

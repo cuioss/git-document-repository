@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Flow diagram: the first login of git-directory, from login through the pseudonym held in
-  memory and the binding candidates to create or bind; side exits name the other results.
+  memory and the binding candidates of the person search to create or bind; side exits name
+  the other results.
   theme-handling: A (theme-neutral)
   see pm-documents:ref-svg-diagrams/standards/theme-handling.md
 -->
@@ -9,7 +10,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">The first login of git-directory</title>
-  <desc  id="desc">The application calls login with the authority and the subject. Before the attach or while the directory is stale it answers UNAVAILABLE; a line feed in the authority, or an unpaired surrogate in the authority or the subject, is MALFORMED. When a bound entry holds the subject hash, login returns OK with its pseudonym and the login is done. Otherwise it answers ENTRY_REQUIRED and holds a new pseudonym for the pair in memory only, at most 10 000 at once; pseudonym answers it only to the save of create, and the chosen pseudonym only to the save of bind, each on that call's thread, so the pair writes nothing else until it has an entry. The application gets the binding candidates from unbound for the entered memberships. With the name, memberships and contacts the user entered, the first login completes in one of two ways. create saves persons/pseudonym.yaml under the held pseudonym with the subject hash, the name, the memberships, the contacts, assigned initials, and since and confirmed today. bind writes the subject hash, the name, the memberships, the contacts and confirmed today into the chosen unbound entry, keeps its since, initials, image and pseudonym, and drops the held pseudonym. Each is one save onto main, authored by the pseudonym. When an entry already holds the subject hash, nothing is written and its pseudonym is returned. Both return OK with the pseudonym.</desc>
+  <desc  id="desc">The application calls login with the authority and the subject. Before the attach or while the directory is stale it answers UNAVAILABLE; a line feed in the authority, or an unpaired surrogate in the authority or the subject, is MALFORMED. When a bound entry holds the subject hash, login returns OK with its pseudonym and the login is done. Otherwise it answers ENTRY_REQUIRED and holds a new pseudonym for the pair in memory only, at most 10 000 at once; pseudonym answers it only to the save of create, and the chosen pseudonym only to the save of bind, each on that call's thread, so the pair writes nothing else until it has an entry. The application gets the binding candidates from the person search: find with a PersonQuery of the entered memberships and the binding unbound. With the name, memberships and contacts the user entered, the first login completes in one of two ways. create saves persons/pseudonym.yaml under the held pseudonym with the subject hash, the name, the memberships, the contacts, assigned initials, and since and confirmed today. bind writes the subject hash, the name, the memberships, the contacts and confirmed today into the chosen unbound entry, keeps its since, initials, image, tags and pseudonym, and drops the held pseudonym. Each is one save onto main, authored by the pseudonym. When an entry already holds the subject hash, nothing is written and its pseudonym is returned. Both return OK with the pseudonym.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
             markerWidth="9" markerHeight="9" orient="auto">
@@ -60,7 +61,7 @@
   <text x="265" y="274" class="box-main">new pseudonym held by login</text>
   <text x="265" y="292" class="box-sub">in memory only, for create alone, at most 10 000</text>
   <rect class="stroke" x="450" y="252" width="290" height="52" rx="6"/>
-  <text x="595" y="274" class="box-main">unbound(memberships)</text>
+  <text x="595" y="274" class="box-main">find(PersonQuery)</text>
   <text x="595" y="292" class="box-sub">the binding candidates</text>
   <line class="arrow" x1="265" y1="304" x2="265" y2="350" marker-end="url(#arrow)"/>
   <line class="arrow" x1="595" y1="304" x2="595" y2="350" marker-end="url(#arrow)"/>
@@ -77,7 +78,7 @@
   <text x="655" y="374" class="box-main">bind(chosen pseudonym)</text>
   <text x="655" y="394" class="box-sub">writes subject hash, name, memberships, contacts and</text>
   <text x="655" y="410" class="box-sub">confirmed today into the unbound entry; keeps since,</text>
-  <text x="655" y="426" class="box-sub">initials, image and pseudonym; drops the held one</text>
+  <text x="655" y="426" class="box-sub">initials, image, tags and pseudonym; drops the held one</text>
 
   <path class="arrow" d="M265,448 C265,484 380,484 420,502" marker-end="url(#arrow)"/>
   <path class="arrow" d="M655,448 C655,484 480,484 440,502" marker-end="url(#arrow)"/>

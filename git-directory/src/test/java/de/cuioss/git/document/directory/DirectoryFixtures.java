@@ -31,6 +31,7 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -56,6 +57,7 @@ import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
+import de.cuioss.git.document.store.PersonQuery;
 import de.cuioss.git.document.store.SigningKeySource;
 import de.cuioss.git.document.store.StoreConfiguration;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -107,6 +109,7 @@ final class DirectoryFixtures {
      * e-mail, phone, and the retired fax. It is a literal, being the contract the contacts are checked against.
      */
     static final String COMMUNICATION_TYPES = """
+            entries:
             - id: email
               name: E-mail
               pattern: '[^@\\s]+@[^@\\s]+'
@@ -197,6 +200,61 @@ final class DirectoryFixtures {
      */
     static PersonEntry.Member member(String pseudonym, String name, Set<Membership> memberships) {
         return new PersonEntry.Member(pseudonym, name, memberships, List.of(), null, null);
+    }
+
+    /**
+     * The pseudonyms holding a role in a team, as one {@code find} answers them: the membership is the criterion.
+     *
+     * @param persons the directory
+     * @param team    the team, as the entries record it
+     * @param role    the role, as the entries record it
+     * @return the pseudonyms of the matches in the order of the search, or its non-success
+     */
+    static StoreResult<List<String>> holdersOf(PersonDirectory persons, String team, String role) {
+        return pseudonyms(persons.find(PersonQuery.anyMembership(Set.of(new Membership(team, role)))));
+    }
+
+    /**
+     * The binding candidates of a first login, as one {@code find} answers them: the unbound entries holding at
+     * least one of the memberships.
+     *
+     * @param persons     the directory
+     * @param memberships the memberships the user entered
+     * @return the matches, or the non-success of the search
+     */
+    static StoreResult<List<PersonEntry.Member>> unboundHolding(PersonDirectory persons,
+            Set<Membership> memberships) {
+        return persons.find(PersonQuery.anyMembership(memberships).withBinding(PersonQuery.Binding.UNBOUND));
+    }
+
+    /**
+     * The pseudonyms of the bound entries due for their periodic confirmation, as one {@code find} answers them: the
+     * criterion is the date {@link GitPersonDirectory#confirmationDueBefore()} computes from the configured interval;
+     * without an interval, or with a date before the earliest one, no entry is due.
+     *
+     * @param persons the directory
+     * @return the pseudonyms of the entries due, or the non-success of the search
+     */
+    static StoreResult<List<String>> dueForConfirmation(GitPersonDirectory persons) {
+        Optional<LocalDate> dueBefore = persons.confirmationDueBefore();
+        if (dueBefore.isEmpty()) {
+            return StoreResult.ok(List.of());
+        }
+        return pseudonyms(persons.find(PersonQuery.confirmedBefore(dueBefore.get())));
+    }
+
+    /**
+     * The pseudonyms of the matches of a search.
+     *
+     * @param found the result of a {@code find}
+     * @return the pseudonyms in the order of the matches, or the non-success as it is
+     */
+    static StoreResult<List<String>> pseudonyms(StoreResult<List<PersonEntry.Member>> found) {
+        if (!found.isOk()) {
+            return new StoreResult<>(found.outcome(), null, found.detail());
+        }
+        return StoreResult.ok(Objects.requireNonNull(found.value()).stream().map(PersonEntry.Member::pseudonym)
+                .toList());
     }
 
     /**
@@ -763,7 +821,7 @@ final class DirectoryFixtures {
     /**
      * Creates a person directory that knows nobody, with the id {@value #EMPTY_DIRECTORY_ID}: an EasyMock mock in replay
      * state whose scripted answers are an unavailable pseudonym, a former member without memberships for any pseudonym,
-     * and no holders of any role.
+     * and no match of any search.
      *
      * @return the directory
      */
@@ -774,7 +832,7 @@ final class DirectoryFixtures {
                 .andStubReturn(StoreResult.of(StoreOutcome.UNAVAILABLE, "the test directory assigns no pseudonym"));
         EasyMock.expect(directory.entry(EasyMock.anyString())).andStubAnswer(
                 () -> StoreResult.ok(new PersonEntry.FormerMember((String) EasyMock.getCurrentArgument(0), Set.of())));
-        EasyMock.expect(directory.holders(EasyMock.anyString(), EasyMock.anyString()))
+        EasyMock.expect(directory.find(EasyMock.anyObject(PersonQuery.class)))
                 .andStubReturn(StoreResult.ok(List.of()));
         EasyMock.replay(directory);
         return directory;

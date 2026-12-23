@@ -84,12 +84,13 @@ final class PersonYaml {
     }
 
     /**
-     * Emits a person entry: {@code contacts}, {@code initials} and {@code image} only when the member holds them.
+     * Emits a person entry: {@code contacts}, {@code initials}, {@code image} and {@code tags} only when the member
+     * holds them.
      *
      * @param subjectHash the subject hash of a bound entry, or {@code null} for an unbound one
      * @param confirmed   the date of the last confirmation of a bound entry, or {@code null} for an unbound one
      * @param member      the member: its name non-blank and free of unpaired surrogates, its memberships, contacts,
-     *                    initials and image reference; its pseudonym names the file and is not written
+     *                    initials, image reference and tags; its pseudonym names the file and is not written
      * @param since       the date the entry was created
      * @return the content of the entry file, in UTF-8
      */
@@ -108,6 +109,7 @@ final class PersonYaml {
             appendScalar(text, Key.INITIALS, initials);
         }
         appendImage(text, member.image());
+        appendTags(text, member.tags());
         appendScalar(text, Key.SINCE, since.toString());
         return text.toString().getBytes(UTF_8);
     }
@@ -592,6 +594,7 @@ final class PersonYaml {
                 }
             }
             case IMAGE -> appendImage(text, member.image());
+            case TAGS -> appendTags(text, member.tags());
             case SINCE -> appendScalar(text, key, entry.since().toString());
         }
         return text.toString();
@@ -614,6 +617,17 @@ final class PersonYaml {
             if (contact.preferred()) {
                 text.append("    ").append(PersonIndex.PREFERRED).append(": true\n");
             }
+        }
+    }
+
+    /** Appends the tags as a block sequence of quoted strings; nothing for an entry without tags. */
+    private static void appendTags(StringBuilder text, List<String> tags) {
+        if (tags.isEmpty()) {
+            return;
+        }
+        text.append(PersonIndex.TAGS).append(":\n");
+        for (String tag : tags) {
+            text.append("  - ").append(quoted(tag)).append('\n');
         }
     }
 
@@ -650,6 +664,9 @@ final class PersonYaml {
 
         /** {@value PersonIndex#IMAGE}, absent for an entry without an image. */
         IMAGE(PersonIndex.IMAGE),
+
+        /** The tags of the person. */
+        TAGS(PersonIndex.TAGS),
 
         /** {@value PersonIndex#SINCE}. */
         SINCE(PersonIndex.SINCE);

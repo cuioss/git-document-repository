@@ -88,8 +88,8 @@ and the login identifier only as a hash.
 
 === Erasing a Person
 
-With the default provider one commit deletes the entry with its contacts, deletes its profile image, frees its
-initials and appends pseudonym, date and memberships to `erasures.yaml`, naming no person
+With the default provider one commit deletes the entry with its contacts and tags, deletes its profile image, frees
+its initials and appends pseudonym, date and memberships to `erasures.yaml`, naming no person
 (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]). The pseudonym then
 resolves to those memberships: an application can show "former Security Champion, Payments" from the catalogs,
 retired entries included, so readers still see the person's function. Without memberships it resolves to "former
@@ -128,10 +128,10 @@ The application and the operator observe:
   (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]). The libraries keep attested values out of their details,
   exceptions and logs.
 * *Data minimisation.* The entry holds the fields
-  xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] names, contacts, initials and the reference to an image
-  among them, and, by design, tags. It holds no other field unless the operator extends the schema. A contact, such as
-  an email address, is stored so that messaging can reach the person (xref:messaging.adoc#_sending[Messaging,
-  Sending]); like the entry it stays in the history after an erasure.
+  xref:../requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2] names, contacts, initials, the reference to an image
+  and tags among them. It holds no other field unless the operator extends the schema. A contact, such as an email
+  address, is stored so that messaging can reach the person (xref:messaging.adoc#_sending[Messaging, Sending]); like
+  the entry it stays in the history after an erasure.
 * *Contacts and the image are personal data.* They never appear in a commit message, trailer, log line, exception
   message or result detail (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]); a refusal names a contact by its
   position at most.
@@ -160,7 +160,7 @@ The application and the operator observe:
   entry, a sole holder's included (xref:../requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6]), in the persons'
   repository. The operator agrees with the data protection officer whether its circle of readers suffices.
 * *A tag is personal data too.* Together with a team, a tag such as the company a person works for narrows who
-  someone is. Tags are design that PLAN-19 implements
+  someone is. A person entry holds its tags in the field `tags`
   (xref:directory-and-catalogs.adoc#_tags_on_persons[Directory and Catalogs, Tags on Persons]).
 ** It never appears in a commit message, trailer, log line, exception message or result detail.
 ** An erasure drops it with the entry, and `erasures.yaml` records none.
@@ -232,10 +232,11 @@ with a retention period. The concrete cut beyond the default is the application'
   administrator erases it (xref:../requirements/git-directory.adoc#GDR-DIR-5[GDR-DIR-5],
   xref:../requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]):
 ** no operation expires it;
-** `unconfirmed()` lists bound entries only, so it is never due for confirmation;
+** the criterion `confirmedBefore` of the person search matches bound entries only, so it is never due for
+   confirmation;
 ** `confirm` refuses it as `REFUSED`;
 ** `erase` erases bound and unbound entries;
-** `save` changes its name and memberships while it is unbound.
+** `save` changes its name, memberships, contacts and tags while it is unbound.
 . Deferred: restriction instead of erasure (§ 35(3) BDSG) where an attribution falls under a statutory retention
   duty, such as approvals in incident reports. Only erasure exists; nothing marks an entry as restricted.
 

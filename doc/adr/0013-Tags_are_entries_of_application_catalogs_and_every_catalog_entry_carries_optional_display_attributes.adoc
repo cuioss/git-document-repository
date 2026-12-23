@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: A tag catalog is an application catalog (directory.catalogs[n]) with a tag block; a person's tags are set through the attested writes, a bound person's by an own write, and dropped by erasure; a document carries tags through the schema format gdr-tag, a catalog entry in the field tags; a retired tag is not newly set, apart from one accepted window, a catalog search leaves out retired entries unless asked, and no right derives from a tag. An unreadable tag catalog leaves the catalogs carrying its tags usable, and an invalid tag stored on a person is ignored. Every catalog entry may carry the typed display attributes description, color and icon, checked for syntax only, and per-language names and descriptions; a catalog file's root becomes a mapping with the catalog's texts, declared order and entries, and a catalog of one file per entry keeps them in the reserved file catalog.meta.yaml. PLAN-19 and PLAN-20 implement it.
+// summary: A tag catalog is an application catalog (directory.catalogs[n]) with a tag block; a person's tags are set through the attested writes, a bound person's by an own write, and dropped by erasure; a document carries tags through the schema format gdr-tag, a catalog entry in the field tags; a retired tag is not newly set, apart from one accepted window, a catalog search leaves out retired entries unless asked, and no right derives from a tag. An unreadable tag catalog leaves the catalogs carrying its tags usable, and an invalid tag stored on a person is ignored. Every catalog entry may carry the typed display attributes description, color and icon, checked for syntax only, and per-language names and descriptions; a catalog file's root becomes a mapping with the catalog's texts, declared order and entries, and a catalog of one file per entry keeps them in the reserved file catalog.meta.yaml. The catalog and person side is implemented; PLAN-20 implements the document side, PLAN-26 the tags on catalog entries and the write of a bound person's tags alone.
 // tags: tags, catalogs, display-attributes, i18n, search, data-protection
 // affects: git-directory, git-store, git-forms
 // supersedes:
@@ -85,7 +85,8 @@ xref:0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_l
 * *R4, a text criterion.* `PersonQuery` matches name or initials, `CatalogQuery` the plain name or any per-language
   name. The text is contained in the value, a prefix included; case and diacritics are ignored.
 ** A blank or over-long text is refused as `MALFORMED`; the implementing module sets and documents the length bound.
-** The initials are the unique initials PLAN-07 adds to a person entry (design).
+** The initials are the unique initials of a person entry
+   (xref:../requirements/git-directory.adoc#GDR-DIR-18[GDR-DIR-18]).
 ** The text never appears in a log line (xref:../requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 * *R5, sub-teams.* `anyMembership`, the membership criterion of `PersonQuery`, takes pairs of team and role. A
   membership matches its named team only; the option `includeSubTeams` widens it along the `parent` chain.
@@ -102,9 +103,15 @@ catalog itself.
 Every catalog form thus supports names, descriptions and order. The key names and examples are in
 xref:../concepts/directory-and-catalogs.adoc#_catalog_files[Directory and Catalogs, Catalog Files].
 
-All of this is design, except the `description` of an entry. Today `git-directory` reads a sequence at the root of a
-list file, and neither tags, `color`, `icon`, per-language texts nor an order exist. PLAN-19 implements the catalog and
-person side in `git-store` and `git-directory`, PLAN-20 the document side in `git-forms`.
+`git-store` and `git-directory` hold the catalog and person side: the catalog file format with per-language texts and
+a declared order, `color` and `icon`, tag catalogs, the tags of persons, and the person and catalog search with the text
+criterion and the sub-teams. Three parts are design:
+
+* tags on catalog entries, with the tag criteria of `CatalogQuery`, implemented by PLAN-26;
+* an attested write that changes only the tags of a bound person, implemented by PLAN-26; until then a confirmation
+  writes them;
+* the document side in `git-forms`, with `gdr-tag`, the tag criteria of `DocumentQuery` and the restricted link field
+  of R1, implemented by PLAN-20.
 
 == Alternatives rejected
 

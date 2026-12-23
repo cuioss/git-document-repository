@@ -42,8 +42,6 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-1[GDR-DIR-1].
   link:https://www.crockford.com/base32.html[Crockford base32] over 128 random bits from `SecureRandom`, never
   derived from authority or subject.
 
-NOTE: Met in part: the field `tags` is design, implemented by PLAN-19.
-
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-2[GDR-DIR-2].
 
 [#GDR-DIR-3]
@@ -58,8 +56,8 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-2[GDR-DIR-2].
   refused, on every thread, also while its first login is in progress; so a write of that pair through the store is
   refused (operator's decision of 2026-12-16). Only the save that writes the pair's entry, a create or a bind, may
   resolve its own author to the pseudonym it writes, on its own thread.
-* `unbound(memberships)` must list the binding candidates: unbound entries (<<GDR-DIR-7>>) holding an entered
-  membership.
+* The person search (<<GDR-DIR-13>>) must list the binding candidates: unbound entries (<<GDR-DIR-7>>) holding an
+  entered membership.
 * Saving the first entry must follow the caller's choice: *create* a new entry under the in-memory pseudonym, or
   *bind* a named candidate. A bind must write the subject hash, entered name, memberships and contacts and
   `confirmed` into the candidate in one commit, keeping its pseudonym, initials and image; the in-memory one is
@@ -78,21 +76,15 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-2[GDR-DIR-2].
 * If, meanwhile, the subject hash got bound, nothing is written and the pseudonym resolves to that entry; if the
   chosen entry got bound, the save must be refused as not bindable.
 
-NOTE: xref:git-store.adoc#GDR-STORE-24[GDR-STORE-24] replaces `unbound(memberships)` with the person search. The
-method stays required here until PLAN-19 implements that search.
-
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-3[GDR-DIR-3].
 
 [#GDR-DIR-4]
 == GDR-DIR-4: Reference Resolution
 
 * The module must resolve every configured catalog's `<catalog>:<id>` references to their entries, retired ones
-  included, and a role in a team to its holders' pseudonyms.
+  included, and a role in a team to its holders through the person search (<<GDR-DIR-13>>).
 * A pseudonym must resolve to its entry from the active person directory or, if erased, to a former-member marker
   with the memberships recorded at erasure (<<GDR-DIR-6>>).
-
-NOTE: xref:git-store.adoc#GDR-STORE-24[GDR-STORE-24] replaces the lookup of a role's holders with the person search.
-That lookup stays required here until PLAN-19 implements the search.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-4[GDR-DIR-4].
 
@@ -100,12 +92,10 @@ Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-4[GDR-DIR-4].
 == GDR-DIR-5: Periodic Confirmation
 
 * The interval `directory.confirmation-interval`, an ISO 8601 period, must be configurable; absent disables it.
-* The module must list bound entries whose `confirmed` date, else `since`, is older than the interval;
-  confirming sets `confirmed` to today.
-* The confirmation must cover the contacts (<<GDR-DIR-16>>): a confirmation may replace them in the same commit.
-
-NOTE: xref:git-store.adoc#GDR-STORE-24[GDR-STORE-24] moves this list to the person search. The method
-`unconfirmed()` stays until PLAN-19 implements that search.
+* The person search (<<GDR-DIR-13>>) must list bound entries whose `confirmed` date, else `since`, is older than the
+  interval; confirming sets `confirmed` to today.
+* The confirmation must cover the contacts (<<GDR-DIR-16>>) and the tags (<<GDR-DIR-12>>): a confirmation may replace
+  them in the same commit.
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-5[GDR-DIR-5].
 
@@ -169,7 +159,7 @@ operator's requirements D14 R2 and R3 and the owner's answers of 2026-12-09.
 * A file breaking one of these rules must make its catalog unreadable, as other invalid catalog content does. So must
   an order that repeats an id or names no entry. A resolution in that catalog must be `MALFORMED`.
 
-NOTE: Not met: design, implemented by PLAN-19.
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-9[GDR-DIR-9].
 
 [#GDR-DIR-10]
 == GDR-DIR-10: Display Attributes
@@ -182,7 +172,7 @@ Source: ADR-0013, owner's decision D9 of 2026-12-08.
 * A `color` or `icon` of another syntax must make its catalog unreadable (<<GDR-DIR-9>>).
 * The module must check their syntax only, never interpret them, and hold no image or URL nor fetch anything for them.
 
-NOTE: Met in part: `description` exists. `color` and `icon` are design, implemented by PLAN-19.
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-10[GDR-DIR-10].
 
 [#GDR-DIR-11]
 == GDR-DIR-11: Tag Catalogs
@@ -202,7 +192,10 @@ Source: ADR-0013, owner's decision D1 of 2026-12-08, the owner's decisions of 20
 * On a catalog entry that rule binds whoever edits the catalog. The module writes no catalog. It can check a catalog
   save that an application passes its check to; that check need not refuse a retired tag.
 
-NOTE: Not met: design, implemented by PLAN-19.
+NOTE: Met in part: tag catalogs and the tags of a person exist. The tags of a catalog entry (<<GDR-DIR-15>>) are
+design, implemented by PLAN-26, those of a document (xref:git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10]) by PLAN-20.
+
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-11[GDR-DIR-11].
 
 [#GDR-DIR-12]
 == GDR-DIR-12: Tags on Persons
@@ -225,7 +218,11 @@ Source: ADR-0013, owner's decisions D2 and D4 of 2026-12-08 and the owner's deci
 * A tag of a person must never appear in a commit message, trailer, log line, exception message or result detail.
 * An erasure (<<GDR-DIR-6>>) must drop the tags; `erasures.yaml` must record none.
 
-NOTE: Not met: design, implemented by PLAN-19.
+NOTE: Met in part: the tags of a bound entry change with a confirmation (<<GDR-DIR-5>>), which the person or an
+administrator may make at any time and which also sets `confirmed`. An attested write of the tags alone is design,
+implemented by PLAN-26.
+
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-12[GDR-DIR-12].
 
 [#GDR-DIR-13]
 == GDR-DIR-13: Person Search of the Provider `git`
@@ -245,7 +242,9 @@ and ADR-0013, owner's decision D3 of 2026-12-08 and operator's requirements D14 
 * A membership must match its named team only. With the option `includeSubTeams` it must also match every team whose
   `parent` chain reaches the named one.
 
-NOTE: Not met: design, implemented by PLAN-19. The initials are those of <<GDR-DIR-18>>.
+NOTE: The initials are those of <<GDR-DIR-18>>.
+
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-13[GDR-DIR-13].
 
 [#GDR-DIR-14]
 == GDR-DIR-14: Catalog Search
@@ -263,7 +262,10 @@ decisions of 2026-12-09.
 * A search must leave out retired entries unless the query asks for them.
 * The matches must follow the catalog's declared order (<<GDR-DIR-9>>).
 
-NOTE: Not met: design, implemented by PLAN-19.
+NOTE: Met in part: `CatalogQuery` names the catalog, the retired entries and a text criterion. Its tag criteria are
+design, implemented by PLAN-26 with <<GDR-DIR-15>>.
+
+Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-14[GDR-DIR-14].
 
 [#GDR-DIR-15]
 == GDR-DIR-15: Tags on Catalog Entries
@@ -280,7 +282,7 @@ Source: ADR-0013, owner's decisions of 2026-12-09 and 2026-12-10.
   whether those tags exist goes unchecked.
 * A search naming such a tag must answer as xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23] states.
 
-NOTE: Not met: design, implemented by PLAN-19.
+NOTE: Not met: design, implemented by PLAN-26.
 
 [#GDR-DIR-16]
 == GDR-DIR-16: Communication Types and Contacts

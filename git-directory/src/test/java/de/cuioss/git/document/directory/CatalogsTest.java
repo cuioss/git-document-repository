@@ -85,6 +85,7 @@ import org.junit.jupiter.api.io.TempDir;
 class CatalogsTest {
 
     private static final String ROLES = """
+            entries:
             - id: security-champion
               name: Security champion
               description: Champions security in a team
@@ -94,6 +95,7 @@ class CatalogsTest {
             """;
 
     private static final String TEAMS = """
+            entries:
             - id: payments
               name: Payments
             - id: payments-api
@@ -103,6 +105,7 @@ class CatalogsTest {
 
     /** The communication types of the documented example: e-mail, phone and the retired mobile. */
     private static final String COMMUNICATION_TYPES = """
+            entries:
             - id: email
               name: E-mail
               description: An e-mail address
@@ -123,6 +126,7 @@ class CatalogsTest {
             """;
 
     private static final String SYSTEMS = """
+            entries:
             - id: billing
               name: Billing
               owner: payments
@@ -130,6 +134,7 @@ class CatalogsTest {
 
     /** The system billing with a nested mapping and sequence, null values at several levels included. */
     private static final String NESTED_SYSTEMS = """
+            entries:
             - id: billing
               name: Billing
               owner: payments
@@ -340,7 +345,7 @@ class CatalogsTest {
                     () -> assertEquals(CatalogSnapshot.UNREADABLE, team.detail(), "the detail names no id"),
                     () -> assertTrue(resolves(catalogs, "role", "auditor"), "the role catalog stays readable"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                            "[2].parent: the team itself"));
+                            "entries[2].parent: the team itself"));
         }
     }
 
@@ -361,7 +366,7 @@ class CatalogsTest {
             assertAll(
                     () -> assertEquals(StoreOutcome.MALFORMED, team.outcome(), "the team catalog is unreadable"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                            "[2].parent: no team of the catalog"));
+                            "entries[2].parent: no team of the catalog"));
         }
     }
 
@@ -392,11 +397,11 @@ class CatalogsTest {
                             "a team under an entry left out for its name"),
                     () -> assertTrue(resolves(catalogs, "role", "security-champion"), "roles keep working"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                            "[3].parent: a team left out of the catalog"),
+                            "entries[3].parent: a team left out of the catalog"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                            "[4].parent: a team left out of the catalog"),
+                            "entries[4].parent: a team left out of the catalog"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                            "[6].parent: a team left out of the catalog"),
+                            "entries[6].parent: a team left out of the catalog"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-101"));
         }
     }
@@ -547,11 +552,11 @@ class CatalogsTest {
     void shouldRefuseMalformedCommunicationTypes(@Remote LocalRemote remote) throws Exception {
         var planted = word();
         var cases = Map.of(
-                "- id: email\n  name: E-mail\n", "[0].pattern: missing key",
-                "- id: email\n  name: E-mail\n  pattern: '(" + planted + "'\n",
-                "[0].pattern: not a Java regular expression that compiles",
-                "- id: email\n  name: E-mail\n  pattern: '.+'\n  channel: " + planted + "\n", "[0]: unknown key",
-                "- id: email\n  name: E-mail\n  pattern: 7\n", "[0].pattern: not a string");
+                "entries:\n- id: email\n  name: E-mail\n", "entries[0].pattern: missing key",
+                "entries:\n- id: email\n  name: E-mail\n  pattern: '(" + planted + "'\n",
+                "entries[0].pattern: not a Java regular expression that compiles",
+                "entries:\n- id: email\n  name: E-mail\n  pattern: '.+'\n  channel: " + planted + "\n", "entries[0]: unknown key",
+                "entries:\n- id: email\n  name: E-mail\n  pattern: 7\n", "entries[0].pattern: not a string");
 
         for (Map.Entry<String, String> refused : cases.entrySet()) {
             var files = files();
@@ -700,7 +705,7 @@ class CatalogsTest {
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                             "GIT_DIRECTORY-101"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                            "line 4, column 9"),
+                            "line 5, column 9"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "2147483648"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "2147483649"));
         }
@@ -962,7 +967,7 @@ class CatalogsTest {
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                         "GIT_DIRECTORY-101: Refused in repository"),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                        "[2].parent: a cycle of teams"));
+                        "entries[2].parent: a cycle of teams"));
     }
 
     @Test
@@ -995,7 +1000,7 @@ class CatalogsTest {
         assertAll(
                 () -> assertEquals(StoreOutcome.MALFORMED, team.outcome(), "the team catalog is unreadable"),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                        "[6].parent: a cycle of teams"));
+                        "entries[6].parent: a cycle of teams"));
     }
 
     @Test
@@ -1028,7 +1033,7 @@ class CatalogsTest {
     @Test
     @DisplayName("GDR-DIR-1: a long valid chain of parents is checked in time linear in the teams and stays readable")
     void shouldAcceptLongChainOfParents(@Remote LocalRemote remote) {
-        var teams = new StringBuilder("- id: t0\n  name: Root\n");
+        var teams = new StringBuilder("entries:\n- id: t0\n  name: Root\n");
         for (int index = 1; index < LONG_CHAIN; index++) {
             teams.append("- id: t").append(index).append("\n  name: Team\n  parent: team:t").append(index - 1)
                     .append('\n');
@@ -1046,7 +1051,7 @@ class CatalogsTest {
     @Test
     @DisplayName("GDR-DIR-1: a long chain below a left-out root, deepest first, is left out in time linear in the teams")
     void shouldLeaveOutLongChainBelowLeftOutRoot(@Remote LocalRemote remote) {
-        var teams = new StringBuilder("- id: payments\n  name: Payments\n");
+        var teams = new StringBuilder("entries:\n- id: payments\n  name: Payments\n");
         for (int index = LONG_CHAIN - 1; index >= 1; index--) {
             teams.append("- id: t").append(index).append("\n  name: Team\n  parent: team:")
                     .append(index == 1 ? "7" : "t" + (index - 1)).append('\n');
@@ -1062,7 +1067,7 @@ class CatalogsTest {
                 () -> assertFalse(value(snapshot.resolve("team", "t" + (LONG_CHAIN - 1))), "the deepest team"),
                 () -> assertEquals(1, Objects.requireNonNull(snapshot.entries("team")).size(), "only payments"),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                        "[1].parent: a team left out of the catalog"),
+                        "entries[1].parent: a team left out of the catalog"),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                         "[" + (LONG_CHAIN - 1) + "].parent: a team left out of the catalog"),
                 () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-101"));
@@ -1084,7 +1089,7 @@ class CatalogsTest {
         assertAll(
                 () -> assertTrue(value(snapshot.resolve("team", "7")), "the kept team"),
                 () -> assertTrue(value(snapshot.resolve("team", "kid")), "its child stays"),
-                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "[2].id: not a string"),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "entries[2].id: not a string"),
                 () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "a team left out of the catalog"),
                 () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-101"));
     }
@@ -1109,11 +1114,11 @@ class CatalogsTest {
                     () -> assertTrue(resolves(catalogs, "standard", "iso-27001"), "the directory catalog is served"),
                     () -> assertFalse(resolves(catalogs, "standard", "nist"), "an entry file with a number as name"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                            "GIT_DIRECTORY-100: Skipped the entry " + CatalogSnapshot.ROLES + ": [2].id: not a string"),
+                            "GIT_DIRECTORY-100: Skipped the entry " + CatalogSnapshot.ROLES + ": entries[2].id: not a string"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                            CatalogSnapshot.ROLES + ": [3].id: not a string"),
+                            CatalogSnapshot.ROLES + ": entries[3].id: not a string"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                            CatalogSnapshot.ROLES + ": [4].name: not a string"),
+                            CatalogSnapshot.ROLES + ": entries[4].name: not a string"),
                     () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                             "catalog/standards/nist.yaml: the root.name: not a string"),
                     () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-101"),
@@ -1391,7 +1396,7 @@ class CatalogsTest {
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
                         "GIT_DIRECTORY-101: Refused in repository " + alias),
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                        "[0]: outside the data model of the schema validation"),
+                        "entries[0]: outside the data model of the schema validation"),
                 () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, planted),
                 () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "IllegalArgumentException"));
     }
