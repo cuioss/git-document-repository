@@ -405,7 +405,7 @@ class SaveTagsTest {
                     () -> assertEquals(read, readBefore, "the control: the entry reads as the tags given"),
                     () -> assertEquals(tip, written.getParent(0), "the write commits"),
                     () -> assertEquals(read.isEmpty() ? entry
-                            : entry.replace("since:", tagLines(read.toArray(String[]::new)) + "since:"), file,
+                                    : entry.replace("since:", tagLines(read.toArray(String[]::new)) + "since:"), file,
                             "the file holds exactly the given tags and every other line as it was"),
                     () -> assertEquals(read, tagsOf(persons, pseudonym), "and reads as them"));
         }
