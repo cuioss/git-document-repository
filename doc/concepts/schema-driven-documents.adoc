@@ -111,7 +111,14 @@ approval
 |a last finalize marking the document withdrawn, for example when another replaces it; earlier versions stay
 |===
 
-A transition of the application's own, such as `approve` or `publish`, binds to the mechanism `finalize`.
+A transition of the application's own, such as `approve` or `publish`, binds to the mechanism `finalize`: it enters a
+state the workflow marks as finalized. One workflow file serves the library and the application, which adds its own
+keys under `x-`
+(xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016]).
+
+*Rights* are names the workflow declares on a transition, a stage operation or a state. The library asks the
+application's access check for each before anything is written and never decides one itself; it also answers which
+transitions a user may perform on a document (xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
 
 *Identity verification* is declared per transition. The library calls the application's verifier before the
 transition writes anything and performs it only on confirmation; how to verify is the application's decision. By

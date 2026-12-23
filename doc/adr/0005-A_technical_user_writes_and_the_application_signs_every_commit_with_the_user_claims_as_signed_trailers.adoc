@@ -39,7 +39,7 @@ store reach Git and record identity, with as few variants as possible?
   version commit carries the approving user's trailers, and the application signs it.
 * *Finalizing requires identity verification by default.* `git-forms` calls the application's identity verifier
   before a transition on `finalize` is performed; the evidence trailer `Identity-Verification: performed` records that it
-  ran. The workflow declares per transition, with `verify-identity`, which transitions require it. What proof is
+  ran. The workflow declares per transition, with `step-up`, which transitions require it. What proof is
   enough is the application's decision.
 * The public keys for verification come from configuration, never from the repository.
 

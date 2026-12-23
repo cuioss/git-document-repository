@@ -1,0 +1,247 @@
+= ADR-0016: Workflow features are defined by the application and placed by one rule
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:sectnums:
+:source-highlighter: highlight.js
+
+// adr-metadata
+// summary: The application's user interface defines which workflow features exist; one rule places each: the library holds what must hold for every writer and be verifiable from the repository alone, the library declares and calls while the application decides what needs the application's login or rights, and presentation and domain stay in the application, as configuration where the library offers a mechanism. One workflow file serves both: transitions with an id, an optional initial state, step-up, an optional mechanism derived from a state marked finalized, notify on a state, rights as opaque names asked through the callback AccessCheck, keys under x- kept for the application. The library lists the transitions possible for a user and writes the transition or stage operation of every commit as a reserved trailer.
+// tags: workflow, rights, access-check, placement, trailers, configuration
+// affects: git-forms, git-store
+// supersedes:
+// end-adr-metadata
+
+== Status
+
+Accepted
+
+== Decision
+
+The application's user interface shows a workflow: states, the actions a user may take, who is asked next, what
+happened. The library runs a workflow too: states, transitions and the store mechanism behind each. Each side had its
+own file for it, and the application's file was refused by the library's parser. Which workflow features exist, and
+where does each one live?
+
+*The decision (operator, 2026-12-08):* "The feature set is defined by the UI, but we need to decide where something
+lives sensibly." The application's user interface defines the features. One rule, the rule of the workstream WS-06 of
+the planning, places each:
+
+[cols="1,3"]
+|===
+|Place |What goes there
+
+|The library
+|What must hold for every writer and be verifiable from the repository alone.
+
+|The library declares and calls, the application decides
+|What needs the application's login or rights.
+
+|The application
+|Presentation and its domain, expressed as configuration where the library offers a mechanism.
+|===
+
+=== The placement
+
+Source of the feature set: the application at commit `f40fd89` of `cuioss/Audit-Notary` (its web application, its mock
+and its REST and use-case documents), as the placement of 2026-12-08 names it.
+
+[cols="3,4,2",options="header"]
+|===
+|Feature of the user interface |Lives in |Requirement or state
+
+|States, transitions, the workflow file
+|the library (`git-forms`), one format both use
+|xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]
+
+|Right per transition and per stage operation
+|declared in the file, checked by the application's callback `AccessCheck`
+|xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]
+
+|The actions of a document, with the reason for one the user may not take
+|a query of the library (`DocumentTransitions.possible`); the application renders it
+|xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]
+
+|The kind of each history entry (which transition, which stage operation)
+|the library: the trailer `Transition` or `Stage` in every commit
+|xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]
+
+|Step-up before a transition
+|the library calls `IdentityVerifier`; a second factor, a redirect or a password prompt stays in the application
+|xref:../requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]
+
+|Stages: complete, reopen, open stages, a locked part
+|the library
+|xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]
+
+|Finalized once, then frozen
+|the library, at write time
+|planned (PLAN-16)
+
+|The first save after a finalize starts the next version
+|a workflow option of the library
+|planned (PLAN-16)
+
+|Finalize exactly the revision that was reviewed
+|the library; the application passes the commit id it showed
+|planned (PLAN-16)
+
+|Separation of duties between two transitions
+|the library, opted into per transition, with a check for CI
+|planned (PLAN-16)
+
+|Deadline rules: due a time after a field's date, met by a field, open or missed
+|a mechanism of the library; the ids of the rules are the application's configuration
+|planned (PLAN-16)
+
+|Withdraw from review, approval in several steps
+|configuration: more transitions and states, each with its right
+|no code
+
+|A request to finalize by a user without the right
+|messaging: a message to the holders of the role the state names with `notify`, with the document link
+|xref:0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]
+
+|Assignment of a document or a task to a person
+|deferred; an open question of xref:../concepts/messaging.adoc[Messaging]
+|open
+
+|Views of what is due (overdue, today, the items of a reviewer)
+|the application, over the library's deadlines and state queries
+|the application
+
+|Events to the browser after a transition
+|the application, fed by the `CommitListener` of `git-store`
+|the application
+
+|Rules between documents of the application's domain
+|the application, over typed links
+|the application
+
+|A review date that depends on a value of the data
+|configuration: several `review-interval` deadlines with `when`
+|xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6]
+|===
+
+=== One workflow file
+
+The library and the application read the same file (owner, 2026-12-08). The library reads its keys; the application
+adds its own under `x-`.
+
+[source,yaml]
+----
+initial: draft
+states:
+  - draft
+  - { name: in-review, notify: quality/approver }
+  - { name: approved, finalized: true }
+transitions:
+  - { id: submit,  from: draft,     to: in-review, right: edit }
+  - { id: approve, from: in-review, to: approved,  right: approve, step-up: true, x-label: Approve }
+----
+
+* A transition is identified by `id`, unique within the workflow. An id that starts with `gdr-` is reserved for the
+  library. A prefix an application gives its ids is its own convention.
+* `initial` names the initial state; without it the first state is the initial one.
+* `step-up` on a transition and on the stage operations `complete` and `reopen` says that the user proves their
+  identity again (xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
+* `mechanism` is optional: a transition into a state marked `finalized: true` is a `finalize`, every other a `save`.
+  The mark is `finalized`, the domain term of
+  xref:0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011]; a user
+  interface may label the step differently. A state with a declaration is a mapping with the key `name` (owner,
+  2026-12-23).
+* `notify: <team>/<role>` on a state names the holders of a role a document in that state is brought to. `git-forms`
+  exposes it and never interprets it; the module that sends messages reads it
+  (xref:0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]).
+* A key that starts with `x-` is the application's, in every mapping of the file; the library reads none. Every
+  other unknown key is refused when the file is loaded.
+
+=== Rights are declared and asked, never decided
+
+`right: <name>` on a transition, a stage operation or a state is an opaque name. The library asks the application's
+`AccessCheck` with the user's pseudonym, the document and the name, before the identity verification and before
+anything is written.
+
+* A denial is the outcome `ACCESS_DENIED`. A check that cannot decide is `UNAVAILABLE` and never a denial.
+* The right of a transition or stage operation is asked on every call of it. The right of a state is asked for a
+  call that changes the content of the document in that state: a transition or stage operation that carries edits,
+  and attaching or detaching a file (owner, 2026-12-23).
+* A workflow that declares a right cannot be used without a check.
+* The library lists the holders of a role (`PersonDirectory.find`), never the holders of a right: which role in which
+  team holds a right is the application's model.
+
+=== The evidence is in the commit
+
+Every save and version commit of a transition carries `Transition: <id>`, and every save commit of a stage operation
+`Stage: <stage> complete` or `Stage: <stage> reopen`, directly after `Actor`. `git-store` reserves both keys as it
+reserves `Actor`, so the trailer never comes from the application's attestation (owner, 2026-12-23). A rule that
+compares two transitions of a document reads them from the repository, not from a caller's message.
+
+== Alternatives rejected
+
+=== A file of the library and a file of the application
+
+Each side keeps its own file, and the application maps one onto the other.
+
+*Rejected because* the two drift: a transition the user interface offers and the library does not know, or a right
+the application checks for an action the library performs under another name. One file has no mapping to get wrong.
+
+=== The library decides a right from roles and teams
+
+The file maps a right to roles, and the library reads the holders from the person directory.
+
+*Rejected because* it puts the application's rights model into the library, against
+xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]:
+delegation, a substitute, a right that depends on the document or on time are all the application's. The callback
+keeps them there, and the library still enforces that the question is asked.
+
+=== Every unknown key is ignored
+
+The application adds any key, and the library skips what it does not know.
+
+*Rejected because* a misspelled key of the library, `step_up` for example, would be skipped too, and a transition
+would run without the verification its author declared. The prefix `x-` separates the two sets of keys, so a typing
+error stays an error.
+
+=== The transition is read from the commit message
+
+A reader of the history takes the transition from the subject line or from a comparison of states.
+
+*Rejected because* the message is the caller's text, and two transitions can lead to the same state. A trailer the
+store writes under a reserved key is signed with the commit and cannot be set by an attestation.
+
+== Consequences
+
+=== Properties of the design
+
+* An application writes one file per kind and uses it for its user interface and for the library.
+* The actions a user interface shows come from the rules that decide them: the query asks the same check for the same
+  rights as the transition.
+* A user without a right is never asked to verify their identity, since the access check runs first.
+* The history of a document names the transition and the stage operation of every commit.
+
+=== Accepted costs
+
+* The library cannot answer who holds a right. A message to "everyone who may approve" needs a role the state names
+  with `notify`.
+* The access check is a call into the application per right and call. An application whose check asks a service adds
+  that latency to every transition, and to the query once per distinct right.
+* The trailer writes the id of a transition and the name of a stage into the history for good. An id is at most 255
+  characters without whitespace, and an application keeps personal data out of both.
+* An application that marks no state as `finalized` and declares no `mechanism` gets no version: every transition is
+  a `save`.
+
+=== When this is revisited
+
+When a feature of the user interface fits none of the three places, or when a rule needs the holders of a right
+inside the library.
+
+== Links
+
+* xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5], xref:../requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]
+  and xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]
+* xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[`git-forms` Design, GDR-FORMS-5] and
+  xref:../../git-forms/doc/extending.adoc[`git-forms`, Extending]
+* xref:0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009],
+  xref:0011-Git_terms_name_Git_objects_in_git-core_and_domain_terms_name_everything_above_it.adoc[ADR-0011] and
+  xref:0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]
