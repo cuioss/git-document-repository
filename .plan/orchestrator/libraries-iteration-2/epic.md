@@ -45,15 +45,14 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:825-
   PLAN-26 (deliverable 4), PLAN-28 (deliverable 4). PLAN-15 and PLAN-28 both claim `git-store` main sources and
   documents (10 shared paths), so they never run together; PLAN-26 shares only `AGENTS.md` with either. **PLAN-15 and
   PLAN-26 emitted 2026-12-23** (operator: "emit the next two"; PLAN-15 for the critical path). (history.md:827-830)
+- **PLAN-26 shipped 2026-12-23** (#211 `c1d32a9e`, landings/PLAN-26.md): no functional defect, nothing routed.
 - **PLAN-28** carries the `git-store` follow-ups of PLAN-11 (#204 `e85c9a77`); after PLAN-19 (shipped), not beside
   PLAN-15. (history.md:831-833)
-- **PLAN-26, PLAN-10** change the same person and directory files as PLAN-07 and PLAN-19: read them again at `main`
-  before each emit (done for PLAN-26 in the cleanup of 2026-12-23). (history.md:848-850)
+- **PLAN-10** changes the same person and directory files as PLAN-07, PLAN-19 and PLAN-26: read it again at `main` before
+  the emit; the same holds for the `git-directory` parts of PLAN-20 and PLAN-24. (history.md:848-850)
 - **PLAN-10** runs after PLAN-09, PLAN-08, PLAN-07 (shipped) and after PLAN-16 and PLAN-20. (history.md:851, 865-868)
 - **PLAN-25 L3-1** (a listed ignored path is left out of the commit silently) is deliverable 7 of PLAN-24; see Open
   Defects. (history.md:852-855)
-- **PLAN-26** before or beside PLAN-20 at the latest; both touch `Catalogs.java`, so never in parallel with PLAN-20.
-  (history.md:857)
 - **PLAN-15, then PLAN-16** (same `git-forms` files). The Audit-Notary side of WS-06 is `handover-audit-notary.md`,
   carried by the operator to that repository's orchestrator; nothing is written there from this epic. (history.md:861-862)
 - **PLAN-20** after PLAN-19 and PLAN-16, end of the `git-forms` chain; PLAN-24 after PLAN-20. (history.md:865-868)
@@ -496,9 +495,9 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1247
   [keep: open_item — retire when PLAN-15 ships]
 - **PLAN-19 left a false finder claim and a test that cannot fail** (landings/PLAN-19.md): L3-3, a text criterion with an
   unpaired surrogate answers `OK` (`SearchText.java:57-66` against `Finder.java:32-34`); L2-2, `git-store`
-  `PersonQueryTest:140-176` tests the double; also L3-1, L3-2, L2-1, L3-5. `git-directory` items: deliverable 4 of
-  PLAN-26; L2-2: deliverable 4 of PLAN-28. (history.md:1255-1260)
-  [keep: open_item — retire when PLAN-26 and PLAN-28 ship]
+  `PersonQueryTest:140-176` tests the double; also L3-1, L3-2, L2-1, L3-5. The `git-directory` items are fixed by PLAN-26
+  (#211); open: L2-2, deliverable 4 of PLAN-28. (history.md:1255-1260)
+  [keep: open_item — retire when PLAN-28 ships]
 - **Owner questions from PLAN-14 and PLAN-19** (**decided 2026-12-23**, Decisions, handle-open (3) to (8)): (1) may a kind ever change its id (#206 documents it as fixed once used);
   (2) PLAN-14 inbound points D2 to D4 (reserve the prefix `gdr-`, `VerifyConfiguration`, `--validate`); (3) should
   `RepositoryReader.history` give a topological order (commit-time order today, not reachable through library-written
@@ -518,7 +517,7 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1247
   [keep: open_item — retire when PLAN-24 ships]
 - **Landing records are incomplete** (**decided 2026-12-23**, handle-open (12)) (since PLAN-05): lanes send review keys, at times `effort` and
   `sonar_open_new_issues`, as `unknown`; the `/land-spec` runs send `total_tokens` unknown by design (usage read by hand).
-  `review-gate` counts 0 review-body findings where the runs handled 3, 4 and 7 (#184/#186, #206, #208; CodeRabbit's
+  `review-gate` counts 0 review-body findings where the runs handled 3, 4, 7 and 6 (#184/#186, #206, #208, #211; CodeRabbit's
   `actionable-findings-layout:v1` is not parsed). Reconcile by re-reading `review-gate` and the PR. (history.md:1288-1311)
   [keep: open_item — recurs for every landing until the lane and the gate record them]
 - **`quality-gate` does not run `verify -Ppre-commit`** (**decided 2026-12-23, retired**: fixed in plan-marshall
@@ -541,8 +540,8 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1333
 - **`ConcurrentWritersTest` still flakes** (**decided 2026-12-23**, handle-open (10)) (fixture teardown; lesson `2026-11-22-21-001`). (history.md:1363-1364)
   [keep: open_item — cause unknown, no plan carries it]
 - **Work from PLAN-18:** GDR-STORE-25 (draft search) is deliverable 6 of PLAN-20; GDR-DIR-15 and the own tag write of a
-  bound entry (GDR-DIR-12) are PLAN-26; the requirement NOTE lines change when the plans ship. (history.md:1365-1373)
-  [keep: open_item — retire when PLAN-20 and PLAN-26 ship]
+  bound entry (GDR-DIR-12) shipped with PLAN-26; the requirement NOTE lines left name PLAN-20. (history.md:1365-1373)
+  [keep: open_item — retire when PLAN-20 ships]
 - **Rotation: signatures of the moved catalog history** (**decided 2026-12-23**, handle-open (11)) (PLAN-18 M2): ADR-0012 and GDR-GEN-8 move the catalog history
   into `content` by a rewrite that loses its signatures; nothing says how it is verified there. (history.md:1374-1377)
   [keep: open_item — undecided; the later rotation plan, outside this epic, decides it]
