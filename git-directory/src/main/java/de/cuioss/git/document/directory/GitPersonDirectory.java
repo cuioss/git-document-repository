@@ -89,9 +89,8 @@ import org.jspecify.annotations.Nullable;
  * the author pseudonym through its active person directory: the pair of the first login, without an address, for a
  * first login, the administrator for a prefilled entry and an erasure, and the person or an administrator for a
  * confirmation, the contacts and the tags of a bound entry, the image and the initials, one write of the instance at a
- * time; after a
- * save the published index is read again, so the next resolution returns the entry. Every write that sets contacts checks them against the communication types of the catalogs
- * ({@link Contacts}) before the save and on the tip of every attempt; no detail, log line or commit message names a
+ * time; after a save the published index is read again, so the next resolution returns the entry. Every write that
+ * sets contacts checks them against the communication types of the catalogs ({@link Contacts}) before the save and on the tip of every attempt; no detail, log line or commit message names a
  * contact value. The tags of a person (GDR-DIR-12) are set by the saves of an unbound entry, by the confirmation
  * with tags and, at any time and with nothing else, by {@link #saveTags(Caller, Attestation, String, List)}, each
  * checked against the tag catalogs ({@link PersonTags}) before the save and on the tip of every attempt; a first
@@ -1973,7 +1972,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         {@link PersonTags} refuses, or with the detail {@value #TAGS_REFUSED_DETAIL} for tags refused on the tip
      *         of an attempt, or the passed-on {@link StoreOutcome#UNAVAILABLE} while the catalogs are detached or
      *         stale or the tag catalog of a tag is unreadable, nothing written
-     * @throws NullPointerException if an argument or a tag is {@code null}
+     * @throws NullPointerException if an argument is {@code null}, or a tag the check of the tags reaches
      */
     public DirectoryResult<String> saveUnbound(Caller administrator, Attestation attestation, String name,
             Set<Membership> memberships, List<PersonEntry.Contact> contacts, List<String> tags) {
@@ -2330,7 +2329,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         {@value #TAGS_REFUSED_DETAIL} for tags refused on the tip of an attempt, or the passed-on
      *         {@link StoreOutcome#UNAVAILABLE} while the catalogs are detached or stale or the tag catalog of a tag is
      *         unreadable, nothing written
-     * @throws NullPointerException if an argument or a tag is {@code null}
+     * @throws NullPointerException if an argument is {@code null}, or a tag the check of the tags reaches
      */
     public DirectoryResult<String> confirm(String pseudonym, Caller author, Attestation attestation,
             List<PersonEntry.Contact> contacts, List<String> tags) {
@@ -2607,7 +2606,7 @@ public final class GitPersonDirectory implements PersonDirectory {
      *         tags refused on the tip of an attempt, nothing written; the passed-on {@link StoreOutcome#UNAVAILABLE}
      *         before the attach or while stale, the directory or the catalogs, or while the tag catalog of a tag is
      *         unreadable; or the passed-on outcome of a save that failed or conflicted
-     * @throws NullPointerException if an argument or a tag is {@code null}
+     * @throws NullPointerException if an argument is {@code null}, or a tag the check of the tags reaches
      */
     public DirectoryResult<String> saveTags(Caller author, Attestation attestation, String pseudonym,
             List<String> tags) {

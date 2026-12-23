@@ -505,7 +505,7 @@ An administrator prepares entries for a first login to bind:
 * `save(administrator, attestation, member)` changes the name, the memberships, the contacts and the tags of an entry
   that is still unbound and returns the entry as written. A bound entry is `REFUSED` with `entry: bound`: its name and
   memberships stay fixed; its contacts, initials and image change by their own writes (<<_set_contacts>>), its tags
-  with a confirmation.
+  with `saveTags` or a confirmation (<<_set_tags_of_a_person>>).
 
 [source,java]
 ----

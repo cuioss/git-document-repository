@@ -56,9 +56,10 @@ final class SearchText {
      * Checks a text criterion.
      *
      * @param text the text as the query holds it
-     * @return the rule the text breaks, {@link #BLANK}, {@link #TOO_LONG} or {@link #NO_TEXT}, in this order, or
-     *         empty for a text a search accepts; a text is blank also when nothing but white space is left of it once
-     *         folded, as of combining marks alone, since every value, or every value with a space, would contain it
+     * @return the rule the text breaks, or empty for a text a search accepts: {@link #BLANK} for a blank text, then
+     *         {@link #TOO_LONG}, then {@link #NO_TEXT}, and last {@link #BLANK} again for a text of which nothing but
+     *         white space is left once folded, as of combining marks alone, since every value, or every value with a
+     *         space, would contain it
      */
     static Optional<String> refusal(String text) {
         Objects.requireNonNull(text, "text");

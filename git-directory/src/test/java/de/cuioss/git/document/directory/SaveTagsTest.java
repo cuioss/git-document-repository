@@ -636,7 +636,7 @@ class SaveTagsTest {
             ObjectId deletedMove = moved.get();
             beforeSign.set(DirectoryFixtures.changingMain(remote.repository(),
                     files -> files.computeIfPresent(PersonSave.path(unbound),
-                            (path, entry) -> DirectoryFixtures.unbound(entry)), moved));
+                            (_, entry) -> DirectoryFixtures.unbound(entry)), moved));
             var ofUnbound = recorded(persons.saveTags(administrator, attestation(), unbound, tags));
             ObjectId afterUnbound = mainCommit(remote.repository()).getId();
             ObjectId unboundMove = moved.get();

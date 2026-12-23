@@ -63,6 +63,7 @@ import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.easymock.EasyMock;
 import org.eclipse.jgit.lib.ObjectId;
@@ -501,6 +502,38 @@ class CatalogCheckTest {
                 () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "the file "
                         + CatalogSnapshot.TEAMS + ": entries[3].tags[0]: no entry of its tag catalog"),
                 () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "nowhere"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-15: a change that repairs a tag catalog alone is refused when an unchanged catalog carries a tag naming none of its entries, and saved once the tag catalog serves that entry")
+    void shouldJudgeTheTagsOfAnUnchangedCatalogAgainstTheRepairedTagCatalog(@Remote LocalRemote remote)
+            throws Exception {
+        var files = TagFixtures.files();
+        files.put(TagFixtures.COMPANIES_FILE, "entries: 5\n");
+        files.put(CatalogSnapshot.TEAMS, TagFixtures.TEAMS + "  tags: [company:nowhere]\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var serving = TagFixtures.COMPANIES + "- id: nowhere\n  name: Nowhere\n";
+
+        var repairedAlone = saveOnMain(remote, alias, TagFixtures.section(alias), List.of(
+                new GitTreeEdit.Put(TagFixtures.COMPANIES_FILE, TagFixtures.COMPANIES.getBytes(UTF_8))), true);
+        var refusedLog = List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
+                .map(logRecord -> String.valueOf(logRecord.getMessage())).toList();
+        var second = word();
+        var withTheEntry = saveOnMain(remote, second, TagFixtures.section(second), List.of(
+                new GitTreeEdit.Put(TagFixtures.COMPANIES_FILE, serving.getBytes(UTF_8))), true);
+
+        assertAll(
+                () -> assertRefused(repairedAlone),
+                () -> assertTrue(refusedLog.stream().anyMatch(message -> message.contains("the file "
+                        + CatalogSnapshot.TEAMS + ": entries[3].tags[0]: no entry of its tag catalog")),
+                        () -> "the unchanged catalog is logged with the position of its tag: " + refusedLog),
+                () -> assertTrue(refusedLog.stream().noneMatch(message -> message.contains("nowhere")),
+                        "and never the tag"),
+                () -> assertInstanceOf(SaveResult.Saved.class, withTheEntry.saved(),
+                        "the repair that serves the entry goes through"),
+                () -> assertEquals(Optional.of(serving),
+                        fileOnMain(remote.repository(), TagFixtures.COMPANIES_FILE), "and main holds it"));
     }
 
     @Test

@@ -486,8 +486,8 @@ commits and documents carry only the pseudonym; xref:data-protection.adoc[Data P
 erasure. The field `tags` holds the tags of <<_tags_on_persons>>.
 
 The name and memberships of a bound entry stay as the first login entered them. Contacts, initials and image change
-at any time, each by an attested write of its own, by the person or an administrator (owner, 2026-12-18). The tags
-change with a confirmation (<<_tags_on_persons>>).
+at any time, each by an attested write of its own, by the person or an administrator (owner, 2026-12-18). So do the
+tags, which a confirmation may also write (<<_tags_on_persons>>).
 
 === Communication Types and Contacts
 

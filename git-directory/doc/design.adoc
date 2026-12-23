@@ -350,7 +350,8 @@ which serves none (`shouldSaveReplacementOfSymbolicLinkOnTip`). Each refusal tes
   removed schema file are refused.
 * Tags (<<GDR-DIR-15>>): a change that gives a team and an application entry valid tags is saved; a tag naming no
   entry of its tag catalog, a field `tags` in a tag catalog and a second tag of a catalog of the cardinality `one` are
-  refused with the file and the rule.
+  refused with the file and the rule, and so is the repair of a tag catalog alone while an unchanged catalog carries
+  a tag naming none of its entries.
 
 [#GDR-DIR-2]
 == GDR-DIR-2: Person Directory in Git
@@ -1346,14 +1347,16 @@ every save it refuses.
 
 *The catalog check.* A save through `Catalogs.saveStep()` is refused when the produced tree holds an invalid tag
 (<<catalog-check>>). The check refuses the deletion of an entry, so a save with the check cannot take away the entry
-a tag names; a commit outside the check can, and the catalogs carrying the tag are then unreadable until it is
-repaired.
+a tag names; such a save is logged with the rule of the carrying catalog, `no entry of its tag catalog`, since the
+check logs a missing entry only when every catalog of the produced tree is whole. A commit outside the check can take
+the entry away, and the catalogs carrying the tag are then unreadable until it is repaired.
 
 Tests: `CatalogEntryTagsTest` (the tags of a team, a role, a communication type, an application entry and an entry
 file, returned and searched; a tag catalog entry with `tags`; each refusal with its position and no value in the log;
 the unreadable tag catalog with the unchecked tags and the search naming one; the left-out entry; the reused catalog
 judged again and the refusal logged once), `CatalogCheckTest` (a save with valid tags, and with an unknown tag, a tag
-in a tag catalog and a tag above the cardinality), `CatalogTextsTest` (the tags of the record).
+in a tag catalog and a tag above the cardinality; a save that repairs a tag catalog alone while an unchanged catalog
+carries a tag naming none of its entries), `CatalogTextsTest` (the tags of the record).
 
 [#GDR-DIR-16]
 == GDR-DIR-16: Communication Types and Contacts
