@@ -781,3 +781,673 @@ Done when every staged plan has landed and nothing the first epic left open is u
   (`f073d32ab`, 120 paths, 14:55 UTC) is on `origin/main` of `cuioss/plan-marshall` and holds 129 `libraries-iteration-2` messages
   (`-120` to `-129` included) in `lessons-routing/inbox/`; its worktree is clean and equals `origin/main`. The three
   `client-framework-aspects` messages went with it. Nothing was sent or landed by this session.
+
+<!-- condense-generation: 3 -->
+# Epic: Libraries iteration 2 — leftovers, readable documentation, contact attributes, messaging
+
+slug: libraries-iteration-2
+
+> Hand-written narrative for one epic under `.plan/orchestrator/libraries-iteration-2/`. The layout and
+> authority contract live in the central standard — see
+> `persona-plan-orchestrator/standards/orchestration-model.md`. The ledger JSON files
+> (`status.json`, the `queue/{PLAN-ID}.json` rows) and `resume_anchor.md` are the machine
+> authority; any statement here that conflicts with them is stale prose.
+>
+> START HERE and the Ordered Queue are not in this file. They live in the generated,
+> git-tracked `queue-view.md` next to it. `queue-view.md` is never hand-edited. A merge conflict in it is never merged by
+> hand: merge the source files, run
+> `python3 .plan/execute-script.py plan-marshall:plan-orchestrator:orchestrator regenerate-view --slug libraries-iteration-2`
+> on the merged tree, and `git add` the result.
+
+## Vision
+
+The first epic (`libraries-initial-implementation`) built the six modules. This epic finishes what it left open and
+adds what the application needs next. Four strands:
+
+1. **Leftovers.** Every open finding and owner decision of the first epic (its handle-open of 2026-12-07, HO-1 to
+   HO-21) lands in one container plan per module.
+2. **Readable documentation.** Fewer words, no filler ("reactor" nearly everywhere), no text walls, and diagrams
+   where a picture explains faster. Done by Claude Code directly, not through plan-marshall or a runbook.
+3. **Contact attributes, image and initials in the directory.** A person gets communication attributes (internal,
+   e-mail, phone, ...) typed by a catalog of communication types, an optional profile image the user provides, and
+   unique 2-3 letter initials as the name-based fallback; the UI renders them. Shown as a diagram in the `git-directory` README.
+4. **Messaging.** Two new modules: `git-messaging` (message model, `send(body, types...)` API, channel SPI and the
+   mapping from catalog types to channels) and `git-messaging-inbox` (the application-local channel: inbox, done,
+   tasks of a workflow). Every message carries a fully qualified link to the document to edit.
+5. **Tags and search** (added 2026-12-08). Tags are entries of tag catalogs (for example a company) that persons
+   and documents carry and that queries filter on ("every person of `company:gip`"); every search of the libraries
+   becomes `find(<query record>)` through one read-access convention, before 1.0.
+
+Done when every staged plan has landed and nothing the first epic left open is untracked.
+
+(Carried verbatim; history.md:18-38.)
+
+## Queue annotations
+
+- **PLAN-14 / PLAN-19 shipped (2026-12-23):** PLAN-14 #206 `22b0a23c` (landings/PLAN-14.md), PLAN-19 #208 `a6b18dfc`
+  (landings/PLAN-19.md), both reconciled and archived. Their deliverable-grade findings went to PLAN-15 (deliverable 7),
+  PLAN-26 (deliverable 4) and PLAN-28 (deliverable 4). Admissible now: PLAN-15, PLAN-26, PLAN-28; PLAN-15 and PLAN-28 both
+  claim `git-store` main sources and documents, PLAN-26 shares only `AGENTS.md` with either.
+- **PLAN-11 / PLAN-28 / PLAN-14 / PLAN-19 (2026-12-22):** PLAN-11 shipped (#204 `e85c9a77`, landings/PLAN-11.md). Its
+  git-store follow-ups are PLAN-28, which runs after PLAN-19 (both rewrite `git-store` main, test and documents). PLAN-14
+  and PLAN-19 were emitted together (operator): they share only `AGENTS.md`.
+- **Shipped plans (digest):** PLAN-01 (lane: Claude Code directly, first and alone, one PR per deliverable) — history.md:282-287; PLAN-02 to PLAN-06 (one container plan per module, scope 2) — history.md:288-290; PLAN-08 (documents only, after PLAN-18 and PLAN-22) — history.md:293-295; PLAN-22 (domain terms, alone) — history.md:309-312; the hold of every row until the first epic's PLAN-35 (lifted 2026-12-08) — history.md:313-314. Their sequencing is settled; the live notes follow.
+- **PLAN-27** — model trial (operator, 2026-12-20): run on Fable 5.2 in one session with the short runbook
+  `.plan/temp/implement-spec.md` (local, not tracked), not with the runbook lane text or `/plan-marshall`. The row's lane
+  is `runbook`, the closest value. PLAN-07 is merged (#174, `0e1620d9`) and `main` is at it; PR #171 (the Sonar provider
+  config) is merged. The run merges its own pull request and pauses only for a real problem. Its landing's Residue says
+  what the short runbook missed. **Usage baseline (operator, 2026-12-21):** the run is exclusive, so its cost is read as
+  a before/after difference of the account usage, not from a `/cost` request: Fable usage **0** and weekly usage
+  **29%** before the run. The landing's `total_tokens` stays `unknown`; the operator reads the figures after the run.
+  **Started 2026-12-21 (operator: "is running"; worktree `27-jgit-8-java-25`, branch `feature/27-jgit-8-java-25`, no commit yet
+  at 17:19 UTC):** the row is `running` on the operator's word. Weekly usage read **30%** shortly after the start (baseline 29%).
+  The run is exclusive; nothing else is emitted while it runs.
+  **Shipped 2026-12-22** (#184 `205f1162`, #186 `5d8910dc`, landings/PLAN-27.md): no blocker, no major, two minors in `git-store`.
+  **Usage read by the operator:** Fable 14 %, weekly 36 % (baseline 0 and 29 %); the token counting changed in the night and
+  counts half afterwards, so the figures are imprecise for this run.
+- **PLAN-07** — **Shipped 2026-12-21** (#174, `0e1620d9`, landings/PLAN-07.md). Was: after PLAN-06, PLAN-17 and PLAN-21
+  (same files of `git-directory`; its image goes through PLAN-21's binary content service). PLAN-19, PLAN-26, PLAN-09
+  and PLAN-10 change the same person and directory files: they are read again at `main` before each emit.
+- **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-16 (the workflow model it computes tasks from).
+- **PLAN-09 and PLAN-25** — first plans through the project skill `/land-spec` (Fable 5.2, effort high), run concurrently
+  2026-12-22 (they share `AGENTS.md` only). **Shipped 2026-12-22:** PLAN-09 #197 `fcc5d737` (landings/PLAN-09.md: no
+  blocker or major); PLAN-25 #199 `da05a2b5` (landings/PLAN-25.md: one major, L3-1, a listed ignored path is left out
+  of the commit silently). Both runs merged `main` in while open and passed the gates again; neither collided.
+- **PLAN-11** — after PLAN-17 and PLAN-21 (same files of `git-store` and `git-forms`; attachments through PLAN-21).
+- **PLAN-26** — after PLAN-19 (same `Catalogs`, `GitPersonDirectory` and `DirectoryConfiguration` files); before or beside PLAN-20; never in parallel with PLAN-07 or PLAN-19.
+- **PLAN-21** — after PLAN-17 (same `git-store` files), before PLAN-07 and PLAN-11; never in parallel with another
+  `git-store` or `git-core` plan. **Shipped 2026-12-17** (landings/PLAN-21.md): PLAN-07 and PLAN-11 are unblocked.
+- **PLAN-14** — after PLAN-11 (uses its reserved block). PLAN-12 and PLAN-13 are retired.
+- **PLAN-15, PLAN-16** — after PLAN-14, in that order (same files of `git-forms`: the chain is PLAN-04, 17, 11, 14, 15, 16). The Audit-Notary side of WS-06 is `handover-audit-notary.md`, for the operator to carry to that repository's
+  orchestrator; nothing is written there from this epic.
+- **PLAN-17** — after PLAN-04 and PLAN-06 (it changes the same `git-store`, `git-forms` and `git-directory` files as the
+  container plans and runs on their result); never in parallel with PLAN-03, PLAN-04 or PLAN-06. Before PLAN-11 and PLAN-07 (owner, 2026-12-08). **Shipped 2026-12-16** (landings/PLAN-17.md).
+- **PLAN-18 to PLAN-20 (WS-07, tags and search)** — PLAN-18 documents only, after PLAN-01, may run beside a
+  container plan (shares `doc/adr/` with PLAN-08: each takes the next free number); PLAN-19 after PLAN-18 and PLAN-07
+  (same `GitPersonDirectory` and person entry files); PLAN-20 after PLAN-19 and PLAN-16, the end of the `git-forms`
+  chain. PLAN-10 now also waits for PLAN-20, and PLAN-15 for PLAN-18 (their reads follow the convention).
+
+## Decisions
+
+- 2026-12-07 — **Epic created** (operator: "prepare the next orchestrator. It should consist of all leftovers of this
+  one and some new topics"). Answers to the init questions: parallelization scope **2**; plan profile
+  **consolidating** (a landing's residue is appended to the open staged plan of the same module); messaging in **two
+  modules** (`git-messaging` with model, API, SPI and catalog mapping; `git-messaging-inbox` with the local
+  implementation); document structure **kept and documented** (see below).
+- 2026-12-07 — **Document structure: already there, kept.** The operator asked whether a document is a directory
+  with fixed file names (`meta.json`, `data.json`, `text1.adoc`, ...). It is, for a per-document kind
+  (`DocumentLayout`, `git-forms`, ADR-0008): `<collection>/<ulid>/` holds `document.yaml` (the structured fields and
+  the state), `narrative/<name>.adoc` (free-text fragments), `<property>.yaml` per split part (`gdr-split`) and
+  `report.adoc` (generated output); a numbered kind stores one `<collection>/<number>.yaml` beside `.counter`. Who
+  changed what and why is in the commit and its trailers, not in a meta file. Differences to the idea: the directory
+  is named by the ULID, not the document name (names change, keys must not); YAML, not JSON (ADR-0008); no meta file.
+  The operator chose to keep it and document it: PLAN-01 deliverable 6 adds the diagram to the `git-forms` README.
+- 2026-12-07 — **Leftovers carried over** from `libraries-initial-implementation` (its `epic.md` § Decisions
+  "handle-open 2026-12-07", HO-1 to HO-21, and its Open Defects; landing records under its `landings/`): routed as
+  HO-5 decided — one container plan per module (PLAN-02 to PLAN-06) — plus PLAN-01 for the documentation decisions
+  (HO-14, HO-18, the PLAN-33/PLAN-34 text findings, the JGit 7.8.0 citations). Its `owner-register.md` (0.1.0 release
+  via `/release`, the S4449 suppressions, `GIT_STORE_REQUIRE_CROSS_CHECKS`) stays the operator's and is not a plan.
+  The first epic closes after PLAN-35's landing analysis.
+- 2026-12-07 — **Profile image and initials** (operator: "some kind of gravatar ... a storage of user provided images, and if not there the name based variant ... the directory must provide unique 2-3 letter combinations. The visuals stay in the UI"). Appended to PLAN-07 (same surface, consolidating profile) as deliverables 4 and 5 through `corpus append-deliverable`; PLAN-07 now has five deliverables, under the cap of six.
+
+- 2026-12-08 — **Document structure revisited, supersedes "kept" of 2026-12-07.** The operator chose all four
+  revisions (attachment slot `files/`, split parts under `parts/`, the workflow keys out of the schema's namespace,
+  a numbered entry as a directory) → PLAN-11, and added name-based directories (operator: "create name slugs ...
+  resolve a name conflict using a yyyy-mm-dd suffix, on collision number it ... no document name, number the document
+  types ... if the name or type changes, adapt the stored name (git mv) ... ULIDs are not easy to navigate") with an
+  adversarial review of the conflicts → PLAN-12 (concept, ADR, the 14 findings and their owner questions) and
+  PLAN-13 (implementation). The review's core: the ULID stays the identity (references, tags, links, commit
+  messages), the slug is only the location; uniqueness needs a shared reservation by compare-and-swap, since every
+  document is saved on its own branch; drafts must map relative paths across a rename; the date suffix comes from the
+  ULID's timestamp in UTC; names in paths are personal data that erasure cannot remove from history. New workstream
+  WS-05. PLAN-07's image uses PLAN-11's slot.
+
+- 2026-12-08 — **ULID stays the directory name; name-based paths dropped.** After seeing that ULIDs are time-ordered
+  (operator: "the ULIDs are time ordered, that is excellent. I agree with your analysis and we keep the ULID as
+  directory name"), PLAN-12 and PLAN-13 are retired and archived; the adversarial review stays readable in
+  `plans/archive/PLAN-12-name-slugs-concept.md`. The operator's follow-up (is name / type retrievable from
+  `document.yaml`? — today: type only as the collection directory via `kinds.yaml`, name only if a kind's schema has
+  one) is answered by PLAN-14 (operator: "yes, do it"): the name field `gdr-title`, the kind in the reserved block of
+  PLAN-11, a listing tool that writes nothing. Kept from the review: no name in a commit message, creation time from
+  the ULID in UTC. Correction recorded: the review's first alternative took the first 8 ULID characters as suffix,
+  which are timestamp only, not unique; fixed in the archived spec before the drop.
+
+- 2026-12-08 — **Workflow features placed (WS-06).** The operator asked how workflows are supported against the
+  Audit-Notary mock UI and then: "plan the updates, but reconsider the correct location of each aspect. Both are not
+  released yet ... the feature set is defined by the UI, but we need to decide where something lives sensibly."
+  Placement rule: library for what must hold for every writer and be verifiable from the repository; library declares
+  and calls, application decides, where login or rights are needed; application for presentation and domain
+  configuration. Result: PLAN-15 (one workflow format, rights by callback, possible transitions, `Transition` trailer),
+  PLAN-16 (frozen state, reopen on save, reviewed-revision release, opt-in four-eyes with CI check, deadline offset /
+  met-by / status), two questions added to PLAN-08 (agent release requests, assignment), and the placement table with
+  the Audit-Notary to-dos in `handover-audit-notary.md` (including its broken links to
+  `doc/specification/git-forms.adoc`).
+
+- 2026-12-08 — **PLAN-35 of the first epic landed (PR #118, `d3d2fff`); its findings are routed here** (the first
+  epic's HO-22, threshold 70, the operator's "do so"). The four majors and their kin become **PLAN-17-callback-failure-policy**
+  (WS-02): what the libraries do around a propagating callback exception — the index not blocked by one document, the
+  directory failing closed, an ended schedule seen, a completed write's outcome reaching its caller, malformed commits
+  converted everywhere. The minors fold into PLAN-01 (1, 6), PLAN-02 (3), PLAN-03 (3, 5), PLAN-04 (4), PLAN-05 (1). The
+  owner's open rows of the first epic (S4449 suppressions, `GIT_STORE_REQUIRE_CROSS_CHECKS`, the 0.1.0 release) move to
+  `owner-register.md` here (HO-24). The container plans' "waits for PLAN-35" condition is met.
+
+- 2026-12-08 — **Plans grilled with the owner; 37 decisions written into the specs** (the operator ran
+  `/grill-me` on the plans; every recommendation accepted except Q36). Sequencing: PLAN-17 runs after PLAN-04 and
+  PLAN-06 and before the feature chain (PLAN-11 depends on it); PLAN-07 depends on PLAN-06 and PLAN-17, may run beside
+  PLAN-11, and stores the image as `persons/<pseudonym>.<ext>` (a person is not a `git-forms` document directory);
+  PLAN-10 depends on PLAN-09 and PLAN-16. PLAN-01: one PR per deliverable in order, the document-directory diagram
+  left to PLAN-11, re-emitted with the new prompt; the other plans still wait for all of it. PLAN-03: the person
+  directory's own writes are authored by the pseudonym it assigned (no recursion at first login), and the save and
+  release callers in `git-forms` and `git-directory` are adapted in the same plan. The owner questions of PLAN-07, 08,
+  11, 14, 15, 16 and 17 are decided and recorded in each spec. Two proposals of PLAN-17 (suppress onto the first
+  listener exception; wrap the outcome in an exception) needed a catch of an unknown type and were replaced by
+  catch-free mechanisms: no new exemption from the no-broad-catch rule. Messaging: open type ids with `INTERNAL` and
+  `EMAIL` constants, `send(sender, attestation, body, types...)`, the link from `messaging.link-template`, the inbox in
+  Git with one document per message, retention `P90D`, workflow tasks computed from `notify: <team>/<role>` (a key of
+  PLAN-15's format) and never stored, release requests to a role's holders because rights stay opaque, assignment
+  deferred. PLAN-14's listing tool prints names only with `--names`. **Versioning (Q36):** breaking changes to the
+  API and the stored format are allowed until 1.0, without migration (owner: "breaking changes until 1.0"); 0.1.0
+  does not wait for this epic.
+
+- 2026-12-08 — **Labels and the read-access convention** (WS-07, PLAN-18 to PLAN-20; the owner accepted all seven
+  recommendations). The libraries had no search contract: lookups, three hard-wired searches (`holders`, `unbound`,
+  `unconfirmed`), `StoreIndex` maps and no way to list a catalog. Decided: (1) a label catalog is an application catalog
+  with a `label` block (`applies-to`, `cardinality`); (2) users and administrators set a person's labels, like
+  memberships, no right derived; (3) `PersonDirectory extends Finder<PersonEntry.Member, PersonQuery>`, mandatory for
+  every provider; (4) an erasure drops labels; (5) an unknown label in a query is refused; (6) the existing searches move
+  to `find(<query record>)` now, before 1.0 (the owner: "Why? We are still pre 1.0"), `git-core` and the `StoreIndex`
+  substrate excepted; (7) one library index entry for documents with `DocumentQuery` replaces `Deadlines.Entry` and
+  `Stages.Entry`. A `LabelResolver` per criterion was dropped: one query per domain type with reusable `LabelCriteria`
+  combines labels with memberships, states and deadlines.
+
+- 2026-12-08 — **Plans grilled a second time; 29 decisions written into the specs** (the operator ran `/grill-me`
+  again; every recommendation accepted, four amended). Sequencing: PLAN-08 after PLAN-18. A new plan,
+  **PLAN-21-binary-content** (WS-02, owner: "a general binary service ... return an Input / OutputStream depending on
+  uploads / downloads. So we can move them out of memory everywhere"): bounded streams in `git-core`, `Binaries`
+  (upload from an `InputStream` with a declared length, as JGit 7.8.1's `ObjectInserter` needs the length first;
+  a `BinaryRef` handle; download as `BinaryContent` with `stream()` and `transferTo(OutputStream)`) in `git-store`,
+  `store.binaries.max-size` 16 MiB by default, transforms only in memory up to 1 MiB; PLAN-07's image and PLAN-11's
+  attachments use it, and abandoned uploads get no data-protection statement (owner). PLAN-03: writes take
+  `(authority, subject)`, an unknown person or a stale directory refuses the write. PLAN-07: initials grow from 2 to
+  3, 4, 5, 6 letters when a length is used up (owner), prefilled entries get them; the image is not in the index.
+  PLAN-11: attachments as `files/<ulid>.<ext>`, the name in `gdr.files`. PLAN-15: a state may declare a `right` for
+  saves; transition ids starting `gdr-` are reserved. PLAN-16: reopen writes `Transition: gdr-reopen`; the four-eyes
+  CI check takes `--since`; date-only deadline fields take whole-day offsets in UTC. PLAN-17: a `SaveReceipt`
+  replaces `lastCompleted(key)`. PLAN-18/20: no paging, one repository per `find`, the document finder returns key
+  and entry. Messaging: references grow with persons, not messages (one branch per recipient; a new collection kind,
+  if chosen, is built by PLAN-10), `find(InboxQuery)`, a plain-text body of at most 64 KiB; **fallback when a
+  recipient has no address** (owner: "Any -> Mail -> Internal"), configurable in `messaging.fallback`, never after
+  a failed delivery, one delivery per channel, reported as `DELIVERED_BY_FALLBACK`; this replaces "no fallback to
+  internal" of the first grilling for the no-address case.
+- 2026-12-08 — **"Tags", their display attributes, and domain terms above `git-core`** (owner). "Labels" are renamed
+  "tags" (`TagCriteria`, `TagCatalog`, the catalog block `tag`, the person field `tags`, the format `gdr-tag`; plan
+  file names and queue slugs keep "labels", the queue cannot rename a slug). Every catalog entry gets the standard
+  display attributes, optional but modelled: `description` (exists), `color` (`#rrggbb`) and `icon` (a name the
+  application maps to its icon set); the libraries check the syntax only (PLAN-18 concept, PLAN-19 `Display` on
+  `CatalogEntry`). Naming rule (owner: "at the domain level we should use the domain specific terms, while on the root
+  level (git-core) we use it like GitTag"): a naming ADR in PLAN-18 with the domain vocabulary the owner chose,
+  "version, finalize from draft": draft, save, *finalize*, *version*; checkpoint stays anchoring's technical term,
+  "tag" means WS-07's tags; an application names its process steps (a transition `publish` binds to the mechanism
+  `finalize`); "release" (rejected by the owner as Git-flavoured), "checkpoint" (taken, and provisional in meaning),
+  "publication" and "edition" were considered. New **PLAN-22-domain-terms** (WS-07, after PLAN-18, before PLAN-03)
+  renames release to finalize and version everywhere above `git-core` (`finalizeVersion`, not `finalize`, Sonar
+  `java:S1175`; `Version`; mechanism `finalize`; `SAVED_NOT_FINALIZED`), code, configuration, log texts, documents.
+  Owner: nothing has been released and no repository is in use, so names, configuration keys and the reference
+  layout are all free to change, without alias or shim. Specs staged earlier carry a standing note to read "release"
+  as finalize and version.
+- 2026-12-08 — **Plans grilled a third time; 15 decisions written into the specs** (the operator ran `/grill-me`;
+  every recommendation accepted, Q7 widened by the owner). PLAN-22 runs alone after PLAN-02, PLAN-05 and PLAN-18
+  (Q1). PLAN-03: no public save signature takes a pseudonym or `Author`; `GitPersonDirectory` answers its own
+  first-login pseudonyms through `pseudonym()` (Q2). PLAN-04: a person value already at the tip may stay, a new one
+  must be a current member (Q3). PLAN-15/16: `finalized: true` and the field `finalize`, not `released` (Q4).
+  PLAN-21: an upload is kept reachable by a local-only `refs/uploads/<id>` until its save, and draft expiry deletes
+  stale ones before its garbage collection (Q5). Inbox: a new readable-key collection kind in `git-store`, keyed
+  by the recipient's pseudonym, built by PLAN-10 (Q6). PLAN-19/20: tags are checked against the published catalog
+  snapshot, the retire window accepted (Q7). PLAN-11: display name at most 255 characters without control
+  characters, `<ext>` from `[a-z0-9]{1,10}` or none (Q8). Superseded text removed from PLAN-11 and PLAN-17; the
+  domain-terms note added to every code plan above `git-core` (Q9). **Repository topology** (owner: "I would
+  prefer 2 repos per installation ... simplify maintenance"): two repositories by default, `content`
+  (configuration, catalogs, documents) and `persons` (person entries, inbox), the latter rotated to remove erased
+  data from history; the registry of several repositories stays as an escape hatch for Git-level confidentiality
+  and retention; catalogs in `content`; the inbox in `persons`; a third ADR in PLAN-18 designs the rotation, whose
+  implementation is a later plan outside this epic (Q10 to Q14). Deadline messages: the library sends none;
+  `dueNotifications(since, until)` of `git-messaging-inbox`, sent by the application's scheduler (Q15).
+
+- 2026-12-09 — **PLAN-01 shipped** (six PRs #124 to #130, merge commits `7a24435` to `89445b3`; landings/PLAN-01.md).
+  Inline three-layer reading (the leaf was stopped by the operator): Java hunks comment-only, no anchor removed, 68
+  requirement ids before and after. Findings are minors and infos, kept in the landing record by the `consolidating`
+  profile; nothing appended to a staged plan. Next: PLAN-02 and PLAN-05 (scope 2, disjoint modules). PLAN-18 was held
+  until the queued Audit Notary finding was dispositioned (done the same day, next entry).
+
+- 2026-12-09 — **Audit Notary's five requirements are taken** (`audit-notary-ui-extensibility-001`, epic `ui-extensibility`; operator: fold all five, `anyMembership` names the team only with an option `includeSubTeams`). Every cited fact was checked against `main` and holds. Not a defect, so the profile's severity rule did not apply. Folded: PLAN-18 records D14 and writes R1 to R5 into the concept and requirements; PLAN-19 deliverable 6 takes R2 to R5 (6 of 6); PLAN-20 deliverable 5 takes R1 (5 of 6). Expected Surface unchanged in all three: every path was already declared. PLAN-20 asks the owner for the keyword name (Audit Notary uses `x-catalog`). The reply to Audit Notary is not sent yet. The same day, at the operator's word, PLAN-01's minor L3-1 became deliverable 5 of PLAN-06.
+
+- 2026-12-09 — **Audit Notary's R6 and R7 are staged** (`audit-notary-ui-extensibility-002`, revision 2, amended 2026-12-09; operator: stage the plans). Checked against `main`: the link forms, the registry alias, the allowed-signers file and its lack of a path option all exist as described; the line numbers it cites are older (read at `0f7c7f8`, before PLAN-01's documents) and its statements about its own repository are leads. Not foldable: R6 changes the verification of `git-store`, R7 the registry, the link grammar and the rollover across three modules. Staged in WS-06: **PLAN-23** signers scoped by path (4 deliverables; depends on PLAN-03, PLAN-22) and **PLAN-24** logical aliases, path links and rollover (5; depends on PLAN-20, PLAN-23); both put their open design questions to the owner in their first deliverable (the store's reaction to an offending commit; whether the old link form is dropped, the grammar of a nested link, the resolution across a rollover). The rotation note is folded into PLAN-18's third ADR as D15 (expected surface unchanged: adds no file surface).
+
+- 2026-12-09 — **PLAN-05 shipped** (`plan-05-timestamp-leftovers-007`, PR #136, `511858c`; landings/PLAN-05.md). Read on
+  three layers by one leaf; no blocker, no major, so under `consolidating` nothing becomes a deliverable and the minors
+  (M-1 to M-7) stay in the landing record. One spec premise was stale: only one of the two `TimeStampTokens` branches
+  was untested (the PR reported it). Candidate lessons `-001` to `-006`: `-002` promoted (lesson `2026-12-09-17-001`,
+  applies to the EasyMock conversions of PLAN-03, PLAN-04, PLAN-06); `-001` and `-005` discarded as recurrences of
+  `2026-12-06-20-003` and `2026-12-08-09-005`; `-003`, `-004` and `-006` concern `plan-marshall` components,
+  `manage-lessons` refused them here (`wrong_store`), discarded for this epic (text kept in the archive).
+  Expected surface: unchanged, no fold.
+
+- 2026-12-09 — **PLAN-02 shipped** (`plan-02-core-leftovers-014`, PR #137, `2f82075`; landings/PLAN-02.md). Read on three
+  layers by one leaf, every point of the major re-read. No blocker; **one major (L2-3):** the new FAILED-lookup branches
+  of `push`, `resolveRevision`, `worktreeAdd` and `existingBranchStart` have no caller-level test. Under `consolidating`
+  it is a deliverable; the orchestrator proposes it as deliverable 6 of PLAN-21 (the only open staged plan with the
+  `git-core` surface; five of six taken) and waits for the operator. Two spec premises were stale: no caller of
+  `GitIdentity` exists outside `git-core`, and the dotless-i item was a documented limit, not a fix (its test passes at
+  the base). The minors (L1-1, L1-2, L2-4, L2-5, L3-6, L3-9, L3-11, L3-13) stay in the landing record. Candidate
+  lessons `-001` to `-005` promoted (`2026-12-09-20-001` to `-005`; `-005` is for the holder tests of PLAN-03, PLAN-04
+  and PLAN-06); `-006` to `-013` concern `plan-marshall` components and are discarded for this epic (`wrong_store`).
+  Expected surface: unchanged, no fold.
+
+- 2026-12-10 — **L2-3 is PLAN-21 deliverable 6** (operator: append). One caller test each for `push`,
+  `resolveRevision`, the `worktreeAdd` start point and `existingBranchStart`. PLAN-21 now holds six of six, so it takes
+  no further fix. No new surface path (`git-core/src/test/...` was declared). The tests arrive with PLAN-21, after
+  PLAN-17; the small test-only plan that could have used the free slot is not staged.
+
+- 2026-12-10 — **The eleven plugin lessons are sent** (operator: send the lessons). Filed as `candidate-lesson` messages
+  `libraries-iteration-2-001` to `-011` in the inbox of plan-marshall's `lessons-routing` epic and landed there as
+  `cuioss/plan-marshall` PR #2128 (`255e9eb02`). `-001` to `-008` are PLAN-02's `-006` to `-013`; `-009` to `-011`
+  are PLAN-05's `-003`, `-004`, `-006`. The Watch on their routing is retired.
+
+- 2026-12-10 — **The reply to Audit Notary is delivered** (operator: the CLA is optional, merge). `cuioss/Audit-Notary`
+  PR #132 went through the merge queue (`0aa2799`) with `license/cla` still pending, unsigned. The Watch on the reply
+  is retired. Audit Notary's rollover ADR still waits on PLAN-24's deliverable 1.
+
+- 2026-12-10 — **PLAN-18 shipped** (`plan-18-tags-concept-011`, PR #140, `6987ebe`; landings/PLAN-18.md). Documents
+  only: ADR-0010 to -0013, the tag concept, GDR-GEN-6 to 8, STORE-22 to 25, DIR-9 to 15, FORMS-10 to 12. Read on three
+  layers by one leaf: no blocker, **two majors**, both open decisions no document records (a stored person tag whose
+  catalog cannot be read; how the rewritten catalog history passes signature verification). Candidate lessons 001 and
+  003 promoted (`2026-12-10-13-001`, `-002`), 002 already covered, 004 to 010 concern `plan-marshall`.
+- 2026-12-10 — **Specs corrected to the landed requirements** (same landing). PLAN-22: deliverable 4, the `git-core`
+  type renames of ADR-0011 (owner, 2026-12-09), replaces "`git-core` is not touched"; surface widened by nine entries.
+  PLAN-19 and PLAN-20: "Inbound from PLAN-18's landing" sections.
+- 2026-12-10 — **PLAN-22 emitted** (operator: analyze, land and emit). Alone, as the owner decided; the only staged plan
+  whose dependencies are met. Not recorded as launched until the operator confirms the start.
+
+- 2026-12-11 — **PLAN-22 shipped** (`plan-22-domain-terms-012`, PRs #144, #145, #146, `f1f090e`; landings/PLAN-22.md).
+  Delivered in three PRs after CodeRabbit refused the one PR (#143) as too large. Read on three layers by one leaf: no
+  blocker, no lost test, one major which is the owner's own narrowing of GDR-GEN-6's "publish" rule. Minors stay in the
+  record. Candidate lesson 005 was already on file; the other ten concern `plan-marshall`. PLAN-07, PLAN-11 and PLAN-21
+  carry a note on the new `git-core` names. The Watch on `-Ppre-commit` rewrites is retired: none on `f1f090e`.
+- 2026-12-11 — **PLAN-03 and PLAN-08 emitted** (operator: analyze, land and emit). Both admitted: dependencies shipped,
+  nothing in flight, one shared file (`AGENTS.md`). Not recorded as launched until the operator confirms.
+
+- 2026-12-11 — **PLAN-08 shipped** (`plan-08-messaging-concept-038`, PR #148, `bd72886`; landings/PLAN-08.md). No
+  blocker; ten open design points routed as inbound notes to PLAN-09 and PLAN-10. 37 candidate lessons: the project
+  ones consolidated into `2026-12-11-15-001` to `-003`, 16 concern `plan-marshall`. ADR-0014 holds D17 to D24 that the
+  owner did not decide. Nothing emitted: every staged plan waits on PLAN-03 (running) or later.
+
+- 2026-12-13 — **PLAN-03 shipped** (`plan-03-store-leftovers-044`, PR #150, `fa93308`; landings/PLAN-03.md). No
+  blocker; the author cannot be chosen through draft, save or finalize. One owner question (first-login pseudonym held in
+  memory, routed to PLAN-06), one owner confirmation (the new requirement lines), minors in the record. Inbox 44 drained;
+  the project lessons consolidated into `2026-12-13-13-001` and `-002`; 32 candidates concern `plan-marshall`.
+  **PLAN-04 and PLAN-06 emitted** (operator: analyze, land and emit); both admitted: PLAN-03 shipped, nothing in flight,
+  one shared file (`AGENTS.md`). PLAN-23 waits: it overlaps PLAN-06 on `PersonDirectory.java`, and the scope is 2. Not
+  recorded as launched until the operator says so.
+
+- 2026-12-13 — **PLAN-04 and PLAN-06 running** (operator: both are running; ids `forms-leftovers` and
+  `directory-leftovers`). **PLAN-25 staged** (operator: all as proposed): the six `git-core` change requests of
+  PLAN-PV-10 as one plan, WS-02, `Depends on: PLAN-22`, claims 0 to 5 corroborated at `9f9acab`, skills allowed. Not
+  emitted: the scope is full, and it overlaps PLAN-04 and PLAN-06 only through callers it adapts, and PLAN-21 on
+  `git-core`.
+- 2026-12-13 — **`verify -Ppre-commit` stays the gate** (owner: "That is the whole idea. keep it. If it is omitted
+  somewhere document in order not to omit it"). The two profile keys are set in `.plan/marshal.json`; the resolver does
+  not use them yet (plan-marshall defect, see Open Defects). Documented where the gate is omitted: the rule "run
+  `verify -Ppre-commit` explicitly as the last task, commit what it rewrites, record the run" in the specs of PLAN-07,
+  09, 10, 11, 14, 15, 16, 17, 19, 20, 21, 23, 24 and 25 (not PLAN-04 and PLAN-06: already running), and in `CLAUDE.md`
+  of the repository (a separate PR).
+- 2026-12-14 — **PLAN-04 shipped** (`forms-leftovers`, PR #155, `2558a25f`; landings/PLAN-04.md). One read-only leaf
+  read the 51 files: no blocker, the five deliverables are met, four with residuals. The person check is decided from
+  the attempt's own tip and names no pseudonym. Two majors: the check is tested on a submit save only (PLAN-15 gets
+  deliverable 6: the other paths, and a test that cannot fail removed), and GDR-FORMS-13 goes beyond the owner's Q3
+  (owner question, Watch). The landing's "`TestPersons` may conflict with PLAN-06" is refuted: the class is
+  package-private test code of `git-forms`. Twenty-three candidate lessons consolidated into three
+  (`2026-12-14-09-001` to `-003`); 22 concern `plan-marshall`. Not emitted: PLAN-23 and PLAN-25 are admitted but
+  overlap the live PLAN-06 worktree by 13 and 15 files; the operator decides.
+- 2026-12-14 — **Branches and worktrees cleaned** (operator): 13 local branches whose pull requests are merged and
+  `feature/plan-22-domain-terms` (closed #143, work landed in #144 to #146) deleted; kept the ledger worktree and the
+  running `feature/directory-leftovers` (PR #156).
+- 2026-12-14 — **PLAN-06 shipped** (`directory-leftovers`, PR #156, `1518243b`; landings/PLAN-06.md). One read-only leaf
+  read the 63 files: no blocker defect; the five deliverables are met (one modified: the catalog check needed a public
+  `SaveStep.Refusal(StoreOutcome)` the spec did not declare). Three things go beyond the spec and the owner's word: the
+  four public `SaveStep.Attempt` views (the landing says the operator did not answer), the same-tree no-commit rule as a
+  new line of GDR-STORE-3 ("approved by the owner" in the PR body, not in the ledger), and a `git-testing` flake fix.
+  A BOM inconsistency in `PersonYaml` and three catalog-check test gaps stay in the record for PLAN-07. PLAN-17 got an
+  inbound note (the commit write path still throws the raw `ArrayIndexOutOfBoundsException`). Seventeen candidate
+  lessons: six consolidated into `2026-12-14-13-001` and `-002`, one is an owner decision (`SimplifyTestThrows`, Open
+  Defects), ten concern `plan-marshall` (97 owed in total). The gate ran with `-Ppre-commit` (its rewrites are in
+  candidate 007). The plan's `review-gate` is clean; the operator waived the re-fire of three review steps.
+- 2026-12-14 — **Descriptors as contracts** (the operator's ingestion finding, `data-contracts-ingestion-2026-12-14-001`,
+  read at `ea18209`; spot-checked: the unknown-key divergences hold, its line numbers have moved). Routed as inbound notes
+  to the plans that build the area, no deliverable added (PLAN-15 and PLAN-16 are full): D2, D3, D4 to PLAN-14, D1, D5 and
+  the `kinds.yaml` `x-` question (D10, for Audit Notary's PLAN-03) to PLAN-15, D8 to PLAN-16, D9 to PLAN-07. D6 (advisory
+  schema compatibility report) and D7 (personal-data keyword, a data-protection decision of the owner) fit no staged plan:
+  Watch. D10 owes an answer to `ui-extensibility`'s inbox in `cuioss/Audit-Notary` (operator).
+- 2026-12-15 — **PLAN-23 shipped** (`signers-scoped-by-path`, PR #161, `c4fcfe23`; landings/PLAN-23.md). One read-only leaf
+  read the 53 files: no blocker, two majors in `BranchHold` (the whole history is re-verified on every fetch and save
+  attempt while a branch is held; the merge-restore rules are a copy of `git-core`'s merge in `git-store`, against the
+  owner's repository pattern). Both became deliverable 6 of the staged **PLAN-24** (`consolidating`: the only open staged
+  plan that touches the store with room under the cap). The build goes beyond the spec: it holds and moves the clone's
+  branch, refuses writes onto it, stops checkpoints, holds a commit above 16 MiB and refuses the store's own push of a
+  commit it would hold (owner decisions q3, q6, q10 cover the first parts, not the push refusal); anchor keys take no
+  paths (the spec said "unchanged"). `StoreWriter.fetchPeriodically` and `anchorPeriodically` moved to the new
+  `StoreSchedules`, a breaking change no deliverable asked for. Nine candidate lessons: four consolidated into
+  `2026-12-15-13-001` and `-002` (`git-store`), five concern `plan-marshall` (102 owed in total; all sent 2026-12-16). The gate ran with
+  `-Ppre-commit` (3495 tests, no source rewritten, per the PR test plan). PLAN-17 and PLAN-23 were emitted together on
+  the operator's word with a predicted overlap of weight 4; measured 25 files, and a trial merge of PLAN-17's branch onto
+  `c4fcfe23` conflicts in 9 files (7 sources): PLAN-17 must merge `main`.
+- 2026-12-16 — **PLAN-17 shipped** (PR #163, `491e90ec`; landings/PLAN-17.md). The owner parked PLAN-17 on 2026-12-15 (PR #162
+  open, closed unmerged now); a plan `callback-failure-policy-rework`, handed off outside the ledger, rebuilt it on one
+  shared reader in `git-core` (`RepositoryReader`, `CommitParsing` deleted) and reported through an inbox message of kind
+  `finding` (no landing, no facts: tokens, effort and steps unknown). The row went `staged` to `shipped` in one step, on
+  the operator's own word given in the other session; it never passed `launched` or `running`. One read-only leaf read the
+  106 files: no blocker. D2 (directory fails closed), D3 (schedules seen), D4 (`SaveReceipt`, per-subscription delivery)
+  and D6 trace to tests that can fail. D1 is per **document**, not per source (owner 2026-12-14): a refresh that throws
+  publishes nothing and k new failing documents cost k operations each throwing to an unrelated caller (L3-1), and a
+  recorded document is skipped while its blob ids are unchanged, so a transient failure stays until the content changes
+  (L3-2, the narrative's accepted limit 4); the spec was never reconciled (L1-3). Those three majors are **not staged**:
+  the operator decided on 2026-12-16 (Watches: deliverable 6 of PLAN-11). A lock order between a subscription lock and the index lock is an unverified lead.
+  Open: CodeRabbit's `AnchorSchedule` Javadoc point is true (`cancel()` is still needed after a failed periodic run); the
+  residual raw reads (`KindConfiguration`, `OutputCheck`, `GitNotes` tree, `InCoreMerger.merge`) keep the owner's
+  repository pattern only partly met. Corpus re-grounded at `491e90ec` (28 claims; PLAN-24's index hypothesis and
+  PLAN-25's "only inside `InCoreMerger`" are contradicted and carry inbound notes; PLAN-11, 14, 15, 16 forward claims
+  stay unverifiable). PLAN-21 and PLAN-25 are admitted; PLAN-21 first (it unblocks PLAN-07 and PLAN-11), PLAN-25 after it
+  (six shared `git-core` entries).
+- 2026-12-16 — **102 plugin candidate lessons are sent** (operator: send all, remove locally, correct inbox, pull first;
+  handle-open item 14, proposal 2). Filed as `candidate-lesson` messages `libraries-iteration-2-013` to `-114` in the
+  inbox of plan-marshall's `lessons-routing` epic (`cuioss/plan-marshall`, pulled to `428acb91c` first; written into its
+  ledger worktree, **not committed or landed there**: its own `land` carries them, as for the eleven of 2026-12-10).
+  The 102 source messages (PLAN-18 -004..-010, PLAN-22, PLAN-08, PLAN-03, PLAN-04, PLAN-06, PLAN-23 as listed in the
+  anchor of 2026-12-16) are removed from `inbox/archive/` here. Mapping: `.plan/temp/lessons-send/mapping.txt`.
+- 2026-12-16 — **PLAN-02's L1-3 question retired** (handle-open item 13, orchestrator on the operator's word): `general.adoc:78` (permanent refusal ends at once) and the `LEASE_REFUSED` row (a recognised lost race, `failed to update ref` included, is retried) do not contradict; the requirement text stays.
+- 2026-12-16 — **`throws Exception` on a test method is allowed** (operator, handle-open item 2; closes the Open Defect on the
+  `SimplifyTestThrows` recipe). The flag was thin: one CodeRabbit comment in five PRs (`CatalogCheckTest:238` on #156),
+  none on #161 or #163, Sonar silent; the test sources hold 1,231 such clauses in 102 files, no broad `catch`, no broad
+  `throw new`. The recipe and the build stay. At the operator's word the orchestrator made the one change itself, outside
+  the plans: `AGENTS.md`, "No broad catch or throw", three lines (PR #164, `93e48158`, label `skip-bot-review`, landed
+  through the merge queue; `build / conclusion` green, the bot checks skipped).
+
+- 2026-12-17 — **The five plan-marshall lessons of PLAN-21 are sent** (operator): `binary-content-streaming-001`, `-002`, `-003`, `-006`, `-007` filed as `candidate-lesson` messages `libraries-iteration-2-115` to `-119` in the inbox of plan-marshall's `lessons-routing` epic (pulled first; written into its ledger worktree, **not committed or landed there**), and removed from `inbox/archive/` here.
+- 2026-12-17 — **PLAN-21's three owner matters are decided** (operator, handle-open): the rewrite of GDR-STORE-21 is confirmed; the two stale `UNREACHABLE` sentences (`doc/requirements/git-store.adoc:47`, `git-store/doc/design.adoc:449`) are reworded by PR #167 (`b44142cf`, merged on the operator's word); ADR 0015's two open questions (the index and the `git-forms` restore read every file whole at 16 MiB, JGit 7.8.1 rebuilds delta-stored binaries in memory) are accepted as documented limits until a plan needs them.
+- 2026-12-17 — **PLAN-21 shipped** (`binary-content`, PR #166, `e5e2b92c`, delivered by the plan `binary-content-streaming`;
+  landings/PLAN-21.md). One read-only three-layer leaf, every `checked` point re-read at the line: no blocker, no major;
+  twelve minors stay in the record (`profile consolidating`): a re-read of an ended stream in the pack writer, an unchecked
+  JGit exception past `RepositoryReader` on a racing duplicate upload, a rebuild of a delta-stored blob before the size is
+  asked, an upload read under the maintenance lock, refused content stored until the next expiry, a persistent
+  `core.bigFileThreshold` write at every writer open, `NOT_FOUND` for a missing `PutBlob` blob, a test that covers
+  "a collection between upload and save keeps the blob" through a draft only. **Beyond the spec:** save and finalize copy
+  by blob id and the 16 MiB read bound of finalize is gone, which rewrites the requirement GDR-STORE-21; the operator
+  chose the `Binaries` facade (Sonar S6539) and the retirement of an upload handle after a `FAILED` or `UNREACHABLE`
+  push. Inbound notes: PLAN-07, PLAN-11, PLAN-25 (the next `GDR-CORE` number is 17). Candidate lessons: two promoted
+  (`2026-12-17-13-001`, `-002`), five sent to plan-marshall (2026-12-17). Sonar re-read is undecidable for a merged pull request; the
+  lane's `0` is not re-verified.
+
+- 2026-12-20 — **A plan run lands its own pull request without asking** (owner: "It must not ask prior merging. it
+  should run autonomously untli landed. it should only pause for real issue"). Written into `AGENTS.md`, Git Workflow
+  steps 5 and 6, by PR #171 (`9b319b08`), with the review gate required on the enqueued head (CodeRabbit). A change of
+  `release.current-version` stays excluded. The same PR added the Sonar provider block to `.plan/marshal.json`, without
+  which the runbook lane merged without reading open findings. CodeRabbit was rate-limited on the last push (`b62bf827`,
+  its own three points); `review-gate` allowed the merge. `review-gate` counted 0 body findings although the review body
+  held an "Architecture Findings" entry: a plan-marshall gap, not yet filed.
+- 2026-12-21 — **PLAN-07 shipped** (`directory-contacts`, PR #174, `0e1620d9`, delivered by the plan
+  `plan-07-directory-contacts` on Sonnet 5.5; landings/PLAN-07.md). One read-only three-layer leaf, every `checked`
+  point re-read at the line: no blocker, no major; the minors stay in the record (`profile consolidating`). Six spec
+  deliverables plus the lane's quality gate; deliverable 4 is `shipped-modified` by the owner's decisions of 2026-12-20
+  (a JPEG keeps a rebuilt Exif block with the orientation only and its colour segments, loses the JFIF thumbnail).
+  **Beyond the spec** (Watch "PLAN-07 went beyond its spec"): the `PersonEntry.Member` record grew from 3 to 6
+  components, `StoreWriter.discardDraft` is new public API, two `@SuppressWarnings("java:S107")` are new, and the
+  requirement GDR-DIR-17 still says "losslessly". The two Watches "retire when PLAN-07 ships" (refusal order; `pseudonym()`
+  refused without an entry) are delivered and closed below. Review: CodeRabbit eight reviews and the owner's eleven
+  replies; `review-gate` after the merge reads `merge_allowed: false` (`required_review_missing`, no head to classify) and
+  the Sonar re-read is undecidable for a merged pull request, so the lane's 0 is not re-verified. The landing was
+  complete (`landing-check` `complete: true`): the PLAN-05 defect did not recur. Candidate lessons: two promoted
+  (`2026-12-21-14-001`, `-002`); nine plan-marshall subjects and the `review-gate` gap were **sent to plan-marshall the
+  same day on the operator's word** as `libraries-iteration-2-120` to `-129` in its `lessons-routing` inbox (its ledger
+  worktree was moved onto `origin/main` `4f3923829` first; written there, not committed or landed: its own `land`
+  carries them). Their subjects: (review rounds that do not converge; outline without the test files; scope check against ledger attribution; the quality
+  gate's evidence and profile; invented flags; the build-server long-poll log flood; the `verification_owed` tail;
+  join keys at the dispatch boundary; a stale `end_time` and no build rows). Inbox: the eleven candidates, landing 012,
+  `pm-mcp-core-providers-001` and the six `rb-pv-10` duplicates (`--as-name ….dup1.md`) are archived; the queue is empty.
+- 2026-12-21 — **The `0e1620d9` verdicts of the spec corpus** (cleanup): 24 claims in 8 specs re-grounded at `0e1620d9`
+  against the diff `e5e2b92c..0e1620d9`. No verdict changed; the evidence was re-read for the claims on files PLAN-07
+  touched (PLAN-11 claim 1 `PersonSave.java:62-63,669` with the image file beside it; PLAN-16 `finalizeVersion` at
+  `StoreWriter.java:596`; PLAN-19 `holders`/`unbound`/`unconfirmed` now at `GitPersonDirectory.java:1024,1131,1978`,
+  `Catalogs` read methods `resolve` 464 and `entry` 487; PLAN-26 `CatalogEntry` and the missing `tags`).
+- 2026-12-21 — **PLAN-25 gets a seventh deliverable; the next iterations run on Fable** (operator: "make it seventh. For the
+  next iterations we use fable"). (1) The pm-mcp-core request `pm-mcp-core-providers-001` (an optional `@Nullable CredentialsProvider`
+  on `GitFetchCommitInput`, `https` only, to the host of its URL, no trace in a log line or `toString`) became **deliverable 7 of
+  PLAN-25** through `corpus append-deliverable` (surface +3 files of `git-core`, all inside the declared surface; PLAN-25 is 7 of 7,
+  past the scope-bloat guide of about six on the operator's word, rationale: the same module, the same files, one small change).
+  PLAN-25 still waits for PLAN-27. (2) **Model:** the plans after PLAN-27 run on Fable 5.2 with the short runbook
+  `.plan/temp/implement-spec.md`, one session each, exclusive; nothing is emitted while another plan runs. PLAN-27's landing
+  analysis (Residue) tells what the short runbook missed before the next plan starts, and the usage is read as before and after
+  (baseline for PLAN-27: Fable 0, weekly 29%).
+- 2026-12-22 — **PLAN-27 shipped; the Fable trial read** (`jgit-8-java-25`, #184 `205f1162` and #186 `5d8910dc`, delivered by the
+  runbook-lane session `rb-27-jgit-8-java-25`, model `claude-fable-5-2`, effort `high`, landings/PLAN-27.md). Five of five
+  deliverables; the plan landed in two pull requests because CodeRabbit refused 149 files; one run, about 5.5 hours of wall
+  time, one question to the operator (84 Sonar findings on unused variables: fix with `_`). The three-layer reading by one
+  read-only leaf found no blocker and no major: the guard, the `files` format and the commit-graph fix hold by reading, two
+  minors remain in `git-store` (`BranchHold.refused` leaks its merger on a tip JGit cannot parse; `ReferenceUpdates.run`
+  keeps the update conversion twice): the first is fixed by a Fable follow-up, pull request #191 (open, 2026-12-22; it also
+  strips the JGit 7.8 history from the documents), the second stays in PLAN-24 deliverable 6, which already moves that code. Two spec
+  premises were false and the lane corrected them (`maven.compiler.release` does not set the target; the parent was 1.8.0).
+  **Verdict on the short runbook and the trial:** it carried a whole plan alone to landed with one operator question, and
+  the lane's own Residue names what it missed (a Sonar gate that fails on coverage of new code with 0 open findings; a
+  review gate that does not count review-body findings; a build timeout from `resolve` below the quality-gate build; no
+  tool to read a Release run). Those four are now in the project skill **`/land-spec`** (`.claude/skills/land-spec/SKILL.md`, pull
+  request #192, merged 2026-12-22 as `8e2603ba` on the operator's word), the successor of `.plan/temp/implement-spec.md`; the next Fable run starts
+  from it. **Usage:** Fable 14 %, weekly 29 % to 36 %; the token counting
+  changed in the night and counts half afterwards, so the cost of this run is not comparable; the next Fable run is read
+  under the new counting and is the first usable figure.
+
+## Open Defects
+
+- **PLAN-14 left false documents and one requirement the code does not meet** (landings/PLAN-14.md, 2026-12-23): L3-1
+  major, `git-forms/doc/extending.adoc:163-166,236-237` (the `Stages` index keeps the name; `gdr-title` is an annotation);
+  L1-2, GDR-FORMS-15 against `OutputCheck.check`, which does not check `gdr.kind`; L3-2, the `Deadlines.Entry` Javadoc.
+  **Routed 2026-12-23 (orchestrator, consolidating):** deliverable 7 of PLAN-15 (above the cap of six: small corrections
+  of files it claims). `OutputCheck` gets the check; the requirement stays.
+  [keep: open_item — retire when PLAN-15 ships]
+- **PLAN-19 left a false finder claim and a test that cannot fail** (landings/PLAN-19.md, 2026-12-23): L3-3, a text
+  criterion with an unpaired surrogate answers `OK` (`SearchText.java:57-66` against `Finder.java:32-34`); L2-2,
+  `git-store` `PersonQueryTest:140-176` tests the double `TestPersonDirectory`; with L3-1, L3-2, L2-1, L3-5.
+  **Routed 2026-12-23 (orchestrator):** the `git-directory` items are deliverable 4 of PLAN-26, L2-2 is deliverable 4 of
+  PLAN-28, kept apart so the two plans stay disjoint.
+  [keep: open_item — retire when PLAN-26 and PLAN-28 ship]
+- **Owner questions from PLAN-14 and PLAN-19** (2026-12-23): (1) may a kind ever change its id (a former id in
+  `kinds.yaml`, or a rule that it never does; #206 documents it as fixed once used); (2) the PLAN-14 inbound points D2 to
+  D4 (reserve the prefix `gdr-`, `VerifyConfiguration`, `--validate`); (3) should `RepositoryReader.history` give a
+  topological order (it walks by commit time; not reachable through library-written histories today, and it would remove
+  the copy of the rule in `ListDocuments`); (4) the search fold of `git-directory` drops every combining mark, also the
+  vowel signs of Indic and Thai scripts, so "रोम" matches "राम" (GDR-DIR-13 asks to ignore case and diacritics).
+  [keep: open_item — retire when the owner has answered; put them through handle-open]
+
+- **PLAN-11 left three majors in `git-store`** (landings/PLAN-11.md, 2026-12-22): R-1, an exception of
+  `IndexContributor.reads` escapes the failure record (`StoreIndex.java:818`); L3-1, a document that keeps failing keeps
+  every listener from its commits without bound (`StoreEvents.java:295-305` against GDR-STORE-10); L3-2, the usage guide,
+  extending guide, design and Javadoc still say the exception "reaches a caller once". Three CodeRabbit threads on #204 are
+  unresolved: they came at 19:15 on the merged head, the merge queue merged at 19:17.
+  **Routed 2026-12-22 (operator):** a new **PLAN-28** (WS-05, 3 deliverables, after PLAN-19); L3-1 decided by the owner:
+  **change the behaviour**, GDR-STORE-10 stays. PLAN-28 replies on and resolves the three threads.
+  [keep: open_item — retire when PLAN-28 ships]
+
+- **PLAN-25 L3-1: a listed path an ignore rule excludes is left out of the commit silently** (landings/PLAN-25.md,
+  `git-core/.../worktrees/ListedPaths.java:272-275`): `commit` with `paths = [changed.txt, ignored.log]` answers `OK`
+  without `ignored.log` (alone: `NOTHING_TO_COMMIT`); no refusal, Javadoc, design or test. Major under the
+  `consolidating` profile, so it becomes a deliverable; no open staged plan claims `git-core/.../worktrees/`.
+  **Routed 2026-12-22 (operator):** appended as **deliverable 7 of PLAN-24** (`corpus append-deliverable`, surface +5
+  entries in `git-core` worktrees and documents, no overlap). PLAN-24 is above the cap of six on the operator's choice.
+  [keep: open_item — retire when PLAN-24 ships]
+
+> ↪ Archived to history.md § "plan-marshall's ledger worktree carried uncommitted messages of this epic (Open Defect, closed 2026-12-21)" — plan-marshall's #2171 carried them
+- Closed (digest): none is open from the first epic; its findings are deliverables of the container plans — history.md:573-578.
+- **PLAN-05's landing is incomplete** (`plan-05-timestamp-leftovers-007.md`, `landing-check`: `complete: false`, missing
+  `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`, all three sent as `unknown`
+  because no lifecycle step records them). Reconciled: the re-read by `review-gate` gives 0, 0, 0 (handled not
+  re-verified); nothing was lost, but a plan-marshall lane in this plugin version leaves these keys unknown. Folds
+  recurrences of the same three keys. **Recurred with PLAN-02** (`plan-02-core-leftovers-014.md`: the same three keys
+  plus `sonar_open_new_issues`, all `unknown`); re-read by `review-gate` for #137: 0, 0, 0, `merge_allowed: true`.
+  **Recurred with PLAN-18** (`plan-18-tags-concept-011.md`: the same four plus `effort`); re-read by `review-gate`
+  for #140 after the merge: 0 open threads, 1 review-body finding, 0 disposed, `merge_allowed: false` (the finding is
+  minor and listed in the PR body).
+  **Recurred with PLAN-22** (`plan-22-domain-terms-012.md`: the three keys plus `effort`); re-read by `review-gate`
+  for #143 to #146: 0 open threads, one finding on #146 not disposed.
+  **Recurred with PLAN-06** (`directory-leftovers-018.md`: `effort`, the three review keys and `sonar_open_new_issues`);
+  re-read by `review-gate` for #156: 0, 0, 0, `merge_allowed: true`.
+  **Recurred with PLAN-23** (`plan-23-signers-scoped-by-path-010.md`: `effort` and the two review-body counts; the lane
+  now reports the thread count and Sonar); re-read by `review-gate` for #161: 0, 0, 0, `merge_allowed: true`.
+  **PLAN-17 sent no landing** (`callback-failure-policy-rework-001.md`, kind `finding`: the plan ran outside the ledger from
+  a handoff file); `review-gate` for #163 after the merge: 0 threads, 1 review-body finding (CodeRabbit, the
+  `AnchorSchedule` Javadoc, true) not disposed, `merge_allowed: false`, and the pull request merged through the queue.
+  **Recurred with PLAN-21** (`binary-content-streaming-008.md`: the three review keys `unknown`; plus the operator closed the
+  functional review four times); `review-gate` for #166: 0 threads, 1 review-body finding not disposed, `merge_allowed: false`.
+  **Recurred with PLAN-27** (`rb-27-jgit-8-java-25-001.md`, runbook lane: `landing-check` `complete: false`, `missing_keys: total_tokens`,
+  written `unknown` by design; the operator read the usage by hand). The review-gate gap recurred too: 0 review-body
+  findings for #184 and #186 against 4 declared and handled by the lane.
+  [keep: open_item — recurs for every plan-marshall landing until the lane records them]
+
+- **The `quality-gate` command does not run the profile `CLAUDE.md` names** (PLAN-22 candidate 008, checked
+  2026-12-11): `architecture resolve --command quality-gate` gives `verify`, `CLAUDE.md` names `verify -Ppre-commit`. A
+  plan can pass its gate without license headers and OpenRewrite having run. The operator decides which is right.
+  **Recurred with PLAN-03** (candidate 042: its tasks and its gate ran plain `verify`, and `verify -Ppre-commit`
+  rewrote files late). Two plans in a row.
+  **Decided 2026-12-13 (owner): `verify -Ppre-commit` stays the gate; where a command omits it, the omission is
+  documented so that nobody omits it.** Root cause found: the keys `build.maven.profiles.map.canonical=pre-commit:quality-gate`
+  and `build.maven.profiles.mutating=pre-commit` are set in `.plan/marshal.json` and the enrichment does map `pre-commit`
+  (checked: `enrich_maven_module` returns it as `quality-gate`, `mutating: true`, and the merged command is
+  `verify -Ppre-commit -pl git-store -am`), but the resolver never asks for the enrichment: `_needs_profile_enrichment`
+  (manage-architecture `_cmd_client_query.py:877-895`) compares the whole executable strings, which differ by the
+  `--canonical quality-gate` and `--canonical verify` suffixes, so it returns False. `architecture resolve --command
+  quality-gate` therefore still gives plain `verify` (checked after `discover --force`, 2026-12-13). Until plan-marshall
+  is fixed: every staged spec except PLAN-04 and PLAN-06 (already running) carries the rule "run `verify -Ppre-commit`
+  explicitly as the last task, commit what it rewrites, record the run"; at the analysis of PLAN-04 and PLAN-06 check
+  that a `-Ppre-commit` run is recorded and what it rewrote. Candidate lesson for plan-marshall written (filed as
+  `libraries-iteration-2-012`, PR #2131). **Checked 2026-12-14:** PLAN-04 ran the profile (four rewrite commits);
+  PLAN-06 ran it too (candidate 007 shows its rewrites; the rewrite commits were not read). PLAN-23 ran it too (PR test plan: 3495 tests, no source rewritten; candidate -006 says its evidence had to be re-run after a rewrite). **Re-read 2026-12-16:** `architecture resolve --command quality-gate` still gives plain `verify`; PLAN-17's narrative states `verify -Ppre-commit` and `verify` green at `e5bd533b` (rewrites not read).
+  [keep: open_item — plan-marshall defect; retire when the resolver returns the profile, then drop the spec lines]
+
+## Watches
+
+> ↪ Archived to history.md § "Decisions" — the remote branch `feature/plan-22-domain-terms` left by PLAN-22 was deleted on 2026-12-14 (history.md:557)
+> ↪ Archived to history.md § "PLAN-01: the lane vocabulary has no value for a Claude-Code-direct plan (Watch, retired 2026-12-09)" — PLAN-01 shipped, the watch was retired, and no other plan of this epic is a direct run
+> ↪ Archived to history.md § "PLAN-08: ADR-0014 D17 to D24 are not the owner's (Watch, closed 2026-12-21)" — the owner's confirmation of 2026-12-16 is in the ADR text (#178)
+- **Six change requests for `git-core` from the client plan PLAN-PV-10** (`plan-marshall/pm-mcp-core`, sender
+  `rb-pv-10-git-core-snapshot-migration`, messages 001 to 006, filed 2026-12-13 on the ledger branch and drained
+  2026-12-13). Each names a gap and what it unblocks; the `git-core` side of every claim was read at `fa93308` and
+  holds (evidence in the client repository is a lead): (1) a merge-base read (`CONFLICT` for unrelated histories,
+  criss-cross tie-break stated); (2) a blame read on `RepositoryReader` with `BINARY_FILE` and `RANGE_REFUSED`;
+  (3) `WorktreeStatus` with `conflicting` as its own set and `ignored` on request; (4) a commit of an explicit path
+  set with its refusals; (5) `snapshot` with `SYMLINK` and `GITLINK` kinds and a path prefix; (6) `readFile` on any git
+  directory, bare or not, and the outcomes `NO_COMMON_ANCESTOR`, `BINARY_FILE`, `RANGE_REFUSED`, `PATH_NOT_FOUND`,
+  `UNAVAILABLE`. `doc/clients/pm-mcp-core.adoc` names such gaps as requests to this repository. They are features, not
+  defects, so the `consolidating` profile does not make them deliverables of an existing plan; the operator staged
+  them as **PLAN-25-git-core-client-gaps** on 2026-12-13 ("all as proposed"): WS-02, one container plan of `git-core`,
+  six deliverables, no open dependency, overlapping PLAN-21 on `git-core`.
+  **Retired 2026-12-22:** PLAN-25 shipped all seven requests (#199, landings/PLAN-25.md); the client deletes its local
+  operations in its own repository.
+> ↪ Archived to history.md § "PLAN-03: the requirement lines that needed the owner's word (Watch, closed 2026-12-21)" — GDR-STORE-13 carries the Source line (#179)
+- **Audit-Notary still names `anchor.releases`** (`doc/specification/configuration.adoc:163`): the key is now
+  `anchor.versions` and the old one is ignored silently, so an `anchor.releases: false` anchors every version.
+  **Re-read 2026-12-16 (handle-open item 8, `cuioss/Audit-Notary` at `0c100d1`, read only):** still there, now at
+  `doc/specification/configuration.adoc:242` and `:742`, listed as a library key that is "not configurable" and keeps its
+  library default. The library key is `anchor.versions` (`StoreConfiguration.java:78`). So the harm is a document naming a
+  key that does not exist, not a silently ignored setting an installation could reach.
+  **Decided 2026-12-16 (orchestrator, handle-open item 8, proposal 1, confidence 70 against the operator's per-run threshold of 70):**
+  one combined note for Audit Notary was drafted at `.plan/temp/audit-notary-carry-2026-12-16.md` (answer (c), the
+  `writer.schedules()` call change, this key); the operator carries it; nothing is written into the other repository.
+  [keep: owed_outside — the operator carries the note to Audit Notary]
+- **`ConcurrentWritersTest` still flakes** (fixture teardown, PLAN-22 candidate 005; lesson `2026-11-22-21-001`).
+  [keep: open_item — cause unknown, no plan carries it]
+- **Work from PLAN-18 without a deliverable** (operator): GDR-STORE-25 (draft search), GDR-DIR-15 (tags on catalog
+  entries) and the own tag write for bound entries (GDR-DIR-12). PLAN-19 holds six of six; the choice is a new plan or
+  a PLAN-19 over the cap. Decide before PLAN-19 is emitted.
+  **Decided 2026-12-16 (operator, handle-open item 9, proposal 1):** GDR-STORE-25 (draft search) became **deliverable 6 of
+  PLAN-20** (appended in the same act, PLAN-20 now 6 of 6; surface +4 entries in `git-store`, no overlap); GDR-DIR-15
+  and the own tag write of a bound entry became the new staged plan **PLAN-26** (WS-07, `tags-on-catalog-entries`, three
+  deliverables, depends on PLAN-19). The requirement NOTE lines that say "implemented by PLAN-19" change when the
+  plans ship (on the owner's word given here).
+  [keep: open_item — retire when PLAN-20 and PLAN-26 ship]
+- **Rotation: signatures of the moved catalog history** (landings/PLAN-18.md M2): ADR-0012 and GDR-GEN-8 move the
+  catalog history into `content` by a rewrite that loses its signatures, and say nothing about verification there or
+  about author names. Retire when the later rotation plan, outside this epic, has decided it.
+  [keep: open_item — undecided, no plan in this epic]
+> ↪ Archived to history.md § "PLAN-01: owner questions from PLAN-01's landing (Watch, closed 2026-12-21 by PLAN-07)" — PLAN-07 shipped and delivered the refusal order; the other four questions were decided 2026-12-16 (the lock-directory race stays the Watch below)
+- **The JGit 7.8.1 lock-directory race on a shared `refs/drafts/<pseudonym>/` directory** (PLAN-01 landing, follow-up 5):
+  in principle an `IOException` instead of `LOCK_FAILURE`. Not reproduced, no plan carries it; `ConcurrentWritersTest`'s
+  flake is the nearest symptom and has an unknown cause.
+  [keep: open_item — unreproduced; retire on a reproduction or a JGit fix]
+
+> ↪ Archived to history.md § "PLAN-04: GDR-FORMS-13 and the person check go beyond the owner's Q3 (Watch, closed 2026-12-21)" — the design source phrase carries the confirmation (#180)
+> ↪ Archived to history.md § "PLAN-06: PLAN-06 went beyond the owner's word in three places (Watch, closed 2026-12-21)" — GDR-STORE-3 carries the Source line (#177)
+> ↪ Archived to history.md § "PLAN-03: pseudonym() of a pair without an entry (Watch, closed 2026-12-21 by PLAN-07)" — PLAN-07 shipped the refusal; its effect on Audit Notary's callers is the Watch "PLAN-07 went beyond its spec" below
+- **Descriptor contracts D6 and D7 have no plan** (finding `data-contracts-ingestion-2026-12-14-001`): an advisory
+  schema compatibility report (breaking `required`, property, enum and state changes between two revisions of a kind;
+  a person decides, nothing is migrated per Q36) and a personal-data keyword (`"gdr-personal": true`, kept out of
+  listings and logs, listed for an erasure request; the owner's data-protection decision). Stage them after PLAN-14 and
+  PLAN-16, or record them in `owner-register.md`. D10 is owed an answer to Audit Notary (PLAN-15 carries the question).
+  **Decided 2026-12-16 (orchestrator, handle-open item 12, on the operator's word "decide everywhere you have a
+  recommendation"; confidence 60):** D6 and D7 are recorded in `owner-register.md` as owed facts and not staged: no plan
+  has room (PLAN-14 to PLAN-16 are 6 of 6 or full) and D7's form is a data-protection decision of the owner. D10 stays
+  owed to Audit Notary's inbox, carried by the operator beside the other three items
+  (`.plan/temp/audit-notary-carry-2026-12-16.md` does not yet list it).
+  [keep: owed_outside — the owner decides whether to build D6 and D7; D10 answer owed to Audit Notary]
+
+- **PLAN-23 went beyond the owner's word in three places** (landings/PLAN-23.md L1-1, L1-2, 2026-12-15): the store refuses to
+  push a commit of its own that it would hold (GDR-STORE-26 says itself that it is no owner decision), the edit of
+  `general.adoc` and `git-core/doc/design.adoc` that makes `InCoreMerger.merge` return `FAILED` for trees the merger
+  refuses (a behaviour change from a throw; the operator chose it in the plan, not in the ledger), and the breaking
+  move of `fetchPeriodically` and `anchorPeriodically` to `StoreSchedules`. The operator carries two things to Audit
+  Notary: the answer to question (c) (the store holds the branch before the offender; `usage.adoc`) and the call change.
+  **Decided 2026-12-16 (operator, handle-open item 3, proposal 1): all three stand as the owner's decisions.** Follow-up named:
+  the `Source:` note of GDR-STORE-26 (`doc/requirements/git-store.adoc:387-390`) still says the push refusal "is not one of
+  those decisions" and now needs the confirmation of 2026-12-16 (a requirement line; not edited, awaiting the operator).
+  **Done 2026-12-21:** the `Source:` note of GDR-STORE-26 says "The owner confirmed it on 2026-12-16." (#177, `fc7b5881`); only the
+  Audit Notary carry stays owed.
+  [keep: owed_outside — the operator carries answer (c) and the call change `writer.schedules().fetchPeriodically(...)` / `.anchorPeriodically(...)` to Audit Notary; the GDR-STORE-26 note is done]
+- **PLAN-17's index failure handling is the owner's design, and costs two things** (landings/PLAN-17.md L3-1, L3-2, L1-3):
+  a refresh that throws publishes nothing, so k new failing documents freeze the index and the listeners for k operations,
+  each throwing to the author of an unrelated, already pushed write; and a recorded document is skipped silently while its
+  blob ids are unchanged, so a transient contributor failure stays until the content changes or the index is reopened.
+  Documented in `IndexContributor` and accepted as limit 4; no deliverable is staged. The operator decides: accept, or stage
+  a bound on the freeze, a retry on a new commit of the source, and a log line for the skipped document.
+  **Decided 2026-12-16 (operator, handle-open item 1, proposal 1):** the freeze of k operations stays (it follows from the
+  no-broad-catch rule and the per-document decision); the permanent skip becomes **deliverable 6 of PLAN-11** (a new commit
+  of the source retries the document once; one WARN names a skipped document), appended in the same act (PLAN-11 now 6 of 6).
+  **Retired 2026-12-22:** PLAN-11 shipped deliverable 6 (#204); its retry on every commit opened L3-1, which PLAN-28 carries.
+- **A lock-order cycle between a subscription lock and the index lock is not shown** (landings/PLAN-17.md L3-3):
+  `ListenerDispatch.java:496` takes the subscription lock blocking inside `StoreEvents.emit` while a listener holding it may
+  wait for the index lock, and a contributor that fetches holds the index lock and emits. Needs a run to show.
+  **Routed 2026-12-16 (orchestrator, second handle-open, confidence 60):** an inbound note in PLAN-11's spec: the plan that
+  edits `StoreIndex` tries to show the cycle with a timed test and reports the result; no locking change without a shown cycle.
+  **Retired 2026-12-22:** the cycle was real (both threads parked after 41 s) and #204 fixed it: a thread that holds the
+  lock of the indexes never waits for the lock of a subscription (`StoreIndexTest.listenerAndContributorThatFetchDoNotDeadlock`).
+- **`Rfc3161ObtainTest.shouldNeverRenderToken` of `git-timestamp` is flaky** (landings/PLAN-11.md, run finding 8): one local
+  run failed with a `ConcurrentModificationException` in `logTexts`, which iterates the live record list of the test log
+  handler while a mock-server thread logs; `AGENTS.md` asks for `List.copyOf`. No plan claims `git-timestamp` tests; fold
+  into the next plan that touches them.
+  [keep: open_item — retire when a plan copies the list]
+
+- **PLAN-07 went beyond its spec, and four points are the owner's** (landings/PLAN-07.md, 2026-12-21; none is a blocker):
+  (1) the requirement GDR-DIR-17 (`doc/requirements/git-directory.adoc:318`) still says "losslessly" while the image
+  strips location and camera metadata and a JPEG loses the JFIF thumbnail (the owner's decisions of 2026-12-20): the
+  requirement line needs the owner's word, a documentation edit, not made. (2) Two new `@SuppressWarnings("java:S107")`
+  at `GitPersonDirectory.java:1361` and `:2865` (the base had none): the owner's call, against the rule that a
+  suppression is no workaround. (3) The public `PersonEntry.Member` record grew from 3 to 6 components
+  (`PersonEntry.java:64`) and `StoreWriter.discardDraft` is new public API (`StoreWriter.java:285`): both are in the
+  consumers' contract, neither is in the spec. (4) The refusal of `pseudonym` without an entry breaks a caller that wrote
+  between `login` and `create`/`bind`; the application flow of Audit Notary was not read.
+  **Answered 2026-12-21 (operator: "all ok"):** (1) to (4) stand as delivered. Follow-up named: the GDR-DIR-17 text
+  "losslessly" no longer matches what the owner accepted (a requirement line, not edited, presented with the dated
+  confirmation notes); the Audit Notary read of (4) stays with the carry note.
+  **Done 2026-12-21:** GDR-DIR-17 now states what the module keeps and removes of a JPEG (#181, `7317207b`).
+  [keep: owed_outside — the Audit Notary read of (4); the GDR-DIR-17 wording is done]
+- **pm-mcp-core asks for an optional credential on `GitFetchCommitInput`** (`pm-mcp-core-providers-001`, archived
+  2026-12-21; observed, no plan staged): PLAN-25 is 6 of 6, so a seventh deliverable or a new plan is the operator's
+  decision.
+  **Decided 2026-12-21 (operator: "make it seventh"):** deliverable 7 of PLAN-25 (see Decisions).
+  [keep: open_item — retire when PLAN-25 ships]
+<!-- end-condense-generation: 3 -->

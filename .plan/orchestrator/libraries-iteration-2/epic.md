@@ -39,48 +39,26 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Queue annotations
 
-- **PLAN-14 / PLAN-19 shipped (2026-12-23):** PLAN-14 #206 `22b0a23c` (landings/PLAN-14.md), PLAN-19 #208 `a6b18dfc`
-  (landings/PLAN-19.md), both reconciled and archived. Their deliverable-grade findings went to PLAN-15 (deliverable 7),
-  PLAN-26 (deliverable 4) and PLAN-28 (deliverable 4). Admissible now: PLAN-15, PLAN-26, PLAN-28; PLAN-15 and PLAN-28 both
-  claim `git-store` main sources and documents, PLAN-26 shares only `AGENTS.md` with either.
-- **PLAN-11 / PLAN-28 / PLAN-14 / PLAN-19 (2026-12-22):** PLAN-11 shipped (#204 `e85c9a77`, landings/PLAN-11.md). Its
-  git-store follow-ups are PLAN-28, which runs after PLAN-19 (both rewrite `git-store` main, test and documents). PLAN-14
-  and PLAN-19 were emitted together (operator): they share only `AGENTS.md`.
-- **Shipped plans (digest):** PLAN-01 (lane: Claude Code directly, first and alone, one PR per deliverable) — history.md:282-287; PLAN-02 to PLAN-06 (one container plan per module, scope 2) — history.md:288-290; PLAN-08 (documents only, after PLAN-18 and PLAN-22) — history.md:293-295; PLAN-22 (domain terms, alone) — history.md:309-312; the hold of every row until the first epic's PLAN-35 (lifted 2026-12-08) — history.md:313-314. Their sequencing is settled; the live notes follow.
-- **PLAN-27** — model trial (operator, 2026-12-20): run on Fable 5.2 in one session with the short runbook
-  `.plan/temp/implement-spec.md` (local, not tracked), not with the runbook lane text or `/plan-marshall`. The row's lane
-  is `runbook`, the closest value. PLAN-07 is merged (#174, `0e1620d9`) and `main` is at it; PR #171 (the Sonar provider
-  config) is merged. The run merges its own pull request and pauses only for a real problem. Its landing's Residue says
-  what the short runbook missed. **Usage baseline (operator, 2026-12-21):** the run is exclusive, so its cost is read as
-  a before/after difference of the account usage, not from a `/cost` request: Fable usage **0** and weekly usage
-  **29%** before the run. The landing's `total_tokens` stays `unknown`; the operator reads the figures after the run.
-  **Started 2026-12-21 (operator: "is running"; worktree `27-jgit-8-java-25`, branch `feature/27-jgit-8-java-25`, no commit yet
-  at 17:19 UTC):** the row is `running` on the operator's word. Weekly usage read **30%** shortly after the start (baseline 29%).
-  The run is exclusive; nothing else is emitted while it runs.
-  **Shipped 2026-12-22** (#184 `205f1162`, #186 `5d8910dc`, landings/PLAN-27.md): no blocker, no major, two minors in `git-store`.
-  **Usage read by the operator:** Fable 14 %, weekly 36 % (baseline 0 and 29 %); the token counting changed in the night and
-  counts half afterwards, so the figures are imprecise for this run.
-- **PLAN-07** — **Shipped 2026-12-21** (#174, `0e1620d9`, landings/PLAN-07.md). Was: after PLAN-06, PLAN-17 and PLAN-21
-  (same files of `git-directory`; its image goes through PLAN-21's binary content service). PLAN-19, PLAN-26, PLAN-09
-  and PLAN-10 change the same person and directory files: they are read again at `main` before each emit.
-- **PLAN-09, PLAN-10** — in that order, after PLAN-08 and PLAN-07; PLAN-10 also after PLAN-16 (the workflow model it computes tasks from).
-- **PLAN-09 and PLAN-25** — first plans through the project skill `/land-spec` (Fable 5.2, effort high), run concurrently
-  2026-12-22 (they share `AGENTS.md` only). **Shipped 2026-12-22:** PLAN-09 #197 `fcc5d737` (landings/PLAN-09.md: no
-  blocker or major); PLAN-25 #199 `da05a2b5` (landings/PLAN-25.md: one major, L3-1, a listed ignored path is left out
-  of the commit silently). Both runs merged `main` in while open and passed the gates again; neither collided.
-- **PLAN-11** — after PLAN-17 and PLAN-21 (same files of `git-store` and `git-forms`; attachments through PLAN-21).
-- **PLAN-26** — after PLAN-19 (same `Catalogs`, `GitPersonDirectory` and `DirectoryConfiguration` files); before or beside PLAN-20; never in parallel with PLAN-07 or PLAN-19.
-- **PLAN-21** — after PLAN-17 (same `git-store` files), before PLAN-07 and PLAN-11; never in parallel with another
-  `git-store` or `git-core` plan. **Shipped 2026-12-17** (landings/PLAN-21.md): PLAN-07 and PLAN-11 are unblocked.
-- **PLAN-14** — after PLAN-11 (uses its reserved block). PLAN-12 and PLAN-13 are retired.
-- **PLAN-15, PLAN-16** — after PLAN-14, in that order (same files of `git-forms`: the chain is PLAN-04, 17, 11, 14, 15, 16). The Audit-Notary side of WS-06 is `handover-audit-notary.md`, for the operator to carry to that repository's
-  orchestrator; nothing is written there from this epic.
-- **PLAN-17** — after PLAN-04 and PLAN-06 (it changes the same `git-store`, `git-forms` and `git-directory` files as the
-  container plans and runs on their result); never in parallel with PLAN-03, PLAN-04 or PLAN-06. Before PLAN-11 and PLAN-07 (owner, 2026-12-08). **Shipped 2026-12-16** (landings/PLAN-17.md).
-- **PLAN-18 to PLAN-20 (WS-07, tags and search)** — PLAN-18 documents only, after PLAN-01, may run beside a
-  container plan (shares `doc/adr/` with PLAN-08: each takes the next free number); PLAN-19 after PLAN-18 and PLAN-07
-  (same `GitPersonDirectory` and person entry files); PLAN-20 after PLAN-19 and PLAN-16, the end of the `git-forms`
-  chain. PLAN-10 now also waits for PLAN-20, and PLAN-15 for PLAN-18 (their reads follow the convention).
+Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:825-869`.
+
+- **PLAN-14, PLAN-19 shipped 2026-12-23** (#206 `22b0a23c`, #208 `a6b18dfc`): findings went to PLAN-15 (deliverable 7),
+  PLAN-26 (deliverable 4), PLAN-28 (deliverable 4). PLAN-15 and PLAN-28 both claim `git-store` main sources and
+  documents (10 shared paths), so they never run together; PLAN-26 shares only `AGENTS.md` with either. **PLAN-15 and
+  PLAN-26 emitted 2026-12-23** (operator: "emit the next two"; PLAN-15 for the critical path). (history.md:827-830)
+- **PLAN-28** carries the `git-store` follow-ups of PLAN-11 (#204 `e85c9a77`); after PLAN-19 (shipped), not beside
+  PLAN-15. (history.md:831-833)
+- **PLAN-26, PLAN-10** change the same person and directory files as PLAN-07 and PLAN-19: read them again at `main`
+  before each emit (done for PLAN-26 in the cleanup of 2026-12-23). (history.md:848-850)
+- **PLAN-10** runs after PLAN-09, PLAN-08, PLAN-07 (shipped) and after PLAN-16 and PLAN-20. (history.md:851, 865-868)
+- **PLAN-25 L3-1** (a listed ignored path is left out of the commit silently) is deliverable 7 of PLAN-24; see Open
+  Defects. (history.md:852-855)
+- **PLAN-26** before or beside PLAN-20 at the latest; both touch `Catalogs.java`, so never in parallel with PLAN-20.
+  (history.md:857)
+- **PLAN-15, then PLAN-16** (same `git-forms` files). The Audit-Notary side of WS-06 is `handover-audit-notary.md`,
+  carried by the operator to that repository's orchestrator; nothing is written there from this epic. (history.md:861-862)
+- **PLAN-20** after PLAN-19 and PLAN-16, end of the `git-forms` chain; PLAN-24 after PLAN-20. (history.md:865-868)
+- Closed: shipped-plan sequencing digest (history.md:834); PLAN-27 Fable trial, shipped, usage read (history.md:835-847);
+  PLAN-11, PLAN-21, PLAN-14 and PLAN-17 sequencing, all shipped, PLAN-12/13 retired (history.md:856, 858-860, 863-864).
 
 ## Decisions
 
@@ -461,210 +439,88 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Open Defects
 
-- **PLAN-14 left false documents and one requirement the code does not meet** (landings/PLAN-14.md, 2026-12-23): L3-1
-  major, `git-forms/doc/extending.adoc:163-166,236-237` (the `Stages` index keeps the name; `gdr-title` is an annotation);
-  L1-2, GDR-FORMS-15 against `OutputCheck.check`, which does not check `gdr.kind`; L3-2, the `Deadlines.Entry` Javadoc.
-  **Routed 2026-12-23 (orchestrator, consolidating):** deliverable 7 of PLAN-15 (above the cap of six: small corrections
-  of files it claims). `OutputCheck` gets the check; the requirement stays.
+Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1247-1332`.
+
+- **PLAN-14 left false documents and one unmet requirement** (landings/PLAN-14.md): L3-1 major,
+  `git-forms/doc/extending.adoc:163-166,236-237`; L1-2, GDR-FORMS-15 against `OutputCheck.check`, which does not check
+  `gdr.kind`; L3-2, the `Deadlines.Entry` Javadoc. Deliverable 7 of PLAN-15 (above the cap of six); `OutputCheck` gets
+  the check, the requirement stays. (history.md:1249-1254)
   [keep: open_item — retire when PLAN-15 ships]
-- **PLAN-19 left a false finder claim and a test that cannot fail** (landings/PLAN-19.md, 2026-12-23): L3-3, a text
-  criterion with an unpaired surrogate answers `OK` (`SearchText.java:57-66` against `Finder.java:32-34`); L2-2,
-  `git-store` `PersonQueryTest:140-176` tests the double `TestPersonDirectory`; with L3-1, L3-2, L2-1, L3-5.
-  **Routed 2026-12-23 (orchestrator):** the `git-directory` items are deliverable 4 of PLAN-26, L2-2 is deliverable 4 of
-  PLAN-28, kept apart so the two plans stay disjoint.
+- **PLAN-19 left a false finder claim and a test that cannot fail** (landings/PLAN-19.md): L3-3, a text criterion with an
+  unpaired surrogate answers `OK` (`SearchText.java:57-66` against `Finder.java:32-34`); L2-2, `git-store`
+  `PersonQueryTest:140-176` tests the double; also L3-1, L3-2, L2-1, L3-5. `git-directory` items: deliverable 4 of
+  PLAN-26; L2-2: deliverable 4 of PLAN-28. (history.md:1255-1260)
   [keep: open_item — retire when PLAN-26 and PLAN-28 ship]
-- **Owner questions from PLAN-14 and PLAN-19** (2026-12-23): (1) may a kind ever change its id (a former id in
-  `kinds.yaml`, or a rule that it never does; #206 documents it as fixed once used); (2) the PLAN-14 inbound points D2 to
-  D4 (reserve the prefix `gdr-`, `VerifyConfiguration`, `--validate`); (3) should `RepositoryReader.history` give a
-  topological order (it walks by commit time; not reachable through library-written histories today, and it would remove
-  the copy of the rule in `ListDocuments`); (4) the search fold of `git-directory` drops every combining mark, also the
-  vowel signs of Indic and Thai scripts, so "रोम" matches "राम" (GDR-DIR-13 asks to ignore case and diacritics).
+- **Owner questions from PLAN-14 and PLAN-19**: (1) may a kind ever change its id (#206 documents it as fixed once used);
+  (2) PLAN-14 inbound points D2 to D4 (reserve the prefix `gdr-`, `VerifyConfiguration`, `--validate`); (3) should
+  `RepositoryReader.history` give a topological order (commit-time order today, not reachable through library-written
+  histories; would remove the copy of the rule in `ListDocuments`); (4) the `git-directory` search fold drops every
+  combining mark, also Indic and Thai vowel signs, so "रोम" matches "राम" (GDR-DIR-13). (history.md:1261-1267)
   [keep: open_item — retire when the owner has answered; put them through handle-open]
-
-- **PLAN-11 left three majors in `git-store`** (landings/PLAN-11.md, 2026-12-22): R-1, an exception of
-  `IndexContributor.reads` escapes the failure record (`StoreIndex.java:818`); L3-1, a document that keeps failing keeps
-  every listener from its commits without bound (`StoreEvents.java:295-305` against GDR-STORE-10); L3-2, the usage guide,
-  extending guide, design and Javadoc still say the exception "reaches a caller once". Three CodeRabbit threads on #204 are
-  unresolved: they came at 19:15 on the merged head, the merge queue merged at 19:17.
-  **Routed 2026-12-22 (operator):** a new **PLAN-28** (WS-05, 3 deliverables, after PLAN-19); L3-1 decided by the owner:
-  **change the behaviour**, GDR-STORE-10 stays. PLAN-28 replies on and resolves the three threads.
+- **PLAN-11 left three majors in `git-store`** (landings/PLAN-11.md): R-1, an exception of `IndexContributor.reads`
+  escapes the failure record (`StoreIndex.java:818`); L3-1, a document that keeps failing keeps every listener from its
+  commits without bound (`StoreEvents.java:295-305` against GDR-STORE-10); L3-2, the documents still say the exception
+  "reaches a caller once". Three CodeRabbit threads on #204 are unresolved (posted 19:15, merged 19:17). PLAN-28 (operator);
+  owner on L3-1: change the behaviour, GDR-STORE-10 stays; PLAN-28 replies on and resolves the threads.
+  (history.md:1269-1276)
   [keep: open_item — retire when PLAN-28 ships]
-
-- **PLAN-25 L3-1: a listed path an ignore rule excludes is left out of the commit silently** (landings/PLAN-25.md,
-  `git-core/.../worktrees/ListedPaths.java:272-275`): `commit` with `paths = [changed.txt, ignored.log]` answers `OK`
-  without `ignored.log` (alone: `NOTHING_TO_COMMIT`); no refusal, Javadoc, design or test. Major under the
-  `consolidating` profile, so it becomes a deliverable; no open staged plan claims `git-core/.../worktrees/`.
-  **Routed 2026-12-22 (operator):** appended as **deliverable 7 of PLAN-24** (`corpus append-deliverable`, surface +5
-  entries in `git-core` worktrees and documents, no overlap). PLAN-24 is above the cap of six on the operator's choice.
+- **PLAN-25 L3-1: an ignored listed path is left out of the commit silently** (`git-core/.../worktrees/ListedPaths.java:272-275`):
+  `commit` with `paths = [changed.txt, ignored.log]` answers `OK` without `ignored.log`. Deliverable 7 of PLAN-24
+  (operator; above the cap of six). (history.md:1278-1284)
   [keep: open_item — retire when PLAN-24 ships]
-
-> ↪ Archived to history.md § "plan-marshall's ledger worktree carried uncommitted messages of this epic (Open Defect, closed 2026-12-21)" — plan-marshall's #2171 carried them
-- Closed (digest): none is open from the first epic; its findings are deliverables of the container plans — history.md:573-578.
-- **PLAN-05's landing is incomplete** (`plan-05-timestamp-leftovers-007.md`, `landing-check`: `complete: false`, missing
-  `unresolved_review_threads`, `review_body_findings_total`, `review_body_findings_handled`, all three sent as `unknown`
-  because no lifecycle step records them). Reconciled: the re-read by `review-gate` gives 0, 0, 0 (handled not
-  re-verified); nothing was lost, but a plan-marshall lane in this plugin version leaves these keys unknown. Folds
-  recurrences of the same three keys. **Recurred with PLAN-02** (`plan-02-core-leftovers-014.md`: the same three keys
-  plus `sonar_open_new_issues`, all `unknown`); re-read by `review-gate` for #137: 0, 0, 0, `merge_allowed: true`.
-  **Recurred with PLAN-18** (`plan-18-tags-concept-011.md`: the same four plus `effort`); re-read by `review-gate`
-  for #140 after the merge: 0 open threads, 1 review-body finding, 0 disposed, `merge_allowed: false` (the finding is
-  minor and listed in the PR body).
-  **Recurred with PLAN-22** (`plan-22-domain-terms-012.md`: the three keys plus `effort`); re-read by `review-gate`
-  for #143 to #146: 0 open threads, one finding on #146 not disposed.
-  **Recurred with PLAN-06** (`directory-leftovers-018.md`: `effort`, the three review keys and `sonar_open_new_issues`);
-  re-read by `review-gate` for #156: 0, 0, 0, `merge_allowed: true`.
-  **Recurred with PLAN-23** (`plan-23-signers-scoped-by-path-010.md`: `effort` and the two review-body counts; the lane
-  now reports the thread count and Sonar); re-read by `review-gate` for #161: 0, 0, 0, `merge_allowed: true`.
-  **PLAN-17 sent no landing** (`callback-failure-policy-rework-001.md`, kind `finding`: the plan ran outside the ledger from
-  a handoff file); `review-gate` for #163 after the merge: 0 threads, 1 review-body finding (CodeRabbit, the
-  `AnchorSchedule` Javadoc, true) not disposed, `merge_allowed: false`, and the pull request merged through the queue.
-  **Recurred with PLAN-21** (`binary-content-streaming-008.md`: the three review keys `unknown`; plus the operator closed the
-  functional review four times); `review-gate` for #166: 0 threads, 1 review-body finding not disposed, `merge_allowed: false`.
-  **Recurred with PLAN-27** (`rb-27-jgit-8-java-25-001.md`, runbook lane: `landing-check` `complete: false`, `missing_keys: total_tokens`,
-  written `unknown` by design; the operator read the usage by hand). The review-gate gap recurred too: 0 review-body
-  findings for #184 and #186 against 4 declared and handled by the lane.
-  [keep: open_item — recurs for every plan-marshall landing until the lane records them]
-
-- **The `quality-gate` command does not run the profile `CLAUDE.md` names** (PLAN-22 candidate 008, checked
-  2026-12-11): `architecture resolve --command quality-gate` gives `verify`, `CLAUDE.md` names `verify -Ppre-commit`. A
-  plan can pass its gate without license headers and OpenRewrite having run. The operator decides which is right.
-  **Recurred with PLAN-03** (candidate 042: its tasks and its gate ran plain `verify`, and `verify -Ppre-commit`
-  rewrote files late). Two plans in a row.
-  **Decided 2026-12-13 (owner): `verify -Ppre-commit` stays the gate; where a command omits it, the omission is
-  documented so that nobody omits it.** Root cause found: the keys `build.maven.profiles.map.canonical=pre-commit:quality-gate`
-  and `build.maven.profiles.mutating=pre-commit` are set in `.plan/marshal.json` and the enrichment does map `pre-commit`
-  (checked: `enrich_maven_module` returns it as `quality-gate`, `mutating: true`, and the merged command is
-  `verify -Ppre-commit -pl git-store -am`), but the resolver never asks for the enrichment: `_needs_profile_enrichment`
-  (manage-architecture `_cmd_client_query.py:877-895`) compares the whole executable strings, which differ by the
-  `--canonical quality-gate` and `--canonical verify` suffixes, so it returns False. `architecture resolve --command
-  quality-gate` therefore still gives plain `verify` (checked after `discover --force`, 2026-12-13). Until plan-marshall
-  is fixed: every staged spec except PLAN-04 and PLAN-06 (already running) carries the rule "run `verify -Ppre-commit`
-  explicitly as the last task, commit what it rewrites, record the run"; at the analysis of PLAN-04 and PLAN-06 check
-  that a `-Ppre-commit` run is recorded and what it rewrote. Candidate lesson for plan-marshall written (filed as
-  `libraries-iteration-2-012`, PR #2131). **Checked 2026-12-14:** PLAN-04 ran the profile (four rewrite commits);
-  PLAN-06 ran it too (candidate 007 shows its rewrites; the rewrite commits were not read). PLAN-23 ran it too (PR test plan: 3495 tests, no source rewritten; candidate -006 says its evidence had to be re-run after a rewrite). **Re-read 2026-12-16:** `architecture resolve --command quality-gate` still gives plain `verify`; PLAN-17's narrative states `verify -Ppre-commit` and `verify` green at `e5bd533b` (rewrites not read).
+- **Landing records are incomplete** (since PLAN-05): lanes send review keys, at times `effort` and
+  `sonar_open_new_issues`, as `unknown`; the `/land-spec` runs send `total_tokens` unknown by design (usage read by hand).
+  `review-gate` counts 0 review-body findings where the runs handled 3, 4 and 7 (#184/#186, #206, #208; CodeRabbit's
+  `actionable-findings-layout:v1` is not parsed). Reconcile by re-reading `review-gate` and the PR. (history.md:1288-1311)
+  [keep: open_item — recurs for every landing until the lane and the gate record them]
+- **`quality-gate` does not run `verify -Ppre-commit`:** `architecture resolve --command quality-gate` gives plain
+  `verify`; owner 2026-12-13: `verify -Ppre-commit` stays the gate. Root cause in manage-architecture
+  `_needs_profile_enrichment`; filed as `libraries-iteration-2-012` (PR #2131). Until fixed, staged specs carry "run
+  `verify -Ppre-commit` explicitly as the last task". (history.md:1313-1331)
   [keep: open_item — plan-marshall defect; retire when the resolver returns the profile, then drop the spec lines]
+- Closed: plan-marshall's uncommitted ledger messages, carried by its #2171 (history.md:1286); nothing open from the first
+  epic (history.md:1287).
 
 ## Watches
 
-> ↪ Archived to history.md § "Decisions" — the remote branch `feature/plan-22-domain-terms` left by PLAN-22 was deleted on 2026-12-14 (history.md:557)
-> ↪ Archived to history.md § "PLAN-01: the lane vocabulary has no value for a Claude-Code-direct plan (Watch, retired 2026-12-09)" — PLAN-01 shipped, the watch was retired, and no other plan of this epic is a direct run
-> ↪ Archived to history.md § "PLAN-08: ADR-0014 D17 to D24 are not the owner's (Watch, closed 2026-12-21)" — the owner's confirmation of 2026-12-16 is in the ADR text (#178)
-- **Six change requests for `git-core` from the client plan PLAN-PV-10** (`plan-marshall/pm-mcp-core`, sender
-  `rb-pv-10-git-core-snapshot-migration`, messages 001 to 006, filed 2026-12-13 on the ledger branch and drained
-  2026-12-13). Each names a gap and what it unblocks; the `git-core` side of every claim was read at `fa93308` and
-  holds (evidence in the client repository is a lead): (1) a merge-base read (`CONFLICT` for unrelated histories,
-  criss-cross tie-break stated); (2) a blame read on `RepositoryReader` with `BINARY_FILE` and `RANGE_REFUSED`;
-  (3) `WorktreeStatus` with `conflicting` as its own set and `ignored` on request; (4) a commit of an explicit path
-  set with its refusals; (5) `snapshot` with `SYMLINK` and `GITLINK` kinds and a path prefix; (6) `readFile` on any git
-  directory, bare or not, and the outcomes `NO_COMMON_ANCESTOR`, `BINARY_FILE`, `RANGE_REFUSED`, `PATH_NOT_FOUND`,
-  `UNAVAILABLE`. `doc/clients/pm-mcp-core.adoc` names such gaps as requests to this repository. They are features, not
-  defects, so the `consolidating` profile does not make them deliverables of an existing plan; the operator staged
-  them as **PLAN-25-git-core-client-gaps** on 2026-12-13 ("all as proposed"): WS-02, one container plan of `git-core`,
-  six deliverables, no open dependency, overlapping PLAN-21 on `git-core`.
-  **Retired 2026-12-22:** PLAN-25 shipped all seven requests (#199, landings/PLAN-25.md); the client deletes its local
-  operations in its own repository.
-> ↪ Archived to history.md § "PLAN-03: the requirement lines that needed the owner's word (Watch, closed 2026-12-21)" — GDR-STORE-13 carries the Source line (#179)
-- **Audit-Notary still names `anchor.releases`** (`doc/specification/configuration.adoc:163`): the key is now
-  `anchor.versions` and the old one is ignored silently, so an `anchor.releases: false` anchors every version.
-  **Re-read 2026-12-16 (handle-open item 8, `cuioss/Audit-Notary` at `0c100d1`, read only):** still there, now at
-  `doc/specification/configuration.adoc:242` and `:742`, listed as a library key that is "not configurable" and keeps its
-  library default. The library key is `anchor.versions` (`StoreConfiguration.java:78`). So the harm is a document naming a
-  key that does not exist, not a silently ignored setting an installation could reach.
-  **Decided 2026-12-16 (orchestrator, handle-open item 8, proposal 1, confidence 70 against the operator's per-run threshold of 70):**
-  one combined note for Audit Notary was drafted at `.plan/temp/audit-notary-carry-2026-12-16.md` (answer (c), the
-  `writer.schedules()` call change, this key); the operator carries it; nothing is written into the other repository.
+Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1333-1452`.
+
+- **Audit-Notary names `anchor.releases`** (`doc/specification/configuration.adoc:242`, `:742`, read at `0c100d1`); the
+  library key is `anchor.versions` (`StoreConfiguration.java:78`). Note drafted at `.plan/temp/audit-notary-carry-2026-12-16.md`
+  (answer (c), the `writer.schedules()` call change, this key); nothing is written into the other repository.
+  (history.md:1353-1362)
   [keep: owed_outside — the operator carries the note to Audit Notary]
-- **`ConcurrentWritersTest` still flakes** (fixture teardown, PLAN-22 candidate 005; lesson `2026-11-22-21-001`).
+- **`ConcurrentWritersTest` still flakes** (fixture teardown; lesson `2026-11-22-21-001`). (history.md:1363-1364)
   [keep: open_item — cause unknown, no plan carries it]
-- **Work from PLAN-18 without a deliverable** (operator): GDR-STORE-25 (draft search), GDR-DIR-15 (tags on catalog
-  entries) and the own tag write for bound entries (GDR-DIR-12). PLAN-19 holds six of six; the choice is a new plan or
-  a PLAN-19 over the cap. Decide before PLAN-19 is emitted.
-  **Decided 2026-12-16 (operator, handle-open item 9, proposal 1):** GDR-STORE-25 (draft search) became **deliverable 6 of
-  PLAN-20** (appended in the same act, PLAN-20 now 6 of 6; surface +4 entries in `git-store`, no overlap); GDR-DIR-15
-  and the own tag write of a bound entry became the new staged plan **PLAN-26** (WS-07, `tags-on-catalog-entries`, three
-  deliverables, depends on PLAN-19). The requirement NOTE lines that say "implemented by PLAN-19" change when the
-  plans ship (on the owner's word given here).
+- **Work from PLAN-18:** GDR-STORE-25 (draft search) is deliverable 6 of PLAN-20; GDR-DIR-15 and the own tag write of a
+  bound entry (GDR-DIR-12) are PLAN-26; the requirement NOTE lines change when the plans ship. (history.md:1365-1373)
   [keep: open_item — retire when PLAN-20 and PLAN-26 ship]
-- **Rotation: signatures of the moved catalog history** (landings/PLAN-18.md M2): ADR-0012 and GDR-GEN-8 move the
-  catalog history into `content` by a rewrite that loses its signatures, and say nothing about verification there or
-  about author names. Retire when the later rotation plan, outside this epic, has decided it.
-  [keep: open_item — undecided, no plan in this epic]
-> ↪ Archived to history.md § "PLAN-01: owner questions from PLAN-01's landing (Watch, closed 2026-12-21 by PLAN-07)" — PLAN-07 shipped and delivered the refusal order; the other four questions were decided 2026-12-16 (the lock-directory race stays the Watch below)
-- **The JGit 7.8.1 lock-directory race on a shared `refs/drafts/<pseudonym>/` directory** (PLAN-01 landing, follow-up 5):
-  in principle an `IOException` instead of `LOCK_FAILURE`. Not reproduced, no plan carries it; `ConcurrentWritersTest`'s
-  flake is the nearest symptom and has an unknown cause.
+- **Rotation: signatures of the moved catalog history** (PLAN-18 M2): ADR-0012 and GDR-GEN-8 move the catalog history
+  into `content` by a rewrite that loses its signatures; nothing says how it is verified there. (history.md:1374-1377)
+  [keep: open_item — undecided; the later rotation plan, outside this epic, decides it]
+- **JGit lock-directory race on a shared `refs/drafts/<pseudonym>/` directory:** in principle an `IOException` instead of
+  `LOCK_FAILURE`; not reproduced. (history.md:1379-1382)
   [keep: open_item — unreproduced; retire on a reproduction or a JGit fix]
-
-> ↪ Archived to history.md § "PLAN-04: GDR-FORMS-13 and the person check go beyond the owner's Q3 (Watch, closed 2026-12-21)" — the design source phrase carries the confirmation (#180)
-> ↪ Archived to history.md § "PLAN-06: PLAN-06 went beyond the owner's word in three places (Watch, closed 2026-12-21)" — GDR-STORE-3 carries the Source line (#177)
-> ↪ Archived to history.md § "PLAN-03: pseudonym() of a pair without an entry (Watch, closed 2026-12-21 by PLAN-07)" — PLAN-07 shipped the refusal; its effect on Audit Notary's callers is the Watch "PLAN-07 went beyond its spec" below
-- **Descriptor contracts D6 and D7 have no plan** (finding `data-contracts-ingestion-2026-12-14-001`): an advisory
-  schema compatibility report (breaking `required`, property, enum and state changes between two revisions of a kind;
-  a person decides, nothing is migrated per Q36) and a personal-data keyword (`"gdr-personal": true`, kept out of
-  listings and logs, listed for an erasure request; the owner's data-protection decision). Stage them after PLAN-14 and
-  PLAN-16, or record them in `owner-register.md`. D10 is owed an answer to Audit Notary (PLAN-15 carries the question).
-  **Decided 2026-12-16 (orchestrator, handle-open item 12, on the operator's word "decide everywhere you have a
-  recommendation"; confidence 60):** D6 and D7 are recorded in `owner-register.md` as owed facts and not staged: no plan
-  has room (PLAN-14 to PLAN-16 are 6 of 6 or full) and D7's form is a data-protection decision of the owner. D10 stays
-  owed to Audit Notary's inbox, carried by the operator beside the other three items
-  (`.plan/temp/audit-notary-carry-2026-12-16.md` does not yet list it).
+- **Descriptor contracts D6, D7 have no plan** (`data-contracts-ingestion-2026-12-14-001`): D6, an advisory schema
+  compatibility report between two revisions of a kind; D7, a personal-data keyword `"gdr-personal": true`. Recorded in
+  `owner-register.md`, not staged. D10 (the `kinds.yaml` `x-` question; PLAN-15 carries it) is owed as an answer to
+  Audit Notary's inbox, carried by the operator; the carry note does not yet list it. (history.md:1387-1397)
   [keep: owed_outside — the owner decides whether to build D6 and D7; D10 answer owed to Audit Notary]
-
-- **PLAN-23 went beyond the owner's word in three places** (landings/PLAN-23.md L1-1, L1-2, 2026-12-15): the store refuses to
-  push a commit of its own that it would hold (GDR-STORE-26 says itself that it is no owner decision), the edit of
-  `general.adoc` and `git-core/doc/design.adoc` that makes `InCoreMerger.merge` return `FAILED` for trees the merger
-  refuses (a behaviour change from a throw; the operator chose it in the plan, not in the ledger), and the breaking
-  move of `fetchPeriodically` and `anchorPeriodically` to `StoreSchedules`. The operator carries two things to Audit
-  Notary: the answer to question (c) (the store holds the branch before the offender; `usage.adoc`) and the call change.
-  **Decided 2026-12-16 (operator, handle-open item 3, proposal 1): all three stand as the owner's decisions.** Follow-up named:
-  the `Source:` note of GDR-STORE-26 (`doc/requirements/git-store.adoc:387-390`) still says the push refusal "is not one of
-  those decisions" and now needs the confirmation of 2026-12-16 (a requirement line; not edited, awaiting the operator).
-  **Done 2026-12-21:** the `Source:` note of GDR-STORE-26 says "The owner confirmed it on 2026-12-16." (#177, `fc7b5881`); only the
-  Audit Notary carry stays owed.
-  [keep: owed_outside — the operator carries answer (c) and the call change `writer.schedules().fetchPeriodically(...)` / `.anchorPeriodically(...)` to Audit Notary; the GDR-STORE-26 note is done]
-- **PLAN-17's index failure handling is the owner's design, and costs two things** (landings/PLAN-17.md L3-1, L3-2, L1-3):
-  a refresh that throws publishes nothing, so k new failing documents freeze the index and the listeners for k operations,
-  each throwing to the author of an unrelated, already pushed write; and a recorded document is skipped silently while its
-  blob ids are unchanged, so a transient contributor failure stays until the content changes or the index is reopened.
-  Documented in `IndexContributor` and accepted as limit 4; no deliverable is staged. The operator decides: accept, or stage
-  a bound on the freeze, a retry on a new commit of the source, and a log line for the skipped document.
-  **Decided 2026-12-16 (operator, handle-open item 1, proposal 1):** the freeze of k operations stays (it follows from the
-  no-broad-catch rule and the per-document decision); the permanent skip becomes **deliverable 6 of PLAN-11** (a new commit
-  of the source retries the document once; one WARN names a skipped document), appended in the same act (PLAN-11 now 6 of 6).
-  **Retired 2026-12-22:** PLAN-11 shipped deliverable 6 (#204); its retry on every commit opened L3-1, which PLAN-28 carries.
-- **A lock-order cycle between a subscription lock and the index lock is not shown** (landings/PLAN-17.md L3-3):
-  `ListenerDispatch.java:496` takes the subscription lock blocking inside `StoreEvents.emit` while a listener holding it may
-  wait for the index lock, and a contributor that fetches holds the index lock and emits. Needs a run to show.
-  **Routed 2026-12-16 (orchestrator, second handle-open, confidence 60):** an inbound note in PLAN-11's spec: the plan that
-  edits `StoreIndex` tries to show the cycle with a timed test and reports the result; no locking change without a shown cycle.
-  **Retired 2026-12-22:** the cycle was real (both threads parked after 41 s) and #204 fixed it: a thread that holds the
-  lock of the indexes never waits for the lock of a subscription (`StoreIndexTest.listenerAndContributorThatFetchDoNotDeadlock`).
-- **`Rfc3161ObtainTest.shouldNeverRenderToken` of `git-timestamp` is flaky** (landings/PLAN-11.md, run finding 8): one local
-  run failed with a `ConcurrentModificationException` in `logTexts`, which iterates the live record list of the test log
-  handler while a mock-server thread logs; `AGENTS.md` asks for `List.copyOf`. No plan claims `git-timestamp` tests; fold
-  into the next plan that touches them.
+- **PLAN-23 beyond the owner's word:** all three points stand as the owner's decisions (2026-12-16). Owed: the Audit Notary
+  carry of answer (c) and the call change `writer.schedules().fetchPeriodically(...)` / `.anchorPeriodically(...)`.
+  (history.md:1399-1410)
+  [keep: owed_outside — the operator carries answer (c) and the call change to Audit Notary]
+- **`Rfc3161ObtainTest.shouldNeverRenderToken` is flaky** (PLAN-11 run finding 8): `logTexts` iterates the live log record
+  list while a mock-server thread logs (`Rfc3161ObtainTest.java:151-153`); `AGENTS.md` asks for `List.copyOf`. No plan
+  claims `git-timestamp` tests. (history.md:1428-1432)
   [keep: open_item — retire when a plan copies the list]
-
-- **PLAN-07 went beyond its spec, and four points are the owner's** (landings/PLAN-07.md, 2026-12-21; none is a blocker):
-  (1) the requirement GDR-DIR-17 (`doc/requirements/git-directory.adoc:318`) still says "losslessly" while the image
-  strips location and camera metadata and a JPEG loses the JFIF thumbnail (the owner's decisions of 2026-12-20): the
-  requirement line needs the owner's word, a documentation edit, not made. (2) Two new `@SuppressWarnings("java:S107")`
-  at `GitPersonDirectory.java:1361` and `:2865` (the base had none): the owner's call, against the rule that a
-  suppression is no workaround. (3) The public `PersonEntry.Member` record grew from 3 to 6 components
-  (`PersonEntry.java:64`) and `StoreWriter.discardDraft` is new public API (`StoreWriter.java:285`): both are in the
-  consumers' contract, neither is in the spec. (4) The refusal of `pseudonym` without an entry breaks a caller that wrote
-  between `login` and `create`/`bind`; the application flow of Audit Notary was not read.
-  **Answered 2026-12-21 (operator: "all ok"):** (1) to (4) stand as delivered. Follow-up named: the GDR-DIR-17 text
-  "losslessly" no longer matches what the owner accepted (a requirement line, not edited, presented with the dated
-  confirmation notes); the Audit Notary read of (4) stays with the carry note.
-  **Done 2026-12-21:** GDR-DIR-17 now states what the module keeps and removes of a JPEG (#181, `7317207b`).
-  [keep: owed_outside — the Audit Notary read of (4); the GDR-DIR-17 wording is done]
-- **pm-mcp-core asks for an optional credential on `GitFetchCommitInput`** (`pm-mcp-core-providers-001`, archived
-  2026-12-21; observed, no plan staged): PLAN-25 is 6 of 6, so a seventh deliverable or a new plan is the operator's
-  decision.
-  **Decided 2026-12-21 (operator: "make it seventh"):** deliverable 7 of PLAN-25 (see Decisions).
-  [keep: open_item — retire when PLAN-25 ships]
-
+- **PLAN-07 beyond its spec:** answered "all ok" 2026-12-21. Owed: the read of Audit Notary's application flow for the
+  refusal of `pseudonym` without an entry (a caller writing between `login` and `create`/`bind` breaks).
+  (history.md:1434-1447)
+  [keep: owed_outside — the Audit Notary read of point (4)]
+- Closed: archived pointers (history.md:1335-1337, 1352, 1378, 1384-1386); the change requests of pm-mcp-core's client plan, shipped by PLAN-25
+  #199 (history.md:1338-1351); PLAN-17 index failure handling and the lock-order cycle, fixed by #204, follow-on PLAN-28
+  (history.md:1411-1427); the pm-mcp-core credential on `GitFetchCommitInput`, shipped as deliverable 7 of PLAN-25 #199
+  (history.md:1448-1452).
 
 <!-- condensed: history.md -->
