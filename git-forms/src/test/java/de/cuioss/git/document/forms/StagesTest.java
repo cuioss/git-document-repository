@@ -166,7 +166,7 @@ class StagesTest {
 
         assertAll(
                 () -> assertEquals(new DocumentEntry("review", null, Map.of("triage", StageStatus.COMPLETED,
-                                "assessment", StageStatus.NOT_APPLICABLE, "response", StageStatus.OPEN), Map.of(),
+                                        "assessment", StageStatus.NOT_APPLICABLE, "response", StageStatus.OPEN), Map.of(),
                                 Set.of(), Set.of(), List.of()), entry,
                         "the state and the statuses, no other data"),
                 () -> assertEquals(List.of("triage", "assessment", "response"),

@@ -193,7 +193,7 @@ class DocumentSearchTest {
 
     /** The search of the items over a fresh writer on the remote, its index and the catalogs. */
     private record Search(DocumentTransitionsTest.Fixture fixture, StoreIndex<DocumentEntry> index,
-            DocumentIndex documents) implements AutoCloseable {
+    DocumentIndex documents) implements AutoCloseable {
 
         StoreResult<List<DocumentIndex.Hit>> find(DocumentQuery query) {
             return documents.find(query);
@@ -455,7 +455,7 @@ class DocumentSearchTest {
 
             assertAll(
                     () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "documents: " + COLLECTION + "/"
-                            + mismatched.id() + ": " + DocumentIndex.TAGS_UNKNOWN), byTag,
+                                    + mismatched.id() + ": " + DocumentIndex.TAGS_UNKNOWN), byTag,
                             "its tag fields cannot be told, so no tag search is complete"),
                     () -> assertEquals(sorted(tagged, mismatched), byState, "a search without tags reads its state"));
         }
@@ -476,7 +476,7 @@ class DocumentSearchTest {
 
             assertAll(
                     () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, "documents: " + COLLECTION + "/"
-                            + key.id() + ": " + DocumentIndex.HISTORY_UNREADABLE), result,
+                                    + key.id() + ": " + DocumentIndex.HISTORY_UNREADABLE), result,
                             "the clone does not hold the indexed commit"),
                     () -> assertEquals(List.of(key), readable, "over the clone of the index it is due"));
         }
@@ -531,10 +531,10 @@ class DocumentSearchTest {
     void construction(@Remote LocalRemote remote) {
         DocumentTransitionsTest.seedMain(remote);
         var elsewhere = DocumentTransitionsTest.defined(new Kind("memo", "archive", "memos",
-                "schemas/note.schema.json", "templates/plain.adoc.tpl", "workflows/note.yaml", null), notes().schema(),
+                        "schemas/note.schema.json", "templates/plain.adoc.tpl", "workflows/note.yaml", null), notes().schema(),
                 notes().workflow(), template());
         var sameCollection = DocumentTransitionsTest.defined(new Kind("memo", "register", "annotations",
-                "schemas/note.schema.json", "templates/plain.adoc.tpl", "workflows/note.yaml", null), notes().schema(),
+                        "schemas/note.schema.json", "templates/plain.adoc.tpl", "workflows/note.yaml", null), notes().schema(),
                 notes().workflow(), template());
         var catalogs = new TestCatalogs();
         try (var search = open(remote, catalogs)) {
