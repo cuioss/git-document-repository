@@ -1,0 +1,312 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.forms;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.forms.CloneReader.ReadFailure;
+import de.cuioss.git.document.forms.VersionHistory.Saved;
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.SaveStep;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The rules of a workflow that hold for the commit a call saves, whoever else writes meanwhile: the frozen state
+ * (GDR-FORMS-17), the reviewed commit (GDR-FORMS-19), the persons a performer must differ from (GDR-FORMS-20) and the
+ * right of the state for changed content (GDR-FORMS-5). {@link TransitionRunner} applies them to the clone before
+ * anything is written, so a call that breaks one is refused before the verifier is called, and {@link TransitionStep}
+ * applies them again to every attempt of the save, against the tip the attempt commits on: a document another writer
+ * froze, a branch that moved on, a commit another call added or a draft written since the first check refuses the
+ * attempt, and nothing is saved.
+ * <p>
+ * A detail names the rule, never a pseudonym, a commit, a state or a value (GDR-NFR-3). An I/O failure of the clone
+ * is the passed-on {@link GitOutcome#FAILED}, its detail naming the kind of failure only.
+ */
+final class TransitionGuards {
+
+    /** The detail of a write to a document or entry whose state is frozen. */
+    static final String FROZEN = "document: frozen";
+
+    /** The detail of a reviewed transition whose branch no longer points at the reviewed commit. */
+    static final String TIP_MOVED = "review: the branch has moved since the reviewed commit";
+
+    /** The detail of a reviewed transition that would save content of its own. */
+    static final String OWN_CONTENT = "review: the call saves content of its own";
+
+    /** The detail of a reviewed commit that is no full commit id. */
+    static final String NOT_A_COMMIT_ID = "review: not a full commit id";
+
+    /** The detail of a reviewed commit passed to a transition that writes no commit. */
+    static final String NOT_REVIEWABLE = "review: not for the mechanism intermediate-save";
+
+    /** The detail of a transition whose performer the rule {@code distinct-from} names. */
+    static final String SAME_PERSON = "distinct-from: the performer wrote a commit the transition names";
+
+    /** The detail of a transition distinct from the editors that would save content of its own. */
+    static final String EDITOR_CONTENT = "distinct-from: the call saves content of its own";
+
+    /** The detail of a call whose draft received content after the right of the state was left unasked. */
+    static final String DRAFT_CONTENT = "draft: content written during the call";
+
+    private static final int COMMIT_ID_LENGTH = 40;
+
+    private final Workflow workflow;
+    private final VersionHistory history;
+    private final CloneReader clone;
+    private final DocumentLayout layout;
+    private final boolean numbered;
+
+    /**
+     * Creates the rules of a kind.
+     *
+     * @param workflow the workflow of the kind
+     * @param history  the commits of a document since its last version
+     * @param clone    the reader of the writer's bare clone
+     * @param layout   the layout of the kind
+     * @param numbered whether the kind is numbered, so its entries share a branch
+     */
+    TransitionGuards(Workflow workflow, VersionHistory history, CloneReader clone, DocumentLayout layout,
+            boolean numbered) {
+        this.workflow = workflow;
+        this.history = history;
+        this.clone = clone;
+        this.layout = layout;
+        this.numbered = numbered;
+    }
+
+    /**
+     * A refusal of a rule.
+     *
+     * @param outcome the outcome
+     * @param detail  the detail, naming the rule only
+     */
+    record Refused(FormsResult.Outcome outcome, String detail) {
+
+        /** The refusal as a result of another type. */
+        <T> FormsResult<T> result() {
+            return new FormsResult<>(outcome, null, detail);
+        }
+    }
+
+    /**
+     * The frozen state (GDR-FORMS-17).
+     *
+     * @param state the state of the document or entry on the tip
+     * @return {@link FormsOutcome#DOCUMENT_FROZEN} for a state marked {@code frozen}, else empty
+     */
+    Optional<Refused> frozen(String state) {
+        return workflow.isFrozen(state) ? Optional.of(new Refused(FormsOutcome.DOCUMENT_FROZEN, FROZEN))
+                : Optional.empty();
+    }
+
+    /**
+     * The form of the reviewed commit of a call (GDR-FORMS-19).
+     *
+     * @param reviewed  the id the caller passed, or {@code null}
+     * @param mechanism the mechanism of the transition
+     * @return the passed-on {@link StoreOutcome#MALFORMED} for an id that is no full commit id, and for one passed to
+     *         a transition on {@code intermediate-save}, which writes no commit; else empty
+     */
+    static Optional<Refused> reviewedForm(@Nullable String reviewed, Mechanism mechanism) {
+        if (reviewed == null) {
+            return Optional.empty();
+        }
+        var malformed = new FormsResult.PassedOn(StoreOutcome.MALFORMED);
+        if (!isCommitId(reviewed)) {
+            return Optional.of(new Refused(malformed, NOT_A_COMMIT_ID));
+        }
+        return mechanism == Mechanism.INTERMEDIATE_SAVE ? Optional.of(new Refused(malformed, NOT_REVIEWABLE))
+                : Optional.empty();
+    }
+
+    /**
+     * Whether a text has the form of a full commit id: 40 hexadecimal digits in lower case.
+     *
+     * @param text the text
+     * @return whether it has that form
+     */
+    static boolean isCommitId(String text) {
+        return text.length() == COMMIT_ID_LENGTH && text.chars().allMatch(TransitionGuards::isHexDigit);
+    }
+
+    private static boolean isHexDigit(int character) {
+        return character >= '0' && character <= '9' || character >= 'a' && character <= 'f';
+    }
+
+    /**
+     * The rules of one attempt of a save, applied once its file is merged.
+     *
+     * @param call    the transition or stage operation
+     * @param attempt the attempt
+     * @param changed whether the attempt writes changed content ({@link ContentChange})
+     * @return the refusal of the first rule the attempt breaks, or empty
+     */
+    Optional<Refused> attempt(TransitionCall call, SaveStep.Attempt attempt, boolean changed) {
+        if (changed && call.contentUnchecked()) {
+            return Optional.of(new Refused(
+                    new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)), DRAFT_CONTENT));
+        }
+        @Nullable String reviewed = call.change().reviewedCommitId();
+        @Nullable String tip = attempt.tip();
+        try {
+            if (reviewed != null) {
+                if (changed) {
+                    return Optional.of(new Refused(FormsOutcome.CHANGED_SINCE_REVIEW, OWN_CONTENT));
+                }
+                if (tip == null || !unchangedSince(call.key(), reviewed, tip)) {
+                    return Optional.of(new Refused(FormsOutcome.CHANGED_SINCE_REVIEW, TIP_MOVED));
+                }
+            }
+            return samePerson(call.transition(), call.pseudonym(), call.key(), tip, changed);
+        } catch (ReadFailure e) {
+            return Optional.of(readFailed(e));
+        }
+    }
+
+    /**
+     * Whether a tip still holds what a reviewer saw (GDR-FORMS-19): the tip is the reviewed commit. The branch of a
+     * numbered kind is shared by its entries, so there the tip may have moved on with the saves of other entries: the
+     * reviewed commit must be in its history and the directory of the entry hold the same files at both.
+     *
+     * @param key      the document or entry
+     * @param reviewed the full id of the commit the reviewer saw
+     * @param tip      the full id of the tip
+     * @return whether the tip holds the reviewed state
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    boolean unchangedSince(DocumentKey key, String reviewed, String tip) {
+        if (tip.equals(reviewed)) {
+            return true;
+        }
+        if (!numbered || !clone.holdsCommit(reviewed) || !clone.contains(tip, reviewed)) {
+            return false;
+        }
+        return sameDirectory(key, reviewed, tip);
+    }
+
+    /**
+     * Whether the clone shows that a branch moved on from what a reviewer saw: the reviewed commit is in the history
+     * of the tip and the tip no longer holds the reviewed state. A clone that does not hold the reviewed commit, or
+     * whose tip is behind it, decides nothing: the save then decides against the tip it commits on.
+     *
+     * @param key      the document or entry
+     * @param reviewed the full id of the commit the reviewer saw
+     * @param tip      the full id of the tip of the clone, or {@code null} for an absent branch
+     * @return {@link FormsOutcome#CHANGED_SINCE_REVIEW} when the clone shows the move, else empty
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<Refused> movedOn(DocumentKey key, String reviewed, @Nullable String tip) {
+        boolean moved = tip != null && !tip.equals(reviewed) && clone.holdsCommit(reviewed)
+                && clone.contains(tip, reviewed) && !unchangedSince(key, reviewed, tip);
+        return moved ? Optional.of(new Refused(FormsOutcome.CHANGED_SINCE_REVIEW, TIP_MOVED)) : Optional.empty();
+    }
+
+    /**
+     * Whether a resumed finalize finalizes what a reviewer saw (GDR-FORMS-19): the commit that entered the state was
+     * saved onto the reviewed state, and the tip holds the document or entry as that commit does.
+     *
+     * @param key      the document or entry
+     * @param reviewed the full id of the commit the reviewer saw
+     * @param entering the full id of the commit that entered the state the finalize leads to
+     * @param tip      the full id of the tip the resumed finalize is pinned to
+     * @return {@link FormsOutcome#CHANGED_SINCE_REVIEW} when it does not, else empty
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<Refused> resumesReviewed(DocumentKey key, String reviewed, String entering, String tip) {
+        Optional<String> saved = clone.firstParent(entering);
+        boolean held = saved.isPresent() && unchangedSince(key, reviewed, saved.get())
+                && (entering.equals(tip) || numbered && sameDirectory(key, entering, tip));
+        return held ? Optional.empty() : Optional.of(new Refused(FormsOutcome.CHANGED_SINCE_REVIEW, TIP_MOVED));
+    }
+
+    private boolean sameDirectory(DocumentKey key, String one, String other) {
+        String directory = directory(key);
+        return clone.savedCommit(one).blobIds(directory).equals(clone.savedCommit(other).blobIds(directory));
+    }
+
+    /**
+     * The persons the performer of a transition must differ from (GDR-FORMS-20, {@link Transition.Distinct}), read
+     * from the commits of the document or entry since its last version ({@link VersionHistory}). A commit that carries
+     * the id of the performed transition itself does not count among the editors: it is the save of an earlier call of
+     * that transition, such as the unfinished finalize a retry resumes, which changed no content.
+     *
+     * @param transition the performed transition
+     * @param pseudonym  the pseudonym of the performer
+     * @param key        the document or entry
+     * @param tip        the full id of the tip the commits are read from, or {@code null} for an absent tip
+     * @param changed    whether the call saves changed content, which makes its performer an editor
+     * @return {@link FormsOutcome#SAME_PERSON} when the rule names the performer; the passed-on outcome of a history
+     *         that cannot be read; else empty
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<Refused> samePerson(Transition transition, String pseudonym, DocumentKey key, @Nullable String tip,
+            boolean changed) {
+        Transition.Distinct distinct = transition.distinct();
+        if (!distinct.declared()) {
+            return Optional.empty();
+        }
+        if (distinct.editors() && changed) {
+            return Optional.of(new Refused(FormsOutcome.SAME_PERSON, EDITOR_CONTENT));
+        }
+        FormsResult<List<Saved>> read = history.since(key, directory(key), tip);
+        if (!read.isOk()) {
+            return Optional.of(new Refused(read.outcome(), Objects.requireNonNull(read.detail())));
+        }
+        return names(transition, pseudonym, Objects.requireNonNull(read.value()))
+                ? Optional.of(new Refused(FormsOutcome.SAME_PERSON, SAME_PERSON)) : Optional.empty();
+    }
+
+    /**
+     * Whether the {@code distinct-from} of a transition names a person among commits (GDR-FORMS-20): the person is
+     * the {@code Actor} of the newest commit that carries one of the listed transition ids, or, with
+     * {@value Transition.Distinct#EDITORS}, of any commit that does not carry the id of the transition itself.
+     *
+     * @param transition the performed transition
+     * @param pseudonym  the pseudonym of its performer
+     * @param commits    the commits of the document or entry since its last version, newest first
+     * @return whether the rule names the performer
+     */
+    static boolean names(Transition transition, String pseudonym, List<Saved> commits) {
+        Transition.Distinct distinct = transition.distinct();
+        boolean named = distinct.transitions().stream().anyMatch(id -> commits.stream()
+                .filter(saved -> saved.transitions().contains(id)).findFirst()
+                .filter(saved -> saved.actors().contains(pseudonym)).isPresent());
+        return named || distinct.editors() && commits.stream()
+                .anyMatch(saved -> !saved.transitions().contains(transition.id())
+                        && saved.actors().contains(pseudonym));
+    }
+
+    /**
+     * The refusal of an I/O failure while reading the clone.
+     *
+     * @param failure the failure
+     * @return the passed-on {@link GitOutcome#FAILED}, its detail naming the kind of failure only
+     */
+    static Refused readFailed(ReadFailure failure) {
+        return new Refused(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.FAILED)),
+                "read: " + failure.getCause().getClass().getSimpleName());
+    }
+
+    private String directory(DocumentKey key) {
+        return Objects.requireNonNull(layout.directory(key.id()).value(), "a key holds a valid name segment");
+    }
+}

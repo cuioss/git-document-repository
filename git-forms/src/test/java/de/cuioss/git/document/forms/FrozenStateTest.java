@@ -1,0 +1,303 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.forms;
+
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.savedThrough;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
+import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
+import static de.cuioss.git.document.forms.IntegrityFixtures.REVIEWER;
+import static de.cuioss.git.document.forms.IntegrityFixtures.WORKFLOW;
+import static de.cuioss.git.document.forms.IntegrityFixtures.complete;
+import static de.cuioss.git.document.forms.IntegrityFixtures.perform;
+import static de.cuioss.git.document.forms.IntegrityFixtures.performed;
+import static de.cuioss.git.document.forms.IntegrityFixtures.refused;
+import static de.cuioss.git.document.forms.IntegrityFixtures.submitted;
+import static de.cuioss.git.document.forms.IntegrityFixtures.summary;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import de.cuioss.git.document.forms.DocumentTransitions.Result;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.Ulid;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.ObjectId;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The frozen state of a workflow (GDR-FORMS-17) against a {@code git-testing} local remote: a document finalized into
+ * a state marked {@code frozen: true} takes no transition, no draft write, no stage operation and no attached file,
+ * each refused as {@link FormsOutcome#DOCUMENT_FROZEN} with nothing written; the refusal holds for a save whose
+ * branch a frozen finalize reached while the call ran; the query of the possible transitions reports the state as
+ * frozen; and the workflow file accepts the mark only where a frozen state can be entered and never left.
+ * <p>
+ * The workflows, the outcome and its detail are the contract and kept as literals; ULIDs are generated.
+ */
+@EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
+@DisplayName("DocumentTransitions, the frozen state (GDR-FORMS-17)")
+class FrozenStateTest {
+
+    private static final Result FROZEN = refused(FormsOutcome.DOCUMENT_FROZEN, "document: frozen");
+
+    /** The states and transitions of a staged workflow whose {@code release} enters a frozen state. */
+    private static final String STAGED = """
+            states: [draft, review, { name: released, finalized: true, frozen: true }]
+            transitions:
+              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
+              - { id: submit,  from: draft,  to: review,   mechanism: save }
+              - { id: release, from: review, to: released, mechanism: finalize, step-up: false }
+            """;
+
+    @TempDir
+    Path temp;
+
+    private Fixture staged(LocalRemote remote) {
+        var fixture = DocumentTransitionsTest.open(temp, remote,
+                StageOperationsTest.definition(StageOperationsTest.workflow(STAGED, false)),
+                new TestSigning(Integer.MAX_VALUE));
+        value(fixture.writer().fetch());
+        return fixture;
+    }
+
+    /** The files of the tip of the working branch of a document with another state in its file. */
+    private static Map<String, byte[]> inState(LocalRemote remote, DocumentKey key, String state) {
+        Map<String, byte[]> moved = new LinkedHashMap<>();
+        files(remote.repository(), StoreReferences.target(key)).forEach((path, content) -> moved.put(path,
+                bytes(content)));
+        moved.put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("A title", "owner", state));
+        return moved;
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-17: a document finalized into a frozen state refuses every transition, nothing written")
+    void frozenDocumentRefusesEveryTransition(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW)) {
+            submitted(fixture, key);
+            var released = performed(perform(fixture, REVIEWER, key, "release"));
+            var saved = tip(remote.repository(), target);
+            var main = tip(remote.repository(), StoreReferences.MAIN);
+
+            var noted = fixture.perform(AUTHOR, ATTESTATION, key, "note", List.of(summary(key, "Changed.\n")));
+            var edited = fixture.perform(AUTHOR, ATTESTATION, key, "edit", complete(key, "Second"));
+            var again = perform(fixture, REVIEWER, key, "release");
+            var unknown = perform(fixture, AUTHOR, key, "no-such-transition");
+
+            assertAll(
+                    () -> assertEquals(1, Objects.requireNonNull(released.version()).number(), "the version"),
+                    () -> assertEquals(FROZEN, noted, "a save transition with edits"),
+                    () -> assertEquals(FROZEN, edited, "a draft write"),
+                    () -> assertEquals(FROZEN, again, "the finalize that is complete"),
+                    () -> assertEquals(FROZEN, unknown, "a transition the workflow does not have"),
+                    () -> assertEquals(saved, tip(remote.repository(), target), "the working branch unchanged"),
+                    () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 2)), "no second version"),
+                    () -> assertTrue(files(fixture.bareClone(), value(StoreReferences.draft("p-author", key)))
+                            .values().stream().noneMatch(content -> content.contains("Second")),
+                            "the draft holds no edit of a refused call"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-17: the possible transitions of a frozen document: frozen, not editable, none")
+    void possibleOfFrozenDocument(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW)) {
+            submitted(fixture, key);
+            var inReview = fixture.transitions().possible(AUTHOR, key);
+            performed(perform(fixture, REVIEWER, key, "release"));
+
+            var possible = fixture.transitions().possible(AUTHOR, key);
+
+            assertAll(
+                    () -> assertEquals(FormsResult.ok(new PossibleTransitions("released", false, true, List.of())),
+                            possible, "frozen, not editable and no transition"),
+                    () -> assertEquals(List.of(false, true), List.of(Objects.requireNonNull(inReview.value()).frozen(),
+                            Objects.requireNonNull(inReview.value()).editable()), "a state that is not frozen"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-17: a save whose branch a frozen finalize reached during the call is DOCUMENT_FROZEN")
+    void concurrentSaveRacingFrozenFinalize(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        var inReview = commit(remote.repository(), target, Map.of(document, data("First", "owner", "review")), main);
+        var racing = TestPersons.caller("p-racing-save");
+        try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW)) {
+            value(fixture.writer().fetch());
+            // the lookups of the call are the resolution, the draft write and the save: before the save, after the
+            // state was read as review, the finalize of another writer reaches the branch
+            ObjectId[] released = new ObjectId[1];
+            TestPersons.beforeLookup(racing, 2, () -> released[0] = savedThrough(remote.repository(), target,
+                    "release", Map.of(document, data("First", "owner", "released")), inReview));
+
+            var result = fixture.perform(racing, ATTESTATION, key, "note", List.of(summary(key, "Too late.\n")));
+
+            assertAll(
+                    () -> assertEquals(FROZEN, result, "refused on the attempt, against the tip it commits on"),
+                    () -> assertEquals(released[0], tip(remote.repository(), target),
+                            "the frozen document as the finalize left it"));
+        } finally {
+            TestPersons.forget(racing);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-17: a stage operation on a frozen document is DOCUMENT_FROZEN, nothing written")
+    void stageOperationOnFrozenDocument(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = StageOperationsTest.seed(remote, key, "released",
+                StageOperationsTest.completed(Map.of("relevant", false)), null, null);
+        try (var fixture = staged(remote)) {
+            var reopened = fixture.transitions().reopen(AUTHOR, ATTESTATION, key, "triage",
+                    DocumentTransitions.Change.of(List.of(), "Reopen"));
+            var completed = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "response",
+                    DocumentTransitions.Change.of(List.of(), "Complete"));
+
+            assertAll(
+                    () -> assertEquals(FROZEN, reopened, "reopen, refused before anything is written"),
+                    () -> assertEquals(FROZEN, completed, "complete"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
+                            "no draft written"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-17: a stage operation whose branch a frozen finalize reached during the call is"
+            + " DOCUMENT_FROZEN")
+    void stageOperationRacingFrozenFinalize(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var inReview = StageOperationsTest.seed(remote, key, "review",
+                StageOperationsTest.completed(Map.of("relevant", false)), null, null);
+        var racing = TestPersons.caller("p-racing-stage");
+        try (var fixture = staged(remote)) {
+            // before the save of the operation, after its state was read as review and its draft written
+            ObjectId[] released = new ObjectId[1];
+            TestPersons.beforeLookup(racing, 2, () -> released[0] = savedThrough(remote.repository(), target,
+                    "release", inState(remote, key, "released"), inReview));
+
+            var reopened = fixture.transitions().reopen(racing, ATTESTATION, key, "triage",
+                    DocumentTransitions.Change.of(List.of(), "Reopen"));
+
+            assertAll(
+                    () -> assertEquals(FROZEN, reopened, "refused on the attempt"),
+                    () -> assertEquals(released[0], tip(remote.repository(), target),
+                            "the frozen document as the finalize left it"),
+                    () -> assertTrue(StageOperationsTest.hasCompletion(StageOperationsTest.partOnRemote(remote, key,
+                            "triage")), "the completion of the stage kept"));
+        } finally {
+            TestPersons.forget(racing);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-17: attach and detach on a frozen document are DOCUMENT_FROZEN, nothing read or written")
+    void attachmentsOnFrozenDocument(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = document();
+        var seeded = commit(remote.repository(), StoreReferences.target(key),
+                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "released")), main);
+        var content = bytes("an offer");
+        try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW)) {
+            value(fixture.writer().fetch());
+            var attachments = new Attachments(fixture.writer(), DocumentTransitionsTest.perDocument(),
+                    DocumentTransitionsTest.schema(), IntegrityFixtures.workflow(WORKFLOW), null);
+            var attachment = Objects.requireNonNull(Attachment.of(Ulid.next(),
+                    "offer.txt", "text/plain", content.length).value());
+
+            var attached = attachments.attach(AUTHOR, key, "offer.txt", "text/plain",
+                    new ByteArrayInputStream(content), content.length, "Attach");
+            var detached = attachments.detach(AUTHOR, key, attachment, "Detach");
+
+            assertAll(
+                    () -> assertEquals(FormsResult.of(FormsOutcome.DOCUMENT_FROZEN, "document: frozen"), attached,
+                            "attach"),
+                    () -> assertEquals(FormsResult.of(FormsOutcome.DOCUMENT_FROZEN, "document: frozen"), detached,
+                            "detach"),
+                    () -> assertNull(tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key))),
+                            "no draft written"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "nothing saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-17: frozen marks a finalized state that is entered on finalize and never left")
+    void frozenInTheWorkflowFile() {
+        var workflow = IntegrityFixtures.workflow(WORKFLOW);
+        assertAll(
+                () -> assertEquals(List.of(false, false, true, true),
+                        List.of(workflow.isFrozen("review"), workflow.isFrozen("approved"),
+                                workflow.isFrozen("released"), workflow.hasFrozenState()), "the marked state"),
+                () -> assertEquals(malformed(
+                                "workflows/w.yaml: states[1].frozen: only a finalized state is frozen"),
+                        parse(WORKFLOW.replace("- review", "- { name: review, frozen: true }")),
+                        "a state that is not finalized"),
+                () -> assertEquals(malformed("workflows/w.yaml: transitions[6].from: a frozen state"),
+                        parse(WORKFLOW.replace("from: approved, to: draft", "from: released, to: draft")),
+                        "a transition that leaves a frozen state"),
+                () -> assertEquals(malformed(
+                                "workflows/w.yaml: transitions[5].mechanism: a frozen state is entered on finalize"),
+                        parse(WORKFLOW.replace("to: released, step-up: false", "to: released, mechanism: save")),
+                        "a frozen state entered on save"),
+                () -> assertEquals(malformed("workflows/w.yaml: initial: a frozen state"),
+                        parse(WORKFLOW.replace("initial: draft", "initial: released")), "a frozen initial state"));
+    }
+
+    private static FormsResult<Boolean> malformed(String detail) {
+        return new FormsResult<>(new FormsResult.PassedOn(StoreOutcome.MALFORMED), null, detail);
+    }
+
+    private static FormsResult<Boolean> parse(String text) {
+        var parsed = Workflow.parse("workflows/w.yaml", bytes(text));
+        return parsed.isOk() ? FormsResult.ok(Boolean.TRUE) : new FormsResult<>(parsed.outcome(), null,
+                parsed.detail());
+    }
+}

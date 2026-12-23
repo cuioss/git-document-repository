@@ -135,6 +135,7 @@ final class TransitionStep implements SaveStep {
     private final Map<String, @Nullable Object> base;
     private final @Nullable Allocation allocation;
     private final @Nullable StageChecks stageChecks;
+    private final Guarded guarded;
 
     private @Nullable Captured captured;
     private @Nullable String allocated;
@@ -145,7 +146,6 @@ final class TransitionStep implements SaveStep {
     /**
      * Creates the step of one save.
      *
-     * @param transition   the transition
      * @param definition   the kind, whose id every attempt records and expects in the file (GDR-FORMS-15), its schema
      *                     and its workflow, of which the step reads the initial state
      * @param output       the output of the kind, which reads the data and regenerates the output
@@ -159,13 +159,16 @@ final class TransitionStep implements SaveStep {
      *                     which receives its running number on every attempt; {@code null} otherwise
      * @param stageChecks  the stage checks of the save for a kind whose workflow declares stages, with the stage
      *                     operation of a {@code complete} or {@code reopen}; {@code null} for a kind without stages
+     * @param guarded      the call and the rules that hold for the commit it saves ({@link TransitionGuards})
      */
-    // package-private, built at one site: the ten values are the independent inputs of one save, and a holder for
+    // package-private, built at one site: the values are the independent inputs of one save, and a holder for
     // them would only move the parameter list
     @SuppressWarnings("java:S107")
-    TransitionStep(Transition transition, Definition definition, OutputCheck output,
+    TransitionStep(Guarded guarded, Definition definition, OutputCheck output,
             LinkTargets links, PersonDirectory persons, String unit, String documentPath,
             Map<String, @Nullable Object> base, @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
+        this.guarded = guarded;
+        Transition transition = guarded.call().transition();
         this.transition = transition;
         this.kind = definition.kind().id();
         this.initialState = definition.workflow().initialState();
@@ -204,6 +207,10 @@ final class TransitionStep implements SaveStep {
         if (!current.isOk()) {
             return refuse(current.outcome(), Objects.requireNonNull(current.detail()), null);
         }
+        Optional<TransitionGuards.Refused> frozen = guarded.guards().frozen(Objects.requireNonNull(current.value()));
+        if (frozen.isPresent()) {
+            return refuse(frozen.get().outcome(), frozen.get().detail(), null);
+        }
         if (!transition.from().equals(current.value())) {
             return refuse(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE, null);
         }
@@ -212,6 +219,12 @@ final class TransitionStep implements SaveStep {
             return refuse(written.outcome(), Objects.requireNonNull(written.detail()), null);
         }
         byte[] content = Objects.requireNonNull(written.value());
+        String directory = Objects.requireNonNull(output.layout().directory(unit).value(), "a key is a name segment");
+        Optional<TransitionGuards.Refused> guard = guarded.guards().attempt(guarded.call(), attempt,
+                ContentChange.of(attempt, directory, documentPath, content));
+        if (guard.isPresent()) {
+            return refuse(guard.get().outcome(), guard.get().detail(), null);
+        }
         @Nullable Allocation numbering = allocation;
         if (numbering != null) {
             return allocate(attempt, numbering, content);
@@ -705,6 +718,15 @@ final class TransitionStep implements SaveStep {
         Optional<String> state = Reserved.state(data, initialState);
         return state.<FormsResult<String>>map(FormsResult::ok)
                 .orElseGet(() -> malformed(path + ": " + NO_STATE));
+    }
+
+    /**
+     * The call of a step with the rules that hold for the commit it saves.
+     *
+     * @param call   the transition or stage operation
+     * @param guards the rules of the kind, applied to every attempt
+     */
+    record Guarded(TransitionCall call, TransitionGuards guards) {
     }
 
     /**

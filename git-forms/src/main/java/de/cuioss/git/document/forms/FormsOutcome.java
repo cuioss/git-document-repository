@@ -71,5 +71,26 @@ public enum FormsOutcome implements FormsResult.Outcome {
      * (GDR-FORMS-5); the detail names the open stages by their configured names ({@code stages: open: <name>, <name>}),
      * never data, and nothing is written.
      */
-    STAGES_OPEN
+    STAGES_OPEN,
+
+    /**
+     * Document frozen: raised by every transition, stage operation, draft save and change of the attached files of a
+     * document or entry whose state on the tip is marked {@code frozen: true} (GDR-FORMS-17); checked on every attempt
+     * of a save against the tip it commits on, and nothing is saved. Only the resumption of the finalize that entered
+     * the state still runs.
+     */
+    DOCUMENT_FROZEN,
+
+    /**
+     * Changed since the review: raised by a transition performed with the commit its reviewer saw (GDR-FORMS-19) when
+     * the tip of the branch is no longer that commit, or when the call would save content of its own; the detail names
+     * the rule, never data, and nothing is saved.
+     */
+    CHANGED_SINCE_REVIEW,
+
+    /**
+     * Same person: raised by a transition that declares {@code distinct-from} (GDR-FORMS-20) when its performer wrote a
+     * commit the rule names since the last version; the detail names no pseudonym, and nothing is saved.
+     */
+    SAME_PERSON
 }

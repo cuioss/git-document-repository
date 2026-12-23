@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.util.List;
 import java.util.Objects;
 
 
@@ -31,7 +32,8 @@ import org.jspecify.annotations.Nullable;
  * {@link VerificationResult#VERIFIED}. A transition on {@link Mechanism#INTERMEDIATE_SAVE} keeps its state and never
  * requires identity verification. A transition that declares a {@code right} runs only after the {@link AccessCheck}
  * of the application returned {@link AccessResult#GRANTED} for it; the right is an opaque name the library never
- * interprets.
+ * interprets. A transition that declares {@code distinct-from} ({@link Distinct}, GDR-FORMS-20) is refused as
+ * {@link FormsOutcome#SAME_PERSON} for a performer the rule names.
  *
  * @param id        the id of the transition, unique within its workflow; written as the trailer {@code Transition} of
  *                  the commits of the transition
@@ -41,10 +43,12 @@ import org.jspecify.annotations.Nullable;
  * @param stepUp    whether the transition requires identity verification
  * @param right     the right a caller needs to perform the transition, or {@code null} for a transition open to every
  *                  caller
+ * @param distinct  the persons the performer must differ from, {@link Distinct#NONE} for a transition without
+ *                  {@code distinct-from}
  * @since 0.1
  */
 public record Transition(String id, String from, String to, Mechanism mechanism, boolean stepUp,
-@Nullable String right) {
+@Nullable String right, Distinct distinct) {
 
     /**
      * Checks the components.
@@ -55,21 +59,84 @@ public record Transition(String id, String from, String to, Mechanism mechanism,
      * @param mechanism the mechanism
      * @param stepUp    whether identity verification is required
      * @param right     the right, or {@code null}
+     * @param distinct  the persons the performer must differ from
      * @throws NullPointerException     if a component other than {@code right} is {@code null}
-     * @throws IllegalArgumentException if a transition on {@link Mechanism#INTERMEDIATE_SAVE} changes the state or
-     *                                  requires identity verification, or if {@code right} is blank
+     * @throws IllegalArgumentException if a transition on {@link Mechanism#INTERMEDIATE_SAVE} changes the state,
+     *                                  requires identity verification or declares {@code distinct-from}, or if
+     *                                  {@code right} is blank
      */
     public Transition {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(from, "from");
         Objects.requireNonNull(to, "to");
         Objects.requireNonNull(mechanism, "mechanism");
-        if (mechanism == Mechanism.INTERMEDIATE_SAVE && (stepUp || !from.equals(to))) {
+        Objects.requireNonNull(distinct, "distinct");
+        if (mechanism == Mechanism.INTERMEDIATE_SAVE && (stepUp || !from.equals(to) || distinct.declared())) {
             throw new IllegalArgumentException(
-                    "an intermediate-save keeps its state and requires no identity verification");
+                    "an intermediate-save keeps its state, requires no identity verification and names no person");
         }
         if (right != null && right.isBlank()) {
             throw new IllegalArgumentException("right: blank");
+        }
+    }
+
+    /**
+     * Creates a transition without {@code distinct-from}.
+     *
+     * @param id        the id
+     * @param from      the state left
+     * @param to        the state entered
+     * @param mechanism the mechanism
+     * @param stepUp    whether identity verification is required
+     * @param right     the right, or {@code null}
+     * @throws NullPointerException     if an argument other than {@code right} is {@code null}
+     * @throws IllegalArgumentException as the canonical constructor throws it
+     */
+    public Transition(String id, String from, String to, Mechanism mechanism, boolean stepUp,
+            @Nullable String right) {
+        this(id, from, to, mechanism, stepUp, right, Distinct.NONE);
+    }
+
+    /**
+     * The persons the performer of a transition must differ from (GDR-FORMS-20): the key {@code distinct-from} of the
+     * transition, a list of transition ids of the workflow and the word {@value #EDITORS}.
+     * <p>
+     * The rule looks at the commits that changed the document or entry since its last version. For every id listed,
+     * the performer must not be the {@code Actor} of the newest of those commits that carries the trailer
+     * {@code Transition: <id>}; an id no such commit carries names nobody. With {@value #EDITORS} the performer must
+     * not be the {@code Actor} of any of those commits, and the call itself must save no content of its own, since its
+     * performer would then be an editor of what it saves.
+     *
+     * @param transitions the ids of the transitions whose latest performer must be another person, unmodifiable
+     * @param editors     whether every author of a commit since the last version must be another person
+     * @since 0.1
+     */
+    public record Distinct(List<String> transitions, boolean editors) {
+
+        /** The entry of {@code distinct-from} that names every author of a commit since the last version. */
+        public static final String EDITORS = "editors";
+
+        /** A transition without {@code distinct-from}: nobody is named. */
+        public static final Distinct NONE = new Distinct(List.of(), false);
+
+        /**
+         * Copies the ids.
+         *
+         * @param transitions the ids
+         * @param editors     whether the editors are named
+         * @throws NullPointerException if {@code transitions} or one of them is {@code null}
+         */
+        public Distinct {
+            transitions = List.copyOf(Objects.requireNonNull(transitions, "transitions"));
+        }
+
+        /**
+         * Whether the transition declares {@code distinct-from} at all.
+         *
+         * @return {@code true} when an id or the editors are named
+         */
+        public boolean declared() {
+            return editors || !transitions.isEmpty();
         }
     }
 

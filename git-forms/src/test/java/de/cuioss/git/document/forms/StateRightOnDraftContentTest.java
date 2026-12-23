@@ -1,0 +1,262 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.forms;
+
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
+import static de.cuioss.git.document.forms.IntegrityFixtures.performed;
+import static de.cuioss.git.document.forms.IntegrityFixtures.refused;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.forms.AccessCheckTest.Recording;
+import de.cuioss.git.document.forms.DocumentTransitions.Change;
+import de.cuioss.git.document.forms.DocumentTransitions.Result;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
+import de.cuioss.git.document.store.Caller;
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The right of the current state for content a call takes from the draft of its caller (GDR-FORMS-5) against a
+ * {@code git-testing} local remote: a transition on {@code save} or {@code finalize} and a stage operation, called
+ * without edits, ask the right of the state when the draft of the caller holds changed content, whoever wrote it
+ * there, so a denied caller ends {@link FormsOutcome#ACCESS_DENIED} with the branch unchanged; the same calls without
+ * changed content in the draft ask only the right of their operation; and content written into the draft after the
+ * check is not saved.
+ * <p>
+ * The workflow, the rights, the outcomes and the details are the contract and kept as literals; ULIDs are generated.
+ */
+@EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
+@DisplayName("DocumentTransitions, the right of the state for draft content (GDR-FORMS-5)")
+class StateRightOnDraftContentTest {
+
+    private static final Caller AUTHOR = TestPersons.caller("p-author");
+
+    /** A changed content of each state needs a right of its own, beside the right of each transition. */
+    private static final String RIGHTS = """
+            states:
+              - { name: draft,  right: edit }
+              - { name: review, right: amend }
+              - { name: approved, finalized: true }
+            transitions:
+              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
+              - { id: submit,  from: draft,  to: review,   mechanism: save, right: submit }
+              - { id: approve, from: review, to: approved, mechanism: finalize, step-up: false, right: approve }
+            stages:
+              - { name: triage, part: triage }
+            """;
+
+    private static final Result STATE_DENIED = refused(FormsOutcome.ACCESS_DENIED,
+            "access: denied in the current state");
+
+    private static final Map<String, Object> TRIAGED = StageOperationsTest.completed(Map.of("relevant", false));
+
+    @TempDir
+    Path temp;
+
+    private Fixture open(LocalRemote remote, AccessCheck check) {
+        var fixture = DocumentTransitionsTest.openChecked(temp, remote,
+                StageOperationsTest.definition(IntegrityFixtures.workflow(RIGHTS)),
+                new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, check);
+        value(fixture.writer().fetch());
+        return fixture;
+    }
+
+    private static GitTreeEdit notes(DocumentKey key, String text) {
+        return new GitTreeEdit.Put(directory(key) + StageOperationsTest.NOTES, bytes(text));
+    }
+
+    /** Writes into the draft of a caller as an autosave does, through the store and past the transitions. */
+    private static void autosave(Fixture fixture, Caller caller, DocumentKey key, GitTreeEdit edit) {
+        value(fixture.writer().draft(caller, key, List.of(edit), "Autosave"));
+    }
+
+    private static Result perform(Fixture fixture, DocumentKey key, String transition) {
+        return fixture.perform(AUTHOR, ATTESTATION, key, transition, List.of());
+    }
+
+    private static Result complete(Fixture fixture, Caller caller, DocumentKey key) {
+        return fixture.transitions().complete(caller, ATTESTATION, key, "triage", Change.of(List.of(), "Complete"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a save transition without edits that would save changed draft content asks the right"
+            + " of the state: denied, branch unchanged")
+    void saveTransitionWithDraftContentIsDenied(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = StageOperationsTest.seed(remote, key, "draft", TRIAGED, null, null);
+        var check = new Recording(Map.of("edit", AccessResult.DENIED));
+        try (var fixture = open(remote, check)) {
+            autosave(fixture, AUTHOR, key, notes(key, "Written past the check.\n"));
+
+            var result = perform(fixture, key, "submit");
+
+            assertAll(
+                    () -> assertEquals(STATE_DENIED, result, "the outcome"),
+                    () -> assertEquals(List.of("submit", "edit"), check.rights(),
+                            "the right of the transition, then the right of the state"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "the target branch unchanged"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a finalize transition without edits that would save changed draft content asks the"
+            + " right of the state: denied, branch unchanged, no version")
+    void finalizeTransitionWithDraftContentIsDenied(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = StageOperationsTest.seed(remote, key, "review", TRIAGED, null, null);
+        var main = tip(remote.repository(), StoreReferences.MAIN);
+        var check = new Recording(Map.of("amend", AccessResult.DENIED));
+        try (var fixture = open(remote, check)) {
+            autosave(fixture, AUTHOR, key, notes(key, "Written past the check.\n"));
+
+            var result = perform(fixture, key, "approve");
+
+            assertAll(
+                    () -> assertEquals(STATE_DENIED, result, "the outcome"),
+                    () -> assertEquals(List.of("approve", "amend"), check.rights(),
+                            "the right of the transition, then the right of the state"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "the target branch unchanged"),
+                    () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: complete without edits that would save changed draft content asks the right of the"
+            + " state: denied, branch unchanged")
+    void completeWithDraftContentIsDenied(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = StageOperationsTest.seed(remote, key, "draft", Map.of("relevant", true), null, null);
+        var check = new Recording(Map.of("edit", AccessResult.DENIED));
+        try (var fixture = open(remote, check)) {
+            autosave(fixture, AUTHOR, key, new GitTreeEdit.Put(directory(key) + "parts/triage.yaml",
+                    StageOperationsTest.part("triage", Map.of("relevant", false))));
+
+            var result = complete(fixture, AUTHOR, key);
+
+            assertAll(
+                    () -> assertEquals(STATE_DENIED, result, "the outcome"),
+                    () -> assertEquals(List.of("edit"), check.rights(), "the right of the state"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "the target branch unchanged"),
+                    () -> assertEquals(Map.of("relevant", true), StageOperationsTest.partOnRemote(remote, key,
+                            "triage"), "the part as it was, not completed"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: the same calls without changed content in the draft do not ask the right of the state")
+    void withoutDraftContentOnlyTheOperationIsAsked(@Remote LocalRemote remote) {
+        var submitted = document();
+        var approved = document();
+        var completed = document();
+        StageOperationsTest.seed(remote, submitted, "draft", TRIAGED, null, null);
+        var main = tip(remote.repository(), StoreReferences.MAIN);
+        DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(approved),
+                moved(remote, submitted, approved, "review"), main);
+        var open = moved(remote, submitted, completed, "draft");
+        open.put(directory(completed) + "parts/triage.yaml", StageOperationsTest.part("triage",
+                Map.of("relevant", false)));
+        DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(completed), open, main);
+        // every right of a state is denied: a call that asked for one would end ACCESS_DENIED
+        var check = new Recording(Map.of("edit", AccessResult.DENIED, "amend", AccessResult.DENIED));
+        try (var fixture = open(remote, check)) {
+            // a draft that holds the content of the branch, as an autosave of an unchanged form writes it
+            autosave(fixture, AUTHOR, submitted, notes(submitted, "Notes.\n"));
+
+            var save = performed(perform(fixture, submitted, "submit"));
+            var finalize = performed(perform(fixture, approved, "approve"));
+            var stage = performed(complete(fixture, AUTHOR, completed));
+
+            assertAll(
+                    () -> assertEquals(List.of("submit", "approve"), check.rights(),
+                            "the rights of the two transitions; the stage operation declares none"),
+                    () -> assertNull(save.version(), "the save transition saved"),
+                    () -> assertEquals(1, Objects.requireNonNull(finalize.version()).number(),
+                            "the finalize transition finalized"),
+                    () -> assertEquals(stage.commitId(), Objects.requireNonNull(tip(remote.repository(),
+                            StoreReferences.target(completed))).name(), "the stage operation saved"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: content written into the draft after the check is not saved; the retry asks the right"
+            + " of the state")
+    void draftWrittenAfterTheCheckDoesNotSlipPast(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = StageOperationsTest.seed(remote, key, "draft", TRIAGED, null, null);
+        var check = new Recording(Map.of("edit", AccessResult.DENIED));
+        var caller = TestPersons.caller("p-slipping");
+        try (var fixture = open(remote, check)) {
+            // after the resolution and the check, before the draft write of the transition
+            TestPersons.beforeLookup(caller, 1, () -> autosave(fixture, caller, key,
+                    notes(key, "Written between the check and the save.\n")));
+
+            var first = fixture.perform(caller, ATTESTATION, key, "submit", List.of());
+            var asked = List.copyOf(check.rights());
+            var retried = fixture.perform(caller, ATTESTATION, key, "submit", List.of());
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)),
+                            first.outcome(), "the first call is refused on its attempt"),
+                    () -> assertEquals(Optional.of("draft: content written during the call"), first.detail(),
+                            "naming the rule, no content"),
+                    () -> assertEquals(List.of("submit"), asked, "the first call found no content to ask for"),
+                    () -> assertEquals(STATE_DENIED, retried, "the retry finds the content and asks"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "the target branch unchanged"));
+        } finally {
+            TestPersons.forget(caller);
+        }
+    }
+
+    /** The files of a seeded document under the directory of another key, in a state. */
+    private static Map<String, byte[]> moved(LocalRemote remote, DocumentKey from, DocumentKey to, String state) {
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        DocumentTransitionsTest.files(remote.repository(), StoreReferences.target(from)).forEach((path, content) ->
+                files.put(path.replace(from.id(), to.id()), bytes(content)));
+        files.put(directory(to) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title", "owner",
+                state));
+        return files;
+    }
+}

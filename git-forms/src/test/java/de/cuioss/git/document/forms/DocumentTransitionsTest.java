@@ -224,6 +224,36 @@ class DocumentTransitionsTest {
     /** Writes a commit of an author and committer holding exactly the files onto a reference, forcing it. */
     static ObjectId commit(Repository repository, String ref, PersonIdent ident, Map<String, byte[]> files,
             ObjectId... parents) {
+        return commit(repository, ref, new Signed(ident, "fixture"), files, parents);
+    }
+
+    /**
+     * Writes a commit holding exactly the files onto a reference as the save of a transition writes it: with the
+     * trailers {@code Actor} and {@code Transition}, by which a retry of a finalize recognises the commit it resumes.
+     */
+    static ObjectId savedThrough(Repository repository, String ref, String transition, Map<String, byte[]> files,
+            ObjectId... parents) {
+        return savedBy(repository, ref, new Performed("p-fixture", transition), files, parents);
+    }
+
+    /** Who performed which transition, as the trailers of a save commit name them. */
+    record Performed(String actor, String transition) {
+    }
+
+    /** Writes a commit as {@link #savedThrough} does, with the trailer {@code Actor} of a given pseudonym. */
+    static ObjectId savedBy(Repository repository, String ref, Performed performed, Map<String, byte[]> files,
+            ObjectId... parents) {
+        return commit(repository, ref, new Signed(new PersonIdent("fixture", ""), "fixture\n\nActor: "
+                + performed.actor() + "\nTransition: " + performed.transition() + "\n"), files, parents);
+    }
+
+    /** Who writes a fixture commit, and its message. */
+    record Signed(PersonIdent ident, String message) {
+    }
+
+    private static ObjectId commit(Repository repository, String ref, Signed signed, Map<String, byte[]> files,
+            ObjectId... parents) {
+        PersonIdent ident = signed.ident();
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
             DirCacheBuilder builder = index.builder();
@@ -239,7 +269,7 @@ class DocumentTransitionsTest {
             commit.setParentIds(parents);
             commit.setAuthor(ident);
             commit.setCommitter(ident);
-            commit.setMessage("fixture");
+            commit.setMessage(signed.message());
             ObjectId id = inserter.insert(commit);
             inserter.flush();
             RefUpdate update = repository.updateRef(ref);

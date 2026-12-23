@@ -15,6 +15,8 @@
  */
 package de.cuioss.git.document.forms;
 
+import java.time.Period;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -597,6 +599,8 @@ public final class DocumentTransitions {
      */
     public static final class Definition {
 
+        private static final String FORMAT = "format";
+
         private final Kind kind;
         private final FormSchema schema;
         private final Workflow workflow;
@@ -621,8 +625,10 @@ public final class DocumentTransitions {
          *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a stage that does not match, with the
          *         detail {@code stages: a numbered kind has no stages},
          *         {@code stages[<n>].part: not a split object property of the schema} or
-         *         {@code stages[<n>].narrative[<m>]: a fragment the template does not insert}, naming the key path and
-         *         the rule, never a value
+         *         {@code stages[<n>].narrative[<m>]: a fragment the template does not insert}, and for a deadline with
+         *         an {@code offset} whose field the schema declares neither with {@code "format": "date-time"} nor,
+         *         for an offset of whole days, with {@code "format": "date"} (GDR-FORMS-6, detail
+         *         {@code deadlines[<n>].offset: ...}), naming the key path and the rule, never a value
          * @throws NullPointerException     if an argument other than {@code template} is {@code null}
          * @throws IllegalArgumentException if a template is given for a kind without one or none for a kind with one
          */
@@ -634,7 +640,7 @@ public final class DocumentTransitions {
             if ((kind.template() == null) != (template == null)) {
                 throw new IllegalArgumentException("template: given exactly when the kind declares one");
             }
-            return stageMismatch(kind, schema, workflow, template)
+            return stageMismatch(kind, schema, workflow, template).or(() -> offsetMismatch(schema, workflow))
                     .<FormsResult<Definition>>map(detail -> FormsResult.passOn(
                             StoreResult.of(StoreOutcome.MALFORMED, detail)))
                     .orElseGet(() -> FormsResult.ok(new Definition(kind, schema, workflow, template)));
@@ -661,6 +667,36 @@ public final class DocumentTransitions {
                 }
             }
             return Optional.empty();
+        }
+
+        /**
+         * The first deadline with an offset whose field the schema does not declare as a date (GDR-FORMS-6): the
+         * top-level property must carry {@code "format": "date-time"}, in its own schema or one it references, or
+         * {@code "format": "date"} for an offset of whole days, a {@link Period}.
+         */
+        private static Optional<String> offsetMismatch(FormSchema schema, Workflow workflow) {
+            List<Deadline> deadlines = workflow.deadlines();
+            for (int index = 0; index < deadlines.size(); index++) {
+                if (deadlines.get(index).rule() instanceof Deadline.FieldOffset(String field, var offset)) {
+                    Set<@Nullable Object> formats = formats(schema, field);
+                    if (!formats.contains("date-time") && !(formats.contains("date") && offset instanceof Period)) {
+                        return Optional.of("deadlines[" + index + "].offset: the field is not declared with the "
+                                + "format date-time, or with the format date for an offset of whole days");
+                    }
+                }
+            }
+            return Optional.empty();
+        }
+
+        /** The values of {@code format} a top-level property declares, in its own schema or one it references. */
+        private static Set<@Nullable Object> formats(FormSchema schema, String field) {
+            Set<@Nullable Object> formats = new HashSet<>();
+            if (schema.schema().get("properties") instanceof Map<?, ?> properties
+                    && properties.get(field) instanceof Map<?, ?> property) {
+                formats.add(property.get(FORMAT));
+                schema.referencedSchemas(property).forEach(referenced -> formats.add(referenced.get(FORMAT)));
+            }
+            return formats;
         }
 
         /**
@@ -711,22 +747,54 @@ public final class DocumentTransitions {
      * @param expectedBlobIds the full blob id the caller loaded per repository-relative path, checked by a save
      *                        (GDR-STORE-4); the zero id expects the path to be absent; empty for no check
      * @param message         the message of the draft and the save commit
+     * @param reviewedCommitId the full id of the commit a reviewer saw (GDR-FORMS-19), or {@code null} for a call
+     *                        that follows no review: the save then commits only onto that commit and saves no content
+     *                        of the call, else the call ends {@link FormsOutcome#CHANGED_SINCE_REVIEW}; on the shared
+     *                        branch of a numbered kind the tip may have moved on with the saves of other entries
      * @since 0.1
      */
-    public record Change(List<GitTreeEdit> edits, Map<String, String> expectedBlobIds, String message) {
+    public record Change(List<GitTreeEdit> edits, Map<String, String> expectedBlobIds, String message,
+    @Nullable String reviewedCommitId) {
 
         /**
          * Checks and copies the components.
          *
-         * @param edits           the edits
-         * @param expectedBlobIds the expected blob ids
-         * @param message         the message
-         * @throws NullPointerException if a component, an edit, a path or a blob id is {@code null}
+         * @param edits            the edits
+         * @param expectedBlobIds  the expected blob ids
+         * @param message          the message
+         * @param reviewedCommitId the reviewed commit, or {@code null}; its form is checked by the call, which
+         *                         returns a text that is no full commit id as the passed-on
+         *                         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}
+         * @throws NullPointerException if a component other than {@code reviewedCommitId}, an edit, a path or a blob
+         *                              id is {@code null}
          */
         public Change {
             edits = List.copyOf(Objects.requireNonNull(edits, "edits"));
             expectedBlobIds = Map.copyOf(Objects.requireNonNull(expectedBlobIds, "expectedBlobIds"));
             Objects.requireNonNull(message, "message");
+        }
+
+        /**
+         * Creates the input of a transition that follows no review.
+         *
+         * @param edits           the edits
+         * @param expectedBlobIds the expected blob ids
+         * @param message         the message
+         * @throws NullPointerException if an argument, an edit, a path or a blob id is {@code null}
+         */
+        public Change(List<GitTreeEdit> edits, Map<String, String> expectedBlobIds, String message) {
+            this(edits, expectedBlobIds, message, null);
+        }
+
+        /**
+         * The same input for a transition that follows a review (GDR-FORMS-19).
+         *
+         * @param commitId the full id of the commit the reviewer saw, 40 hexadecimal digits in lower case
+         * @return the input with the reviewed commit
+         * @throws NullPointerException if {@code commitId} is {@code null}
+         */
+        public Change reviewed(String commitId) {
+            return new Change(edits, expectedBlobIds, message, Objects.requireNonNull(commitId, "commitId"));
         }
 
         /**

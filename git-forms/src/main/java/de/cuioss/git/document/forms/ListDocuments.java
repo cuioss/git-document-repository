@@ -209,8 +209,8 @@ public final class ListDocuments {
         }
     }
 
-    /** A kind of the listed repository with what the listing reads of its configuration. */
-    private record Configured(Kind kind, FormSchema schema, Workflow workflow) {
+    /** A kind of a repository with what a main class reads of its configuration. */
+    record Configured(Kind kind, FormSchema schema, Workflow workflow) {
     }
 
     /**
@@ -230,7 +230,7 @@ public final class ListDocuments {
      * @return the kinds in the order of the configuration, or the first non-success: of the configuration, an alias
      *         without a kind, a file that cannot be read, a schema or a workflow the library does not accept
      */
-    private static FormsResult<List<Configured>> kinds(Path configuration, String alias) {
+    static FormsResult<List<Configured>> kinds(Path configuration, String alias) {
         FormsResult<KindConfiguration> loaded = KindConfiguration.fromDirectory(configuration);
         if (!loaded.isOk()) {
             return passOn(loaded);

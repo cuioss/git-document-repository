@@ -47,7 +47,7 @@ import org.jspecify.annotations.Nullable;
  * transition on {@code finalize} of that id whose {@code to} is the current state, checked after a fetch of the
  * writer, so the clone mirrors the remote's versions, and only when no version holds the saved tip,
  * {@link TransitionContext#tipWithoutVersion}, and its state was entered from the transition's {@code from},
- * {@link TransitionContext#enteredFrom}), the calls of the {@link AccessCheck} for the rights the workflow declares
+ * {@link TransitionContext#enteredThrough}), the calls of the {@link AccessCheck} for the rights the workflow declares
  * ({@link AccessGate}: the right of the transition, and the right of the current state when the call carries edits),
  * before the verifier, the one call of the {@link IdentityVerifier} for a transition that requires
  * verification, before anything is written and outside every lock of the store, for a resumed finalize before the
@@ -142,8 +142,8 @@ final class TransitionRunner {
         String state = Objects.requireNonNull(current.value());
         FormsResult<Transition> found = context.transition(transition, state);
         Resolution resolution = found.isOk()
-                ? admit(invocation, Objects.requireNonNull(found.value()), rightForEdits(change, state))
-                : resume(invocation, documentPath, transition, state, found);
+                ? admit(invocation, Objects.requireNonNull(found.value()), change, state)
+                : resume(invocation, new Sought(documentPath, transition, state, change), found);
         return switch (resolution) {
             case Ended(String mechanism, Result ended) -> report(mechanism, ended);
             case Allowed allowed -> run(invocation, change, documentPath, allowed, receipt);
@@ -202,8 +202,17 @@ final class TransitionRunner {
         boolean verify = required.stepUp();
         var selfLoop = new Transition(operation.label(), state, state, Mechanism.SAVE, verify, required.right());
         String mechanism = Mechanism.SAVE.fileName();
-        Optional<FormsResult<Boolean>> denied = gate.refusal(pseudonym, key, required.right(),
-                rightForEdits(change, state));
+        Optional<TransitionGuards.Refused> barred = context.guards().frozen(state)
+                .or(() -> TransitionGuards.reviewedForm(change.reviewedCommitId(), Mechanism.SAVE));
+        if (barred.isPresent()) {
+            return report(mechanism, TransitionOutcomes.notPerformed(barred.get().result()));
+        }
+        FormsResult<StateRight> needed = stateRight(pseudonym, key, change, selfLoop);
+        if (!needed.isOk()) {
+            return report(mechanism, TransitionOutcomes.notPerformed(needed));
+        }
+        StateRight stateRight = Objects.requireNonNull(needed.value());
+        Optional<FormsResult<Boolean>> denied = gate.refusal(pseudonym, key, required.right(), stateRight.asked());
         if (denied.isPresent()) {
             return report(mechanism, TransitionOutcomes.notPerformed(denied.get()));
         }
@@ -215,7 +224,8 @@ final class TransitionRunner {
             }
         }
         var call = new TransitionCall(caller.expecting(pseudonym), pseudonym, Objects.requireNonNull(frozen.value()),
-                verify, key, selfLoop, change, documentPath, new TransitionCall.StageOperation(operation, stage), Instant.now());
+                verify, key, selfLoop, change, documentPath, new TransitionCall.StageOperation(operation, stage),
+                Instant.now(), stateRight.unasked());
         return report(mechanism, save.perform(call, receipt));
     }
 
@@ -259,11 +269,35 @@ final class TransitionRunner {
             if (!granted.isOk()) {
                 return new FormsResult<>(granted.outcome(), null, granted.detail());
             }
+            FormsResult<Boolean> samePerson = samePerson(transition, pseudonym, key);
+            if (!samePerson.isOk()) {
+                return new FormsResult<>(samePerson.outcome(), null, samePerson.detail());
+            }
             entries.add(new PossibleTransitions.Entry(transition.id(), transition.to(), transition.right(),
                     transition.stepUp(), transition.mechanism() == Mechanism.FINALIZE,
-                    Boolean.TRUE.equals(granted.value())));
+                    Boolean.TRUE.equals(granted.value()), Boolean.TRUE.equals(samePerson.value())));
         }
-        return FormsResult.ok(new PossibleTransitions(state, Boolean.TRUE.equals(editable.value()), entries));
+        boolean frozen = context.guards().frozen(state).isPresent();
+        return FormsResult.ok(new PossibleTransitions(state, !frozen && Boolean.TRUE.equals(editable.value()), frozen,
+                entries));
+    }
+
+    /**
+     * Whether the {@code distinct-from} of a transition names a user on the tip of the clone (GDR-FORMS-20).
+     *
+     * @return {@link FormsOutcome#OK} with whether it does, or the non-success of the read of the history
+     */
+    private FormsResult<Boolean> samePerson(Transition transition, String pseudonym, DocumentKey key) {
+        Optional<TransitionGuards.Refused> refused;
+        try {
+            refused = context.guards().samePerson(transition, pseudonym, key, context.tipOf(key), false);
+        } catch (ReadFailure e) {
+            return TransitionGuards.readFailed(e).result();
+        }
+        if (refused.isEmpty() || refused.get().outcome() == FormsOutcome.SAME_PERSON) {
+            return FormsResult.ok(refused.isPresent());
+        }
+        return refused.get().result();
     }
 
     /** Asks for a right once per query: a right already decided is answered from the decisions of the query. */
@@ -281,32 +315,103 @@ final class TransitionRunner {
     }
 
     /**
-     * The right of the current state a call needs (GDR-FORMS-5): the right the state declares when the call carries
-     * edits of the caller, which change the content of the document in that state; none for a call without edits.
+     * The right of the current state a call needs (GDR-FORMS-5): the right the state declares when the call changes
+     * the content of the document in that state, by its edits or by changed content its save takes from the caller's
+     * draft, whoever wrote it there ({@link TransitionContext#draftHoldsContent}). A call that saves no changed
+     * content needs none; its save then refuses an attempt that writes changed content after all, as a draft written
+     * since this check would ({@link TransitionGuards#attempt}), unless the right of the operation is the same right.
      *
-     * @param change the edits of the call
-     * @param state  the current state
-     * @return the right, or {@code null} when the call carries no edits or the state declares none
+     * @param pseudonym the pseudonym of the caller
+     * @param key       the document or entry
+     * @param change    the edits of the call
+     * @param operation the transition, or the self-loop of a stage operation, whose {@code from} is the current state
+     * @return {@link FormsOutcome#OK} with the right to ask and whether the right of the state was left unasked; the
+     *         passed-on outcome of a draft that cannot be named, or the passed-on {@link GitOutcome#FAILED} of a clone
+     *         that cannot be read
      */
-    private @Nullable String rightForEdits(Change change, String state) {
-        return change.edits().isEmpty() ? null : context.stateRight(state);
+    private FormsResult<StateRight> stateRight(String pseudonym, DocumentKey key, Change change,
+            Transition operation) {
+        @Nullable String declared = context.stateRight(operation.from());
+        if (declared == null) {
+            return FormsResult.ok(new StateRight(null, false));
+        }
+        if (!change.edits().isEmpty()) {
+            return FormsResult.ok(new StateRight(declared, false));
+        }
+        if (operation.mechanism() == Mechanism.INTERMEDIATE_SAVE) {
+            // without edits a draft write writes nothing
+            return FormsResult.ok(new StateRight(null, false));
+        }
+        FormsResult<Boolean> drafted;
+        try {
+            drafted = context.draftHoldsContent(pseudonym, key);
+        } catch (ReadFailure e) {
+            return TransitionGuards.readFailed(e).result();
+        }
+        if (!drafted.isOk()) {
+            return new FormsResult<>(drafted.outcome(), null, drafted.detail());
+        }
+        if (Boolean.TRUE.equals(drafted.value())) {
+            return FormsResult.ok(new StateRight(declared, false));
+        }
+        return FormsResult.ok(new StateRight(null, !declared.equals(operation.right())));
     }
 
     /**
-     * Asks the rights of a transition found in the current state: its own right, then the right of the state when
-     * the call carries edits.
+     * The right of the current state as a call needs it.
+     *
+     * @param asked   the right to ask, or {@code null} when the state declares none or the call saves no changed
+     *                content
+     * @param unasked whether the state declares a right the call is not asked for, so its save must write no changed
+     *                content
+     */
+    private record StateRight(@Nullable String asked, boolean unasked) {
+    }
+
+    /**
+     * Admits a transition found in the current state: the form of its reviewed commit (GDR-FORMS-19), its own right,
+     * then the right of the state when the call saves changed content, then, on the clone and before the verifier,
+     * the reviewed commit and the persons its performer must differ from (GDR-FORMS-20), which the save checks again
+     * on every attempt.
      *
      * @param invocation the caller, its pseudonym and the key of the call
      * @param found      the transition
-     * @param stateRight the right of the current state the call needs, or {@code null}
-     * @return {@link Allowed} with the transition, or {@link Ended} with the refusal of the access check, logged with
-     *         the mechanism of the transition
+     * @param change     the edits and the reviewed commit of the call
+     * @param state      the current state
+     * @return {@link Allowed} with the transition, or {@link Ended} with the refusal, logged with the mechanism of the
+     *         transition
      */
-    private Resolution admit(Invocation invocation, Transition found, @Nullable String stateRight) {
-        return gate.refusal(invocation.pseudonym(), invocation.key(), found.right(), stateRight)
-                .<Resolution>map(denied -> new Ended(found.mechanism().fileName(),
-                        TransitionOutcomes.notPerformed(denied)))
-                .orElseGet(() -> new Allowed(found, null, false));
+    private Resolution admit(Invocation invocation, Transition found, Change change, String state) {
+        String mechanism = found.mechanism().fileName();
+        @Nullable String reviewed = change.reviewedCommitId();
+        Optional<TransitionGuards.Refused> malformed = TransitionGuards.reviewedForm(reviewed, found.mechanism());
+        if (malformed.isPresent()) {
+            return new Ended(mechanism, TransitionOutcomes.notPerformed(malformed.get().result()));
+        }
+        String pseudonym = invocation.pseudonym();
+        DocumentKey key = invocation.key();
+        FormsResult<StateRight> needed = stateRight(pseudonym, key, change, found);
+        if (!needed.isOk()) {
+            return new Ended(mechanism, TransitionOutcomes.notPerformed(needed));
+        }
+        StateRight stateRight = Objects.requireNonNull(needed.value());
+        Optional<FormsResult<Boolean>> denied = gate.refusal(pseudonym, key, found.right(), stateRight.asked());
+        if (denied.isPresent()) {
+            return new Ended(mechanism, TransitionOutcomes.notPerformed(denied.get()));
+        }
+        Optional<TransitionGuards.Refused> barred;
+        try {
+            @Nullable String tip = context.tipOf(key);
+            barred = reviewed == null ? Optional.empty() : context.guards().movedOn(key, reviewed, tip);
+            if (barred.isEmpty()) {
+                barred = context.guards().samePerson(found, pseudonym, key, tip, false);
+            }
+        } catch (ReadFailure e) {
+            return new Ended(mechanism, TransitionOutcomes.readFailed(e));
+        }
+        return barred.<Resolution>map(refused -> new Ended(mechanism,
+                TransitionOutcomes.notPerformed(refused.result())))
+                .orElseGet(() -> new Allowed(found, null, false, stateRight.unasked()));
     }
 
     /**
@@ -334,9 +439,22 @@ final class TransitionRunner {
      *                    {@code null} for a transition found in the current state
      * @param verified    whether the identity verification of the transition already ran and verified the user, as it
      *                    does for a resumed finalize before the fetch
+     * @param contentUnchecked whether the current state declares a right the call was not asked for, see
+     *                    {@link TransitionCall#contentUnchecked()}
      */
-    private record Allowed(Transition transition, @Nullable String unfinalized, boolean verified)
-            implements Resolution {
+    private record Allowed(Transition transition, @Nullable String unfinalized, boolean verified,
+    boolean contentUnchecked) implements Resolution {
+    }
+
+    /**
+     * A transition that was not found in the current state.
+     *
+     * @param documentPath the path of the file of the document or entry
+     * @param transition   the id of the transition
+     * @param state        the current state
+     * @param change       the edits and the reviewed commit of the call
+     */
+    private record Sought(String documentPath, String transition, String state, Change change) {
     }
 
     /**
@@ -361,25 +479,39 @@ final class TransitionRunner {
      * before the fetch and before anything is written, then a fetch of the writer, so the clone mirrors the remote's
      * versions, then the saved tip no version holds, whose state was entered from the transition's {@code from}.
      *
-     * @param caller       the caller, its pseudonym, the attestation and the key of the call, without a transition yet
-     * @param documentPath the path of its document file
-     * @param transition   the id of the transition
-     * @param state        the current state
-     * @param found        the failed lookup of the transition in the current state
+     * A state marked {@code frozen} ends every call that resumes nothing with
+     * {@link FormsOutcome#DOCUMENT_FROZEN} (GDR-FORMS-17). The commit that entered the state must carry the id of the
+     * resumed transition in its trailer {@code Transition}; with a reviewed commit it must have been saved onto the
+     * reviewed state (GDR-FORMS-19), and the persons the performer must differ from are read from the tip
+     * (GDR-FORMS-20).
+     *
+     * @param caller the caller, its pseudonym, the attestation and the key of the call, without a transition yet
+     * @param sought the id of the transition, the current state, the path of the file and the input of the call
+     * @param found  the failed lookup of the transition in the current state
      * @return {@link Allowed} with the finalize transition, the tip without a version and whether it was verified;
-     *         otherwise {@link Ended} with the lookup failure when no finalize transition of that id leads to the
-     *         state, no tip without a version exists or its state was not entered from {@code from}, the refusal of the
-     *         access check or of the verification, the passed-on failure of the fetch or of the history, the failed state read of the file of
+     *         otherwise {@link Ended} with the lookup failure, or {@link FormsOutcome#DOCUMENT_FROZEN} in a frozen
+     *         state, when no finalize transition of that id leads to the
+     *         state, no tip without a version exists or its state was not entered through that transition, the refusal
+     *         of the access check or of the verification, the passed-on failure of the fetch or of the history, the failed state read of the file of
      *         the tip or of an older revision of it ({@link TransitionStep#readState}), checked before the entering of
-     *         the state, or the read failure of the clone
+     *         the state, the refusal of a rule of {@link TransitionGuards}, or the read failure of the clone
      */
-    private Resolution resume(Invocation caller, String documentPath, String transition, String state,
-            FormsResult<Transition> found) {
-        Optional<Transition> resumable = context.resumable(transition, state);
+    private Resolution resume(Invocation caller, Sought sought, FormsResult<Transition> found) {
+        String state = sought.state();
+        Result notResumed = context.guards().frozen(state)
+                .map(frozen -> TransitionOutcomes.notPerformed(frozen.result()))
+                .orElseGet(() -> TransitionOutcomes.notPerformed(found));
+        Optional<Transition> resumable = context.resumable(sought.transition(), state);
         if (resumable.isEmpty()) {
-            return new Ended(TransitionOutcomes.notPerformed(found));
+            return new Ended(notResumed);
         }
         Transition finalizing = resumable.get();
+        Optional<TransitionGuards.Refused> malformed = TransitionGuards
+                .reviewedForm(sought.change().reviewedCommitId(), finalizing.mechanism());
+        if (malformed.isPresent()) {
+            return new Ended(finalizing.mechanism().fileName(),
+                    TransitionOutcomes.notPerformed(malformed.get().result()));
+        }
         Optional<FormsResult<Boolean>> denied = gate.refusal(caller.pseudonym(), caller.key(), finalizing.right(),
                 null);
         if (denied.isPresent()) {
@@ -398,25 +530,59 @@ final class TransitionRunner {
         if (!fetched.isOk()) {
             return new Ended(TransitionOutcomes.passOn(fetched));
         }
-        DocumentKey key = caller.key();
         try {
-            FormsResult<Optional<String>> located = context.tipWithoutVersion(key, documentPath, finalizing);
-            if (!located.isOk()) {
-                return new Ended(TransitionOutcomes.notPerformed(located));
-            }
-            Optional<String> tip = Objects.requireNonNull(located.value());
-            if (tip.isEmpty()) {
-                return new Ended(TransitionOutcomes.notPerformed(found));
-            }
-            FormsResult<Boolean> entered = context.enteredFrom(tip.get(), documentPath, finalizing);
-            if (!entered.isOk()) {
-                return new Ended(TransitionOutcomes.notPerformed(entered));
-            }
-            return Boolean.TRUE.equals(entered.value()) ? new Allowed(finalizing, tip.get(), verified)
-                    : new Ended(TransitionOutcomes.notPerformed(found));
+            return located(caller, sought, new Resumable(finalizing, verified, notResumed));
         } catch (ReadFailure e) {
             return new Ended(TransitionOutcomes.readFailed(e));
         }
+    }
+
+    /**
+     * A finalize transition a retry may resume, once its right and its identity verification passed.
+     *
+     * @param finalizing the transition on {@code finalize}
+     * @param verified   whether its identity verification ran
+     * @param notResumed the result of a call that resumes nothing
+     */
+    private record Resumable(Transition finalizing, boolean verified, Result notResumed) {
+    }
+
+    /**
+     * Locates what a resumed finalize finalizes on the fetched clone: the tip no version holds, the commit that
+     * entered its state through the transition, and the rules of {@link TransitionGuards} on them.
+     *
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    private Resolution located(Invocation caller, Sought sought, Resumable resumable) {
+        Transition finalizing = resumable.finalizing();
+        DocumentKey key = caller.key();
+        FormsResult<Optional<String>> located = context.tipWithoutVersion(key, sought.documentPath(), finalizing);
+        if (!located.isOk()) {
+            return new Ended(TransitionOutcomes.notPerformed(located));
+        }
+        Optional<String> tip = Objects.requireNonNull(located.value());
+        if (tip.isEmpty()) {
+            return new Ended(resumable.notResumed());
+        }
+        String unfinalized = tip.get();
+        FormsResult<Optional<String>> entered = context.enteredThrough(unfinalized, sought.documentPath(),
+                finalizing);
+        if (!entered.isOk()) {
+            return new Ended(TransitionOutcomes.notPerformed(entered));
+        }
+        Optional<String> entering = Objects.requireNonNull(entered.value());
+        if (entering.isEmpty()) {
+            return new Ended(resumable.notResumed());
+        }
+        @Nullable String reviewed = sought.change().reviewedCommitId();
+        Optional<TransitionGuards.Refused> barred = reviewed == null ? Optional.empty()
+                : context.guards().resumesReviewed(key, reviewed, entering.get(), unfinalized);
+        if (barred.isEmpty()) {
+            barred = context.guards().samePerson(finalizing, caller.pseudonym(), key, unfinalized, false);
+        }
+        return barred.<Resolution>map(refused -> new Ended(finalizing.mechanism().fileName(),
+                TransitionOutcomes.notPerformed(refused.result())))
+                .orElseGet(() -> new Allowed(finalizing, unfinalized, resumable.verified(), false));
     }
 
     /**
@@ -447,7 +613,7 @@ final class TransitionRunner {
             verified = true;
         }
         var call = new TransitionCall(invocation.caller(), invocation.pseudonym(), invocation.frozen(), verified,
-                key, allowed, change, documentPath);
+                key, allowed, change, documentPath).withContentUnchecked(resolution.contentUnchecked());
         return report(mechanism, unfinalized == null ? save.perform(call, receipt)
                 : save.resumeFinalize(call, unfinalized, receipt));
     }

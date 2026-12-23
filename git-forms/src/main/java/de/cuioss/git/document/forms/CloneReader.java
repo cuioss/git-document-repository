@@ -150,6 +150,34 @@ final class CloneReader {
     }
 
     /**
+     * The versions of every document or entry of a collection, as the references of the repository store them
+     * ({@link StoreReferences#isVersionReference(String)}): the object each version points at, by the id of the
+     * document or entry and the number of the version.
+     *
+     * @param collection the name of the collection
+     * @return the full object ids by id and version number, both in ascending order
+     * @throws ReadFailure for an I/O failure while reading the references
+     */
+    Map<String, TreeMap<Integer, String>> versions(String collection) {
+        String prefix = StoreReferences.GIT_TAGS + collection + "/";
+        Map<String, TreeMap<Integer, String>> versions = new TreeMap<>();
+        try {
+            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(prefix)) {
+                String name = ref.getName();
+                ObjectId id = ref.getObjectId();
+                int separator = name.lastIndexOf('/');
+                if (id != null && StoreReferences.isVersionReference(name) && separator > prefix.length()) {
+                    versions.computeIfAbsent(name.substring(prefix.length(), separator), _ -> new TreeMap<>())
+                            .put(Integer.parseInt(name.substring(separator + 2)), id.name());
+                }
+            }
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+        return versions;
+    }
+
+    /**
      * The object the highest version of a document or entry points at in the clone, as the last fetch mirrored it: of
      * the references {@link #versionTargets(DocumentKey)} reads, the one whose
      * {@link StoreReferences#versionNumber(DocumentKey, String)} is highest.
@@ -352,6 +380,39 @@ final class CloneReader {
     Optional<byte[]> startedFrom(String draft, String branch, String path) {
         @Nullable ObjectId mergeBase = exists(draft) ? mergeBase(draft, branch) : null;
         return mergeBase == null ? read(branch, path) : read(mergeBase, path);
+    }
+
+    /**
+     * Whether the clone holds a commit of an id (GDR-FORMS-19): {@code ObjectDatabase.has} of JGit 8.0.0 (checked
+     * against its class file), then the type of the object. An id a caller took from outside is looked up here before
+     * a walk parses it, since a walk fails for an object the clone does not hold.
+     *
+     * @param commitId a full object id, 40 hexadecimal digits
+     * @return whether the clone holds an object of that id that is a commit
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    boolean holdsCommit(String commitId) {
+        ObjectId id = ObjectId.fromString(commitId);
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            return repository.getObjectDatabase().has(id) && RepositoryReader.parseAny(walk, id) instanceof RevCommit;
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /**
+     * The commit a draft started from: the merge base of the draft and the branch, as {@link #startedFrom} reads a
+     * file of it, else the tip of the branch.
+     *
+     * @param draft  the full name of the draft reference
+     * @param branch the full name of the branch of the key
+     * @return the full id of the commit, or empty when the draft and the branch have no common commit and the branch
+     *         is absent
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<String> startCommit(String draft, String branch) {
+        @Nullable ObjectId mergeBase = exists(draft) ? mergeBase(draft, branch) : null;
+        return mergeBase == null ? tip(branch) : Optional.of(mergeBase.name());
     }
 
     /**

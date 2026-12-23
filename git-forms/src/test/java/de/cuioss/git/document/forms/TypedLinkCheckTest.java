@@ -560,7 +560,7 @@ class TypedLinkCheckTest {
         var target = StoreReferences.target(key);
         var inReview = DocumentTransitionsTest.commit(remote.repository(), target,
                 Map.of(path, codec.encode(linkingData("review"))), main);
-        var approved = DocumentTransitionsTest.commit(remote.repository(), target,
+        var approved = DocumentTransitionsTest.savedThrough(remote.repository(), target, "approve",
                 Map.of(path, codec.encode(linkingData("approved"))), inReview);
         var resolver = throwingOnPayments(failure);
         var definition = definition();
