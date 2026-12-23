@@ -18,15 +18,13 @@ its schema and to offer the catalogs as its `CatalogResolver`. Person entries ar
 The statements here rest on the JGit 8.0.0 API: the exceptions of a blob read (<<failure-analysis>>), the reads of an
 object by id and the tree walks that find the files.
 
-<<GDR-DIR-1>> to <<GDR-DIR-6>>, <<GDR-DIR-8>> to <<GDR-DIR-10>>, <<GDR-DIR-13>>, <<GDR-DIR-16>> and <<GDR-DIR-17>>
-are implemented. The others are met in part or not at all, as their notes in the requirements say:
+<<GDR-DIR-1>> to <<GDR-DIR-6>>, <<GDR-DIR-8>> to <<GDR-DIR-10>> and <<GDR-DIR-12>> to <<GDR-DIR-17>> are implemented.
+The others are met in part, as their notes in the requirements say:
 
 * <<GDR-DIR-7>>: only the module's own writes check that an unbound pseudonym authors no save before its binding
   commit.
-* <<GDR-DIR-11>>, <<GDR-DIR-12>> and <<GDR-DIR-14>>: tag catalogs, the tags of a person and the catalog search exist.
-  The tags of a catalog entry
-  (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15]), the tag criteria of the catalog search and
-  a write of the tags of a bound entry alone do not.
+* <<GDR-DIR-11>>: tag catalogs and the tags of a person and of a catalog entry exist. The tags of a document
+  (xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10]) do not.
 * <<GDR-DIR-18>>, the initials: an entry file written outside the module without initials, or with initials another
   entry holds, is served as it is until its next attested write assigns them or a change of the initials replaces
   them.
@@ -194,14 +192,15 @@ The file layout is the module's own:
   `retired` a boolean.
 * Every entry may hold the texts per language `names` and `descriptions` (<<GDR-DIR-9>>) and the display attributes
   `color` and `icon` (<<GDR-DIR-10>>).
+* Every entry of a catalog other than a tag catalog may hold `tags` (<<GDR-DIR-15>>).
 * A communication type holds the required `pattern` and no further key (<<GDR-DIR-16>>).
 * A role holds no further key. A team holds at most `parent`, the reference `team:<id>` of another team. A team naming
   itself, a parent naming no entry of the file and a cycle of teams make the team catalog unreadable, the rule naming
   the team's position (`entries[2].parent: a cycle of teams`).
 * An entry of an application catalog may hold further fields and is validated against its catalog's schema,
-  `required` included. The schema is not shown `names`, `descriptions`, `color` and `icon`, which the module checks
-  itself, so a schema that allows no further property need not declare them, and one that lists one of them under
-  `required` is violated by every entry.
+  `required` included. The schema is not shown `names`, `descriptions`, `color`, `icon` and `tags`, which the module
+  checks itself, so a schema that allows no further property need not declare them, and one that lists one of them
+  under `required` is violated by every entry.
 
 *Ids that YAML reads as no string.* An entry whose `id` or `name` YAML reads as a number, a boolean or `null` (an
 unquoted `123`, `true` or `null`) is left out alone and logged with the path and its position
@@ -270,8 +269,8 @@ answers `new Refusal(StoreOutcome.MALFORMED)`, so the save ends as `MALFORMED` w
 target, nothing pushed and the draft and the target kept, when:
 
 * a catalog of the produced tree is unreadable: a duplicate id, a team `parent` naming no team of the catalog, a team
-  naming itself, a cycle of parents, an entry that violates its schema, a directory above 10000 entry files, a missing
-  schema file and every other rule of this section;
+  naming itself, a cycle of parents, an entry that violates its schema, an invalid tag of an entry (<<GDR-DIR-15>>), a
+  directory above 10000 entry files, a missing schema file and every other rule of this section;
 * the read leaves out an entry of the produced tree (`GIT_DIRECTORY-100`), a team below a left-out parent included;
 * an entry the tip serves, by catalog and id, is missing from the produced tree: an entry is retired, never deleted.
   An unreadable catalog of the tip serves no entry, so a save that repairs it is judged on the produced tree alone.
@@ -298,7 +297,8 @@ tree from its root for every path.
 catalog whose files have the same blob ids at the same paths; its files are its schema, its list file or its entry
 files, and the reserved file `catalog.meta.yaml` of a directory catalog. The read of the produced tree reuses that of the tip for
 every such catalog the tip holds whole, readable and without an entry left out (`CatalogSnapshot.Reuse.WHOLE_CATALOGS`);
-a catalog of the tip that is not whole is parsed again, so its refusal is logged. An attempt therefore parses only the
+a catalog of the tip that is not whole is parsed again, so its refusal is logged. The tags of a reused catalog are
+judged again against the tag catalogs of the produced tree (<<GDR-DIR-15>>). An attempt therefore parses only the
 catalogs the draft or a new tip changed and those that are not whole. The source lists the blob ids and the modes of
 each directory once per attempt, from the trees without reading a blob. The check needs only the configuration, so it
 also works unattached, then without a published snapshot to reuse.
@@ -348,6 +348,9 @@ which serves none (`shouldSaveReplacementOfSymbolicLinkOnTip`). Each refusal tes
 * Application catalogs, a list file and a directory with their schemas: a valid change of both is saved; a list entry
   and an entry file that violate their schema, a deleted entry file, a schema the unchanged entries violate and a
   removed schema file are refused.
+* Tags (<<GDR-DIR-15>>): a change that gives a team and an application entry valid tags is saved; a tag naming no
+  entry of its tag catalog, a field `tags` in a tag catalog and a second tag of a catalog of the cardinality `one` are
+  refused with the file and the rule.
 
 [#GDR-DIR-2]
 == GDR-DIR-2: Person Directory in Git
@@ -632,10 +635,10 @@ another file is sized, from its object header by its blob id with the one `Objec
 (JGit 8.0.0 `ObjectReader.getObjectSize`), and then read by the same blob id through the same reader (JGit 8.0.0
 `ObjectReader.open(AnyObjectId, int)`), not with `Attempt.tipContent`, which finds a file with a `TreeWalk` of its
 own. So the holder checks of an attempt read only the entry files that changed since the published index, and open no
-`RevWalk` or `TreeWalk` per file. Besides them, `save`, `bind`, `confirm`, `saveContacts`, `saveImage`, `removeImage`
-and `saveInitials` read the one entry file they write on every attempt, changed or not, since they write their keys
-into its lines (`TipView.content`); it is read the same way, by the blob id the listing gave, without its size asked
-first. `create` and `saveUnbound` look for the file of their
+`RevWalk` or `TreeWalk` per file. Besides them, `save`, `bind`, `confirm`, `saveContacts`, `saveTags`, `saveImage`,
+`removeImage` and `saveInitials` read the one entry file they write on every attempt, changed or not, since they
+write their keys into its lines (`TipView.content`); it is read the same way, by the blob id the listing gave, without
+its size asked first. `create` and `saveUnbound` look for the file of their
 new entry, which the tip normally lacks, in the listing, and read nothing when it is absent. The one lookup outside
 `persons/` is `erasures.yaml`, found once per attempt with `TreeWalk.forPath` over the same reader and read by the
 blob id found. The check of unchanged edits on the tip of `main` takes the blob id from the scoped read
@@ -727,7 +730,8 @@ entry's `tags` with the given ones, checked as every write of tags is (<<GDR-DIR
 keeps the field as the entry stores it. Its save step checks the tip of every attempt. Refused, nothing written:
 
 * a contact the communication types refuse: `MALFORMED` (`ConfirmationTest`);
-* a tag the tag catalogs refuse: `MALFORMED`, or `UNAVAILABLE` while they cannot be read (`PersonTagWritesTest`);
+* a tag the tag catalogs refuse: `MALFORMED`, or `UNAVAILABLE` while they cannot be read (`PersonTagWritesTest`),
+  also on the tip of an attempt (`SaveTagsTest`);
 * with contacts, an author whose pseudonym names no bound entry: `REFUSED` with `author: names no bound entry`, as
   `saveContacts` (<<GDR-DIR-16>>);
 * a missing entry: `NOT_FOUND`;
@@ -1003,8 +1007,13 @@ A tag is an entry of a tag catalog, referenced as `<catalog>:<id>`. It is read, 
 entry is (<<GDR-DIR-1>>, <<GDR-DIR-4>>): a retired tag still resolves, and a write of a person refuses to set it anew
 (<<GDR-DIR-12>>). That check reads the published catalogs and is not atomic with the push, so a tag retired between
 the read and the push may be set once. The catalog check (<<catalog-check>>) reads a tag catalog as any other
-application catalog. Of the carriers, the module applies `persons`; `entries` and `documents` are declared and read,
-and nothing of the module sets a tag on a catalog entry or a document.
+application catalog, and an entry of a tag catalog holds no tags (<<GDR-DIR-15>>). Of the carriers, the module applies
+`persons` (<<GDR-DIR-12>>) and `entries` (<<GDR-DIR-15>>); `documents` is declared and read, and nothing of the module
+sets a tag on a document.
+
+The module writes no catalog, so nothing of it sets a tag on a catalog entry: whoever edits a catalog file does. The
+read of the catalogs and the catalog check take a retired tag on a catalog entry; not setting one anew is the rule of
+whoever edits the catalog.
 
 Tests: `DirectoryConfigurationTest` (the declaration and every refusal), `CatalogSearchTest` (the declarations of
 `Catalogs`).
@@ -1066,12 +1075,27 @@ unbound entry
 |`save(administrator, attestation, entry)` |writes `entry.tags()` into the unbound entry
 |`confirm(pseudonym, author, attestation, contacts, tags)` |writes the given tags into the bound entry, by the person
 or an administrator, with `confirmed` and the contacts (<<GDR-DIR-5>>)
+|`saveTags(author, attestation, pseudonym, tags)` |writes the given tags into the bound entry, by the person or an
+administrator, and nothing else
 |every other write: the confirmations without tags, `saveContacts`, `saveInitials`, `saveImage`, `removeImage`
 |sets no tags and keeps the field as stored, an ignored tag included (owner's answer of 2026-12-22)
 |===
 
+*The tag write.* `saveTags` is the write of the tags alone: one attested commit on `main` that changes the lines of
+`tags` in the entry file and no other line, so the name, the memberships, the contacts and `confirmed` stay as they
+are. It neither makes nor resets the periodic confirmation (<<GDR-DIR-5>>), and the person or an administrator may
+call it at any time. The author's pseudonym must name a bound entry, which the person's own does. It returns the
+pseudonym, as `saveContacts` does (<<GDR-DIR-16>>), and shares its refusals: `REFUSED` with `entry: not bound` for an
+unbound entry, whose tags `save` writes, the passed-on `NOT_FOUND` for a pseudonym without an entry, and on the tip
+of an attempt an entry deleted or unbound and an author no longer bound since the check before the save. Setting the
+tags the entry stores writes no commit. An entry file written by hand without `initials` is assigned them with the
+write, as with every attested write of an entry (<<GDR-DIR-18>>).
+
 A write that sets tags writes exactly its list, so a stored tag the list lacks is dropped; an empty list removes the
-field. Each tag of the list is checked by `PersonTags.check` before the save, against the published catalogs:
+field. `entry()` returns the tags a person holds, without a stored tag the read ignores. A caller that reads an entry,
+edits its tags and writes them back therefore removes the ignored stored tags from the file with that write, and a
+`save` of a `PersonEntry.Member` built without tags removes them all. Each tag of the list is checked by
+`PersonTags.check` before the save, against the published catalogs:
 
 [cols="2,2,1"]
 |===
@@ -1105,7 +1129,9 @@ detail of the module carries one (<<GDR-NFR-3>>); `PersonEntry.Member.toString()
 
 Tests: `PersonTagWritesTest` (the writes, every refusal as a result, the kept and the dropped tags, the bind, the
 erasure with `erasures.yaml`, the stale and the unreadable catalogs, the refusal on the tip of an attempt),
-`PersonSearchTest` (the ignored stored tags), `PersonYamlTest`.
+`SaveTagsTest` (the tag write by the person and by an administrator with every other line of the file kept, its
+attestation, every refusal, the held retired tag, the refusals on the tip of an attempt of `save`, of the confirmation
+and of `saveTags`), `PersonSearchTest` (the ignored stored tags), `PersonYamlTest`.
 
 [#GDR-DIR-13]
 == GDR-DIR-13: Person Search of the Provider `git`
@@ -1123,7 +1149,7 @@ person holds, in ascending order of the pseudonyms. A former member never matche
 
 |`anyMembership` |that holds at least one of the memberships, team and role compared as the entry records them
 |`includeSubTeams` |with `anyMembership`: that holds the role in a team below a named team, along the chain of `parent`
-of the catalog `team`, over any number of levels
+of the catalog `team`, over any number of levels; without `anyMembership` it changes nothing
 |`tags` |whose held tags (<<GDR-DIR-12>>) satisfy the `TagCriteria`
 |`text` |whose name or initials contain the text
 |`binding` |that is bound (`BOUND`), unbound (`UNBOUND`), or either (`ANY`)
@@ -1138,11 +1164,15 @@ stored are then decided per candidate.
 *Sub-teams.* A membership of an entry names its team as the entry records it, by the reference `team:<id>` or by a bare
 id. `includeSubTeams` adds, for every membership of the query, one membership per team below its team with the same
 role, named in the form the query uses. A team the catalog does not hold has no team below it. The catalog holds no
-cycle of teams (<<GDR-DIR-1>>), so the walk ends.
+cycle of teams (<<GDR-DIR-1>>), so the walk ends. A query without a membership names no team to widen: it answers as
+without `includeSubTeams` and reads no catalog for it, so it also answers while the catalogs are stale or the team
+catalog is unreadable.
 
-*Text.* `SearchText` bounds and folds the text. A text is refused when it is blank or longer than 128 characters
-(UTF-16 code units). A text of which nothing but white space is left once folded, as one of combining marks alone or
-around a space, is blank: every value, or every value with a space, would contain it. The comparison ignores case and diacritics: text and value are stripped of surrounding white
+*Text.* `SearchText` bounds and folds the text. A text is refused when it is blank, longer than 128 characters
+(UTF-16 code units) or holds an unpaired surrogate: no stored name holds one, since UTF-8 cannot carry it, so the
+search would answer such a text with an empty result as if nothing matched. A text of which nothing but white space
+is left once folded, as one of combining marks alone or around a space, is blank: every value, or every value with a
+space, would contain it. The comparison ignores case and diacritics: text and value are stripped of surrounding white
 space, decomposed by Unicode NFD with the marks dropped, the letters without a decomposition replaced as the initials
 replace them (<<GDR-DIR-18>>), and put in upper and then lower case, so the sharp s reads as `ss`. The final sigma `ς`, which lower case writes by
 the position of the letter in its word, is replaced by the sigma `σ`, so a text matches a sigma wherever it stands.
@@ -1158,6 +1188,7 @@ A value matches when it contains the folded text, a prefix included.
 main failed` |`UNAVAILABLE`
 |a blank text |`text: blank` |`MALFORMED`
 |a text of more than 128 characters |`text: longer than 128 characters` |`MALFORMED`
+|a text holding an unpaired surrogate |`text: no well-formed text` |`MALFORMED`
 |a membership whose team or role holds an unpaired surrogate |`anyMembership: a team or role that is no well-formed
 text` |`MALFORMED`
 |a criterion that is no reference |`tags.allOf[0]: not of the form <catalog>:<id>` |`MALFORMED`
@@ -1166,16 +1197,17 @@ text` |`MALFORMED`
 |a tag criterion while the catalogs are stale |the detail of the catalogs |`UNAVAILABLE`
 |a criterion whose tag catalog cannot be read |`tags.noneOf[0]: catalog: unreadable` |`UNAVAILABLE`
 |a criterion naming no entry of its tag catalog |`tags.allOf[0]: no entry of its tag catalog` |`MALFORMED`
-|`includeSubTeams` while the catalogs are stale |the detail of the catalogs |`UNAVAILABLE`
-|`includeSubTeams` while the team catalog is unreadable |`includeSubTeams: catalog: unreadable` |`UNAVAILABLE`
+|`includeSubTeams` with a membership while the catalogs are stale |the detail of the catalogs |`UNAVAILABLE`
+|`includeSubTeams` with a membership while the team catalog is unreadable |`includeSubTeams: catalog: unreadable`
+|`UNAVAILABLE`
 |===
 
 A position names the list of the `TagCriteria` and the index within it. A retired tag is a tag, so a query may name
 it. A search reads the published snapshot of the catalogs once: the check of its criteria, the teams below a team and
 the tags of every match are judged against that one snapshot, so a reread of the catalogs during a search never
 judges one tag in two ways (`PersonSearchTest#shouldCheckStoredTagsAgainstOneSnapshot`). A search without tag
-criteria and without `includeSubTeams` needs no catalog and answers while the catalogs are stale; the tags of its
-matches are then returned unchecked (<<GDR-DIR-12>>).
+criteria, and without `includeSubTeams` or without a membership, needs no catalog and answers while the catalogs are
+stale; the tags of its matches are then returned unchecked (<<GDR-DIR-12>>).
 
 Three questions have no operation of their own and are answered by the search: the holders of a role in a team
 (<<GDR-DIR-4>>), the binding candidates of a first login, `find(PersonQuery.anyMembership(memberships).withBinding(PersonQuery.Binding.UNBOUND))` (<<GDR-DIR-3>>), and
@@ -1195,13 +1227,19 @@ Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-14[GDR-DIR-1
 `Catalogs` is a `Finder<CatalogEntry, CatalogQuery>`
 (xref:../../git-store/doc/design.adoc#GDR-STORE-22[`git-store` Design, GDR-STORE-22]), so a catalog can be listed for
 picking. `CatalogQuery` is a record: `catalog`, the name of a built-in or configured catalog; `includeRetired`,
-`false` unless `withRetired()`; `text`, `null` unless `withText(text)`. It holds no tag criteria. Its `toString()`
-tells whether a text is set and never renders it.
+`false` unless `withRetired()`; `text`, `null` unless `withText(text)`; `tags`, the `TagCriteria` of `git-store`
+(xref:../../git-store/doc/design.adoc#GDR-STORE-23[`git-store` Design, GDR-STORE-23]), none unless
+`withTags(criteria)`. Its `toString()` tells whether a text is set and never renders it.
 
 `find` answers from the published snapshot: the entries of the catalog in its declared order (<<GDR-DIR-9>>), without
-the retired ones unless the query includes them, and with a text only those whose plain `name` or one of whose `names`
-per language contains it, bounded and folded as in the person search (<<GDR-DIR-13>>). A catalog without a file is an
-empty list.
+the retired ones unless the query includes them, with a text only those whose plain `name` or one of whose `names`
+per language contains it, bounded and folded as in the person search (<<GDR-DIR-13>>), and with tag criteria only
+those whose own tags (<<GDR-DIR-15>>) satisfy them. A catalog without a file is an empty list.
+
+*Tag criteria.* A criterion names a tag: a reference `<catalog>:<id>` to an entry, a retired one included, of a tag
+catalog that applies to `entries`. The criteria are matched against the tags the entry itself holds, in one
+snapshot: `allOf` asks for every tag, `anyOf` for at least one, `noneOf` for none. An entry without tags satisfies
+`noneOf` alone, so the entries of a tag catalog, which hold none, match no `allOf` and no `anyOf`.
 
 *Refusals.* In this order:
 
@@ -1214,14 +1252,108 @@ main failed` |`UNAVAILABLE`
 |a name that is no catalog |`catalog: no catalog of the configuration` |`MALFORMED`
 |a blank text |`text: blank` |`MALFORMED`
 |a text of more than 128 characters |`text: longer than 128 characters` |`MALFORMED`
+|a text holding an unpaired surrogate |`text: no well-formed text` |`MALFORMED`
+|a criterion that is no reference |`tags.allOf[0]: not of the form <catalog>:<id>` |`MALFORMED`
+|a criterion of no tag catalog that applies to `entries` |`tags.anyOf[1]: no tag catalog that applies to entries`
+|`MALFORMED`
+|a criterion whose tag catalog cannot be read |`tags.noneOf[0]: catalog: unreadable` |`UNAVAILABLE`
+|a criterion naming no entry of its tag catalog |`tags.allOf[0]: no entry of its tag catalog` |`MALFORMED`
 |a catalog whose files are unreadable |`catalog: unreadable` |`UNAVAILABLE`
 |===
 
-An unreadable catalog cannot be listed, so the search is `UNAVAILABLE`; a resolution in it stays `MALFORMED`
-(<<GDR-DIR-1>>).
+A position names the list of the `TagCriteria` and the index within it; no detail carries a tag or the text. An
+unreadable catalog cannot be listed, so the search is `UNAVAILABLE`; a resolution in it stays `MALFORMED`
+(<<GDR-DIR-1>>). A search naming a tag whose tag catalog cannot be read is `UNAVAILABLE` and never an empty list,
+since the entries of the searched catalog carry such tags unchecked (<<GDR-DIR-15>>).
 
 Tests: `CatalogSearchTest` (the list with and without retired entries, the order, the text on the plain and the
-per-language names, the refusals with no text in a detail or log record), `CatalogQueryTest`.
+per-language names, the refusals with no text in a detail or log record), `CatalogEntryTagsTest` (the search by the
+tags of the entries of a built-in catalog, an application catalog and a catalog of one file per entry, the three
+lists and their combination with a text, every refused criterion with no value in a detail or log record, the
+unreadable tag catalog), `CatalogQueryTest`.
+
+[#GDR-DIR-15]
+== GDR-DIR-15: Tags on Catalog Entries
+
+Requirement: xref:../../doc/requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15].
+
+An entry of a role, a team, a communication type and an application catalog that is no tag catalog may hold the key
+`tags`: a sequence of references `<catalog>:<id>` to entries of tag catalogs whose `applies-to` holds `entries`
+(<<GDR-DIR-11>>). `CatalogEntry.tags()` returns them in their order; an entry without the key holds none. `tags` is a
+typed key the module checks itself, as `color` and `icon` are (<<GDR-DIR-10>>): it is not among the `fields` of the
+entry, and the schema of an application catalog is not shown it, so an application catalog cannot declare a field of
+that name with another meaning. An entry of a tag catalog holds no key `tags`.
+
+[source,yaml]
+----
+# catalog/teams.yaml
+entries:
+  - id: engineering
+    name: Engineering
+    tags: [company:gip, region:emea, region:apac]
+  - id: payments
+    name: Payments
+    parent: team:engineering
+    tags:
+      - region:emea
+      - company:acme
+----
+
+Source: shortened from `CatalogEntryTagsTest.TAGGED_TEAMS`, where `company` has the cardinality `one` and `region`
+the cardinality `many`, both applying to `entries`.
+
+*Refusals.* An invalid tag makes the catalog of its entry unreadable, logged with the path and the rule
+(`GIT_DIRECTORY-101`), never the tag; a resolution in the catalog is then `MALFORMED` and a search `UNAVAILABLE`, as
+for every other unreadable catalog (<<GDR-DIR-9>>):
+
+[cols="2,3"]
+|===
+|Cause |Rule
+
+|`tags` in an entry of a tag catalog, whatever its value |`<position>.tags: an entry of a tag catalog holds no tags`
+|`tags` no sequence, a missing value included |`<position>.tags: not a sequence`
+|an item that is no text of the form `<catalog>:<id>` |`<position>.tags[1]: not of the form <catalog>:<id>`
+|a tag of a catalog that is no tag catalog, or of a tag catalog that does not apply to `entries`
+|`<position>.tags[1]: no tag catalog that applies to entries`
+|a tag the sequence holds twice |`<position>.tags[1]: a duplicate`
+|a second tag of a catalog of the cardinality `one` |`<position>.tags[1]: a second tag of a catalog of the cardinality
+one`
+|a tag naming no entry of its tag catalog |`<position>.tags[1]: no entry of its tag catalog`
+|===
+
+`<position>` is `entries[<index>]` for an entry of a list file and `the root` for an entry file. A retired tag is
+taken: the module writes no catalog, and not setting a retired tag anew binds whoever edits the catalog
+(<<GDR-DIR-11>>).
+
+*Two steps.* The read decides the first six rules from the entry's file and the configuration alone, when it parses
+the catalog. Whether a tag names an entry is a rule across catalogs and is decided once every catalog of the read is
+parsed: a tag whose tag catalog is readable and serves no entry of its id makes the catalog that carries it
+unreadable. An entry a tag catalog leaves out (<<GDR-DIR-1>>) is not served, so a tag naming it is refused. A tag
+catalog carries no tags, so this step makes no tag catalog unreadable and its verdicts do not depend on one another.
+
+*While a tag catalog cannot be read.* The catalogs whose entries carry its tags stay readable and usable. Those tags
+are returned by `CatalogEntry.tags()` with their existence unchecked; form, `applies-to` and cardinality come from the
+configuration and are always checked. A search naming a tag of that tag catalog is `UNAVAILABLE` with
+`tags.<list>[<index>]: catalog: unreadable` (<<GDR-DIR-14>>). Once the tag catalog is readable again the tags are
+judged against it, so a tag that names none of its entries then makes the carrying catalog unreadable.
+
+*Reuse.* A read reuses a catalog whose files are unchanged (<<catalog-check>>) and still judges its tags, since a tag
+catalog may have changed alone. A catalog that only this step refuses keeps its parsed entries in the snapshot: the
+next read judges them again without parsing the unchanged files, and the catalog is readable again as soon as its tag
+catalog serves the entry. The refusal is logged when it arises and when its path or rule changes, not with every
+commit of `main` that leaves it as it is. The catalog check parses such a catalog again and logs the refusal with
+every save it refuses.
+
+*The catalog check.* A save through `Catalogs.saveStep()` is refused when the produced tree holds an invalid tag
+(<<catalog-check>>). The check refuses the deletion of an entry, so a save with the check cannot take away the entry
+a tag names; a commit outside the check can, and the catalogs carrying the tag are then unreadable until it is
+repaired.
+
+Tests: `CatalogEntryTagsTest` (the tags of a team, a role, a communication type, an application entry and an entry
+file, returned and searched; a tag catalog entry with `tags`; each refusal with its position and no value in the log;
+the unreadable tag catalog with the unchecked tags and the search naming one; the left-out entry; the reused catalog
+judged again and the refusal logged once), `CatalogCheckTest` (a save with valid tags, and with an unknown tag, a tag
+in a tag catalog and a tag above the cardinality), `CatalogTextsTest` (the tags of the record).
 
 [#GDR-DIR-16]
 == GDR-DIR-16: Communication Types and Contacts
@@ -1585,8 +1717,10 @@ Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
 `DirectorySecretsTest` covers the part of the requirement that the catalogs, the person directory and every write path
 touch, `saveInitials`, `saveImage` and `removeImage` included (no name, initials or image content in a detail, log
 line or commit). A tag of a person and the text of a search are covered where they are written and searched: no
-detail, log record or commit message carries a tag (`PersonTagWritesTest`) or the text or a tag criterion of a query
-(`PersonSearchTest`, `CatalogSearchTest`). Two rules rest on parties outside the libraries:
+detail, log record or commit message carries a tag (`PersonTagWritesTest`, `SaveTagsTest`) or the text or a tag
+criterion of a query (`PersonSearchTest`, `CatalogSearchTest`, `CatalogEntryTagsTest`). A tag of a catalog entry is
+no personal data, as the catalogs hold none (<<GDR-DIR-1>>); the refusal of one still names its position and never
+the tag (`CatalogEntryTagsTest`). Two rules rest on parties outside the libraries:
 
 * The Git server must let nobody force-push `main` of the persons' repository
   (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]) and nobody but the technical user delete it

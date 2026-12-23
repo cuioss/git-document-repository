@@ -31,7 +31,7 @@ released together and consumed separately.
 | `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection, the search contract (`Finder`, tag criteria, person query); write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, finalize into a version, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
 | `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
-| `git-directory` | Catalogs of roles, teams, communication types and application entries with texts per language, a declared order and display attributes, tag catalogs, the catalog search; the person directory `git` with first login, contacts, profile image, unique initials, tags, periodic confirmation, erasure and prefilled entries, reference resolution and the person search (optional) | `git-forms` |
+| `git-directory` | Catalogs of roles, teams, communication types and application entries with texts per language, a declared order and display attributes, tag catalogs, tags on catalog entries, the catalog search; the person directory `git` with first login, contacts, profile image, unique initials, tags, periodic confirmation, erasure and prefilled entries, reference resolution and the person search (optional) | `git-forms` |
 | `git-messaging` | Message model, the call `send` with one report per recipient and type, channel SPI, mapping of communication types to channels, fallback along `messaging.fallback`, link from `messaging.link-template` (optional) | `git-store` |
 | `git-messaging-inbox` (planned) | The channel `INTERNAL`: inbox per recipient in `persons`, done, retention, erase operation, tasks and due notifications of a workflow | `git-messaging`, `git-forms` (proposed) |
 
@@ -197,16 +197,25 @@ entry is deleted. The root of a catalog list file is a mapping with the sequence
 `name`, `description`, `names`, `descriptions` (texts per BCP 47 language tag; the module chooses no language) and
 `order`; a directory catalog keeps them in `catalog.meta.yaml`. An entry carries `names`, `descriptions` and the
 display attributes `color` and `icon` (`CatalogEntry.Display`), which the schema of an application catalog is not
-shown. `Catalogs` is the `Finder` of entries over `CatalogQuery` (catalog, retired entries on request, a text), in the
-declared order; an unreadable catalog is `UNAVAILABLE` there and `MALFORMED` for a resolution. An application catalog
-with the mapping `tag` (`applies-to`, `cardinality`) is a tag catalog (`Catalogs.tagCatalogs()`).
+shown. `Catalogs` is the `Finder` of entries over `CatalogQuery` (catalog, retired entries on request, a text, tag
+criteria over the entry's own tags), in the declared order; an unreadable catalog is `UNAVAILABLE` there and
+`MALFORMED` for a resolution. An application catalog with the mapping `tag` (`applies-to`, `cardinality`) is a tag
+catalog (`Catalogs.tagCatalogs()`). An entry of every other catalog may hold `tags` of the tag catalogs that apply to
+`entries` (`CatalogEntry.tags()`), a typed key the schema is not shown and `fields` does not hold; an invalid tag
+(malformed, unknown, of a catalog not applying to `entries`, above the cardinality, or any in a tag catalog) makes
+its catalog unreadable, logged with the position and never the tag. Whether a tag names an entry is decided across
+the catalogs on every read; while a tag catalog cannot be read the catalogs carrying its tags stay readable, the tags
+unchecked, and a search naming one is `UNAVAILABLE`.
 `GitPersonDirectory` is the default `PersonDirectory` of `git-store`: first login, prefilled entries, contacts checked
 against the catalog `communication-type`, a profile image (PNG, JPEG or WebP, location and camera metadata stripped, a JPEG keeping its colour segments and orientation, 256 KiB) beside the
 entry, initials unique among the members, periodic confirmation and erasure, each write taking an `Attestation`. Its
 `find(PersonQuery)` is the person search (memberships with the teams below on request, tags, a text of at most 128
 characters over name and initials ignoring case and diacritics, binding, `confirmedBefore` with
-`confirmationDueBefore()`). A person holds `tags` of the tag catalogs
-that apply to `persons`: set by `saveUnbound`, `save` and the confirmation with tags, checked before the save and on
+`confirmationDueBefore()`); a text with an unpaired surrogate is `MALFORMED` in both searches, and `withSubTeams()`
+without a membership changes nothing. A person holds `tags` of the tag catalogs
+that apply to `persons`: set by `saveUnbound`, `save`, the confirmation with tags and `saveTags`, the write of the
+tags of a bound entry alone, by the person or an administrator, which leaves `confirmed` and every other field;
+each writes exactly the list it is given and is checked before the save and on
 every attempt (`MALFORMED` naming position and rule, `UNAVAILABLE` while the tag catalog cannot be read); `create`
 takes none, `bind` keeps them, a write without tags leaves the field as stored; a stored invalid tag is ignored, one
 whose catalog cannot be read is returned unchecked; an erasure drops them. No detail, log line or commit message

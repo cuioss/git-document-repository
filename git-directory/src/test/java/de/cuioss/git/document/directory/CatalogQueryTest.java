@@ -23,31 +23,45 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
+import de.cuioss.git.document.store.TagCriteria;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** The query record of the catalog search (GDR-DIR-14): its criteria as given, and a rendering without the text. */
+/**
+ * The query record of the catalog search (GDR-DIR-14): its criteria as given, the tag criteria among them, and a
+ * rendering without the text.
+ */
 @EnableGeneratorController
 @DisplayName("CatalogQuery: the query record of the catalog search")
 class CatalogQueryTest {
 
     @Test
-    @DisplayName("of lists the current entries of a catalog, withRetired and withText add their criterion")
+    @DisplayName("of lists the current entries of a catalog, withRetired, withText and withTags add their criterion")
     void shouldHoldTheCriteria() {
         var text = GitGenerators.distinctTexts().next();
-        var query = CatalogQuery.of("company");
+        var tags = TagCriteria.allOf("company:gip").andNoneOf("company:acme");
+        var query = CatalogQuery.of("team");
         var widened = query.withRetired().withText(text);
 
         assertAll(
-                () -> assertEquals(new CatalogQuery("company", false, null), query, "the catalog alone"),
+                () -> assertEquals(new CatalogQuery("team", false, null, TagCriteria.none()), query,
+                        "the catalog alone"),
                 () -> assertFalse(query.includeRetired(), "without the retired entries"),
                 () -> assertNull(query.text(), "and without a text"),
-                () -> assertEquals(new CatalogQuery("company", true, text), widened, "both criteria added"),
-                () -> assertEquals(new CatalogQuery("company", false, text), query.withText(text),
+                () -> assertTrue(query.tags().isEmpty(), "and without tag criteria"),
+                () -> assertEquals(new CatalogQuery("team", true, text, TagCriteria.none()), widened,
+                        "both criteria added"),
+                () -> assertEquals(new CatalogQuery("team", false, text, TagCriteria.none()), query.withText(text),
                         "the text alone"),
-                () -> assertTrue(query.withText(text).withRetired().includeRetired(), "in either order"));
+                () -> assertTrue(query.withText(text).withRetired().includeRetired(), "in either order"),
+                () -> assertEquals(new CatalogQuery("team", false, null, tags), query.withTags(tags),
+                        "the tag criteria alone"),
+                () -> assertEquals(new CatalogQuery("team", true, text, tags), query.withTags(tags).withRetired()
+                        .withText(text), "the tag criteria stay with the criteria added after them"),
+                () -> assertEquals(TagCriteria.anyOf("company:beta"), query.withTags(tags)
+                        .withTags(TagCriteria.anyOf("company:beta")).tags(), "new tag criteria replace the held ones"));
     }
 
     @Test
@@ -56,19 +70,25 @@ class CatalogQueryTest {
         var text = GitGenerators.distinctTexts().next();
 
         assertAll(
-                () -> assertEquals("CatalogQuery[catalog=company, includeRetired=false, text=none]",
-                        CatalogQuery.of("company").toString(), "without a text"),
-                () -> assertEquals("CatalogQuery[catalog=company, includeRetired=true, text=set]",
-                        CatalogQuery.of("company").withRetired().withText(text).toString(), "with a text"));
+                () -> assertEquals("CatalogQuery[catalog=company, includeRetired=false, text=none, tags="
+                        + TagCriteria.none() + "]", CatalogQuery.of("company").toString(), "without a text"),
+                () -> assertEquals("CatalogQuery[catalog=company, includeRetired=true, text=set, tags="
+                        + TagCriteria.none() + "]",
+                        CatalogQuery.of("company").withRetired().withText(text).toString(), "with a text"),
+                () -> assertFalse(CatalogQuery.of("company").withText(text).withTags(TagCriteria.allOf("company:gip"))
+                        .toString().contains(text), "nor beside tag criteria"));
     }
 
     @Test
-    @DisplayName("a null catalog and a null text are refused")
+    @DisplayName("a null catalog, a null text and null tag criteria are refused")
     void shouldRefuseNull() {
         var query = CatalogQuery.of("company");
 
         assertAll(
                 () -> assertThrows(NullPointerException.class, () -> CatalogQuery.of(null), "a null catalog"),
-                () -> assertThrows(NullPointerException.class, () -> query.withText(null), "a null text"));
+                () -> assertThrows(NullPointerException.class, () -> query.withText(null), "a null text"),
+                () -> assertThrows(NullPointerException.class, () -> query.withTags(null), "null tag criteria"),
+                () -> assertThrows(NullPointerException.class, () -> new CatalogQuery("company", false, null, null),
+                        "null tag criteria of the record"));
     }
 }

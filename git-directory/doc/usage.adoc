@@ -182,9 +182,10 @@ Source: shortened from `TagFixtures.COMPANIES`, read by `CatalogSearchTest`.
   `[a-z0-9-]`, read as `entry.display().color()` and `entry.display().icon()`; the module checks their syntax and
   interprets neither (`CatalogSearchTest#shouldReadDisplayAttributes`). Quote a colour: an unquoted `#` starts a YAML
   comment.
-* *Refusals.* A malformed language tag, a language twice, a blank text, an order naming no entry or an id twice, and a
-  `color` or `icon` of another syntax make the catalog unreadable: a resolution in it is `MALFORMED`, a search
-  `UNAVAILABLE`, and the file is logged with its path and the rule (`GIT_DIRECTORY-101`).
+* *Tags.* Every entry of a catalog other than a tag catalog may hold `tags` (<<_tag_catalog_entries>>).
+* *Refusals.* A malformed language tag, a language twice, a blank text, an order naming no entry or an id twice, a
+  `color` or `icon` of another syntax and an invalid tag make the catalog unreadable: a resolution in it is
+  `MALFORMED`, a search `UNAVAILABLE`, and the file is logged with its path and the rule (`GIT_DIRECTORY-101`).
 
 === List a catalog
 
@@ -199,10 +200,11 @@ var all = attached.catalogs().find(CatalogQuery.of(SKILL).withRetired());
 Source: `CatalogSearchTest#shouldListCatalogWithAndWithoutRetiredEntries`, where `SKILL` is the catalog name `skill`.
 The retired entries are left out unless the query includes them. `withText(text)` restricts the list to the entries
 whose plain name or one of whose names per language contains the text, ignoring case and diacritics
-(`CatalogSearchTest#shouldFindByText`). A blank text and one longer than 128 characters are `MALFORMED` with
-`text: blank` or `text: longer than 128 characters`; a name that is no catalog is `MALFORMED` with
-`catalog: no catalog of the configuration`; an unreadable catalog is `UNAVAILABLE`. The text of a query reaches no
-detail and no log.
+(`CatalogSearchTest#shouldFindByText`). `withTags(criteria)` restricts it to the entries whose own tags satisfy the
+criteria (<<_tag_catalog_entries>>). A blank text, one longer than 128 characters and one holding an unpaired
+surrogate are `MALFORMED` with `text: blank`, `text: longer than 128 characters` or `text: no well-formed text`; a
+name that is no catalog is `MALFORMED` with `catalog: no catalog of the configuration`; an unreadable catalog is
+`UNAVAILABLE`. The text and the tags of a query reach no detail and no log.
 
 [#_declare_tag_catalogs]
 === Declare tag catalogs
@@ -228,8 +230,77 @@ persons, and `site` is no tag catalog. `Catalogs.tagCatalogs()` returns the decl
 `Catalogs.tagCatalog(name)` one of them (`CatalogSearchTest#shouldExposeTagCatalogs`).
 
 A tag is an entry of the catalog, referenced as `<catalog>:<id>`, such as `company:gip`. Retire a tag instead of
-deleting it: persons that hold it keep it, and no write sets it anew. The module sets tags on persons only
-(<<_set_tags_of_a_person>>).
+deleting it: persons and catalog entries that hold it keep it, and no write of a person sets it anew. The module
+sets tags on persons (<<_set_tags_of_a_person>>) and reads those of catalog entries, which the application writes
+with the catalog (<<_tag_catalog_entries>>).
+
+[#_tag_catalog_entries]
+=== Tag catalog entries
+
+An entry of a role, a team, a communication type or an application catalog that is no tag catalog may hold `tags`:
+references to entries of tag catalogs whose `applies-to` holds `entries`. The application writes them with the
+catalog file (<<_check_catalog_saves>>); the module reads and checks them.
+
+[source,yaml]
+----
+# catalog/teams.yaml
+entries:
+- id: engineering
+  name: Engineering
+  tags: [company:gip, region:emea, region:apac]
+- id: payments
+  name: Payments
+  parent: team:engineering
+  tags:
+  - region:emea
+  - company:acme
+- id: payments-api
+  name: Payments API
+  parent: team:payments
+  tags: [company:former]
+- id: billing
+  name: Billing
+----
+
+Source: `CatalogEntryTagsTest.TAGGED_TEAMS`. `company` is the tag catalog of
+<<_declare_tag_catalogs>>, of the cardinality `one`; `region` is a second one of that test, declared with
+`"applies-to", List.of("entries"), "cardinality", "many"`.
+
+`CatalogEntry.tags()` returns the tags of an entry in their order, and the catalog search finds the entries by them:
+
+[source,java]
+----
+var engineering = value(catalogs.entry("team:engineering"));
+
+assertEquals(List.of(GIP, EMEA, APAC), engineering.tags(), "a flow sequence, in its order");
+assertEquals(List.of("engineering", "payments"), teams(catalogs, TagCriteria.allOf(EMEA)),
+        "a tag two entries hold, in the declared order");
+assertEquals(List.of("billing", "payments-api"), teams(catalogs, TagCriteria.noneOf(EMEA)),
+        "no tag of noneOf: the untagged entry matches too");
+----
+
+Source: shortened from `CatalogEntryTagsTest#shouldReturnAndFindEntryByItsTags`, where `GIP`, `EMEA` and `APAC` are
+the references `company:gip`, `region:emea` and `region:apac`, and `teams(catalogs, criteria)` is
+`catalogs.find(CatalogQuery.of("team").withTags(criteria))` reduced to the ids of its matches.
+
+* *The check.* A tag must be a reference `<catalog>:<id>` to an entry of a tag catalog that applies to `entries`,
+  stand once in the entry, and be the only one of a catalog of the cardinality `one`. An entry of a tag catalog holds
+  no key `tags` at all. A retired tag is taken; not setting one anew is the rule of whoever edits the catalog.
+* *An invalid tag makes the catalog of its entry unreadable*, as other invalid catalog content does: a resolution in
+  it is `MALFORMED`, a search `UNAVAILABLE`, and the file is logged with its path, the position of the tag and the
+  rule, such as `catalog/teams.yaml: entries[3].tags[1]: no entry of its tag catalog`, never the tag
+  (`CatalogEntryTagsTest#shouldRefuseInvalidTag`). `Catalogs.saveStep()` refuses a save that would produce one.
+* *`tags` is a key of the module.* It is not among `CatalogEntry.fields()`, and the schema of an application catalog
+  is not shown it: a schema need not declare it and cannot give it another form. An application catalog whose entries
+  hold a field `tags` of its own meaning has to rename that field.
+* *While a tag catalog cannot be read*, the catalogs carrying its tags stay readable and their entries return those
+  tags unchecked. A search naming such a tag is `UNAVAILABLE` with `tags.<list>[<index>]: catalog: unreadable`
+  (`CatalogEntryTagsTest#shouldKeepCatalogsReadableWhileTheirTagCatalogIsUnreadable`). Once the tag catalog reads
+  again, a tag that names none of its entries makes the carrying catalog unreadable.
+* *Criteria of a search.* A criterion names a tag of a tag catalog that applies to `entries`, a retired one included.
+  A text that is no reference, a tag of another catalog and an id its tag catalog does not hold are `MALFORMED` with
+  the position and the rule, such as `tags.anyOf[0]: no tag catalog that applies to entries`, never the tag
+  (`CatalogEntryTagsTest#shouldRefuseTagCriterionNamingThePositionOnly`).
 
 === Declare the communication types
 
@@ -274,7 +345,9 @@ Source: `CatalogCheckTest`, which saves catalog drafts through a real `StoreWrit
 The save ends as `MALFORMED`, with nothing pushed and the draft kept, when the produced catalogs would be unreadable
 (a duplicate id, an unknown team `parent`, a cycle of parents, a schema violation and every other rule of the read),
 when the read would leave out an entry (an `id` or `name` that YAML reads as no string), or when an entry of the tip is
-missing: retire an entry with `retired: true`, never delete it. The check refuses whatever the draft changes, so a
+missing: retire an entry with `retired: true`, never delete it. An invalid tag of an entry is such a rule of the read
+(<<_tag_catalog_entries>>), so a save that gives an entry a tag naming no entry of its tag catalog is refused
+(`CatalogCheckTest#shouldRefuseUnknownTag`). The check refuses whatever the draft changes, so a
 save on a tip whose catalogs are already broken passes only when it repairs them.
 
 One case is outside this: a catalog file above 16 MiB on `main` ends a save that has to read it as `FAILED`. A commit
@@ -335,7 +408,8 @@ Source: `PersonSearchTest#shouldFindEveryPersonOfACompany`, where `GIP` is the r
 |Criterion |Use
 
 |`PersonQuery.anyMembership(memberships)` |the persons holding one of the memberships; `withSubTeams()` also matches
-the teams below a named team along `parent` (`PersonSearchTest#shouldMatchSubTeamsOnRequest`)
+the teams below a named team along `parent` (`PersonSearchTest#shouldMatchSubTeamsOnRequest`) and changes nothing in
+a query without a membership
 |`PersonQuery.tags(criteria)` |`TagCriteria.allOf`, `anyOf` and `noneOf` over the tags a person holds
 (`PersonSearchTest#shouldCombineTagCriteria`)
 |`PersonQuery.text(text)` |the persons whose name or initials contain the text, ignoring case and diacritics; at most
@@ -346,13 +420,17 @@ the teams below a named team along `parent` (`PersonSearchTest#shouldMatchSubTea
 
 The `with…` methods combine the criteria in one query. A refused criterion is a result and never an empty list:
 
-* `MALFORMED` with `text: blank` or `text: longer than 128 characters`; a text of combining marks alone is blank;
+* `MALFORMED` with `text: blank`, `text: longer than 128 characters` or, for a text holding an unpaired surrogate,
+  `text: no well-formed text` (`PersonSearchTest#shouldRefuseTextWithUnpairedSurrogate`); a text of combining marks
+  alone is blank;
 * `MALFORMED` with `anyMembership: a team or role that is no well-formed text` for a membership holding an unpaired
   surrogate (`PersonSearchTest#shouldRefuseMalformedMembership`);
 * `MALFORMED` with the position of a tag criterion and its rule, such as `tags.allOf[0]: no entry of its tag catalog`,
   for a text that is no reference, a catalog that is no tag catalog for persons or an id the catalog does not hold;
-* `UNAVAILABLE` for a tag whose catalog cannot be read, and for a tag criterion or `withSubTeams()` while the catalogs
-  are stale.
+* `UNAVAILABLE` for a tag whose catalog cannot be read, and for a tag criterion or `withSubTeams()` with a membership
+  while the catalogs are stale. `withSubTeams()` without a membership names no team to widen: the query answers as
+  without it and reads no catalog, also while the catalogs are stale
+  (`PersonSearchTest#shouldBeUnavailableForTagsWhileTheCatalogsAreStale`).
 
 No detail and no log record carries the text or a tag of a query. A membership names its team as the entries record
 it, `team:payments` or a bare id; `withSubTeams()` names the teams below in the same form.
@@ -539,7 +617,7 @@ make it `UNAVAILABLE` with `contacts: the communication types are not available 
 [#_set_tags_of_a_person]
 === Set tags of a person
 
-A person entry holds tags of the tag catalogs that apply to `persons` (<<_declare_tag_catalogs>>). Three attested
+A person entry holds tags of the tag catalogs that apply to `persons` (<<_declare_tag_catalogs>>). Four attested
 writes set them, each writing exactly the list it is given:
 
 [source,java]
@@ -561,13 +639,33 @@ String confirmed = value(recorded(persons.confirm(pseudonym, pair, attestation()
 Source: `PersonTagWritesTest#shouldConfirmWithTags`; `pair` is the `Caller` of the person, and an administrator may
 confirm as well.
 
-* *Who sets what.* `saveUnbound` and `save` set the tags of a prefilled entry, the confirmation those of a bound one. A
-  first login (`create`) takes no tags, and `bind` keeps the tags of the prefilled entry
-  (`PersonTagWritesTest#shouldKeepTagsOnBind`). Every write that takes no tags keeps them as stored.
+The tags of a bound entry change at any time, and alone, with `saveTags`, by the person or an administrator:
+
+[source,java]
+----
+String byPair = value(recorded(persons.saveTags(pair, value(Attestation.of(trailer)), pseudonym,
+        List.of(GIP, secret))));
+value(recorded(persons.saveTags(administrator, attestation(), pseudonym, List.of(JAVA, ACME))));
+----
+
+Source: `SaveTagsTest#shouldChangeTagsAndNoOtherField`, where `pair` is the `Caller` of the entry, `administrator`
+that of another bound entry and `trailer` the `Trailer` of the attestation. The write returns the pseudonym and
+changes the lines of `tags` in the entry file and no other line: the name, the memberships, the contacts and
+`confirmed` stay, so it neither makes nor resets the periodic confirmation (<<_periodic_confirmation>>). Setting the
+tags the entry stores writes no commit, and an entry written by hand without initials gets them in the same commit.
+An unbound entry is `REFUSED` with `entry: not bound`, use `save` for it; the author is checked as for `saveContacts`
+(<<_set_contacts>>).
+
+* *Who sets what.* `saveUnbound` and `save` set the tags of a prefilled entry, the confirmation with tags and
+  `saveTags` those of a bound one. A first login (`create`) takes no tags, and `bind` keeps the tags of the prefilled
+  entry (`PersonTagWritesTest#shouldKeepTagsOnBind`). Every write that takes no tags keeps them as stored.
 * *The check.* A tag must be an entry of a tag catalog that applies to `persons`, stand once, and be the only one of a
   catalog of the cardinality `one`. A retired tag stays with a person that holds it and is refused for anyone else.
   A refusal is `MALFORMED` naming the position and the rule, such as `tags[1]: a retired tag`, never the tag, and
-  writes nothing (`PersonTagWritesTest#shouldRefuseTagAsResult`).
+  writes nothing (`PersonTagWritesTest#shouldRefuseTagAsResult`, `SaveTagsTest#shouldRefuseInvalidTag`). The check
+  runs before the save and again on the tip of every attempt, where the detail is fixed:
+  `tags: refused by the tag catalogs at the save`, or `UNAVAILABLE` with
+  `tags: the tag catalogs are not available at the save` (`SaveTagsTest#shouldRefuseTagOnTheTipOfAnAttempt`).
 * *Catalogs that cannot be read.* A write that sets tags is `UNAVAILABLE` while the tag catalog is unreadable or the
   catalogs are stale; a write without tags proceeds.
 * *Reading.* `PersonEntry.Member.tags()` returns the tags the person holds. A stored tag that is invalid, by a later
@@ -575,6 +673,13 @@ confirm as well.
   entry otherwise unchanged. A tag whose catalog cannot be read for now is returned unchecked.
 * *Erasure.* An erasure removes the tags with the entry; `erasures.yaml` records none
   (`PersonTagWritesTest#shouldDropTagsOnErasure`).
+
+WARNING: A write that sets tags writes exactly the list it is given, and `entry()` returns only the tags the person
+holds, without the stored tags the read ignores. Reading an entry, editing its tags and writing them back with
+`save`, `saveTags` or the confirmation therefore removes the ignored stored tags from the file
+(`SaveTagsTest#shouldWriteExactlyTheGivenTags`). A `save` of a `PersonEntry.Member` built without tags removes every
+tag of the entry (`PersonTagWritesTest#shouldWriteTagsOfPrefilledEntry`). To keep the tags of an entry in a `save`
+that changes something else, pass the tags `entry()` returned.
 
 A tag of a person is personal data: no detail, log record or commit message carries one. No right derives from a tag.
 
@@ -640,8 +745,8 @@ attested write.
 
 Every write takes the application's `Attestation` and saves onto `main` of the persons' repository, the trailer
 `Actor` naming the author: for `create` and `bind` the pair's own pseudonym, for the administrator writes, `confirm`,
-`saveContacts`, `saveImage`, `removeImage` and `saveInitials` the pseudonym the writer resolves for the `Caller`
-passed. Hold the instance as `GitPersonDirectory` to write and to compute the date a confirmation is due before
+`saveContacts`, `saveTags`, `saveImage`, `removeImage` and `saveInitials` the pseudonym the writer resolves for the
+`Caller` passed. Hold the instance as `GitPersonDirectory` to write and to compute the date a confirmation is due before
 (`confirmationDueBefore`): the `PersonDirectory` interface of `git-store` only reads (`id`, `pseudonym`, `entry`,
 `find`, `image`) and declares no write.
 
@@ -714,8 +819,8 @@ The exceptions of each read: xref:design.adoc#failure-analysis[`git-directory` D
 * The persons' and the catalogs' reads of `main` walk only their own paths: `persons/` and `erasures.yaml`, and the
   catalog files, directories and schemas of the configuration. Unrelated files of a shared repository, and files
   nested below an entry directory, cost them nothing. A save of a person entry reads, of the other entry files, only
-  those that changed since the last read of `main`; `save`, `bind`, `confirm`, `saveContacts`, `saveImage`,
-  `removeImage` and `saveInitials` also read the entry file they edit, changed or not.
+  those that changed since the last read of `main`; `save`, `bind`, `confirm`, `saveContacts`, `saveTags`,
+  `saveImage`, `removeImage` and `saveInitials` also read the entry file they edit, changed or not.
 * A failed read after a new commit of `main` marks the instance stale; a failed result logs `GIT_DIRECTORY-102`, an
   exception propagates unlogged. Every read then answers `UNAVAILABLE` with `directory: stale, the last read of main
   failed` until a later commit of `main` is read successfully (<<_unavailable_after_a_failed_read>>).
@@ -735,7 +840,8 @@ What the application owes:
 * *Drop held pseudonyms* of first logins it ends, so the ceiling of 10000 is not reached; beyond it a `login` that
   would hold a new one is `REFUSED` (`pseudonym: too many held in memory`).
 * *Decide who may write another person's entry*: no write checks that the author is the person or an administrator.
-  `save`, `confirm`, `erase`, `saveContacts`, `saveImage`, `removeImage` and `saveInitials` name the entry by its
+  `save`, `confirm`, `erase`, `saveContacts`, `saveTags`, `saveImage`, `removeImage` and `saveInitials` name the
+  entry by its
   pseudonym, so the application decides who may call them for whom.
 * *Declare the communication types* in `catalog/communication-types.yaml` before it writes contacts, and attach the
   catalogs the person directory takes.
@@ -762,9 +868,11 @@ What the application owes:
   or exposed.
 * The check of a tag has the same gap: it reads the tag catalog the `Catalogs` instance has published, so a tag
   retired by a commit the instance has not yet read can still be set once. It is then held like any retired tag.
-* No write changes the tags of a bound entry alone: they change with a confirmation, which also sets `confirmed`.
-* A catalog entry holds no tags, and `CatalogQuery` has no tag criteria
-  (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15]).
+* The tags of a catalog entry are checked when the catalogs are read. A commit outside `Catalogs.saveStep()` that
+  removes an entry of a tag catalog makes every catalog whose entries carry that tag unreadable until the tag or the
+  entry is repaired; the check refuses the deletion of an entry, so a save with it cannot cause this.
+* The module refuses no retired tag on a catalog entry: it writes no catalog, so it cannot tell a tag set anew from
+  one the entry held before (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11]).
 * The bound on the match of a contact reads counts reads of characters. A catalog pattern that repeats a zero-width
   assertion or an empty group a very large number of times reads none and is not bounded, so such a pattern can hold
   the write lock of the directory; the catalog is written by the operators of the repository, and no check of the
