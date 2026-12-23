@@ -76,7 +76,8 @@ final class ContentChange {
     record Scope(String directory, String documentPath, boolean generated, Set<String> stageParts) {
 
         /** The path of the generated output, or {@code null} for a kind that generates none. */
-        @Nullable String output() {
+        @Nullable
+        String output() {
             return generated ? directory + "/" + DocumentLayout.OUTPUT_FILE : null;
         }
 

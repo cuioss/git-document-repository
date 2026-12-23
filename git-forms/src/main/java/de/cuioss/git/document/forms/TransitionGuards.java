@@ -342,7 +342,7 @@ final class TransitionGuards {
         return named || distinct.editors() && commits.stream()
                 .anyMatch(saved -> saved.actors().contains(pseudonym)
                         && (!saved.transitions().contains(transition.id())
-                                || changesContent(directory, saved.commitId())));
+                        || changesContent(directory, saved.commitId())));
     }
 
     /**

@@ -177,8 +177,8 @@ class DeadlineRulesTest {
         assertAll(
                 () -> assertTrue(define(WORKFLOW).isOk(), "a date-time field with hours, a date field with days"),
                 () -> assertTrue(define(SCHEMA.replace("{\"$ref\": \"#/$defs/day\"},",
-                        "{\"$ref\": \"#/$defs/alias\"},").replace("\"$defs\": {", "\"$defs\": {\"alias\": "
-                        + "{\"$ref\": \"#/$defs/day\"}, "), WORKFLOW).isOk(),
+                                "{\"$ref\": \"#/$defs/alias\"},").replace("\"$defs\": {", "\"$defs\": {\"alias\": "
+                                + "{\"$ref\": \"#/$defs/day\"}, "), WORKFLOW).isOk(),
                         "a format the property reaches through a reference to a reference"),
                 () -> assertTrue(define(WORKFLOW.replace("field: received-on, offset: P3D",
                         "field: aware-at, offset: P3D")).isOk(), "a date-time field takes whole days as well"),
