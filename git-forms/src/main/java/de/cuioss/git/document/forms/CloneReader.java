@@ -226,6 +226,58 @@ final class CloneReader {
     }
 
     /**
+     * The commits in the history of a tip, outside the history of given commits, that changed a path: a root commit
+     * when its tree holds the path, any other commit when the object at the path differs from that of at least one
+     * parent. The given commits are marked uninteresting on the walk ({@code RevWalk.markUninteresting} of JGit 8.0.0,
+     * the method checked in its class file and the behaviour by {@code VersionHistoryTest}), which leaves out them
+     * and their history, so a commit outside it is listed wherever the order of the commit times places it, also
+     * behind a newer commit of that history that a merge brings in.
+     *
+     * @param tipCommitId the full id of the commit whose history is read
+     * @param holding     the full ids of the commits whose history is left out, each a commit or an annotated tag of
+     *                    one; empty for the whole history of the tip
+     * @param path        the repository-relative path, of a file or a directory
+     * @return the full ids of the commits in the order of the walk, newest commit time first
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
+     */
+    List<String> changedOutside(String tipCommitId, List<String> holding, String path) {
+        ObjectId tipId = ObjectId.fromString(tipCommitId);
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            walk.markStart(RepositoryReader.parseCommit(walk, tipId));
+            for (String held : holding) {
+                walk.markUninteresting(RepositoryReader.parseCommit(walk, ObjectId.fromString(held)));
+            }
+            List<String> commits = new ArrayList<>();
+            Optional<RevCommit> next = RepositoryReader.next(walk, tipId);
+            while (next.isPresent()) {
+                if (changes(walk, next.get(), path)) {
+                    commits.add(next.get().name());
+                }
+                next = RepositoryReader.next(walk, tipId);
+            }
+            return List.copyOf(commits);
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /** Whether the object at a path of a commit differs from that of at least one parent, or of no tree at all. */
+    private static boolean changes(RevWalk walk, RevCommit commit, String path) throws IOException {
+        ObjectReader objects = walk.getObjectReader();
+        Optional<ObjectId> own = RepositoryReader.findObjectId(objects, path, commit.getTree());
+        if (commit.getParentCount() == 0) {
+            return own.isPresent();
+        }
+        for (RevCommit parent : commit.getParents()) {
+            RevCommit parsed = RepositoryReader.parseCommit(walk, parent);
+            if (!own.equals(RepositoryReader.findObjectId(objects, path, parsed.getTree()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Reads a file of the commit a reference points at.
      *
      * @param ref  the full name of the reference

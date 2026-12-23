@@ -1413,8 +1413,10 @@ whoever wrote it and however: an autosave through `StoreWriter.draft`, an attach
 state or under a right revoked since. `TransitionContext.draftHoldsContent` compares the files of the directory of the
 document or entry in the draft with those of the commit the draft started from, the merge base of the merge rule. The
 package-private `ContentChange` counts a difference as changed content unless it is what the library writes itself:
-`gdr.kind` and `gdr.state` of `document.yaml`, the `gdr.completion` of a part, and the generated output of a kind
-with a template. A file added, removed or of other bytes is changed content, and so is a file that cannot be decoded
+`gdr.kind` and `gdr.state` of `document.yaml`, the `gdr.completion` of the part of a stage, and the generated output
+of a kind with a template. The part of a stage that an operation creates with its completion alone is no content
+either; in a part no stage of the workflow owns, `gdr.completion` is content like every other key. A file added,
+removed or of other bytes is changed content, and so is a file that cannot be decoded
 and the file `report.adoc` of a kind without a template, which nothing regenerates. A document or entry that does not
 exist yet is created with content when the call would save a file beside `document.yaml` and the generated output,
 or more in `document.yaml` than the kind and the state.
@@ -1866,7 +1868,9 @@ is the `IndexContributor<Deadlines.Entry>` the application registers for the kin
 * the state, the initial state when the file has no `gdr.state`;
 * the string value of each top-level field a `field` rule names;
 * the workflow positions of the deadlines whose `when` does not hold for those data;
-* the workflow positions of the deadlines whose `met-by` field is set.
+* the workflow positions of the deadlines whose `met-by` field is set. Like `when`, it is read from the document
+  with its parts joined when it names a split property, so the layout of a property does not change whether a
+  deadline is met.
 
 The record `Deadline` (`state`, `rule`, `when`, `metBy`) carries a deadline's condition, `null` without `when`, and
 the top-level field that ends it, `null` without `met-by`. Both are
@@ -1923,7 +1927,8 @@ or in one it references:
   the start of that day in UTC. An offset with a time part, a `java.time.Duration` such as `PT72H`, would add hours to
   a value that names no time of day.
 
-Only the `format` of the property itself and of the schemas it references with `$ref` is read: a `format` under
+Only the `format` of the property itself and of the schemas it reaches through `$ref` is read, a reference of a
+referenced schema included: a `format` under
 `anyOf`, `oneOf` or `allOf` of the property is not, so a nullable date is declared as
 `"type": ["string", "null"], "format": "date-time"`. Every other combination, a field the schema does not declare or
 declares without one of the two formats included, is
@@ -2621,7 +2626,10 @@ finalize is left to complete, so a call of the same transition once its version 
 `DOCUMENT_FROZEN`. Every other call in that state is `DOCUMENT_FROZEN` at once.
 
 *Limits.* A draft holds what its author wrote before the document was frozen; nothing saves it any more, and the
-store expires it (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]). The rule holds for a write
+store expires it (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]). A write of a draft, by an
+`intermediate-save`, `attach` or `detach`, is checked against the state the clone holds when the call is checked, and
+shares no lock with a finalize: a draft written while the finalize into the frozen state runs is such a draft written
+before it, and its call reports the write. The rule holds for a write
 through `DocumentTransitions` and `Attachments`: a save an application makes through `StoreWriter` directly runs no
 step of `git-forms` and is not checked.
 
@@ -2749,12 +2757,16 @@ on every attempt the same way.
 *The resumed finalize.* A finalize that failed after its save has moved the tip itself: the tip is the saved commit,
 one after the reviewed one. A retry with the same reviewed commit is resumed (<<GDR-FORMS-5>>) when the commit that
 entered the state has, as its first parent, a commit that holds what was reviewed, and the tip holds the document
-as the entering commit does (`TransitionGuards.resumesReviewed`). So the retry finalizes the revision that was
+as the entering commit does (`TransitionGuards.resumesReviewed`). The entering commit itself must have changed no
+content against that parent (`ContentChange`): the save of a finalize with a reviewed commit never does, and the save
+of a finalize without one may, so a retry that names the parent of such a save is `CHANGED_SINCE_REVIEW` and does not
+finalize content its reviewer never saw. So the retry finalizes the revision that was
 reviewed, and a save in the finalized state after the failed finalize ends it as `CHANGED_SINCE_REVIEW`.
 
 Tests: `ReviewedRevisionTest`: a reviewed tip finalized; a tip that moved before the call; a tip that moves during the
 call, pushed between the check on the clone and the save; content of the call's own; the form of the id; the resumed
-finalize; a numbered branch that moves with another entry.
+finalize; a retry onto the unfinished finalize of a call that saved content after the review; a numbered branch that
+moves with another entry.
 
 [#GDR-FORMS-20]
 == GDR-FORMS-20: Performer Distinct from Earlier Performers
@@ -2778,7 +2790,10 @@ default (the owner's decision of 2026-12-08).
 *The commits.* The rule reads the commits of the document or entry since its last version (`VersionHistory`): the
 commits in the history of the tip that changed a file of its directory and that the highest version of its key does
 not hold. The highest version holds a commit that is in the history of its version commit or of the commit its trailer
-`Source-Commit` names. A key without a version has every such commit. Of each commit two trailers are read, both
+`Source-Commit` names. A key without a version has every such commit. The history is walked from the tip with the
+commits the version holds marked uninteresting (`CloneReader.changedOutside`), so a commit outside the version is
+read wherever the commit times place it, also behind a newer commit of the version that a merge brings in. Of each
+commit two trailers are read, both
 written by the store under reserved keys
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13]): `Actor`, the pseudonym of its author, and
 `Transition`, the id of the transition that wrote it (<<operation-trailer>>).
@@ -2788,16 +2803,16 @@ written by the store under reserved keys
 * for the listed transitions, the `Actor` of the one newest of those commits that carries the id of any of them.
   Only that commit counts: after a `rework` and a second `submit` by another person, the first submitter may approve,
   and with `[submit, note]` the person who submitted may approve after another person wrote the `note`;
-* for `editors`, the `Actor` of any of those commits that does not carry the id of the performed transition itself.
+* for `editors`, the `Actor` of any of those commits that is no save of the performed transition itself.
   That is every save, whatever wrote it: a transition, a stage operation, a save without a trailer. The exception
   keeps a retry possible: the save commit of an unfinished finalize carries the id of its own transition and the
-  pseudonym of its performer, who resumes it.
+  pseudonym of its performer, who resumes it. A commit that carries that id is such a save only while it changed no
+  content against its first parent (`ContentChange`); with content it counts like every other commit.
 
 With `editors`, a call that would save changed content itself makes its performer an editor of the commit it writes,
-so it is refused too (`distinct-from: the call saves content of its own`). That refusal is what keeps the exception
-safe: `DocumentTransitions` never writes a commit that carries the id of such a transition and changed content.
-`VerifyFourEyes` applies the same exception and does not look into such a commit, so content a writer outside
-`DocumentTransitions` saved under the id of the transition is not reported.
+so it is refused too (`distinct-from: the call saves content of its own`). So `DocumentTransitions` never writes a
+commit that carries the id of such a transition and changed content; a writer outside it that does, a save through
+`StoreWriter` with the trailer, makes its author an editor for the transition and for `VerifyFourEyes` alike.
 
 *Where it is checked.* On the clone, after the access check and before the verifier, so a person the rule names is
 not asked to verify their identity; on every attempt of the save, against the tip the attempt commits on, so a commit
@@ -2865,7 +2880,7 @@ printed nowhere.
 | `1` | At least one version is printed on standard output.
 | `2` | A usage error; an argument that is no valid path; a configuration the module refuses; an alias without a kind;
 a `--since` that is not the full id of a commit the repository holds (`MALFORMED since: not the full id of a commit of
-the repository`); a repository that cannot be opened; a history that cannot be read; a read failure
+the repository`); a repository that cannot be opened; a read failure, of the history included
 (`FAILED read: <exception class>`).
 |===
 
@@ -2877,7 +2892,8 @@ Tests: `FourEyesTest` for the rule in a transition: the submitter who approves, 
 editors, a resumed finalize of the performer, a commit another call adds between the check on the clone and the save,
 a workflow without the key, the refusals of the file. `VerifyFourEyesTest` for the check: versions of a per-document
 and a numbered kind finalized under a workflow without the rule and judged by one with it, `--since`, a workflow
-without the rule, version commits that are not checked, the usage errors and the exit codes, and the files of the
+without the rule, content in the commit of the transition itself, a kind without the rule whose schema is missing,
+version commits that are not checked, the usage errors and the exit codes, and the files of the
 repository unchanged by a run.
 
 [#GDR-GEN-1]
@@ -3056,14 +3072,13 @@ outcome. Every other exception propagates.
 | A reference, a commit or a tree cannot be read (`CloneReader.ReadFailure`, the wrapper of an `IOException`, a
 `CorruptObjectException` of `RepositoryReader` included); an argument is no path (`InvalidPathException`).
 | The `ReadFailure` ends the run with exit code `2` and `FAILED read: <class name>`, the `InvalidPathException` with
-`MALFORMED arguments: not a valid path`. A history that fails is a result of `RepositoryReader` and is printed as its
-outcome. Every other exception propagates.
+`MALFORMED arguments: not a valid path`. The history of a version is read through `CloneReader` too. Every other
+exception propagates.
 
 | `TransitionGuards`, the rules read from the clone before a save and on every attempt of it
-| The clone cannot be read (`CloneReader.ReadFailure`); the history of the document cannot be read (a result of
-`RepositoryReader`).
+| The clone cannot be read, the history of the document included (`CloneReader.ReadFailure`).
 | A `ReadFailure` ends the call, or refuses the attempt, with the passed-on `FAILED` (`read: <simple class name of the
-cause>`); a history that fails is passed on. Nothing is saved (<<GDR-FORMS-19>>, <<GDR-FORMS-20>>).
+cause>`). Nothing is saved (<<GDR-FORMS-19>>, <<GDR-FORMS-20>>).
 
 | `SchemaValidator.prepare`, the registration of a schema with the validator
 | The library refuses the schema: with a `JsonSchemaException` (its subclasses `InvalidSchemaException`,

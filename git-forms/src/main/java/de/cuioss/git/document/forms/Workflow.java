@@ -63,7 +63,7 @@ import org.jspecify.annotations.Nullable;
  * <li>{@code transitions}, a list of transitions with the keys {@code id}, unique in the workflow, {@code from},
  * {@code to} and the optional {@code mechanism}, {@code step-up} (a boolean), {@code right} (the right a caller
  * needs to perform the transition) and {@code distinct-from} (a list of transition ids of the workflow and the word
- * {@value Transition.Distinct#EDITORS}: the persons the performer must differ from, {@link Transition.Distinct},
+ * {@value Transition.Distinct#EVERY_EDITOR}: the persons the performer must differ from, {@link Transition.Distinct},
  * GDR-FORMS-20). The mechanisms are {@code intermediate-save}, {@code save} and {@code finalize};
  * without {@code mechanism} a transition into a state marked {@code finalized: true} is on {@code finalize} and every
  * other on {@code save}. Without {@code step-up} a transition on {@code finalize} requires identity verification and
@@ -93,7 +93,7 @@ import org.jspecify.annotations.Nullable;
  * {@code frozen} state that is not marked {@code finalized} or is the initial state, a transition that leaves a
  * {@code frozen} state or enters one on another mechanism than {@code finalize}, a {@code reopen-on-save} that names
  * no state or one marked {@code finalized}, a {@code distinct-from} that is no list of non-blank strings, names
- * neither a transition of the workflow nor {@value Transition.Distinct#EDITORS}, names its own transition or stands
+ * neither a transition of the workflow nor {@value Transition.Distinct#EVERY_EDITOR}, names its own transition or stands
  * on a transition on {@code intermediate-save}, a transition on
  * {@code intermediate-save} that declares {@code step-up: true} (GDR-FORMS-7) or changes the state, a deadline whose
  * state names no state, a deadline without or with more than one rule, an {@code offset} without {@code field}, a
@@ -120,7 +120,7 @@ public final class Workflow {
      * state marked {@code finalized} and not {@code frozen} into the state the option names. No workflow file declares
      * it, so a commit that carries {@code Transition: gdr-reopen} was written through it.
      */
-    public static final String REOPEN_ID = RESERVED_ID_PREFIX + "reopen";
+    public static final String REOPEN_ID = RESERVED_ID_PREFIX + Workflow.REOPEN;
 
     /** The longest id of a transition and the longest name of a stage, in characters. */
     public static final int MAX_NAME_LENGTH = 255;
@@ -678,9 +678,9 @@ public final class Workflow {
         if (entries.isEmpty()) {
             throw new Malformed(path + "." + DISTINCT_FROM + ": an empty list");
         }
-        List<String> ids = entries.stream().filter(entry -> !Transition.Distinct.EDITORS.equals(entry)).distinct()
+        List<String> ids = entries.stream().filter(entry -> !Transition.Distinct.EVERY_EDITOR.equals(entry)).distinct()
                 .toList();
-        return new Transition.Distinct(ids, entries.contains(Transition.Distinct.EDITORS));
+        return new Transition.Distinct(ids, entries.contains(Transition.Distinct.EVERY_EDITOR));
     }
 
     private static Deadline deadline(@Nullable Object entry, String path, Collection<String> states) {

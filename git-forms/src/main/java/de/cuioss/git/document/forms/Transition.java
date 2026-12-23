@@ -99,11 +99,11 @@ public record Transition(String id, String from, String to, Mechanism mechanism,
 
     /**
      * The persons the performer of a transition must differ from (GDR-FORMS-20): the key {@code distinct-from} of the
-     * transition, a list of transition ids of the workflow and the word {@value #EDITORS}.
+     * transition, a list of transition ids of the workflow and the word {@value #EVERY_EDITOR}.
      * <p>
      * The rule looks at the commits that changed the document or entry since its last version. The performer must
      * not be the {@code Actor} of the one newest of those commits that carries the trailer {@code Transition} of any
-     * listed id; when no such commit carries one, the list names nobody. With {@value #EDITORS} the performer must
+     * listed id; when no such commit carries one, the list names nobody. With {@value #EVERY_EDITOR} the performer must
      * not be the {@code Actor} of any of those commits, and the call itself must save no content of its own, since its
      * performer would then be an editor of what it saves.
      *
@@ -114,7 +114,7 @@ public record Transition(String id, String from, String to, Mechanism mechanism,
     public record Distinct(List<String> transitions, boolean editors) {
 
         /** The entry of {@code distinct-from} that names every author of a commit since the last version. */
-        public static final String EDITORS = "editors";
+        public static final String EVERY_EDITOR = "editors";
 
         /** A transition without {@code distinct-from}: nobody is named. */
         public static final Distinct NONE = new Distinct(List.of(), false);

@@ -92,8 +92,11 @@ public final class Deadlines {
     private final DocumentLayout layout;
     private final YamlDocumentCodec codec;
     private final Set<String> fields;
-    /** Whether a deadline of the workflow declares {@code when}, so the contributor joins the parts and evaluates it. */
-    private final boolean conditional;
+    /**
+     * Whether the contributor joins the parts of a document: a deadline of the workflow declares {@code when}, which
+     * is evaluated on the whole document, or names a split property as {@code met-by}, which a part holds.
+     */
+    private final boolean joined;
     private final RepositoryReader reader = new RepositoryReader();
 
     /**
@@ -125,7 +128,9 @@ public final class Deadlines {
             }
         }
         this.fields = Set.copyOf(dateFields);
-        this.conditional = definition.workflow().deadlines().stream().anyMatch(deadline -> deadline.when() != null);
+        List<String> parts = definition.schema().splitProperties();
+        this.joined = definition.workflow().deadlines().stream().anyMatch(
+                deadline -> deadline.when() != null || deadline.metBy() != null && parts.contains(deadline.metBy()));
     }
 
     /**
@@ -158,7 +163,9 @@ public final class Deadlines {
      * The entry of one document for the index: {@code null} for a document of another collection or without its
      * file, {@link Entry#unreadable()} for a file or part that cannot be decoded, whose state is no string or that
      * records another kind, else the
-     * entry with the kept fields and, when a deadline declares {@code when}, the positions that do not hold.
+     * entry with the kept fields, the positions whose {@code met-by} the document holds and, when a deadline
+     * declares {@code when}, the positions that do not hold. The last two are read from the document with its parts
+     * joined when a deadline needs them.
      */
     private @Nullable Entry entryOf(IndexContributor.Document document) {
         DocumentKey key = document.key();
@@ -180,20 +187,19 @@ public final class Deadlines {
         }
         String current = state.get();
         Map<String, String> kept = keptFields(data);
-        Set<Integer> met = met(data);
-        if (!conditional) {
-            return new Entry(current, kept, Set.of(), met);
+        if (!joined) {
+            return new Entry(current, kept, Set.of(), met(data));
         }
-        Optional<Map<String, @Nullable Object>> joined = layout.joinFiles(key.id(), data, document.files(), codec);
-        if (joined.isEmpty()) {
+        Optional<Map<String, @Nullable Object>> whole = layout.joinFiles(key.id(), data, document.files(), codec);
+        if (whole.isEmpty()) {
             return Entry.unreadable();
         }
-        return new Entry(current, kept, notHolding(joined.get()), met);
+        return new Entry(current, kept, notHolding(whole.get()), met(whole.get()));
     }
 
     /**
-     * The positions in the workflow of the deadlines whose {@code met-by} field the document holds with a value other
-     * than an empty string.
+     * The positions in the workflow of the deadlines whose {@code met-by} field the data hold with a value other
+     * than an empty string: the data of the document, with its parts joined when a {@code met-by} names one.
      */
     private Set<Integer> met(Map<String, @Nullable Object> data) {
         Set<Integer> positions = new LinkedHashSet<>();

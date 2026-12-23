@@ -16,8 +16,11 @@
 package de.cuioss.git.document.forms;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -74,23 +77,39 @@ final class TransitionGuards {
     private final CloneReader clone;
     private final DocumentLayout layout;
     private final boolean numbered;
+    private final boolean generated;
+    private final Set<String> stageParts;
 
     /**
      * Creates the rules of a kind.
      *
-     * @param workflow the workflow of the kind
-     * @param history  the commits of a document since its last version
-     * @param clone    the reader of the writer's bare clone
-     * @param layout   the layout of the kind
-     * @param numbered whether the kind is numbered, so its entries share a branch
+     * @param workflow  the workflow of the kind
+     * @param history   the commits of a document since its last version
+     * @param clone     the reader of the writer's bare clone
+     * @param layout    the layout of the kind
+     * @param numbered  whether the kind is numbered, so its entries share a branch
+     * @param generated whether the kind generates the output file, which is then no content ({@link ContentChange})
      */
     TransitionGuards(Workflow workflow, VersionHistory history, CloneReader clone, DocumentLayout layout,
-            boolean numbered) {
+            boolean numbered, boolean generated) {
         this.workflow = workflow;
         this.history = history;
         this.clone = clone;
         this.layout = layout;
         this.numbered = numbered;
+        this.generated = generated;
+        this.stageParts = workflow.stages().stream().map(Stage::part).collect(Collectors.toUnmodifiableSet());
+    }
+
+    /**
+     * What {@link ContentChange} compares in the directory of a document or entry of the kind.
+     *
+     * @param directory the directory
+     * @return the directory with the files of it the library writes into
+     */
+    ContentChange.Scope scope(String directory) {
+        return new ContentChange.Scope(directory, directory + "/" + DocumentLayout.DOCUMENT_FILE, generated,
+                stageParts);
     }
 
     /**
@@ -168,12 +187,14 @@ final class TransitionGuards {
     /**
      * The rules of one attempt of a save, applied once its file is merged.
      *
-     * @param call    the transition or stage operation
-     * @param attempt the attempt
-     * @param changed whether the attempt writes changed content ({@link ContentChange})
+     * @param call      the transition or stage operation
+     * @param attempt   the attempt
+     * @param directory the directory of the document or entry the attempt writes
+     * @param written   the content of its {@value DocumentLayout#DOCUMENT_FILE} as the step writes it
      * @return the refusal of the first rule the attempt breaks, or empty
      */
-    Optional<Refused> attempt(TransitionCall call, SaveStep.Attempt attempt, boolean changed) {
+    Optional<Refused> attempt(TransitionCall call, SaveStep.Attempt attempt, String directory, byte[] written) {
+        boolean changed = ContentChange.of(attempt, written, scope(directory));
         if (changed && call.contentUnchecked()) {
             return Optional.of(new Refused(
                     new FormsResult.PassedOn(new StoreResult.PassedOn(GitOutcome.CONFLICT)), DRAFT_CONTENT));
@@ -235,7 +256,9 @@ final class TransitionGuards {
 
     /**
      * Whether a resumed finalize finalizes what a reviewer saw (GDR-FORMS-19): the commit that entered the state was
-     * saved onto the reviewed state, and the tip holds the document or entry as that commit does.
+     * saved onto the reviewed state and changed no content of it ({@link ContentChange}), as the save of a finalize
+     * with a reviewed commit does and the save of one without may not, and the tip holds the document or entry as
+     * that commit does.
      *
      * @param key      the document or entry
      * @param reviewed the full id of the commit the reviewer saw
@@ -247,8 +270,22 @@ final class TransitionGuards {
     Optional<Refused> resumesReviewed(DocumentKey key, String reviewed, String entering, String tip) {
         Optional<String> saved = clone.firstParent(entering);
         boolean held = saved.isPresent() && unchangedSince(key, reviewed, saved.get())
+                && !changesContent(directory(key), entering)
                 && (entering.equals(tip) || numbered && sameDirectory(key, entering, tip));
         return held ? Optional.empty() : Optional.of(new Refused(FormsOutcome.CHANGED_SINCE_REVIEW, TIP_MOVED));
+    }
+
+    /**
+     * Whether a commit changed the content of a directory against its first parent ({@link ContentChange}); a root
+     * commit is compared with a directory without files.
+     */
+    private boolean changesContent(String directory, String commitId) {
+        SaveStep.Attempt after = clone.savedCommit(commitId);
+        ContentChange.Side before = clone.firstParent(commitId).map(clone::savedCommit)
+                .map(parent -> new ContentChange.Side(parent.blobIds(directory), parent::content))
+                .orElseGet(() -> new ContentChange.Side(Map.of(), _ -> Optional.empty()));
+        return ContentChange.between(before, new ContentChange.Side(after.blobIds(directory), after::content),
+                scope(directory));
     }
 
     private boolean sameDirectory(DocumentKey key, String one, String other) {
@@ -258,17 +295,14 @@ final class TransitionGuards {
 
     /**
      * The persons the performer of a transition must differ from (GDR-FORMS-20, {@link Transition.Distinct}), read
-     * from the commits of the document or entry since its last version ({@link VersionHistory}). A commit that carries
-     * the id of the performed transition itself does not count among the editors: it is the save of an earlier call of
-     * that transition, such as the unfinished finalize a retry resumes, which changed no content.
+     * from the commits of the document or entry since its last version ({@link VersionHistory}).
      *
      * @param transition the performed transition
      * @param pseudonym  the pseudonym of the performer
      * @param key        the document or entry
      * @param tip        the full id of the tip the commits are read from, or {@code null} for an absent tip
      * @param changed    whether the call saves changed content, which makes its performer an editor
-     * @return {@link FormsOutcome#SAME_PERSON} when the rule names the performer; the passed-on outcome of a history
-     *         that cannot be read; else empty
+     * @return {@link FormsOutcome#SAME_PERSON} when the rule names the performer, else empty
      * @throws ReadFailure for an I/O failure while reading the clone
      */
     Optional<Refused> samePerson(Transition transition, String pseudonym, DocumentKey key, @Nullable String tip,
@@ -280,32 +314,35 @@ final class TransitionGuards {
         if (distinct.editors() && changed) {
             return Optional.of(new Refused(FormsOutcome.SAME_PERSON, EDITOR_CONTENT));
         }
-        FormsResult<List<Saved>> read = history.since(key, directory(key), tip);
-        if (!read.isOk()) {
-            return Optional.of(new Refused(read.outcome(), Objects.requireNonNull(read.detail())));
-        }
-        return names(transition, pseudonym, Objects.requireNonNull(read.value()))
+        String directory = directory(key);
+        return names(transition, pseudonym, history.since(key, directory, tip), directory)
                 ? Optional.of(new Refused(FormsOutcome.SAME_PERSON, SAME_PERSON)) : Optional.empty();
     }
 
     /**
      * Whether the {@code distinct-from} of a transition names a person among commits (GDR-FORMS-20): the person is
      * the {@code Actor} of the one newest commit that carries any of the listed transition ids, or, with
-     * {@value Transition.Distinct#EDITORS}, of any commit that does not carry the id of the transition itself.
+     * {@value Transition.Distinct#EVERY_EDITOR}, of any commit that is no save of the transition itself. A commit that
+     * carries the id of the transition itself is such a save, of an earlier call of it, as the unfinished finalize a
+     * retry resumes, only while it changed no content against its first parent ({@link ContentChange}): with content
+     * it is the commit of an editor like every other.
      *
      * @param transition the performed transition
      * @param pseudonym  the pseudonym of its performer
      * @param commits    the commits of the document or entry since its last version, newest first
+     * @param directory  the directory of the document or entry
      * @return whether the rule names the performer
+     * @throws ReadFailure for an I/O failure while reading the clone
      */
-    static boolean names(Transition transition, String pseudonym, List<Saved> commits) {
+    boolean names(Transition transition, String pseudonym, List<Saved> commits, String directory) {
         Transition.Distinct distinct = transition.distinct();
         boolean named = commits.stream()
                 .filter(saved -> saved.transitions().stream().anyMatch(distinct.transitions()::contains)).findFirst()
                 .filter(saved -> saved.actors().contains(pseudonym)).isPresent();
         return named || distinct.editors() && commits.stream()
-                .anyMatch(saved -> !saved.transitions().contains(transition.id())
-                        && saved.actors().contains(pseudonym));
+                .anyMatch(saved -> saved.actors().contains(pseudonym)
+                        && (!saved.transitions().contains(transition.id())
+                                || changesContent(directory, saved.commitId())));
     }
 
     /**

@@ -199,6 +199,57 @@ class VerifyFourEyesTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-20: with editors, the commit of the transition itself counts when it changed content")
+    void contentInTheCommitOfTheTransitionItself(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var releasedWithContent = document();
+        var releasedAsItWas = document();
+        try (var fixture = withoutRule(remote)) {
+            submitted(fixture, releasedWithContent);
+            performed(fixture.perform(THIRD, ATTESTATION, releasedWithContent, "release",
+                    List.of(summary(releasedWithContent, "Written by the one who releases.\n"))));
+            submitted(fixture, releasedAsItWas);
+            performed(perform(fixture, THIRD, releasedAsItWas, "release"));
+        }
+        String ruled = configuration("ruled", PER_DOCUMENT, FourEyesTest.DISTINCT);
+
+        var ran = run(gitDir(remote), ruled, ALIAS);
+
+        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(
+                        line(remote, releasedWithContent, "SAME_PERSON release")), List.of()), ran,
+                "the save of the release carries its id and the content of its performer; a release that only"
+                        + " moved the state is none of an editor");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: the schema of a kind is read only when its workflow declares the rule")
+    void kindWithoutTheRuleIsNotRead(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        String other = """
+                  - id: other
+                    repository: register
+                    collection: others
+                    schema: schemas/absent.schema.json
+                    template: templates/other.adoc.tpl
+                    workflow: workflows/%s.yaml
+                """;
+        String withoutRule = configuration("plain-other", PER_DOCUMENT + other.formatted("plain"),
+                FourEyesTest.DISTINCT);
+        Files.writeString(Path.of(withoutRule, "workflows/plain.yaml"), WORKFLOW);
+        String withRule = configuration("ruled-other", PER_DOCUMENT + other.formatted("approval"),
+                FourEyesTest.DISTINCT);
+
+        var skipped = run(gitDir(remote), withoutRule, ALIAS);
+        var read = run(gitDir(remote), withRule, ALIAS);
+
+        assertAll(
+                () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), skipped,
+                        "the kind without the rule is left out before its schema is read"),
+                () -> assertEquals(VerifyFourEyes.FAILED, read.code(), "a kind with the rule needs its schema"),
+                () -> assertEquals(1, read.err().size(), "one line"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-20: the entries of a numbered kind are checked through the commit their version finalized")
     void numberedKind(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);

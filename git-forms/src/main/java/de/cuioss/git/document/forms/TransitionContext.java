@@ -92,8 +92,8 @@ final class TransitionContext {
         // the definition refuses stages of a numbered kind, so a kit is only ever built for a per-document kind
         this.stageKit = stages.isEmpty() ? null
                 : new StageChecks.Kit(stages, definition.schema(), new SchemaValidator(), layout, codec, output);
-        this.guards = new TransitionGuards(definition.workflow(), new VersionHistory(repository, clone), clone, layout,
-                definition.kind().isNumbered());
+        this.guards = new TransitionGuards(definition.workflow(), new VersionHistory(clone), clone, layout,
+                definition.kind().isNumbered(), output.generates());
     }
 
     /**
@@ -121,22 +121,22 @@ final class TransitionContext {
         if (!named.isOk()) {
             return FormsResult.passOn(named);
         }
-        Optional<String> draft = clone.tip(Objects.requireNonNull(named.value()));
+        String reference = Objects.requireNonNull(named.value());
+        Optional<String> draft = clone.tip(reference);
         if (draft.isEmpty()) {
             return FormsResult.ok(false);
         }
         String directory = Objects.requireNonNull(layout.directory(key.id()).value(),
                 VALID_KEY);
         var after = clone.savedCommit(draft.get());
-        Optional<String> start = clone.startCommit(named.value(), branchOf(key));
+        Optional<String> start = clone.startCommit(reference, branchOf(key));
         if (start.isEmpty()) {
             return FormsResult.ok(!after.blobIds(directory).isEmpty());
         }
         var before = clone.savedCommit(start.get());
         return FormsResult.ok(ContentChange.between(
                 new ContentChange.Side(before.blobIds(directory), before::content),
-                new ContentChange.Side(after.blobIds(directory), after::content), directory, documentPath(key),
-                output.generates()));
+                new ContentChange.Side(after.blobIds(directory), after::content), guards.scope(directory)));
     }
 
     /**

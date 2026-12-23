@@ -52,15 +52,18 @@ import org.jspecify.annotations.Nullable;
  * repository holds, read as {@link ListDocuments} reads them. Nothing is written: no reference, no object and no
  * index file.
  * <p>
- * The check reads the versions of every kind whose workflow declares {@code distinct-from} on a transition; a kind
- * without the rule is not read. A version is a reference {@code refs/tags/<collection>/<id>/v<n>}
+ * The check reads the versions of every kind whose workflow declares {@code distinct-from} on a transition. The
+ * workflow of every kind of the alias is read; of a kind without the rule neither the schema nor a version is. A version is a reference {@code refs/tags/<collection>/<id>/v<n>}
  * ({@link StoreReferences#isVersionReference(String)}). Its version commit names the transition that finalized it in
  * the trailer {@value Attestation#TRANSITION} and its performer in the trailer {@value VersionHistory#ACTOR}. The
  * rule is applied to the commits that changed the directory of the document or entry between the version before and
  * the commit the version finalized, the same commits {@link DocumentTransitions} reads when the transition is
  * performed: the performer must not be the {@code Actor} of the newest commit that carries one of the listed
- * transitions, nor, with {@value Transition.Distinct#EDITORS}, of any commit that does not carry the transition of
- * the version itself.
+ * transitions, nor, with {@value Transition.Distinct#EVERY_EDITOR}, of any commit that is no save of the transition of
+ * the version itself. A commit that carries the id of that transition is such a save only while it changed no content
+ * against its first parent, so content a writer saved under the id of the transition makes its author an editor.
+ * What counts as content is decided as for a save ({@link ContentChange}), with the stages and the template of the
+ * configuration directory.
  * <p>
  * <strong>The check applies the workflow of the configuration directory, not the workflow that was in force when a
  * version was finalized.</strong> A version finalized before the rule was declared, or under another list, is judged
@@ -157,7 +160,8 @@ public final class VerifyFourEyes {
             err.println(VerifyOutput.INVALID_PATH);
             return FAILED;
         }
-        FormsResult<List<Configured>> kinds = ListDocuments.kinds(configuration, args[first + 2]);
+        FormsResult<List<Configured>> kinds = ListDocuments.kindsWith(configuration, args[first + 2],
+                workflow -> workflow.transitions().stream().anyMatch(declared -> declared.distinct().declared()));
         if (!kinds.isOk()) {
             return VerifyOutput.failed(err, kinds);
         }
@@ -173,7 +177,7 @@ public final class VerifyFourEyes {
                 err.println(NOT_A_COMMIT);
                 return FAILED;
             }
-            return new Check(new Source(clone, new VersionHistory(repository, clone), since), out, err)
+            return new Check(new Source(clone, new VersionHistory(clone), since), out, err)
                     .run(Objects.requireNonNull(kinds.value()));
         } catch (ReadFailure e) {
             err.println(GitOutcome.FAILED + " read: " + e.getCause().getClass().getName());
@@ -224,14 +228,12 @@ public final class VerifyFourEyes {
          */
         int run(List<Configured> kinds) {
             for (Configured configured : kinds) {
-                if (configured.workflow().transitions().stream().noneMatch(declared -> declared.distinct().declared())) {
-                    continue;
-                }
-                for (Version version : versions(configured)) {
-                    FormsResult<Boolean> checked = check(configured.workflow(), version);
-                    if (!checked.isOk()) {
-                        return VerifyOutput.failed(err, checked);
-                    }
+                Kind kind = configured.kind();
+                var layout = new DocumentLayout(kind, configured.schema());
+                var rules = new TransitionGuards(configured.workflow(), source.history(), source.files(), layout,
+                        kind.isNumbered(), kind.template() != null);
+                for (Version version : versions(kind, layout)) {
+                    check(rules, configured.workflow(), version);
                 }
             }
             return samePerson ? SAME_PERSON : DISTINCT;
@@ -241,10 +243,9 @@ public final class VerifyFourEyes {
          * The versions of a kind the run checks: those of an id that names a directory of the kind, without the
          * versions whose version commit the commit of {@value #SINCE} holds.
          */
-        private List<Version> versions(Configured configured) {
-            Kind kind = configured.kind();
-            var layout = new DocumentLayout(kind, configured.schema());
+        private List<Version> versions(Kind kind, DocumentLayout layout) {
             List<Version> versions = new ArrayList<>();
+            @Nullable String since = source.since();
             for (Map.Entry<String, TreeMap<Integer, String>> stored : source.files().versions(kind.collection())
                     .entrySet()) {
                 FormsResult<String> directory = layout.directory(stored.getKey());
@@ -255,7 +256,7 @@ public final class VerifyFourEyes {
                 @Nullable String before = null;
                 for (Map.Entry<Integer, String> numbered : stored.getValue().entrySet()) {
                     String commitId = numbered.getValue();
-                    if (source.since() == null || !source.files().contains(source.since(), commitId)) {
+                    if (since == null || !source.files().contains(since, commitId)) {
                         versions.add(new Version(prefix + numbered.getKey(), commitId,
                                 Objects.requireNonNull(directory.value()), before));
                     }
@@ -269,9 +270,9 @@ public final class VerifyFourEyes {
          * Checks one version: the transitions its version commit names, each against the commits between the version
          * before and the commit the version finalized.
          *
-         * @return {@link FormsOutcome#OK}, or the passed-on outcome of a history that cannot be read
+         * @throws ReadFailure for an I/O failure while reading the repository
          */
-        private FormsResult<Boolean> check(Workflow workflow, Version version) {
+        private void check(TransitionGuards rules, Workflow workflow, Version version) {
             CloneReader clone = source.files();
             List<Transition> named = clone.trailerValues(version.commitId(), Attestation.TRANSITION).stream()
                     .flatMap(id -> workflow.transitions().stream().filter(declared -> declared.id().equals(id)))
@@ -280,25 +281,21 @@ public final class VerifyFourEyes {
             if (named.isEmpty() || performers.isEmpty()) {
                 err.println(VerifyOutput.printable(version.reference() + " " + version.commitId() + " "
                         + (named.isEmpty() ? NO_TRANSITION : NO_PERFORMER)));
-                return FormsResult.ok(Boolean.TRUE);
+                return;
             }
             List<Transition> ruled = named.stream().filter(declared -> declared.distinct().declared()).toList();
             if (ruled.isEmpty()) {
-                return FormsResult.ok(Boolean.TRUE);
+                return;
             }
-            FormsResult<List<Saved>> read = commits(version);
-            if (!read.isOk()) {
-                return new FormsResult<>(read.outcome(), null, read.detail());
-            }
-            List<Saved> commits = Objects.requireNonNull(read.value());
+            List<Saved> commits = commits(version);
             for (Transition transition : ruled) {
-                if (performers.stream().anyMatch(performer -> TransitionGuards.names(transition, performer, commits))) {
+                if (performers.stream().anyMatch(
+                        performer -> rules.names(transition, performer, commits, version.directory()))) {
                     samePerson = true;
                     out.println(VerifyOutput.printable(version.reference() + " " + version.commitId() + " "
                             + FormsOutcome.SAME_PERSON + " " + transition.id()));
                 }
             }
-            return FormsResult.ok(Boolean.TRUE);
         }
 
         /**
@@ -306,19 +303,16 @@ public final class VerifyFourEyes {
          * finalized, which its trailer {@value TransitionContext#SOURCE_COMMIT} names; a version commit without the
          * trailer is read from itself.
          */
-        private FormsResult<List<Saved>> commits(Version version) {
+        private List<Saved> commits(Version version) {
             VersionHistory history = source.history();
-            List<String> holding = version.before() == null ? List.of() : history.holding(version.before());
+            @Nullable String before = version.before();
+            List<String> holding = before == null ? List.of() : history.holding(before);
             List<String> tips = source.files().trailerValues(version.commitId(), TransitionContext.SOURCE_COMMIT);
             List<Saved> commits = new ArrayList<>();
             for (String tip : tips.isEmpty() ? List.of(version.commitId()) : tips) {
-                FormsResult<List<Saved>> read = history.since(holding, version.directory(), tip);
-                if (!read.isOk()) {
-                    return read;
-                }
-                commits.addAll(Objects.requireNonNull(read.value()));
+                commits.addAll(history.since(holding, version.directory(), tip));
             }
-            return FormsResult.ok(commits);
+            return commits;
         }
     }
 }

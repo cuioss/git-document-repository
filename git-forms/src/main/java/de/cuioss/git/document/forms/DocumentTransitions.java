@@ -16,6 +16,7 @@
 package de.cuioss.git.document.forms;
 
 import java.time.Period;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -724,8 +725,8 @@ public final class DocumentTransitions {
 
         /**
          * The first deadline with an offset whose field the schema does not declare as a date (GDR-FORMS-6): the
-         * top-level property must carry {@code "format": "date-time"}, in its own schema or one it references, or
-         * {@code "format": "date"} for an offset of whole days, a {@link Period}.
+         * top-level property must carry {@code "format": "date-time"}, in its own schema or one it reaches through
+         * references, or {@code "format": "date"} for an offset of whole days, a {@link Period}.
          */
         private static Optional<String> offsetMismatch(FormSchema schema, Workflow workflow) {
             List<Deadline> deadlines = workflow.deadlines();
@@ -741,13 +742,25 @@ public final class DocumentTransitions {
             return Optional.empty();
         }
 
-        /** The values of {@code format} a top-level property declares, in its own schema or one it references. */
+        /**
+         * The values of {@code format} a top-level property declares: in its own schema and in every schema it
+         * reaches through references, also a reference of a referenced schema. Each schema is read once, so
+         * references that lead back end.
+         */
         private static Set<@Nullable Object> formats(FormSchema schema, String field) {
             Set<@Nullable Object> formats = new HashSet<>();
             if (schema.schema().get("properties") instanceof Map<?, ?> properties
                     && properties.get(field) instanceof Map<?, ?> property) {
-                formats.add(property.get(FORMAT));
-                schema.referencedSchemas(property).forEach(referenced -> formats.add(referenced.get(FORMAT)));
+                List<Map<?, ?>> read = new ArrayList<>();
+                read.add(property);
+                for (int index = 0; index < read.size(); index++) {
+                    formats.add(read.get(index).get(FORMAT));
+                    for (Map<?, ?> referenced : schema.referencedSchemas(read.get(index))) {
+                        if (read.stream().noneMatch(seen -> seen == referenced)) {
+                            read.add(referenced);
+                        }
+                    }
+                }
             }
             return formats;
         }

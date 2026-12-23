@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 
 import org.junit.jupiter.api.DisplayName;
@@ -60,7 +61,8 @@ class ContentChangeTest {
     }
 
     private static boolean changed(Map<String, String> before, Map<String, String> after, boolean generated) {
-        return ContentChange.between(side(before), side(after), DIRECTORY, DOCUMENT, generated);
+        return ContentChange.between(side(before), side(after),
+                new ContentChange.Scope(DIRECTORY, DOCUMENT, generated, Set.of("triage")));
     }
 
     @Test
@@ -114,5 +116,30 @@ class ContentChangeTest {
                 () -> assertTrue(changed(before, edited, true), "a field"),
                 () -> assertTrue(changed(before, files(DOCUMENT, "title: A\ngdr:\n  state: draft\n",
                         DIRECTORY + "/parts/triage.yaml", "relevant: true\n"), true), "a field of a part"));
+    }
+
+    @Test
+    @DisplayName("the completion is no content in the part of a stage only, also in a part the operation creates")
+    void completionBelongsToThePartOfAStage() {
+        String document = "title: A\ngdr:\n  state: draft\n";
+        String completion = "gdr:\n  completion:\n    at: 2026-12-01T09:00:00Z\n    by: p-1\n";
+        String triage = DIRECTORY + "/parts/triage.yaml";
+        String notes = DIRECTORY + "/parts/notes.yaml";
+        var withoutParts = files(DOCUMENT, document);
+
+        assertAll(
+                () -> assertFalse(changed(withoutParts, files(DOCUMENT, document, triage, completion), true),
+                        "the part of a stage created with its completion alone"),
+                () -> assertFalse(changed(files(DOCUMENT, document, triage, completion), withoutParts, true),
+                        "and removed again"),
+                () -> assertTrue(changed(withoutParts, files(DOCUMENT, document, triage, "relevant: true\n"
+                        + completion), true), "created with a field"),
+                () -> assertTrue(changed(withoutParts, files(DOCUMENT, document, triage, "- no mapping\n"), true),
+                        "created as a file that is no mapping"),
+                () -> assertTrue(changed(files(DOCUMENT, document, notes, "text: a\n"),
+                        files(DOCUMENT, document, notes, "text: a\n" + completion), true),
+                        "a completion in a part no stage owns"),
+                () -> assertTrue(changed(withoutParts, files(DOCUMENT, document, notes, completion), true),
+                        "also in a new one"));
     }
 }

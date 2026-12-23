@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -235,6 +236,40 @@ class ReviewedRevisionTest {
                     () -> assertEquals(MOVED, onItsOwnSave, "a retry that names the save of the finalize itself"),
                     () -> assertEquals(1, Objects.requireNonNull(retried.version()).number(),
                             "the retry with the reviewed commit finalizes"),
+                    () -> assertEquals(saved, tip(remote.repository(), target), "no second save"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-19: a retry with the reviewed commit does not finalize content that the unfinished"
+            + " finalize of a call without a review saved onto it")
+    void retryDoesNotFinalizeUnreviewedContent(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        // the save of submit and the save of approve are signed, the version commit of the first approve is not
+        var signing = new TestSigning(2);
+        try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW, signing)) {
+            var seen = submitted(fixture, key);
+
+            var first = fixture.perform(REVIEWER, ATTESTATION, key, "approve",
+                    List.of(summary(key, "Written after the review.\n")));
+            var saved = Objects.requireNonNull(tip(remote.repository(), target));
+            signing.allowEvery();
+            var retried = perform(fixture, REVIEWER, key, "approve", reviewed(seen));
+            var withoutReview = performed(perform(fixture, REVIEWER, key, "approve"));
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED),
+                            assertInstanceOf(Result.NotPerformed.class, first).outcome(),
+                            "the finalize with content fails after its save"),
+                    () -> assertEquals(Optional.of(seen),
+                            new CloneReader(remote.repository()).firstParent(saved.name()),
+                            "its save is the child of the commit the reviewer saw"),
+                    () -> assertEquals(MOVED, retried, "the retry names the parent, whose content is not what the"
+                            + " save holds"),
+                    () -> assertEquals(1, Objects.requireNonNull(withoutReview.version()).number(),
+                            "a retry without a reviewed commit resumes the finalize"),
                     () -> assertEquals(saved, tip(remote.repository(), target), "no second save"));
         }
     }

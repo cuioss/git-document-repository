@@ -34,7 +34,8 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  * <li>the keys {@code gdr.kind} and {@code gdr.state} of {@value DocumentLayout#DOCUMENT_FILE}, which every transition
  * writes;</li>
- * <li>the key {@code gdr.completion} of a part, which a {@code complete} or {@code reopen} of its stage writes;</li>
+ * <li>the key {@code gdr.completion} of the part of a stage, which a {@code complete} or {@code reopen} of the stage
+ * writes, also into a part that did not exist; in a part no stage owns the key is content;</li>
  * <li>the generated output {@value DocumentLayout#OUTPUT_FILE}, which every save regenerates from the data.</li>
  * </ul>
  * A file of the directory that is added, removed or holds other bytes is changed content, a YAML file of the two
@@ -47,6 +48,8 @@ final class ContentChange {
     private static final YamlReader YAML = new YamlReader();
 
     private static final String NOT_A_MAPPING = "not a mapping";
+
+    private static final String YAML_FILE = ".yaml";
 
     private ContentChange() {
     }
@@ -61,36 +64,56 @@ final class ContentChange {
     }
 
     /**
-     * Whether the attempt of a save writes changed content onto its tip.
+     * The directory that is compared and what the library writes into it.
      *
-     * @param attempt      the attempt
      * @param directory    the directory of the document or entry
      * @param documentPath the path of its {@value DocumentLayout#DOCUMENT_FILE}
-     * @param written      the content of that file as the step writes it
-     * @param generated    whether the kind generates the output file, which is then no content
+     * @param generated    whether the kind generates the output file, which is then no content; the output file of a
+     *                     kind without a template is a file like any other
+     * @param stageParts   the properties of the parts of the stages of the workflow: only in their files does the
+     *                     library write {@code gdr.completion}
+     */
+    record Scope(String directory, String documentPath, boolean generated, Set<String> stageParts) {
+
+        /** The path of the generated output, or {@code null} for a kind that generates none. */
+        @Nullable String output() {
+            return generated ? directory + "/" + DocumentLayout.OUTPUT_FILE : null;
+        }
+
+        /** Whether a path is the file of the part of a stage. */
+        boolean isStagePart(String path) {
+            String parts = directory + "/" + DocumentLayout.PARTS_DIRECTORY + "/";
+            return path.startsWith(parts) && path.endsWith(YAML_FILE) && stageParts
+                    .contains(path.substring(parts.length(), path.length() - YAML_FILE.length()));
+        }
+    }
+
+    /**
+     * Whether the attempt of a save writes changed content onto its tip.
+     *
+     * @param attempt the attempt
+     * @param written the content of {@value DocumentLayout#DOCUMENT_FILE} as the step writes it
+     * @param scope   the directory of the document or entry and what the library writes into it
      * @return whether the attempt changes content
      */
-    static boolean of(SaveStep.Attempt attempt, String directory, String documentPath, byte[] written,
-            boolean generated) {
-        Function<String, Optional<byte[]>> produced = path -> path.equals(documentPath) ? Optional.of(written)
-                : attempt.content(path);
-        return between(new Side(attempt.tipBlobIds(directory), attempt::tipContent),
-                new Side(attempt.blobIds(directory), produced), directory, documentPath, generated);
+    static boolean of(SaveStep.Attempt attempt, byte[] written, Scope scope) {
+        Function<String, Optional<byte[]>> produced = path -> path.equals(scope.documentPath())
+                ? Optional.of(written) : attempt.content(path);
+        return between(new Side(attempt.tipBlobIds(scope.directory()), attempt::tipContent),
+                new Side(attempt.blobIds(scope.directory()), produced), scope);
     }
 
     /**
      * Whether the files of a directory differ in content between two sides.
      *
-     * @param before       the files before
-     * @param after        the files after
-     * @param directory    the directory of the document or entry
-     * @param documentPath the path of its {@value DocumentLayout#DOCUMENT_FILE}
-     * @param generated    whether the kind generates the output file, which is then no content; the output file of a
-     *                     kind without a template is a file like any other
+     * @param before the files before
+     * @param after  the files after
+     * @param scope  the directory of the document or entry and what the library writes into it
      * @return whether the content differs
      */
-    static boolean between(Side before, Side after, String directory, String documentPath, boolean generated) {
-        @Nullable String output = generated ? directory + "/" + DocumentLayout.OUTPUT_FILE : null;
+    static boolean between(Side before, Side after, Scope scope) {
+        String documentPath = scope.documentPath();
+        @Nullable String output = scope.output();
         Optional<byte[]> document = before.content().apply(documentPath);
         if (document.isEmpty()) {
             return created(after, documentPath, output);
@@ -98,7 +121,6 @@ final class ContentChange {
         if (!sameData(document, after.content().apply(documentPath), Reserved.KIND_KEY, Reserved.STATE_KEY)) {
             return true;
         }
-        String parts = directory + "/" + DocumentLayout.PARTS_DIRECTORY + "/";
         Set<String> paths = new LinkedHashSet<>(before.blobIds().keySet());
         paths.addAll(after.blobIds().keySet());
         for (String path : paths) {
@@ -106,8 +128,7 @@ final class ContentChange {
                     || Objects.equals(before.blobIds().get(path), after.blobIds().get(path))) {
                 continue;
             }
-            if (!path.startsWith(parts)
-                    || !sameData(before.content().apply(path), after.content().apply(path), Stages.COMPLETION)) {
+            if (!scope.isStagePart(path) || !samePart(before.content().apply(path), after.content().apply(path))) {
                 return true;
             }
         }
@@ -126,6 +147,17 @@ final class ContentChange {
         Optional<byte[]> document = after.content().apply(documentPath);
         @Nullable Map<String, @Nullable Object> data = data(document, Reserved.KIND_KEY, Reserved.STATE_KEY);
         return document.isPresent() && (data == null || !data.isEmpty());
+    }
+
+    /**
+     * Whether the part of a stage holds the same data on both sides once {@code gdr.completion} is left out. A part
+     * that is absent holds none, so a part the operation of its stage creates with the completion alone is no
+     * content.
+     */
+    private static boolean samePart(Optional<byte[]> before, Optional<byte[]> after) {
+        @Nullable Map<String, @Nullable Object> one = before.isEmpty() ? Map.of() : data(before, Stages.COMPLETION);
+        @Nullable Map<String, @Nullable Object> other = after.isEmpty() ? Map.of() : data(after, Stages.COMPLETION);
+        return one != null && one.equals(other);
     }
 
     /** Whether two YAML files hold the same data once the named keys of {@code gdr} are left out of both. */

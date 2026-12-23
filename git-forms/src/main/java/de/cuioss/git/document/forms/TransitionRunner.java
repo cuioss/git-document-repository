@@ -143,7 +143,7 @@ final class TransitionRunner {
         String state = Objects.requireNonNull(current.value());
         FormsResult<Transition> found = context.transition(transition, state);
         Resolution resolution = found.isOk()
-                ? admit(invocation, Objects.requireNonNull(found.value()), change, state)
+                ? admit(invocation, Objects.requireNonNull(found.value()), change)
                 : resume(invocation, new Sought(documentPath, transition, state, change), found);
         return switch (resolution) {
             case Ended(String mechanism, Result ended) -> report(mechanism, ended);
@@ -288,19 +288,15 @@ final class TransitionRunner {
     /**
      * Whether the {@code distinct-from} of a transition names a user on the tip of the clone (GDR-FORMS-20).
      *
-     * @return {@link FormsOutcome#OK} with whether it does, or the non-success of the read of the history
+     * @return {@link FormsOutcome#OK} with whether it does, or the read failure of the clone
      */
     private FormsResult<Boolean> samePerson(Transition transition, String pseudonym, DocumentKey key) {
-        Optional<TransitionGuards.Refused> refused;
         try {
-            refused = context.guards().samePerson(transition, pseudonym, key, context.tipOf(key), false);
+            return FormsResult.ok(context.guards().samePerson(transition, pseudonym, key, context.tipOf(key), false)
+                    .isPresent());
         } catch (ReadFailure e) {
             return TransitionGuards.readFailed(e).result();
         }
-        if (refused.isEmpty() || refused.get().outcome() == FormsOutcome.SAME_PERSON) {
-            return FormsResult.ok(refused.isPresent());
-        }
-        return refused.get().result();
     }
 
     /** Asks for a right once per query: a right already decided is answered from the decisions of the query. */
@@ -380,11 +376,10 @@ final class TransitionRunner {
      * @param invocation the caller, its pseudonym and the key of the call
      * @param found      the transition
      * @param change     the edits and the reviewed commit of the call
-     * @param state      the current state
      * @return {@link Allowed} with the transition, or {@link Ended} with the refusal, logged with the mechanism of the
      *         transition
      */
-    private Resolution admit(Invocation invocation, Transition found, Change change, String state) {
+    private Resolution admit(Invocation invocation, Transition found, Change change) {
         String mechanism = found.mechanism().fileName();
         @Nullable String reviewed = change.reviewedCommitId();
         Optional<TransitionGuards.Refused> malformed = TransitionGuards.reviewedForm(reviewed, found.mechanism());

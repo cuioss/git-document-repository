@@ -170,8 +170,7 @@ final class TransitionStep implements SaveStep {
             LinkTargets links, PersonDirectory persons, String unit, String documentPath,
             Map<String, @Nullable Object> base, @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
         this.guarded = guarded;
-        Transition transition = guarded.call().transition();
-        this.transition = transition;
+        this.transition = guarded.call().transition();
         this.kind = definition.kind().id();
         this.initialState = definition.workflow().initialState();
         this.schema = definition.schema();
@@ -222,8 +221,8 @@ final class TransitionStep implements SaveStep {
         }
         byte[] content = Objects.requireNonNull(written.value());
         String directory = Objects.requireNonNull(output.layout().directory(unit).value(), NAME_SEGMENT);
-        Optional<TransitionGuards.Refused> guard = guarded.guards().attempt(guarded.call(), attempt,
-                ContentChange.of(attempt, directory, documentPath, content, output.generates()));
+        Optional<TransitionGuards.Refused> guard = guarded.guards().attempt(guarded.call(), attempt, directory,
+                content);
         if (guard.isPresent()) {
             return refuse(guard.get().outcome(), guard.get().detail(), null);
         }

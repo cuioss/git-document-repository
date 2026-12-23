@@ -96,7 +96,12 @@ class DeadlineRulesTest {
     }
 
     private static FormsResult<DocumentTransitions.Definition> define(String workflow) {
-        return DocumentTransitions.Definition.of(DocumentTransitionsTest.perDocument(), schema(),
+        return define(SCHEMA, workflow);
+    }
+
+    private static FormsResult<DocumentTransitions.Definition> define(String schema, String workflow) {
+        return DocumentTransitions.Definition.of(DocumentTransitionsTest.perDocument(),
+                Objects.requireNonNull(FormSchema.parse("schemas/incident.schema.json", bytes(schema)).value()),
                 Objects.requireNonNull(parse(workflow).value()), DocumentTransitionsTest.template());
     }
 
@@ -171,6 +176,10 @@ class DeadlineRulesTest {
 
         assertAll(
                 () -> assertTrue(define(WORKFLOW).isOk(), "a date-time field with hours, a date field with days"),
+                () -> assertTrue(define(SCHEMA.replace("{\"$ref\": \"#/$defs/day\"},",
+                        "{\"$ref\": \"#/$defs/alias\"},").replace("\"$defs\": {", "\"$defs\": {\"alias\": "
+                        + "{\"$ref\": \"#/$defs/day\"}, "), WORKFLOW).isOk(),
+                        "a format the property reaches through a reference to a reference"),
                 () -> assertTrue(define(WORKFLOW.replace("field: received-on, offset: P3D",
                         "field: aware-at, offset: P3D")).isOk(), "a date-time field takes whole days as well"),
                 () -> assertEquals(mismatch, define(WORKFLOW.replace("offset: P3D", "offset: PT72H")),
@@ -231,6 +240,42 @@ class DeadlineRulesTest {
                                 found -> found.key().equals(reported)), "a met deadline is not due"),
                         () -> assertTrue(Objects.requireNonNull(due.value()).contains(
                                 new Deadlines.Due(open, "review", report, reportDue)), "a missed deadline is due"));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-6: met-by is read from the document as its parts make it, also for a split property")
+    void metByASplitPart(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        String schema = SCHEMA.replace("\"note\": {\"type\": \"string\"}", "\"note\": {\"type\": \"string\"},"
+                + " \"report\": {\"type\": \"object\", \"" + FormSchema.SPLIT + "\": true,"
+                + " \"properties\": {\"reference\": {\"type\": \"string\"}}}");
+        var definition = Objects.requireNonNull(define(schema,
+                WORKFLOW.replace("met-by: reported-at", "met-by: report")).value());
+        var open = document();
+        var reported = document();
+        Map<String, byte[]> withPart = new LinkedHashMap<>(incident(reported, "2026-03-10T08:30:00Z", null, null));
+        withPart.put(directory(reported) + DocumentLayout.PARTS_DIRECTORY + "/report.yaml",
+                bytes("reference: R-1\n"));
+        DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(open),
+                incident(open, "2026-03-10T08:30:00Z", null, null), AWARE, main);
+        DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(reported), withPart, AWARE, main);
+        var deadlines = new Deadlines(definition);
+        var report = definition.workflow().deadlines().getFirst();
+        var reportDue = Instant.parse("2026-03-13T08:30:00Z");
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                     new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
+            value(fixture.writer().fetch());
+            try (StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
+                         Map.of(DocumentTransitionsTest.collection(definition.kind()), deadlines.contributor())))) {
+
+                var statuses = statusesOf(deadlines.statuses(index, fixture.bareClone(), reportDue));
+
+                assertEquals(Map.of(
+                                new Tracked(open, "review", report, reportDue, Status.MISSED), true,
+                                new Tracked(reported, "review", report, reportDue, Status.MET), true),
+                        statuses, "the part of the document holds the property, so its deadline is met");
             }
         }
     }

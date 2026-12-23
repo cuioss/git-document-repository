@@ -17,17 +17,10 @@ package de.cuioss.git.document.forms;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
 
 
-import de.cuioss.git.document.core.GitResult;
-import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
-import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.DocumentKey;
-import de.cuioss.git.document.store.StoreResult;
-import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -39,28 +32,24 @@ import org.jspecify.annotations.Nullable;
  * trailer {@value TransitionContext#SOURCE_COMMIT} names, the finalized source commit ({@link CloneReader#contains}).
  * The version commit of a per-document key has the saved tip as a parent, so both name the same commits; the version
  * commit of a numbered key has only {@code main} as its parent, so the trailer names the saved commits. A key without
- * a version has every commit of the history since its last version. The history is read with
- * {@link RepositoryReader#history(Repository, String, String, int)} from the tip, newest first, in pages of
- * {@value Deadlines#FIRST_PAGE} commits that double until a commit the version holds, or the end of the history, is
- * reached.
+ * a version has every commit of its history. The history is read with {@link CloneReader#changedOutside}, a walk
+ * from the tip that leaves out the history of those commits, so a commit the version does not hold is listed also
+ * behind a newer commit it holds, as a merge can order them. Each listed commit is also checked with
+ * {@link CloneReader#contains}, so no commit the version holds is listed, whatever order the walk gives.
  */
 final class VersionHistory {
 
     /** The trailer of a save or version commit that names the pseudonym of its author, written by the store. */
     static final String ACTOR = "Actor";
 
-    private final Repository repository;
     private final CloneReader clone;
-    private final RepositoryReader reader = new RepositoryReader();
 
     /**
      * Creates the reader of the history of a clone.
      *
-     * @param repository the bare clone of the writer
-     * @param clone      its reader
+     * @param clone the reader of the bare clone of the writer
      */
-    VersionHistory(Repository repository, CloneReader clone) {
-        this.repository = repository;
+    VersionHistory(CloneReader clone) {
         this.clone = clone;
     }
 
@@ -70,12 +59,11 @@ final class VersionHistory {
      * @param key         the document or entry, whose versions bound the history
      * @param directory   the directory of the document or entry
      * @param tipCommitId the full id of the tip the history is read from, or {@code null} for an absent tip
-     * @return {@link FormsOutcome#OK} with the commits, newest first, empty for an absent tip; or the passed-on outcome
-     *         of a history that cannot be read
+     * @return the commits, newest first, empty for an absent tip
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
      */
-    FormsResult<List<Saved>> since(DocumentKey key, String directory, @Nullable String tipCommitId) {
-        return tipCommitId == null ? FormsResult.ok(List.of()) : since(holding(key), directory, tipCommitId);
+    List<Saved> since(DocumentKey key, String directory, @Nullable String tipCommitId) {
+        return tipCommitId == null ? List.of() : since(holding(key), directory, tipCommitId);
     }
 
     /**
@@ -85,40 +73,13 @@ final class VersionHistory {
      *                    gives them for a version commit; empty for no bound
      * @param directory   the directory of the document or entry
      * @param tipCommitId the full id of the tip the history is read from
-     * @return {@link FormsOutcome#OK} with the commits, newest first; or the passed-on outcome of a history that
-     *         cannot be read
+     * @return the commits, newest first
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
      */
-    FormsResult<List<Saved>> since(List<String> holding, String directory, String tipCommitId) {
-        int limit = Deadlines.FIRST_PAGE;
-        while (true) {
-            GitResult<List<GitCommitInfo>> history = reader.history(repository, tipCommitId, directory, limit);
-            if (!history.isOk()) {
-                return FormsResult.passOn(StoreResult.passOn(history));
-            }
-            List<GitCommitInfo> commits = Objects.requireNonNull(history.value());
-            Optional<List<Saved>> saved = untilHeld(commits, holding);
-            if (saved.isPresent() || commits.size() < limit || limit > Integer.MAX_VALUE / 2) {
-                return FormsResult.ok(saved.orElseGet(() -> all(commits)));
-            }
-            limit *= 2;
-        }
-    }
-
-    /** The commits before the first one the version holds, or empty when the page reaches no such commit. */
-    private Optional<List<Saved>> untilHeld(List<GitCommitInfo> commits, List<String> holding) {
-        List<Saved> saved = new ArrayList<>();
-        for (GitCommitInfo changed : commits) {
-            if (holding.stream().anyMatch(held -> clone.contains(held, changed.id()))) {
-                return Optional.of(saved);
-            }
-            saved.add(saved(changed.id()));
-        }
-        return Optional.empty();
-    }
-
-    private List<Saved> all(List<GitCommitInfo> commits) {
-        return commits.stream().map(changed -> saved(changed.id())).toList();
+    List<Saved> since(List<String> holding, String directory, String tipCommitId) {
+        return clone.changedOutside(tipCommitId, holding, directory).stream()
+                .filter(commitId -> holding.stream().noneMatch(held -> clone.contains(held, commitId)))
+                .map(this::saved).toList();
     }
 
     private Saved saved(String commitId) {

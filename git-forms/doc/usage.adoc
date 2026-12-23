@@ -434,7 +434,8 @@ last version. With the two keys above,
 `approve` is refused for the person who submitted, `release` for everyone who saved the document since its last
 version, each as
 `SAME_PERSON`, before the identity verification and nothing saved. A call on a transition with `editors` carries no
-edits of content. The detail names no person (xref:design.adoc#GDR-FORMS-20[Design, GDR-FORMS-20]).
+edits of content, and a commit an application writes through `StoreWriter` with the trailer of such a transition and
+changed content makes its author an editor. The detail names no person (xref:design.adoc#GDR-FORMS-20[Design, GDR-FORMS-20]).
 
 The rules hold for the writes of `DocumentTransitions` and `Attachments`. A save an application makes through
 `StoreWriter` directly is checked for none of them.
@@ -1028,8 +1029,8 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * A call checks the directory of the document or entry it names. Pass only paths of that directory in its edits and
   in the draft: a file of another document or entry there is saved without the checks of that other one, its frozen
   state included (xref:design.adoc#GDR-FORMS-17[Design, GDR-FORMS-17, Limits]).
-* The field of a deadline with `offset` declares its `format` on the property itself or in a schema it references;
-  a `format` under `anyOf` or `oneOf` is not read.
+* The field of a deadline with `offset` declares its `format` on the property itself or in a schema it reaches
+  through references; a `format` under `anyOf` or `oneOf` is not read.
 * `VerifyFourEyes` judges every version by the workflow as configured when it runs; `--since` bounds it.
 * The field of a deadline (`field`, `met-by`) is a top-level property of the document's data.
 * The tests run on the class path only; a run on the module path, with `dev.harrel:json-schema` as an automatic module,
@@ -1044,6 +1045,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   commit, or later writes changed every path. A restore after a step or a save that threw is not logged either.
 * `format` other than `gdr-link` and `gdr-person` is an annotation only: `"format": "date"` accepts any string, also in
   a field a deadline with `offset` reads, where a value of another form gives no deadline.
-* A `when`, a `field` without `offset` or a `met-by` of a deadline that names no property of the schema is not
-  refused: such a deadline never applies, is never due or is never met.
+* A `when`, a `field` without `offset` or a `met-by` of a deadline that names no property the schema declares is not
+  refused. The deadline reads that property when the document holds it, which a schema that permits additional
+  properties allows; where the document holds none, the deadline never applies, is never due or is never met.
 * The YAML output is YAML 1.2; a YAML 1.1 reader reads strings such as `yes` or `2026-11-23` as other types.
