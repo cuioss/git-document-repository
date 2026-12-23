@@ -99,6 +99,11 @@ worktree from one call to the next.
   while other builds load the machine, as a second session does: the bound comes from a measured duration, which a
   loaded machine exceeds. Run it once more with an explicit higher `--timeout`; the end of the log says whether a
   test had failed by then. Never blindly retry a `killed` one.
+- A run of the tests of one module is the one build that takes a `--timeout` from the start:
+  `"test -pl <module> -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<pattern>" --timeout 900`. Without `-am` the
+  modules below come from `~/.m2`, stale or missing, and the build does not compile; with it, `-Dtest` keeps their
+  tests out and the surefire flag lets them pass without a match. The command is not measured, so the default bound
+  of 300 s ends it as `timeout`.
 - Read `status`, `errors` and `log_file` of every result. The answer of `build_server wait` holds no test count: it
   is at the end of the log `log_file` names.
 
@@ -124,9 +129,12 @@ worktree from one call to the next.
 
 1. Build with `"verify -Ppre-commit"` (the canonical `quality-gate` of `resolve` omits the profile). A green run that
    rewrote nothing is the gate: the profile adds the license headers, OpenRewrite and a Javadoc check to `verify` and
-   skips no test, so it compiled and tested the head. When it rewrote a file, commit that and build with `"verify"`:
-   the rewritten sources were not compiled or tested. Before every run of this gate, `git fetch origin main` and
-   merge it when it moved as gate 6 says, so that one run of the builds covers your change and the merge.
+   skips no test, so it compiled and tested the head. When it rewrote a file, commit that and build with `"verify"`: the
+   rewritten sources were not compiled or tested. Whether it rewrote one is read from `git status` in the worktree,
+   after every run of this gate and before the push: a green run has reindented a single wrapped line of a test, and a
+   head pushed without that rewrite costs one more push and one more run of the checks. Before every run of this gate,
+   `git fetch origin main` and merge it when it moved as gate 6 says, so that one run of the builds covers your change
+   and the merge.
 2. Have one fresh agent, with `plan-marshall:persona-code-reviewer` loaded, check the diff against every "Done when"
    and against the Sonar rules gate 5 lists as shown by no local build. It reports and does not edit. Fix what holds.
 3. Open the pull request (`ci pr create`). The body lists each "Done when" with its evidence. Wait for the checks
@@ -142,12 +150,13 @@ worktree from one call to the next.
    that then changes is spent.
 4. Reviews: read `ci pr comments` and `ci pr reviews` after every push. Fix or answer, then resolve, every comment
    (`ci pr thread-reply` before `ci pr resolve-thread`). **Read every review body yourself**: `review-gate` counts
-   inline threads and some findings, not every kind; it has reported 0 for review bodies that held findings. Answer
-   each body finding in a comment on the pull request (`ci pr reply`). Take the landing's `review_body_findings_total`
-   from your own count, and say in the landing where the gate's figure differs. A `--disposition` of `review-gate`
+   inline threads and some findings, not every kind; it has reported 0 for review bodies that held findings. A body
+   is the entry of the kind `review_body` in `ci pr comments`; `ci pr reviews` lists reviewer, state and time only.
+   Answer each body finding in a comment on the pull request (`ci pr reply`). Take the landing's
+   `review_body_findings_total` from your own count, and say in the landing where the gate's figure differs. A `--disposition` of `review-gate`
    (`"{reviewer} {section} {id} — {sha|reason}"`) attaches to a finding the gate parsed; for one it did not parse, the
-   comment is the record. The `unresolved` of `ci pr comments` is no count of threads: it counts the review bodies
-   and the comments on the pull request too, and has read 6 with every thread resolved. The open threads are
+   comment is the record. The `unresolved` of `ci pr comments` is no count of threads: it counts the review bodies and
+   the comments on the pull request too, and has read 6 with every thread resolved. The open threads are
    `unresolved_review_threads` of `review-gate`.
    - After a push, trigger a required reviewer again if its last review predates the head, unless `resolve` marks it
      `review_complete_after_handling` and its review is on record. When you merge on such a review, name in the
