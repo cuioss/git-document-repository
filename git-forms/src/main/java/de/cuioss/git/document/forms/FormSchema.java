@@ -93,6 +93,12 @@ public final class FormSchema {
     /** The annotation keyword that marks one top-level property of type {@code string} as the name field of the kind. */
     public static final String TITLE = "gdr-title";
 
+    /**
+     * The annotation keywords of the library, each with the reserved prefix: the one list of them. A keyword with
+     * that prefix that is not in it is refused when a schema is parsed.
+     */
+    static final Set<String> KEYWORDS = Set.of(SPLIT, TITLE);
+
     private static final YamlReader YAML = new YamlReader();
 
     private static final String PROPERTIES = "properties";

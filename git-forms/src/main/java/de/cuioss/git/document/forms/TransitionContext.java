@@ -26,6 +26,7 @@ import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.RepositoryOperations.GitCommitInfo;
 import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.forms.DocumentTransitions.Definition;
+import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.PersonDirectory;
@@ -43,7 +44,7 @@ import org.jspecify.annotations.Nullable;
  * collection check, the path of the file, the branch the current state is read from, the current state, the
  * transition, the finalize transition a retry resumes with the commit it finalizes, decided by commit ancestry for a
  * per-document key and against the highest version for a numbered one and resumed only when its
- * saved state was entered from the transition's {@code from}, and the step of a save, which
+ * saved state was entered from the transition's {@code from} by a commit that names the transition, and the step of a save, which
  * gets the layout and the numbering of a numbered kind for a new entry whose
  * key is the ULID of its draft, GDR-FORMS-9, and, for a kind whose workflow declares stages, the {@link StageChecks}
  * of the save with the stage operation of a {@code complete} or {@code reopen}, GDR-FORMS-5; the lookup of a stage and
@@ -53,6 +54,8 @@ final class TransitionContext {
 
     /** The trailer of a version commit that names the full id of its finalized source commit, written by the store. */
     static final String SOURCE_COMMIT = "Source-Commit";
+
+    private static final String VALID_KEY = "a key holds a valid name segment";
 
     private final Definition definition;
     private final Repository repository;
@@ -64,6 +67,7 @@ final class TransitionContext {
     private final LinkTargets links;
     private final PersonDirectory persons;
     private final StageChecks.@Nullable Kit stageKit;
+    private final TransitionGuards guards;
 
     /**
      * Creates the context of a kind.
@@ -88,6 +92,62 @@ final class TransitionContext {
         // the definition refuses stages of a numbered kind, so a kit is only ever built for a per-document kind
         this.stageKit = stages.isEmpty() ? null
                 : new StageChecks.Kit(stages, definition.schema(), new SchemaValidator(), layout, codec, output);
+        this.guards = new TransitionGuards(definition.workflow(), new VersionHistory(clone), clone, layout,
+                definition.kind().isNumbered(), output.generates());
+    }
+
+    /**
+     * The rules that hold for the commit a call saves (GDR-FORMS-17, GDR-FORMS-19, GDR-FORMS-20).
+     *
+     * @return the rules of the kind
+     */
+    TransitionGuards guards() {
+        return guards;
+    }
+
+    /**
+     * Whether the draft of a caller holds changed content of a document or entry (GDR-FORMS-5, {@link ContentChange}):
+     * its files differ from those of the commit the draft started from, beyond what the library writes itself. A
+     * caller without a draft holds none.
+     *
+     * @param pseudonym the pseudonym of the caller
+     * @param key       the document or entry
+     * @return {@link FormsOutcome#OK} with whether the draft holds changed content, or the passed-on outcome of a
+     *         draft reference that cannot be named
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
+     */
+    FormsResult<Boolean> draftHoldsContent(String pseudonym, DocumentKey key) {
+        StoreResult<String> named = StoreReferences.draft(pseudonym, key);
+        if (!named.isOk()) {
+            return FormsResult.passOn(named);
+        }
+        String reference = Objects.requireNonNull(named.value());
+        Optional<String> draft = clone.tip(reference);
+        if (draft.isEmpty()) {
+            return FormsResult.ok(false);
+        }
+        String directory = Objects.requireNonNull(layout.directory(key.id()).value(),
+                VALID_KEY);
+        var after = clone.savedCommit(draft.get());
+        Optional<String> start = clone.startCommit(reference, branchOf(key));
+        if (start.isEmpty()) {
+            return FormsResult.ok(!after.blobIds(directory).isEmpty());
+        }
+        var before = clone.savedCommit(start.get());
+        return FormsResult.ok(ContentChange.between(ContentChange.Side.of(before, directory),
+                ContentChange.Side.of(after, directory), guards.scope(directory)));
+    }
+
+    /**
+     * The tip of the branch the current state is read from, {@link #branchOf(DocumentKey)}.
+     *
+     * @param key the document or entry
+     * @return the full id of the tip, or {@code null} when the branch is absent
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
+     */
+    @Nullable
+    String tipOf(DocumentKey key) {
+        return clone.tip(branchOf(key)).orElse(null);
     }
 
     /**
@@ -131,7 +191,7 @@ final class TransitionContext {
      * @return the repository-relative path of {@value DocumentLayout#DOCUMENT_FILE} in its directory
      */
     String documentPath(DocumentKey key) {
-        return Objects.requireNonNull(layout.document(key.id()).value(), "a key holds a valid name segment");
+        return Objects.requireNonNull(layout.document(key.id()).value(), VALID_KEY);
     }
 
     /**
@@ -287,23 +347,27 @@ final class TransitionContext {
     }
 
     /**
-     * Whether the saved state of a resumed finalize was entered through that finalize transition (GDR-FORMS-5): the
-     * trailing run of commits of the target branch whose file holds the {@code to} of the transition was entered from
-     * its {@code from}. The newest commit that changed the file to another state must hold {@code from}; when every
-     * commit that changed the file holds {@code to}, the file was created in that state, and the absent file before it
-     * counts as the initial state. The commits are read with
+     * The commit through which the saved state of a resumed finalize was entered by that finalize transition
+     * (GDR-FORMS-5): the oldest commit of the trailing run of commits of the target branch whose file holds the
+     * {@code to} of the transition, when the run was entered from its {@code from} and that commit carries the id of
+     * the transition in its trailer {@code Transition}. The newest commit that changed the file to another state must
+     * hold {@code from}; when every commit that changed the file holds {@code to}, the file was created in that state,
+     * and the absent file before it counts as the initial state. The trailer tells the finalize of this transition
+     * from another transition with the same {@code from} and {@code to}, and from a commit written outside
+     * {@link DocumentTransitions}, neither of which is resumed. The commits are read with
      * {@link RepositoryReader#history(Repository, String, String, int)} from the tip, as {@link Deadlines} reads the
      * entering of a state, in pages of {@value Deadlines#FIRST_PAGE} commits that double while the run goes on.
      *
      * @param tipCommitId  the full id of the tip of the target branch, which holds the file in the {@code to} state
      * @param documentPath the path of the file of the document or entry
      * @param transition   the transition on {@code finalize} that is resumed
-     * @return {@link FormsOutcome#OK} with whether the run was entered from {@code from}; the passed-on outcome of a
-     *         history that cannot be read; the result of {@link TransitionStep#readState} for a revision of the file
-     *         whose state cannot be read
-     * @throws CloneReader.ReadFailure for an I/O failure while reading a revision of the file
+     * @return {@link FormsOutcome#OK} with the full id of the entering commit, or with empty when the run was not
+     *         entered from {@code from} or its entering commit does not carry the id of the transition; the passed-on
+     *         outcome of a history that cannot be read; the result of {@link TransitionStep#readState} for a revision
+     *         of the file whose state cannot be read
+     * @throws CloneReader.ReadFailure for an I/O failure while reading a revision of the file or the entering commit
      */
-    FormsResult<Boolean> enteredFrom(String tipCommitId, String documentPath, Transition transition) {
+    FormsResult<Optional<String>> enteredThrough(String tipCommitId, String documentPath, Transition transition) {
         int limit = Deadlines.FIRST_PAGE;
         while (true) {
             GitResult<List<GitCommitInfo>> history = reader.history(repository, tipCommitId, documentPath, limit);
@@ -311,6 +375,7 @@ final class TransitionContext {
                 return FormsResult.passOn(StoreResult.passOn(history));
             }
             List<GitCommitInfo> commits = Objects.requireNonNull(history.value());
+            @Nullable String entering = null;
             for (GitCommitInfo changed : commits) {
                 FormsResult<String> state = TransitionStep.readState(codec, clone.readAt(changed.id(), documentPath),
                         documentPath, kindId(), initialState());
@@ -318,14 +383,47 @@ final class TransitionContext {
                     return new FormsResult<>(state.outcome(), null, state.detail());
                 }
                 if (!transition.to().equals(state.value())) {
-                    return FormsResult.ok(transition.from().equals(state.value()));
+                    return FormsResult.ok(entered(entering, transition, transition.from().equals(state.value())));
                 }
+                entering = changed.id();
             }
             if (commits.size() < limit || limit > Integer.MAX_VALUE / 2) {
-                return FormsResult.ok(transition.from().equals(initialState()));
+                return FormsResult.ok(entered(entering, transition, transition.from().equals(initialState())));
             }
             limit *= 2;
         }
+    }
+
+    /**
+     * Whether the clone as it is shows that the state of the tip of the target branch was not entered through a
+     * finalize transition, so that the transition has no finalize of its own to resume, whatever a fetch brings: the
+     * history of a branch only grows. The versions of the key are not read. Before a fetch the clone may hold the
+     * reference of a version whose push failed, which says nothing about the remote
+     * ({@link #tipWithoutVersion} is read after the fetch).
+     *
+     * @param key          the document or entry
+     * @param documentPath the path of its file
+     * @param transition   a transition on {@code finalize} into the state of the tip
+     * @return whether the state was entered otherwise; {@code false} without a target branch and for a history or a
+     *         state that cannot be read
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
+     */
+    boolean enteredOtherwise(DocumentKey key, String documentPath, Transition transition) {
+        Optional<String> tip = clone.tip(StoreReferences.target(key));
+        if (tip.isEmpty()) {
+            return false;
+        }
+        FormsResult<Optional<String>> entered = enteredThrough(tip.get(), documentPath, transition);
+        return entered.isOk() && Objects.requireNonNull(entered.value()).isEmpty();
+    }
+
+    /** The entering commit of a run entered from {@code from}, when it carries the id of the transition. */
+    private Optional<String> entered(@Nullable String entering, Transition transition, boolean fromState) {
+        if (entering == null || !fromState
+                || !clone.trailerValues(entering, Attestation.TRANSITION).contains(transition.id())) {
+            return Optional.empty();
+        }
+        return Optional.of(entering);
     }
 
     /** Whether a version of a per-document key points at a commit that has the tip in its history. */
@@ -377,10 +475,10 @@ final class TransitionContext {
      * @return {@link FormsOutcome#OK} with whether it does, {@code false} when the saved commit holds no file of the
      *         entry; or the passed-on outcome of a history that cannot be read
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version or source commit the clone
-     *                                 does not hold included
+     *                                 does not hold and a trailer that names no commit id included
      */
     FormsResult<Boolean> versionHolds(String versionCommitId, DocumentKey key, String savedCommitId) {
-        List<String> sources = clone.trailerValues(versionCommitId, SOURCE_COMMIT);
+        List<String> sources = clone.trailerIds(versionCommitId, SOURCE_COMMIT);
         if (sources.isEmpty()) {
             String documentPath = documentPath(key);
             Optional<byte[]> finalized = clone.readAt(versionCommitId, documentPath);
@@ -389,7 +487,7 @@ final class TransitionContext {
                     && Arrays.equals(finalized.get(), saved.get()));
         }
         String directory = Objects.requireNonNull(layout.directory(key.id()).value(),
-                "a key holds a valid name segment");
+                VALID_KEY);
         GitResult<List<GitCommitInfo>> history = reader.history(repository, savedCommitId, directory, 1);
         if (!history.isOk()) {
             return FormsResult.passOn(StoreResult.passOn(history));
@@ -410,7 +508,8 @@ final class TransitionContext {
      * @return a fresh step
      */
     TransitionStep step(TransitionCall call, Map<String, @Nullable Object> base) {
-        return new TransitionStep(call.transition(), definition, output, links, persons, call.key().id(),
+        return new TransitionStep(guards.of(call), definition, output, links, persons,
+                call.key().id(),
                 call.documentPath(), base, allocation(call.key()), stageChecks(call));
     }
 

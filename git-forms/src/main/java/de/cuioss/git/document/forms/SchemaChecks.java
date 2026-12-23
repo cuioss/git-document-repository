@@ -51,6 +51,19 @@ import org.jspecify.annotations.Nullable;
 final class SchemaChecks {
 
     private static final String REQUIRED = "required";
+    private static final String FORMAT = "format";
+
+    /** The prefix of the keywords and {@code format} values a schema keeps for the library. */
+    static final String RESERVED_PREFIX = "gdr-";
+
+    /** The problem of a keyword with the reserved prefix that the library does not define. */
+    static final String UNKNOWN_KEYWORD = "a keyword with the prefix " + RESERVED_PREFIX
+            + " that the library does not define";
+
+    /** The problem of a {@code format} with the reserved prefix that the library does not define. */
+    static final String UNKNOWN_FORMAT = FORMAT + ": a value with the prefix " + RESERVED_PREFIX
+            + " that the library does not define";
+
     private static final String PROPERTIES = "properties";
     private static final String PATTERN = "pattern";
     private static final String PATTERN_PROPERTIES = "patternProperties";
@@ -268,14 +281,17 @@ final class SchemaChecks {
     }
 
     /**
-     * Checks the keywords of one schema object that the library reads itself: its references, the two annotation
-     * keywords and {@code required}.
+     * Checks the keywords of one schema object that the library reads itself: its references, the keywords and the
+     * {@code format} values with the reserved prefix, the two annotation keywords and {@code required}.
      *
      * @param topLevelProperty whether the schema is the schema of a top-level property
      * @return the first problem, or {@code null} when there is none
      */
     private static @Nullable String checkOwn(SchemaResources resources, Map<?, ?> schema, boolean topLevelProperty) {
         @Nullable String problem = checkReferences(resources, schema);
+        if (problem == null) {
+            problem = checkPrefix(schema);
+        }
         if (problem == null) {
             problem = checkMark(schema, FormSchema.SPLIT, "object", topLevelProperty);
         }
@@ -286,6 +302,27 @@ final class SchemaChecks {
             problem = checkRequired(schema);
         }
         return problem;
+    }
+
+    /**
+     * Refuses what a schema object spells with the reserved prefix {@value #RESERVED_PREFIX} and the library does not
+     * define (GDR-FORMS-2): a keyword other than {@value FormSchema#SPLIT} and {@value FormSchema#TITLE}, and a
+     * {@code format} other than {@value LinkFields#LINK_FORMAT} and {@value LinkFields#PERSON_FORMAT}. A validator
+     * ignores a keyword and a format it does not know, so a misspelt one would otherwise change nothing and say
+     * nothing. Only the keywords of a schema object are looked at: a property may be named with the prefix. The
+     * problem quotes nothing of the schema.
+     *
+     * @return the problem, or {@code null} when there is none
+     */
+    private static @Nullable String checkPrefix(Map<?, ?> schema) {
+        for (Object keyword : schema.keySet()) {
+            if (keyword instanceof String name && name.startsWith(RESERVED_PREFIX)
+                    && !FormSchema.KEYWORDS.contains(name)) {
+                return UNKNOWN_KEYWORD;
+            }
+        }
+        return schema.get(FORMAT) instanceof String format && format.startsWith(RESERVED_PREFIX)
+                && !LinkFields.FORMATS.contains(format) ? UNKNOWN_FORMAT : null;
     }
 
     private static @Nullable String checkConditional(SchemaResources resources, Object keyword, Map<?, ?> subSchema) {

@@ -341,7 +341,7 @@ class PersonFieldPathsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-13: a resumed finalize asks the directory for nothing, also for a tip written outside the transitions")
+    @DisplayName("GDR-FORMS-13: a resumed finalize asks the directory for nothing, also for a person of its tip no directory was asked about")
     void resumedFinalizeAsksNothing(@Remote LocalRemote remote) {
         var main = seedMain(remote);
         var key = document();
@@ -353,8 +353,9 @@ class PersonFieldPathsTest {
         // no directory was asked about
         var inReview = commit(remote.repository(), target, Map.of(document, fields(itemSchema(), "review", null),
                 summary, bytes("A summary.\n")), main);
-        var saved = commit(remote.repository(), target, Map.of(document, fields(itemSchema(), "approved", unchecked),
-                summary, bytes("A summary.\n")), inReview);
+        var saved = DocumentTransitionsTest.savedThrough(remote.repository(), target, "approve",
+                Map.of(document, fields(itemSchema(), "approved", unchecked), summary, bytes("A summary.\n")),
+                inReview);
         PersonDirectory persons = mock(PersonDirectory.class);
         replay(persons);
         var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), itemSchema(),

@@ -35,6 +35,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -209,8 +211,8 @@ public final class ListDocuments {
         }
     }
 
-    /** A kind of the listed repository with what the listing reads of its configuration. */
-    private record Configured(Kind kind, FormSchema schema, Workflow workflow) {
+    /** A kind of a repository with what a main class reads of its configuration. */
+    record Configured(Kind kind, FormSchema schema, Workflow workflow) {
     }
 
     /**
@@ -230,49 +232,78 @@ public final class ListDocuments {
      * @return the kinds in the order of the configuration, or the first non-success: of the configuration, an alias
      *         without a kind, a file that cannot be read, a schema or a workflow the library does not accept
      */
-    private static FormsResult<List<Configured>> kinds(Path configuration, String alias) {
+    static FormsResult<List<Configured>> kinds(Path configuration, String alias) {
+        return kinds(configuration, alias, kind -> {
+            FormsResult<FormSchema> schema = schema(configuration, kind);
+            if (!schema.isOk()) {
+                return passOn(schema);
+            }
+            FormsResult<Workflow> workflow = workflow(configuration, kind);
+            return workflow.isOk() ? FormsResult.ok(Optional.of(new Configured(kind,
+                    Objects.requireNonNull(schema.value()), Objects.requireNonNull(workflow.value()))))
+                    : passOn(workflow);
+        });
+    }
+
+    /**
+     * Reads the kinds of an alias whose workflow a caller wants, with their schemas and workflows, from the
+     * configuration directory. The workflow of every kind of the alias is read; the schema only of a wanted kind, so
+     * the schema of another kind is neither needed nor a reason to fail.
+     *
+     * @param wanted whether the kind of a workflow is returned
+     * @return the wanted kinds in the order of the configuration, empty when the alias has kinds and none is wanted;
+     *         or the first non-success: of the configuration, an alias without a kind, a file that cannot be read, a
+     *         workflow or the schema of a wanted kind the library does not accept
+     */
+    static FormsResult<List<Configured>> kindsWith(Path configuration, String alias, Predicate<Workflow> wanted) {
+        return kinds(configuration, alias, kind -> {
+            FormsResult<Workflow> workflow = workflow(configuration, kind);
+            if (!workflow.isOk()) {
+                return passOn(workflow);
+            }
+            if (!wanted.test(Objects.requireNonNull(workflow.value()))) {
+                return FormsResult.ok(Optional.empty());
+            }
+            FormsResult<FormSchema> schema = schema(configuration, kind);
+            return schema.isOk() ? FormsResult.ok(Optional.of(new Configured(kind,
+                    Objects.requireNonNull(schema.value()), workflow.value()))) : passOn(schema);
+        });
+    }
+
+    /** Reads the kinds of an alias, each as the reading gives it: a kind, none for a kind left out, or a non-success. */
+    private static FormsResult<List<Configured>> kinds(Path configuration, String alias,
+            Function<Kind, FormsResult<Optional<Configured>>> reading) {
         FormsResult<KindConfiguration> loaded = KindConfiguration.fromDirectory(configuration);
         if (!loaded.isOk()) {
             return passOn(loaded);
         }
-        List<Configured> kinds = new ArrayList<>();
-        for (Kind kind : Objects.requireNonNull(loaded.value()).kinds()) {
-            if (!kind.repository().equals(alias)) {
-                continue;
-            }
-            FormsResult<Configured> configured = configured(configuration, kind);
-            if (!configured.isOk()) {
-                return passOn(configured);
-            }
-            kinds.add(Objects.requireNonNull(configured.value()));
-        }
-        if (kinds.isEmpty()) {
+        List<Kind> ofAlias = Objects.requireNonNull(loaded.value()).kinds().stream()
+                .filter(kind -> kind.repository().equals(alias)).toList();
+        if (ofAlias.isEmpty()) {
             return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, NO_KIND));
+        }
+        List<Configured> kinds = new ArrayList<>();
+        for (Kind kind : ofAlias) {
+            FormsResult<Optional<Configured>> read = reading.apply(kind);
+            if (!read.isOk()) {
+                return passOn(read);
+            }
+            Objects.requireNonNull(read.value()).ifPresent(kinds::add);
         }
         return FormsResult.ok(kinds);
     }
 
-    private static FormsResult<Configured> configured(Path configuration, Kind kind) {
-        FormsResult<byte[]> schemaContent = LocalFiles.read(configuration, kind.schema(),
+    private static FormsResult<Workflow> workflow(Path configuration, Kind kind) {
+        FormsResult<byte[]> content = LocalFiles.read(configuration, kind.workflow(), Workflow.MAX_FILE_BYTES);
+        return content.isOk() ? Workflow.parse(kind.workflow(), Objects.requireNonNull(content.value()))
+                : passOn(content);
+    }
+
+    private static FormsResult<FormSchema> schema(Path configuration, Kind kind) {
+        FormsResult<byte[]> content = LocalFiles.read(configuration, kind.schema(),
                 DocumentTemplate.MAX_TEMPLATE_BYTES);
-        if (!schemaContent.isOk()) {
-            return passOn(schemaContent);
-        }
-        FormsResult<FormSchema> schema = FormSchema.parse(kind.schema(), Objects.requireNonNull(schemaContent.value()));
-        if (!schema.isOk()) {
-            return passOn(schema);
-        }
-        FormsResult<byte[]> workflowContent = LocalFiles.read(configuration, kind.workflow(), Workflow.MAX_FILE_BYTES);
-        if (!workflowContent.isOk()) {
-            return passOn(workflowContent);
-        }
-        FormsResult<Workflow> workflow = Workflow.parse(kind.workflow(),
-                Objects.requireNonNull(workflowContent.value()));
-        if (!workflow.isOk()) {
-            return passOn(workflow);
-        }
-        return FormsResult.ok(new Configured(kind, Objects.requireNonNull(schema.value()),
-                Objects.requireNonNull(workflow.value())));
+        return content.isOk() ? FormSchema.parse(kind.schema(), Objects.requireNonNull(content.value()))
+                : passOn(content);
     }
 
     /** A non-success as the result of another type. */

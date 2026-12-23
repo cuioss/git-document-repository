@@ -32,6 +32,7 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreReferences;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
@@ -150,6 +151,34 @@ final class CloneReader {
     }
 
     /**
+     * The versions of every document or entry of a collection, as the references of the repository store them
+     * ({@link StoreReferences#isVersionReference(String)}): the object each version points at, by the id of the
+     * document or entry and the number of the version.
+     *
+     * @param collection the name of the collection
+     * @return the full object ids by id and version number, both in ascending order
+     * @throws ReadFailure for an I/O failure while reading the references
+     */
+    Map<String, TreeMap<Integer, String>> versions(String collection) {
+        String prefix = StoreReferences.GIT_TAGS + collection + "/";
+        Map<String, TreeMap<Integer, String>> versions = new TreeMap<>();
+        try {
+            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(prefix)) {
+                String name = ref.getName();
+                ObjectId id = ref.getObjectId();
+                int separator = name.lastIndexOf('/');
+                if (id != null && StoreReferences.isVersionReference(name) && separator > prefix.length()) {
+                    versions.computeIfAbsent(name.substring(prefix.length(), separator), _ -> new TreeMap<>())
+                            .put(Integer.parseInt(name.substring(separator + 2)), id.name());
+                }
+            }
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+        return versions;
+    }
+
+    /**
      * The object the highest version of a document or entry points at in the clone, as the last fetch mirrored it: of
      * the references {@link #versionTargets(DocumentKey)} reads, the one whose
      * {@link StoreReferences#versionNumber(DocumentKey, String)} is highest.
@@ -195,6 +224,58 @@ final class CloneReader {
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
+    }
+
+    /**
+     * The commits in the history of a tip, outside the history of given commits, that changed a path: a root commit
+     * when its tree holds the path, any other commit when the object at the path differs from that of at least one
+     * parent. The given commits are marked uninteresting on the walk ({@code RevWalk.markUninteresting} of JGit 8.0.0,
+     * the method checked in its class file and the behaviour by {@code VersionHistoryTest}), which leaves out them
+     * and their history, so a commit outside it is listed wherever the order of the commit times places it, also
+     * behind a newer commit of that history that a merge brings in.
+     *
+     * @param tipCommitId the full id of the commit whose history is read
+     * @param holding     the full ids of the commits whose history is left out, each a commit or an annotated tag of
+     *                    one; empty for the whole history of the tip
+     * @param path        the repository-relative path, of a file or a directory
+     * @return the full ids of the commits in the order of the walk, newest commit time first
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included
+     */
+    List<String> changedOutside(String tipCommitId, List<String> holding, String path) {
+        ObjectId tipId = ObjectId.fromString(tipCommitId);
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            walk.markStart(RepositoryReader.parseCommit(walk, tipId));
+            for (String held : holding) {
+                walk.markUninteresting(RepositoryReader.parseCommit(walk, ObjectId.fromString(held)));
+            }
+            List<String> commits = new ArrayList<>();
+            Optional<RevCommit> next = RepositoryReader.next(walk, tipId);
+            while (next.isPresent()) {
+                if (changes(walk, next.get(), path)) {
+                    commits.add(next.get().name());
+                }
+                next = RepositoryReader.next(walk, tipId);
+            }
+            return List.copyOf(commits);
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /** Whether the object at a path of a commit differs from that of at least one parent, or of no tree at all. */
+    private static boolean changes(RevWalk walk, RevCommit commit, String path) throws IOException {
+        ObjectReader objects = walk.getObjectReader();
+        Optional<ObjectId> own = RepositoryReader.findObjectId(objects, path, commit.getTree());
+        if (commit.getParentCount() == 0) {
+            return own.isPresent();
+        }
+        for (RevCommit parent : commit.getParents()) {
+            RevCommit parsed = RepositoryReader.parseCommit(walk, parent);
+            if (!own.equals(RepositoryReader.findObjectId(objects, path, parsed.getTree()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -275,6 +356,24 @@ final class CloneReader {
     }
 
     /**
+     * The commits a trailer of a commit names: the values of {@link #trailerValues(String, String)}, each of which
+     * must be a full commit id ({@code ObjectId.isId} of JGit 8.0.0).
+     *
+     * @param commitId the full id of the commit, or of an annotated tag of it
+     * @param key      the key of the trailer
+     * @return the full ids in the order of the message, empty when the commit carries no such trailer
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included, and, with a
+     *                     {@link CorruptObjectException} as its cause, for a value that is no full id
+     */
+    List<String> trailerIds(String commitId, String key) {
+        List<String> values = trailerValues(commitId, key);
+        if (!values.stream().allMatch(ObjectId::isId)) {
+            throw new ReadFailure(new CorruptObjectException(ObjectId.fromString(commitId), "trailer"));
+        }
+        return values;
+    }
+
+    /**
      * The first parent of a commit.
      *
      * @param commitId the full id of the commit
@@ -352,6 +451,39 @@ final class CloneReader {
     Optional<byte[]> startedFrom(String draft, String branch, String path) {
         @Nullable ObjectId mergeBase = exists(draft) ? mergeBase(draft, branch) : null;
         return mergeBase == null ? read(branch, path) : read(mergeBase, path);
+    }
+
+    /**
+     * Whether the clone holds a commit of an id (GDR-FORMS-19): {@code ObjectDatabase.has} of JGit 8.0.0 (checked
+     * against its class file), then the type of the object. An id a caller took from outside is looked up here before
+     * a walk parses it, since a walk fails for an object the clone does not hold.
+     *
+     * @param commitId a full object id, 40 hexadecimal digits
+     * @return whether the clone holds an object of that id that is a commit
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    boolean holdsCommit(String commitId) {
+        ObjectId id = ObjectId.fromString(commitId);
+        try (RevWalk walk = RepositoryReader.walk(repository)) {
+            return repository.getObjectDatabase().has(id) && RepositoryReader.parseAny(walk, id) instanceof RevCommit;
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /**
+     * The commit a draft started from: the merge base of the draft and the branch, as {@link #startedFrom} reads a
+     * file of it, else the tip of the branch.
+     *
+     * @param draft  the full name of the draft reference
+     * @param branch the full name of the branch of the key
+     * @return the full id of the commit, or empty when the draft and the branch have no common commit and the branch
+     *         is absent
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<String> startCommit(String draft, String branch) {
+        @Nullable ObjectId mergeBase = exists(draft) ? mergeBase(draft, branch) : null;
+        return mergeBase == null ? tip(branch) : Optional.of(mergeBase.name());
     }
 
     /**

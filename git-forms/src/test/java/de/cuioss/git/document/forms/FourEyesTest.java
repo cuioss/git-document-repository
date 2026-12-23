@@ -1,0 +1,325 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.forms;
+
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.data;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.perDocumentDefinition;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.savedBy;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.seedMain;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.tip;
+import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
+import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
+import static de.cuioss.git.document.forms.IntegrityFixtures.REVIEWER;
+import static de.cuioss.git.document.forms.IntegrityFixtures.THIRD;
+import static de.cuioss.git.document.forms.IntegrityFixtures.WORKFLOW;
+import static de.cuioss.git.document.forms.IntegrityFixtures.perform;
+import static de.cuioss.git.document.forms.IntegrityFixtures.performed;
+import static de.cuioss.git.document.forms.IntegrityFixtures.refused;
+import static de.cuioss.git.document.forms.IntegrityFixtures.submitted;
+import static de.cuioss.git.document.forms.IntegrityFixtures.summary;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
+
+
+import de.cuioss.git.document.forms.DocumentTransitions.Result;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.Performed;
+import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
+import de.cuioss.git.document.store.Caller;
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.eclipse.jgit.lib.ObjectId;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The rule {@code distinct-from} of a transition (GDR-FORMS-20) against a {@code git-testing} local remote: the
+ * performer of a transition that declares it must not be the {@code Actor} of the newest commit since the last
+ * version that carries one of the listed transitions, nor, with {@code editors}, of any save since the last version;
+ * such a call is {@link FormsOutcome#SAME_PERSON} before the verifier is called and before anything is written, on
+ * every attempt of its save, and is reported by the query of the possible transitions; a workflow without the rule
+ * asks nothing; and the workflow file accepts only a list that names other transitions of the workflow.
+ * <p>
+ * The workflows, the outcome and its details are the contract and kept as literals; ULIDs are generated.
+ */
+@EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
+@DisplayName("DocumentTransitions, distinct-from (GDR-FORMS-20)")
+class FourEyesTest {
+
+    /**
+     * {@link IntegrityFixtures#WORKFLOW} with the rule: who submitted does not approve, and who saved since the last
+     * version does not release. {@code approve} requires identity verification, so a test sees the verifier called.
+     */
+    static final String DISTINCT = WORKFLOW
+            .replace("to: approved, step-up: false", "to: approved, distinct-from: [submit]")
+            .replace("to: released, step-up: false", "to: released, step-up: false, distinct-from: [editors]");
+
+    private static final Result SAME_PERSON = refused(FormsOutcome.SAME_PERSON,
+            "distinct-from: the performer wrote a commit the transition names");
+
+    @TempDir
+    Path temp;
+
+    private Fixture open(LocalRemote remote, AtomicInteger verifications) {
+        return DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(IntegrityFixtures.workflow(DISTINCT)),
+                new TestSigning(Integer.MAX_VALUE), _ -> {
+                    verifications.incrementAndGet();
+                    return VerificationResult.VERIFIED;
+                });
+    }
+
+    private Fixture open(LocalRemote remote) {
+        return open(remote, new AtomicInteger());
+    }
+
+    /** Whether the query of the possible transitions reports the rule for a caller, by transition id. */
+    private static Map<String, Boolean> samePerson(Fixture fixture, Caller caller, DocumentKey key) {
+        Map<String, Boolean> reported = new LinkedHashMap<>();
+        Objects.requireNonNull(fixture.transitions().possible(caller, key).value()).transitions()
+                .forEach(entry -> reported.put(entry.id(), entry.samePerson()));
+        return reported;
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: who submitted does not approve: SAME_PERSON before the verifier, nothing written")
+    void submitterDoesNotApprove(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var verifications = new AtomicInteger();
+        try (var fixture = open(remote, verifications)) {
+            var submitted = submitted(fixture, key);
+            var draftBefore = tip(fixture.bareClone(), value(StoreReferences.draft("p-author", key)));
+
+            var own = perform(fixture, AUTHOR, key, "approve");
+            int asked = verifications.get();
+            var reportedToAuthor = samePerson(fixture, AUTHOR, key);
+            var reportedToReviewer = samePerson(fixture, REVIEWER, key);
+            var other = performed(perform(fixture, REVIEWER, key, "approve"));
+
+            assertAll(
+                    () -> assertEquals(SAME_PERSON, own, "the outcome, with a detail that names no person"),
+                    () -> assertEquals(0, asked, "the verifier is not called for a refused call"),
+                    () -> assertEquals(draftBefore, tip(fixture.bareClone(),
+                            value(StoreReferences.draft("p-author", key))), "no draft written"),
+                    () -> assertEquals(Map.of("note", false, "rework", false, "approve", true, "release", true),
+                            reportedToAuthor, "reported to the submitter, who also saved"),
+                    () -> assertEquals(Map.of("note", false, "rework", false, "approve", false, "release", false),
+                            reportedToReviewer, "not reported to another person"),
+                    () -> assertEquals(1, Objects.requireNonNull(other.version()).number(),
+                            "another person approves"),
+                    () -> assertEquals(1, verifications.get(), "and is verified"),
+                    () -> assertEquals(List.of(ObjectId.fromString(submitted)), DocumentTransitionsTest.parents(
+                                    remote.repository(), tip(remote.repository(), target)),
+                            "the refused call saved nothing before the approving one"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: of several listed transitions the one newest commit that carries any of them counts")
+    void newestAmongTheListedTransitions(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var listed = perDocumentDefinition(IntegrityFixtures.workflow(DISTINCT.replace("[submit]", "[submit, note]")));
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, listed, new TestSigning(Integer.MAX_VALUE),
+                     _ -> VerificationResult.VERIFIED)) {
+            submitted(fixture, key);
+            performed(fixture.perform(REVIEWER, ATTESTATION, key, "note", List.of(summary(key, "Noted.\n"))));
+
+            var byTheNewest = perform(fixture, REVIEWER, key, "approve");
+            var byAnEarlier = performed(perform(fixture, AUTHOR, key, "approve"));
+
+            assertAll(
+                    () -> assertEquals(SAME_PERSON, byTheNewest, "who wrote the newest commit of a listed transition"),
+                    () -> assertEquals(1, Objects.requireNonNull(byAnEarlier.version()).number(),
+                            "who wrote an earlier commit of another listed transition"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: the newest commit of a listed transition counts, and only since the last version")
+    void newestListedCommitSinceTheLastVersion(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        try (var fixture = open(remote)) {
+            submitted(fixture, key);
+            performed(perform(fixture, REVIEWER, key, "rework"));
+            performed(perform(fixture, REVIEWER, key, "submit"));
+
+            var bySecondSubmitter = perform(fixture, REVIEWER, key, "approve");
+            var byFirstSubmitter = performed(perform(fixture, AUTHOR, key, "approve"));
+            performed(perform(fixture, REVIEWER, key, "revise"));
+            performed(perform(fixture, REVIEWER, key, "submit"));
+            var afterTheVersion = performed(perform(fixture, AUTHOR, key, "approve"));
+
+            assertAll(
+                    () -> assertEquals(SAME_PERSON, bySecondSubmitter, "who submitted last"),
+                    () -> assertEquals(1, Objects.requireNonNull(byFirstSubmitter.version()).number(),
+                            "who submitted before the last submit"),
+                    () -> assertEquals(2, Objects.requireNonNull(afterTheVersion.version()).number(),
+                            "a submit before the last version does not count"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: with editors, nobody who saved since the last version performs the transition")
+    void editorsDoNotRelease(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        try (var fixture = open(remote)) {
+            submitted(fixture, key);
+            performed(fixture.perform(REVIEWER, ATTESTATION, key, "note", List.of(summary(key, "Reviewed.\n"))));
+            var saved = tip(remote.repository(), target);
+
+            var bySubmitter = perform(fixture, AUTHOR, key, "release");
+            var byEditor = perform(fixture, REVIEWER, key, "release");
+            // a refused call leaves its edits in the draft of its caller, so another person makes it
+            var withContent = fixture.perform(TestPersons.caller("p-fourth"), ATTESTATION, key, "release",
+                    List.of(summary(key, "Released with a change.\n")));
+            var unchanged = tip(remote.repository(), target);
+            var byThird = performed(perform(fixture, THIRD, key, "release"));
+
+            assertAll(
+                    () -> assertEquals(SAME_PERSON, bySubmitter, "the author of the submitting save"),
+                    () -> assertEquals(SAME_PERSON, byEditor, "the author of a save with edits"),
+                    () -> assertEquals(refused(FormsOutcome.SAME_PERSON,
+                            "distinct-from: the call saves content of its own"), withContent,
+                            "a call that would make its performer an editor"),
+                    () -> assertEquals(saved, unchanged, "nothing saved by the refused calls"),
+                    () -> assertEquals(1, Objects.requireNonNull(byThird.version()).number(),
+                            "a person who saved nothing releases"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a retry of the performer resumes the finalize its own save left unfinished")
+    void ownUnfinishedFinalizeIsResumed(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        // the save of submit and the save of release are signed, the version commit of the first release is not
+        var signing = new TestSigning(2);
+        try (var fixture = DocumentTransitionsTest.open(temp, remote,
+                     perDocumentDefinition(IntegrityFixtures.workflow(DISTINCT)), signing)) {
+            submitted(fixture, key);
+
+            var first = perform(fixture, THIRD, key, "release");
+            signing.allowEvery();
+            var byEditor = perform(fixture, AUTHOR, key, "release");
+            var retried = performed(perform(fixture, THIRD, key, "release"));
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), first.outcome(),
+                            "the first finalize fails after its save"),
+                    () -> assertEquals(SAME_PERSON, byEditor, "an editor does not resume it"),
+                    () -> assertEquals(1, Objects.requireNonNull(retried.version()).number(),
+                            "the save of the release itself makes its performer no editor"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a commit of the performer that reaches the branch during the call is SAME_PERSON on"
+            + " the attempt")
+    void ruleHoldsOnTheAttempt(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        var inReview = savedBy(remote.repository(), target, new Performed("p-author", "submit"),
+                Map.of(document, data("First", "owner", "review")), main);
+        var racing = TestPersons.caller("p-racing-approval");
+        try (var fixture = open(remote)) {
+            value(fixture.writer().fetch());
+            // before the save of the finalize: a rework and a submit of the performer, made elsewhere, reach the branch
+            ObjectId[] resubmitted = new ObjectId[1];
+            TestPersons.beforeLookup(racing, 2, () -> resubmitted[0] = savedBy(remote.repository(), target,
+                    new Performed("p-racing-approval", "submit"), Map.of(document, data("First", "owner", "review"),
+                            directory(key) + "narrative/summary.adoc", bytes("Resubmitted.\n")), inReview));
+
+            var approved = perform(fixture, racing, key, "approve");
+
+            assertAll(
+                    () -> assertEquals(SAME_PERSON, approved, "refused against the tip the save commits on"),
+                    () -> assertEquals(resubmitted[0], tip(remote.repository(), target), "nothing saved"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 1)), "no version"));
+        } finally {
+            TestPersons.forget(racing);
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a workflow without the rule lets one person submit and approve")
+    void offByDefault(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW)) {
+            submitted(fixture, key);
+
+            var approved = performed(perform(fixture, AUTHOR, key, "approve"));
+
+            assertAll(
+                    () -> assertEquals(1, Objects.requireNonNull(approved.version()).number(), "performed"),
+                    () -> assertEquals(Transition.Distinct.NONE,
+                            IntegrityFixtures.workflow(WORKFLOW).transitions().get(4).distinct(), "no rule declared"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: distinct-from lists other transitions of the workflow, or editors")
+    void ruleInTheWorkflowFile() {
+        var workflow = IntegrityFixtures.workflow(DISTINCT);
+
+        assertAll(
+                () -> assertEquals(new Transition.Distinct(List.of("submit"), false),
+                        workflow.transitions().get(4).distinct(), "a listed transition"),
+                () -> assertEquals(new Transition.Distinct(List.of(), true), workflow.transitions().get(5).distinct(),
+                        "editors"),
+                () -> assertEquals("workflows/w.yaml: transitions[4].distinct-from: names no transition of the workflow",
+                        detail(DISTINCT.replace("[submit]", "[sign-off]")), "an unknown transition"),
+                () -> assertEquals("workflows/w.yaml: transitions[4].distinct-from: names the transition itself",
+                        detail(DISTINCT.replace("[submit]", "[approve]")), "the transition itself"),
+                () -> assertEquals("workflows/w.yaml: transitions[4].distinct-from: an empty list",
+                        detail(DISTINCT.replace("[submit]", "[]")), "an empty list"),
+                () -> assertEquals("workflows/w.yaml: transitions[0].distinct-from: not allowed for the mechanism"
+                        + " intermediate-save",
+                        detail(DISTINCT.replace("mechanism: intermediate-save",
+                                "mechanism: intermediate-save, distinct-from: [submit]")), "a draft write"));
+    }
+
+    private static String detail(String text) {
+        var parsed = Workflow.parse("workflows/w.yaml", bytes(text));
+        assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), parsed.outcome(), "refused at load");
+        return Objects.requireNonNull(parsed.detail());
+    }
+}

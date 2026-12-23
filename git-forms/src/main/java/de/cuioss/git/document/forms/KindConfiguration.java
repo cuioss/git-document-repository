@@ -59,18 +59,28 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The configuration is the file {@value #FILE} at the root of a configuration directory
  * ({@link #fromDirectory(Path, RepositoryRegistry)}) or of a commit of a configuration repository
- * ({@link #fromRepository(Repository, String, RepositoryRegistry)}). Its single key {@code kinds} lists the kinds in
+ * ({@link #fromRepository(Repository, String, RepositoryRegistry)}). Its key {@code kinds} lists the kinds in
  * order; each kind has the keys {@code id}, {@code repository}, {@code collection}, {@code schema}, {@code workflow},
  * the key {@code template} (required for a per-document kind, optional for a numbered one), the optional key
  * {@code numbering} with {@code prefix} and {@code digits} and the optional key {@code attachments} with
  * {@code max-size}, the largest attached file of the kind in bytes, which lowers {@code store.binaries.max-size} of the
- * store and never raises it ({@link Attachments}). A kind with {@code numbering} is a numbered kind.
+ * store and never raises it ({@link Attachments}). A kind with {@code numbering} is a numbered kind. A key that
+ * starts with {@code x-} is kept for the application, in the root and in the mapping of a kind, of {@code numbering}
+ * and of {@code attachments}: the library accepts it with any value and reads none (GDR-FORMS-1).
+ * <p>
+ * The {@code id} of a kind is fixed once a document is saved under it (GDR-FORMS-15): every save records it in the
+ * file of the document or entry as {@code gdr.kind}, and a stored document link names it. After a change of the id,
+ * every document and entry saved under the former one is {@link StoreOutcome#MALFORMED} for each read that compares
+ * the kind, a read of an earlier commit included, so no transition, stage operation, output check or listing works on
+ * it, and every stored link to such a document names a kind the configuration no longer has. The library keeps no
+ * former ids: an administrator who needs another name gives the kind another title in the application and keeps its
+ * id.
  * <p>
  * A configuration the loader does not accept is the passed-on {@link StoreOutcome#MALFORMED}:
  * <ul>
  * <li>a file that is a symbolic link, or that is larger than {@value #MAX_FILE_BYTES} bytes; neither is read;</li>
  * <li>text that is not UTF-8, or not YAML of the JSON data model (see the position in the detail);</li>
- * <li>a missing or unknown key, or a value of the wrong type;</li>
+ * <li>a missing key, an unknown key that does not start with {@code x-}, or a value of the wrong type;</li>
  * <li>an id or collection outside {@code [a-z0-9-]+}, or a duplicate id;</li>
  * <li>a repository alias the registry does not know;</li>
  * <li>a second kind with the repository and the collection of an earlier kind, whatever the numbering of either: the
@@ -145,6 +155,12 @@ public final class KindConfiguration {
 
     /** The keys of a numbering. */
     private static final Set<String> NUMBERING_KEYS = Set.of(PREFIX, DIGITS);
+
+    /** The rule of a key the library does not read and the file does not keep for the application. */
+    private static final String UNKNOWN_KEY = ": unknown key";
+
+    /** The prefix of the keys the file keeps for the application. */
+    private static final String APPLICATION_PREFIX = "x-";
 
     private static final YamlReader YAML = new YamlReader();
 
@@ -499,8 +515,9 @@ public final class KindConfiguration {
     }
 
     /**
-     * Checks that a value is a mapping that holds no key outside the allowed ones, and copies it with each key checked
-     * as a string, so that no unchecked cast is needed; the mappings of the configuration are small.
+     * Checks that a value is a mapping that holds no key outside the allowed ones and those kept for the application,
+     * which start with {@value #APPLICATION_PREFIX}, and copies its allowed keys, each checked as a string, so that no
+     * unchecked cast is needed; the mappings of the configuration are small.
      */
     private static Map<String, @Nullable Object> mapping(@Nullable Object value, String path, Set<String> allowed) {
         if (!(value instanceof Map<?, ?> map)) {
@@ -508,10 +525,14 @@ public final class KindConfiguration {
         }
         Map<String, @Nullable Object> keys = new LinkedHashMap<>();
         for (Map.Entry<?, ?> entry : map.entrySet()) {
-            if (!(entry.getKey() instanceof String key) || !allowed.contains(key)) {
-                throw new Malformed(path + ": unknown key");
+            if (!(entry.getKey() instanceof String key)) {
+                throw new Malformed(path + UNKNOWN_KEY);
             }
-            keys.put(key, entry.getValue());
+            if (allowed.contains(key)) {
+                keys.put(key, entry.getValue());
+            } else if (!key.startsWith(APPLICATION_PREFIX)) {
+                throw new Malformed(path + UNKNOWN_KEY);
+            }
         }
         return keys;
     }

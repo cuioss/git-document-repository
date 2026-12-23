@@ -17,7 +17,6 @@ package de.cuioss.git.document.forms;
 
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.ATTESTATION;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
-import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.directory;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.document;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.files;
@@ -226,7 +225,7 @@ class StageGateTest {
         files(remote.repository(), target).forEach((path, content) -> approved.put(path, bytes(content)));
         approved.put(directory(key) + DocumentLayout.DOCUMENT_FILE, DocumentTransitionsTest.data("A title", "owner",
                 "approved"));
-        var saved = commit(remote.repository(), target, approved, inReview);
+        var saved = DocumentTransitionsTest.savedThrough(remote.repository(), target, "approve", approved, inReview);
         try (var fixture = open(remote)) {
             var mainBefore = tip(remote.repository(), StoreReferences.MAIN);
 

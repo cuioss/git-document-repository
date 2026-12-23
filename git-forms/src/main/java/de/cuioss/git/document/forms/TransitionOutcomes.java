@@ -40,6 +40,12 @@ final class TransitionOutcomes {
     /** The detail of a {@code complete} or {@code reopen} of a stage the workflow does not have. */
     static final String STAGE_NOT_IN_WORKFLOW = "stage: not in the workflow";
 
+    /**
+     * The detail of a stage operation on a finalized document of a workflow with {@code reopen-on-save}
+     * (GDR-FORMS-18): no save keeps such a document finalized, so it is reopened first.
+     */
+    static final String STAGE_AFTER_REOPENING = "stage: a finalized document is reopened by its first save";
+
     /** The detail of a {@code complete} of a stage whose {@code when} does not hold on the tip. */
     static final String STAGE_DOES_NOT_APPLY = "stage: does not apply";
 

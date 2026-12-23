@@ -168,7 +168,10 @@ of the kind; its name, media type and size are `gdr.files.<ulid>`, and every sav
 together. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOutput`. The main class
 `ListDocuments [--names] <git-dir> <configuration-dir> <alias>` lists the documents and entries of a repository, one
 tab-separated line each (key, creation time in UTC, kind, state, name); it writes nothing and prints a name only with
-`--names` (GDR-FORMS-16). Both main classes read their files through the package-private `LocalFiles`.
+`--names` (GDR-FORMS-16). The main classes read their files through the package-private `LocalFiles`. In
+`kinds.yaml` a key starting with `x-` is the application's at every mapping level and every other unknown key is
+`MALFORMED`; the `id` of a kind is fixed once a document is saved under it. In a schema the prefix `gdr-` is
+reserved: an unknown keyword or `format` value starting with it is `MALFORMED`.
 Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `AccessCheck`, `LinkTargets` and
 `CatalogResolver` for the link fields (each a `TypedLink` of `git-store`; a text of neither form is `INVALID` at its
 field), and `RunningNumbers`. One workflow file serves the library and the application (ADR 0016): a transition has an
@@ -178,7 +181,17 @@ otherwise, a state may carry `notify: <team>/<role>` (`Workflow.notify`, never i
 is the application's and every other unknown key is `MALFORMED`. A `right` on a transition, a stage operation or a
 state is a name the application's `AccessCheck` decides, asked before the verifier and before anything is written
 (`ACCESS_DENIED`; `UNAVAILABLE` passed on; a workflow with a right is refused without a check); the right of a state
-is asked for a call with edits and by `Attachments.attach` and `detach`. `DocumentTransitions` runs a transition or a
+is asked for a call that changes the content, with its edits or from the caller's draft, and by `Attachments.attach`
+and `detach`. Rules for every writer, each off unless declared and checked on every attempt of a save: a state marked
+`frozen: true` refuses every transition, stage operation and attached file (`DOCUMENT_FROZEN`, GDR-FORMS-17);
+`reopen-on-save: <state>` adds the transition `gdr-reopen` (`Workflow.REOPEN_ID`) for the first save of a finalized
+document (GDR-FORMS-18); `Change.reviewed(commitId)` binds a call to the commit its reviewer saw
+(`CHANGED_SINCE_REVIEW`, GDR-FORMS-19); `distinct-from` on a transition lists transitions and `editors` whose
+performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), and the main class
+`VerifyFourEyes [--since <commit>] <git-dir> <configuration-dir> <alias>` reports the versions that break it, by the
+workflow as configured when it runs. A deadline may be `field` with `offset` and carry `met-by`;
+`Deadlines.statuses` computes `OPEN`, `MET` or `MISSED` (GDR-FORMS-6). A finalize left unfinished is resumed only by
+the transition its entering commit names in the trailer `Transition`. `DocumentTransitions` runs a transition or a
 stage operation over `StoreWriter`, on a `Definition` built by `Definition.of`, which returns a stage that does not
 match the schema or the template as `MALFORMED`; its `possible(caller, key)` answers the transitions of the current
 state with whether the caller holds their rights (`PossibleTransitions`), and its save and version commits carry the
@@ -190,7 +203,7 @@ a `SaveReceipt`, which holds the commit, the version of a completed finalize and
 number also when a callback throws after the push; a callback that throws on the save before a finalize leaves the
 commit of that save and no version. The package-private `CloneReader` reads the clone through `RepositoryReader` of `git-core` and
 keeps no conversion of its own. Package-private helpers include `SchemaResources`, `EvaluatedLocations`, `LinkFields`,
-`StateMerge`, `TransitionCall` and `TransitionOutcomes`. Details: [`git-forms/README.adoc`](git-forms/README.adoc).
+`StateMerge`, `TransitionCall`, `TransitionGuards`, `VersionHistory`, `ContentChange` and `TransitionOutcomes`. Details: [`git-forms/README.adoc`](git-forms/README.adoc).
 
 ### `git-timestamp`
 

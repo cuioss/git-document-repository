@@ -52,9 +52,13 @@ import org.jspecify.annotations.Nullable;
  * @param documentPath   the path of the file of the document or entry
  * @param stageOperation the stage operation of a {@code complete} or {@code reopen}; {@code null} for a transition
  * @param at             the instant of the call, recorded as {@code completion.at} by a {@code complete}
+ * @param contentUnchecked whether the current state declares a right the call was not asked for, because it carried no
+ *                       edits and its draft held no changed content: its save then refuses an attempt that writes
+ *                       changed content after all (GDR-FORMS-5, {@link TransitionGuards})
  */
 record TransitionCall(Caller caller, String pseudonym, Attestation attestation, boolean verified, DocumentKey key,
-Transition transition, Change change, String documentPath, @Nullable StageOperation stageOperation, Instant at) {
+Transition transition, Change change, String documentPath, @Nullable StageOperation stageOperation, Instant at,
+boolean contentUnchecked) {
 
     /** The key of the instant of a completion in {@code gdr.completion}. */
     static final String COMPLETION_AT = "at";
@@ -76,7 +80,19 @@ Transition transition, Change change, String documentPath, @Nullable StageOperat
      */
     TransitionCall(Caller caller, String pseudonym, Attestation attestation, boolean verified, DocumentKey key,
             Transition transition, Change change, String documentPath) {
-        this(caller, pseudonym, attestation, verified, key, transition, change, documentPath, null, Instant.now());
+        this(caller, pseudonym, attestation, verified, key, transition, change, documentPath, null, Instant.now(),
+                false);
+    }
+
+    /**
+     * The call with the mark that the right of the current state was left unasked.
+     *
+     * @param unchecked whether the state declares a right the call was not asked for
+     * @return the call, marked
+     */
+    TransitionCall withContentUnchecked(boolean unchecked) {
+        return new TransitionCall(caller, pseudonym, attestation, verified, key, transition, change, documentPath,
+                stageOperation, at, unchecked);
     }
 
     /**

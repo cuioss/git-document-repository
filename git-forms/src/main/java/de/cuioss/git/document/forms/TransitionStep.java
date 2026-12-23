@@ -118,6 +118,8 @@ final class TransitionStep implements SaveStep {
 
     private static final CounterCodec COUNTER = new CounterCodec();
 
+    private static final String NAME_SEGMENT = "a key is a name segment";
+
     /** The outcome the directory passes on for a pseudonym without entry. */
     private static final StoreResult.Outcome NO_ENTRY = new StoreResult.PassedOn(GitOutcome.NOT_FOUND);
 
@@ -135,6 +137,7 @@ final class TransitionStep implements SaveStep {
     private final Map<String, @Nullable Object> base;
     private final @Nullable Allocation allocation;
     private final @Nullable StageChecks stageChecks;
+    private final TransitionGuards.OfCall guarded;
 
     private @Nullable Captured captured;
     private @Nullable String allocated;
@@ -145,7 +148,6 @@ final class TransitionStep implements SaveStep {
     /**
      * Creates the step of one save.
      *
-     * @param transition   the transition
      * @param definition   the kind, whose id every attempt records and expects in the file (GDR-FORMS-15), its schema
      *                     and its workflow, of which the step reads the initial state
      * @param output       the output of the kind, which reads the data and regenerates the output
@@ -159,14 +161,16 @@ final class TransitionStep implements SaveStep {
      *                     which receives its running number on every attempt; {@code null} otherwise
      * @param stageChecks  the stage checks of the save for a kind whose workflow declares stages, with the stage
      *                     operation of a {@code complete} or {@code reopen}; {@code null} for a kind without stages
+     * @param guarded      the rules that hold for the commit the call saves, with the call
      */
-    // package-private, built at one site: the ten values are the independent inputs of one save, and a holder for
+    // package-private, built at one site: the values are the independent inputs of one save, and a holder for
     // them would only move the parameter list
     @SuppressWarnings("java:S107")
-    TransitionStep(Transition transition, Definition definition, OutputCheck output,
+    TransitionStep(TransitionGuards.OfCall guarded, Definition definition, OutputCheck output,
             LinkTargets links, PersonDirectory persons, String unit, String documentPath,
             Map<String, @Nullable Object> base, @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
-        this.transition = transition;
+        this.guarded = guarded;
+        this.transition = guarded.transition();
         this.kind = definition.kind().id();
         this.initialState = definition.workflow().initialState();
         this.schema = definition.schema();
@@ -204,6 +208,10 @@ final class TransitionStep implements SaveStep {
         if (!current.isOk()) {
             return refuse(current.outcome(), Objects.requireNonNull(current.detail()), null);
         }
+        Optional<TransitionGuards.Refused> frozen = guarded.frozenIn(Objects.requireNonNull(current.value()));
+        if (frozen.isPresent()) {
+            return refuse(frozen.get().outcome(), frozen.get().detail(), null);
+        }
         if (!transition.from().equals(current.value())) {
             return refuse(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE, null);
         }
@@ -212,6 +220,11 @@ final class TransitionStep implements SaveStep {
             return refuse(written.outcome(), Objects.requireNonNull(written.detail()), null);
         }
         byte[] content = Objects.requireNonNull(written.value());
+        String directory = Objects.requireNonNull(output.layout().directory(unit).value(), NAME_SEGMENT);
+        Optional<TransitionGuards.Refused> guard = guarded.attempt(attempt, directory, content);
+        if (guard.isPresent()) {
+            return refuse(guard.get().outcome(), guard.get().detail(), null);
+        }
         @Nullable Allocation numbering = allocation;
         if (numbering != null) {
             return allocate(attempt, numbering, content);
@@ -306,7 +319,7 @@ final class TransitionStep implements SaveStep {
             return refuse(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                     counterPath + ": behind the entries of the collection", null);
         }
-        String draftDirectory = Objects.requireNonNull(layout.directory(unit).value(), "a key is a name segment");
+        String draftDirectory = Objects.requireNonNull(layout.directory(unit).value(), NAME_SEGMENT);
         List<GitTreeEdit> further = new ArrayList<>();
         further.add(new GitTreeEdit.Delete(documentPath));
         further.add(new GitTreeEdit.Put(counterPath, COUNTER.encode(next)));
@@ -485,7 +498,7 @@ final class TransitionStep implements SaveStep {
      * @return the refusal, or empty when the entries and the files match
      */
     private Optional<Refusal> checkAttachments(Map<String, @Nullable Object> values, Attempt attempt, String name) {
-        String directory = Objects.requireNonNull(output.layout().directory(name).value(), "a key is a name segment")
+        String directory = Objects.requireNonNull(output.layout().directory(name).value(), NAME_SEGMENT)
                 + "/" + DocumentLayout.FILES_DIRECTORY;
         Map<String, GitTreeEdit.Mode> files = new LinkedHashMap<>();
         attempt.modes(directory).forEach((path, mode) -> files.put(path.substring(directory.length() + 1), mode));
