@@ -232,7 +232,7 @@ class ReopenOnSaveTest {
     void optionInTheWorkflowFile() {
         assertAll(
                 () -> assertEquals("workflows/w.yaml: transitions[6].mechanism: with reopen-on-save, a save of a"
-                                + " finalized document enters a state that is not finalized",
+                        + " finalized document enters a state that is not finalized",
                         detail(REOPENING.replace("from: approved, to: draft",
                                 "from: approved, to: approved, mechanism: save")), "a save that stays finalized"),
                 () -> assertEquals("workflows/w.yaml: reopen-on-save: names no state of the workflow",

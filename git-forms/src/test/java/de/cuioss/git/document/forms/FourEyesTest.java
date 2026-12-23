@@ -153,7 +153,7 @@ class FourEyesTest {
         var key = document();
         var listed = perDocumentDefinition(IntegrityFixtures.workflow(DISTINCT.replace("[submit]", "[submit, note]")));
         try (var fixture = DocumentTransitionsTest.open(temp, remote, listed, new TestSigning(Integer.MAX_VALUE),
-                _ -> VerificationResult.VERIFIED)) {
+                     _ -> VerificationResult.VERIFIED)) {
             submitted(fixture, key);
             performed(fixture.perform(REVIEWER, ATTESTATION, key, "note", List.of(summary(key, "Noted.\n"))));
 
