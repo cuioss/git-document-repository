@@ -52,15 +52,17 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:825-
 - **PLAN-16 and PLAN-28 emitted 2026-12-23** (operator: "analyze, land and emit"); they share only `AGENTS.md`.
 - **PLAN-28 shipped 2026-12-23** (#218 `8f3aea01`, landings/PLAN-28.md): no blocker, no major; three false sentences of the
   `git-store` design and a narrow gap of the index retry went to PLAN-10 (deliverable 5).
+- **PLAN-16 shipped 2026-12-23** (#220 `9a7e031a`, landings/PLAN-16.md): no blocker, one major (a listed transition that
+  writes no commit escapes the four-eyes rule); it and four false statements went to PLAN-29 (deliverable 6).
 - **PLAN-10** changes the same person and directory files as PLAN-07, PLAN-19 and PLAN-26: read it again at `main` before
   the emit; the same holds for the `git-directory` parts of PLAN-20 and PLAN-24. (history.md:848-850)
 - **PLAN-10** runs after PLAN-09, PLAN-08, PLAN-07 (shipped) and after PLAN-16 and PLAN-20. (history.md:851, 865-868)
 - **PLAN-25 L3-1** (a listed ignored path is left out of the commit silently) is deliverable 7 of PLAN-24; see Open
   Defects. (history.md:852-855)
-- **PLAN-16** follows PLAN-15 (shipped). The Audit-Notary side of WS-06 is `handover-audit-notary.md`,
+- The Audit-Notary side of WS-06 is `handover-audit-notary.md`,
   carried by the operator to that repository's orchestrator; nothing is written there from this epic. (history.md:861-862)
-- **PLAN-20** after PLAN-19 and PLAN-16, end of the `git-forms` chain; PLAN-24 after PLAN-20. (history.md:865-868)
-- **PLAN-29** after PLAN-16 (reserves the prefix `gdr-`) and PLAN-20 (document search, library index entry); never beside
+- **PLAN-20** is next (PLAN-19 and PLAN-16 shipped), end of the `git-forms` chain; PLAN-24 after PLAN-20. (history.md:865-868)
+- **PLAN-29** after PLAN-20 (document search, library index entry); never beside
   PLAN-24 (same `git-forms` files), in either order.
 - Closed: shipped-plan sequencing digest (history.md:834); PLAN-27 Fable trial, shipped, usage read (history.md:835-847);
   PLAN-11, PLAN-21, PLAN-14 and PLAN-17 sequencing, all shipped, PLAN-12/13 retired (history.md:856, 858-860, 863-864).
@@ -496,9 +498,19 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:825-
 
 Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1247-1332`.
 
-- **The right of a state does not cover a draft saved without edits** (landings/PLAN-15.md L3-1; owner 2026-12-23: it must),
-  and a finalize can be resumed by another transition (L3-2). Deliverable 8 of PLAN-16.
-  [keep: open_item — retire when PLAN-16 ships]
+- **A four-eyes rule does not see a listed transition that writes no commit** (landings/PLAN-16.md M1), and five statements
+  of the `git-forms` documents are false (M2 to M5). Deliverable 6 of PLAN-29. Owner question: refuse such a call
+  (recommended; a sign-off without edits gets a state of its own), or record it in a commit.
+  [keep: open_item — retire when PLAN-29 ships]
+- **A call may write files outside the directory of its document** (F-1 of PLAN-16's run, older than #220, documented as a
+  limit): edits and draft files of another document are saved without that document's checks, its frozen state, rights and
+  four-eyes included. Owner question: a small plan of its own that restricts the paths in `git-store` (recommended), or keep
+  the limit.
+  [keep: open_item — the owner answers]
+- **A deadline field cannot lie inside a part** (F-4 of PLAN-16's run): `field` and `met-by` name a top-level property;
+  Audit Notary's concept wants `/triage/aware-at` (`doc/concepts/category-incident-reports.adoc:84-86`, `:255`). Owner
+  question: let both take a JSON Pointer (recommended, with the plan above), or Audit Notary keeps the inputs at the root.
+  [keep: open_item — the owner answers]
 - **An index publishes nothing while a retry keeps throwing** and every operation moves that source (F-1 of PLAN-28's run,
   landings/PLAN-28.md): the listeners receive every commit, but all entries stay at the last published state until an
   operation moves nothing there, such as a periodic fetch. Owner question: keep this (recommended, the shipped contributors never throw), or
@@ -507,12 +519,6 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1247
 - **The index retry misses one case and three design sentences are false** (landings/PLAN-28.md F1, F2, F3, F5, F6).
   Deliverable 5 of PLAN-10.
   [keep: open_item — retire when PLAN-10 ships]
-- **Owner questions from PLAN-14 and PLAN-19** (**decided 2026-12-23**, Decisions, handle-open (3) to (8)): (1) may a kind ever change its id (#206 documents it as fixed once used);
-  (2) PLAN-14 inbound points D2 to D4 (reserve the prefix `gdr-`, `VerifyConfiguration`, `--validate`); (3) should
-  `RepositoryReader.history` give a topological order (commit-time order today, not reachable through library-written
-  histories; would remove the copy of the rule in `ListDocuments`); (4) the `git-directory` search fold drops every
-  combining mark, also Indic and Thai vowel signs, so "रोम" matches "राम" (GDR-DIR-13). (history.md:1261-1267)
-  [keep: open_item — answered; retire when PLAN-16 ships (deliverable 7)]
 - **PLAN-25 L3-1: an ignored listed path is left out of the commit silently** (`git-core/.../worktrees/ListedPaths.java:272-275`):
   `commit` with `paths = [changed.txt, ignored.log]` answers `OK` without `ignored.log`. Deliverable 7 of PLAN-24
   (operator; above the cap of six). (history.md:1278-1284)
@@ -527,6 +533,8 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1247
   `verify`; owner 2026-12-13: `verify -Ppre-commit` stays the gate. Root cause in manage-architecture
   `_needs_profile_enrichment`; filed as `libraries-iteration-2-012` (PR #2131). Until fixed, staged specs carry "run
   `verify -Ppre-commit` explicitly as the last task". (history.md:1313-1331)
+- Closed by PLAN-16 (#220): the right of a state for draft content and the resume by another transition (landings/PLAN-15.md
+  L3-1, L3-2); the owner questions from PLAN-14 and PLAN-19, answered in Decisions, handle-open (3) to (8) (history.md:1261-1267).
 - Closed by PLAN-28 (#218): the three majors of PLAN-11 and its three threads on #204 (history.md:1269-1276); PLAN-19 L2-2
   (history.md:1255-1260).
 - Closed: plan-marshall's uncommitted ledger messages, carried by its #2171 (history.md:1286); nothing open from the first
