@@ -39,7 +39,7 @@ import org.jspecify.annotations.Nullable;
  * or mirrored and still calls every other index. It reaches that caller once for the commit the source of the
  * document is at, and again with every new commit of that source the contributor throws at (below). The operation in
  * which a document fails for the first time calls no listener; one in which a document fails again that the index
- * holds a record of calls the listeners before the exception reaches its caller (GDR-STORE-10). When the contributor
+ * holds a failure of calls the listeners before the exception reaches its caller (GDR-STORE-10). When the contributor
  * of an index called before threw in the same operation, the exception
  * reaches the caller kept as suppressed, reachable from that earlier exception unless that one was created with
  * suppression disabled ({@link Throwable#Throwable(String, Throwable, boolean, boolean)}), which drops what

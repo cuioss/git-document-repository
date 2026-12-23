@@ -54,8 +54,8 @@ import org.jspecify.annotations.Nullable;
  * {@link IndexContributor}, keeps no other registered observer from its call: every registered observer is called, also
  * when one before it threw, and only then does the exception leave. Whether the listener dispatch is called before it
  * leaves depends on what the observer says of the exception: an observer marks the call an exception leaves when the
- * failure is one it had recorded before that call ({@link Call#repeated}), as an index does for a document that held
- * a record when its refresh began. An unmarked exception, such as the one of a newly failing document, keeps the
+ * failure is one it had recorded before that call ({@link Call#repeated}), as an index does for a document whose
+ * contributor threw before and has not completed for it since. An unmarked exception, such as the one of a newly failing document, keeps the
  * listener dispatch from the moves of this emission; when every observer that threw marked its call, the dispatch
  * delivers before the exception leaves, so a document that keeps failing keeps no listener from its commits
  * (GDR-STORE-10). The
@@ -361,7 +361,7 @@ final class StoreEvents {
 
         private final List<Update> moved;
 
-        /** Whether an exception keeps the listener dispatch from the moves; so until the observers were told of them. */
+        /** Whether an exception keeps the listener dispatch from the moves; so until every observer was invalidated. */
         private boolean withheld = true;
 
         private Delivery(List<Update> moved) {

@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -1706,6 +1707,69 @@ class CommitListenerTest {
     }
 
     /**
+     * Two failing documents on {@code main}, of which a commit changes the second: the refresh of that commit drops the
+     * record of the changed document and ends at the retry of the first one, before it calls the changed one. The next
+     * operation, a save that leaves {@code main} where it is, calls it, and it throws again: the document failed
+     * before, so it is no newly failing one, and the listener receives the commit of that save with the save.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: a failing document whose changed content is first read an operation later keeps no listener behind")
+    void changedFailingDocumentReadLaterKeepsNoListenerBehind(@Remote LocalRemote remote) throws Exception {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var collection = layout.key().collection();
+        // in path order, in which a refresh calls the changed documents of a source
+        List<String> ids = new ArrayList<>(List.of(Ulid.next(), Ulid.next()));
+        Collections.sort(ids);
+        var first = value(DocumentKey.of(collection, ids.get(0)));
+        var second = value(DocumentKey.of(collection, ids.get(1)));
+        var thrown = new IllegalStateException(content());
+        List<DocumentKey> calls = Collections.synchronizedList(new ArrayList<>());
+        IndexContributor<String> contributor = document -> {
+            if (document.key().equals(first) || document.key().equals(second)) {
+                calls.add(document.key());
+                throw thrown;
+            }
+            return document.key().id();
+        };
+        var listener = new Recording();
+
+        try (var writer = open(remote);
+             var _ = value(StoreIndex.open(writer, Map.of(collection, contributor)));
+             var _ = writer.subscribe(layout.working(), listener)) {
+            String secondPath = collection.name() + "/" + second.id() + ".json";
+            Map<String, String> tree = new TreeMap<>();
+            tree.put(collection.name() + "/" + first.id() + ".json", content());
+            tree.put(secondPath, content());
+            var added = commit(remote.repository(), StoreReferences.MAIN, tree, layout.mainTip());
+            assertThrows(IllegalStateException.class, writer::fetch, "the first document fails newly");
+            assertThrows(IllegalStateException.class, writer::fetch, "the second one with the next refresh");
+            tree.put(secondPath, content());
+            commit(remote.repository(), StoreReferences.MAIN, tree, added);
+            assertThrows(IllegalStateException.class, writer::fetch,
+                    "the retry of the first document ends the refresh of the commit that changed the second");
+            List<DocumentKey> callsBeforeTheSave = List.copyOf(calls);
+            var key = layout.key();
+            var file = layout.file();
+            var text = content();
+
+            var failure = assertThrows(IllegalStateException.class, () -> save(writer, author, key, file, text),
+                    "the second document is called with its changed content and throws");
+            var pushed = Objects.requireNonNull(remote.repository().exactRef(layout.working()), "the working branch")
+                    .getObjectId().name();
+
+            assertAll(
+                    () -> assertEquals(List.of(first, second, first), callsBeforeTheSave,
+                            "the refresh that dropped the record of the second document did not call it"),
+                    () -> assertEquals(List.of(first, second, first, second), List.copyOf(calls),
+                            "the save skips the first document and calls the second"),
+                    () -> assertSame(thrown, failure, "the exception passes unchanged"),
+                    () -> assertEquals(List.of(pushed), listener.commits(),
+                            "the document failed before: the listener receives the commit of the save with it"));
+        }
+    }
+
+    /**
      * A listener that throws in an operation whose index threw for a recorded document: the exception of the
      * contributor is the one that propagates, and the exception of the listener is kept as suppressed, by the semantics
      * of try-with-resources.
@@ -1765,8 +1829,8 @@ class CommitListenerTest {
     /**
      * {@code close} from within an index contributor, while a call of the subscription runs on another thread: the
      * contributor holds the lock of the indexes, which the listener that holds the subscription may wait for, so
-     * {@code close} does not wait for that call. It returns while the listener is still inside, and no call starts
-     * afterwards.
+     * {@code close} does not wait for that call. It returns while the listener is still inside, and the commit the
+     * fetch brought is not handed on.
      */
     @Test
     @DisplayName("GDR-STORE-10: close from within an index contributor does not wait for a call in progress on another thread")
@@ -1798,36 +1862,43 @@ class CommitListenerTest {
              var _ = value(StoreIndex.open(writer, Map.of(key.collection(), contributor)))) {
             var subscription = writer.subscribe(layout.working(), blocking);
             var text = content();
-            String[] commit = new String[1];
-            var saving = new Thread(() -> commit[0] = saved(save(writer, author, key, file, text)), "saving");
+            var savedCommit = new AtomicReference<@Nullable String>();
+            var saving = new Thread(() -> savedCommit.set(saved(save(writer, author, key, file, text))), "saving");
             saving.setDaemon(true);
             saving.start();
-            boolean listenerEntered = listenerInside.await(WAIT_SECONDS, TimeUnit.SECONDS);
-            // a commit of the working branch from outside: the fetch refreshes the index, whose contributor closes
-            Map<String, String> tree = new TreeMap<>(layout.workingTree());
-            tree.put(file, content());
-            commit(remote.repository(), layout.working(), tree, Objects.requireNonNull(
-                    remote.repository().exactRef(layout.working()), "the working branch").getObjectId());
-            toClose.set(subscription);
-            var fetching = new Thread(writer::fetch, "fetching");
+            var fetched = new AtomicReference<@Nullable StoreResult<List<String>>>();
+            var fetching = new Thread(() -> fetched.set(writer.fetch()), "fetching");
             fetching.setDaemon(true);
-            fetching.start();
-
-            boolean closedWhileInside = closed.await(WAIT_SECONDS, TimeUnit.SECONDS);
-            fetching.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
-            boolean fetchEnded = !fetching.isAlive();
-            boolean listenerStillInside = saving.isAlive() && releaseListener.getCount() == 1;
-            releaseListener.countDown();
+            boolean listenerEntered;
+            boolean closedWhileInside;
+            boolean listenerStillInside;
+            try {
+                listenerEntered = listenerInside.await(WAIT_SECONDS, TimeUnit.SECONDS);
+                // a commit of the working branch from outside: the fetch refreshes the index, whose contributor closes
+                Map<String, String> tree = new TreeMap<>(layout.workingTree());
+                tree.put(file, content());
+                commit(remote.repository(), layout.working(), tree, Objects.requireNonNull(
+                        remote.repository().exactRef(layout.working()), "the working branch").getObjectId());
+                toClose.set(subscription);
+                fetching.start();
+                closedWhileInside = closed.await(WAIT_SECONDS, TimeUnit.SECONDS);
+                fetching.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+                // the save returns only once its listener did
+                listenerStillInside = saving.isAlive();
+            } finally {
+                releaseListener.countDown();
+            }
             saving.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
 
             assertAll(
                     () -> assertTrue(listenerEntered, "the listener is inside its call, its subscription held"),
                     () -> assertTrue(closedWhileInside, "close returned from within the contributor"),
-                    () -> assertTrue(fetchEnded, "the fetch whose contributor closed ended"),
+                    () -> assertEquals(List.of(layout.working()), value(Objects.requireNonNull(fetched.get(),
+                            "the fetch whose contributor closed ended")), "and mirrored the commit of the branch"),
                     () -> assertTrue(listenerStillInside, "while the call of the listener was still in progress"),
-                    () -> assertFalse(saving.isAlive(), "the save ended once the listener returned"),
-                    () -> assertEquals(List.of(commit[0]), listener.commits(),
-                            "no call started after close: the fetched commit is not handed on"));
+                    () -> assertNotNull(savedCommit.get(), "the save ended with its commit once the listener returned"),
+                    () -> assertEquals(Collections.singletonList(savedCommit.get()), listener.commits(),
+                            "the fetched commit is not handed on: close stopped the calls not yet started"));
         }
     }
 
@@ -1889,6 +1960,66 @@ class CommitListenerTest {
                             "neither contributor was called again for the recorded document"),
                     () -> assertEquals(List.of(pushed), listener.commits(),
                             "the listener received the commit with that operation"));
+        }
+    }
+
+    /**
+     * Two indexes over one writer, of which the second holds a failing document and the first one then fails newly in
+     * the same save: the exception of the newly failing document keeps the listener from that save, whatever the
+     * index called after it says of its own. With the next save both documents failed before, and the listener
+     * receives every commit.
+     */
+    @Test
+    @DisplayName("GDR-STORE-10: a newly failing document of one index keeps the listener from the operation also when another index throws for a recorded one")
+    void newlyFailingIndexWithholdsAlsoBesideARecordedOne(@Remote LocalRemote remote) throws Exception {
+        var layout = layout(remote.repository());
+        var author = Author.of(pseudonym());
+        var key = layout.key();
+        var file = layout.file();
+        var firstFailing = new AtomicBoolean();
+        var secondFailing = new AtomicBoolean();
+        List<String> calls = Collections.synchronizedList(new ArrayList<>());
+        var firstThrown = new IllegalStateException(content());
+        var secondThrown = new IllegalStateException(content());
+        var listener = new Recording();
+
+        try (var writer = open(remote);
+             var _ = value(StoreIndex.open(writer,
+                     Map.of(key.collection(), throwingOn(key, firstFailing, "first", calls, firstThrown))));
+             var _ = value(StoreIndex.open(writer,
+                     Map.of(key.collection(), throwingOn(key, secondFailing, "second", calls, secondThrown))));
+             var _ = writer.subscribe(layout.working(), listener)) {
+            List<String> pushed = new ArrayList<>();
+            List<List<String>> received = new ArrayList<>();
+            List<IllegalStateException> failures = new ArrayList<>();
+            List<List<Throwable>> suppressed = new ArrayList<>();
+            for (int operation = 0; operation < 4; operation++) {
+                // the second index fails from the first save on, the first index from the third
+                secondFailing.set(true);
+                firstFailing.set(operation >= 2);
+                var text = content();
+                var failure = assertThrows(IllegalStateException.class, () -> save(writer, author, key, file, text),
+                        "the exception of a contributor reaches the caller of every save");
+                failures.add(failure);
+                suppressed.add(List.of(failure.getSuppressed()));
+                pushed.add(Objects.requireNonNull(remote.repository().exactRef(layout.working()), "the working branch")
+                        .getObjectId().name());
+                received.add(listener.commits());
+            }
+
+            assertAll(
+                    () -> assertEquals(List.of("second", "second", "first", "second", "first", "second"),
+                            List.copyOf(calls), "every save called every index whose contributor throws"),
+                    () -> assertEquals(List.of(secondThrown, secondThrown, firstThrown, firstThrown), failures,
+                            "the exception of the index opened first propagates"),
+                    () -> assertEquals(List.of(secondThrown), suppressed.get(2),
+                            "with the exception of the second index as suppressed"),
+                    () -> assertEquals(List.of(), received.get(0), "the second index fails newly: no listener"),
+                    () -> assertEquals(pushed.subList(0, 2), received.get(1),
+                            "its document failed before: the listener is called"),
+                    () -> assertEquals(pushed.subList(0, 2), received.get(2),
+                            "the first index fails newly: no listener, though the second one failed before"),
+                    () -> assertEquals(pushed, received.get(3), "both failed before: the listener is called"));
         }
     }
 

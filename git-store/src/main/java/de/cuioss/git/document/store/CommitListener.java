@@ -83,7 +83,8 @@ public interface CommitListener {
          * returned, and
          * closing again has no effect. Called from within a listener call of another subscription, or from within a call
          * of an index of the writer (an {@link IndexContributor}), it does not wait for a call of this subscription in
-         * progress on another thread: that call ends on its own, and no call starts after this method returned.
+         * progress on another thread: that call ends on its own, and the method stops only the calls the thread that
+         * delivers has not yet started, so one further call may start while it returns.
          */
         @Override
         void close();

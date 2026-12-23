@@ -1067,9 +1067,11 @@ writer; whether it calls the listeners depends on whether the document failed be
   were read, for the entry (`contribute`), each in a `try`/`finally` with a completion flag (`StoreIndex.recording`).
   When a call does not complete, the `finally` records the document on its source with the content it failed with,
   the blob id of each of its files, and the commit the source was read at. When both complete, the document's record
-  is dropped. The blobs are read between the two calls and outside both, so an `IOException` of a blob read writes no
-  record (`StoreIndexTest.throwingReadsIsRecordedForItsDocument`: `reads` is called once for that content and commit,
-  the next refresh at the same commit skips the document, and a save that moves another source does not throw again).
+  is dropped (`StoreIndexTest.throwingReadsIsRecordedForItsDocument` for `reads`: it is called once for that content
+  and commit, the next refresh at the same commit skips the document, and a save that moves another source does not
+  throw again). The blobs are read between the two calls and outside both, so an `IOException` of a blob read is
+  none of the contributor: it writes no record and leaves the source unread
+  (`StoreIndexTest.oversizedBlobKeepsPreviousEntries`).
 * *Once per commit.* The refresh that ended so publishes nothing and marks the previous index stale, so the next save,
   finalize or fetch, even one that moves nothing, refreshes again. That refresh does not call the contributor for a recorded document
   while its content on that source is unchanged and the source is at the recorded commit: the document keeps the entry
@@ -1113,14 +1115,19 @@ writer; whether it calls the listeners depends on whether the document failed be
   (`StoreIndexTest.failingDocumentRestoredBeforeTheNextRefreshDropsItsRecord`, also when another document throws in
   the restoring refresh: `StoreIndexTest.restoredDocumentDropsItsRecordWhenAnotherDocumentThrows`).
 * *Listeners.* Only the first failure of a document keeps the listeners from the commits of an operation
-  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10]; the owner's decision of 2026-12-22). A
-  refresh remembers, per source, the documents that held a record when it began. When a contributor ends it for one
-  of them, by a retry at a new commit that throws again or by a changed content that fails as well, the index marks
-  the call of the emission (`StoreEvents.Call.repeated`). `StoreEvents` hands the moves to the listener dispatch
+  (xref:../../doc/requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10]; the owner's decision of 2026-12-22). The
+  index keeps, per source, the documents whose contributor threw (`StoreIndex.known`). A document enters with its
+  record and leaves when a refresh publishes its source without a record of it: its contributor completed, the
+  document is gone, or it has the content the index holds. So it stays while a refresh drops its record for a changed
+  content and ends, at another document, before it calls the contributor for it
+  (`CommitListenerTest.changedFailingDocumentReadLaterKeepsNoListenerBehind`). When a contributor ends a refresh for
+  one of them, by a retry at a new commit that throws again or by a changed content that fails as well, the index
+  marks the call of the emission (`StoreEvents.Call.repeated`). `StoreEvents` hands the moves to the listener dispatch
   through the resource of a try-with-resources around the index calls (`StoreEvents.Delivery`): it always queues them
   and delivers them unless an exception left a call of an index unmarked. So an operation that a known failing
-  document ends calls the listeners before the exception reaches its caller, and one that a document without a record
-  ends calls none, as do the exceptions of two indexes of which one is unmarked. An exception a listener throws in
+  document ends calls the listeners before the exception reaches its caller, and one that a newly failing document
+  ends calls none, as do the exceptions of two indexes of which one is unmarked
+  (`CommitListenerTest.newlyFailingIndexWithholdsAlsoBesideARecordedOne`). An exception a listener throws in
   that delivery is added as suppressed to the exception of the contributor, by the semantics of try-with-resources.
   The delivery runs after the index returned from its call and released its lock, so no thread waits for a
   subscription while it holds the lock of an index, and a delivery made from within an index call takes a
@@ -1289,7 +1296,7 @@ commit stays pushed, and the listeners of the subscriptions after it are not cal
   whose call an exception leaves and each newly failing document (a contributor that throws for a document the index
   holds no failure of) can delay it by at most one such operation: a refresh that throws for such a document ends the
   emission before the dispatch, but only after every other index was called, so the first newly failing document of
-  each index is recorded by that one operation. A document the index held a failure of when its refresh began delays
+  each index is recorded by that one operation. A document the index already holds a failure of delays
   nothing: the emission delivers before that exception leaves it (<<GDR-STORE-9>>, _Listeners_), so a document that
   keeps failing never keeps a listener from its commits
   (`CommitListenerTest.documentThatKeepsFailingKeepsNoListenerBehind`,
@@ -2701,10 +2708,12 @@ results of `RepositoryReader`, `snapshot`, `history` and `changes`, return `FAIL
 then the exception of the first index that threw reaches the caller of the save, finalize, fetch or due check, with
 those of the later ones reachable from it as suppressed unless it was created with suppression disabled, which drops
 them, or an `IllegalArgumentException` caused by an instance two of them threw
-(<<GDR-STORE-9>>), and the listener dispatch does not deliver. A listener that throws ends the dispatch. The
+(<<GDR-STORE-9>>), and the listener dispatch does not deliver, unless every index that threw did so for a document
+it already held a failure of: then it delivers before the exception leaves, and an exception of a listener is added
+to it as suppressed. A listener that throws ends the dispatch. The
 references stay moved. The emission marks every observer outdated, then calls them,
-and in a `finally` around those calls the listener dispatch queues the moves for its subscriptions; only then does it
-deliver. So the next save, finalize or fetch, even one that moves nothing, refreshes an index whose refresh did not
+and the resource of a try-with-resources around those calls (`StoreEvents.Delivery`) has the listener dispatch queue
+the moves for its subscriptions; only then does it deliver. So the next save, finalize or fetch, even one that moves nothing, refreshes an index whose refresh did not
 complete, and a later save, finalize or fetch that moves a reference delivers the queued moves (see _Catch-up_ under <<GDR-STORE-10>> for the bound).
 Save, finalize and due check emit through a `StoreEvents.Emission` in try-with-resources, also when a step, key source
 or anchor provider throws; an observer's exception is then added as suppressed. A save or finalize has filled the
@@ -2734,7 +2743,7 @@ for it again, once, also when its files are unchanged; a call that throws again 
 one operation; a refresh ends at the first document that throws, so each failing document costs one operation, its
 exception reaches a caller once per commit of its source the contributor throws at, and the source is published at
 its new tip once every failing document is recorded. *Listeners:* the operation in which a document fails for the
-first time calls none; one whose refresh ends at a document that held a record when the refresh began calls them
+first time calls none; one whose refresh ends at a document the index already holds a failure of calls them
 before the exception reaches its caller, an exception of a listener then being added to it as suppressed. A refresh that reads the source at a
 commit at which the document has other content than recorded, or none, drops the record before it calls any
 contributor of that source; from then on a refresh that finds the document changed against the indexed commit calls

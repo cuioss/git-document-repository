@@ -98,10 +98,12 @@ import org.jspecify.annotations.Nullable;
  * A document whose contributor keeps throwing therefore throws into one operation per commit of its source, and
  * while every operation moves that source no refresh publishes it: the index keeps the state it published last until
  * an operation leaves the source where it is. The listeners of the writer are kept from their commits by the first
- * failure of a document only (GDR-STORE-10): the operation in which a document without a record fails calls no
- * listener, and an operation whose refresh a document ends that held a record when the refresh began, by a retry that
- * throws again or by a changed content that fails as well, calls the listeners before the exception reaches its
- * caller ({@link StoreEvents}). A refresh also drops the record as soon as it reads the source at a commit
+ * failure of a document only (GDR-STORE-10): the operation in which a document fails for the first time calls no
+ * listener, and an operation whose refresh a document ends whose contributor threw before and has not completed for
+ * it since, by a retry that throws again or by a changed content that fails as well, calls the listeners before the
+ * exception reaches its caller ({@link StoreEvents}). The index keeps such a document until a refresh publishes its
+ * source without a record of it, so also across a refresh that drops its record for a changed content and ends
+ * before it calls the contributor for it. A refresh also drops the record as soon as it reads the source at a commit
  * at which the document has other content than recorded: another path or blob id of any of its files, or no file at
  * all. It does so before it calls any contributor of that source, so also when another document of the source throws
  * in the same refresh. From then on the document is read like any other: its contributor is called whenever a refresh
@@ -196,7 +198,7 @@ public final class StoreIndex<E> implements AutoCloseable {
 
         /**
          * Refreshes as {@link #moved(List)} and marks the call when the refresh was ended by a contributor that threw
-         * for a document recorded when the refresh began ({@link #endedByRecorded}): that exception reaches the caller
+         * for a document it had thrown for before ({@link #known}, {@link #endedByRecorded}): that exception reaches the caller
          * of the operation, but the listeners are called with the moves before it does (GDR-STORE-10). The exception
          * of a newly failing document leaves the call unmarked, so its operation calls no listener.
          */
@@ -315,15 +317,19 @@ public final class StoreIndex<E> implements AutoCloseable {
     private final Map<String, Set<DocumentKey>> accepted = new HashMap<>();
 
     /**
-     * The documents that held a record when the refresh that runs began, by source reference: a document among them
-     * whose contributor throws in that refresh is no newly failing one, also when the refresh dropped its record
-     * because its content changed. Read and written only under the lock of the index, as {@link #failures}.
+     * The documents whose contributor threw in a refresh and has not been read since by a refresh that published their
+     * source, by source reference: a document among them whose contributor throws is no newly failing one, also when
+     * a refresh dropped its record because its content changed and ended before it called the contributor for it. A
+     * document enters with its record ({@link #recording}) and leaves when its source is published without a record of
+     * it: its contributor completed, the document is gone, or it has the content the index holds
+     * ({@link #settle}). The documents of a source whose branch is gone leave with it. Read and written only under
+     * the lock of the index, as {@link #failures}.
      */
     private final Map<String, Set<DocumentKey>> known = new HashMap<>();
 
     /**
-     * Whether the refresh that ran last was ended by a contributor that threw for a document of {@link #known}; reset
-     * when a refresh starts. Read and written only under the lock of the index.
+     * Whether the refresh that ran last was ended by a contributor that threw for a document {@link #known} held
+     * before; reset when a refresh starts. Read and written only under the lock of the index.
      */
     private boolean endedByRecorded;
 
@@ -615,18 +621,18 @@ public final class StoreIndex<E> implements AutoCloseable {
             Set<String> names = new HashSet<>();
             present.forEach(source -> names.add(source.name()));
             failures.keySet().retainAll(names);
-            known.clear();
-            failures.forEach((source, recorded) -> known.put(source, Set.copyOf(recorded.keySet())));
-            boolean unread = false;
+            known.keySet().retainAll(names);
+            Set<String> unread = new HashSet<>();
             for (PresentSource source : present) {
                 if (!refreshSource(source.name(), source.scope(), source.tip(), before, next)) {
-                    unread = true;
+                    unread.add(source.name());
                 }
             }
             current.set(Map.copyOf(next));
             // the entries of the accepted retries are published: only now their records go
             accepted.forEach((source, keys) -> keys.forEach(key -> forget(source, key)));
-            stale = unread || movedDuringRefresh;
+            settle(unread);
+            stale = !unread.isEmpty() || movedDuringRefresh;
             published = true;
         } finally {
             accepted.clear();
@@ -891,7 +897,7 @@ public final class StoreIndex<E> implements AutoCloseable {
      * Runs one call of a contributor for a document of a refresh: {@link IndexContributor#reads} for its paths, or
      * {@link IndexContributor#contribute}. An exception is not caught: a completion flag tells the {@code finally} that
      * the call did not return, and the document is recorded on its source before the exception leaves the refresh,
-     * together with whether it held a record when the refresh began ({@link #endedByRecorded}).
+     * together with whether its contributor threw for it before ({@link #known}, {@link #endedByRecorded}).
      *
      * @param failure the record to write when the call does not return
      * @param call    the call of the contributor
@@ -909,9 +915,27 @@ public final class StoreIndex<E> implements AutoCloseable {
             if (!completed) {
                 // in the order of recording, so a refresh retries the recorded documents of a source in that order
                 failures.computeIfAbsent(source, _ -> new LinkedHashMap<>()).put(key, failure);
-                endedByRecorded = known.getOrDefault(source, Set.of()).contains(key);
+                // a document the set held already is no newly failing one
+                endedByRecorded = !known.computeIfAbsent(source, _ -> new HashSet<>()).add(key);
             }
         }
+    }
+
+    /**
+     * Keeps, for every source a refresh has just published, only the failing documents the source holds a record of
+     * ({@link #known}): every other one was read by that refresh without an exception, is gone, or has the content the
+     * index holds. A source the refresh left unread keeps its documents.
+     *
+     * @param unread the sources the refresh did not read
+     */
+    private void settle(Set<String> unread) {
+        known.entrySet().removeIf(source -> {
+            if (unread.contains(source.getKey())) {
+                return false;
+            }
+            source.getValue().retainAll(failures.getOrDefault(source.getKey(), Map.of()).keySet());
+            return source.getValue().isEmpty();
+        });
     }
 
     /** Drops the record of one document on a source, and the source's record once it holds no document. */

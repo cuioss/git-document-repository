@@ -295,7 +295,7 @@ holds it to the document it was thrown for (`StoreIndexTest.throwingReadsIsRecor
   read at.
 * *Listeners.* The operation in which a document fails for the first time calls no listener; the listeners receive
   its commits with the next operation that moves a reference. An operation whose refresh ends at a document the index
-  held a record of when the refresh began, by a retry that throws again or by a changed content that fails as well,
+  already holds a failure of, by a retry that throws again or by a changed content that fails as well,
   calls the listeners before the exception reaches its caller, so a document that keeps failing keeps no listener
   from its commits; an exception a listener throws then is added as suppressed to the one of the contributor
   (`CommitListenerTest.documentThatKeepsFailingKeepsNoListenerBehind`,
