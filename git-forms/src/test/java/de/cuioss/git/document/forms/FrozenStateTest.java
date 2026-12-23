@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
@@ -134,7 +135,7 @@ class FrozenStateTest {
                     () -> assertEquals(main, tip(remote.repository(), StoreReferences.MAIN), "main unchanged"),
                     () -> assertNull(tip(remote.repository(), StoreReferences.version(key, 2)), "no second version"),
                     () -> assertTrue(files(fixture.bareClone(), value(StoreReferences.draft("p-author", key)))
-                            .values().stream().noneMatch(content -> content.contains("Second")),
+                                    .values().stream().noneMatch(content -> content.contains("Second")),
                             "the draft holds no edit of a refused call"));
         }
     }
@@ -277,14 +278,14 @@ class FrozenStateTest {
                         List.of(workflow.isFrozen("review"), workflow.isFrozen("approved"),
                                 workflow.isFrozen("released"), workflow.hasFrozenState()), "the marked state"),
                 () -> assertEquals(malformed(
-                                "workflows/w.yaml: states[1].frozen: only a finalized state is frozen"),
+                        "workflows/w.yaml: states[1].frozen: only a finalized state is frozen"),
                         parse(WORKFLOW.replace("- review", "- { name: review, frozen: true }")),
                         "a state that is not finalized"),
                 () -> assertEquals(malformed("workflows/w.yaml: transitions[6].from: a frozen state"),
                         parse(WORKFLOW.replace("from: approved, to: draft", "from: released, to: draft")),
                         "a transition that leaves a frozen state"),
                 () -> assertEquals(malformed(
-                                "workflows/w.yaml: transitions[5].mechanism: a frozen state is entered on finalize"),
+                        "workflows/w.yaml: transitions[5].mechanism: a frozen state is entered on finalize"),
                         parse(WORKFLOW.replace("to: released, step-up: false", "to: released, mechanism: save")),
                         "a frozen state entered on save"),
                 () -> assertEquals(malformed("workflows/w.yaml: initial: a frozen state"),

@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+
 import de.cuioss.git.document.forms.Deadlines.Status;
 import de.cuioss.git.document.forms.Deadlines.Tracked;
 import de.cuioss.git.document.store.DocumentKey;
@@ -146,9 +147,9 @@ class DeadlineRulesTest {
 
         assertAll(
                 () -> assertEquals(List.of(
-                        new Deadline("review", new Deadline.FieldOffset("aware-at", Duration.ofHours(72)), null,
-                                "reported-at"),
-                        new Deadline("review", new Deadline.FieldOffset("received-on", Period.ofDays(3)), null, null)),
+                                new Deadline("review", new Deadline.FieldOffset("aware-at", Duration.ofHours(72)), null,
+                                        "reported-at"),
+                                new Deadline("review", new Deadline.FieldOffset("received-on", Period.ofDays(3)), null, null)),
                         deadlines, "the rules of the file"),
                 () -> assertEquals(new FormsResult<>(malformed, null, "workflows/w.yaml: deadlines[0].offset: only"
                                 + " with field"),
@@ -166,7 +167,7 @@ class DeadlineRulesTest {
     void offsetNeedsADateField() {
         var mismatch = new FormsResult<DocumentTransitions.Definition>(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                 null, "deadlines[1].offset: the field is not declared with the format date-time, or with the format"
-                        + " date for an offset of whole days");
+                + " date for an offset of whole days");
 
         assertAll(
                 () -> assertTrue(define(WORKFLOW).isOk(), "a date-time field with hours, a date field with days"),
@@ -218,7 +219,7 @@ class DeadlineRulesTest {
                                         new Tracked(reported, "review", report, reportDue, Status.MET), true,
                                         new Tracked(emptyReport, "review", report, reportDue, Status.OPEN), true),
                                 before, "one millisecond before the report is due: open, the answer missed, a"
-                                        + " reported one met, an empty report not met, no deadline without its field"),
+                                + " reported one met, an empty report not met, no deadline without its field"),
                         () -> assertEquals(Map.of(
                                         new Tracked(open, "review", report, reportDue, Status.MISSED), true,
                                         new Tracked(open, "review", answer, answerDue, Status.MISSED), true,

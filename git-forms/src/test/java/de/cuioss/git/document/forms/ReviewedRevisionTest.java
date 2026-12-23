@@ -49,6 +49,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
+
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitions.Change;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
@@ -102,7 +103,7 @@ class ReviewedRevisionTest {
             assertAll(
                     () -> assertEquals(1, Objects.requireNonNull(approved.version()).number(), "the version"),
                     () -> assertEquals(List.of(ObjectId.fromString(seen)), DocumentTransitionsTest.parents(
-                            remote.repository(), tip(remote.repository(), StoreReferences.target(key))),
+                                    remote.repository(), tip(remote.repository(), StoreReferences.target(key))),
                             "the save of the finalize stands on the reviewed commit"));
         }
     }
@@ -248,7 +249,7 @@ class ReviewedRevisionTest {
         var changedEntry = new DocumentKey(collection, "R-002");
         var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(WORKFLOW), null);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
-                new TestSigning(Integer.MAX_VALUE))) {
+                     new TestSigning(Integer.MAX_VALUE))) {
             var first = performed(fixture.perform(AUTHOR, ATTESTATION, reviewedEntry, "submit", List.of(entry(
                     reviewedEntry, "First")))).commitId();
             var second = performed(fixture.perform(AUTHOR, ATTESTATION, changedEntry, "submit", List.of(entry(

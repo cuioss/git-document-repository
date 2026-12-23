@@ -49,6 +49,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
 
+
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
@@ -206,7 +207,7 @@ class VerifyFourEyesTest {
         var approvedByAnother = new DocumentKey(collection, "R-002");
         var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(WORKFLOW), null);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
-                new TestSigning(Integer.MAX_VALUE))) {
+                     new TestSigning(Integer.MAX_VALUE))) {
             for (DocumentKey key : List.of(selfApproved, approvedByAnother)) {
                 performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(new GitTreeEdit.Put(
                         COLLECTION + "/" + key.id() + "/document.yaml", data("An entry", "owner", null)))));
@@ -266,7 +267,7 @@ class VerifyFourEyesTest {
                 () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(), List.of(VerifyOutput.NOT_A_REPOSITORY)),
                         run(temp.resolve("absent").toString(), ruled, ALIAS), "a directory that holds no repository"),
                 () -> assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(), List.of("MALFORMED "
-                                + ListDocuments.NO_KIND)), run(gitDir, ruled, "unknown"), "an alias without a kind"),
+                        + ListDocuments.NO_KIND)), run(gitDir, ruled, "unknown"), "an alias without a kind"),
                 () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()),
                         run(VerifyFourEyes.SINCE, main.name(), gitDir, ruled, ALIAS),
                         "a repository without versions"));

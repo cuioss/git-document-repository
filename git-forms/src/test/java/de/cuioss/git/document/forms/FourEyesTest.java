@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
+
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Performed;
@@ -140,7 +141,7 @@ class FourEyesTest {
                             "another person approves"),
                     () -> assertEquals(1, verifications.get(), "and is verified"),
                     () -> assertEquals(List.of(ObjectId.fromString(submitted)), DocumentTransitionsTest.parents(
-                            remote.repository(), tip(remote.repository(), target)),
+                                    remote.repository(), tip(remote.repository(), target)),
                             "the refused call saved nothing before the approving one"));
         }
     }
@@ -209,7 +210,7 @@ class FourEyesTest {
         // the save of submit and the save of release are signed, the version commit of the first release is not
         var signing = new TestSigning(2);
         try (var fixture = DocumentTransitionsTest.open(temp, remote,
-                perDocumentDefinition(IntegrityFixtures.workflow(DISTINCT)), signing)) {
+                     perDocumentDefinition(IntegrityFixtures.workflow(DISTINCT)), signing)) {
             submitted(fixture, key);
 
             var first = perform(fixture, THIRD, key, "release");
@@ -290,7 +291,7 @@ class FourEyesTest {
                 () -> assertEquals("workflows/w.yaml: transitions[4].distinct-from: an empty list",
                         detail(DISTINCT.replace("[submit]", "[]")), "an empty list"),
                 () -> assertEquals("workflows/w.yaml: transitions[0].distinct-from: not allowed for the mechanism"
-                                + " intermediate-save",
+                        + " intermediate-save",
                         detail(DISTINCT.replace("mechanism: intermediate-save",
                                 "mechanism: intermediate-save, distinct-from: [submit]")), "a draft write"));
     }

@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -105,7 +106,7 @@ class ReopenOnSaveTest {
                                     + trailers(remote.repository(), saved)),
                     () -> assertEquals(2, Objects.requireNonNull(second.version()).number(), "the next version"),
                     () -> assertEquals("Changed after the first version.\n", files(remote.repository(),
-                            StoreReferences.version(key, 2)).get(directory(key) + "narrative/summary.adoc"),
+                                    StoreReferences.version(key, 2)).get(directory(key) + "narrative/summary.adoc"),
                             "the edit of the reopening save is in the second version"),
                     () -> assertEquals("approved", state(remote.repository(), StoreReferences.version(key, 2),
                             document), "finalized again"));
@@ -132,7 +133,7 @@ class ReopenOnSaveTest {
                     () -> assertEquals("Changed.\n", files.get(directory(key) + "narrative/summary.adoc"),
                             "the edit"),
                     () -> assertEquals(List.of(Objects.requireNonNull(approved)), DocumentTransitionsTest.parents(
-                            remote.repository(), Objects.requireNonNull(tip(remote.repository(), target))),
+                                    remote.repository(), Objects.requireNonNull(tip(remote.repository(), target))),
                             "one commit on the approved one"));
         }
     }
