@@ -26,8 +26,10 @@ package de.cuioss.git.document.store;
  * the store, and after every index of the writer was called, or on the thread of a concurrent trigger of the same
  * subscription that was delivering already; the calls of one subscription never overlap. When an
  * {@link IndexContributor} threw, an index may not hold the commit when the listener is called: an index whose refresh
- * threw keeps its previous state until a later save, finalize or fetch of the writer refreshes it, and the document the contributor
- * threw on keeps its previous entry while its content is unchanged. A listener may call the store, a save included:
+ * threw keeps its previous state until a later save, finalize or fetch of the writer refreshes it, and the document
+ * the contributor threw on keeps its previous entry until its content changes or a retry completes: the index skips it
+ * while its source stays at the commit it failed at and calls the contributor for it again, once, with every new
+ * commit of that source ({@link StoreIndex}). A listener may call the store, a save included:
  * the commits that call adds to the listener's own branch are delivered to it after it returned, and listeners that
  * save onto each other's branches never deadlock.
  * <p>
@@ -38,7 +40,10 @@ package de.cuioss.git.document.store;
  * {@link IndexContributor} threw, receives the commit with a later save, finalize or fetch of the writer that moves a
  * reference, whichever branch it moves, also one another listener makes from within its call; each other listener
  * whose call an exception leaves and each document whose contributor newly fails can delay it by at most one such
- * operation. An operation a listener makes from within its call can call other listeners, those of the branches it
+ * operation. A document whose contributor threw before delays it no further: an operation whose index refresh ends at
+ * such a document, by a retry that throws again, calls the listeners before that exception reaches its caller, and an
+ * exception a listener throws then is added to it as suppressed. An operation a listener makes from within its call
+ * can call other listeners, those of the branches it
  * moves and those it catches up, but no listener whose call is in progress on that thread: an exception one of them
  * throws propagates out of the operation and, unless the calling listener handles it, out of that call too, which then
  * counts as a call left by an exception, and the commit the calling listener was handed counts as delivered. The
@@ -76,8 +81,10 @@ public interface CommitListener {
         /**
          * Unsubscribes the listener: a call in progress on another thread ends first, no call starts after this method
          * returned, and
-         * closing again has no effect. Called from within a listener call of another subscription, it does not wait for
-         * a call of this subscription in progress on another thread.
+         * closing again has no effect. Called from within a listener call of another subscription, or from within a call
+         * of an index of the writer (an {@link IndexContributor}), it does not wait for a call of this subscription in
+         * progress on another thread: that call ends on its own, and the method stops only the calls the thread that
+         * delivers has not yet started, so one further call may start while it returns.
          */
         @Override
         void close();

@@ -47,11 +47,18 @@ import org.jspecify.annotations.Nullable;
  * subscription, can hand a moved commit to a listener before the indexes were called. The one case in which the moves
  * are queued without the indexes having been called with them is an exception while the observers are marked outdated
  * ({@link Observer#invalidate}), which a {@link StoreIndex} does not throw. That does not mean a listener
- * finds every index holding the commit ({@link ListenerDispatch}). Then the listener dispatch delivers.
+ * finds every index holding the commit ({@link ListenerDispatch}). Then the listener dispatch delivers, unless an
+ * exception of an observer keeps it from the moves of this emission.
  * <p>
  * The events isolate no observer, but an exception of a registered observer, for example one of an
  * {@link IndexContributor}, keeps no other registered observer from its call: every registered observer is called, also
- * when one before it threw, and only then does the exception leave, so the listener dispatch is not called. The
+ * when one before it threw, and only then does the exception leave. Whether the listener dispatch is called before it
+ * leaves depends on what the observer says of the exception: an observer marks the call an exception leaves when the
+ * failure is one it had recorded before that call ({@link Call#repeated}), as an index does for a document whose
+ * contributor threw before and has not completed for it since. An unmarked exception, such as the one of a newly failing document, keeps the
+ * listener dispatch from the moves of this emission; when every observer that threw marked its call, the dispatch
+ * delivers before the exception leaves, so a document that keeps failing keeps no listener from its commits
+ * (GDR-STORE-10). The
  * exception of the first observer that threw propagates unchanged to the caller of the operation that emitted the
  * events (GDR-STORE-10); the exception of each later observer that threw is added as suppressed to the exception of the
  * observer that threw before it, by the semantics of try-with-resources, so every one is reachable from the one that
@@ -59,9 +66,12 @@ import org.jspecify.annotations.Nullable;
  * ({@link Throwable#Throwable(String, Throwable, boolean, boolean)}), which drops what {@link Throwable#addSuppressed}
  * adds (Java SE 25 API). Where an observer throws the very same instance as the next observer that threw, the JDK
  * refuses that, since no exception may suppress itself ({@link Throwable#addSuppressed}): an
- * {@link IllegalArgumentException} with that instance as its cause stands for both. An exception the listener dispatch throws, one of a
- * {@link CommitListener}, ends the emission and propagates unchanged. Since the moves are queued for the subscriptions
- * in a finally block around the observer calls, a subscription the failed emission did not reach receives them with a
+ * {@link IllegalArgumentException} with that instance as its cause stands for both. An exception the listener
+ * dispatch throws, one of a {@link CommitListener}, ends the emission: it propagates unchanged when no observer threw,
+ * and is added as suppressed to the exception of the observers when the dispatch delivered after a marked one, by the
+ * same semantics and with the same exceptions to it. Since the moves are queued for the subscriptions once the
+ * observers were called, by the resource of a try-with-resources around their calls ({@link Delivery}), a subscription
+ * the failed emission did not reach receives them with a
  * later emission of the writer that moves a reference, whichever branch it moves, also one of an operation a listener
  * makes from within its call; each other listener whose call an exception leaves and each document whose contributor
  * newly fails can delay that by at most one such emission ({@link ListenerDispatch}). The
@@ -152,10 +162,23 @@ final class StoreEvents {
         void moved(List<Update> updates);
 
         /**
+         * Called by an emission in place of {@link #moved(List)}, with the call the observer may mark
+         * ({@link Call#repeated}). By default it calls {@link #moved(List)} and marks nothing, so an exception of the
+         * observer keeps the listener dispatch from the moves of that emission.
+         *
+         * @param updates the moved references, in the order the operation moved them, never empty
+         * @param call    this call, for the observer to say what an exception that leaves it is
+         */
+        default void moved(List<Update> updates, Call call) {
+            moved(updates);
+        }
+
+        /**
          * Called on the listener dispatch once per operation that moved a reference, after every registered observer
          * was called, also when one of them threw: the dispatch queues the moves for its subscriptions, so no thread
          * hands them to a listener before the indexes were called, and an exception of an observer cannot keep them
-         * from the next delivery. Does nothing by default.
+         * from the next delivery. The dispatch is then called with the moves ({@link #moved(List)}) unless an
+         * exception of an observer keeps it from them. Does nothing by default.
          *
          * @param updates the moved references, in the order the operation moved them, never empty
          */
@@ -193,6 +216,26 @@ final class StoreEvents {
          */
         default void unchanged() {
             // nothing moved, nothing to observe
+        }
+    }
+
+    /**
+     * One call of a registered observer with the moves of an emission ({@link Observer#moved(List, Call)}): through it
+     * the observer tells the emission what an exception that leaves the call is. Confined to the thread of the
+     * emission.
+     */
+    static final class Call {
+
+        private boolean repeated;
+
+        /**
+         * Marks an exception that leaves this call as one of a failure the observer had recorded before the call, as
+         * an index has for a document whose contributor threw in an earlier refresh: the exception reaches the caller
+         * of the operation like any other, but it does not keep the listener dispatch from the moves of the emission.
+         * A mark on a call that returns says nothing.
+         */
+        void repeated() {
+            repeated = true;
         }
     }
 
@@ -274,12 +317,15 @@ final class StoreEvents {
      * registered observer is first told that the move may outdate it ({@link Observer#invalidate}) and then called in
      * the order of registration, each also when one before it threw ({@link #callEach}); once they were called, also
      * when one of them threw, the listener dispatch queues the moves for its subscriptions ({@link Observer#queue}), so
-     * no thread delivers them before the indexes were called, and then delivers unless a registered observer threw. An
-     * exception of a registered observer leaves once every registered observer was called, as {@link #callEach}
-     * describes; one thrown while the observers are told that the move may outdate them leaves before any of them is
-     * called with the move. An exception of the listener dispatch ends the emission and propagates unchanged. An
-     * observer whose call with the move threw keeps the mark, so the next save, finalize or fetch brings it up to date, and the
-     * queued moves reach the subscriptions with a later emission that moves a reference.
+     * no thread delivers them before the indexes were called, and then delivers, unless an exception keeps it from the
+     * moves ({@link Delivery}): one that left a call of an observer unmarked ({@link Call#repeated}), or one thrown
+     * while the observers are told that the move may outdate them, which leaves before any of them is called with the
+     * move. An exception of a registered observer leaves once every registered observer was called, as
+     * {@link #callEach} describes, and once the listener dispatch was, when it is called. An exception of the listener
+     * dispatch ends the emission: it propagates unchanged when no observer threw, else it is added as suppressed to the
+     * exception of the observers. An observer whose call with the move threw keeps the mark, so the next save, finalize
+     * or fetch brings it up to date, and the moves an exception kept from the listener dispatch reach the subscriptions
+     * with a later emission that moves a reference.
      *
      * @param updates the updates of the operation; when there are none, every registered observer is told that the
      *                operation moved nothing ({@link Observer#unchanged}), each also when one before it threw, and the
@@ -290,19 +336,67 @@ final class StoreEvents {
             callEach(observers.iterator(), Observer::unchanged);
             return;
         }
-        List<Update> moved = List.copyOf(updates);
-        try {
+        // the delivery is closed once every observer was called, also when one threw: it queues the moves and calls the
+        // listener dispatch unless an exception keeps the dispatch from them
+        try (var delivery = new Delivery(List.copyOf(updates))) {
             // every observer is marked outdated first, so one whose refresh does not complete is brought up to date by
             // the next save, finalize or fetch of the writer
             callEach(observers.iterator(), Observer::invalidate);
-            callEach(observers.iterator(), observer -> observer.moved(moved));
-        } finally {
-            // the moves are queued for the subscriptions only once every observer was called, so no other thread can
-            // drain them into a listener before the indexes were called; in a finally block, so an exception of an
-            // index cannot keep them from the next delivery of the listener dispatch
-            listeners.queue(moved);
+            delivery.invalidated();
+            callEach(observers.iterator(), delivery::call);
         }
-        listeners.moved(moved);
+    }
+
+    /**
+     * The delivery of one emission's moves to the listener dispatch, closed by the try-with-resources around the calls
+     * of the registered observers, so it runs once every observer was called, also when one threw. It queues the moves
+     * for the subscriptions ({@link Observer#queue}), so no other thread can drain them into a listener before the
+     * indexes were called and an exception of an index cannot keep them from the next delivery, and then calls the
+     * listener dispatch, unless an exception keeps the dispatch from the moves: one thrown while the observers were
+     * told that the move may outdate them, or one that left a call of an observer unmarked ({@link Call#repeated}). An
+     * exception of the listener dispatch propagates unchanged when no observer threw; else it is added as suppressed
+     * to the exception of the observers, by the semantics of try-with-resources.
+     */
+    private final class Delivery implements AutoCloseable {
+
+        private final List<Update> moved;
+
+        /** Whether an exception keeps the listener dispatch from the moves; so until every observer was invalidated. */
+        private boolean withheld = true;
+
+        private Delivery(List<Update> moved) {
+            this.moved = moved;
+        }
+
+        /** Every observer was told that the move may outdate it: from here on only an unmarked exception withholds. */
+        private void invalidated() {
+            withheld = false;
+        }
+
+        /**
+         * Calls one observer with the moves. An exception is not caught: a completion flag tells the {@code finally}
+         * that the call did not return, and the dispatch is withheld unless the observer marked the call.
+         */
+        private void call(Observer observer) {
+            var call = new Call();
+            boolean returned = false;
+            try {
+                observer.moved(moved, call);
+                returned = true;
+            } finally {
+                if (!returned && !call.repeated) {
+                    withheld = true;
+                }
+            }
+        }
+
+        @Override
+        public void close() {
+            listeners.queue(moved);
+            if (!withheld) {
+                listeners.moved(moved);
+            }
+        }
     }
 
     /**

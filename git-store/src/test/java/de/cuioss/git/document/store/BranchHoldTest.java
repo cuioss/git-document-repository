@@ -418,7 +418,7 @@ class BranchHoldTest {
     /** Every log record captured so far, its message and parameters, one per line. */
     private static String logged() {
         var logged = new StringBuilder();
-        for (var logRecord : TestLoggerFactory.getTestHandler().getRecords()) {
+        for (var logRecord : List.copyOf(TestLoggerFactory.getTestHandler().getRecords())) {
             logged.append(logRecord.getMessage()).append('\n');
             if (logRecord.getParameters() != null) {
                 for (Object parameter : logRecord.getParameters()) {

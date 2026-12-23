@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -224,7 +225,7 @@ class StoreIndexTest {
     /** Every text a captured log record carries: message, parameters and the chain of its throwable. */
     private static List<String> logTexts() {
         List<String> texts = new ArrayList<>();
-        for (LogRecord logRecord : TestLoggerFactory.getTestHandler().getRecords()) {
+        for (LogRecord logRecord : List.copyOf(TestLoggerFactory.getTestHandler().getRecords())) {
             texts.add(String.valueOf(logRecord.getMessage()));
             Object[] parameters = logRecord.getParameters();
             if (parameters != null) {
@@ -1485,6 +1486,72 @@ class StoreIndexTest {
         }
 
         /**
+         * The file selection of a contributor is a call of the contributor like {@code contribute}: an exception of
+         * {@code reads} is recorded for the document with its blob ids and the commit of its source. The next refresh at
+         * that commit skips the document, and so does the refresh of a save that moves another source: the contributor
+         * is asked once for the content and the commit it failed at.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: a contributor whose reads throws is recorded for its document and not asked again at that commit")
+        void throwingReadsIsRecordedForItsDocument(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var failing = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            var failingPath = path(failing, ".json");
+            var thrown = new IllegalStateException(content());
+            List<String> asked = Collections.synchronizedList(new ArrayList<>());
+            IndexContributor<String> contributor = new IndexContributor<>() {
+
+                @Override
+                public boolean reads(String path) {
+                    if (path.equals(failingPath)) {
+                        asked.add(path);
+                        throw thrown;
+                    }
+                    return true;
+                }
+
+                @Override
+                public String contribute(Document document) {
+                    return document.key().id();
+                }
+            };
+            String identifier = GitStoreLogMessages.WARN.INDEX_DOCUMENT_SKIPPED.resolveIdentifierString();
+
+            try (var fixture = open(remote, layout, contributor)) {
+                var outside = commit(remote.repository(), StoreReferences.MAIN,
+                        merged(layout.main(), Map.of(failingPath, content())), layout.mainTip());
+                var writer = fixture.writer();
+                var failure = assertThrows(IllegalStateException.class, writer::fetch,
+                        "the exception of reads reaches the caller of the fetch");
+                TestLoggerFactory.getTestHandler().clearRecords();
+
+                assertDoesNotThrow(writer::fetch, "the next refresh, at the same commit, does not throw again");
+                var skipped = skips(identifier);
+                var mainAfterSkip = fixture.index().commitId(StoreReferences.MAIN);
+                var author = Author.of(pseudonym());
+                var other = layout.working();
+                var otherFile = path(other, ".json");
+                var otherText = content();
+                var saved = assertDoesNotThrow(() -> save(writer, author, other, otherFile, otherText),
+                        "a save that moves another source does not throw again");
+
+                assertAll(
+                        () -> assertSame(thrown, failure, "the exception of reads passes unchanged"),
+                        () -> assertEquals(1, skipped.size(), "the refresh at the same commit skips the document"),
+                        () -> assertTrue(skipped.getFirst().endsWith("document " + layout.documents().name() + "/"
+                                + failing.id()), "the WARN names the key of the document"),
+                        () -> assertEquals(Optional.of(outside.name()), mainAfterSkip,
+                                "main is published at its new tip by that refresh"),
+                        () -> assertFalse(fixture.entries(StoreReferences.MAIN, layout.documents())
+                                .containsKey(failing), "the failing new document stays out"),
+                        () -> assertEquals(Optional.of(saved), fixture.index().commitId(layout.workingBranch()),
+                                "the save of the other source is indexed"),
+                        () -> assertEquals(List.of(failingPath), List.copyOf(asked),
+                                "reads was called once for the content and the commit of the source"));
+            }
+        }
+
+        /**
          * A new document whose contributor throws, removed again before the next refresh: no path of it changed between
          * the indexed commit and the new one, so only a lookup in the tree finds it gone. When it comes back with the
          * same content, which the contributor now accepts, it is contributed and indexed; a record kept for it would
@@ -1986,7 +2053,7 @@ class StoreIndexTest {
     /** Whether a captured WARN record names an unread source of the index. */
     private static boolean sourceUnreadLogged() {
         String identifier = GitStoreLogMessages.WARN.INDEX_SOURCE_UNREAD.resolveIdentifierString();
-        return TestLoggerFactory.getTestHandler().getRecords().stream()
+        return List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
                 .anyMatch(logRecord -> String.valueOf(logRecord.getMessage()).contains(identifier));
     }
 

@@ -93,7 +93,8 @@ import org.jspecify.annotations.Nullable;
  * thrown by two of them
  * can instead propagate as the cause of an {@link IllegalArgumentException} ({@link StoreIndex}). An
  * operation whose events were emitted keeps what it pushed when a contributor or listener throws; every index of the
- * writer is called by that operation also when the contributor of another one throws, but then no listener is called,
+ * writer is called by that operation also when the contributor of another one throws, but then no listener is called
+ * unless every document a contributor threw for had failed before ({@link #subscribe}),
  * and when a listener throws, the listeners after it are not called. A
  * listener so skipped receives the commit with a later save, finalize or fetch of the writer that moves a reference,
  * whichever branch that is, also one another listener makes from within its call; each other listener whose call an exception leaves
@@ -358,8 +359,9 @@ public final class StoreWriter implements AutoCloseable {
      * unchanged before anything is read or
      * written. An exception of an {@link IndexContributor} or a {@link CommitListener} called after the save pushed its
      * commit propagates unchanged as well, in place of the result: the commit stays pushed and the draft deleted; every
-     * index is still called, but after an exception of a contributor no listener of the save is, and after one of a
-     * listener the listeners after it are not. A caller that must learn the commit then passes
+     * index is still called, but after an exception of a contributor for a newly failing document no listener of the
+     * save is ({@link #subscribe}), and after one of a listener the listeners after it are not. A caller that must
+     * learn the commit then passes
      * a {@link SaveReceipt} ({@link #save(Caller, Attestation, DocumentKey, Map, String, SaveReceipt)}).
      *
      * @param caller          the caller, whose pseudonym names the draft reference, the commit's author and the
@@ -541,8 +543,8 @@ public final class StoreWriter implements AutoCloseable {
      * An exception of the attestation's {@link Attestation#trailers()} propagates unchanged before anything is fetched,
      * written or pushed. An exception of an {@link IndexContributor} or a {@link CommitListener} called after the
      * finalize pushed propagates unchanged as well, in place of the result: the references the finalize pushed stay
-     * pushed; every index is still called, but after an exception of a contributor no listener of the finalize is, and
-     * after one of a listener the listeners after it are not. When {@code main} was pushed and
+     * pushed; every index is still called, but after an exception of a contributor for a newly failing document no
+     * listener of the finalize is ({@link #subscribe}), and after one of a listener the listeners after it are not. When {@code main} was pushed and
      * the push of the version reference failed, the result the exception replaced was {@link StoreOutcome#INCOMPLETE},
      * so only {@code main} is pushed. While the remote lacks the version reference, a later finalize of the same key
      * pushes it on that version commit; when the remote holds the reference at another commit, the later finalize counts
@@ -744,8 +746,9 @@ public final class StoreWriter implements AutoCloseable {
      * {@link StoreIndex} opened over this writer, which refreshes. A fetch that moved no reference still lets an index
      * whose last refresh failed retry it; the listeners are called only for moved references. An exception of an
      * {@link IndexContributor} or a {@link CommitListener} propagates unchanged to the caller; the clone keeps what the
-     * fetch mirrored. Every index is still called, but after an exception of a contributor no listener of the fetch
-     * is, and after one of a listener the listeners after it are not.
+     * fetch mirrored. Every index is still called, but after an exception of a contributor for a newly failing
+     * document no listener of the fetch is ({@link #subscribe}), and after one of a listener the listeners after it
+     * are not.
      *
      * @return {@link StoreOutcome#OK} with the full names of the references of the clone the fetch moved, created or
      *         deleted, sorted, possibly none, never a {@code refs/fetched/} reference; the non-success of reading a
@@ -835,8 +838,10 @@ public final class StoreWriter implements AutoCloseable {
      * new commit of the branch, oldest first, after every save or finalize this writer pushed onto it and after every
      * fetch of this writer that moved it, on the thread of that operation, once it released every lock of the store
      * and every index over this writer was called. When an {@link IndexContributor} threw, an index may not hold the
-     * commit when the listener is called: an index whose refresh threw keeps its previous state until a later save, finalize or fetch
-     * refreshes it, and the document the contributor threw on keeps its previous entry while its content is unchanged.
+     * commit when the listener is called: an index whose refresh threw keeps its previous state until a later save,
+     * finalize or fetch refreshes it, and the document the contributor threw on keeps its previous entry until its
+     * content changes or a retry completes, the contributor being called for it again, once, with every new commit of
+     * its source.
      * The subscription starts at the tip the branch has in the clone
      * now, or at the tip of every branch of the clone when the branch does not exist yet; every commit reachable from
      * the branch and not from that start is delivered once, whatever order the events of concurrent operations arrive
@@ -850,7 +855,10 @@ public final class StoreWriter implements AutoCloseable {
      * subscription whose listener was not called, because another listener or an {@link IndexContributor} threw,
      * receives the commit with a later save, finalize or fetch of this writer that moves a reference, whichever branch
      * it moves, also one another listener makes from within its call; each other listener whose call an exception
-     * leaves and each document whose contributor newly fails can delay it by at most one such operation. An operation a
+     * leaves and each document whose contributor newly fails can delay it by at most one such operation, and a document
+     * whose contributor threw before delays it no further: an operation whose index refresh ends at such a document
+     * calls the listeners before that exception reaches its caller, an exception of a listener then being added to it
+     * as suppressed. An operation a
      * listener makes from within its call can call other listeners, those of the branches it moves and those it catches
      * up, but no listener whose call is in progress on that thread; an exception one of them throws ends that operation
      * and, unless the calling listener handles it, the calling listener's call, which then counts as a call left by an

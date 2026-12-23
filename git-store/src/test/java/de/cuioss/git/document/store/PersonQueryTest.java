@@ -25,19 +25,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 
-import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * The query record of the person search (GDR-STORE-24) and the search contract every person directory keeps
- * (GDR-STORE-22): the criteria and the factories that set them, the rendering without the text (GDR-NFR-3), and a
- * provider over another source that answers a criterion it cannot evaluate as {@link StoreOutcome#NOT_SUPPORTED}.
+ * The query record of the person search (GDR-STORE-24): the criteria and the factories that set them, the rendering
+ * without the text (GDR-NFR-3), and what the record gives a finder to refuse a malformed criterion with
+ * (GDR-STORE-22). The refusals themselves are a finder's: those of the provider {@code git} are tested in
+ * {@code git-directory}.
  */
 @EnableGeneratorController
 @DisplayName("PersonQuery (GDR-STORE-24)")
@@ -137,41 +138,25 @@ class PersonQueryTest {
                 () -> assertTrue(PersonQuery.all().toString().contains("text=none"), "or that none is"));
     }
 
+    /**
+     * The record checks no text and no reference, so a finder refuses a malformed one as a result with its position
+     * (GDR-STORE-22): the query holds a blank text and a tag that is no reference as given, and its tag criteria give
+     * the position a finder names in the detail of its refusal.
+     */
     @Test
-    @DisplayName("GDR-STORE-24: a provider answers a criterion it cannot evaluate as NOT_SUPPORTED, never as nobody")
-    void providerAnswersNotSupported() {
-        PersonDirectory directory = new TestPersonDirectory();
-        Finder<PersonEntry.Member, PersonQuery> finder = directory;
+    @DisplayName("GDR-STORE-22: the query holds a malformed criterion as given and gives the position a finder refuses it at")
+    void holdsAMalformedCriterionAsGiven() {
+        var blank = " ";
+        var noReference = word();
 
-        var unbound = finder.find(PersonQuery.all().withBinding(PersonQuery.Binding.UNBOUND));
-        var all = finder.find(PersonQuery.all());
+        var query = PersonQuery.text(blank).withTags(TagCriteria.allOf("company:gip").andAnyOf(noReference));
 
         assertAll(
-                () -> assertEquals(StoreOutcome.NOT_SUPPORTED, unbound.outcome(), "unbound entries are unknown to it"),
-                () -> assertEquals(TestPersonDirectory.NO_UNBOUND_ENTRIES, unbound.detail(), "the criterion"),
-                () -> assertEquals(List.of(), all.value(), "a search it can evaluate has a result"),
-                () -> assertEquals(new StoreResult.PassedOn(GitOutcome.NOT_FOUND),
-                        directory.image(word()).outcome(), "a lookup stays a lookup"),
-                () -> assertThrows(NullPointerException.class, () -> finder.find(null), "a missing query"));
-    }
-
-    @Test
-    @DisplayName("GDR-STORE-22: a provider refuses a malformed criterion as MALFORMED naming its position, never as nobody")
-    void providerRefusesMalformedCriteria() {
-        Finder<PersonEntry.Member, PersonQuery> finder = new TestPersonDirectory();
-        var tag = word();
-
-        var blank = finder.find(PersonQuery.text(" "));
-        var noReference = finder.find(PersonQuery.tags(TagCriteria.allOf("company:gip").andAnyOf(tag)));
-        var wellFormed = finder.find(PersonQuery.text(word()).withTags(TagCriteria.allOf("company:gip")));
-
-        assertAll(
-                () -> assertEquals(StoreOutcome.MALFORMED, blank.outcome(), "a blank text"),
-                () -> assertEquals("text: blank", blank.detail(), "its position"),
-                () -> assertEquals(StoreOutcome.MALFORMED, noReference.outcome(), "a tag that is no reference"),
-                () -> assertEquals("tags.anyOf[0]: not of the form <catalog>:<id>", noReference.detail(),
-                        "its position, never its value"),
-                () -> assertFalse(String.valueOf(noReference).contains(tag), "the value is in no rendering"),
-                () -> assertEquals(List.of(), wellFormed.value(), "well-formed criteria have a result"));
+                () -> assertEquals(blank, query.text(), "a blank text is held, for the finder to refuse"),
+                () -> assertEquals(List.of(noReference), query.tags().anyOf(),
+                        "a tag that is no reference is held as given"),
+                () -> assertEquals(Optional.of("anyOf[0]"),
+                        query.tags().firstPosition(reference -> !TagCriteria.isReference(reference)),
+                        "its position, which the detail of the refusal names, never its value"));
     }
 }

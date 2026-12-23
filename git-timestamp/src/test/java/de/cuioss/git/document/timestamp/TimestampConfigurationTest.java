@@ -396,7 +396,7 @@ class TimestampConfigurationTest {
         texts.add(String.valueOf(refused.detail()));
         texts.add(read.toString());
         texts.add(refused.toString());
-        for (LogRecord logRecord : TestLoggerFactory.getTestHandler().getRecords()) {
+        for (LogRecord logRecord : List.copyOf(TestLoggerFactory.getTestHandler().getRecords())) {
             texts.add(String.valueOf(logRecord.getMessage()));
         }
         assertTrue(texts.stream().noneMatch(text -> text.contains(token)), () -> "texts without the token: " + texts);

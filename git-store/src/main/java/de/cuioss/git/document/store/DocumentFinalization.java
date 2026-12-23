@@ -168,8 +168,9 @@ import org.jspecify.annotations.Nullable;
  * placed on {@code main} and its pushed version reference are emitted to the {@link StoreEvents} of the writer, so the
  * index refreshes (GDR-STORE-9). An exception of an {@link IndexContributor} or a {@link CommitListener} called by that
  * emission propagates unchanged to the caller of the finalize, whose result is then not returned; what the finalize
- * pushed stays pushed; every index is still called, but after an exception of a contributor no listener is, and after
- * one of a listener the listeners after it are not ({@link StoreEvents}, GDR-STORE-10). The caller's
+ * pushed stays pushed; every index is still called, but after an exception of a contributor for a newly failing
+ * document no listener is, and after one of a listener the listeners after it are not ({@link StoreEvents},
+ * GDR-STORE-10). The caller's
  * {@link SaveReceipt} holds what was pushed all the same: the key is recorded before anything is fetched, the version
  * commit as soon as {@code main} holds it, before the version reference is pushed, so also for an
  * {@link StoreOutcome#INCOMPLETE} finalize, and the {@link Version} of a complete finalize before the emission.
