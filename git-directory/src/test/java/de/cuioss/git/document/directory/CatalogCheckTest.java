@@ -526,7 +526,7 @@ class CatalogCheckTest {
         assertAll(
                 () -> assertRefused(repairedAlone),
                 () -> assertTrue(refusedLog.stream().anyMatch(message -> message.contains("the file "
-                        + CatalogSnapshot.TEAMS + ": entries[3].tags[0]: no entry of its tag catalog")),
+                                + CatalogSnapshot.TEAMS + ": entries[3].tags[0]: no entry of its tag catalog")),
                         () -> "the unchanged catalog is logged with the position of its tag: " + refusedLog),
                 () -> assertTrue(refusedLog.stream().noneMatch(message -> message.contains("nowhere")),
                         "and never the tag"),
