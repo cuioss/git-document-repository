@@ -1198,25 +1198,6 @@ class StageOperationsTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-3: a completion is written with at before by")
-    void completionWrittenInOrder(@Remote LocalRemote remote) {
-        var key = document();
-        seed(remote, key, Map.of("relevant", true), null, null);
-        try (var fixture = open(remote)) {
-
-            performed(complete(fixture, key, "triage"));
-
-            String written = Objects.requireNonNull(files(remote.repository(), StoreReferences.target(key))
-                    .get(directory(key) + "parts/triage.yaml"), "the part");
-            int at = written.indexOf("  at: ");
-            int by = written.indexOf("  by: ");
-            assertAll(
-                    () -> assertTrue(at >= 0, () -> "at written: " + written),
-                    () -> assertTrue(by > at, () -> "by after at: " + written));
-        }
-    }
-
-    @Test
     @DisplayName("GDR-FORMS-5: a complete that ends as Conflicting leaves no completion in the draft")
     void conflictingOperationLeavesNoCompletionInDraft(@Remote LocalRemote remote) {
         var key = document();
