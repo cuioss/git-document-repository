@@ -437,6 +437,19 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:825-
   changed in the night and counts half afterwards, so the cost of this run is not comparable; the next Fable run is read
   under the new counting and is the first usable figure.
 
+- 2026-12-23 — **handle-open: two items decided by the orchestrator** (threshold 90, the knob).
+  (1) *The `quality-gate` defect is retired* (confidence 96): `architecture resolve --command quality-gate` answers
+  `verify -Ppre-commit` for the root module, `git-core`, `git-store`, `git-forms` and `git-directory` (run 2026-12-23 at
+  `9ec6ac77`); `_needs_profile_enrichment` of plan-marshall 0.1.2313 compares the executables through
+  `_without_canonical_suffix`, the cause found on 2026-12-13. The owner's decision of 2026-12-13 stays. Follow-ups, not
+  done: the paragraph in `CLAUDE.md` (:36-43) that says the command resolves to plain `verify` (a repository change, on the
+  operator's word), and the matching sentence in the staged specs (at the next `cleanup`; harmless until then).
+  (2) *The Audit Notary read owed by PLAN-07 is done* (confidence 94), at `cuioss/Audit-Notary` `82b73a8`: no caller writes
+  between `login` and `create`/`bind`. The application uses `git-core` and `git-store` for reading only
+  (`RepositoryService.java:13-18,42`), has no person directory yet (`SessionResource.java`), and AUN-DIR-2
+  (`doc/specification/directory.adoc:46-48`) and `authentication-and-identity.adoc` refuse every other request until the
+  entry is saved. No follow-up.
+
 ## Open Defects
 
 Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1247-1332`.
@@ -473,11 +486,11 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1247
   `review-gate` counts 0 review-body findings where the runs handled 3, 4 and 7 (#184/#186, #206, #208; CodeRabbit's
   `actionable-findings-layout:v1` is not parsed). Reconcile by re-reading `review-gate` and the PR. (history.md:1288-1311)
   [keep: open_item — recurs for every landing until the lane and the gate record them]
-- **`quality-gate` does not run `verify -Ppre-commit`:** `architecture resolve --command quality-gate` gives plain
+- **`quality-gate` does not run `verify -Ppre-commit`** (**decided 2026-12-23, retired**: fixed in plan-marshall
+  0.1.2313, see Decisions, handle-open 2026-12-23 (1)): `architecture resolve --command quality-gate` gives plain
   `verify`; owner 2026-12-13: `verify -Ppre-commit` stays the gate. Root cause in manage-architecture
   `_needs_profile_enrichment`; filed as `libraries-iteration-2-012` (PR #2131). Until fixed, staged specs carry "run
   `verify -Ppre-commit` explicitly as the last task". (history.md:1313-1331)
-  [keep: open_item — plan-marshall defect; retire when the resolver returns the profile, then drop the spec lines]
 - Closed: plan-marshall's uncommitted ledger messages, carried by its #2171 (history.md:1286); nothing open from the first
   epic (history.md:1287).
 
@@ -514,10 +527,10 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1333
   list while a mock-server thread logs (`Rfc3161ObtainTest.java:151-153`); `AGENTS.md` asks for `List.copyOf`. No plan
   claims `git-timestamp` tests. (history.md:1428-1432)
   [keep: open_item — retire when a plan copies the list]
-- **PLAN-07 beyond its spec:** answered "all ok" 2026-12-21. Owed: the read of Audit Notary's application flow for the
+- **PLAN-07 beyond its spec** (**decided 2026-12-23, retired**: the read is done, see Decisions, handle-open 2026-12-23
+  (2)): answered "all ok" 2026-12-21. Owed: the read of Audit Notary's application flow for the
   refusal of `pseudonym` without an entry (a caller writing between `login` and `create`/`bind` breaks).
   (history.md:1434-1447)
-  [keep: owed_outside — the Audit Notary read of point (4)]
 - Closed: archived pointers (history.md:1335-1337, 1352, 1378, 1384-1386); the change requests of pm-mcp-core's client plan, shipped by PLAN-25
   #199 (history.md:1338-1351); PLAN-17 index failure handling and the lock-order cycle, fixed by #204, follow-on PLAN-28
   (history.md:1411-1427); the pm-mcp-core credential on `GitFetchCommitInput`, shipped as deliverable 7 of PLAN-25 #199
