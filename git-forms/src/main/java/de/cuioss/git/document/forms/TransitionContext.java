@@ -178,9 +178,29 @@ final class TransitionContext {
     }
 
     /**
+     * The right the workflow declares for the changes of the content of a document in a state (GDR-FORMS-5).
+     *
+     * @param state a state
+     * @return the right, or {@code null} for a state that stays open to every caller
+     */
+    @Nullable String stateRight(String state) {
+        return definition.workflow().right(state).orElse(null);
+    }
+
+    /**
+     * The transitions of the workflow of the kind that leave a state.
+     *
+     * @param state a state
+     * @return the transitions whose {@code from} is the state, in the order of the workflow file
+     */
+    List<Transition> transitionsFrom(String state) {
+        return definition.workflow().transitions(state);
+    }
+
+    /**
      * Looks a transition of the workflow of the kind up.
      *
-     * @param name  the name of the transition
+     * @param name  the id of the transition
      * @param state the current state of the document or entry
      * @return the transition, see {@link Workflow#transition(String, String)}
      */
@@ -189,11 +209,11 @@ final class TransitionContext {
     }
 
     /**
-     * Finds the transition on {@code finalize} that a retry resumes (GDR-FORMS-5): a transition of that name whose
+     * Finds the transition on {@code finalize} that a retry resumes (GDR-FORMS-5): a transition of that id whose
      * {@code from} is not the current state, but whose mechanism is {@code finalize} and whose {@code to} is the current
      * state, as after a finalize transition whose save succeeded and whose finalize did not.
      *
-     * @param name  the name of the transition
+     * @param name  the id of the transition
      * @param state the current state of the document or entry
      * @return the transition, or empty when the workflow has no such transition
      */

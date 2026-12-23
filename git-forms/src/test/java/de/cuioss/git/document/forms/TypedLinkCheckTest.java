@@ -450,10 +450,10 @@ class TypedLinkCheckTest {
     private static final String SELF_LOOP_WORKFLOW = """
             states: [draft, review, approved]
             transitions:
-              - { name: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
-              - { name: submit,  from: draft,  to: review,   mechanism: save }
-              - { name: keep,    from: review, to: review,   mechanism: save }
-              - { name: approve, from: review, to: approved, mechanism: finalize }
+              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
+              - { id: submit,  from: draft,  to: review,   mechanism: save }
+              - { id: keep,    from: review, to: review,   mechanism: save }
+              - { id: approve, from: review, to: approved, mechanism: finalize }
             """;
 
     /**

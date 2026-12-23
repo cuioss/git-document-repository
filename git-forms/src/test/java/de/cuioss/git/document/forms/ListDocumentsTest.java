@@ -114,14 +114,14 @@ class ListDocumentsTest {
     private static final String APPROVAL = """
             states: [draft, review, approved]
             transitions:
-              - { name: submit,  from: draft,  to: review,   mechanism: save }
-              - { name: approve, from: review, to: approved, mechanism: finalize }
+              - { id: submit,  from: draft,  to: review,   mechanism: save }
+              - { id: approve, from: review, to: approved, mechanism: finalize }
             """;
 
     private static final String RISK_WORKFLOW = """
             states: [open, closed]
             transitions:
-              - { name: close, from: open, to: closed, mechanism: save }
+              - { id: close, from: open, to: closed, mechanism: save }
             """;
 
     /** A ULID whose first ten characters encode 2016-07-30T23:54:10.259Z, the example of the ULID specification. */

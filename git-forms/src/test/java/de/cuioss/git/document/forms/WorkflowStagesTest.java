@@ -54,7 +54,7 @@ class WorkflowStagesTest {
     private static final String HEAD = """
             states: [draft, review]
             transitions:
-              - { name: submit, from: draft, to: review, mechanism: save }
+              - { id: submit, from: draft, to: review, mechanism: save }
             """;
 
     /** A schema with the split parts {@code triage} and {@code assessment} and the plain object {@code notes}. */
@@ -109,7 +109,7 @@ class WorkflowStagesTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: stages are read with every key, and verify-identity defaults to false")
+    @DisplayName("GDR-FORMS-5: stages are read with every key; step-up defaults to false and right to none")
     void stagesRead() {
         var workflow = workflow("""
                 stages:
@@ -119,16 +119,18 @@ class WorkflowStagesTest {
                     after: [triage]
                     when: { field: /triage/relevant, equals: true }
                     narrative: [assessment-notes]
-                    complete: { verify-identity: true }
-                    reopen: {}
+                    complete: { step-up: true }
+                    reopen: { right: reopen-stage, x-label: kept for the application }
                 """);
 
         assertAll(
                 () -> assertEquals(List.of(
-                        new Stage("triage", "triage", List.of(), null, List.of(), false, false),
+                        new Stage("triage", "triage", List.of(), null, List.of(), Stage.Requirements.NONE,
+                                Stage.Requirements.NONE),
                         new Stage("assessment", "assessment", List.of("triage"),
-                                new Condition.Equals("/triage/relevant", true), List.of("assessment-notes"), true,
-                                false)), workflow.stages(), "the stages, the defaults false"),
+                                new Condition.Equals("/triage/relevant", true), List.of("assessment-notes"),
+                                new Stage.Requirements(true, null), new Stage.Requirements(false, "reopen-stage"))),
+                        workflow.stages(), "the stages, the defaults false and no right"),
                 () -> assertEquals(List.of(), Workflow.defaultWorkflow().stages(), "no stages by default"));
     }
 
@@ -157,10 +159,14 @@ class WorkflowStagesTest {
                         "stages[0].narrative[0]: not a name segment"),
                 Arguments.of("stages: [{ name: a, part: triage, narrative: [a/b] }]",
                         "stages[0].narrative[0]: not a name segment"),
-                Arguments.of("stages: [{ name: a, part: triage, complete: { verify-identity: yes } }]",
-                        "stages[0].complete.verify-identity: not a boolean"),
-                Arguments.of("stages: [{ name: a, part: triage, reopen: { step-up: true } }]",
+                Arguments.of("stages: [{ name: a, part: triage, complete: { step-up: yes } }]",
+                        "stages[0].complete.step-up: not a boolean"),
+                Arguments.of("stages: [{ name: a, part: triage, reopen: { verify-identity: true } }]",
                         "stages[0].reopen: unknown key"),
+                Arguments.of("stages: [{ name: a, part: triage, reopen: { right: \" \" } }]",
+                        "stages[0].reopen.right: not a non-blank string"),
+                Arguments.of("stages: [{ name: a b, part: triage }]",
+                        "stages[0].name: whitespace, a control character or more than 255 characters"),
                 Arguments.of("stages: [{ name: a, part: triage, complete: true }]",
                         "stages[0].complete: not a mapping"));
     }

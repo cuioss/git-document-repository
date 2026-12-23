@@ -24,7 +24,8 @@ import java.util.Objects;
  * {@link #defaultSubject}; a finalize subject is reserved for a finalize ({@value #FINALIZE_SUBJECT}); the trailers
  * follow the subject ({@link IdentityTrailers#append}).
  *
- * @param identity the checked trailers of the caller's attestation and whether it was marked as verified
+ * @param identity the checked trailers of the caller's attestation, whether it was marked as verified and the
+ *                 trailer of the operation it names
  * @param message  the commit message, before the trailers
  */
 record SaveMessage(IdentityTrailers.Checked identity, String message) {
@@ -64,7 +65,7 @@ record SaveMessage(IdentityTrailers.Checked identity, String message) {
         if (isReservedSubject(target, key, subject)) {
             return StoreResult.of(StoreOutcome.MALFORMED, FINALIZE_SUBJECT);
         }
-        return IdentityTrailers.append(subject, pseudonym, identity.trailers(), identity.verified());
+        return IdentityTrailers.append(subject, pseudonym, identity);
     }
 
     /**

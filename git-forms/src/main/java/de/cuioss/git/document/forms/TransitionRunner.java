@@ -16,7 +16,10 @@
 package de.cuioss.git.document.forms;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -44,13 +47,16 @@ import org.jspecify.annotations.Nullable;
  * transition on {@code finalize} of that name whose {@code to} is the current state, checked after a fetch of the
  * writer, so the clone mirrors the remote's versions, and only when no version holds the saved tip,
  * {@link TransitionContext#tipWithoutVersion}, and its state was entered from the transition's {@code from},
- * {@link TransitionContext#enteredFrom}), the one call of the {@link IdentityVerifier} for a transition that requires
+ * {@link TransitionContext#enteredFrom}), the calls of the {@link AccessCheck} for the rights the workflow declares
+ * ({@link AccessGate}: the right of the transition, and the right of the current state when the call carries edits),
+ * before the verifier, the one call of the {@link IdentityVerifier} for a transition that requires
  * verification, before anything is written and outside every lock of the store, for a resumed finalize before the
  * fetch and never a second time, and the mechanism through {@link TransitionSave}, which checks the saved tip of a
  * resumed finalize as a finalize checks its data, {@code required} included, before it finalizes it. It runs a
  * {@code complete} or {@code reopen} of a stage the same way ({@link #operate}): the current state, the lookup of the
- * stage, the one call of the verifier when the stage requires it for the operation, and the save of the self-loop of the
- * current state. Every result is logged as
+ * stage, the rights of the operation and of the state, the one call of the verifier when the stage requires it for
+ * the operation, and the save of the self-loop of the current state. {@link #possible} answers what a caller may do
+ * in the current state without doing it. Every result of a transition or stage operation is logged as
  * {@code GIT_FORMS-2} or {@code GIT_FORMS-3} with the mechanism and the commit id or the name of the outcome only,
  * under the logger of {@link DocumentTransitions}.
  */
@@ -65,6 +71,7 @@ final class TransitionRunner {
     private final TransitionContext context;
     private final TransitionSave save;
     private final @Nullable IdentityVerifier verifier;
+    private final AccessGate gate;
 
     /**
      * Creates the run of the transitions of a kind.
@@ -76,14 +83,16 @@ final class TransitionRunner {
      * @param persons    the person directory that decides about a newly entered person field (GDR-FORMS-13)
      * @param verifier   the verification of the identity of the user, {@code null} only when no transition of the
      *                   workflow requires it
+     * @param access     the check of the rights the workflow declares, {@code null} only when it declares none
      * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout})
      */
     TransitionRunner(StoreWriter writer, Repository repository, Definition definition, LinkTargets links,
-            PersonDirectory persons, @Nullable IdentityVerifier verifier) {
+            PersonDirectory persons, @Nullable IdentityVerifier verifier, @Nullable AccessCheck access) {
         this.writer = writer;
         this.context = new TransitionContext(repository, definition, links, persons);
         this.save = new TransitionSave(writer, context);
         this.verifier = verifier;
+        this.gate = new AccessGate(access);
     }
 
     /**
@@ -99,7 +108,7 @@ final class TransitionRunner {
      * @param caller      the caller
      * @param attestation what the caller attests about themselves
      * @param key         the document or entry
-     * @param transition  the name of the transition
+     * @param transition  the id of the transition
      * @param change      the edits, the expected blob ids and the message of the call
      * @param receipt     the receipt of the call, passed to the save and the finalize of the mechanism
      * @return the result of the transition, logged
@@ -132,7 +141,8 @@ final class TransitionRunner {
         }
         String state = Objects.requireNonNull(current.value());
         FormsResult<Transition> found = context.transition(transition, state);
-        Resolution resolution = found.isOk() ? new Allowed(Objects.requireNonNull(found.value()), null, false)
+        Resolution resolution = found.isOk()
+                ? admit(invocation, Objects.requireNonNull(found.value()), rightForEdits(change, state))
                 : resume(invocation, documentPath, transition, state, found);
         return switch (resolution) {
             case Ended(String mechanism, Result ended) -> report(mechanism, ended);
@@ -143,8 +153,9 @@ final class TransitionRunner {
     /**
      * Runs a {@code complete} or {@code reopen} of a stage (GDR-FORMS-5), see {@link DocumentTransitions#complete} and
      * {@link DocumentTransitions#reopen}: the current state, the lookup of the stage, a stage the workflow does not have
-     * refused as {@link FormsOutcome#TRANSITION_REFUSED}, the one call of the verifier when the stage declares
-     * {@code verify-identity} for the operation, before anything is written, then the save of the self-loop of the
+     * refused as {@link FormsOutcome#TRANSITION_REFUSED}, the rights of the operation and, for a call with edits, of
+     * the current state ({@link AccessGate}), the one call of the verifier when the stage declares
+     * {@code step-up} for the operation, before anything is written, then the save of the self-loop of the
      * current state on {@code save} named after the operation, whose step writes the part of the stage. The pseudonym
      * of the caller is resolved once and the attestation frozen and checked right after it, before the verifier, as
      * for {@link #perform}. Logged with the mechanism {@code save}.
@@ -187,9 +198,15 @@ final class TransitionRunner {
         }
         Stage stage = found.get();
         String state = Objects.requireNonNull(current.value());
-        boolean verify = operation.verifyIdentity(stage);
-        var selfLoop = new Transition(operation.label(), state, state, Mechanism.SAVE, verify);
+        Stage.Requirements required = operation.requirements(stage);
+        boolean verify = required.stepUp();
+        var selfLoop = new Transition(operation.label(), state, state, Mechanism.SAVE, verify, required.right());
         String mechanism = Mechanism.SAVE.fileName();
+        Optional<FormsResult<Boolean>> denied = gate.refusal(pseudonym, key, required.right(),
+                rightForEdits(change, state));
+        if (denied.isPresent()) {
+            return report(mechanism, TransitionOutcomes.notPerformed(denied.get()));
+        }
         if (verify) {
             @Nullable Result refusal = verify(new VerificationRequest(attestation, pseudonym, key, selfLoop,
                     stage.name()));
@@ -200,6 +217,96 @@ final class TransitionRunner {
         var call = new TransitionCall(caller.expecting(pseudonym), pseudonym, Objects.requireNonNull(frozen.value()),
                 verify, key, selfLoop, change, documentPath, new TransitionCall.StageOperation(operation, stage), Instant.now());
         return report(mechanism, save.perform(call, receipt));
+    }
+
+    /**
+     * Answers what a caller may do with a document or entry in its current state, see
+     * {@link DocumentTransitions#possible}: the pseudonym of the caller, the current state, then one call of the
+     * {@link AccessCheck} per distinct right, first the right of the state, then the rights of the transitions that
+     * leave the state, in the order of the workflow file. Nothing is written, fetched or logged.
+     *
+     * @param caller the caller
+     * @param key    the document or entry
+     * @return the transitions of the current state and whether the caller may edit, or the non-success
+     * @throws IllegalArgumentException if the key is not of the collection of the kind
+     */
+    FormsResult<PossibleTransitions> possible(Caller caller, DocumentKey key) {
+        context.requireCollection(key);
+        StoreResult<String> resolved = writer.pseudonym(caller);
+        if (!resolved.isOk()) {
+            return FormsResult.passOn(resolved);
+        }
+        String pseudonym = Objects.requireNonNull(resolved.value());
+        FormsResult<String> current;
+        try {
+            current = context.currentState(key, context.documentPath(key));
+        } catch (ReadFailure e) {
+            Result failed = TransitionOutcomes.readFailed(e);
+            return new FormsResult<>(failed.outcome(), null, failed.detail().orElseThrow());
+        }
+        if (!current.isOk()) {
+            return new FormsResult<>(current.outcome(), null, current.detail());
+        }
+        String state = Objects.requireNonNull(current.value());
+        Map<String, Boolean> decided = new HashMap<>();
+        FormsResult<Boolean> editable = held(decided, pseudonym, key, context.stateRight(state));
+        if (!editable.isOk()) {
+            return new FormsResult<>(editable.outcome(), null, editable.detail());
+        }
+        List<PossibleTransitions.Entry> entries = new ArrayList<>();
+        for (Transition transition : context.transitionsFrom(state)) {
+            FormsResult<Boolean> granted = held(decided, pseudonym, key, transition.right());
+            if (!granted.isOk()) {
+                return new FormsResult<>(granted.outcome(), null, granted.detail());
+            }
+            entries.add(new PossibleTransitions.Entry(transition.id(), transition.to(), transition.right(),
+                    transition.stepUp(), transition.mechanism() == Mechanism.FINALIZE,
+                    Boolean.TRUE.equals(granted.value())));
+        }
+        return FormsResult.ok(new PossibleTransitions(state, Boolean.TRUE.equals(editable.value()), entries));
+    }
+
+    /** Asks for a right once per query: a right already decided is answered from the decisions of the query. */
+    private FormsResult<Boolean> held(Map<String, Boolean> decided, String pseudonym, DocumentKey key,
+            @Nullable String right) {
+        @Nullable Boolean known = right == null ? null : decided.get(right);
+        if (known != null) {
+            return FormsResult.ok(known);
+        }
+        FormsResult<Boolean> asked = gate.holds(pseudonym, key, right);
+        if (right != null && asked.isOk()) {
+            decided.put(right, Boolean.TRUE.equals(asked.value()));
+        }
+        return asked;
+    }
+
+    /**
+     * The right of the current state a call needs (GDR-FORMS-5): the right the state declares when the call carries
+     * edits of the caller, which change the content of the document in that state; none for a call without edits.
+     *
+     * @param change the edits of the call
+     * @param state  the current state
+     * @return the right, or {@code null} when the call carries no edits or the state declares none
+     */
+    private @Nullable String rightForEdits(Change change, String state) {
+        return change.edits().isEmpty() ? null : context.stateRight(state);
+    }
+
+    /**
+     * Asks the rights of a transition found in the current state: its own right, then the right of the state when
+     * the call carries edits.
+     *
+     * @param invocation the caller, its pseudonym and the key of the call
+     * @param found      the transition
+     * @param stateRight the right of the current state the call needs, or {@code null}
+     * @return {@link Allowed} with the transition, or {@link Ended} with the refusal of the access check, logged with
+     *         the mechanism of the transition
+     */
+    private Resolution admit(Invocation invocation, Transition found, @Nullable String stateRight) {
+        return gate.refusal(invocation.pseudonym(), invocation.key(), found.right(), stateRight)
+                .<Resolution>map(denied -> new Ended(found.mechanism().fileName(),
+                        TransitionOutcomes.notPerformed(denied)))
+                .orElseGet(() -> new Allowed(found, null, false));
     }
 
     /**
@@ -235,8 +342,8 @@ final class TransitionRunner {
     /**
      * A result that ends the transition before its mechanism runs.
      *
-     * @param mechanism the mechanism named in the log: {@code none}, or that of a resumed finalize whose identity
-     *                  verification ended it
+     * @param mechanism the mechanism named in the log: {@code none}, or that of a transition whose access check
+     *                  or whose identity verification, as that of a resumed finalize, ended it
      * @param result    the result
      */
     private record Ended(String mechanism, Result result) implements Resolution {
@@ -248,19 +355,21 @@ final class TransitionRunner {
 
     /**
      * Looks up the resumption of a finalize transition whose finalize did not complete, for a transition not found in
-     * the current state: the resumable finalize transition, then its identity verification when it requires one,
+     * the current state: the resumable finalize transition, then its right, which a resumed finalize needs as the
+     * finalize did (the right of the state is not asked, since a resumed finalize takes no edits), then its identity
+     * verification when it requires one,
      * before the fetch and before anything is written, then a fetch of the writer, so the clone mirrors the remote's
      * versions, then the saved tip no version holds, whose state was entered from the transition's {@code from}.
      *
      * @param caller       the caller, its pseudonym, the attestation and the key of the call, without a transition yet
      * @param documentPath the path of its document file
-     * @param transition   the name of the transition
+     * @param transition   the id of the transition
      * @param state        the current state
      * @param found        the failed lookup of the transition in the current state
      * @return {@link Allowed} with the finalize transition, the tip without a version and whether it was verified;
      *         otherwise {@link Ended} with the lookup failure when no finalize transition of that name leads to the
      *         state, no tip without a version exists or its state was not entered from {@code from}, the refusal of the
-     *         verification, the passed-on failure of the fetch or of the history, the failed state read of the file of
+     *         access check or of the verification, the passed-on failure of the fetch or of the history, the failed state read of the file of
      *         the tip or of an older revision of it ({@link TransitionStep#readState}), checked before the entering of
      *         the state, or the read failure of the clone
      */
@@ -271,8 +380,13 @@ final class TransitionRunner {
             return new Ended(TransitionOutcomes.notPerformed(found));
         }
         Transition finalizing = resumable.get();
+        Optional<FormsResult<Boolean>> denied = gate.refusal(caller.pseudonym(), caller.key(), finalizing.right(),
+                null);
+        if (denied.isPresent()) {
+            return new Ended(finalizing.mechanism().fileName(), TransitionOutcomes.notPerformed(denied.get()));
+        }
         boolean verified = false;
-        if (finalizing.verifyIdentity()) {
+        if (finalizing.stepUp()) {
             @Nullable Result refusal = verify(new VerificationRequest(caller.attestation(), caller.pseudonym(),
                     caller.key(), finalizing, null));
             if (refusal != null) {
@@ -324,7 +438,7 @@ final class TransitionRunner {
         String mechanism = allowed.mechanism().fileName();
         boolean verified = resolution.verified();
         DocumentKey key = invocation.key();
-        if (allowed.verifyIdentity() && !verified) {
+        if (allowed.stepUp() && !verified) {
             @Nullable Result refusal = verify(new VerificationRequest(invocation.attestation(),
                     invocation.pseudonym(), key, allowed, null));
             if (refusal != null) {

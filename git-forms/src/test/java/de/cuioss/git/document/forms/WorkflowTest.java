@@ -98,12 +98,12 @@ class WorkflowTest {
                             "the states"),
                     () -> assertEquals("draft", workflow.initialState(), "the first state is the initial state"),
                     () -> assertEquals(List.of(
-                                    new Transition("edit", "draft", "draft", Mechanism.INTERMEDIATE_SAVE, false),
-                                    new Transition("submit", "draft", "review", Mechanism.SAVE, false),
-                                    new Transition("approve", "review", "approved", Mechanism.FINALIZE, true),
-                                    new Transition("rework", "review", "draft", Mechanism.SAVE, false),
-                                    new Transition("revise", "approved", "draft", Mechanism.SAVE, false),
-                                    new Transition("supersede", "approved", "superseded", Mechanism.FINALIZE, true)),
+                                    new Transition("edit", "draft", "draft", Mechanism.INTERMEDIATE_SAVE, false, null),
+                                    new Transition("submit", "draft", "review", Mechanism.SAVE, false, null),
+                                    new Transition("approve", "review", "approved", Mechanism.FINALIZE, true, null),
+                                    new Transition("rework", "review", "draft", Mechanism.SAVE, false, null),
+                                    new Transition("revise", "approved", "draft", Mechanism.SAVE, false, null),
+                                    new Transition("supersede", "approved", "superseded", Mechanism.FINALIZE, true, null)),
                             workflow.transitions(), "the transitions with their mechanisms and identity verification"));
         }
 
@@ -123,7 +123,7 @@ class WorkflowTest {
 
             assertAll(
                     () -> assertEquals(FormsResult.ok(new Transition("submit", "draft", "review", Mechanism.SAVE,
-                            false)), workflow.transition("submit", "draft"), "allowed"),
+                            false, null)), workflow.transition("submit", "draft"), "allowed"),
                     () -> assertEquals(FormsResult.of(FormsOutcome.TRANSITION_REFUSED,
                                     "transition: not allowed in the current state"), workflow.transition("approve", "draft"),
                             "not from the current state"),
@@ -148,7 +148,7 @@ class WorkflowTest {
             var workflow = workflow("""
                     states: [%1$s, %2$s]
                     transitions:
-                      - { name: %3$s, from: %1$s, to: %2$s, mechanism: finalize }
+                      - { id: %3$s, from: %1$s, to: %2$s, mechanism: finalize }
                     deadlines:
                       - { state: %1$s, within: PT12H }
                       - { state: %2$s, field: %4$s }
@@ -160,7 +160,7 @@ class WorkflowTest {
 
             assertAll(
                     () -> assertEquals(open, workflow.initialState(), "the initial state"),
-                    () -> assertEquals(FormsResult.ok(new Transition(close, open, closed, Mechanism.FINALIZE, true)),
+                    () -> assertEquals(FormsResult.ok(new Transition(close, open, closed, Mechanism.FINALIZE, true, null)),
                             workflow.transition(close, open), "the transition"),
                     () -> assertEquals(List.of(new Deadline(open, new Deadline.Within(Duration.ofHours(12)), null),
                                     new Deadline(closed, new Deadline.DateField(field), null)), workflow.deadlines(),
@@ -178,7 +178,7 @@ class WorkflowTest {
             var template = """
                     states: [%1$s, %2$s]
                     transitions:
-                      - { name: %3$s, from: %1$s, to: %2$s, mechanism: %4$s }
+                      - { id: %3$s, from: %1$s, to: %2$s, mechanism: %4$s }
                     """;
 
             var release = parse(template.formatted(from, to, transition, "release"));
@@ -190,7 +190,7 @@ class WorkflowTest {
                                     PATH + ": transitions[0].mechanism: unknown mechanism")), release,
                             "release is no mechanism"),
                     () -> assertEquals(unknown, release, "refused exactly like an unknown mechanism"),
-                    () -> assertEquals(FormsResult.ok(new Transition(transition, from, to, Mechanism.FINALIZE, true)),
+                    () -> assertEquals(FormsResult.ok(new Transition(transition, from, to, Mechanism.FINALIZE, true, null)),
                             Objects.requireNonNull(finalize.value(), "finalize is read").transition(transition, from),
                             "finalize is accepted"));
         }
@@ -243,7 +243,7 @@ class WorkflowTest {
             String a = name();
             String b = name();
             String t = name();
-            String transition = "{ name: " + t + ", from: " + a + ", to: " + b + ", mechanism: save }";
+            String transition = "{ id: " + t + ", from: " + a + ", to: " + b + ", mechanism: save }";
             String states = "states: [" + a + ", " + b + "]\n";
             return Stream.of(
                     Arguments.of("- " + a, "line 1, column 1: a workflow that is not a mapping"),
@@ -253,29 +253,31 @@ class WorkflowTest {
                     Arguments.of(states + "transitions: []\n" + key() + ": 1", "the root: unknown key"),
                     Arguments.of("states: " + a + "\ntransitions: []", "states: not a list"),
                     Arguments.of("states: []\ntransitions: []", "states: an empty list"),
-                    Arguments.of("states: [" + a + ", 1]\ntransitions: []", "states[1]: not a non-blank string"),
-                    Arguments.of("states: [" + a + ", \" \"]\ntransitions: []", "states[1]: not a non-blank string"),
+                    Arguments.of("states: [" + a + ", 1]\ntransitions: []", "states[1]: neither a non-blank string nor a mapping"),
+                    Arguments.of("states: [" + a + ", \" \"]\ntransitions: []", "states[1]: neither a non-blank string nor a mapping"),
                     Arguments.of("states: [" + a + ", " + a + "]\ntransitions: []", "states[1]: duplicate state"),
                     Arguments.of(states + "transitions: " + a, "transitions: not a list"),
                     Arguments.of(states + "transitions: [" + a + "]", "transitions[0]: not a mapping"),
-                    Arguments.of(states + "transitions: [{ name: " + t + ", from: " + a + ", to: " + b
+                    Arguments.of(states + "transitions: [{ id: " + t + ", from: " + a + ", to: " + b
                             + ", mechanism: save, " + key() + ": 1 }]", "transitions[0]: unknown key"),
                     Arguments.of(states + "transitions: [{ from: " + a + ", to: " + b + ", mechanism: save }]",
-                            "transitions[0].name: missing key"),
-                    Arguments.of(states + "transitions: [{ name: " + t + ", from: " + name() + ", to: " + b
+                            "transitions[0].id: missing key"),
+                    Arguments.of(states + "transitions: [{ id: " + t + ", from: " + name() + ", to: " + b
                             + ", mechanism: save }]", "transitions[0].from: names no state of the workflow"),
-                    Arguments.of(states + "transitions: [{ name: " + t + ", from: " + a + ", to: " + name()
+                    Arguments.of(states + "transitions: [{ id: " + t + ", from: " + a + ", to: " + name()
                             + ", mechanism: save }]", "transitions[0].to: names no state of the workflow"),
-                    Arguments.of(states + "transitions: [{ name: " + t + ", from: " + a + ", to: " + b
+                    Arguments.of(states + "transitions: [{ id: " + t + ", from: " + a + ", to: " + b
                             + ", mechanism: " + name() + " }]", "transitions[0].mechanism: unknown mechanism"),
-                    Arguments.of(states + "transitions: [{ name: " + t + ", from: " + a + ", to: " + b
-                            + ", mechanism: save, verify-identity: \"true\" }]",
-                            "transitions[0].verify-identity: not a boolean"),
-                    Arguments.of(states + "transitions: [{ name: " + t + ", from: " + a + ", to: " + b
-                            + ", mechanism: save, step-up: true }]", "transitions[0]: unknown key"),
+                    Arguments.of(states + "transitions: [{ id: " + t + ", from: " + a + ", to: " + b
+                            + ", mechanism: save, step-up: \"true\" }]",
+                            "transitions[0].step-up: not a boolean"),
+                    Arguments.of(states + "transitions: [{ id: " + t + ", from: " + a + ", to: " + b
+                            + ", mechanism: save, verify-identity: true }]", "transitions[0]: unknown key"),
+                    Arguments.of(states + "transitions: [{ id: " + t + ", name: " + t + ", from: " + a + ", to: " + b
+                            + " }]", "transitions[0]: unknown key"),
                     Arguments.of(states + "transitions: [" + transition + ", " + transition + "]",
-                            "transitions[1].name: duplicate transition name"),
-                    Arguments.of(states + "transitions: [{ name: " + t + ", from: " + a + ", to: " + b
+                            "transitions[1].id: duplicate transition id"),
+                    Arguments.of(states + "transitions: [{ id: " + t + ", from: " + a + ", to: " + b
                             + ", mechanism: intermediate-save }]", "transitions[0].to: an intermediate-save keeps the state"),
                     Arguments.of(states + "transitions: []\ndeadlines: [{ state: " + name() + ", within: P1D }]",
                             "deadlines[0].state: names no state of the workflow"),

@@ -29,13 +29,13 @@ import org.jspecify.annotations.Nullable;
  * The attestation is the one the caller passed to {@link DocumentTransitions#perform},
  * {@link DocumentTransitions#complete} or {@link DocumentTransitions#reopen}, unchanged; an application that implements
  * {@link Attestation} with a type of its own reads its values back from it. For an operation on a stage the transition
- * is the self-loop of the current state on {@link Mechanism#SAVE} named {@code complete} or {@code reopen}, and
+ * is the self-loop of the current state on {@link Mechanism#SAVE} with the id {@code complete} or {@code reopen}, and
  * {@code stage} names the stage. {@code git-forms} interprets none of the components.
  *
  * @param attestation the attestation the caller passed for the transition
  * @param pseudonym   the pseudonym of the author of the transition
  * @param key         the document or entry of the transition, the key the caller passed
- * @param transition  the transition: its name, the state it leaves, the state it enters and its mechanism
+ * @param transition  the transition: its id, the state it leaves, the state it enters, its mechanism and its right
  * @param stage       the name of the stage of a {@code complete} or {@code reopen}; {@code null} for a transition
  * @since 0.1
  */

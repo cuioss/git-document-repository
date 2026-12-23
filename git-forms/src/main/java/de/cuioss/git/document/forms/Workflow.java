@@ -22,6 +22,7 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAmount;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -33,38 +34,57 @@ import java.util.Optional;
 import java.util.Set;
 
 
+import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The workflow of a kind of document (GDR-FORMS-5, GDR-FORMS-7): its states, the allowed transitions between them,
- * each on a mechanism of the store, and its deadlines.
+ * each on a mechanism of the store, and its deadlines. One file serves the library and the application: the library
+ * reads the keys below, and every key that starts with {@code x-} is kept for the application, in the root and in
+ * every mapping of the file; the library accepts such a key with any value and reads none.
  * <p>
- * The workflow file holds the keys {@code states} (a list of state names, the first being the initial state),
- * {@code transitions} (a list of transitions with the keys {@code name}, {@code from}, {@code to}, {@code mechanism}
- * and the optional boolean {@code verify-identity}) and the optional {@code deadlines} (a list of entries with the key
- * {@code state}, exactly one of {@code within}, {@code review-interval} and {@code field}, and the optional condition
- * {@code when} of the condition language, {@link Condition}) and the optional {@code stages}, the stages within a
- * document ({@link Stage}: {@code name}, {@code part}, {@code after}, {@code when}, {@code narrative}, and
- * {@code complete} and {@code reopen}, each with the optional boolean {@code verify-identity}, {@code false} by
- * default). The mechanisms are
- * {@code intermediate-save}, {@code save} and {@code finalize}; without {@code verify-identity} a transition on
- * {@code finalize} requires identity verification and every other does not. The deadlines are evaluated by
- * {@link Deadlines} (GDR-FORMS-6), computed from the index and the history of the state and never stored.
- * {@link #defaultWorkflow()} is the default workflow of GDR-FORMS-5.
+ * The workflow file holds these keys:
+ * <ul>
+ * <li>{@code states}, a list of states. A state is its name, or a mapping with {@code name} and the optional
+ * {@code finalized} (a boolean, {@code false} by default: a transition into the state finalizes), {@code notify}
+ * ({@code <team>/<role>}, the holders of a role in a team a document in that state is brought to; parsed and returned
+ * by {@link #notify(String)}, never interpreted) and {@code right} (the right a caller needs to change the content of
+ * a document in that state, asked through the {@link AccessCheck} of the application, never interpreted).</li>
+ * <li>{@code initial}, optional, the name of the initial state; the first state without it.</li>
+ * <li>{@code transitions}, a list of transitions with the keys {@code id}, unique in the workflow, {@code from},
+ * {@code to} and the optional {@code mechanism}, {@code step-up} (a boolean) and {@code right} (the right a caller
+ * needs to perform the transition). The mechanisms are {@code intermediate-save}, {@code save} and {@code finalize};
+ * without {@code mechanism} a transition into a state marked {@code finalized: true} is on {@code finalize} and every
+ * other on {@code save}. Without {@code step-up} a transition on {@code finalize} requires identity verification and
+ * every other does not. An id that starts with {@value #RESERVED_ID_PREFIX} is reserved for the transitions the
+ * library defines itself.</li>
+ * <li>{@code deadlines}, optional, a list of entries with the key {@code state}, exactly one of {@code within},
+ * {@code review-interval} and {@code field}, and the optional condition {@code when} of the condition language,
+ * {@link Condition}.</li>
+ * <li>{@code stages}, optional, the stages within a document ({@link Stage}: {@code name}, {@code part},
+ * {@code after}, {@code when}, {@code narrative}, and {@code complete} and {@code reopen}, each a mapping with the
+ * optional boolean {@code step-up}, {@code false} by default, and the optional {@code right}).</li>
+ * </ul>
+ * The id of a transition and the name of a stage are written into the commits of the transition and the stage
+ * operation (GDR-FORMS-5), so each is at most {@value #MAX_NAME_LENGTH} characters without whitespace and without a
+ * control character. The deadlines are evaluated by {@link Deadlines} (GDR-FORMS-6), computed from the index and the
+ * history of the state and never stored. {@link #defaultWorkflow()} is the default workflow of GDR-FORMS-5.
  * <p>
  * The file is read as YAML within the JSON data model of ADR-0008 through the reader of the other files of the
  * configuration, with its bounds, and at most {@value #MAX_FILE_BYTES} bytes. A workflow the loader does not accept is
  * the passed-on {@link StoreOutcome#MALFORMED}: a file too large, not UTF-8 or not YAML of the data model, a root that
- * is not a mapping, a missing or unknown key, a value of the wrong type, an empty list of states, a blank or duplicate
- * state, a transition whose {@code from} or {@code to} names no state, a duplicate transition name, an unknown
- * mechanism, a {@code verify-identity} that is not a boolean, a transition on {@code intermediate-save} that declares
- * {@code verify-identity: true} (GDR-FORMS-7) or changes the state, a deadline whose state names no state, a deadline
- * without or with more than one rule, a duration that is not a positive ISO 8601 duration, a {@code field} that is
- * blank, a {@code when} the condition language refuses (malformed, or beyond a bound of {@link Condition}), a
- * duplicate stage name, a part another stage owns, an {@code after} that names no stage, a cycle of {@code after}, and
- * a narrative name that is no name segment.
+ * is not a mapping, a missing key, an unknown key that does not start with {@code x-}, a value of the wrong type, an
+ * empty list of states, a state that is neither a non-blank name nor a mapping, a duplicate state, an {@code initial}
+ * that names no state, a {@code notify} that is not {@code <team>/<role>}, a transition whose {@code from} or
+ * {@code to} names no state, a duplicate transition id, an id with the reserved prefix, an id or a stage name outside
+ * its form, an unknown mechanism, a {@code step-up} or a {@code finalized} that is not a boolean, a transition on
+ * {@code intermediate-save} that declares {@code step-up: true} (GDR-FORMS-7) or changes the state, a deadline whose
+ * state names no state, a deadline without or with more than one rule, a duration that is not a positive ISO 8601
+ * duration, a {@code field} that is blank, a {@code when} the condition language refuses (malformed, or beyond a bound
+ * of {@link Condition}), a duplicate stage name, a part another stage owns, an {@code after} that names no stage, a
+ * cycle of {@code after}, and a narrative name that is no name segment.
  * The detail names the file, the key path, positions counted from 0, and the rule
  * ({@code workflows/approval.yaml: transitions[1].mechanism: unknown mechanism}), or the line and column of the text,
  * never a configured value (GDR-NFR-3). A workflow is immutable and may serve every thread.
@@ -76,14 +96,37 @@ public final class Workflow {
     /** The largest workflow file the loader reads, in bytes (1 MiB), the bound of the other files of the configuration. */
     public static final int MAX_FILE_BYTES = KindConfiguration.MAX_FILE_BYTES;
 
+    /** The prefix of a transition id that is reserved for the transitions the library defines itself. */
+    public static final String RESERVED_ID_PREFIX = "gdr-";
+
+    /** The longest id of a transition and the longest name of a stage, in characters. */
+    public static final int MAX_NAME_LENGTH = 255;
+
+    /** The rule of a key the library does not read and the file does not keep for the application. */
+    private static final String UNKNOWN_KEY = ": unknown key";
+
+    /** The prefix of the keys the file keeps for the application. */
+    private static final String APPLICATION_PREFIX = "x-";
+
+    /** U+202A LEFT-TO-RIGHT EMBEDDING, the first of the bidirectional formatting characters refused in a name. */
+    private static final int BIDI_FIRST = 0x202A;
+
+    /** U+202E RIGHT-TO-LEFT OVERRIDE, the last of the bidirectional formatting characters refused in a name. */
+    private static final int BIDI_LAST = 0x202E;
+
     private static final String STATES = "states";
+    private static final String INITIAL = "initial";
     private static final String TRANSITIONS = "transitions";
     private static final String DEADLINES = "deadlines";
     private static final String NAME = "name";
+    private static final String ID = "id";
     private static final String FROM = "from";
     private static final String TO = "to";
     private static final String MECHANISM = "mechanism";
-    private static final String VERIFY_IDENTITY = "verify-identity";
+    private static final String STEP_UP = "step-up";
+    private static final String RIGHT = "right";
+    private static final String FINALIZED = "finalized";
+    private static final String NOTIFY = "notify";
     private static final String STATE = "state";
     private static final String WITHIN = "within";
     private static final String REVIEW_INTERVAL = "review-interval";
@@ -96,10 +139,11 @@ public final class Workflow {
     private static final String COMPLETE = "complete";
     private static final String REOPEN = "reopen";
 
-    private static final Set<String> WORKFLOW_KEYS = Set.of(STATES, TRANSITIONS, DEADLINES, STAGES);
+    private static final Set<String> WORKFLOW_KEYS = Set.of(STATES, INITIAL, TRANSITIONS, DEADLINES, STAGES);
+    private static final Set<String> STATE_KEYS = Set.of(NAME, FINALIZED, NOTIFY, RIGHT);
     private static final Set<String> STAGE_KEYS = Set.of(NAME, PART, AFTER, WHEN, NARRATIVE, COMPLETE, REOPEN);
-    private static final Set<String> OPERATION_KEYS = Set.of(VERIFY_IDENTITY);
-    private static final Set<String> TRANSITION_KEYS = Set.of(NAME, FROM, TO, MECHANISM, VERIFY_IDENTITY);
+    private static final Set<String> OPERATION_KEYS = Set.of(STEP_UP, RIGHT);
+    private static final Set<String> TRANSITION_KEYS = Set.of(ID, FROM, TO, MECHANISM, STEP_UP, RIGHT);
     private static final Set<String> DEADLINE_KEYS = Set.of(STATE, WITHIN, REVIEW_INTERVAL, FIELD, WHEN);
     private static final List<String> DEADLINE_RULES = List.of(WITHIN, REVIEW_INTERVAL, FIELD);
 
@@ -108,14 +152,18 @@ public final class Workflow {
 
     /** The default workflow of GDR-FORMS-5. */
     private static final String DEFAULT_TEXT = """
-            states: [draft, review, approved, superseded]
+            states:
+              - draft
+              - review
+              - { name: approved,   finalized: true }
+              - { name: superseded, finalized: true }
             transitions:
-              - { name: edit,      from: draft,    to: draft,      mechanism: intermediate-save }
-              - { name: submit,    from: draft,    to: review,     mechanism: save }
-              - { name: approve,   from: review,   to: approved,   mechanism: finalize }
-              - { name: rework,    from: review,   to: draft,      mechanism: save }
-              - { name: revise,    from: approved, to: draft,      mechanism: save }
-              - { name: supersede, from: approved, to: superseded, mechanism: finalize }
+              - { id: edit,      from: draft,    to: draft,      mechanism: intermediate-save }
+              - { id: submit,    from: draft,    to: review }
+              - { id: approve,   from: review,   to: approved }
+              - { id: rework,    from: review,   to: draft }
+              - { id: revise,    from: approved, to: draft }
+              - { id: supersede, from: approved, to: superseded }
             deadlines:
               - { state: review,   within: P14D }
               - { state: approved, review-interval: P1Y }
@@ -126,23 +174,28 @@ public final class Workflow {
     private static final Workflow DEFAULT = Objects.requireNonNull(
             parse(DEFAULT_PATH, DEFAULT_TEXT.getBytes(StandardCharsets.UTF_8)).value(), "the default workflow");
 
+    private final Map<String, State> statesByName;
     private final List<String> stateNames;
-    private final Map<String, Transition> transitionsByName;
+    private final String initial;
+    private final Map<String, Transition> transitionsById;
     private final List<Deadline> declaredDeadlines;
     private final List<Stage> declaredStages;
 
-    private Workflow(List<String> states, Map<String, Transition> transitions, List<Deadline> deadlines,
-            List<Stage> stages) {
-        this.stateNames = List.copyOf(states);
-        this.transitionsByName = transitions;
+    private Workflow(Map<String, State> states, String initial, Map<String, Transition> transitions,
+            List<Deadline> deadlines, List<Stage> stages) {
+        this.statesByName = states;
+        this.stateNames = List.copyOf(states.keySet());
+        this.initial = initial;
+        this.transitionsById = transitions;
         this.declaredDeadlines = List.copyOf(deadlines);
         this.declaredStages = List.copyOf(stages);
     }
 
     /**
      * The default workflow of GDR-FORMS-5: the states {@code draft}, {@code review}, {@code approved} and
-     * {@code superseded}; the transitions {@code edit} (intermediate-save), {@code submit}, {@code rework} and
-     * {@code revise} (save), {@code approve} and {@code supersede} (finalize, with identity verification); the deadlines
+     * {@code superseded}, the last two marked {@code finalized}; the transitions {@code edit} (intermediate-save),
+     * {@code submit}, {@code rework} and {@code revise} (save), {@code approve} and {@code supersede} (finalize, with
+     * identity verification); no right and no {@code notify}; the deadlines
      * {@code within: P14D} in {@code review} and {@code review-interval: P1Y} in {@code approved}.
      *
      * @return the default workflow
@@ -184,25 +237,37 @@ public final class Workflow {
 
     private static Workflow workflow(Map<String, @Nullable Object> root) {
         Map<String, @Nullable Object> keys = mapping(root, "the root", WORKFLOW_KEYS);
-        List<String> states = states(list(require(keys, STATES, STATES), STATES));
+        Map<String, State> states = states(list(require(keys, STATES, STATES), STATES));
+        String initial = keys.containsKey(INITIAL) ? initial(keys, states) : states.keySet().iterator().next();
         Map<String, Transition> transitions = new LinkedHashMap<>();
         List<?> declared = list(require(keys, TRANSITIONS, TRANSITIONS), TRANSITIONS);
         for (int index = 0; index < declared.size(); index++) {
             String path = TRANSITIONS + "[" + index + "]";
             Transition transition = transition(declared.get(index), path, states);
-            if (transitions.putIfAbsent(transition.name(), transition) != null) {
-                throw new Malformed(path + "." + NAME + ": duplicate transition name");
+            if (transitions.putIfAbsent(transition.id(), transition) != null) {
+                throw new Malformed(path + "." + ID + ": duplicate transition id");
             }
         }
         List<Deadline> deadlines = new ArrayList<>();
         if (keys.containsKey(DEADLINES)) {
             List<?> entries = list(require(keys, DEADLINES, DEADLINES), DEADLINES);
             for (int index = 0; index < entries.size(); index++) {
-                deadlines.add(deadline(entries.get(index), DEADLINES + "[" + index + "]", states));
+                deadlines.add(deadline(entries.get(index), DEADLINES + "[" + index + "]", states.keySet()));
             }
         }
         List<Stage> stages = keys.containsKey(STAGES) ? stages(list(require(keys, STAGES, STAGES), STAGES)) : List.of();
-        return new Workflow(states, transitions, deadlines, stages);
+        return new Workflow(states, initial, transitions, deadlines, stages);
+    }
+
+    /** The declared initial state, which names a state of the workflow. */
+    private static String initial(Map<String, @Nullable Object> keys, Map<String, State> states) {
+        if (!(require(keys, INITIAL, INITIAL) instanceof String declared) || declared.isBlank()) {
+            throw new Malformed(INITIAL + ": not a non-blank string");
+        }
+        if (!states.containsKey(declared)) {
+            throw new Malformed(INITIAL + ": names no state of the workflow");
+        }
+        return declared;
     }
 
     /**
@@ -240,7 +305,7 @@ public final class Workflow {
 
     private static Stage stage(@Nullable Object entry, String path) {
         Map<String, @Nullable Object> keys = mapping(entry, path, STAGE_KEYS);
-        String name = string(keys, NAME, path);
+        String name = name(keys, NAME, path);
         String part = string(keys, PART, path);
         List<String> after = keys.containsKey(AFTER) ? strings(keys, AFTER, path) : List.of();
         @Nullable Condition when = keys.containsKey(WHEN) ? condition(keys.get(WHEN), path + "." + WHEN) : null;
@@ -250,8 +315,8 @@ public final class Workflow {
                 throw new Malformed(path + "." + NARRATIVE + "[" + position + "]: not a name segment");
             }
         }
-        return new Stage(name, part, after, when, narrative, verifyIdentity(keys, COMPLETE, path),
-                verifyIdentity(keys, REOPEN, path));
+        return new Stage(name, part, after, when, narrative, requirements(keys, COMPLETE, path),
+                requirements(keys, REOPEN, path));
     }
 
     /** The list of non-blank strings under a key. */
@@ -268,20 +333,15 @@ public final class Workflow {
         return strings;
     }
 
-    /** The {@code verify-identity} of an operation of a stage, {@code false} when it or the operation is absent. */
-    private static boolean verifyIdentity(Map<String, @Nullable Object> keys, String operation, String path) {
+    /** What an operation of a stage requires: nothing when the operation is absent, else its declarations. */
+    private static Stage.Requirements requirements(Map<String, @Nullable Object> keys, String operation, String path) {
         if (!keys.containsKey(operation)) {
-            return false;
+            return Stage.Requirements.NONE;
         }
         String operationPath = path + "." + operation;
         Map<String, @Nullable Object> declared = mapping(keys.get(operation), operationPath, OPERATION_KEYS);
-        if (!declared.containsKey(VERIFY_IDENTITY)) {
-            return false;
-        }
-        if (!(declared.get(VERIFY_IDENTITY) instanceof Boolean verify)) {
-            throw new Malformed(operationPath + "." + VERIFY_IDENTITY + ": not a boolean");
-        }
-        return verify;
+        return new Stage.Requirements(flag(declared, STEP_UP, operationPath, false),
+                optional(declared, RIGHT, operationPath));
     }
 
     /**
@@ -442,49 +502,71 @@ public final class Workflow {
         return !text.isEmpty() && text.indexOf('/') < 0 && text.charAt(0) != '.';
     }
 
-    private static List<String> states(List<?> list) {
+    private static Map<String, State> states(List<?> list) {
         if (list.isEmpty()) {
             throw new Malformed(STATES + ": an empty list");
         }
-        List<String> states = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
+        Map<String, State> states = new LinkedHashMap<>();
         for (int index = 0; index < list.size(); index++) {
             String path = STATES + "[" + index + "]";
-            if (!(list.get(index) instanceof String state) || state.isBlank()) {
-                throw new Malformed(path + ": not a non-blank string");
-            }
-            if (!seen.add(state)) {
+            State state = state(list.get(index), path);
+            if (states.putIfAbsent(state.name(), state) != null) {
                 throw new Malformed(path + ": duplicate state");
             }
-            states.add(state);
         }
         return states;
     }
 
-    private static Transition transition(@Nullable Object entry, String path, List<String> states) {
-        Map<String, @Nullable Object> keys = mapping(entry, path, TRANSITION_KEYS);
-        String name = string(keys, NAME, path);
-        String from = state(keys, FROM, path, states);
-        String to = state(keys, TO, path, states);
-        Mechanism mechanism = Mechanism.fromFileName(string(keys, MECHANISM, path))
-                .orElseThrow(() -> new Malformed(path + "." + MECHANISM + ": unknown mechanism"));
-        boolean verifyIdentity = Transition.defaultVerifyIdentity(mechanism);
-        if (keys.containsKey(VERIFY_IDENTITY)) {
-            if (!(keys.get(VERIFY_IDENTITY) instanceof Boolean declared)) {
-                throw new Malformed(path + "." + VERIFY_IDENTITY + ": not a boolean");
-            }
-            verifyIdentity = declared;
+    /** A state: its name alone, or a mapping with its name and what it declares. */
+    private static State state(@Nullable Object entry, String path) {
+        if (entry instanceof String name && !name.isBlank()) {
+            return new State(name, false, null, null);
         }
-        if (mechanism == Mechanism.INTERMEDIATE_SAVE && verifyIdentity) {
-            throw new Malformed(path + "." + VERIFY_IDENTITY + ": not allowed for the mechanism intermediate-save");
+        if (!(entry instanceof Map<?, ?>)) {
+            throw new Malformed(path + ": neither a non-blank string nor a mapping");
+        }
+        Map<String, @Nullable Object> keys = mapping(entry, path, STATE_KEYS);
+        return new State(string(keys, NAME, path), flag(keys, FINALIZED, path, false), notified(keys, path),
+                optional(keys, RIGHT, path));
+    }
+
+    /** The {@code notify} of a state, {@code <team>/<role>} with exactly one {@code /}, or {@code null}. */
+    private static @Nullable Membership notified(Map<String, @Nullable Object> keys, String path) {
+        if (!keys.containsKey(NOTIFY)) {
+            return null;
+        }
+        String text = string(keys, NOTIFY, path);
+        int slash = text.indexOf('/');
+        if (slash < 0 || slash != text.lastIndexOf('/') || text.substring(0, slash).isBlank()
+                || text.substring(slash + 1).isBlank()) {
+            throw new Malformed(path + "." + NOTIFY + ": not <team>/<role>");
+        }
+        return new Membership(text.substring(0, slash), text.substring(slash + 1));
+    }
+
+    private static Transition transition(@Nullable Object entry, String path, Map<String, State> states) {
+        Map<String, @Nullable Object> keys = mapping(entry, path, TRANSITION_KEYS);
+        String id = name(keys, ID, path);
+        if (id.startsWith(RESERVED_ID_PREFIX)) {
+            throw new Malformed(path + "." + ID + ": the prefix " + RESERVED_ID_PREFIX + " is reserved");
+        }
+        String from = state(keys, FROM, path, states.keySet());
+        String to = state(keys, TO, path, states.keySet());
+        Mechanism mechanism = keys.containsKey(MECHANISM)
+                ? Mechanism.fromFileName(string(keys, MECHANISM, path))
+                        .orElseThrow(() -> new Malformed(path + "." + MECHANISM + ": unknown mechanism"))
+                : Transition.defaultMechanism(states.get(to).finalized());
+        boolean stepUp = flag(keys, STEP_UP, path, Transition.defaultStepUp(mechanism));
+        if (mechanism == Mechanism.INTERMEDIATE_SAVE && stepUp) {
+            throw new Malformed(path + "." + STEP_UP + ": not allowed for the mechanism intermediate-save");
         }
         if (mechanism == Mechanism.INTERMEDIATE_SAVE && !from.equals(to)) {
             throw new Malformed(path + "." + TO + ": an intermediate-save keeps the state");
         }
-        return new Transition(name, from, to, mechanism, verifyIdentity);
+        return new Transition(id, from, to, mechanism, stepUp, optional(keys, RIGHT, path));
     }
 
-    private static Deadline deadline(@Nullable Object entry, String path, List<String> states) {
+    private static Deadline deadline(@Nullable Object entry, String path, Collection<String> states) {
         Map<String, @Nullable Object> keys = mapping(entry, path, DEADLINE_KEYS);
         String state = state(keys, STATE, path, states);
         List<String> rules = DEADLINE_RULES.stream().filter(keys::containsKey).toList();
@@ -543,7 +625,8 @@ public final class Workflow {
         }
     }
 
-    private static String state(Map<String, @Nullable Object> keys, String key, String path, List<String> states) {
+    private static String state(Map<String, @Nullable Object> keys, String key, String path,
+            Collection<String> states) {
         String state = string(keys, key, path);
         if (!states.contains(state)) {
             throw new Malformed(path + "." + key + ": names no state of the workflow");
@@ -557,10 +640,14 @@ public final class Workflow {
         }
         Map<String, @Nullable Object> keys = new LinkedHashMap<>();
         for (Map.Entry<?, ?> entry : map.entrySet()) {
-            if (!(entry.getKey() instanceof String key) || !allowed.contains(key)) {
-                throw new Malformed(path + ": unknown key");
+            if (!(entry.getKey() instanceof String key)) {
+                throw new Malformed(path + UNKNOWN_KEY);
             }
-            keys.put(key, entry.getValue());
+            if (allowed.contains(key)) {
+                keys.put(key, entry.getValue());
+            } else if (!key.startsWith(APPLICATION_PREFIX)) {
+                throw new Malformed(path + UNKNOWN_KEY);
+            }
         }
         return keys;
     }
@@ -589,6 +676,41 @@ public final class Workflow {
         return text;
     }
 
+    /** The string under an optional key, {@code null} when the key is absent. */
+    private static @Nullable String optional(Map<String, @Nullable Object> keys, String key, String path) {
+        return keys.containsKey(key) ? string(keys, key, path) : null;
+    }
+
+    /** The boolean under an optional key, {@code absent} when the key is absent. */
+    private static boolean flag(Map<String, @Nullable Object> keys, String key, String path, boolean absent) {
+        if (!keys.containsKey(key)) {
+            return absent;
+        }
+        if (!(keys.get(key) instanceof Boolean declared)) {
+            throw new Malformed(path + "." + key + ": not a boolean");
+        }
+        return declared;
+    }
+
+    /**
+     * The id of a transition or the name of a stage: a non-blank string of at most {@value #MAX_NAME_LENGTH}
+     * characters without whitespace, a control character or a bidirectional formatting character, so the trailer of a
+     * commit holds it on one line as it is (GDR-FORMS-5).
+     */
+    private static String name(Map<String, @Nullable Object> keys, String key, String path) {
+        String text = string(keys, key, path);
+        if (text.length() > MAX_NAME_LENGTH || text.chars().anyMatch(Workflow::breaksName)) {
+            throw new Malformed(path + "." + key + ": whitespace, a control character or more than " + MAX_NAME_LENGTH
+                    + " characters");
+        }
+        return text;
+    }
+
+    private static boolean breaksName(int character) {
+        return Character.isWhitespace(character) || Character.isSpaceChar(character)
+                || Character.isISOControl(character) || character >= BIDI_FIRST && character <= BIDI_LAST;
+    }
+
     private static <T> FormsResult<T> malformed(String path, String problem) {
         return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED, path + ": " + problem));
     }
@@ -603,12 +725,54 @@ public final class Workflow {
     }
 
     /**
-     * The initial state, the first state of the file: the state of a document whose data hold no {@code gdr.state}.
+     * The initial state, the state {@code initial} names or else the first state of the file: the state of a document
+     * whose data hold no {@code gdr.state}.
      *
-     * @return the first state
+     * @return the initial state
      */
     public String initialState() {
-        return stateNames.getFirst();
+        return initial;
+    }
+
+    /**
+     * Whether a state is marked {@code finalized: true}: a transition into it without a declared mechanism is on
+     * {@code finalize}.
+     *
+     * @param state a state
+     * @return whether the state is marked; {@code false} for a name the workflow does not have
+     * @throws NullPointerException if {@code state} is {@code null}
+     */
+    public boolean isFinalized(String state) {
+        State declared = statesByName.get(Objects.requireNonNull(state, STATE));
+        return declared != null && declared.finalized();
+    }
+
+    /**
+     * The {@code notify} of a state: the team and the role whose holders a document in that state is brought to. The
+     * library parses the declaration and interprets nothing of it; the module that sends the messages reads it.
+     *
+     * @param state a state
+     * @return the team and the role, or empty for a state without {@code notify} and for a name the workflow does not
+     *         have
+     * @throws NullPointerException if {@code state} is {@code null}
+     */
+    public Optional<Membership> notify(String state) {
+        State declared = statesByName.get(Objects.requireNonNull(state, STATE));
+        return Optional.ofNullable(declared == null ? null : declared.notified());
+    }
+
+    /**
+     * The right a state declares for the changes of the content of a document in that state (GDR-FORMS-5): an opaque
+     * name the {@link AccessCheck} of the application decides about, never interpreted here.
+     *
+     * @param state a state
+     * @return the right, or empty for a state without one, which stays open to every caller, and for a name the
+     *         workflow does not have
+     * @throws NullPointerException if {@code state} is {@code null}
+     */
+    public Optional<String> right(String state) {
+        State declared = statesByName.get(Objects.requireNonNull(state, STATE));
+        return Optional.ofNullable(declared == null ? null : declared.right());
     }
 
     /**
@@ -617,7 +781,19 @@ public final class Workflow {
      * @return the transitions in file order, unmodifiable
      */
     public List<Transition> transitions() {
-        return List.copyOf(transitionsByName.values());
+        return List.copyOf(transitionsById.values());
+    }
+
+    /**
+     * The transitions that leave a state: those whose {@code from} is the state, a self-loop included.
+     *
+     * @param state a state
+     * @return the transitions in file order, unmodifiable; empty for a state no transition leaves
+     * @throws NullPointerException if {@code state} is {@code null}
+     */
+    public List<Transition> transitions(String state) {
+        Objects.requireNonNull(state, STATE);
+        return transitionsById.values().stream().filter(transition -> transition.from().equals(state)).toList();
     }
 
     /**
@@ -653,17 +829,17 @@ public final class Workflow {
     /**
      * Finds a transition the workflow allows in a state.
      *
-     * @param name         the name of the transition
+     * @param id           the id of the transition
      * @param currentState the current state of the document
-     * @return {@link FormsOutcome#OK} with the transition, or {@link FormsOutcome#TRANSITION_REFUSED} for a name the
+     * @return {@link FormsOutcome#OK} with the transition, or {@link FormsOutcome#TRANSITION_REFUSED} for an id the
      *         workflow does not have or a transition whose {@code from} is not the current state; the detail names
      *         neither the transition nor the state
      * @throws NullPointerException if an argument is {@code null}
      */
-    public FormsResult<Transition> transition(String name, String currentState) {
-        Objects.requireNonNull(name, NAME);
+    public FormsResult<Transition> transition(String id, String currentState) {
+        Objects.requireNonNull(id, ID);
         Objects.requireNonNull(currentState, "currentState");
-        Transition transition = transitionsByName.get(name);
+        Transition transition = transitionsById.get(id);
         if (transition == null) {
             return FormsResult.of(FormsOutcome.TRANSITION_REFUSED, "transition: not in the workflow");
         }
@@ -674,16 +850,27 @@ public final class Workflow {
     }
 
     /**
-     * Finds a transition of the workflow by its name alone, whatever the current state; transition names are unique
+     * Finds a transition of the workflow by its id alone, whatever the current state; transition ids are unique
      * within a workflow.
      *
-     * @param name the name of the transition
-     * @return the transition, or empty for a name the workflow does not have
-     * @throws NullPointerException if {@code name} is {@code null}
+     * @param id the id of the transition
+     * @return the transition, or empty for an id the workflow does not have
+     * @throws NullPointerException if {@code id} is {@code null}
      */
-    public Optional<Transition> transition(String name) {
-        Objects.requireNonNull(name, NAME);
-        return Optional.ofNullable(transitionsByName.get(name));
+    public Optional<Transition> transition(String id) {
+        Objects.requireNonNull(id, ID);
+        return Optional.ofNullable(transitionsById.get(id));
+    }
+
+    /**
+     * A state as the file declares it.
+     *
+     * @param name      the name of the state
+     * @param finalized whether a transition into the state finalizes without a declared mechanism
+     * @param notified  the team and the role the state names under {@code notify}, or {@code null}
+     * @param right     the right the state declares for the changes of its documents, or {@code null}
+     */
+    private record State(String name, boolean finalized, @Nullable Membership notified, @Nullable String right) {
     }
 
     /** A workflow the loader does not accept, carrying the detail: the key path and the rule. */

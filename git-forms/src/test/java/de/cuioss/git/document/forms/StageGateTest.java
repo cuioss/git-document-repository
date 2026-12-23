@@ -81,7 +81,7 @@ class StageGateTest {
      * {@code approved}, whose draft changes nothing on a document already in {@code approved}.
      */
     private static final String REFINALIZE = StageOperationsTest.TRANSITIONS
-            + "  - { name: refinalize, from: approved, to: approved, mechanism: finalize, verify-identity: false }\n";
+            + "  - { id: refinalize, from: approved, to: approved, mechanism: finalize, step-up: false }\n";
 
     @TempDir
     Path temp;

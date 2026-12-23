@@ -128,10 +128,10 @@ class StageOperationsTest {
     static final String TRANSITIONS = """
             states: [draft, review, approved]
             transitions:
-              - { name: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
-              - { name: store,   from: draft,  to: draft,    mechanism: save }
-              - { name: submit,  from: draft,  to: review,   mechanism: save }
-              - { name: approve, from: review, to: approved, mechanism: finalize, verify-identity: false }
+              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
+              - { id: store,   from: draft,  to: draft,    mechanism: save }
+              - { id: submit,  from: draft,  to: review,   mechanism: save }
+              - { id: approve, from: review, to: approved, mechanism: finalize, step-up: false }
             """;
 
     /**
@@ -152,7 +152,7 @@ class StageOperationsTest {
      * @param verifyTriage whether the {@code complete} of triage requires identity verification
      */
     static Workflow workflow(String transitions, boolean verifyTriage) {
-        String triage = verifyTriage ? "  - { name: triage, part: triage, complete: { verify-identity: true } }\n"
+        String triage = verifyTriage ? "  - { name: triage, part: triage, complete: { step-up: true } }\n"
                 : "  - { name: triage, part: triage }\n";
         var parsed = Workflow.parse("workflows/stages.yaml", bytes(transitions + """
                 stages:
@@ -1078,7 +1078,7 @@ class StageOperationsTest {
         // attestation were checked after it
         var parsed = Workflow.parse("workflows/stages.yaml", bytes(TRANSITIONS + """
                 stages:
-                  - { name: triage, part: triage, complete: { verify-identity: true }, reopen: { verify-identity: true } }
+                  - { name: triage, part: triage, complete: { step-up: true }, reopen: { step-up: true } }
                   - name: assessment
                     part: assessment
                     after: [triage]

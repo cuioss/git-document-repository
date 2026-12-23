@@ -40,7 +40,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * The syntax of an {@link Attestation} (GDR-STORE-13), one test per rule: the key form, the value on one line (also
  * without U+2028 and U+2029), no control character (also none of the bidirectional formatting characters U+202A to
  * U+202E), the count bound, the key and the value size bounds, no repeated key and no reserved key ({@code Actor},
- * {@code Identity-Verification}, {@code Source-Commit}); {@link Attestation#of(Trailer...)} returning {@code MALFORMED}
+ * {@code Transition}, {@code Stage}, {@code Identity-Verification}, {@code Source-Commit});
+ * {@link Attestation#of(Trailer...)} returning {@code MALFORMED}
  * without the key or the value, {@link Attestation#empty()}, {@link Attestation#verified(Attestation)}, and an
  * attestation of the application's own type checked by the same rules when the store reads it.
  * <p>

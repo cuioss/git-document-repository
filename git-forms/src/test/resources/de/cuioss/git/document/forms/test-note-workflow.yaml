@@ -1,0 +1,12 @@
+initial: draft
+states: [draft, in-review, released]
+transitions:
+  - id: test-note.submit
+    from: draft
+    to: in-review
+    right: edit
+  - id: test-note.release
+    from: in-review
+    to: released
+    right: approve
+    step-up: true
