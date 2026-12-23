@@ -75,6 +75,9 @@ and the evidence in the commit; the application owns who holds a right and how a
    `StageOperationsTest.completionWrittenInOrder`: it cannot fail, `YamlDocumentCodec.ordered` already sorts the keys.
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core
    - Persona: implementer
+7. Corrections of PLAN-14's landing (landings/PLAN-14.md L3-1, L1-2, L3-2). (a) `git-forms/doc/extending.adoc` (:163-166 at `a6b18dfc`) says the index contributor of `Stages` keeps only the state and the status per stage; it keeps the name of the `gdr-title` property too, which may be personal data (GDR-NFR-3): say so, and that `Deadlines.contributor()` keeps no name. `extending.adoc` (:236-237) names `gdr-split` as the only annotation keyword: add `gdr-title`. (b) GDR-FORMS-15 refuses every read of a document whose recorded kind differs from the kind of its collection; `OutputCheck.check(repository, revision)` (`OutputCheck.java:114`) reads every document without checking `gdr.kind`. Make it refuse such a document as malformed, naming neither kind, as the requirement states; the requirement stays as written, and `VerifyOutput`, which has no kind id, stays the one documented exception in the design. (c) The Javadoc of `Deadlines.Entry` (`Deadlines.java:470-471`) names the file of another kind as a case of a `null` state.
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java:javadoc, pm-documents:ref-asciidoc
+   - Persona: implementer
 
 ## Inbound from PLAN-04's landing (2026-12-14)
 
@@ -124,6 +127,7 @@ workflow format (deliverable 1) is where the format name is named once.
   current parser; a test per deliverable 2 to 4 fails without the change.
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19). The plan-marshall `quality-gate` command runs plain `verify` and omits the profile (owner 2026-12-13: the profile stays the gate): run `verify -Ppre-commit` explicitly as the last task of the plan, commit what it rewrites and record the run.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- `OutputCheck.check` over a revision holding a document whose `gdr.kind` names another kind answers `MALFORMED` without naming either kind (test that fails at `a6b18dfc`); a document without `gdr.kind` is still checked as before (test); `extending.adoc` names the name in the `Stages` index and the annotation `gdr-title`.
 
 ## Claim Labels
 
@@ -131,9 +135,9 @@ workflow format (deliverable 1) is where the format name is named once.
   (`web-app/src/lib/api/types.ts:434`) in Audit-Notary at `f40fd89`; `Workflow`'s public API
   (`git-forms/src/main/java/de/cuioss/git/document/forms/Workflow.java`) and the caller-supplied commit message
   (`TransitionSave.java:76`) at `e7dfc32`.
-  - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: Workflow.java:74 public API; TransitionSave.java:89 and 133 pass call.change().message() (moved from 76/81)
+  - verdict: corroborated | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: Workflow.java:163 parse, :99-102 keys (name/from/to/mechanism/verify-identity); TransitionSave.java:89 and :133 pass call.change().message(). Audit-Notary half not re-read.
 - HYPOTHESIS: PLAN-11 deliverable 3 placed `state` in the reserved `gdr:` block.
-  - verdict: unverifiable | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: forward claim on PLAN-11 deliverable 3; not landed at 491e90ec (state is top-level, TransitionStep.java:106); guaranteed by the chain PLAN-14 then PLAN-11
+  - verdict: corroborated | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: Reserved.java:53 STATE_KEY = state under the reserved key gdr; TransitionStep.java:111 reads gdr.state; PLAN-11 has landed (#204).
 
 ## Expected Surface
 
@@ -144,6 +148,14 @@ workflow format (deliverable 1) is where the format name is named once.
 - HYPOTHESIS: `doc/adr/`
 - OBSERVED: `doc/requirements/git-forms.adoc`
 - HYPOTHESIS: `AGENTS.md`
+- OBSERVED: `git-forms/doc/extending.adoc` [append]
+- OBSERVED: `git-forms/src/main/java/de/cuioss/git/document/forms/OutputCheck.java`
+- OBSERVED: `git-forms/src/main/java/de/cuioss/git/document/forms/Deadlines.java`
+- OBSERVED: `git-forms/src/test/java/de/cuioss/git/document/forms/OutputCheckTest.java`
+- OBSERVED: `git-forms/doc/design.adoc` [append]
+- OBSERVED: `doc/requirements/git-store.adoc` (re-grounding 2026-12-23)
+- OBSERVED: `git-store/doc/` (re-grounding 2026-12-23)
+- OBSERVED: `doc/concepts/identity-and-signing.adoc` (re-grounding 2026-12-23)
 
 ## Dependencies and Sequencing
 
@@ -151,6 +163,18 @@ workflow format (deliverable 1) is where the format name is named once.
 - Deliverable 3 (possible transitions) follows the read-access ADR of PLAN-18 (owner, 2026-12-08): a computation for
   one document and one user is a lookup returning a result; if it becomes a search over documents, it is a query record
   through `Finder`.
+
+## Re-grounding at `a6b18dfc` (cleanup, 2026-12-23)
+
+The orchestrator re-read this spec against `main` at `a6b18dfc` (after #197, #199, #204, #206, #208). Where the text above
+differs from a point below, the point below applies.
+
+1. Deliverable 2: #204 added `Attachments.attach` and `detach` (`Attachments.java:132`, `:174`), which write draft commits outside `DocumentTransitions` and take no workflow (constructor :100). They are draft saves of a document in its state: they fall under the state's right and call the access check.
+2. Deliverable 4: GDR-STORE-13 (`doc/requirements/git-store.adoc:176-180`) reserves exactly three trailer keys, confirmed by the owner on 2026-12-16. Reserving `Transition` like `Actor` amends that requirement: ask the owner first, and give `git-forms` a `git-store` way to write the trailer.
+3. Deliverable 6: `PersonFieldCheckTest:592` already covers the save of a finalize; complete, reopen, the numbered first save and the resumed finalize stay untested; `completionWrittenInOrder` is still at `StageOperationsTest.java:1202`. Read "through a submit save only" as "through transition saves only".
+4. Deliverable 1: a third mechanism, `intermediate-save`, exists (`Workflow.java:52`, `:113`); it stays declarable.
+5. `doc/concepts/identity-and-signing.adoc:97` names `verify-identity`; it follows the rename to `step-up`.
+6. Deliverable 7 (corrections of PLAN-14) is appended from `landings/PLAN-14.md`; PLAN-15 is above the cap of six on purpose (small corrections of files it already claims).
 
 ## Hand-Off Command
 

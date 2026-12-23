@@ -48,6 +48,9 @@ the index and the listeners first; where this spec differs, they apply.
    "never waits for a `CommitListener`" covers: the lock of this writer's indexes, not a writer of another clone (L3-4).
    - Skills: pm-dev-java:javadoc, pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
+4. The finder contract is tested on shipped code (landings/PLAN-19.md L2-2). `git-store/src/test/java/de/cuioss/git/document/store/PersonQueryTest.java` (:140-176 at `a6b18dfc`) checks the refusals of the test double `TestPersonDirectory`, so no defect of shipped refusal logic can fail it, and `git-store/doc/design.adoc` (:2182) cites one of them as a test of the finder contract. Move those cases to what `git-store` itself ships (the records `PersonQuery` and `TagCriteria` and any checking they own) or drop them, and make the design cite tests that exercise shipped code; the refusals of `GitPersonDirectory.find` stay tested in `git-directory`.
+   - Skills: pm-dev-java:junit-core
+   - Persona: implementer
 
 ## Standing Constraints
 
@@ -93,17 +96,22 @@ the index and the listeners first; where this spec differs, they apply.
 - The three threads of #204 have a reply and are resolved.
 - A grep of the main sources for a broad catch or broad throw finds only `LocalRepositoryExtension`.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
+- No test of `git-store` asserts a refusal that only `TestPersonDirectory` produces; every test the design of GDR-STORE-22 and GDR-STORE-23 cites exercises a type `git-store` ships.
 
 ## Claim Labels
 
 - OBSERVED: `StoreIndex.contributeRecorded` calls `contents(contributor, blobs)` at :818, before the `try` at :820; the
   failure is recorded in the `finally` only when `contribute` did not complete (read 2026-12-22 at `e85c9a77`).
+  - verdict: corroborated | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: StoreIndex.java:818 contents, :820 try, :824-833 records only when contribute did not complete.
 - OBSERVED: `StoreEvents` calls `listeners.queue(moved)` in a `finally` and `listeners.moved(moved)` after it (:295-305
   at `e85c9a77`); GDR-STORE-10 (`doc/requirements/git-store.adoc:140-143`) bounds the delay per newly failing document.
+  - verdict: corroborated | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: StoreEvents.java:303 and :305; doc/requirements/git-store.adoc:140-143 bounds the delay per newly failing document.
 - OBSERVED: `git-store/doc/usage.adoc:786-788` says the index skips the document "while its content is unchanged … so the
   exception reaches a caller once" (read 2026-12-22 at `e85c9a77`).
+  - verdict: corroborated | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: the sentence is unchanged and now at git-store/doc/usage.adoc:815-817.
 - HYPOTHESIS: calling the listeners before the exception of a recorded document's retry propagates keeps the lock rule of
   #204; verify before building on it.
+  - verdict: unverifiable | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: forward claim; ListenerDispatch.java:486-488 and :787-795 already never wait for a subscription lock inside an index call, the new ordering does not exist yet.
 
 ## Expected Surface
 
@@ -118,12 +126,23 @@ the index and the listeners first; where this spec differs, they apply.
 - HYPOTHESIS: `git-store/doc/extending.adoc`
 - HYPOTHESIS: `git-store/doc/design.adoc`
 - HYPOTHESIS: `AGENTS.md`
+- OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/PersonQueryTest.java`
+- OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/TestPersonDirectory.java`
 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-19
 - Runs after PLAN-19 (operator 2026-12-22): PLAN-19 rewrites the `git-store` main and test directories and its documents.
   Never in parallel with PLAN-19, PLAN-15 or PLAN-20 (each claims `git-store` files).
+
+## Re-grounding at `a6b18dfc` (cleanup, 2026-12-23)
+
+The orchestrator re-read this spec against `main` at `a6b18dfc` (after #197, #199, #204, #206, #208). Where the text above
+differs from a point below, the point below applies.
+
+1. Deliverable 3 also covers `ListenerDispatch.java:108-109` and `git-store/doc/design.adoc:2605-2607` (both "while its content is unchanged") and `StoreIndex.java:592`, which leaves out the commit condition.
+2. The line numbers of the documents moved with #208: `usage.adoc` 815-817 (630-631 unchanged), `extending.adoc` 412-413, `design.adoc` 1073, 1185-1186, ~1257-1260, 2681, the `close` sentence ~1169-1171. The code lines are unchanged.
+3. Deliverable 4 (the finder tests of `git-store`) is appended from `landings/PLAN-19.md`.
 
 ## Hand-Off Command
 

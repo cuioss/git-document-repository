@@ -101,9 +101,9 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 
 - OBSERVED: the UI requirements cited in the Objective, Audit-Notary at `f40fd89`; `StoreWriter.release` optionally
   pinned to a commit id (`AGENTS.md` "Current state", `git-store`) at `e7dfc32`.
-  - verdict: corroborated | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: StoreWriter.finalizeVersion(Caller, Attestation, DocumentKey) at 596, with the pinned overloads at 617, 660 and 685. Earlier evidence: StoreWriter.java:580-618 finalizeVersion pinned to the commit a save wrote; release is now finalizeVersion/Version
+  - verdict: corroborated | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: the pinned release is StoreWriter.finalizeVersion with expectedCommitId at StoreWriter.java:660 and :685; no method is named release. Audit-Notary half not re-read.
 - HYPOTHESIS: PLAN-15 deliverable 4 (the `Transition` trailer) has landed.
-  - verdict: unverifiable | checked_at: 0e1620d9 | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at 0e1620d9: the diff e5e2b92c..0e1620d9 (PLAN-07 #174 and #167, #171 to #173) touches none of the files this claim names. Earlier evidence: forward claim on PLAN-15 deliverable 4; not landed at 491e90ec (reserved trailers are Actor, Identity-Verification, Source-Commit only); guaranteed by the dependency on PLAN-15
+  - verdict: unverifiable | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: not landed; IdentityTrailers.java:56, :59, :80 know only Actor, Identity-Verification and Source-Commit. Forward claim on PLAN-15.
 
 ## Expected Surface
 
@@ -114,10 +114,19 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 - HYPOTHESIS: `doc/adr/`
 - HYPOTHESIS: `doc/resources/diagrams/`
 - HYPOTHESIS: `AGENTS.md`
+- OBSERVED: `git-forms/README.adoc` (re-grounding 2026-12-23)
 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-15
+
+## Re-grounding at `a6b18dfc` (cleanup, 2026-12-23)
+
+The orchestrator re-read this spec against `main` at `a6b18dfc` (after #197, #199, #204, #206, #208). Where the text above
+differs from a point below, the point below applies.
+
+1. Deliverable 1: `Attachments.attach` and `detach` (#204) are further draft-write paths; the `DOCUMENT_FROZEN` refusal covers them.
+2. Deliverable 3: there is no `StoreWriter.release`; the pinned finalize is `StoreWriter.finalizeVersion` with `expectedCommitId` (`StoreWriter.java:660`, `:685`), and `TransitionSave.java:315-343` already pins the finalize to the saved or resumed commit. A finalize transition takes the reviewed commit id and requires it of the tip before the pinned `finalizeVersion`.
 
 ## Hand-Off Command
 

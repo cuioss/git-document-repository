@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-19",
+  "slug": "person-search-and-labels",
+  "workstream": "WS-07",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "rb-19-person-search-and-labels",
+  "pr": "#208",
+  "landing": "landings/PLAN-19.md",
+  "seq": 19
+}

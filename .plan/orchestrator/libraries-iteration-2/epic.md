@@ -39,6 +39,10 @@ Done when every staged plan has landed and nothing the first epic left open is u
 
 ## Queue annotations
 
+- **PLAN-14 / PLAN-19 shipped (2026-12-23):** PLAN-14 #206 `22b0a23c` (landings/PLAN-14.md), PLAN-19 #208 `a6b18dfc`
+  (landings/PLAN-19.md), both reconciled and archived. Their deliverable-grade findings went to PLAN-15 (deliverable 7),
+  PLAN-26 (deliverable 4) and PLAN-28 (deliverable 4). Admissible now: PLAN-15, PLAN-26, PLAN-28; PLAN-15 and PLAN-28 both
+  claim `git-store` main sources and documents, PLAN-26 shares only `AGENTS.md` with either.
 - **PLAN-11 / PLAN-28 / PLAN-14 / PLAN-19 (2026-12-22):** PLAN-11 shipped (#204 `e85c9a77`, landings/PLAN-11.md). Its
   git-store follow-ups are PLAN-28, which runs after PLAN-19 (both rewrite `git-store` main, test and documents). PLAN-14
   and PLAN-19 were emitted together (operator): they share only `AGENTS.md`.
@@ -456,6 +460,26 @@ Done when every staged plan has landed and nothing the first epic left open is u
   under the new counting and is the first usable figure.
 
 ## Open Defects
+
+- **PLAN-14 left false documents and one requirement the code does not meet** (landings/PLAN-14.md, 2026-12-23): L3-1
+  major, `git-forms/doc/extending.adoc:163-166,236-237` (the `Stages` index keeps the name; `gdr-title` is an annotation);
+  L1-2, GDR-FORMS-15 against `OutputCheck.check`, which does not check `gdr.kind`; L3-2, the `Deadlines.Entry` Javadoc.
+  **Routed 2026-12-23 (orchestrator, consolidating):** deliverable 7 of PLAN-15 (above the cap of six: small corrections
+  of files it claims). `OutputCheck` gets the check; the requirement stays.
+  [keep: open_item — retire when PLAN-15 ships]
+- **PLAN-19 left a false finder claim and a test that cannot fail** (landings/PLAN-19.md, 2026-12-23): L3-3, a text
+  criterion with an unpaired surrogate answers `OK` (`SearchText.java:57-66` against `Finder.java:32-34`); L2-2,
+  `git-store` `PersonQueryTest:140-176` tests the double `TestPersonDirectory`; with L3-1, L3-2, L2-1, L3-5.
+  **Routed 2026-12-23 (orchestrator):** the `git-directory` items are deliverable 4 of PLAN-26, L2-2 is deliverable 4 of
+  PLAN-28, kept apart so the two plans stay disjoint.
+  [keep: open_item — retire when PLAN-26 and PLAN-28 ship]
+- **Owner questions from PLAN-14 and PLAN-19** (2026-12-23): (1) may a kind ever change its id (a former id in
+  `kinds.yaml`, or a rule that it never does; #206 documents it as fixed once used); (2) the PLAN-14 inbound points D2 to
+  D4 (reserve the prefix `gdr-`, `VerifyConfiguration`, `--validate`); (3) should `RepositoryReader.history` give a
+  topological order (it walks by commit time; not reachable through library-written histories today, and it would remove
+  the copy of the rule in `ListDocuments`); (4) the search fold of `git-directory` drops every combining mark, also the
+  vowel signs of Indic and Thai scripts, so "रोम" matches "राम" (GDR-DIR-13 asks to ignore case and diacritics).
+  [keep: open_item — retire when the owner has answered; put them through handle-open]
 
 - **PLAN-11 left three majors in `git-store`** (landings/PLAN-11.md, 2026-12-22): R-1, an exception of
   `IndexContributor.reads` escapes the failure record (`StoreIndex.java:818`); L3-1, a document that keeps failing keeps
