@@ -72,12 +72,15 @@ keeps in a configuration directory or repository of its choice:
 
 |`kinds.yaml` |The kinds: `id`, `repository` (an alias of the repository registry), `collection`, `schema`, `template`
 (required for a per-document kind), `workflow`, the optional `numbering` with `prefix` and `digits` and the optional
-`attachments` with `max-size`, the largest attached file of the kind in bytes. Read by `KindConfiguration` from a
+`attachments` with `max-size`, the largest attached file of the kind in bytes. A key starting with `x-` is the
+application's, at the root, in a kind, in `numbering` and in `attachments`: accepted with any value and never read.
+Every other unknown key is `MALFORMED` (`kinds.yaml: kinds[0]: unknown key`). Read by `KindConfiguration` from a
 directory or a commit, at most 1 MiB, never through a symbolic link
 |The schema of a kind |A JSON Schema of Draft 2020-12. `"gdr-split": true` on a top-level object property stores it as
 a part of its own; `"gdr-title": true` on a top-level string property marks the name field; `"format": "gdr-link"`
-marks a link field, `"format": "gdr-person"` a person field
-|The workflow of a kind |`states`, `transitions`, the optional `deadlines` and the optional `stages`, at most 1 MiB
+marks a link field, `"format": "gdr-person"` a person field. The prefix `gdr-` is reserved for these names
+|The workflow of a kind |`states`, `transitions`, the optional `deadlines`, `stages` and `reopen-on-save`, at most
+1 MiB
 |The template of a kind |The own template language, at most 1 MiB
 |===
 
@@ -259,7 +262,11 @@ write the state as `- { name: released, finalized: true }`, or declare `mechanis
 |root |`initial` |the initial state; without it the first state
 |root |`transitions` |the transitions; required
 |root |`deadlines`, `stages` |optional, see the tasks below
+|root |`reopen-on-save` |a state that is not finalized: the workflow gets the transition `gdr-reopen`, see
+<<rules-for-every-writer>>
 |state |`finalized` |`true`: a transition into the state without a `mechanism` is a `finalize`
+|state |`frozen` |`true`, on a finalized state only: a document in the state is changed by nothing, see
+<<rules-for-every-writer>>
 |state |`notify` |`<team>/<role>`: the holders of the role a document in the state is brought to. `git-forms` gives it
 as `Workflow.notify(state)` and does nothing else with it
 |state |`right` |the right a caller needs to change the content of a document in the state
@@ -271,6 +278,8 @@ else `save`
 |transition |`step-up` |a boolean: the transition requires identity verification; without it `true` on `finalize`
 only
 |transition |`right` |the right a caller needs to perform the transition
+|transition |`distinct-from` |a list of transition ids and the word `editors`: who may not perform the transition,
+see <<rules-for-every-writer>>. Not on `intermediate-save`
 |stage |`complete`, `reopen` |each a mapping with the optional `step-up` (default `false`) and `right`
 |root, state, transition, deadline, stage, stage operation |`x-…` |a key of the application: accepted with any
 value and never read. A condition (`when`) takes none
@@ -282,7 +291,16 @@ the rule (`workflows/approval.yaml: transitions[0]: unknown key`). Source: `Work
 A right is a name `git-forms` passes to the application's `AccessCheck` and never interprets
 (xref:extending.adoc#_the_access_check[Extending `git-forms`, The access check]). The check is asked for the right
 of a transition or stage operation on every call of it, and for the right of the current state on a call that
-carries edits and on every `attach` and `detach`. A denial is `ACCESS_DENIED` with nothing written.
+changes the content and on every `attach` and `detach`. A call changes the content when it carries edits, and when it
+carries none but would save changed content from the caller's draft: a transition on `save` or `finalize`, `complete`
+and `reopen` save the draft of their caller. A denial is `ACCESS_DENIED` with nothing written.
+
+So a user without the right of a state cannot bring content onto the branch by writing a draft through
+`StoreWriter.draft` and performing a transition without edits. The right is decided for the content the call found:
+a draft written between that decision and the save refuses the save as the passed-on `CONFLICT`
+(`draft: content written during the call`), and performing again asks the right
+(`StateRightOnDraftContentTest#draftWrittenAfterTheCheckDoesNotSlipPast`). A call that saves no changed content asks
+the right of its transition or stage operation only.
 
 === List the transitions a user may perform
 
@@ -292,7 +310,7 @@ FormsResult<PossibleTransitions> possible = transitions.possible(caller, key);
 PossibleTransitions actions = Objects.requireNonNull(possible.value());
 boolean mayEdit = actions.editable();
 for (PossibleTransitions.Entry entry : actions.transitions()) {
-    // entry.id(), entry.to(), entry.right(), entry.stepUp(), entry.finalizes(), entry.granted()
+    // entry.id(), entry.to(), entry.right(), entry.stepUp(), entry.finalizes(), entry.granted(), entry.samePerson()
 }
 ----
 
@@ -300,8 +318,17 @@ Source: `PossibleTransitionsTest#initialState`. The answer holds the current sta
 content, and every transition the workflow has from that state, in file order. A transition whose right the check
 denied is listed with `granted()` `false`, so a user interface shows it disabled with its reason. The call writes
 nothing. It asks the access check once per distinct right; a check that cannot decide ends it as the passed-on
-`UNAVAILABLE`. `granted()` covers the right of the transition only: a call with edits also needs `editable()`, and a
-transition can still be refused for the data when it is performed.
+`UNAVAILABLE`. `granted()` covers the right of the transition only: a call that changes the content also needs
+`editable()`, and a transition can still be refused for the data when it is performed.
+
+* `frozen()` is `true` for a document in a frozen state: `editable()` is then `false` and the list is empty.
+* `samePerson()` is `true` for a transition whose `distinct-from` names the user, as the clone shows it: performing it
+  is `SAME_PERSON`.
+* In a workflow with `reopen-on-save`, the list of a finalized state that is not frozen ends with `gdr-reopen`
+  (`Workflow.REOPEN_ID`), whose right is the right of that state.
+
+Source: `FrozenStateTest#possibleOfFrozenDocument`, `FourEyesTest#submitterDoesNotApprove`,
+`ReopenOnSaveTest#firstSaveReopens`.
 
 === Perform a transition
 
@@ -336,6 +363,77 @@ Every save and version commit of a transition carries the trailer `Transition: <
 history names the transition of each commit (`OperationTrailerTest`); a draft commit carries none.
 `approve` performed on a document in `draft` returns `NotPerformed` with `TRANSITION_REFUSED` and the detail
 `transition: not allowed in the current state` (`DocumentTransitionsTest#transitionRefused`).
+
+[#rules-for-every-writer]
+=== Declare the rules that hold for every writer
+
+Four rules are declared in the workflow file and enforced by `DocumentTransitions` and `Attachments`, whatever the
+application's user interface allows. Each is off unless declared.
+
+[source,yaml]
+----
+initial: draft
+states:
+  - draft
+  - review
+  - { name: approved, finalized: true }
+  - { name: released, finalized: true, frozen: true }
+transitions:
+  - { id: edit,    from: draft,    to: draft, mechanism: intermediate-save }
+  - { id: submit,  from: draft,    to: review }
+  - { id: note,    from: review,   to: review }
+  - { id: rework,  from: review,   to: draft }
+  - { id: approve, from: review,   to: approved, step-up: false }
+  - { id: release, from: review,   to: released, step-up: false }
+  - { id: revise,  from: approved, to: draft }
+----
+
+Source: `IntegrityFixtures.WORKFLOW`, the workflow of `FrozenStateTest`. `ReopenOnSaveTest` puts the line
+`reopen-on-save: draft` before it; `FourEyesTest` adds `distinct-from: [submit]` to `approve` and
+`distinct-from: [editors]` to `release`.
+
+*A frozen state.* Once `release` has finalized a document into `released`, every transition, stage operation and
+intermediate save and every `attach` and `detach` is `DOCUMENT_FROZEN`, nothing written. A save that was started
+before and loses its push against that finalize is refused on its next attempt. No transition may leave a frozen
+state, and it is entered on `finalize` only (xref:design.adoc#GDR-FORMS-17[Design, GDR-FORMS-17]).
+
+*Reopen on save.* With `reopen-on-save`, the first save of a finalized document that is not frozen is the transition
+`gdr-reopen`, performed by the application with the edits of that save:
+
+[source,java]
+----
+transitions.perform(caller, attestation, key, Workflow.REOPEN_ID, Change.of(edits, "Start the next version"));
+----
+
+Source: `ReopenOnSaveTest#firstSaveReopens`. The one save commit holds the edits and the state `draft` and carries the
+trailer `Transition: gdr-reopen`; the next `approve` creates version 2. The transition needs the right of the
+finalized state and no identity verification. A transition the file declares from a finalized state, `revise` here,
+stays valid beside it (xref:design.adoc#GDR-FORMS-18[Design, GDR-FORMS-18]).
+
+*The reviewed commit.* A call that finalizes what a reviewer saw names the commit the application showed, the tip
+of the document's target branch at that time:
+
+[source,java]
+----
+transitions.perform(reviewer, attestation, key, "approve", Change.of(List.of(), "Approve").reviewed(shown));
+----
+
+Source: `ReviewedRevisionTest#reviewedTipIsFinalized`. When the branch has moved on, before or during the call, the
+call is `CHANGED_SINCE_REVIEW` with nothing saved: show the reviewer the current revision and perform again with its
+commit. Such a call carries no edits of content and its caller holds no draft with changed content, else it is
+`CHANGED_SINCE_REVIEW` too. A retry after a failed finalize passes the same commit and is resumed. For a numbered
+kind the entry must be unchanged since the commit; saves of other entries do not count. `shown` is a full commit id;
+a call without `reviewed` finalizes the tip its save finds (xref:design.adoc#GDR-FORMS-19[Design, GDR-FORMS-19]).
+
+*Distinct performers.* `distinct-from` on a transition lists the transitions whose last performer since the last
+version may not perform it, and `editors` for every author of a save since the last version. With the two keys above,
+`approve` is refused for the person who submitted, `release` for everyone who saved the document since its last
+version, each as
+`SAME_PERSON`, before the identity verification and nothing saved. A call on a transition with `editors` carries no
+edits of content. The detail names no person (xref:design.adoc#GDR-FORMS-20[Design, GDR-FORMS-20]).
+
+The rules hold for the writes of `DocumentTransitions` and `Attachments`. A save an application makes through
+`StoreWriter` directly is checked for none of them.
 
 === Complete and reopen a stage
 
@@ -390,9 +488,35 @@ try (StoreIndex<Deadlines.Entry> deadlineIndex = Objects.requireNonNull(
 ----
 
 Source: `DeadlinesTest.OverTheIndex#withinOverTheIndex`. The result holds a `Deadlines.Due` (key, state, deadline, due
-instant) per document whose deadline in its current state is due at or before `at`. It is sorted by due instant and
-key.
+instant) per document whose deadline in its current state is due at or before `at` and not met. It is sorted by due
+instant and key.
 Nothing is stored: the entry into a state is read from the history on every call.
+
+A deadline is declared per state, by one of four rules:
+
+* `within: P14D`: due that long after the document entered the state;
+* `review-interval: P1Y`: due again every such interval after it entered the state;
+* `field: <name>`: due at the date or date-time the top-level field holds;
+* `field` with `offset`: due that long after it.
+
+[source,yaml]
+----
+deadlines:
+  - { state: review, field: aware-at, offset: PT72H, met-by: reported-at }
+  - { state: review, field: received-on, offset: P3D }
+----
+
+Source: `DeadlineRulesTest.WORKFLOW`; the first two rules are in the default workflow above.
+
+* `field` with `offset` is due at the value of the top-level field plus the offset. The schema must declare the field
+  with `"format": "date-time"`, or with `"format": "date"` for an offset of whole days (`P3D`), which counts from the
+  start of that day in UTC. Any other combination is `MALFORMED` when `Definition.of` builds the definition.
+* `met-by` names the top-level field whose value ends the deadline: once the document holds a value there, the
+  deadline is met.
+* `deadlines.statuses(deadlineIndex, clone, at)` returns every deadline of the current states with its
+  `Deadlines.Status`: `OPEN` (due after `at`), `MISSED` (due at or before `at`) or `MET`. `due` returns the
+  `MISSED` ones. The status is computed on every call and stored nowhere
+  (`DeadlineRulesTest#statusOverTheIndex`).
 
 === Write a schema
 
@@ -425,6 +549,10 @@ completion of a stage and the attached files lie under the reserved key `gdr`, w
   `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkMark`);
 * `gdr-title` other than a boolean, `"gdr-title": true` anywhere but on a top-level property of type `string`, and
   `"gdr-title": true` on more than one property (`gdr-title: on more than one property`);
+* a keyword that starts with `gdr-` and is neither `gdr-split` nor `gdr-title`, and a `format` whose value starts with
+  `gdr-` and is neither `gdr-link` nor `gdr-person`, on any schema of the file: the prefix is reserved, so a misspelt
+  `gdr-titel` is refused instead of ignored. The detail quotes neither. A property may be named `gdr-…`
+  (`ConfigurationNamesTest#prefixOutsideKeywordsIsAccepted`);
 * a `pattern` or a key of `patternProperties` that is no Java regular expression, such as `"pattern": "["`, with the
   detail `<pointer>/pattern: not a regular expression that compiles` naming the keyword location, never the pattern.
   A key of an enclosing `patternProperties` keyword is a pattern as well, so the pointer names it as `*`
@@ -652,6 +780,34 @@ In code, `new OutputCheck(kind, schema, template).check(repository, revision)` r
 `MALFORMED`, naming neither kind (`OutputCheckTest.otherKindRecorded`). The main class is given a collection and no
 kind, so it does not compare the recorded kind.
 
+=== Check the distinct performers from CI
+
+`DocumentTransitions` refuses a transition whose `distinct-from` names its performer. `VerifyFourEyes` reports the
+versions in a repository that break the rule nevertheless, such as one finalized before the rule was declared or
+through `StoreWriter` under a transition's id. It runs beside `VerifySignatures` of `git-store`:
+
+[source,text]
+----
+java ... de.cuioss.git.document.forms.VerifyFourEyes [--since <commit>] <git-dir> <configuration-dir> <alias>
+----
+
+Source: the Javadoc of `VerifyFourEyes` (xref:design.adoc#GDR-FORMS-20[`git-forms` Design, GDR-FORMS-20]). The
+arguments are those of `ListDocuments` (<<inspecting>>). Exit codes:
+
+* `0`: no checked version breaks the rule;
+* `1`: at least one does, each as one line `<reference> <version commit> SAME_PERSON <transition>` on standard output;
+* `2`: every other failure.
+
+A version whose version commit names no transition of the workflow, or no performer, has no rule to apply: it is
+reported on standard error as `not checked` and does not change the exit code. No line names a person.
+
+*The limit.* The check applies the workflow of `<configuration-dir>` as it is when the check runs. The repository of
+the documents does not hold the workflow, so the check cannot know the rule that was in force when a version was
+finalized: a version finalized before `distinct-from` was declared is judged by it. Pass `--since <commit>`, the full
+id of the commit of `main` from which the rule holds, to leave out the versions that commit holds; without it the
+whole history is checked (`VerifyFourEyesTest#reportsVersionsThatBreakTheRule`). A transition that was renamed or
+removed since is `not checked`.
+
 [#inspecting]
 === Inspecting a repository by hand
 
@@ -755,10 +911,19 @@ does not apply, is already completed or is not completed.
 |Nothing saved. The same call is refused again until the state or the stage status changes; read the current state and
 choose a transition or stage operation it allows.
 |`ACCESS_DENIED` |The `AccessCheck` returned `DENIED` for the right of the transition or stage operation (detail
-`access: denied`), or for the right of the current state on a call that changes content
-(`access: denied in the current state`).
+`access: denied`), or for the right of the current state on a call that changes content, with its edits or from the
+caller's draft (`access: denied in the current state`).
 |Nothing written, and the verifier was not called. The same call is denied again until the application's check
 answers otherwise; `possible` tells beforehand.
+|`DOCUMENT_FROZEN` |The document is in a state marked `frozen`, on the clone or on the tip a save commits on.
+|Nothing written, and nothing changes the document any more. `possible` answers `frozen()`.
+|`CHANGED_SINCE_REVIEW` |The call names a reviewed commit, and the branch has moved on from it, or the call would save
+content of its own.
+|Nothing saved. Show the reviewer the current revision and perform again with its commit, without edits.
+|`SAME_PERSON` |`distinct-from` of the transition names the caller: the last performer of a listed transition, or
+with `editors` an author of a save, since the last version.
+|Nothing saved, and the verifier was not called on a first call. Another person performs the transition; `possible`
+answers `samePerson()`.
 |`IDENTITY_NOT_VERIFIED` |The `IdentityVerifier` returned `NOT_VERIFIED`.
 |Nothing written. Perform again once the user is verified; every perform calls the verifier again.
 |`SAVED_NOT_FINALIZED` |The save succeeded, but the finalize only completed an earlier finalize, whose version holds
@@ -792,6 +957,9 @@ write of the call in the draft. A restore skipped for another reason writes noth
 left it: a later draft write of the author changed every path the call wrote, the draft no longer exists, or it was
 written again after a save deleted it. Either way, read the draft before performing again.
 * *Draft write that lost every attempt*: `Result.NotPerformed`, `CONFLICT`. Read again, perform again.
+* *Draft content written during the call*: `Result.NotPerformed`, `CONFLICT` with the detail
+  `draft: content written during the call`. The call asked no right of the state because it found no changed content,
+  and the draft held some when it was saved. Nothing saved; perform again, which asks the right.
 * *Finalize conflict*: `Result.NotPerformed`, `CONFLICT`; the saved state stays on the branch. See the retry below.
 * *`UNAVAILABLE` of the access check or of the verifier*: draft and branches unchanged. Perform again later.
 * *`UNAVAILABLE` of the person directory*: ends the save; the draft is handled as after any unsuccessful save. Perform
@@ -808,7 +976,9 @@ These `FAILED` cases are a fault of that code of the application, not of the dat
 The retry after a finalize conflict resumes the finalize of the saved state without applying the edits of the call. It
 ends in the same `CONFLICT` while `main` conflicts with the saved state. It succeeds once `main` no longer conflicts,
 and after the conflict of a branch that moved since the save. Either needs the document still in the state the
-transition entered, entered from the source state of the finalize transition (`TransitionContext.enteredFrom`).
+transition entered, entered from the source state of the finalize transition by that transition itself: the commit
+that entered the state carries its id as the trailer `Transition` (`TransitionContext.enteredThrough`,
+`FinalizeResumeByTransitionTest`). Another finalize transition with the same `from` and `to` does not resume it.
 
 When another writer moved the document to another state meanwhile, the retry looks the transition up in that state
 first (`TransitionRunner.perform`). If the state allows it, the call runs as a new transition on the current document.
@@ -843,10 +1013,16 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
 * The listing tool: a `document.yaml` of at most 16 MiB, a schema and a workflow file of at most 1 MiB each. For a
   numbered kind it walks the whole history once per tip its entries are read from: the collection branch, and `main`
   for an entry only `main` holds.
-* The recorded kind: keep the `id` of a kind as it is once a document is saved under it. A kind whose `id` changes in
-  `kinds.yaml` no longer matches the documents saved under the earlier id, which are `MALFORMED`. Rewriting `gdr.kind`
-  in the current files does not repair them, because the deadlines of a state run and a resumed finalize also read
-  earlier revisions (xref:design.adoc#GDR-FORMS-15[Design, GDR-FORMS-15]).
+* The id of a kind: keep the `id` of a kind as it is once a document is saved under it; the library keeps no former
+  id. A kind whose `id` changes in `kinds.yaml` no longer matches the documents saved under the earlier id, which are
+  `MALFORMED`. Rewriting `gdr.kind` in the current files does not repair them, because the deadlines of a state run
+  and a resumed finalize also read earlier revisions. Every stored link to a document of the kind,
+  `<alias>:<kind>/<id>`, names the earlier id and has no target any more: the next save of a document that holds one
+  is `INVALID` at that field (xref:design.adoc#GDR-FORMS-15[Design, GDR-FORMS-15]).
+* The rules of a workflow for every writer (frozen state, reopen on save, reviewed commit, distinct performers) hold
+  for `DocumentTransitions` and `Attachments`; a save through `StoreWriter` directly is not checked.
+* `VerifyFourEyes` judges every version by the workflow as configured when it runs; `--since` bounds it.
+* The field of a deadline (`field`, `met-by`) is a top-level property of the document's data.
 * The tests run on the class path only; a run on the module path, with `dev.harrel:json-schema` as an automatic module,
   is not exercised.
 
@@ -857,5 +1033,8 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   a transition that saved nothing is logged as WARN `GIT_FORMS-100` when it failed or put back only some paths. A
   skipped restore is not logged: the directory answers another pseudonym, the draft is gone or started from another
   commit, or later writes changed every path. A restore after a step or a save that threw is not logged either.
-* `format` other than `gdr-link` and `gdr-person` is an annotation only: `"format": "date"` accepts any string.
+* `format` other than `gdr-link` and `gdr-person` is an annotation only: `"format": "date"` accepts any string, also in
+  a field a deadline with `offset` reads, where a value of another form gives no deadline.
+* A `when`, a `field` without `offset` or a `met-by` of a deadline that names no property of the schema is not
+  refused: such a deadline never applies, is never due or is never met.
 * The YAML output is YAML 1.2; a YAML 1.1 reader reads strings such as `yes` or `2026-11-23` as other types.

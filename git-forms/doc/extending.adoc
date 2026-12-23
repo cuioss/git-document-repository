@@ -54,7 +54,9 @@ The check is asked:
 
 * for the right of a transition or stage operation, on every `perform`, `complete` and `reopen` of it, a resumed
   finalize included;
-* for the right of the current state, on every such call that carries edits and on every `attach` and `detach`;
+* for the right of the current state, on every such call that changes the content and on every `attach` and
+  `detach`. A call changes the content when it carries edits, and when it carries none but would save changed content
+  from the caller's draft;
 * for both, on `possible`, which reports the decisions and refuses nothing.
 
 A call asks once per distinct right, after the transition or the stage was found and before the `IdentityVerifier`.
@@ -112,6 +114,10 @@ approve it.
 IdentityVerifier approverIsNotAuthor = request -> authorOf.apply(request.key()).equals(request.pseudonym())
         ? VerificationResult.NOT_VERIFIED : VerificationResult.VERIFIED;
 ----
+
+A workflow declares this rule itself with `distinct-from` on the transition, which the library then enforces before
+the verifier is called (xref:usage.adoc#rules-for-every-writer[Using `git-forms`, Declare the rules that hold for
+every writer]); a verifier decides what a workflow cannot express.
 
 Source: `IdentityVerificationTest#fourEyes`, which also records each request. `authorOf` is the application's
 `Function<DocumentKey, String>` giving the pseudonym of a document's author. One verifier serves every document of a
@@ -305,7 +311,10 @@ These parts are fixed:
   key can be added, and `git-forms` gives an application no access to the values of its `x-` keys: the application
   reads its own file for them.
 * *The data layout and the deadline rules.* The paths of `DocumentLayout` and the reserved key `gdr` are fixed;
-  `Deadline.Rule` is sealed over `within`, `review-interval` and `field`.
+  `Deadline.Rule` is sealed over `within`, `review-interval`, `field` and `field` with `offset`.
+* *The rules for every writer.* A frozen state, reopen on save, the reviewed commit and `distinct-from` are declared in
+  the workflow file and enforced by the library; no code of the application takes part in them, and none can relax
+  them.
 * *Attached files.* `Attachments` stores a file as uploaded: no check of its content, no conversion and no naming rule
   can be plugged in. An application that checks a content does so before it calls `attach`.
 * *The transitions.* `DocumentTransitions` and its per-attempt step are final and package-private in their parts. A

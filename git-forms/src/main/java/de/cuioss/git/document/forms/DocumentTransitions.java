@@ -49,8 +49,17 @@ import org.jspecify.annotations.Nullable;
  * not the current state, is {@link FormsOutcome#TRANSITION_REFUSED}, except the resumption of a finalize described
  * below. Then the rights the workflow declares are asked through the {@link AccessCheck} of the application
  * (GDR-FORMS-5, ADR-0016), before the identity verification and before anything is written: the {@code right} of the
- * transition, and the {@code right} of the current state when the call carries edits of the caller, which change the
- * content of the document in that state; a transition or a state without a right stays open to every caller. Only
+ * transition, and the {@code right} of the current state when the call changes the content of the document in that
+ * state: when it carries edits of the caller, and when it carries none but would save changed content from the draft
+ * of the caller, whoever wrote that draft. Content is changed when a file of the directory of the document or entry
+ * in the draft differs from the commit the draft started from, apart from what the library writes itself:
+ * {@code gdr.kind}, {@code gdr.state}, the {@code gdr.completion} of a part and the generated output. A call that
+ * saves no changed content asks only the right of its operation, and a resumed finalize, which saves nothing, only
+ * the right of its transition. The answer holds for the content the call saves: a save that was not asked for the
+ * right of the state refuses, on every attempt, a commit that would hold changed content after all, as a draft
+ * written since the check would give it (the passed-on {@link GitOutcome#CONFLICT} with the detail
+ * {@value TransitionGuards#DRAFT_CONTENT}, nothing saved), and the next call asks. A transition or a state without
+ * a right stays open to every caller. Only
  * {@link AccessResult#GRANTED} lets the call go on; {@link AccessResult#DENIED} is
  * {@link FormsOutcome#ACCESS_DENIED}, {@link AccessResult#UNAVAILABLE} the passed-on
  * {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} and a check that returns {@code null} the passed-on
@@ -100,6 +109,34 @@ import org.jspecify.annotations.Nullable;
  * after the save refuses the finalize with the passed-on outcome of the store, the saved state stays in place, and no
  * compensating write is made.</li>
  * </ul>
+ * A document or entry whose state the workflow marks {@code frozen: true} is changed by nothing (GDR-FORMS-17):
+ * {@link #perform}, {@link #complete} and {@link #reopen} end {@link FormsOutcome#DOCUMENT_FROZEN} before a right is
+ * asked and before anything is written, a draft write included, and every attempt of a save checks the state of the
+ * tip it commits on first, so a save whose branch a frozen finalize reached during the call is refused the same way.
+ * Only the resumption of the finalize that entered the frozen state, described below, still runs. A write through
+ * {@link StoreWriter} that does not pass these calls is not checked.
+ * <p>
+ * A workflow with {@code reopen-on-save} has, in every finalized state that is not frozen, the transition
+ * {@value Workflow#REOPEN_ID} on {@code save} (GDR-FORMS-18), which the application performs for the first save of a
+ * finalized document: its one commit holds the edits and the state the option names and carries the trailer
+ * {@code Transition: gdr-reopen}, and the next finalize gives the next version. It needs the right of the state it
+ * leaves and no identity verification.
+ * <p>
+ * A {@link Change} may name the commit its reviewer saw ({@link Change#reviewed(String)}, GDR-FORMS-19). Such a call
+ * saves no content of its own and is performed only while the branch still holds what was reviewed: the tip of the
+ * target branch is that commit, or, on the branch a numbered kind shares, has it in its history with the directory of
+ * the entry unchanged. It is checked on the clone before the verifier is called and on every attempt of the save
+ * against the tip the attempt commits on; a branch that moved on, and a call that would save changed content, is
+ * {@link FormsOutcome#CHANGED_SINCE_REVIEW}, nothing saved. The finalize is pinned to the commit that save wrote.
+ * <p>
+ * A transition that declares {@code distinct-from} is performed only by a person the rule does not name
+ * (GDR-FORMS-20, {@link Transition.Distinct}): not by the {@code Actor} of the newest commit since the last version
+ * of the document or entry that carries one of the listed transitions, and, with {@code editors}, not by the
+ * {@code Actor} of any save since the last version, nor by a call that saves changed content itself. The commits are
+ * those that changed the directory of the document or entry and that its highest version does not hold. For a call
+ * that saves, the rule is checked on the clone after the rights and before the verifier, and on every attempt of the
+ * save; a call it names is {@link FormsOutcome#SAME_PERSON}, nothing saved. A workflow without the key asks nothing.
+ * <p>
  * A transition on {@code finalize} whose save succeeded and whose finalize did not is resumed by performing it again:
  * its {@code from} is no longer the current state, but when the workflow has a transition of that id on
  * {@code finalize} whose {@code to} is the current state, its right is asked and its identity verification runs
@@ -107,9 +144,14 @@ import org.jspecify.annotations.Nullable;
  * fetch and before anything is written; then, when the clone, fetched through {@link StoreWriter#fetch()} (a failed
  * fetch passed on), shows no version of the saved state and that state entered from the transition's
  * {@code from} (the newest commit of the target branch that changed the file to another state holds {@code from}; an
- * absent file counts as the initial state), the tip is finalized into a version, pinned to it, without a second state
+ * absent file counts as the initial state) by a commit that carries the id of the transition in its trailer
+ * {@code Transition}, the tip is finalized into a version, pinned to it, without a second state
  * write and without the caller's edits. A state reached by another transition, such as a save that leads to the same
- * state, is not resumed. The saved state has no version when the tip of the target branch holds the file in that state
+ * state or another finalize transition with the same {@code from} and {@code to}, and a state saved by a commit that
+ * names no transition, is not resumed. A resumed call that names a reviewed commit finalizes only when the commit
+ * that entered the state was saved onto what was reviewed and the tip still holds the document or entry as that
+ * commit does; the rule {@code distinct-from} is applied to the resumed call on the fetched clone, after its
+ * identity verification. The saved state has no version when the tip of the target branch holds the file in that state
  * and, for a document, no version of the key points at a commit that has the tip in its history, so the version is
  * decided by commit ancestry and a cycle back to data byte-identical to an earlier version is finalized again; for a
  * numbered entry, whose version commit has only {@code main} as its parent, when the commit the trailer
@@ -348,8 +390,11 @@ public final class DocumentTransitions {
      *         message {@code person: not a current member} (GDR-FORMS-13);
      *         {@link Result.Conflicting} with the conflicting paths; or {@link Result.NotPerformed} with
      *         {@link FormsOutcome#TRANSITION_REFUSED}, {@link FormsOutcome#ACCESS_DENIED} when the access check
-     *         denied the right of the transition (detail {@value #ACCESS_DENIED_DETAIL}) or, for a call with edits,
-     *         the right of the current state (detail {@value #STATE_ACCESS_DENIED_DETAIL}),
+     *         denied the right of the transition (detail {@value #ACCESS_DENIED_DETAIL}) or, for a call that changes
+     *         the content, the right of the current state (detail {@value #STATE_ACCESS_DENIED_DETAIL}),
+     *         {@link FormsOutcome#DOCUMENT_FROZEN} for a document or entry in a frozen state,
+     *         {@link FormsOutcome#CHANGED_SINCE_REVIEW} for a call that names a reviewed commit the branch moved on
+     *         from, {@link FormsOutcome#SAME_PERSON} for a performer the rule {@code distinct-from} names,
      *         {@link FormsOutcome#IDENTITY_NOT_VERIFIED} when the verifier
      *         returned {@link VerificationResult#NOT_VERIFIED}, {@link FormsOutcome#SAVED_NOT_FINALIZED} for a
      *         finalize that only completed an earlier finalize of another save, the saved state staying on the branch
@@ -418,8 +463,9 @@ public final class DocumentTransitions {
      * <p>
      * The current state is read as {@link #perform} reads it. A stage the workflow does not have is
      * {@link FormsOutcome#TRANSITION_REFUSED} with the detail {@value TransitionOutcomes#STAGE_NOT_IN_WORKFLOW}. When
-     * the stage declares {@code complete.right}, and when the call carries edits and the current state declares a
-     * right, the {@link AccessCheck} is asked as for {@link #perform}, before the verifier. When
+     * the stage declares {@code complete.right}, and when the call changes the content, by its edits or by changed
+     * content of the caller's draft, and the current state declares a right, the {@link AccessCheck} is asked as for
+     * {@link #perform}, before the verifier. A document in a frozen state is {@link FormsOutcome#DOCUMENT_FROZEN}. When
      * the stage declares {@code complete.step-up}, the {@link IdentityVerifier} is called once, with a
      * {@link VerificationRequest} whose transition is the self-loop of the current state on {@code save} with the id
      * {@code complete} and whose {@code stage} names the stage, before anything is written (GDR-FORMS-7), with the
@@ -490,8 +536,9 @@ public final class DocumentTransitions {
      * {@code gdr.completion} from the part of the stage, after which the part and the fragments of the stage may be
      * changed again.
      * <p>
-     * The current state, the lookup of the stage, the access check when the stage declares {@code reopen.right} or
-     * the call carries edits in a state with a right, the identity verification when the stage declares
+     * The current state, the lookup of the stage, the refusal of a frozen document, the access check when the stage
+     * declares {@code reopen.right} or the call changes the content in a state with a right, the identity
+     * verification when the stage declares
      * {@code reopen.step-up} (the self-loop with the id {@code reopen}) and the save are those of {@link #complete};
      * the save commit carries the trailer {@code Stage: <stage> reopen}.
      * On every attempt the step writes the part as the author's draft holds it (the part of the tip when the draft

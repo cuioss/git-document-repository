@@ -46,10 +46,11 @@ import org.jspecify.annotations.Nullable;
  * lookup of the transition in that state, the resumption of a finalize transition whose finalize did not complete (a
  * transition on {@code finalize} of that id whose {@code to} is the current state, checked after a fetch of the
  * writer, so the clone mirrors the remote's versions, and only when no version holds the saved tip,
- * {@link TransitionContext#tipWithoutVersion}, and its state was entered from the transition's {@code from},
- * {@link TransitionContext#enteredThrough}), the calls of the {@link AccessCheck} for the rights the workflow declares
- * ({@link AccessGate}: the right of the transition, and the right of the current state when the call carries edits),
- * before the verifier, the one call of the {@link IdentityVerifier} for a transition that requires
+ * {@link TransitionContext#tipWithoutVersion}, and its state was entered from the transition's {@code from} by a
+ * commit that names the transition, {@link TransitionContext#enteredThrough}), the calls of the {@link AccessCheck} for the rights the workflow declares
+ * ({@link AccessGate}: the right of the transition, and the right of the current state when the call changes the
+ * content by its edits or by changed content of the caller's draft), the rules of {@link TransitionGuards} on the
+ * clone (a frozen state, a reviewed commit, the persons the performer must differ from), before the verifier, the one call of the {@link IdentityVerifier} for a transition that requires
  * verification, before anything is written and outside every lock of the store, for a resumed finalize before the
  * fetch and never a second time, and the mechanism through {@link TransitionSave}, which checks the saved tip of a
  * resumed finalize as a finalize checks its data, {@code required} included, before it finalizes it. It runs a
@@ -153,7 +154,8 @@ final class TransitionRunner {
     /**
      * Runs a {@code complete} or {@code reopen} of a stage (GDR-FORMS-5), see {@link DocumentTransitions#complete} and
      * {@link DocumentTransitions#reopen}: the current state, the lookup of the stage, a stage the workflow does not have
-     * refused as {@link FormsOutcome#TRANSITION_REFUSED}, the rights of the operation and, for a call with edits, of
+     * refused as {@link FormsOutcome#TRANSITION_REFUSED}, a frozen state refused as
+     * {@link FormsOutcome#DOCUMENT_FROZEN}, the rights of the operation and, for a call that changes the content, of
      * the current state ({@link AccessGate}), the one call of the verifier when the stage declares
      * {@code step-up} for the operation, before anything is written, then the save of the self-loop of the
      * current state on {@code save} named after the operation, whose step writes the part of the stage. The pseudonym

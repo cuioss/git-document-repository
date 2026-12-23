@@ -25,9 +25,14 @@ package de.cuioss.git.document.forms;
  * <ul>
  * <li>for the right of a transition or of a stage operation, on every {@link DocumentTransitions#perform},
  * {@link DocumentTransitions#complete} and {@link DocumentTransitions#reopen} of it, a resumed finalize included;</li>
- * <li>for the right of the current state, on every such call that carries edits of the caller, and on every
- * {@link Attachments#attach} and {@link Attachments#detach}, which change the content of a document in that state;
- * a state without a right stays open to every caller;</li>
+ * <li>for the right of the current state, on every such call that changes the content of the document in that
+ * state, and on every {@link Attachments#attach} and {@link Attachments#detach}, which change it too. A call changes
+ * the content when it carries edits of the caller, and when it carries none but would save changed content from the
+ * draft of the caller, whoever wrote that draft: an autosave through
+ * {@link de.cuioss.git.document.store.StoreWriter#draft} is asked for here, when it is saved. A call that saves no
+ * changed content is not asked for the right of the state, a resumed finalize included, and its save then refuses a
+ * commit that would hold changed content after all, so content written into the draft after the answer is never
+ * saved under it. A state without a right stays open to every caller;</li>
  * <li>for both, on {@link DocumentTransitions#possible}, which reports what a user may do without doing it.</li>
  * </ul>
  * The check runs after the transition or the stage was looked up, before the {@link IdentityVerifier} and before

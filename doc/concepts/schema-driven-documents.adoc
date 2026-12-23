@@ -127,7 +127,18 @@ does (xref:identity-and-signing.adoc#_identity_verification[Identity and Signing
 
 *Deadlines* per state are notification duties and review intervals, computed from the index and the history of the
 document's state, never stored. Notifications are the application's runtime state. A condition on the data (`when`)
-limits a duty to the documents it concerns.
+limits a duty to the documents it concerns. A deadline may run from a date field plus a period (`field` with
+`offset`) and name the field whose value meets it (`met-by`); its status, open, met or missed, is computed and never
+stored (xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6]).
+
+*Rules for every writer* are declared in the workflow file and enforced by the library on every write it makes,
+whatever a user interface allows: a state marked `frozen` ends every change of a document
+(xref:../requirements/git-forms.adoc#GDR-FORMS-17[GDR-FORMS-17]); `reopen-on-save` makes the first save of a finalized
+document the start of its next version (xref:../requirements/git-forms.adoc#GDR-FORMS-18[GDR-FORMS-18]); a finalize
+may name the commit its reviewer saw and is refused when the branch has moved on
+(xref:../requirements/git-forms.adoc#GDR-FORMS-19[GDR-FORMS-19]); and `distinct-from` keeps a transition from the
+person who performed an earlier one or edited the document
+(xref:../requirements/git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20]).
 
 == Stages Within a Document
 
@@ -220,11 +231,11 @@ a diagram editor, a spreadsheet -- gains nothing from this layer and is better l
 
 == Open Questions
 
-. Whether the deadline rules of xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6] grow to what the first
-  application needs: a date field plus a period, the field that meets a deadline, a period chosen by a referenced
-  catalog entry. None exists. Today a deadline is due a period after entering the state (`within`), periodically in
-  it (`review-interval`), or at a top-level date field (`field`), optionally under a `when` condition
-  (<<_stages_within_a_document,Stages Within a Document>>).
+. Whether the deadline rules of xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6] grow by a period chosen
+  by a referenced catalog entry. None exists. A deadline is due a period after entering the state (`within`),
+  periodically in it (`review-interval`), at a top-level date field (`field`) or a period after it (`offset`),
+  optionally under a `when` condition (<<_stages_within_a_document,Stages Within a Document>>), and a field may meet
+  it (`met-by`).
 
 == Related
 

@@ -14,6 +14,10 @@ xref:../../git-forms/doc/design.adoc[`git-forms` Design].
 * A kind must be defined by configuration only: a JSON Schema, a template (required for per-document
   kinds, optional for numbered kinds), a workflow and a repository alias.
 * Adding a kind must require no code change in any module.
+* In the file of the kinds, a key that starts with `x-` must be kept for the application and never read, at every
+  level; every other unknown key must be refused on loading.
+
+Source: the application keys are the operator's decision of 2026-12-23.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-1[GDR-FORMS-1].
 
@@ -31,6 +35,11 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-1[GDR-FORMS-1].
   outcome stages open, naming them.
 * The schema file must be plain JSON Schema, usable unchanged by an outside validator for its dialect; only the
   library checks link targets (<<GDR-FORMS-8>>).
+* The prefix `gdr-` is reserved for the library in a schema. A keyword or a value of `format` that starts with it and
+  that the library does not define must be refused as malformed when the schema is loaded, the detail quoting nothing
+  of the schema. A property may still be named with the prefix.
+
+Source: the reserved prefix is the operator's decision of 2026-12-23.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[GDR-FORMS-2].
 
@@ -84,14 +93,22 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   the declaration available and must not interpret it.
 * A transition, a stage operation and a state may each declare a right, a name the library never interprets. The
   library must ask the application's access check for a declared right: for the right of a transition or stage
-  operation on every call of it, and for the right of the current state on every such call that carries edits of the
-  caller and on every attaching and detaching of a file. It must ask before the identity verification
+  operation on every call of it, and for the right of the current state on every such call that changes the content
+  of the document and on every attaching and detaching of a file. It must ask before the identity verification
   (<<GDR-FORMS-7>>) and before any write. A denial must end the call with the outcome access denied; an undecided
   check must never count as a denial. A workflow that declares a right must not be usable without an access check.
+* A call changes the content when it carries edits of the caller, and when it carries none but would save changed
+  content from the draft of the caller, whoever wrote that draft and however. A call that saves no changed content
+  must ask only the right of its operation, and a resumed finalize only the right of its transition. The answer must
+  hold for the content the call saves: content written into the draft after the check must not be saved under it.
+* A finalize whose save succeeded and whose version was not created must be completed by performing the same
+  transition again, and by no other transition: the commit that entered the state must name the performed
+  transition.
 * The library must answer, for a document and a user, the transitions the workflow allows from the document's current
   state, each with its id, the state it enters, its right, whether it requires identity verification, whether it
-  finalizes and whether the user holds its right, and whether the user may change the content. The answer must be
-  computed from the rules that decide the transition and must write nothing.
+  finalizes, whether the user holds its right and whether a rule on its performer excludes the user
+  (<<GDR-FORMS-20>>), and for the document whether the user may change the content and whether it is frozen
+  (<<GDR-FORMS-17>>). The answer must be computed from the rules that decide the transition and must write nothing.
 * Every save and version commit of a transition must carry the id of the transition, and every save commit of a stage
   operation the stage and the operation, as a trailer (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
 * A workflow of a per-document kind may declare stages within a document, each bound to one split part, with
@@ -103,7 +120,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
 
 Source: the format, the rights and the query are the features of the application's user interface, placed by
 xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016];
-the state's right asked for a change of content and the trailer keys are the owner's decisions of 2026-12-23.
+the state's right asked for a change of content, also of content from the draft, the transition of a resumed finalize
+and the trailer keys are the owner's decisions of 2026-12-23.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
 
@@ -113,14 +131,26 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
 * A workflow must declare deadlines per state:
 ** `within`: due after entering the state;
 ** `review-interval`: due periodically while in the state;
-** `field`: due at a data field's date.
+** `field`: due at a data field's date;
+** `field` with `offset`: due at a data field's date plus a duration.
+* The field of an offset must be declared by the schema as a date-time, or as a date when the offset is of whole
+  days, which are counted from the start of that day in UTC. Every other combination must be refused as malformed
+  when the kind is loaded.
+* A deadline may name a data field that ends it (`met-by`): once the document holds a value there, the deadline is
+  met.
 * The library must list documents with a deadline due at or before an instant, computed from the index and each
   document's state history.
-* Deadlines must not be stored as separate data.
+* The library must answer the status of every deadline of a document at an instant: open, met or missed.
+* Deadlines and their status must not be stored as separate data.
 * A deadline may carry a data condition (`when`); for a document where it does not hold, it gives none.
 * One condition language must serve the `when` of deadlines and stages (<<GDR-FORMS-5>>). A condition must be bounded
   in size and depth and refused as a result when malformed; its evaluation must never throw for data of the data
   model.
+
+Source: the offset, the field that ends a deadline and the status are deadline rules of the application's user
+interface, placed by
+xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016]; the formats
+an offset accepts are the owner's decision of 2026-12-08.
 
 NOTE: <<GDR-FORMS-11>> moves this list to the document search. `Deadlines.due` stays until PLAN-20 implements that
 search.
@@ -270,6 +300,8 @@ Identity and name of a document], owner's decisions of 2026-12-08.
 * A read of a document whose recorded kind differs from the kind of its collection must be refused as malformed,
   naming neither kind.
 * A document that records no kind must be read as a document of the kind of its collection.
+* The id of a kind is fixed once a document is saved under it. The library must keep no former id of a kind: a
+  document saved under another id than the one configured must be refused as above, in a read of its history too.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-15[GDR-FORMS-15].
 
@@ -287,3 +319,77 @@ Identity and name of a document], owner's decisions of 2026-12-08.
   (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-16[GDR-FORMS-16].
+
+[#GDR-FORMS-17]
+== GDR-FORMS-17: Frozen State
+
+Source: xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016];
+the name of the outcome is the owner's decision of 2026-12-08.
+
+* A workflow must be able to mark a finalized state as frozen.
+* Once a document is in a frozen state, every transition, every stage operation, every intermediate save and every
+  attaching and detaching of a file must be refused with the outcome document frozen, before any write.
+* The refusal must hold for the commit a save writes: every attempt of a save must check the state on the tip it
+  commits on, so a save that races the finalize into a frozen state is refused.
+* A frozen state must have no transition that leaves it, and a transition into it must finalize; a workflow that
+  declares otherwise must be refused on loading.
+* The finalize that entered a frozen state must still be completed when its version was not created
+  (<<GDR-FORMS-5>>).
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-17[GDR-FORMS-17].
+
+[#GDR-FORMS-18]
+== GDR-FORMS-18: Reopen on Save
+
+Source: xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016];
+the reserved prefix `gdr-` and the next version number are the owner's decisions of 2026-12-08.
+
+* A workflow must be able to name the state a finalized document returns to with its next save (`reopen-on-save`), a
+  state that is not finalized.
+* In such a workflow the first save of a document in a finalized state that is not frozen must move it to that state
+  in the same commit as the saved content.
+* That commit must carry the transition id `gdr-reopen`, which only the library writes (<<GDR-FORMS-5>>).
+* The next finalize of the document must give the next version.
+* A transition the workflow declares from a finalized state must stay valid beside it.
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-18[GDR-FORMS-18].
+
+[#GDR-FORMS-19]
+== GDR-FORMS-19: Reviewed Revision
+
+Source: xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016];
+the name of the outcome is the owner's decision of 2026-12-08.
+
+* A transition that saves or finalizes must be able to take the id of the commit its reviewer saw.
+* Such a transition must be performed only while the document is as that commit holds it. A branch that moved on must
+  be refused with the outcome changed since review, naming no data, with nothing saved and no version created.
+* The check must hold for the commit the transition writes: every attempt of its save must compare the tip it commits
+  on, and the finalize must be pinned to the commit that save wrote.
+* Such a transition must save no content of its own.
+* A finalize of a reviewed revision whose version was not created must be completed only for the revision that was
+  reviewed.
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-19[GDR-FORMS-19].
+
+[#GDR-FORMS-20]
+== GDR-FORMS-20: Performer Distinct from Earlier Performers
+
+Source: xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016];
+the default, the name of the outcome and the limit of the check are the owner's decisions of 2026-12-08.
+
+* A transition must be able to declare the transitions whose performer must not perform it (`distinct-from`), and
+  with the word `editors` every author of a save since the last version. Without the declaration nothing is checked.
+* Such a transition must be refused with the outcome same person when its performer is the author of the newest
+  commit since the last version that carries one of the declared transitions, or with `editors` the author of any save
+  since the last version. Nothing must be saved.
+* The rule must hold for the commit the transition writes: every attempt of its save must apply it to the tip it
+  commits on.
+* The rule must be read from the repository alone: the author and the transition of a commit are its trailers
+  (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
+* A check must report every version in the history of a repository whose performer its workflow's rule names, and run
+  from CI without the application. It must read only the workflows that declare the rule.
+* The check applies the workflow as it is configured when it runs. It must take the commit from which the rule holds
+  and leave out the versions up to it; without one it must check the whole history.
+* No outcome, detail or line of the check may name a person (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-20[GDR-FORMS-20].

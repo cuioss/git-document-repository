@@ -142,8 +142,10 @@ the only one allowed to push to the protected `main` (see
 xref:identity-and-signing.adoc#_one_technical_user[Identity and Signing]).
 
 An approval is a workflow transition (see xref:schema-driven-documents.adoc#_workflow[Schema-Driven Documents]). The
-library enforces no four-eyes rule; an organisation that wants one gives the right to approve to other people than
-the right to edit.
+library enforces a four-eyes rule only where the workflow declares one: `distinct-from` on a transition names the
+transitions whose performer, or with `editors` every author of a save since the last version, may not perform it
+(xref:../requirements/git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20]). Without it, an organisation that wants one gives
+the right to approve to other people than the right to edit.
 
 == Reading and Queries
 
