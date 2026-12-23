@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -251,15 +252,31 @@ class DocumentTransitionsTest {
     record Signed(PersonIdent ident, String message) {
     }
 
+    /**
+     * Writes a commit holding exactly the files onto a reference, forcing it, the listed paths as executable files:
+     * a commit only a writer outside {@link DocumentTransitions} makes.
+     */
+    static ObjectId commitWithExecutables(Repository repository, String ref, Map<String, byte[]> files,
+            Set<String> executable, ObjectId... parents) {
+        return commit(repository, ref, new Signed(new PersonIdent("fixture", ""), "fixture"), files, executable,
+                parents);
+    }
+
     private static ObjectId commit(Repository repository, String ref, Signed signed, Map<String, byte[]> files,
             ObjectId... parents) {
+        return commit(repository, ref, signed, files, Set.of(), parents);
+    }
+
+    private static ObjectId commit(Repository repository, String ref, Signed signed, Map<String, byte[]> files,
+            Set<String> executable, ObjectId... parents) {
         PersonIdent ident = signed.ident();
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
             DirCacheBuilder builder = index.builder();
             for (Map.Entry<String, byte[]> file : new TreeMap<>(files).entrySet()) {
                 var entry = new DirCacheEntry(file.getKey());
-                entry.setFileMode(FileMode.REGULAR_FILE);
+                entry.setFileMode(executable.contains(file.getKey()) ? FileMode.EXECUTABLE_FILE
+                        : FileMode.REGULAR_FILE);
                 entry.setObjectId(inserter.insert(Constants.OBJ_BLOB, file.getValue()));
                 builder.add(entry);
             }

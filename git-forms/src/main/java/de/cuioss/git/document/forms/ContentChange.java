@@ -40,7 +40,8 @@ import org.jspecify.annotations.Nullable;
  * <li>the generated output {@value DocumentLayout#OUTPUT_FILE}, which every save regenerates from the data.</li>
  * </ul>
  * A file of the directory that is added, removed or holds other bytes is changed content, and so is a file whose
- * mode differs, whatever it holds; a YAML file of the two above only when its data differ beyond those keys; a file
+ * mode differs, whatever it holds, but for {@value DocumentLayout#DOCUMENT_FILE} and the generated output, which
+ * every save writes as regular files; a YAML file of the two above only when its data differ beyond those keys; a file
  * that cannot be decoded counts as changed, and the checks
  * of the save then refuse it. A directory without {@value DocumentLayout#DOCUMENT_FILE} before is a new document or
  * entry, whose content is all new.
@@ -126,11 +127,11 @@ final class ContentChange {
      * @return whether the content differs
      */
     static boolean between(Side before, Side after, Scope scope) {
-        if (modeChanged(before, after)) {
-            return true;
-        }
         String documentPath = scope.documentPath();
         @Nullable String output = scope.output();
+        if (modeChanged(before, after, documentPath, output)) {
+            return true;
+        }
         Optional<byte[]> document = before.content().apply(documentPath);
         if (document.isEmpty()) {
             return created(after, documentPath, output);
@@ -155,11 +156,14 @@ final class ContentChange {
     /**
      * Whether a file has another mode after than before, a new file counting as a regular one before: the mode of a
      * file is content whatever the file holds, so a file made executable or a link with its bytes unchanged is a
-     * change, and so is a file created as one.
+     * change, and so is a file created as one. The document file and the generated output are left out: every save
+     * writes both itself, as regular files, so their modes are the library's and never what a call or a draft holds.
      */
-    private static boolean modeChanged(Side before, Side after) {
-        return after.modes().entrySet().stream().anyMatch(file -> file.getValue() != before.modes()
-                .getOrDefault(file.getKey(), GitTreeEdit.Mode.REGULAR_FILE));
+    private static boolean modeChanged(Side before, Side after, String documentPath, @Nullable String output) {
+        return after.modes().entrySet().stream()
+                .filter(file -> !file.getKey().equals(documentPath) && !file.getKey().equals(output))
+                .anyMatch(file -> file.getValue() != before.modes().getOrDefault(file.getKey(),
+                        GitTreeEdit.Mode.REGULAR_FILE));
     }
 
     /**

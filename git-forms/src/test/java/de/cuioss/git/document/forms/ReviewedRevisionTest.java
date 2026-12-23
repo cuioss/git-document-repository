@@ -50,6 +50,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -238,6 +239,37 @@ class ReviewedRevisionTest {
                     () -> assertEquals(1, Objects.requireNonNull(retried.version()).number(),
                             "the retry with the reviewed commit finalizes"),
                     () -> assertEquals(saved, tip(remote.repository(), target), "no second save"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-19: the modes the library writes are no content: a reviewed document whose file another"
+            + " writer made executable is finalized, also by a retry of its unfinished finalize")
+    void modeTheLibraryWritesIsNoContent(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        String documentPath = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        // the save of submit and the save of approve are signed, the version commit of the first approve is not
+        var signing = new TestSigning(2);
+        try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW, signing)) {
+            submitted(fixture, key);
+            Map<String, byte[]> files = new LinkedHashMap<>();
+            files(remote.repository(), target).forEach((path, text) -> files.put(path, bytes(text)));
+            var seen = DocumentTransitionsTest.commitWithExecutables(remote.repository(), target, files,
+                    Set.of(documentPath), tip(remote.repository(), target)).name();
+            value(fixture.writer().fetch());
+
+            var first = perform(fixture, REVIEWER, key, "approve", reviewed(seen));
+            signing.allowEvery();
+            var retried = perform(fixture, REVIEWER, key, "approve", reviewed(seen));
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED),
+                            assertInstanceOf(Result.NotPerformed.class, first).outcome(),
+                            "the first finalize fails after its save, which wrote the file as a regular one"),
+                    () -> assertEquals(1, Objects.requireNonNull(performed(retried).version()).number(),
+                            "the retry with the reviewed commit finalizes"));
         }
     }
 

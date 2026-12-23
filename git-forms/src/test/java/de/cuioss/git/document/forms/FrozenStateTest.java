@@ -62,6 +62,7 @@ import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.RefUpdate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -125,8 +126,8 @@ class FrozenStateTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-17: on a frozen document every finalize transition into its state is refused as frozen"
-            + " before its access check and its identity verification")
+    @DisplayName("GDR-FORMS-17: on a frozen document a finalize transition that did not enter its state is refused"
+            + " as frozen before its access check and its identity verification")
     void finalizeIntoTheFrozenStateOfAFrozenDocument(@Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
@@ -144,13 +145,42 @@ class FrozenStateTest {
             List<String> asked = List.copyOf(check.rights());
 
             var other = perform(fixture, REVIEWER, key, "publish");
+            List<String> askedByTheOther = List.copyOf(check.rights());
             var again = perform(fixture, REVIEWER, key, "release");
 
             assertAll(
                     () -> assertEquals(FROZEN, other, "the transition that did not enter the state"),
+                    () -> assertEquals(asked, askedByTheOther, "no right asked for it"),
+                    () -> assertEquals(List.of(), verifications, "and no identity verification"),
                     () -> assertEquals(FROZEN, again, "the transition that entered it, its finalize complete"),
-                    () -> assertEquals(asked, check.rights(), "no right asked on the frozen document"),
-                    () -> assertEquals(List.of(), verifications, "no identity verification"));
+                    () -> assertEquals(List.of("release", "release"), check.rights(),
+                            "the entering transition is asked its right before the fetch that decides"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-17: a version whose reference reached the clone and not the remote is still published by"
+            + " the transition that entered the frozen state")
+    void versionReferenceLeftUnpushed(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var key = document();
+        var version = StoreReferences.version(key, 1);
+        try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW)) {
+            submitted(fixture, key);
+            var released = performed(perform(fixture, REVIEWER, key, "release"));
+            // as a finalize leaves it whose push of the version reference failed: main holds the version commit and
+            // the clone its reference, the remote none
+            RefUpdate removal = remote.repository().updateRef(version);
+            removal.setForceUpdate(true);
+            removal.delete();
+
+            var retried = perform(fixture, REVIEWER, key, "release");
+
+            assertAll(
+                    () -> assertEquals(released.commitId(), performed(retried).commitId(),
+                            "the retry completes the finalize with the version commit main holds"),
+                    () -> assertTrue(remote.repository().exactRef(version) != null,
+                            "and the remote holds the reference of the version"));
         }
     }
 

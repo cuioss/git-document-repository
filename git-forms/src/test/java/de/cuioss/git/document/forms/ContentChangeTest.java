@@ -45,6 +45,8 @@ class ContentChangeTest {
 
     private static final String OUTPUT = DIRECTORY + "/report.adoc";
 
+    private static final String NOTES = DIRECTORY + "/narrative/notes.adoc";
+
     private static final String WRITTEN_BY_THE_LIBRARY = "gdr:\n  kind: item\n  state: draft\n";
 
     /** A side of the files given as path and content; the blob id of a file is its content. */
@@ -76,8 +78,8 @@ class ContentChangeTest {
     @Test
     @DisplayName("the mode of a file is content: another mode of an unchanged file, a new file that is no regular file")
     void modeOfAFileIsContent() {
-        var files = files(DOCUMENT, "title: A\n", OUTPUT, "= A\n");
-        var created = files(DOCUMENT, WRITTEN_BY_THE_LIBRARY);
+        var files = files(DOCUMENT, "title: A\n", OUTPUT, "= A\n", NOTES, "Notes.\n");
+        var created = files(DOCUMENT, WRITTEN_BY_THE_LIBRARY, NOTES, "");
         var nothing = side(Map.of());
 
         assertAll(
@@ -85,14 +87,32 @@ class ContentChangeTest {
                 () -> assertFalse(between(side(files, GitTreeEdit.Mode.EXECUTABLE_FILE),
                         side(files, GitTreeEdit.Mode.EXECUTABLE_FILE)), "executable files left as they are"),
                 () -> assertTrue(between(side(files), side(files, GitTreeEdit.Mode.EXECUTABLE_FILE)),
-                        "unchanged files made executable"),
+                        "an unchanged file made executable"),
                 () -> assertTrue(between(side(files), side(files, GitTreeEdit.Mode.SYMLINK)),
-                        "unchanged files made links"),
+                        "an unchanged file made a link"),
                 () -> assertTrue(between(side(files, GitTreeEdit.Mode.EXECUTABLE_FILE), side(files)),
-                        "executable files made regular"),
-                () -> assertFalse(between(nothing, side(created)), "a document created with what the library writes"),
+                        "an executable file made regular"),
                 () -> assertTrue(between(nothing, side(created, GitTreeEdit.Mode.SYMLINK)),
-                        "the same document created as a link"));
+                        "a document created with a file that is a link"));
+    }
+
+    @Test
+    @DisplayName("the modes of the document file and of the generated output are the library's: every save writes"
+            + " both as regular files")
+    void modeOfAFileTheLibraryWrites() {
+        var written = files(DOCUMENT, "title: A\n", OUTPUT, "= A\n");
+        var created = files(DOCUMENT, WRITTEN_BY_THE_LIBRARY);
+        var regular = side(written);
+        var executable = side(written, GitTreeEdit.Mode.EXECUTABLE_FILE);
+        var notGenerated = new ContentChange.Scope(DIRECTORY, DOCUMENT, false, Set.of());
+
+        assertAll(
+                () -> assertFalse(between(executable, regular), "both files as a save writes them"),
+                () -> assertFalse(between(regular, executable), "a draft that holds them with another mode"),
+                () -> assertFalse(between(side(Map.of()), side(created, GitTreeEdit.Mode.SYMLINK)),
+                        "a document created with what the library writes"),
+                () -> assertTrue(ContentChange.between(regular, executable, notGenerated),
+                        "the output file of a kind that generates none is content, and so is its mode"));
     }
 
     private static boolean between(ContentChange.Side before, ContentChange.Side after) {

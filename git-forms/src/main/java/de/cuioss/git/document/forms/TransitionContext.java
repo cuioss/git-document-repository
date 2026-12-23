@@ -394,6 +394,29 @@ final class TransitionContext {
         }
     }
 
+    /**
+     * Whether the clone as it is shows that the state of the tip of the target branch was not entered through a
+     * finalize transition, so that the transition has no finalize of its own to resume, whatever a fetch brings: the
+     * history of a branch only grows. The versions of the key are not read. Before a fetch the clone may hold the
+     * reference of a version whose push failed, which says nothing about the remote
+     * ({@link #tipWithoutVersion} is read after the fetch).
+     *
+     * @param key          the document or entry
+     * @param documentPath the path of its file
+     * @param transition   a transition on {@code finalize} into the state of the tip
+     * @return whether the state was entered otherwise; {@code false} without a target branch and for a history or a
+     *         state that cannot be read
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
+     */
+    boolean enteredOtherwise(DocumentKey key, String documentPath, Transition transition) {
+        Optional<String> tip = clone.tip(StoreReferences.target(key));
+        if (tip.isEmpty()) {
+            return false;
+        }
+        FormsResult<Optional<String>> entered = enteredThrough(tip.get(), documentPath, transition);
+        return entered.isOk() && Objects.requireNonNull(entered.value()).isEmpty();
+    }
+
     /** The entering commit of a run entered from {@code from}, when it carries the id of the transition. */
     private Optional<String> entered(@Nullable String entering, Transition transition, boolean fromState) {
         if (entering == null || !fromState

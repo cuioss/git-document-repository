@@ -1417,7 +1417,8 @@ package-private `ContentChange` counts a difference as changed content unless it
 of a kind with a template. The part of a stage that an operation creates with its completion alone is no content
 either; in a part no stage of the workflow owns, `gdr.completion` is content like every other key. A file added,
 removed or of other bytes is changed content, and so is a file whose mode differs, whatever it holds (a file made
-executable or a link, a new file that is no regular file), a file that cannot be decoded
+executable or a link, a new file that is no regular file; not `document.yaml` and the generated output, which every
+save writes itself as regular files, so their modes are the library's), a file that cannot be decoded
 and the file `report.adoc` of a kind without a template, which nothing regenerates. A document or entry that does not
 exist yet is created with content when the call would save a file beside `document.yaml` and the generated output,
 or more in `document.yaml` than the kind and the state.
@@ -2627,13 +2628,19 @@ operation lands on a frozen tip.
 
 *The finalize that froze the document.* A finalize into a frozen state whose version was not created is completed by
 performing its transition again, by the resume rule (<<GDR-FORMS-5>>): the resumed call saves nothing and finalizes the
-saved tip. That rule asks the right of the transition and runs its identity verification before it fetches. In a
-frozen state the runner therefore reads the clone as it is first (`TransitionRunner.resumesNothing`): a clone that
-shows no tip without a version, or one whose state another transition entered, ends the call as `DOCUMENT_FROZEN`
-before a right is asked and before the verifier is called. So a call of the entering transition once its version
-exists, and a call of another finalize transition into the same state, are `DOCUMENT_FROZEN` at once, like every
-other call in that state. Only while the clone shows the finalize of the called transition unfinished, or cannot be
-read, is the call asked its right and its verification first; the fetched clone then decides.
+saved tip. That rule asks the right of the transition and runs its identity verification before it fetches and
+reads whether a finalize is left to complete. In a frozen state the runner therefore reads the history of the tip
+first, on the clone as it is (`TransitionRunner.resumesNothing`, `TransitionContext.enteredOtherwise`): when the state
+was entered through another transition, the call ends as `DOCUMENT_FROZEN` before a right is asked and before the
+verifier is called. So a call of another finalize transition into the same state is `DOCUMENT_FROZEN` at once, like
+every other call in that state. A call of the transition that entered the state is asked its right and its
+verification, and then ends as `DOCUMENT_FROZEN` when the fetched clone shows that its version exists.
+
+Whether the version exists is never read before the fetch. A finalize whose version commit reached `main` and whose
+push of the reference `v<n>` failed leaves that reference in the clone
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]); the fetch prunes it, and the resumed
+finalize pushes it. A check on the clone alone would take that reference for a complete finalize and refuse the retry
+that publishes it.
 
 *Limits.* A draft holds what its author wrote before the document was frozen; nothing saves it any more, and the
 store expires it (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]). A write of a draft, by an
@@ -2652,9 +2659,10 @@ An application passes only paths of the document or entry a call names.
 
 Tests: `FrozenStateTest`: every transition, both stage operations, `attach` and `detach` on a frozen document, with
 the branch, `main` and the drafts unchanged; `possible`; a save and a stage operation that race the finalize into the
-frozen state, written onto the remote between the check on the clone and the save; two finalize transitions into the
-frozen state, each refused as frozen with no right asked and no verification once the document is frozen; the
-refusals of the file.
+frozen state, written onto the remote between the check on the clone and the save; of two finalize transitions into
+the frozen state, the one that did not enter it refused as frozen with no right asked and no verification, with the
+finalize complete and with it unfinished; a version whose reference the remote does not hold, published by a retry
+of the entering transition; the refusals of the file.
 
 [#GDR-FORMS-18]
 == GDR-FORMS-18: Reopen on Save
@@ -2698,9 +2706,16 @@ Source: `ReopenOnSaveTest#firstSaveReopens`.
   `TRANSITION_REFUSED` (`transition: not allowed in the current state`), in a frozen state `DOCUMENT_FROZEN`
   (<<GDR-FORMS-17>>).
 * *An unfinished finalize.* A finalized state is on the branch with the save of its finalize, also when the version
-  was not created (<<GDR-FORMS-5>>). `gdr-reopen` leaves such a state like every declared transition out of it: the
-  finalize is given up, the saved revision receives no version, and the next finalize writes the next number. A
-  caller who wants the version first performs the finalize transition again, which resumes it.
+  was not created (<<GDR-FORMS-5>>). `gdr-reopen` leaves such a state like every declared transition out of it. What
+  becomes of the unfinished finalize depends on how far it came:
+** its version commit did not reach `main`: the finalize is given up. The saved revision receives no version, and
+   the next finalize creates the version with the number it would have had;
+** its version commit is on `main` and only the reference `v<n>` is missing: the version is not given up. The next
+   finalize of the document first creates that reference and, because the branch holds a newer save, ends as
+   `SAVED_NOT_FINALIZED`; performing it again finalizes the current revision as `v<n+1>` (<<GDR-FORMS-5>>).
+
++
+A caller who wants the version first performs the finalize transition again, which resumes it.
 
 *No other save keeps the document finalized.* The library does not turn another call into a reopening: what a call
 does is the transition its caller named, and the trailer of its commit says so. A save commit carries one operation
@@ -2782,7 +2797,9 @@ reviewed, and a save in the finalized state after the failed finalize ends it as
 Tests: `ReviewedRevisionTest`: a reviewed tip finalized; a tip that moved before the call; a tip that moves during the
 call, pushed between the check on the clone and the save; content of the call's own; the form of the id; the resumed
 finalize; a retry onto the unfinished finalize of a call that saved content after the review; a numbered branch that
-moves with another entry; an entry of which a save changed only the mode of a file.
+moves with another entry; an entry of which a save changed only the mode of a file; a reviewed document whose file
+another writer made executable, finalized by a retry although the save of the finalize wrote the file as a regular
+one.
 
 [#GDR-FORMS-20]
 == GDR-FORMS-20: Performer Distinct from Earlier Performers

@@ -532,28 +532,20 @@ final class TransitionRunner {
 
     /**
      * Whether the clone as it is, before a fetch, shows that a finalize transition into a frozen state resumes
-     * nothing: no tip without a version, or one whose state another transition entered. Such a call is refused as
-     * frozen before its access check and its identity verification (GDR-FORMS-17), which only the transition that
-     * entered the state passes first. A clone that shows no such thing, a state or a history that cannot be read and
-     * a read failure included, leaves the decision to the lookup on the fetched clone.
+     * nothing: the state of the tip was entered through another transition
+     * ({@link TransitionContext#enteredOtherwise}). Such a call is refused as frozen before its access check and its
+     * identity verification (GDR-FORMS-17), which only the transition that entered the state passes first. Whether
+     * the finalize of the entering transition is complete is not decided here: the clone may hold the reference of a
+     * version whose push failed, so that is read on the fetched clone. A read failure leaves the decision to that
+     * lookup too.
      *
      * @param key        the key of the call
      * @param finalizing the finalize transition of the called id that leads to the frozen state
      * @return whether the call resumes nothing
      */
     private boolean resumesNothing(DocumentKey key, Transition finalizing) {
-        String documentPath = context.documentPath(key);
         try {
-            FormsResult<Optional<String>> located = context.tipWithoutVersion(key, documentPath, finalizing);
-            if (!located.isOk()) {
-                return false;
-            }
-            Optional<String> tip = Objects.requireNonNull(located.value());
-            if (tip.isEmpty()) {
-                return true;
-            }
-            FormsResult<Optional<String>> entered = context.enteredThrough(tip.get(), documentPath, finalizing);
-            return entered.isOk() && Objects.requireNonNull(entered.value()).isEmpty();
+            return context.enteredOtherwise(key, context.documentPath(key), finalizing);
         } catch (ReadFailure _) {
             return false;
         }
