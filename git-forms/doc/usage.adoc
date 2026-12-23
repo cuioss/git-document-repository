@@ -168,8 +168,9 @@ StoreIndex<Boolean> index = Objects.requireNonNull(StoreIndex.open(writer, Map.o
 ----
 +
 Source: `DocumentTransitionsTest.open` and `DocumentTransitionsTest.collection`. `writer.repository()` returns the
-clone the writer itself opened, for a reader that needs no handle of its own. To evaluate stages or deadlines,
-register `Stages.contributor()` or `Deadlines.contributor()` instead (see the tasks below).
+clone the writer itself opened, for a reader that needs no handle of its own. To search the documents or evaluate
+their deadlines, open an index with `DocumentIndex.contributors(definitions)` as well (see
+<<_search_the_documents_of_a_repository>>).
 . Build the link targets from the kinds, the index of every repository a link may name, by its alias, and a
   `CatalogResolver`:
 +
@@ -478,23 +479,64 @@ Source: `IdentityVerificationTest#stageOperationIsVerified`.
 * `new Stages(definition)` derives the status of every stage from the data (`status`, `openStages`,
   `openPredecessors`).
 
-=== List the documents with a deadline due
+=== Search the documents of a repository
 
-Register the contributor of `Deadlines` for the collection of the kind, then ask for the deadlines due at an instant
-`at`:
+Open an index of the library index entry for the kinds of the repository, and build the search over it:
 
 [source,java]
 ----
-var deadlines = new Deadlines(definition);
-try (StoreIndex<Deadlines.Entry> deadlineIndex = Objects.requireNonNull(
-        StoreIndex.open(writer, Map.of(collection, deadlines.contributor())).value())) {
-    FormsResult<List<Deadlines.Due>> due = deadlines.due(deadlineIndex, clone, at);
+var definitions = List.of(definition);
+try (StoreIndex<DocumentEntry> index = Objects.requireNonNull(
+        StoreIndex.open(writer, DocumentIndex.contributors(definitions)).value())) {
+    var documents = new DocumentIndex(definitions, index, clone, catalogs);
+    StoreResult<List<DocumentIndex.Hit>> found = documents.find(DocumentQuery.kind("item").withState("review")
+            .withTags(TagCriteria.allOf("company:gip")));
 }
 ----
 
-Source: `DeadlinesTest.OverTheIndex#withinOverTheIndex`. The result holds a `Deadlines.Due` (key, state, deadline, due
-instant) per document whose deadline in its current state is due at or before `at` and not met. It is sorted by due
-instant and key.
+Source: `CatalogFieldCheckTest#taggedDocumentIsFound`; `catalogs` is the `CatalogResolver` of the link targets. The
+query answers every document of the kind `item` in the state `review` that is tagged `company:gip`. A `Hit` holds the
+key and the `DocumentEntry` of the document: its state, its name, the status per stage and its tags, so no lookup per
+key follows. The matches are in key order.
+
+`DocumentQuery` combines its criteria; an unset one restricts nothing:
+
+* `kind(id)` or `withKind(id)`, and `withState(state)`;
+* `withTags(criteria)`: `TagCriteria.allOf`, `anyOf` and `noneOf` of `git-store` over the tags of the document;
+* `withOpenStages(names...)`: every named stage is open;
+* `withDueAtOrBefore(at)`: a deadline of the current state is due at or before `at` and not met.
+
+[source,java]
+----
+var found = documents.find(DocumentQuery.all().withTags(TagCriteria.allOf("company:gip"))
+        .withDueAtOrBefore(at).withOpenStages("triage"));
+----
+
+Source: `DocumentSearchTest#tagsDueDeadlineAndOpenStage`.
+
+What a search answers instead of a list:
+
+* `UNAVAILABLE` while the index is stale, while a tag catalog a criterion names cannot be read, and for a due search
+  when the state history of a document cannot be read;
+* `MALFORMED` for a criterion that is malformed or unknown, naming its position and never its value
+  (`tags.allOf[0]: no entry of its tag catalog`): an unknown kind, state, stage or tag is never an empty list;
+* `MALFORMED` for a document that cannot be decoded, naming its key: the search fails as a whole and returns no
+  partial list.
+
+A search answers for one repository. Details: xref:design.adoc#GDR-FORMS-11[Design, GDR-FORMS-11].
+
+=== List the documents with a deadline due
+
+A search with `withDueAtOrBefore(at)` lists them:
+
+[source,java]
+----
+StoreResult<List<DocumentIndex.Hit>> due = documents.find(DocumentQuery.all().withDueAtOrBefore(at));
+----
+
+Source: `DueSearch.due`, which `DeadlinesTest.OverTheIndex#withinOverTheIndex` asks. Each match names in `due()` every
+deadline of the current state that is due at or before `at` and not met, as a `DocumentIndex.Due` (deadline, due
+instant), earliest first. The matches are ordered by their earliest due instant, then by key.
 Nothing is stored: the entry into a state is read from the history on every call.
 
 A deadline is declared per state, by one of four rules:
@@ -518,11 +560,11 @@ Source: `DeadlineRulesTest.WORKFLOW`; the first two rules are in the default wor
   start of that day in UTC. Any other combination is `MALFORMED` when `Definition.of` builds the definition.
 * `met-by` names the top-level field whose value ends the deadline: once the document holds a value there, the
   deadline is met.
-* `deadlines.statuses(deadlineIndex, clone, at)` returns every deadline of the current states with its
+* `new Deadlines(definition).statuses(index, clone, at)` returns every deadline of the current states with its
   `Deadlines.Status`: `OPEN` (due after `at`), `MISSED` (due at or before `at`) or `MET`. A deadline whose rule
   gives no due instant, a `field` the document does not hold as a date for example, is not returned, also when its
-  `met-by` field holds a value. `due` returns the `MISSED` ones. The status is computed on every call and stored nowhere
-  (`DeadlineRulesTest#statusOverTheIndex`).
+  `met-by` field holds a value. The due search returns the documents with a `MISSED` one. The status is computed on
+  every call and stored nowhere (`DeadlineRulesTest#statusOverTheIndex`).
 
 === Write a schema
 
@@ -573,9 +615,10 @@ stage is completed. Details: xref:design.adoc#GDR-FORMS-2[`git-forms` Design, GD
 `"gdr-split": true` stores a top-level object property as the part `<collection>/<id>/parts/<property>.yaml`.
 `"gdr-title": true` marks one top-level string property as the name field of the kind, and the value of that property
 is the name of a document. `FormSchema.titleProperty()` returns the name of the property, such as `subject`;
-`Stages.Entry.name()` of the index entry returns the value, the name of the document
+`DocumentEntry.name()` of the index entry returns the value, the name of the document
 (xref:design.adoc#GDR-FORMS-14[Design, GDR-FORMS-14]). A kind needs no name field. `"format": "gdr-link"` marks a link
-field and `"format": "gdr-person"` a person field; any other `format` is an annotation only and asserts nothing.
+field, `"format": "gdr-person"` a person field and `"format": "gdr-tag"` a tag field; `"gdr-catalogs"` restricts a
+link field to named catalogs. Any other `format` is an annotation only and asserts nothing.
 
 === Lay out the files of a document
 
@@ -692,6 +735,49 @@ Source: `TypedLinkCheckTest.SCHEMA`. Every save checks through `LinkTargets` tha
 refuses the save as `Refused` with a `Violation` at the field and the message `link: no such target`.
 `TypedLink.parse(text)` of `git-store` reads a link outside a save
 (xref:../../git-store/doc/usage.adoc#_read_a_typed_link[Using `git-store`, Read a typed link]).
+
+A link field may be restricted to the entries of named catalogs:
+
+[source,json]
+----
+"team":    {"type": "string", "format": "gdr-link", "gdr-catalogs": ["team"]},
+"contact": {"type": "string", "format": "gdr-link", "gdr-catalogs": ["team", "role"]},
+----
+
+Source: `CatalogFieldCheckTest.SCHEMA`. A link there is accepted when its target is an entry of one of the named
+catalogs. A catalog link into another catalog and every document link refuse the save with a `Violation` at the field
+and the message `link: not an entry of a catalog the schema names`. A retired entry the document holds in the field
+stays valid; a newly assigned one is refused (`link: a retired entry, which is not newly assigned`). No message names
+the value. `gdr-catalogs` is a non-empty array of unique catalog names beside `"format": "gdr-link"`; anything else is
+`MALFORMED` when the schema is read (xref:design.adoc#GDR-FORMS-12[Design, GDR-FORMS-12]).
+
+=== Tag a document
+
+A field with `"format": "gdr-tag"` holds a tag, a reference `<catalog>:<id>` to an entry of a tag catalog that
+applies to documents. A field of several tags is an array:
+
+[source,json]
+----
+"labels":   {"type": "array", "items": {"type": "string", "format": "gdr-tag"}},
+"priority": {"type": "string", "format": "gdr-tag"},
+----
+
+Source: `CatalogFieldCheckTest.SCHEMA`. A document that holds `labels: [company:gip]` is tagged `company:gip`, and
+the search above finds it (`CatalogFieldCheckTest#taggedDocumentIsFound`). The tag catalogs are declared by the
+`CatalogResolver`; with `git-directory` they are the application catalogs with a `tag` block whose `applies-to` lists
+`documents` (xref:../../git-directory/doc/usage.adoc[Using `git-directory`]).
+
+Every save and every finalize checks each tag. Each of these refuses the save as `Refused` with a `Violation` at the
+field, which never names the value:
+
+* `tag: not of the form <catalog>:<id>`;
+* `tag: no tag catalog that applies to documents`;
+* `tag: no such entry`;
+* `tag: more than one tag of a catalog of the cardinality one`, counted across the tag fields of the document;
+* `tag: a retired entry, which is not newly assigned`: a retired tag the document already holds stays.
+
+A tag catalog that is stale or cannot be read ends the save with that outcome passed on, `UNAVAILABLE` for a stale
+one. Details: xref:design.adoc#GDR-FORMS-10[Design, GDR-FORMS-10].
 
 === Name persons in a document
 
@@ -1044,7 +1130,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   a transition that saved nothing is logged as WARN `GIT_FORMS-100` when it failed or put back only some paths. A
   skipped restore is not logged: the directory answers another pseudonym, the draft is gone or started from another
   commit, or later writes changed every path. A restore after a step or a save that threw is not logged either.
-* `format` other than `gdr-link` and `gdr-person` is an annotation only: `"format": "date"` accepts any string, also in
+* `format` other than `gdr-link`, `gdr-person` and `gdr-tag` is an annotation only: `"format": "date"` accepts any string, also in
   a field a deadline with `offset` reads, where a value of another form gives no deadline.
 * A `when`, a `field` without `offset` or a `met-by` of a deadline that names no property the schema declares is not
   refused. The deadline reads that property when the document holds it, which a schema that permits additional

@@ -18,7 +18,7 @@ build on the person directory of `git-directory`, which holds the contacts of a 
 
 * the person directory work of PLAN-03;
 * the workflow model of PLAN-15 and PLAN-16, with its `notify` key;
-* the document search of PLAN-20.
+* the document search of `git-forms` (xref:../requirements/git-forms.adoc#GDR-FORMS-11[GDR-FORMS-11]).
 
 PLAN-10 builds the inbox, with its search and the new collection kind
 (xref:module-structure.adoc#_order[Module Structure, Order]).

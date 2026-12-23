@@ -291,7 +291,6 @@ binary content
 a|* xref:requirements/git-store.adoc#GDR-STORE-27[GDR-STORE-27]: met in part. JGit 8.0.0 holds a binary sent
 deltified whole on download and in each save and finalize that copies it. The index and the restore of `git-forms`
 read binaries whole, bounded at 16 MiB.
-* xref:requirements/git-store.adoc#GDR-STORE-25[GDR-STORE-25]: design, implemented by PLAN-20.
 * xref:requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21]: met in part. JGit 8.0.0.202612020050-r loads an object whole when a pack stores it
 as a delta, also for a blob or commit within the bound. The owner accepted this for commits and recorded it for blobs
 (2026-12-03).
@@ -300,8 +299,7 @@ as a delta, also for a blob or commit within the bound. The owner accepted this 
 |Kinds of documents, schema validation, data layout, generated output, workflow, deadlines, identity verification,
 links, running numbers, tags on documents, the library index entry and document search, link fields restricted to
 named catalogs, person fields
-a|* xref:requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10] to
-xref:requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12]: design, implemented by PLAN-20.
+|Implemented.
 
 |xref:requirements/git-timestamp.adoc[git-timestamp]
 |RFC 3161 anchor provider and its verification
@@ -310,9 +308,7 @@ xref:requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12]: design, implemented
 |xref:requirements/git-directory.adoc[git-directory]
 |Catalogs, persons, first login, contacts, profile image, initials, resolution, confirmation, erasure, wiring, catalog
 files, display attributes, tag catalogs, tags on persons, person and catalog search, tags on catalog entries
-a|* xref:requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11]: met in part. The tags of a document are design,
-implemented by PLAN-20.
-* xref:requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: one open defect. Only `git-directory`'s own writes
+a|* xref:requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: one open defect. Only `git-directory`'s own writes
 check that an unbound pseudonym authors no save before its binding commit.
 
 |xref:requirements/git-messaging.adoc[git-messaging]

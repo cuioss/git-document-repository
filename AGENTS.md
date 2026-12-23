@@ -28,8 +28,8 @@ released together and consumed separately.
 |---|---|---|
 | `git-core` | Hardened repositories, remote policy, commit and reference identity, results, transport, reading (snapshot, history, changes, merge base, blame), cache repository, in-core writing, compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree of every change or of listed paths, working-tree status (package `worktrees`) | - |
 | `git-testing` | Generators and fixtures: local and in-memory repositories, a local remote | - |
-| `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection, the search contract (`Finder`, tag criteria, person query); write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, finalize into a version, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
-| `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers | `git-store` |
+| `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection, the search contract (`Finder`, tag criteria, person query, draft query); write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, finalize into a version, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
+| `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers, tag fields, link fields restricted to named catalogs, the library index entry and the document search | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
 | `git-directory` | Catalogs of roles, teams, communication types and application entries with texts per language, a declared order and display attributes, tag catalogs, tags on catalog entries, the catalog search; the person directory `git` with first login, contacts, profile image, unique initials, tags, periodic confirmation, erasure and prefilled entries, reference resolution and the person search (optional) | `git-forms` |
 | `git-messaging` | Message model, the call `send` with one report per recipient and type, channel SPI, mapping of communication types to channels, fallback along `messaging.fallback`, link from `messaging.link-template` (optional) | `git-store` |
@@ -98,7 +98,10 @@ the host sets. `@HermeticGitConfiguration` with
 Package `de.cuioss.git.document.store`. Foundation: `StoreOutcome`, `StoreResult`, `Codec`, `RepositoryRegistry`,
 `StoreConfiguration` (over the package-private `ConfigurationTree`), the services `SigningKeySource`, `AnchorProvider`
 and `PersonDirectory`, selected by `StoreProviders`. Paths: `StoreWriter` (drafts, save, finalize, expiry, fetch,
-listeners, `repository()` for its bare clone) and `StoreIndex` with `IndexContributor`. Every draft, save and finalize
+listeners, `repository()` for its bare clone) and `StoreIndex` with `IndexContributor`. `StoreWriter.draftFinder()` is
+the `Finder` of a user's drafts over `DraftQuery` (the pseudonym), in key order; a closed writer and a draft that
+cannot be read are `UNAVAILABLE` (GDR-STORE-25). `StoreIndex.isStale()` tells a finder built on the index that its
+last refresh did not publish every source, or that it holds a document whose contributor threw. Every draft, save and finalize
 takes a `Caller` (authority, subject); the writer resolves the author pseudonym through the active `PersonDirectory`,
 which creates none and answers no pair without an entry but for the save that writes it, and `Author` is
 package-private. `PersonDirectory` reads
@@ -160,7 +163,7 @@ library writes into the data only under the reserved key `gdr` (`kind`, `state`,
 which a schema may not declare (`MALFORMED`) and the validator never sees. Every save records the id of the kind as
 `gdr.kind`; a file that records another kind than the kind of its collection is `MALFORMED`, naming neither
 (GDR-FORMS-15). The schema keyword `gdr-title` marks one top-level string property as the name field of a kind
-(`FormSchema.titleProperty()`, `Stages.Entry.name()`; a second mark, one elsewhere or a non-boolean is `MALFORMED`);
+(`FormSchema.titleProperty()`, `DocumentEntry.name()`; a second mark, one elsewhere or a non-boolean is `MALFORMED`);
 no path, reference, commit message, log record or detail carries a name (GDR-FORMS-14). `Attachments` with
 `Attachment` attaches a file of
 any type through `Binaries` of `git-store`, bounded by `store.binaries.max-size` or the lower `attachments.max-size`
@@ -172,6 +175,18 @@ tab-separated line each (key, creation time in UTC, kind, state, name); it write
 `kinds.yaml` a key starting with `x-` is the application's at every mapping level and every other unknown key is
 `MALFORMED`; the `id` of a kind is fixed once a document is saved under it. In a schema the prefix `gdr-` is
 reserved: an unknown keyword or `format` value starting with it is `MALFORMED`.
+Tags and search: a field of the format `gdr-tag` (a string, or an array with the format on it or on its items) holds a
+tag; every save checks it through `CatalogResolver` (`tagCatalog`, `resolve`, `retired`): no reference, a catalog that
+is no tag catalog applying to `documents`, an unknown entry, a further tag of a catalog of the cardinality `one`
+(counted across the tag fields) and a newly assigned retired tag are `INVALID` at the field, never naming the value,
+and a catalog that cannot be read is passed on (GDR-FORMS-10). The keyword `gdr-catalogs` beside `gdr-link` restricts
+a link field to entries of the named catalogs, with the same rule for a retired target (GDR-FORMS-12).
+`DocumentEntry` is the one library index entry (state, name, stage status, deadline fields, tags), built by
+`DocumentIndex.contributor(definition)`; `DocumentIndex` is the `Finder` of the documents of one repository over
+`DocumentQuery` (kind, state, `TagCriteria`, `dueAtOrBefore`, open stages), in key order, or by earliest due instant
+and then key with each due deadline named. A stale index, an unreadable tag catalog and an unreadable state history
+are `UNAVAILABLE`; a malformed or unknown criterion is `MALFORMED` naming its position, and a document that cannot be
+decoded fails the whole search as `MALFORMED` naming its key (GDR-FORMS-11).
 Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `AccessCheck`, `LinkTargets` and
 `CatalogResolver` for the link fields (each a `TypedLink` of `git-store`; a text of neither form is `INVALID` at its
 field), and `RunningNumbers`. One workflow file serves the library and the application (ADR 0016): a transition has an
@@ -190,7 +205,8 @@ document (GDR-FORMS-18); `Change.reviewed(commitId)` binds a call to the commit 
 performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), and the main class
 `VerifyFourEyes [--since <commit>] <git-dir> <configuration-dir> <alias>` reports the versions that break it, by the
 workflow as configured when it runs. A deadline may be `field` with `offset` and carry `met-by`;
-`Deadlines.statuses` computes `OPEN`, `MET` or `MISSED` (GDR-FORMS-6). A finalize left unfinished is resumed only by
+`Deadlines.statuses` computes `OPEN`, `MET` or `MISSED` over the library index entry (GDR-FORMS-6); the documents
+with a due deadline are a search. A finalize left unfinished is resumed only by
 the transition its entering commit names in the trailer `Transition`. `DocumentTransitions` runs a transition or a
 stage operation over `StoreWriter`, on a `Definition` built by `Definition.of`, which returns a stage that does not
 match the schema or the template as `MALFORMED`; its `possible(caller, key)` answers the transitions of the current
@@ -203,6 +219,7 @@ a `SaveReceipt`, which holds the commit, the version of a completed finalize and
 number also when a callback throws after the push; a callback that throws on the save before a finalize leaves the
 commit of that save and no version. The package-private `CloneReader` reads the clone through `RepositoryReader` of `git-core` and
 keeps no conversion of its own. Package-private helpers include `SchemaResources`, `EvaluatedLocations`, `LinkFields`,
+`CatalogReferences`, `HeldFields`, `DocumentEntries`,
 `StateMerge`, `TransitionCall`, `TransitionGuards`, `VersionHistory`, `ContentChange` and `TransitionOutcomes`. Details: [`git-forms/README.adoc`](git-forms/README.adoc).
 
 ### `git-timestamp`
@@ -217,7 +234,8 @@ messages: `GitTimestampLogMessages`. RFC 3161 is the module's own DER/CMS code; 
 ### `git-directory`
 
 Package `de.cuioss.git.document.directory`. Results: `DirectoryOutcome`, `DirectoryResult`, log messages
-`GitDirectoryLogMessages`. `Catalogs` with `CatalogEntry` is the `CatalogResolver` of `git-forms`; `Catalogs.saveStep()`
+`GitDirectoryLogMessages`. `Catalogs` with `CatalogEntry` is the `CatalogResolver` of `git-forms`, with `retired(catalog, id)` and
+`tagCatalog(catalog)` for its tag fields and restricted link fields; `Catalogs.saveStep()`
 is the `SaveStep` that refuses a catalog save as `MALFORMED` when the read would refuse or leave out an entry or an
 entry is deleted. The root of a catalog list file is a mapping with the sequence `entries` and the catalog's own
 `name`, `description`, `names`, `descriptions` (texts per BCP 47 language tag; the module chooses no language) and

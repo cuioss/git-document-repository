@@ -239,7 +239,8 @@ person works for. A tag is an entry of a tag catalog: an application catalog of 
 `git-directory` reads the tag catalogs, keeps the tags of persons and reads those of catalog entries
 (xref:../requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11],
 xref:../requirements/git-directory.adoc#GDR-DIR-12[GDR-DIR-12],
-xref:../requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15]). Tags on documents are design, implemented by PLAN-20.
+xref:../requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15]). `git-forms` keeps the tags of documents
+(xref:../requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10]).
 
 [source,yaml]
 ----
@@ -323,13 +324,12 @@ each catalog's `cardinality`.
 
 === Tags on Documents
 
-This section is design, implemented by PLAN-20.
-
 A document holds a tag in a field of the schema format `gdr-tag`. Its value refers to a tag catalog that applies to
 documents. Every save checks it like a link
 (xref:schema-driven-documents.adoc#_links[Schema-Driven Documents, Links]), and the catalog's `cardinality` bounds how
 many tags of it one document holds. A save refuses a retired tag that the document does not already hold, apart from
-the window of <<_tags>>.
+the window of <<_tags>>. The document search finds documents by their tags (<<_search>>). Requirement:
+xref:../requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10].
 
 === Tags on Catalog Entries
 
@@ -367,14 +367,16 @@ xref:../../git-directory/doc/design.adoc#GDR-DIR-15[`git-directory` Design, GDR-
 
 Every search above `git-core` is one call `find(<query record>)` of a `Finder`
 (xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
-`Finder`, `TagCriteria` and `PersonQuery` lie in `git-store`, `CatalogQuery` in `git-directory`
+`Finder`, `TagCriteria`, `PersonQuery` and `DraftQuery` lie in `git-store`, `CatalogQuery` in `git-directory` and
+`DocumentQuery` in `git-forms`
 (xref:../requirements/git-store.adoc#GDR-STORE-22[GDR-STORE-22] to
-xref:../requirements/git-store.adoc#GDR-STORE-24[GDR-STORE-24],
+xref:../requirements/git-store.adoc#GDR-STORE-25[GDR-STORE-25],
 xref:../requirements/git-directory.adoc#GDR-DIR-13[GDR-DIR-13],
-xref:../requirements/git-directory.adoc#GDR-DIR-14[GDR-DIR-14]). The finder of drafts and the document finder are
-design, implemented by PLAN-20.
+xref:../requirements/git-directory.adoc#GDR-DIR-14[GDR-DIR-14],
+xref:../requirements/git-forms.adoc#GDR-FORMS-11[GDR-FORMS-11]).
 
-`StoreIndex`, the substrate under the finders, stays as it is.
+`StoreIndex` is the substrate under the document finder. It tells a finder whether it is stale
+(`StoreIndex.isStale()`).
 
 image::../resources/diagrams/tag-catalog-and-search.svg["Tags: the tag catalog in content, a person entry with tags in persons, a document with a gdr-tag field, and the person search for company:gip"]
 
@@ -390,13 +392,13 @@ image::../resources/diagrams/tag-catalog-and-search.svg["Tags: the tag catalog i
 |`CatalogQuery`
 |The catalog, a text over the plain and per-language names, retired entries on request, the tags of the entries
 
-|The finder of drafts in `git-store` (design, PLAN-20)
+|The finder of drafts in `git-store` (`StoreWriter.draftFinder()`)
 |`DraftQuery`
 |The user's pseudonym
 
-|The document finder of `git-forms` (design, PLAN-20)
+|The document finder of `git-forms` (`DocumentIndex`)
 |`DocumentQuery`
-|Tags and the fields of the library index entry: state, name, stage status, deadlines due at or before an instant
+|The kind, tags and the fields of the library index entry: state, open stages, deadlines due at or before an instant
 |===
 
 * *`TagCriteria`* holds three lists of tag references, combined with "and":
@@ -650,8 +652,7 @@ Self-entered data age as teams change. Two measures counter this:
 * `git-directory` depends on `git-forms` for validating application catalog entries and for the `CatalogResolver` it
   implements.
 * The search contract `Finder` lies in `git-store`. So every person directory provider answers the person search, and
-  `git-directory` builds its catalog search on it. The document finder of `git-forms` is design, implemented by
-  PLAN-20.
+  `git-directory` builds its catalog search on it, as `git-forms` builds its document finder.
 
 [CAUTION]
 ====

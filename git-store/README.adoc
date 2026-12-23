@@ -24,7 +24,8 @@ The module provides:
 * the in-memory index the consumer fills, and post-commit listeners;
 * the anchoring, with `signed`, the store's own timestamp provider;
 * the person directory interface, through which the store resolves the author pseudonym of every write;
-* the search contract of the modules above it: `Finder`, the tag criteria and the query record of the person search
+* the search contract of the modules above it: `Finder`, the tag criteria and the query record of the person search,
+  and the draft search of a writer
   (xref:doc/design.adoc#GDR-STORE-22[design], xref:doc/usage.adoc#_search_persons[usage]).
 
 Every expected outcome is returned as a `StoreResult`, or a `SaveResult` for a save, never as an exception.
@@ -80,7 +81,8 @@ the author pseudonym through the person directory
 |`TechnicalUser` |The committer of every commit and holder of the transport credentials
 |`Attestation` |The trailers an application attests for a save or finalize
 |`Trailer` |One key and value of an attestation
-|`Draft` |One draft of a user, as listed
+|`Draft` |One draft of a user, as the draft search returns it
+|`DraftQuery` |The query record of the draft search: the pseudonym of the user
 |`SaveStep` |The optional per-attempt step of a save: adds edits or refuses with an outcome, `REFUSED` by default; its
 view `SaveStep.Attempt` gives the contents, modes and paths of the attempt and, by `tipBlobIds` and `blobIds`, the blob
 ids of a directory on the tip and in the produced tree, by `tipModes` and `modes` their modes

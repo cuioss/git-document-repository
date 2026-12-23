@@ -352,7 +352,7 @@ compare-and-swap (xref:../../doc/requirements/git-core.adoc#GDR-CORE-5[GDR-CORE-
 put by its blob id (<<GDR-STORE-27>>). A `GitTreeEdit.PutBlob` among the edits is `MALFORMED` with
 `edits: a put by blob id is not accepted`: only a handle of this writer names a blob.
 
-`drafts(pseudonym)` lists one user's drafts by reference name, each a `Draft`: collection, id, tip commit id, and the
+The draft search lists one user's drafts (<<GDR-STORE-25>>), each a `Draft`: collection, id, tip commit id, and the
 tip's committer time as the time of the last intermediate save.
 
 [#GDR-STORE-3]
@@ -2231,8 +2231,13 @@ What an implementation answers:
   (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 * *A source that cannot answer.* A stale source and one that cannot be read are `UNAVAILABLE`. A finder learns that
   from its own source: the finders of `git-directory` answer from an index they reread on every new commit of `main`
-  and mark stale when a reread fails. `StoreIndex` has no public question for it, and neither finder is built on
-  `StoreIndex`.
+  and mark stale when a reread fails. A finder built on `StoreIndex` asks `StoreIndex.isStale()`: `true` when the
+  last refresh did not publish every source at its tip (the references or a source could not be read, a contributor
+  threw, or a move was reported while the refresh ran), and while the index holds a document whose contributor threw,
+  which later refreshes skip. It is `false` again with the first refresh that reads every source and leaves no such
+  document. The answer follows the clone and says nothing about commits not yet fetched. The document search of
+  `git-forms` is built on it
+  (xref:../../git-forms/doc/design.adoc#GDR-FORMS-11[`git-forms` Design, GDR-FORMS-11]).
 * *No exception for an expected outcome.* A `null` query is a `NullPointerException`; every other outcome is a result.
 
 A lookup by key is no search: `PersonDirectory.entry(pseudonym)` and a catalog resolution return one result and
@@ -2241,8 +2246,9 @@ on, not a finder.
 
 Tests: `TagCriteriaTest.namesThePositionOfARefusedReference` (the position of a refused reference) and
 `PersonQueryTest.holdsAMalformedCriterionAsGiven` (a query holds what a finder refuses, and the criteria name its
-position). The refusals of a finder are asserted on the two finders, in `git-directory`: `PersonSearchTest` and
-`CatalogSearchTest`.
+position). The refusals of a finder are asserted on the finders: `PersonSearchTest` and `CatalogSearchTest` in
+`git-directory`, `DocumentSearchTest` in `git-forms` and `StoreWriterDraftTest.Listing` here. `StoreIndex.isStale()`:
+`StoreIndexTest` (`unreadableSourceKeepsItsEntries`, `staleWhileADocumentIsHeld`).
 
 [#GDR-STORE-23]
 == GDR-STORE-23: Tag Criteria
@@ -2333,6 +2339,34 @@ so. What the provider `git` matches, with its bounds and refusals:
 xref:../../git-directory/doc/design.adoc#GDR-DIR-13[`git-directory` Design, GDR-DIR-13].
 
 Tests: `PersonQueryTest`, `PersonEntryTest`.
+
+[#GDR-STORE-25]
+== GDR-STORE-25: Draft Search
+
+Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-25[GDR-STORE-25].
+
+`StoreWriter.draftFinder()` returns the `Finder<Draft, DraftQuery>` of the writer's clone (<<GDR-STORE-22>>).
+`DraftQuery` names the pseudonym of the user, and `DraftQuery.of(pseudonym)` creates it; its `toString()` names the
+record only. The writer offers no other list of drafts.
+
+`find` reads the references below `refs/drafts/<pseudonym>/` of the clone and returns one `Draft` per draft of that
+user (<<GDR-STORE-2>>). The pseudonym is a whole segment of the reference name, so the drafts of a user whose
+pseudonym starts with the same text are never listed, and no query lists the drafts of several users. The matches are
+in key order: by the name of the collection, then by the id.
+
+What it answers instead of a list:
+
+* `MALFORMED` with `pseudonym: invalid` for a text that is no pseudonym, never the text;
+* `UNAVAILABLE` with `drafts: the writer is closed` for a closed writer, whose clone is no source any more;
+* `UNAVAILABLE` with `drafts: <exception class>` when the references or the tip of a draft cannot be read, a commit
+  JGit cannot parse included. No partial list is returned.
+
+The drafts are read from the clone on every call, under the shared lock of the clone, so the source keeps no state
+that could be stale: a search sees every draft written before it.
+
+Tests: `StoreWriterDraftTest.Listing` (the drafts of one user and of no other, the key order, a closed writer, a draft
+whose tip cannot be read), `StoreWriterDraftTest.Races#committerOutOfRangeSearchIsUnavailable`,
+`WritePathSecretsTest`.
 
 [#GDR-STORE-26]
 == GDR-STORE-26: Allowed Signers Scoped by Path

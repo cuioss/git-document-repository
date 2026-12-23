@@ -30,9 +30,7 @@ xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns
 `OK`, `INVALID`, `MANDATORY_FIELDS_MISSING`, `MISMATCH`, `TRANSITION_REFUSED`, `ACCESS_DENIED`, `DOCUMENT_FROZEN`,
 `CHANGED_SINCE_REVIEW`, `SAME_PERSON`, `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_FINALIZED` and `STAGES_OPEN`. It passes on
 the outcomes of the store, `MALFORMED` among them. Every
-requirement <<GDR-FORMS-1>> to <<GDR-FORMS-9>> and <<GDR-FORMS-13>> to <<GDR-FORMS-20>> is implemented;
-xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10] to
-xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12] stay design.
+requirement <<GDR-FORMS-1>> to <<GDR-FORMS-20>> is implemented.
 
 Rationale: xref:../../doc/concepts/schema-driven-documents.adoc[Schema-Driven Documents]. Requirements:
 xref:../../doc/requirements/git-forms.adoc[`git-forms` Requirements]. Usage: xref:usage.adoc[Using `git-forms`].
@@ -207,7 +205,8 @@ pseudonyms and have no encrypted field type
 person directory (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-2[GDR-DIR-2]), the one kind that holds a
 name. A field that names a person holds a pseudonym (`p-…`), resolved for display through the `PersonDirectory` of
 `git-store`; marked `"format": "gdr-person"`, a save checks that a newly entered one names a current member
-(<<GDR-FORMS-13>>).
+(<<GDR-FORMS-13>>). A field that holds a tag is marked `"format": "gdr-tag"` (<<GDR-FORMS-10>>), and a link field
+may be restricted to named catalogs with `gdr-catalogs` (<<GDR-FORMS-12>>).
 
 === Parsing a Schema
 
@@ -247,12 +246,15 @@ array, an anchor no schema declares, a non-canonical array index.
 | `required` under `oneOf`, `anyOf`, `not`, `if`, `then`, `else` or `contains`.
 
 | `a keyword with the prefix gdr- that the library does not define`
-| A keyword of a schema object that starts with `gdr-` and is neither `gdr-split` nor `gdr-title`, such as
-`"gdr-titel": true`.
+| A keyword of a schema object that starts with `gdr-` and is none of `gdr-split`, `gdr-title` and `gdr-catalogs`,
+such as `"gdr-titel": true`.
+
+| `gdr-catalogs: not a non-empty array of unique catalog names`, or `gdr-catalogs: only beside the format gdr-link`
+| A `gdr-catalogs` of another shape, or in a schema object whose `format` is not `gdr-link` (<<GDR-FORMS-12>>).
 
 | `format: a value with the prefix gdr- that the library does not define`
-| A `format` of a schema object whose value starts with `gdr-` and is neither `gdr-link` nor `gdr-person`, such as
-`"format": "gdr-persn"`.
+| A `format` of a schema object whose value starts with `gdr-` and is none of `gdr-link`, `gdr-person` and
+`gdr-tag`, such as `"format": "gdr-persn"`.
 
 | `<pointer>/pattern: not a regular expression that compiles` (or `<pointer>/patternProperties: a key not a regular
 expression that compiles`)
@@ -595,9 +597,10 @@ The keyword `format` is an annotation only:
   (link:https://github.com/harrel56/json-schema/blob/1.9.1/lib/src/main/java/dev/harrel/jsonschema/FormatEvaluatorFactory.java[`FormatEvaluatorFactory`]), which `git-forms` does not do.
 
 So `"format": "date"` accepts any string, and no message names a format. The validator does not check the link format
-`gdr-link` or the person format `gdr-person` either. `git-forms` reads the `format` annotations the same evaluation
-reports and checks every link field (<<GDR-FORMS-8>>) and every newly entered person field (<<GDR-FORMS-13>>) after a
-successful validation and before `required`.
+`gdr-link`, the person format `gdr-person` or the tag format `gdr-tag` either. `git-forms` reads the `format`
+annotations the same evaluation reports and checks every link field (<<GDR-FORMS-8>>, <<GDR-FORMS-12>>), every tag
+field (<<GDR-FORMS-10>>) and every newly entered person field (<<GDR-FORMS-13>>) after a successful validation and
+before `required`.
 
 [#GDR-FORMS-3]
 == GDR-FORMS-3: Data Layout and Serialisation
@@ -760,8 +763,8 @@ the kind is applied by `attach`. A save reads no attached file and measures none
 compared with it.
 
 *Never in memory, never transformed.* The upload streams the content into the clone; save and finalize copy the file
-by its blob id; `open` streams it. `Stages.contributor()` and `Deadlines.contributor()` answer `reads(path)` with
-`false` for every path below `files/`, so the index reads no attached file
+by its blob id; `open` streams it. The index contributor of a kind (`DocumentIndex.contributor`, <<GDR-FORMS-11>>)
+answers `reads(path)` with `false` for every path below `files/`, so the index reads no attached file
 (xref:../../git-store/doc/design.adoc#GDR-STORE-9[design of GDR-STORE-9]). No template inserts one.
 
 *Entry and file belong together.* Every save checks the attempt (`AttachmentChecks`). It reads the names and the
@@ -1635,12 +1638,9 @@ A stage's status is derived from the document's data joined with its parts, neve
 
 A predecessor is done when completed or not applicable; a stage whose predecessors are not all done has an open
 predecessor. `Stages`, built from the kind's `DocumentTransitions.Definition`, derives every stage's status, lists the
-open applicable stages and a stage's open predecessors. Its `contributor()` is the `IndexContributor<Stages.Entry>` the
-application registers for the kind's collection when it opens its `StoreIndex`
-(xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]). It decodes and joins `document.yaml` and the
-parts with the kind's codec, and keeps only the state (the initial state without `gdr.state`), the status per stage
-name and the name of the document (<<GDR-FORMS-14>>). A document whose files cannot be decoded, or that records
-another kind (<<GDR-FORMS-15>>), is kept as `Entry.unreadable()`. It reads no attached file (<<attached-files>>).
+open applicable stages and a stage's open predecessors. The index keeps the status per stage name in the library
+index entry of the document (`DocumentEntry.stages()`, <<GDR-FORMS-11>>), and the document search finds the documents
+for which named stages are open (`DocumentQuery.withOpenStages`).
 
 A completed stage records in its part who completed it and when:
 
@@ -1861,24 +1861,21 @@ refuses as the workflow's passed-on `MALFORMED`, the detail naming the key path 
 
 === Deadlines
 
-`Deadlines` evaluates the deadlines of one kind, built from its `DocumentTransitions.Definition`. Its `contributor()`
-is the `IndexContributor<Deadlines.Entry>` the application registers for the kind's collection when it opens its
-`StoreIndex` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]). The contributor decodes the
-`document.yaml` of the document or entry with the kind's codec, joined with its parts, and reads no attached file
-(<<attached-files>>). It keeps only:
+`Deadlines` evaluates the deadlines of one kind, built from its `DocumentTransitions.Definition`, over the library
+index entry of every document (`DocumentEntry`, <<GDR-FORMS-11>>). Of the deadlines the entry holds:
 
 * the state, the initial state when the file has no `gdr.state`;
-* the string value of each top-level field a `field` rule names;
-* the workflow positions of the deadlines whose `when` does not hold for those data;
-* the workflow positions of the deadlines whose `met-by` field is set. Like `when`, it is read from the document
-  with its parts joined when it names a split property, so the layout of a property does not change whether a
-  deadline is met.
+* the string value of each top-level field a `field` rule names (`deadlineFields`);
+* the workflow positions of the deadlines whose `when` does not hold for the data (`notHolding`);
+* the workflow positions of the deadlines whose `met-by` field is set (`met`). Like `when`, it is read from the
+  document with its parts joined when it names a split property, so the layout of a property does not change whether
+  a deadline is met.
 
 The record `Deadline` (`state`, `rule`, `when`, `metBy`) carries a deadline's condition, `null` without `when`, and
 the top-level field that ends it, `null` without `met-by`. Both are
 evaluated when the index reads the document, so the entry holds two sets of positions and no value of either. A file or part that cannot be
 decoded, that records another kind (<<GDR-FORMS-15>>) or whose `gdr.state` is no string is kept as
-`Entry.unreadable()`.
+`DocumentEntry.unreadable()`.
 
 `statuses(index, clone, at)` returns a `FormsResult<List<Deadlines.Tracked>>`, sorted by due instant, then key. It
 holds one `Tracked` (key, current state, `Deadline`, due instant, `Status`) for every deadline of a document's or
@@ -1898,9 +1895,9 @@ document does not hold as a date gives no deadline, so there is nothing to meet 
 when the `met-by` field holds a value by then, once the rule gives a due instant
 (`DeadlineRulesTest#statusOverTheIndex`).
 
-`due(index, clone, at)` returns a `FormsResult<List<Deadlines.Due>>` in the same order: one `Due` (key, current
-state, `Deadline`, due instant) for every deadline `statuses` reports as `MISSED`. A deadline that is met is no
-longer due.
+The documents with a due deadline are a search: `DocumentIndex.find` with `DocumentQuery.withDueAtOrBefore(at)`
+returns every document with a deadline `statuses` reports as `MISSED` at that instant, each match naming those
+deadlines with their due instants (<<GDR-FORMS-11>>). A deadline that is met is no longer due.
 
 The instant a document entered its current state comes from the state's history, not the index. An index entry holds
 what the contributor kept from the file at one commit, so it cannot hold when the state was entered. That instant is
@@ -2223,6 +2220,222 @@ and the version of a finalize whose `main` listener throws), `DocumentTransition
 `DocumentTransitionsTest.reusedReceiptHoldsNothingOfAnEarlierTransition` (a refused transition leaves a reused
 receipt empty).
 
+[#GDR-FORMS-10]
+== GDR-FORMS-10: Tags on Documents
+
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10].
+
+The schema marks a tag field with `"format": "gdr-tag"`. Its value is a reference `<catalog>:<id>` to an entry of a
+tag catalog that applies to documents
+(xref:../../doc/requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11]). A field of one tag is a string; a field of
+several is an array of strings, with the format on the array or on its items:
+
+[source,json]
+----
+"labels":   { "type": "array", "items": { "type": "string", "format": "gdr-tag" } },
+"priority": { "type": "string", "format": "gdr-tag" }
+----
+
+Source: the schema of `CatalogFieldCheckTest`.
+
+`LinkFields.collectTags` finds the tag fields by the annotations of the one evaluation of the schema, as the link
+fields are found (<<GDR-FORMS-8>>). A location annotated with the format whose value is a list gives one field per
+string item, at the pointer of the item. An item or value that is no string is left out; its type is the schema's
+business.
+
+`CatalogResolver` answers what the check needs, each from the provider's memory:
+
+* `tagCatalog(catalog)`: the declaration of a tag catalog, a `TagCatalog` of `git-store` with the carriers it applies
+  to and its cardinality, or empty for a catalog that is none. The default answers empty, so a resolver that declares
+  no tag catalog accepts no tag;
+* `resolve(catalog, id)`: whether the catalog holds the entry (<<GDR-FORMS-8>>);
+* `retired(catalog, id)`: whether the entry is retired. The default answers `false`.
+
+`Catalogs` of `git-directory` implements the three.
+
+The check is `CatalogReferences.tags`, run by the per-attempt step of a `save` or `finalize` beside the link check, on
+the attempt's data joined with its parts. Each of these is a `Violation` at the pointer of the field, and together
+they refuse the attempt as `INVALID` with nothing committed:
+
+[cols="2,3",options="header"]
+|===
+|Message |The value
+
+|`tag: not of the form <catalog>:<id>`
+|is no reference (`TagCriteria.isReference`)
+
+|`tag: no tag catalog that applies to documents`
+|names a catalog that is no tag catalog, or one whose `applies-to` does not list `documents`
+
+|`tag: no such entry`
+|names no entry of its tag catalog
+
+|`tag: more than one tag of a catalog of the cardinality one`
+|is a further tag of a catalog of the cardinality `one`. The tags are counted across every tag field of the document,
+so two fields cannot each hold one
+
+|`tag: a retired entry, which is not newly assigned`
+|names a retired entry that the tip of the attempt does not hold in a tag field
+|===
+
+No message names the value (<<GDR-NFR-3>>). A retired tag the document holds stays: `HeldFields` compares the tag
+fields of the attempt with those of its tip by the rule of the person fields (`LinkFields.entered`,
+<<GDR-FORMS-13>>), so a tag may stay, move within its list or change its position. The tip is read only when a tag of
+the attempt is retired at all. The catalogs are asked through the resolver's published snapshot, so the check is not
+atomic with the push: a tag retired between the read and the push may be assigned once (GDR-DIR-11).
+
+A resolution that fails ends the check with its outcome passed on: a stale catalog refuses the save as `UNAVAILABLE`
+and an unreadable one as `MALFORMED`, never as an invalid field.
+
+Tests: `CatalogFieldCheckTest` (each refusal as a result naming the field and no value, nothing saved; the format on
+the array and on its items; a held retired tag and a newly assigned one; a catalog that cannot be read),
+`CatalogsTest#shouldAnswerWhetherAnEntryIsRetired` of `git-directory`.
+
+[#GDR-FORMS-11]
+== GDR-FORMS-11: Library Index Entry and Document Search
+
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-11[GDR-FORMS-11].
+
+=== The Library Index Entry
+
+`DocumentEntry` is the one value the module keeps per document or entry in the index of `git-store`
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]):
+
+[cols="1,3",options="header"]
+|===
+|Component |Holds
+
+|`state`
+|the current state, the initial state when the file has no `gdr.state`; `null` for a document that cannot be read
+
+|`name`
+|the value of the name field of the kind (<<GDR-FORMS-14>>), `null` without one
+
+|`stages`
+|the status per stage name, in the order of the workflow (<<stages>>)
+
+|`deadlineFields`, `notHolding`, `met`
+|what the deadlines need (<<GDR-FORMS-6>>)
+
+|`tags`
+|the values of the tag fields (<<GDR-FORMS-10>>), as stored and in the order of the fields; `null` when the stored
+data do not match the schema, so that no annotation tells which fields are tag fields
+|===
+
+`DocumentIndex.contributor(definition)` is the `IndexContributor<DocumentEntry>` of one kind, and
+`DocumentIndex.contributors(definitions)` the map by collection that `StoreIndex.open` takes. The contributor decodes
+`document.yaml` and the parts with the kind's codec, joins them and keeps the components above, never other data. It
+reads no attached file (<<attached-files>>). A document without its file is left out. A file or part that cannot be
+decoded, that records another kind (<<GDR-FORMS-15>>) or whose `gdr.state` is no string is kept as
+`DocumentEntry.unreadable()`, so that a search reports it. The contributor throws for no content. The tags are read
+only for a schema that declares a tag field, by one evaluation of the joined data.
+
+`DocumentEntry.toString()` names the state, the stage statuses, the names of the deadline fields and the number of
+tags; the name, the field values and the tags are data and stay out (<<GDR-NFR-3>>).
+
+=== The Search
+
+`DocumentIndex` is the `Finder<DocumentIndex.Hit, DocumentQuery>` of one repository
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-22[GDR-STORE-22]). The application builds it from the
+definitions of the kinds it keeps in that repository, the `StoreIndex<DocumentEntry>` opened with their contributors,
+the writer's bare clone and the `CatalogResolver`. Two definitions with one kind id or one collection, kinds of more
+than one repository and an empty list are an `IllegalArgumentException`.
+
+`DocumentQuery` is the query record. Every criterion narrows the match, and an unset one restricts nothing:
+
+[cols="1,3",options="header"]
+|===
+|Criterion |Matches a document
+
+|`kind`
+|of the kind with that id
+
+|`state`
+|in that state
+
+|`tags`
+|whose tags satisfy the `TagCriteria` (xref:../../doc/requirements/git-store.adoc#GDR-STORE-23[GDR-STORE-23])
+
+|`dueAtOrBefore`
+|with a deadline of its current state that is due at or before the instant and not met
+
+|`openStages`
+|for which every named stage is open
+|===
+
+`find` reads, per document, the current entry: the one of the indexed target branch of its key, else the one of
+`main`, as `DocumentTransitions` reads the state. A match is a `Hit`: the key, its `DocumentEntry` and, for a search
+with `dueAtOrBefore`, each due deadline with its due instant (`Due`), earliest first. The matches are in key order, by
+the name of the collection and then the id. A search with `dueAtOrBefore` orders them by their earliest due instant,
+then by key.
+
+The refusals, in this order:
+
+. A stale index is `UNAVAILABLE` (`documents: the index is stale`). `StoreIndex.isStale()` says so
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-22[design of GDR-STORE-22]).
+. A criterion that is malformed or unknown is `MALFORMED`, the detail naming its position and never its value: a
+  `kind` the search was not built for, a `state` no searched kind has, a stage of `openStages` no searched kind
+  declares, and a tag criterion (`tags.allOf[0]`) that is no reference, names no tag catalog applying to documents or
+  names no entry of its catalog. A tag criterion of a catalog the resolver cannot read is `UNAVAILABLE`.
+. A document of a searched kind that cannot be decoded is `MALFORMED` for the whole search, whether or not it would
+  match: `documents: <collection>/<id>: the file cannot be read`. No partial list is returned. A search with tag
+  criteria fails the same way for a document whose stored data do not match the schema, since its tags cannot be told.
+. For a search with `dueAtOrBefore`, a state history that cannot be read from the clone is `UNAVAILABLE`, never the
+  Git outcome. An earlier version of the file that cannot be decoded is the `MALFORMED` of the third case.
+
+The search only reads: the published values of the index, the resolver and, for a due search, the history of the
+clone through `RepositoryReader` (<<GDR-FORMS-6>>). It answers for one repository; an application with several merges
+the lists.
+
+Decisions taken with the implementation:
+
+* The search covers the kinds of one repository, with `kind` as a criterion, so that one `find` answers across kinds.
+* `openStages` matches a document for which every named stage is open. A kind without the stage does not match.
+* A state or a stage that at least one searched kind has is a criterion; one that none has is refused.
+* `Deadlines.statuses` stays beside the search, for the open and the met deadlines a due search does not list.
+
+Tests: `DocumentSearchTest` (kind, state and tag with one `find`; tags with a due deadline and an open stage; the
+order; every refusal; several kinds), `CatalogFieldCheckTest#taggedDocumentIsFound` (a document tagged by a save),
+`DeadlinesTest`, `DeadlineBoundariesTest` and `DeadlineRulesTest` (the due search over the library entry),
+`StagesTest`, `NameFieldTest` and `RecordedKindTest` (the contributor).
+
+[#GDR-FORMS-12]
+== GDR-FORMS-12: Link Field Restricted to Named Catalogs
+
+Requirement: xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12].
+
+The keyword `gdr-catalogs` beside `"format": "gdr-link"` restricts a link field to entries of the catalogs it names:
+
+[source,json]
+----
+"team":    { "type": "string", "format": "gdr-link", "gdr-catalogs": ["team"] },
+"contact": { "type": "string", "format": "gdr-link", "gdr-catalogs": ["team", "role"] }
+----
+
+Source: the schema of `CatalogFieldCheckTest`.
+
+The keyword carries the reserved prefix `gdr-` (<<GDR-FORMS-2>>) and is a member of `FormSchema.KEYWORDS`
+(owner's decision of 2026-12-24: a library keyword, not a key of the application). `FormSchema.parse` refuses it as
+`MALFORMED` unless it is a non-empty array of unique catalog names, each of the form a catalog link spells
+(`TypedLink.NAME`), in a schema object whose `format` is `gdr-link`. The validator applies the format and the
+restriction together only when one schema object declares both, so the keyword elsewhere would restrict nothing.
+
+`SchemaValidator` reads the keyword from the schema object each `format` annotation was produced by
+(`FormatAnnotation.catalogs`), and `LinkFields.restrictions` gives the restrictions per pointer. A location two
+applied schemas restrict must satisfy both. The check is `CatalogReferences.links`, the link check of
+<<GDR-FORMS-8>>, with these violations at the pointer of the field for a restricted one:
+
+* `link: not an entry of a catalog the schema names`: a catalog link into another catalog, and every document link;
+* `link: no such target`: no entry of the named catalog;
+* `link: a retired entry, which is not newly assigned`: a retired entry the tip does not hold in a link field.
+
+A link whose target is an entry of one of the named catalogs is accepted. A retired target the document holds stays
+valid, by the comparison of <<GDR-FORMS-10>>; an unrestricted link field accepts a retired target (<<GDR-FORMS-8>>). No
+message names the value, and the check is not atomic with the push (GDR-DIR-11).
+
+Tests: `CatalogFieldCheckTest` (a link into one of two named catalogs, a link outside them, a document link, a held
+and a newly assigned retired target, the keyword refused when the schema is read).
+
 [#GDR-FORMS-13]
 == GDR-FORMS-13: Person Fields
 
@@ -2360,9 +2573,10 @@ on a top-level property whose `type` is not `string`.
 `"gdr-title": false` marks nothing and is accepted on any schema node.
 
 * `FormSchema.titleProperty()` returns the marked property, empty for a kind without a name field.
-* The index contributor of `Stages` (<<stages>>) keeps the name as the component `name` of `Stages.Entry`: the value of
-  the property when it is a string, else `null`.
-* `Stages.Entry.toString()` leaves the name out, so an entry printed into a log or an exception message carries none.
+* The index contributor of the kind (<<GDR-FORMS-11>>) keeps the name as the component `name` of `DocumentEntry`:
+  the value of the property when it is a string, else `null`.
+* `DocumentEntry.toString()` leaves the name out, so an entry printed into a log or an exception message carries
+  none.
 
 The name is a value of `document.yaml` and nothing else. No path, reference, commit message, trailer, log record or
 result detail of the module carries it (<<GDR-NFR-3>>).
@@ -2396,8 +2610,8 @@ gdr:
 The read is `TransitionStep.readState`, which every transition, stage operation and resumed finalize reads the state
 through, and `Deadlines` for the history of a state. So a transition onto a file of another kind is refused with
 nothing written. `Attachments` refuses to attach to or detach from such a file the same way, with no draft written. The
-index contributors of `Stages` and `Deadlines` keep such a file as `Entry.unreadable()`, with a `null` state in
-`Deadlines.Entry`, and `ListDocuments` reports it and leaves it out (<<GDR-FORMS-16>>). `OutputCheck.check` refuses
+index contributor of the kind keeps such a file as `DocumentEntry.unreadable()`, with a `null` state, so the
+document search reports it (<<GDR-FORMS-11>>), and `ListDocuments` reports it and leaves it out (<<GDR-FORMS-16>>). `OutputCheck.check` refuses
 such a file as `MALFORMED` (<<GDR-FORMS-4>>). The one exception is the main class `VerifyOutput`, which is given a
 collection and no id of a kind and checks the output against the data.
 

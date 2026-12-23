@@ -273,7 +273,7 @@ keeps the window instead.
 * Assignment to a person and attachments are not available.
 * `git-messaging` builds on the person directory work of PLAN-03 and the contacts and type catalog of PLAN-07.
 * `git-messaging-inbox` needs `git-messaging`, the workflow model of PLAN-15 and PLAN-16, the person search of PLAN-19
-  and the document search of PLAN-20. PLAN-10 builds it, with the new collection kind and `find(InboxQuery)`.
+  and the document search of `git-forms`. PLAN-10 builds it, with the new collection kind and `find(InboxQuery)`.
 * The rotation of ADR-0012 does not yet say how the recipient branches are carried.
 
 === When this is revisited

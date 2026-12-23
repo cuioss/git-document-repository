@@ -113,9 +113,10 @@ The owner also settled four details on 2026-12-08:
 * *The inbox of PLAN-10 follows the convention* with `find(InboxQuery)`.
 
 `Finder`, `TagCriteria` and `PersonQuery` lie in `git-store`, `CatalogQuery` in `git-directory`. `PersonDirectory` and
-`Catalogs` are finders, and `holders`, `unbound` and `unconfirmed` do not exist: the first four rows of the migration
-are made. `DocumentQuery`, `DraftQuery`, the finder of drafts and the library index entry are design, implemented by
-PLAN-20; until then `Deadlines.Entry`, `Stages.Entry`, `Deadlines.due` and `StoreWriter.drafts` stay. `CatalogQuery`
+`Catalogs` are finders, and `holders`, `unbound` and `unconfirmed` do not exist. `DraftQuery` with the finder of
+drafts (`StoreWriter.draftFinder()`) lies in `git-store`, and `DocumentQuery`, the document finder `DocumentIndex` and
+the library index entry `DocumentEntry` in `git-forms`; `Deadlines.Entry`, `Stages.Entry`, `Deadlines.due` and
+`StoreWriter.drafts` do not exist. Every row of the migration is made. `CatalogQuery`
 holds tag criteria, matched against the tags of the entries. The criteria of a tag search are part of
 xref:0013-Tags_are_entries_of_application_catalogs_and_every_catalog_entry_carries_optional_display_attributes.adoc[ADR-0013].
 

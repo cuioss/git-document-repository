@@ -154,8 +154,7 @@ interface, placed by
 xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016]; the formats
 an offset accepts are the owner's decision of 2026-12-08.
 
-NOTE: <<GDR-FORMS-11>> moves this list to the document search. `Deadlines.due` stays until PLAN-20 implements that
-search.
+NOTE: The list of the documents with a due deadline is the document search (<<GDR-FORMS-11>>).
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[GDR-FORMS-6].
 
@@ -216,7 +215,7 @@ owner's decision D1 of 2026-12-08 and the owner's decisions of 2026-12-09.
   xref:git-directory.adoc#GDR-DIR-11[GDR-DIR-11]. A document already holding one must stay saveable.
 * A document must hold no more tags of one catalog than the catalog's `cardinality` allows.
 
-NOTE: Not met: design, implemented by PLAN-20.
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-10[GDR-FORMS-10].
 
 [#GDR-FORMS-11]
 == GDR-FORMS-11: Library Index Entry and Document Search
@@ -245,8 +244,9 @@ owner's decisions D6 and D7 of 2026-12-08, the owner's answer of 2026-12-08 on t
 * A state history that cannot be read makes the source unreadable too: a search for due deadlines must answer
   `UNAVAILABLE`, never pass the Git outcome on.
 
-NOTE: Not met: design, implemented by PLAN-20. The mark `gdr-title` and the name the module keeps per document are
-<<GDR-FORMS-14>>.
+NOTE: The mark `gdr-title` and the name the module keeps per document are <<GDR-FORMS-14>>.
+
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-11[GDR-FORMS-11].
 
 [#GDR-FORMS-12]
 == GDR-FORMS-12: Link Field Restricted to Named Catalogs
@@ -260,7 +260,7 @@ Source: ADR-0013, operator's requirement D14 R1 of 2026-12-09.
   retired one the same way.
 * The check of such a target need not be atomic with the push either (xref:git-directory.adoc#GDR-DIR-11[GDR-DIR-11]).
 
-NOTE: Not met: design, implemented by PLAN-20.
+Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-12[GDR-FORMS-12].
 
 [#GDR-FORMS-13]
 == GDR-FORMS-13: Person Fields
