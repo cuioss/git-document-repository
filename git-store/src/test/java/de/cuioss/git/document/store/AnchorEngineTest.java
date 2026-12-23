@@ -394,7 +394,7 @@ class AnchorEngineTest {
 
     /** The number of captured log records whose message carries a log identifier. */
     private static long records(String identifier) {
-        return TestLoggerFactory.getTestHandler().getRecords().stream()
+        return List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
                 .filter(logRecord -> String.valueOf(logRecord.getMessage()).contains(identifier)).count();
     }
 
@@ -1169,7 +1169,7 @@ class AnchorEngineTest {
                                 "the subject stays pending"),
                         () -> LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.WARN,
                                 GitStoreLogMessages.WARN.ANCHOR_PUSH_INCOMPLETE.resolveIdentifierString()),
-                        () -> assertEquals(List.of(), TestLoggerFactory.getTestHandler().getRecords().stream()
+                        () -> assertEquals(List.of(), List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
                                 .map(logRecord -> String.valueOf(logRecord.getMessage()))
                                 .filter(message -> message.contains(GitStoreLogMessages.WARN.ANCHORING_PENDING
                                         .resolveIdentifierString()))

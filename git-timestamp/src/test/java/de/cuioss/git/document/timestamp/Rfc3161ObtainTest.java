@@ -150,7 +150,7 @@ class Rfc3161ObtainTest {
 
     private static List<String> logTexts() {
         List<String> texts = new ArrayList<>();
-        for (LogRecord logRecord : TestLoggerFactory.getTestHandler().getRecords()) {
+        for (LogRecord logRecord : List.copyOf(TestLoggerFactory.getTestHandler().getRecords())) {
             texts.add(String.valueOf(logRecord.getMessage()));
             if (logRecord.getParameters() != null) {
                 for (Object parameter : logRecord.getParameters()) {

@@ -34,9 +34,13 @@ import org.jspecify.annotations.Nullable;
  * A contributor that returns {@code null} leaves the document out of the index. A contributor throws nothing; the
  * index catches nothing around the call.
  * <p>
- * An exception it throws during the refresh of an index reaches the caller of the refreshing operation once: the save,
- * finalize or fetch whose refresh called it, which keeps what it pushed or mirrored, still calls every other index and
- * then calls no listener. When the contributor of an index called before threw in the same operation, the exception
+ * An exception it throws during the refresh of an index, from {@link #contribute} or from {@link #reads}, reaches the
+ * caller of the refreshing operation: the save, finalize or fetch whose refresh called it, which keeps what it pushed
+ * or mirrored and still calls every other index. It reaches that caller once for the commit the source of the
+ * document is at, and again with every new commit of that source the contributor throws at (below). The operation in
+ * which a document fails for the first time calls no listener; one in which a document fails again that the index
+ * holds a failure of calls the listeners before the exception reaches its caller (GDR-STORE-10). When the contributor
+ * of an index called before threw in the same operation, the exception
  * reaches the caller kept as suppressed, reachable from that earlier exception unless that one was created with
  * suppression disabled ({@link Throwable#Throwable(String, Throwable, boolean, boolean)}), which drops what
  * {@link Throwable#addSuppressed} adds; one instance thrown by both can instead
@@ -54,7 +58,9 @@ import org.jspecify.annotations.Nullable;
  * the document to the contributor again, once, also when that commit leaves the files of the document as they were. A
  * contributor that completes then gives the document its entry; one that throws again ends that refresh as the first
  * failure did, at the cost of one operation, and the document is skipped until the source moves once more: a
- * contributor that throws for a document for good costs one operation per commit of that source. A refresh
+ * contributor that throws for a document for good costs one operation per commit of that source, and while every
+ * operation moves that source the index keeps the state it published last, until an operation leaves the source where
+ * it is. A refresh
  * that reads the source at a commit at which the document has other content than recorded, or none, drops the record;
  * from then on the document is passed again whenever a refresh finds it changed against the indexed commit, also when
  * it changed back to the content it failed with. The same content on another source, for example after the document is
@@ -74,9 +80,12 @@ import org.jspecify.annotations.Nullable;
  * side of the clone's maintenance lock, is refused with {@link StoreOutcome#REFUSED} instead of a deadlock. A contributor
  * that calls the writer waits for another thread's save, finalize or fetch to release the transport lock; a save step or
  * an anchor provider that calls {@link StoreIndex#snapshot(String)} or opens an index is refused, so that wait cannot
- * close a cycle. A save, finalize or fetch a contributor makes never waits for a {@link CommitListener}: a move it
- * brings is handed to a listener whose subscription is free, and is left to the thread that holds the subscription
- * otherwise, since that listener may wait for the lock of the index with an operation of its own.
+ * close a cycle. A save, finalize or fetch a contributor makes through the writer of its index never waits for a
+ * {@link CommitListener} of that writer: a move it brings is handed to a listener whose subscription is free, and is
+ * left to the thread that holds the subscription otherwise, since that listener may wait for the lock of the index
+ * with an operation of its own. That covers the lock of the indexes of this writer only: an operation a contributor
+ * makes through a writer of another clone waits for a subscription of that writer like an operation of any other
+ * thread, so a listener of that writer must not wait for this index in turn.
  *
  * @param <E> the type of the entry value
  * @since 0.1
@@ -100,7 +109,8 @@ public interface IndexContributor<E> {
      * file left unread is missing from {@link Document#files()} and still counts as content of the document: a changed
      * blob id of it passes the document to the contributor again.
      * <p>
-     * The answer depends on the path only and is the same on every call.
+     * The answer depends on the path only and is the same on every call. The method throws nothing; an exception it
+     * throws during a refresh is held to the document like one of {@link #contribute}.
      *
      * @param path the repository-relative path of a file of a document of the contributor's collection
      * @return whether the content of the file is handed to {@link #contribute}; {@code true} by default

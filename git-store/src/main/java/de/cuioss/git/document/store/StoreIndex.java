@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.GitIdentity;
@@ -71,12 +72,12 @@ import org.jspecify.annotations.Nullable;
  * is read in full. A document whose contributor returns {@code null} is left out.
  * <p>
  * A contributor is not isolated, but its failure is held to the document it was called for. An exception it throws
- * during a refresh is not caught: it ends that refresh, the previous index stays published and is marked stale, and the
- * exception propagates unchanged to the caller of the operation that refreshed the index, the save, finalize or fetch
- * of the writer, once every other index of the writer was called by that operation; the listeners of the writer are
- * then not called by it. When an index called before it threw as well, the exception is kept as suppressed instead,
- * and one instance thrown by both propagates as the cause of an {@link IllegalArgumentException}
- * ({@link StoreEvents}). Before it leaves, a
+ * during a refresh, from {@link IndexContributor#contribute} or from {@link IndexContributor#reads}, is not caught: it
+ * ends that refresh, the previous index stays published and is marked stale, and the exception propagates unchanged
+ * to the caller of the operation that refreshed the index, the save, finalize or fetch of the writer, once every other
+ * index of the writer was called by that operation. When an index called before it threw as well, the exception is
+ * kept as suppressed instead, and one instance thrown by both propagates as the cause of an
+ * {@link IllegalArgumentException} ({@link StoreEvents}). Before it leaves, a
  * {@code finally} records the document on its source together with the content it failed with, the blob id of each of
  * its files, and the commit the source was read at. The next refresh, which the next save, finalize or fetch of the
  * writer runs because the index is stale, also one that moves nothing, does not call the contributor for that document
@@ -85,14 +86,24 @@ import org.jspecify.annotations.Nullable;
  * the alias, the source and the key of the document, on every refresh that skips it), and the other documents of the
  * source are read. A refresh ends at the first document whose contributor throws, so a second failing document ends
  * the next refresh in turn and is recorded then: each failing document costs one operation, its exception reaches the
- * caller once, and once every failing document is recorded the source, {@code main} included, is published at its new
- * tip. Skipping a recorded document is no unread source and does not keep the index stale.
+ * caller of that operation, once for the commit its source is at, and once every failing document is recorded the
+ * source, {@code main} included, is published at its new tip. Skipping a recorded document is no unread source and
+ * does not keep the index stale.
  * <p>
  * A recorded document is retried when its source moves: a refresh that reads the source at another commit than the
  * recorded one calls the contributor again, once, also when the new commit leaves every file of the document as it
  * was and no changed path names it. A contributor that completes drops the record and gives the document its entry;
- * one that throws again records the document at the new commit, at the cost of that one operation, and it is skipped
- * again until the source moves once more. A refresh also drops the record as soon as it reads the source at a commit
+ * one that throws again records the document at the new commit and ends that refresh as the first failure did: its
+ * exception reaches the caller of that operation, and the document is skipped again until the source moves once more.
+ * A document whose contributor keeps throwing therefore throws into one operation per commit of its source, and
+ * while every operation moves that source no refresh publishes it: the index keeps the state it published last until
+ * an operation leaves the source where it is. The listeners of the writer are kept from their commits by the first
+ * failure of a document only (GDR-STORE-10): the operation in which a document fails for the first time calls no
+ * listener, and an operation whose refresh a document ends whose contributor threw before and has not completed for
+ * it since, by a retry that throws again or by a changed content that fails as well, calls the listeners before the
+ * exception reaches its caller ({@link StoreEvents}). The index keeps such a document until a refresh publishes its
+ * source without a record of it, so also across a refresh that drops its record for a changed content and ends
+ * before it calls the contributor for it. A refresh also drops the record as soon as it reads the source at a commit
  * at which the document has other content than recorded: another path or blob id of any of its files, or no file at
  * all. It does so before it calls any contributor of that source, so also when another document of the source throws
  * in the same refresh. From then on the document is read like any other: its contributor is called whenever a refresh
@@ -182,6 +193,17 @@ public final class StoreIndex<E> implements AutoCloseable {
          */
         @Override
         public void moved(List<StoreEvents.Update> updates) {
+            moved(updates, new StoreEvents.Call());
+        }
+
+        /**
+         * Refreshes as {@link #moved(List)} and marks the call when the refresh was ended by a contributor that threw
+         * for a document it had thrown for before ({@link #known}, {@link #endedByRecorded}): that exception reaches the caller
+         * of the operation, but the listeners are called with the moves before it does (GDR-STORE-10). The exception
+         * of a newly failing document leaves the call unmarked, so its operation calls no listener.
+         */
+        @Override
+        public void moved(List<StoreEvents.Update> updates, StoreEvents.Call call) {
             lock.lock();
             try {
                 if (lock.getHoldCount() > 1) {
@@ -189,7 +211,7 @@ public final class StoreIndex<E> implements AutoCloseable {
                     stale = true;
                     return;
                 }
-                refreshQuietly();
+                refreshMarking(call);
             } finally {
                 lock.unlock();
             }
@@ -242,8 +264,9 @@ public final class StoreIndex<E> implements AutoCloseable {
          * next save, finalize or fetch retries the refresh even when it moves no reference. The failure is marked under the lock of
          * the index, so {@code unchanged()} never reads the flag between the failed refresh and its mark. An
          * {@link IOException} of the references is logged at debug level; an exception of a contributor propagates
-         * after the mark, its document recorded, so the retry skips that document while its content is unchanged and
-         * does not throw again for it.
+         * after the mark, its document recorded, so the retry skips that document while its files are unchanged and
+         * its source is at the commit it failed at, and does not throw again for it before the source moves: a new
+         * commit of the source calls the contributor for it again, once.
          */
         private void refreshQuietly() {
             lock.lock();
@@ -254,6 +277,23 @@ public final class StoreIndex<E> implements AutoCloseable {
                 LOGGER.debug("The index of %s was not refreshed: %s", alias, e.getClass().getName());
             } finally {
                 lock.unlock();
+            }
+        }
+
+        /**
+         * Refreshes for a call of an emission, with the lock of the index held. An exception is not caught: a completion
+         * flag tells the {@code finally} that the refresh did not return, and the call is marked when the document that
+         * ended it was a recorded one.
+         */
+        private void refreshMarking(StoreEvents.Call call) {
+            boolean refreshed = false;
+            try {
+                refreshQuietly();
+                refreshed = true;
+            } finally {
+                if (!refreshed && endedByRecorded) {
+                    call.repeated();
+                }
             }
         }
     };
@@ -275,6 +315,24 @@ public final class StoreIndex<E> implements AutoCloseable {
      * Read and written only under the lock of the index, as {@link #failures}.
      */
     private final Map<String, Set<DocumentKey>> accepted = new HashMap<>();
+
+    /**
+     * The documents whose contributor threw in a refresh and has not been read since by a refresh that published their
+     * source, by source reference: a document among them whose contributor throws is no newly failing one, also when
+     * a refresh dropped its record because its content changed and ended before it called the contributor for it. A
+     * document enters with its record ({@link #recording}) and leaves when its source is published without a record of
+     * it: its contributor completed, the document or the branch of its source is gone, or it has the content the
+     * index holds ({@link #settle}). So the documents of a source whose branch is gone, whose records a refresh drops
+     * before it calls any contributor, stay until a refresh publishes the index without that source. Read and written
+     * only under the lock of the index, as {@link #failures}.
+     */
+    private final Map<String, Set<DocumentKey>> known = new HashMap<>();
+
+    /**
+     * Whether the refresh that ran last was ended by a contributor that threw for a document {@link #known} held
+     * before; reset when a refresh starts. Read and written only under the lock of the index.
+     */
+    private boolean endedByRecorded;
 
     /** Whether the last refresh failed, so the index may lag behind the clone until a refresh succeeds. */
     private volatile boolean stale;
@@ -493,7 +551,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             return StoreResult.ok(new Snapshot<>(commitId, contribute(scope, files, (key, blobs) -> {
                 IndexContributor<? extends E> contributor = contributor(key);
                 return contributor.contribute(new IndexContributor.Document(key, commitId,
-                        contents(contributor, blobs)));
+                        contents(readPaths(contributor, blobs.keySet()), blobs)));
             })));
         } catch (IOException e) {
             String type = e.getClass().getSimpleName();
@@ -530,10 +588,11 @@ public final class StoreIndex<E> implements AutoCloseable {
      * changed documents, or all of them when the changes cannot be read, a new one is read in full, and a gone one is
      * dropped. Each source is read in isolation: one that cannot be read keeps its previous entries, or stays out when
      * it is new, is logged by its class and marks the index stale; the others are published fresh. A document recorded
-     * as failed is skipped while its content is unchanged, keeping its previous entry; a record is dropped when a
-     * source is read at a commit that holds other files for its document, or none ({@link #read}), when the refresh
-     * that called its contributor again with success has published its index, and the records of a source whose
-     * branch is gone are dropped before any contributor is called.
+     * as failed is skipped while its files are unchanged and its source is at the recorded commit, keeping its previous
+     * entry, and its contributor is called again, once, when the source is read at another commit; a record is dropped
+     * when a source is read at a commit that holds other files for its document, or none ({@link #read}), when the
+     * refresh that called its contributor again with success has published its index, and the records of a source
+     * whose branch is gone are dropped before any contributor is called.
      * <p>
      * An exception a contributor throws is not caught: its document is recorded ({@link #contributeRecorded}), the
      * previous index stays published and is marked stale, and the exception propagates.
@@ -546,6 +605,7 @@ public final class StoreIndex<E> implements AutoCloseable {
         try {
             // reset before the references are read: a move nested from here on overtakes this refresh
             movedDuringRefresh = false;
+            endedByRecorded = false;
             accepted.clear();
             Map<String, Source<E>> before = current.get();
             Map<String, Source<E>> next = new HashMap<>();
@@ -562,16 +622,17 @@ public final class StoreIndex<E> implements AutoCloseable {
             Set<String> names = new HashSet<>();
             present.forEach(source -> names.add(source.name()));
             failures.keySet().retainAll(names);
-            boolean unread = false;
+            Set<String> unread = new HashSet<>();
             for (PresentSource source : present) {
                 if (!refreshSource(source.name(), source.scope(), source.tip(), before, next)) {
-                    unread = true;
+                    unread.add(source.name());
                 }
             }
             current.set(Map.copyOf(next));
             // the entries of the accepted retries are published: only now their records go
             accepted.forEach((source, keys) -> keys.forEach(key -> forget(source, key)));
-            stale = unread || movedDuringRefresh;
+            settle(unread);
+            stale = !unread.isEmpty() || movedDuringRefresh;
             published = true;
         } finally {
             accepted.clear();
@@ -589,7 +650,8 @@ public final class StoreIndex<E> implements AutoCloseable {
      * else read again, so every record is compared with the commit the source is published at; a source that cannot be
      * read keeps its previous entries, or stays out when it is new, is logged by its class and keeps the records of the
      * retries its read accepted, whose entries it does not publish. A document recorded as
-     * failed with its current content is skipped and keeps its previous entry, which leaves the source current. An
+     * failed with its current content at the commit the source is read at is skipped and keeps its previous entry,
+     * which leaves the source current; one recorded at another commit is passed to its contributor again. An
      * exception a contributor throws is not caught: its document is recorded and the exception leaves the refresh.
      *
      * @return whether the source is current in the next index; {@code false} when it could not be read
@@ -794,11 +856,15 @@ public final class StoreIndex<E> implements AutoCloseable {
      * the document) and the previous entry is returned. A document recorded at another commit of the source is called
      * again, although its files are those it failed with: a new commit of the source retries it once. A record that
      * differs from the document's files at the commit being read was dropped by {@link #dropChanged} before, so a
-     * record matched here holds the files the document has at that commit. The call runs in a {@code try}/{@code
-     * finally} with a completion flag: when it does not complete, the {@code finally} records the document with its
-     * blob ids and the commit before the exception, which is not caught, leaves the refresh; when it completes, the
-     * record of the document is dropped once the refresh has published its index ({@link #accepted}), so a content
-     * that the contributor accepts clears it, and a refresh that another document ends calls the contributor again.
+     * record matched here holds the files the document has at that commit. The contributor is called twice: for the
+     * paths it reads ({@link IndexContributor#reads}) and, once their blobs were read, for the entry
+     * ({@link IndexContributor#contribute}). Each call runs in a {@code try}/{@code finally} with a completion flag
+     * ({@link #recording}): when it does not complete, the {@code finally} records the document with its blob ids and
+     * the commit before the exception, which is not caught, leaves the refresh; when both complete, the record of the
+     * document is dropped once the refresh has published its index ({@link #accepted}), so a content that the
+     * contributor accepts clears it, and a refresh that another document ends calls the contributor again. The blobs
+     * are read between the two calls and outside both, so a blob that cannot be read leaves no record: its source is
+     * unread ({@code GIT_STORE-113}).
      *
      * @param previous the entry the document had on the source before, returned when it is skipped; {@code null} when
      *                 it had none
@@ -815,23 +881,62 @@ public final class StoreIndex<E> implements AutoCloseable {
             return previous;
         }
         IndexContributor<? extends E> contributor = contributor(key);
-        Map<String, byte[]> contents = contents(contributor, blobs);
+        var failure = new Failure(Map.copyOf(blobs), commit.copy());
+        List<String> read = recording(source, key, failure, () -> readPaths(contributor, blobs.keySet()));
+        // a blob that cannot be read is no failure of the contributor: its source is unread, the document not recorded
+        Map<String, byte[]> contents = contents(read, blobs);
+        @Nullable E value = recording(source, key, failure,
+                () -> contributor.contribute(new IndexContributor.Document(key, source, contents)));
+        if (recorded != null) {
+            accepted.computeIfAbsent(source, _ -> new HashSet<>()).add(key);
+        }
+        return value;
+    }
+
+    /**
+     * Runs one call of a contributor for a document of a refresh: {@link IndexContributor#reads} for its paths, or
+     * {@link IndexContributor#contribute}. An exception is not caught: a completion flag tells the {@code finally} that
+     * the call did not return, and the document is recorded on its source before the exception leaves the refresh,
+     * together with whether its contributor threw for it before ({@link #known}, {@link #endedByRecorded}).
+     *
+     * @param failure the record to write when the call does not return
+     * @param call    the call of the contributor
+     * @param <T>     the type of the result of the call
+     * @return the result of the call
+     */
+    private <T extends @Nullable Object> T recording(String source, DocumentKey key, Failure failure,
+            Supplier<T> call) {
         boolean completed = false;
         try {
-            @Nullable E value = contributor.contribute(new IndexContributor.Document(key, source, contents));
+            T result = call.get();
             completed = true;
-            return value;
+            return result;
         } finally {
-            if (completed) {
-                if (recorded != null) {
-                    accepted.computeIfAbsent(source, s -> new HashSet<>()).add(key);
-                }
-            } else {
+            if (!completed) {
                 // in the order of recording, so a refresh retries the recorded documents of a source in that order
-                failures.computeIfAbsent(source, s -> new LinkedHashMap<>()).put(key,
-                        new Failure(Map.copyOf(blobs), commit.copy()));
+                failures.computeIfAbsent(source, _ -> new LinkedHashMap<>()).put(key, failure);
+                // a document the set held already is no newly failing one
+                endedByRecorded = !known.computeIfAbsent(source, _ -> new HashSet<>()).add(key);
             }
         }
+    }
+
+    /**
+     * Keeps, for every source a refresh has just published, only the failing documents the source holds a record of
+     * ({@link #known}): every other one was read by that refresh without an exception, is gone, as every document of
+     * a source whose branch is gone, or has the content the index holds. A source the refresh left unread keeps its
+     * documents.
+     *
+     * @param unread the sources the refresh did not read
+     */
+    private void settle(Set<String> unread) {
+        known.entrySet().removeIf(source -> {
+            if (unread.contains(source.getKey())) {
+                return false;
+            }
+            source.getValue().retainAll(failures.getOrDefault(source.getKey(), Map.of()).keySet());
+            return source.getValue().isEmpty();
+        });
     }
 
     /** Drops the record of one document on a source, and the source's record once it holds no document. */
@@ -855,16 +960,27 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
-     * Reads the blobs of one document its contributor reads ({@link IndexContributor#reads}), each bounded by
+     * The paths of one document its contributor reads ({@link IndexContributor#reads}), in the order of the paths. It
+     * opens no blob, so an exception that leaves it is one of the contributor.
+     */
+    private static List<String> readPaths(IndexContributor<?> contributor, Set<String> paths) {
+        List<String> read = new ArrayList<>(paths.size());
+        for (String path : paths) {
+            if (contributor.reads(path)) {
+                read.add(path);
+            }
+        }
+        return read;
+    }
+
+    /**
+     * Reads the blobs of one document at the paths its contributor reads ({@link #readPaths}), each bounded by
      * {@link ExplicitSave#BLOB_LIMIT}; a file the contributor does not read is not opened.
      */
-    private Map<String, byte[]> contents(IndexContributor<? extends E> contributor, Map<String, ObjectId> blobs)
-            throws IOException {
+    private Map<String, byte[]> contents(List<String> read, Map<String, ObjectId> blobs) throws IOException {
         Map<String, byte[]> contents = new LinkedHashMap<>();
-        for (Map.Entry<String, ObjectId> blob : blobs.entrySet()) {
-            if (contributor.reads(blob.getKey())) {
-                contents.put(blob.getKey(), ExplicitSave.readBlob(repository, blob.getValue()));
-            }
+        for (String path : read) {
+            contents.put(path, ExplicitSave.readBlob(repository, Objects.requireNonNull(blobs.get(path))));
         }
         return contents;
     }
