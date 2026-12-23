@@ -46,14 +46,18 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:825-
   documents (10 shared paths), so they never run together; PLAN-26 shares only `AGENTS.md` with either. **PLAN-15 and
   PLAN-26 emitted 2026-12-23** (operator: "emit the next two"; PLAN-15 for the critical path). (history.md:827-830)
 - **PLAN-26 shipped 2026-12-23** (#211 `c1d32a9e`, landings/PLAN-26.md): no functional defect, nothing routed.
-- **PLAN-28** carries the `git-store` follow-ups of PLAN-11 (#204 `e85c9a77`); after PLAN-19 (shipped), not beside
-  PLAN-15. (history.md:831-833)
+- **PLAN-15 shipped 2026-12-23** (#212 `b78ba393`, landings/PLAN-15.md): no blocker; the draft gap of the state's right and
+  the resume by another transition went to PLAN-16 (deliverable 8), two false statements of `git-store` to PLAN-28
+  (deliverable 6).
+- **PLAN-16 and PLAN-28 emitted 2026-12-23** (operator: "analyze, land and emit"); they share only `AGENTS.md`.
+- **PLAN-28** carries the `git-store` follow-ups of PLAN-11 (#204 `e85c9a77`); never beside PLAN-20, PLAN-24 or PLAN-10
+  (shared `git-store` files). (history.md:831-833)
 - **PLAN-10** changes the same person and directory files as PLAN-07, PLAN-19 and PLAN-26: read it again at `main` before
   the emit; the same holds for the `git-directory` parts of PLAN-20 and PLAN-24. (history.md:848-850)
 - **PLAN-10** runs after PLAN-09, PLAN-08, PLAN-07 (shipped) and after PLAN-16 and PLAN-20. (history.md:851, 865-868)
 - **PLAN-25 L3-1** (a listed ignored path is left out of the commit silently) is deliverable 7 of PLAN-24; see Open
   Defects. (history.md:852-855)
-- **PLAN-15, then PLAN-16** (same `git-forms` files). The Audit-Notary side of WS-06 is `handover-audit-notary.md`,
+- **PLAN-16** follows PLAN-15 (shipped). The Audit-Notary side of WS-06 is `handover-audit-notary.md`,
   carried by the operator to that repository's orchestrator; nothing is written there from this epic. (history.md:861-862)
 - **PLAN-20** after PLAN-19 and PLAN-16, end of the `git-forms` chain; PLAN-24 after PLAN-20. (history.md:865-868)
 - **PLAN-29** after PLAN-16 (reserves the prefix `gdr-`) and PLAN-20 (document search, library index entry); never beside
@@ -483,16 +487,18 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:825-
   all four recommendations on 2026-12-23, so its run asks nothing first: the library only finds marked fields and the
   application clears them with an ordinary save; the name field may be marked; the search is not limited to one person;
   a schema without a mark means "not stated".
+- 2026-12-23 — **The right of a state covers the draft** (operator, "Ask for drafts too"): a transition, `complete` and
+  `reopen` ask the right of the state also when the call has no edits but would save changed content from the caller's
+  draft. This widens the answer given to the run of PLAN-15 the same day (calls with edits only). Deliverable 8 of PLAN-16.
+- 2026-12-23 — **#213 merges with the matching sentence of the `land-spec` skill** (operator, "Fix both and merge").
 
 ## Open Defects
 
 Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1247-1332`.
 
-- **PLAN-14 left false documents and one unmet requirement** (landings/PLAN-14.md): L3-1 major,
-  `git-forms/doc/extending.adoc:163-166,236-237`; L1-2, GDR-FORMS-15 against `OutputCheck.check`, which does not check
-  `gdr.kind`; L3-2, the `Deadlines.Entry` Javadoc. Deliverable 7 of PLAN-15 (above the cap of six); `OutputCheck` gets
-  the check, the requirement stays. (history.md:1249-1254)
-  [keep: open_item — retire when PLAN-15 ships]
+- **The right of a state does not cover a draft saved without edits** (landings/PLAN-15.md L3-1; owner 2026-12-23: it must),
+  and a finalize can be resumed by another transition (L3-2). Deliverable 8 of PLAN-16.
+  [keep: open_item — retire when PLAN-16 ships]
 - **PLAN-19 left a false finder claim and a test that cannot fail** (landings/PLAN-19.md): L3-3, a text criterion with an
   unpaired surrogate answers `OK` (`SearchText.java:57-66` against `Finder.java:32-34`); L2-2, `git-store`
   `PersonQueryTest:140-176` tests the double; also L3-1, L3-2, L2-1, L3-5. The `git-directory` items are fixed by PLAN-26
@@ -565,7 +571,8 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1333
   (2)): answered "all ok" 2026-12-21. Owed: the read of Audit Notary's application flow for the
   refusal of `pseudonym` without an entry (a caller writing between `login` and `create`/`bind` breaks).
   (history.md:1434-1447)
-- Closed: archived pointers (history.md:1335-1337, 1352, 1378, 1384-1386); the change requests of pm-mcp-core's client plan, shipped by PLAN-25
+- Closed: PLAN-14's false documents and the kind check of `OutputCheck`, fixed by PLAN-15 #212 (history.md:1249-1254);
+  archived pointers (history.md:1335-1337, 1352, 1378, 1384-1386); the change requests of pm-mcp-core's client plan, shipped by PLAN-25
   #199 (history.md:1338-1351); PLAN-17 index failure handling and the lock-order cycle, fixed by #204, follow-on PLAN-28
   (history.md:1411-1427); the pm-mcp-core credential on `GitFetchCommitInput`, shipped as deliverable 7 of PLAN-25 #199
   (history.md:1448-1452).

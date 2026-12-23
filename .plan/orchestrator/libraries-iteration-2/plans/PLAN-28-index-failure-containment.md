@@ -54,6 +54,9 @@ the index and the listeners first; where this spec differs, they apply.
 5. The `git-timestamp` tests read a copy of the log records (handle-open 2026-12-23). `Rfc3161ObtainTest.logTexts` (:153), `Rfc3161VerifyTest` (:1477), `TimestampSecretsTest` (:128) and `TimestampConfigurationTest` (:399) iterate `TestLoggerFactory.getTestHandler().getRecords()` directly; the first failed with a `ConcurrentModificationException` while a mock-server thread logged. Each iterates `List.copyOf(...)`, as `AGENTS.md` asks. Test code only
    - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-testing
    - Persona: implementer
+6. Two false statements about the trailer tests of `git-store` (landings/PLAN-15.md L2-2, L3-5). `AttestationTest` (:41-43 at `b78ba393`) says it has a test per reserved key and names `Transition` and `Stage`; it has none for these two. Add both cases beside the ones of the other reserved keys. The design of GDR-STORE-13 (`git-store/doc/design.adoc`:1543-1544) names `IdentityTrailersTest` as a test of `git-forms`; it is a test of `git-store`
+   - Skills: pm-dev-java:junit-core, pm-documents:ref-asciidoc
+   - Persona: implementer
 
 ## Standing Constraints
 
@@ -101,6 +104,7 @@ the index and the listeners first; where this spec differs, they apply.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
 - No test of `git-store` asserts a refusal that only `TestPersonDirectory` produces; every test the design of GDR-STORE-22 and GDR-STORE-23 cites exercises a type `git-store` ships.
 - No test of `git-timestamp` iterates or streams the live record list of the test log handler
+- `AttestationTest` refuses an attestation with the key `Transition` and one with the key `Stage`; the design names the module of `IdentityTrailersTest` correctly
 
 ## Claim Labels
 
@@ -136,6 +140,7 @@ the index and the listeners first; where this spec differs, they apply.
 - OBSERVED: `git-timestamp/src/test/java/de/cuioss/git/document/timestamp/Rfc3161VerifyTest.java`
 - OBSERVED: `git-timestamp/src/test/java/de/cuioss/git/document/timestamp/TimestampSecretsTest.java`
 - OBSERVED: `git-timestamp/src/test/java/de/cuioss/git/document/timestamp/TimestampConfigurationTest.java`
+- OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/AttestationTest.java`
 
 ## Dependencies and Sequencing
 

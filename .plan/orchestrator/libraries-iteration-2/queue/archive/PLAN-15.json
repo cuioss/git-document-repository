@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-15",
+  "slug": "workflow-format-and-rights",
+  "workstream": "WS-06",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "15-workflow-format-and-rights",
+  "pr": "212",
+  "landing": "landings/PLAN-15.md",
+  "seq": 15
+}

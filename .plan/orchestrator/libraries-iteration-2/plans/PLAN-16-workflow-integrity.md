@@ -60,6 +60,9 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 7. The names the configuration may use are settled (operator and handle-open, 2026-12-23). (a) The `id` of a kind never changes once a document is saved under it: GDR-FORMS-15 states it as a requirement (today only `git-forms/doc/design.adoc`:2054), and `usage.adoc` and the Javadoc of `KindConfiguration` tell an administrator what breaks (documents `MALFORMED`, also in history reads, and stored document links). No former ids. (b) `kinds.yaml` accepts and ignores a key starting with `x-` at every mapping level, as the workflow file does since PLAN-15; every other unknown key stays `MALFORMED`. (c) The prefix `gdr-` is reserved in schemas: a keyword starting with `gdr-` the library does not know, or a `format` value starting with `gdr-` it does not know, makes the schema `MALFORMED` at load, checked at schema objects only, so a property may still be named so; the detail quotes nothing of the schema. (b) and (c) get their requirement line in `git-forms.adoc`
    - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-documents:ref-asciidoc
    - Persona: implementer
+8. The right of a state covers the draft, and a finalize is resumed only by its own transition (landings/PLAN-15.md L3-1, L3-2). (a) Decided (owner, 2026-12-23): a transition on `save` or `finalize`, `complete` and `reopen` also ask the right of the current state when the call carries no edits but would save changed content from the caller's draft, whoever wrote that draft and however (`StoreWriter.draft`, `Binaries`, an earlier state, a right revoked since). Today `TransitionRunner.rightForEdits` (:291-293 at `b78ba393`) looks at the edits only. A call that saves no changed content still asks only the right of its operation, and a resumed finalize still asks only the right of its transition. The answer must hold for the content the call saves: a draft written between the check and the save must not slip past. GDR-FORMS-5, the design (_The call_, _The time of the decision_), `usage.adoc` and the Javadoc of `AccessCheck` state it; the advice to discard the draft when the state changes goes. (b) Of two `finalize` transitions with the same `from` and `to`, performing the second resumes the unfinished finalize of the first, with only the second's right and step-up asked, and the version commit names the other transition than the save commit (`TransitionContext.resumable` :221-224, `enteredFrom` :306-329). Resume only when the `Transition` trailer of the commit that entered the state names the performed transition, so the Javadoc of `DocumentTransitions` (:109-110) holds and the four-eyes rule of deliverable 4 reads one transition for both commits
+   - Skills: pm-dev-java:java-core, pm-dev-java:junit-core, pm-dev-java:javadoc, pm-documents:ref-asciidoc
+   - Persona: implementer
 
 ## Inbound from the descriptor-contracts finding (2026-12-14)
 
@@ -100,6 +103,7 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
 - `verify -Ppre-commit` rewrites no file outside the footprint, or the plan reports each one (HO-19). The plan-marshall `quality-gate` command runs plain `verify` and omits the profile (owner 2026-12-13: the profile stays the gate): run `verify -Ppre-commit` explicitly as the last task of the plan, commit what it rewrites and record the run.
 - The Sonar open-finding read at the head is `0` or every key is operator-selected; a failed read is `unknown`, never `0`.
 - A test loads a `kinds.yaml` with an `x-` key at the root, in a kind and in `numbering`, and a test refuses another unknown key; a test refuses a schema with a misspelt `gdr-` keyword and one with a misspelt `gdr-` format, and accepts a property whose name starts with `gdr-`; GDR-FORMS-15 states that the id of a kind is fixed
+- Tests that fail at `b78ba393`: a caller denied the right of the state, with changed content in a draft written through `StoreWriter.draft`, performs a `save` transition, a `finalize` transition and `complete` without edits, and each ends as `ACCESS_DENIED` with the target branch unchanged; the same calls without changed content in the draft do not ask the right of the state; a finalize left unfinished by one transition is not resumed by another with the same `from` and `to`, and is still resumed by its own
 
 ## Claim Labels
 
@@ -107,7 +111,7 @@ and incidents 3380-3386; deadline rules 4026-4060; release of the reviewed revis
   pinned to a commit id (`AGENTS.md` "Current state", `git-store`) at `e7dfc32`.
   - verdict: corroborated | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: the pinned release is StoreWriter.finalizeVersion with expectedCommitId at StoreWriter.java:660 and :685; no method is named release. Audit-Notary half not re-read.
 - HYPOTHESIS: PLAN-15 deliverable 4 (the `Transition` trailer) has landed.
-  - verdict: unverifiable | checked_at: a6b18dfc | by: libraries-iteration-2/cleanup | rescoped: n/a | evidence: re-grounded at a6b18dfc: not landed; IdentityTrailers.java:56, :59, :80 know only Actor, Identity-Verification and Source-Commit. Forward claim on PLAN-15.
+  - verdict: corroborated | checked_at: b78ba393 | by: libraries-iteration-2/analyze | rescoped: n/a | evidence: landed with #212: IdentityTrailers.java:116-117 reserves Transition and Stage, Attestation.operation (:140) writes the trailer, TransitionSave.java:132 passes it
 
 ## Expected Surface
 
@@ -135,6 +139,21 @@ differs from a point below, the point below applies.
 
 1. Deliverable 1: `Attachments.attach` and `detach` (#204) are further draft-write paths; the `DOCUMENT_FROZEN` refusal covers them.
 2. Deliverable 3: there is no `StoreWriter.release`; the pinned finalize is `StoreWriter.finalizeVersion` with `expectedCommitId` (`StoreWriter.java:660`, `:685`), and `TransitionSave.java:315-343` already pins the finalize to the saved or resumed commit. A finalize transition takes the reviewed commit id and requires it of the tip before the pinned `finalizeVersion`.
+
+## Re-grounding at `b78ba393` (landing of PLAN-15, 2026-12-23)
+
+PLAN-15 has landed (#212). Where the text above differs from a point below, the point below applies.
+
+1. The trailer is written through `Attestation.operation` of `git-store` (:140), which reserves `Transition` and `Stage`
+   (`IdentityTrailers.java:116-117`). `Workflow.parse` refuses an id that starts with `gdr-`, so only the library writes
+   `Transition: gdr-reopen`.
+2. The frozen state, reopen on save and four-eyes are new rules that decide a transition: GDR-FORMS-5 asks that
+   `DocumentTransitions.possible` is computed from the rules that decide the transition, so `editable` and `granted` or a
+   new field of `PossibleTransitions` reflect them. Read that requirement before choosing the shape.
+3. `Attachments` takes the `Workflow` and the `AccessCheck` now; its `DOCUMENT_FROZEN` refusal reads the state there.
+4. The ADR of PLAN-15 is ADR 0016.
+5. Deliverable 8 is appended from `landings/PLAN-15.md`. PLAN-16 is above the cap of six on purpose: 7 and 8 are small and
+   change files this plan already claims, and the four-eyes rule needs 8 (b).
 
 ## Hand-Off Command
 
