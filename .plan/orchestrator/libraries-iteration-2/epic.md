@@ -57,6 +57,8 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:825-
 - **PLAN-15, then PLAN-16** (same `git-forms` files). The Audit-Notary side of WS-06 is `handover-audit-notary.md`,
   carried by the operator to that repository's orchestrator; nothing is written there from this epic. (history.md:861-862)
 - **PLAN-20** after PLAN-19 and PLAN-16, end of the `git-forms` chain; PLAN-24 after PLAN-20. (history.md:865-868)
+- **PLAN-29** after PLAN-16 (reserves the prefix `gdr-`) and PLAN-20 (document search, library index entry); never beside
+  PLAN-24 (same `git-forms` files), in either order.
 - Closed: shipped-plan sequencing digest (history.md:834); PLAN-27 Fable trial, shipped, usage read (history.md:835-847);
   PLAN-11, PLAN-21, PLAN-14 and PLAN-17 sequencing, all shipped, PLAN-12/13 retired (history.md:856, 858-860, 863-864).
 
@@ -477,7 +479,10 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:825-
   `actionable-findings-layout`); the reconciliation by hand stays.
   (13) *The carry note for Audit Notary is complete* (orchestrator, 95): D10 added, line numbers re-read at `82b73a8`. The
   operator carries it.
-  Not decided, confidence 60: **D7**, the keyword for personal data (a data-protection decision of the owner).
+  (14) *D7, the keyword for personal data, is built in this epic* (operator: "add it to this epic"): new plan **PLAN-29**
+  (`personal-data-in-schemas`, WS-05, five deliverables, after PLAN-16 and PLAN-20). Its run asks the owner four questions
+  first: what an erasure does with a marked field, whether the name field may be marked, how a search is limited to one
+  person, and what a schema without a mark means.
 
 ## Open Defects
 
@@ -543,11 +548,11 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1333
 - **JGit lock-directory race on a shared `refs/drafts/<pseudonym>/` directory:** (**decided 2026-12-23**, handle-open (11)) in principle an `IOException` instead of
   `LOCK_FAILURE`; not reproduced. (history.md:1379-1382)
   [keep: open_item — unreproduced; retire on a reproduction or a JGit fix]
-- **Descriptor contracts D6, D7 have no plan** (**D6 and D10 decided 2026-12-23**, handle-open (5), (6); **D7 is open**) (`data-contracts-ingestion-2026-12-14-001`): D6, an advisory schema
+- **Descriptor contracts D6, D7 have no plan** (**decided 2026-12-23**, handle-open (5), (6), (14)) (`data-contracts-ingestion-2026-12-14-001`): D6, an advisory schema
   compatibility report between two revisions of a kind; D7, a personal-data keyword `"gdr-personal": true`. Recorded in
   `owner-register.md`, not staged. D10 (the `kinds.yaml` `x-` question; PLAN-15 carries it) is owed as an answer to
   Audit Notary's inbox, carried by the operator; the carry note does not yet list it. (history.md:1387-1397)
-  [keep: owed_outside — the owner decides D7; the operator carries the D10 answer]
+  [keep: owed_outside — D7 is PLAN-29; the operator carries the D10 answer]
 - **PLAN-23 beyond the owner's word:** all three points stand as the owner's decisions (2026-12-16). Owed: the Audit Notary
   carry of answer (c) and the call change `writer.schedules().fetchPeriodically(...)` / `.anchorPeriodically(...)`.
   (history.md:1399-1410)
