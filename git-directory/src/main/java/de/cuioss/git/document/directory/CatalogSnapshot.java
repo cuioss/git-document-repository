@@ -31,6 +31,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -46,6 +48,8 @@ import de.cuioss.git.document.forms.SchemaValidator;
 import de.cuioss.git.document.forms.ValidationResult;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TagCatalog;
+import de.cuioss.git.document.store.TagCriteria;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
@@ -70,7 +74,9 @@ import org.jspecify.annotations.Nullable;
  * {@code description} (optional string), {@code retired} (optional boolean, default {@code false}), {@code names} and
  * {@code descriptions} (optional, a text per language as above) and the display attributes {@code color} (optional,
  * {@code #} and six hexadecimal digits) and {@code icon} (optional, 1 to 64 characters of {@code [a-z0-9-]}), whose
- * syntax alone is checked (GDR-DIR-10); a team may carry
+ * syntax alone is checked (GDR-DIR-10), and {@code tags} (optional, GDR-DIR-15), a sequence of references
+ * {@code <catalog>:<id>} to entries of tag catalogs that apply to {@code entries}, none twice and at most one of a tag
+ * catalog of the cardinality {@code one}; an entry of a tag catalog holds no key {@code tags}; a team may carry
  * {@code parent}, the reference {@code team:<id>} of another team of the catalog, and no chain of parents may return to
  * the team it started from. A communication type requires {@value #PATTERN_KEY}, a Java regular expression
  * ({@link Pattern}) that must compile and that a contact value must match whole; the library ships no communication
@@ -79,7 +85,8 @@ import org.jspecify.annotations.Nullable;
  * application entry is validated against the schema of its catalog with {@link SchemaValidator} of {@code git-forms},
  * the keyword {@code required} included; the id of an entry file must be its file name. A missing file or directory is
  * an empty catalog; a directory holds at most {@value #MAX_ENTRY_FILES} entry files. A file that breaks a rule, a
- * duplicate id, a parent cycle, an entry that violates its schema, a {@code color} or {@code icon} of another syntax, a
+ * duplicate id, a parent cycle, an entry that violates its schema, a {@code color} or {@code icon} of another syntax,
+ * an invalid tag, a
  * key that is no language tag and an {@code order} that repeats an id or names no entry included, makes its catalog
  * unreadable and is logged
  * as {@code GIT_DIRECTORY-101} with the path and the rule, never a value of the entry; the file name of an entry file is
@@ -92,10 +99,22 @@ import org.jspecify.annotations.Nullable;
  * written ({@code 007} is read as {@code 7}), so a parent that names no entry of the file at all, a team naming itself
  * and a cycle make the team catalog unreadable.
  * <p>
+ * Whether a tag names an entry of its tag catalog is checked once every catalog is read, since it is a rule across
+ * catalogs: a tag whose tag catalog is readable and holds no entry of its id, a left-out one included, makes the
+ * catalog of the entry that carries it unreadable, logged as {@code GIT_DIRECTORY-101} with the path and the position
+ * of the tag. While a tag catalog is unreadable, the catalogs whose entries carry its tags stay readable and those
+ * tags are held unchecked. A tag catalog carries no tags, so this check makes no tag catalog unreadable and its
+ * verdicts do not depend on one another. The reader accepts a retired tag. An entry that is left out for its
+ * {@code id} or {@code name} is left out before its {@code tags} are looked at, so its tags are not checked and
+ * refuse nothing. A catalog that only this check refuses keeps its entries as read
+ * ({@link #catalogsLackingEntriesOf}).
+ * <p>
  * A read given the previous snapshot reuses the catalog of the previous snapshot, readable or not, whose files, the
  * schema of an application catalog included, have the same blob ids at the same paths, so a commit that touches no file
  * of a catalog parses nothing of it; a read with {@link Reuse#WHOLE_CATALOGS}, that of the produced tree of
  * {@link CatalogCheck}, parses such a catalog again when it was unreadable or left out an entry, so its log is written.
+ * The check of the tags across catalogs runs on every read, also for a reused catalog, since the tag catalog may have
+ * changed alone; it logs a reused catalog only when the refusal differs from that of the previous snapshot.
  * <p>
  * The reader reads a {@link Source}: the tip of {@code main} ({@link MainTip}) for {@link Catalogs}, and the tip or the
  * produced tree of a save attempt for {@link CatalogCheck}, so both apply the same rules. A snapshot also records
@@ -150,6 +169,7 @@ final class CatalogSnapshot {
     private static final String DESCRIPTIONS = "descriptions";
     private static final String COLOR = "color";
     private static final String ICON = "icon";
+    private static final String TAGS = TagReferences.FIELD;
     private static final String ORDER = "order";
     private static final String ENTRIES = "entries";
     private static final String ROOT = "the root";
@@ -161,7 +181,7 @@ final class CatalogSnapshot {
     private static final Pattern ICON_FORM = Pattern.compile("[a-z0-9-]{1,64}");
 
     /** The typed keys of an entry the library checks itself and the schema of an application catalog never sees. */
-    private static final Set<String> TYPED_KEYS = Set.of(NAMES, DESCRIPTIONS, COLOR, ICON);
+    private static final Set<String> TYPED_KEYS = Set.of(NAMES, DESCRIPTIONS, COLOR, ICON, TAGS);
 
     /** The keys of the reserved file {@value #META_FILE}: the catalog's own texts and its order. */
     private static final Set<String> META_KEYS = Set.of(NAME, DESCRIPTION, NAMES, DESCRIPTIONS, ORDER);
@@ -212,13 +232,24 @@ final class CatalogSnapshot {
     /** The blob id of every file a catalog was read from, by path, per catalog; what a later read compares. */
     private final Map<String, Map<String, String>> sources;
 
-    private CatalogSnapshot(@Nullable String commitId, Found found) {
+    /** The places of the tags of every catalog whose files read as readable and whose entries carry tags. */
+    private final Map<String, List<TagSite>> tagSites;
+
+    /**
+     * The catalogs whose files read as readable and that a tag naming no entry of its tag catalog makes unreadable,
+     * each with its entries as read, so a later read reuses them and judges the tags again.
+     */
+    private final Map<String, HeldBack> heldBack;
+
+    private CatalogSnapshot(@Nullable String commitId, Found found, TagCheck tagCheck) {
         this.commitId = commitId;
         this.readable = Collections.unmodifiableMap(found.readable());
         this.texts = Map.copyOf(found.texts());
         this.unreadableCatalogs = Set.copyOf(found.unreadableCatalogs());
         this.leftOutCatalogs = Set.copyOf(found.leftOutCatalogs());
         this.sources = Map.copyOf(found.sources());
+        this.tagSites = Map.copyOf(tagCheck.sites());
+        this.heldBack = Map.copyOf(tagCheck.heldBack());
     }
 
     /**
@@ -278,14 +309,16 @@ final class CatalogSnapshot {
         Objects.requireNonNull(reuse, "reuse");
         var found = new Found(new LinkedHashMap<>(), new HashMap<>(), new HashSet<>(), new HashSet<>(),
                 new HashMap<>());
-        var reader = new Reader(source, alias, found, previous, validation, log, reuse);
+        var tagCheck = new TagCheck(new LinkedHashMap<>(), new HashMap<>(), configuration::tagCatalog);
+        var reader = new Reader(new Input(source, alias, previous), found, tagCheck, validation, log, reuse);
         for (BuiltIn builtIn : BuiltIn.values()) {
             reader.listCatalog(builtIn.catalog, builtIn.listFile, builtIn.shape);
         }
         for (DirectoryConfiguration.Catalog catalog : configuration.catalogs()) {
             reader.application(catalog);
         }
-        return new CatalogSnapshot(source.commitId(), found);
+        reader.refuseUnknownTags();
+        return new CatalogSnapshot(source.commitId(), found, tagCheck);
     }
 
     /**
@@ -329,21 +362,34 @@ final class CatalogSnapshot {
     }
 
     /**
-     * Returns the catalogs that lack an entry an earlier snapshot served, by catalog and id, a retired one included; an
-     * unreadable catalog of the earlier snapshot serves no entry, and so asks for none.
+     * Returns the catalogs that lack an entry an earlier snapshot held, by catalog and id, a retired one included: the
+     * entries it served, and the entries of a catalog it read and held back only for a tag naming no entry of its tag
+     * catalog, which it does not serve but which a later read serves again once the tag is repaired. A catalog of the
+     * earlier snapshot whose files are unreadable holds no entry, and so asks for none.
      *
      * @param earlier the snapshot read before
-     * @return the names of the catalogs of {@code earlier} with an entry missing here, in the order of the read
+     * @return the names of the catalogs of {@code earlier} with an entry missing here: those it served in the order of
+     *         the read, then those it held back in the order of their names
      */
     List<String> catalogsLackingEntriesOf(CatalogSnapshot earlier) {
         List<String> lacking = new ArrayList<>();
-        for (Map.Entry<String, Map<String, CatalogEntry>> catalog : earlier.readable.entrySet()) {
-            Map<String, CatalogEntry> entries = readable.get(catalog.getKey());
-            if (entries == null || !entries.keySet().containsAll(catalog.getValue().keySet())) {
-                lacking.add(catalog.getKey());
+        earlier.readable.forEach((catalog, entries) -> {
+            if (lacks(catalog, entries)) {
+                lacking.add(catalog);
             }
-        }
+        });
+        new TreeMap<>(earlier.heldBack).forEach((catalog, held) -> {
+            if (lacks(catalog, held.entries())) {
+                lacking.add(catalog);
+            }
+        });
         return lacking;
+    }
+
+    /** Tells whether a catalog is unreadable here or serves fewer ids than the given entries hold. */
+    private boolean lacks(String catalog, Map<String, CatalogEntry> entries) {
+        Map<String, CatalogEntry> here = readable.get(catalog);
+        return here == null || !here.keySet().containsAll(entries.keySet());
     }
 
     /**
@@ -383,10 +429,12 @@ final class CatalogSnapshot {
      * @param includeRetired whether a retired entry is listed
      * @param folded         the text the plain name or a name per language contains, folded by
      *                       {@link SearchText#fold(String)}, or {@code null}
+     * @param tags           the criteria the tags of an entry satisfy, checked already
      * @return the entries, {@link StoreOutcome#UNAVAILABLE} for an unreadable catalog, which cannot be listed, or
      *         {@link StoreOutcome#MALFORMED} for a name that is no catalog
      */
-    StoreResult<List<CatalogEntry>> listed(String catalog, boolean includeRetired, @Nullable String folded) {
+    StoreResult<List<CatalogEntry>> listed(String catalog, boolean includeRetired, @Nullable String folded,
+            TagCriteria tags) {
         if (unreadableCatalogs.contains(catalog)) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, UNREADABLE);
         }
@@ -396,7 +444,8 @@ final class CatalogSnapshot {
         }
         return StoreResult.ok(entries.values().stream()
                 .filter(entry -> includeRetired || !entry.retired())
-                .filter(entry -> folded == null || named(entry, folded)).toList());
+                .filter(entry -> folded == null || named(entry, folded))
+                .filter(entry -> tags.matches(entry.tags())).toList());
     }
 
     /** Tells whether the plain name of an entry or one of its names per language contains a folded text. */
@@ -621,6 +670,37 @@ final class CatalogSnapshot {
     private record Header(CatalogTexts texts, @Nullable Object order) {
     }
 
+    /** What one read reads from: the files, the alias for the log, and the snapshot read before or {@code null}. */
+    private record Input(Source tip, String alias, @Nullable CatalogSnapshot previous) {
+    }
+
+    /**
+     * The place of the tags of one entry: the file that holds it, the key path of its field {@code tags} in that file,
+     * and the tags in their order.
+     */
+    private record TagSite(String path, String at, List<String> tags) {
+    }
+
+    /**
+     * A catalog whose files read as readable and that a tag naming no entry of its tag catalog makes unreadable: its
+     * entries as read, and the path and the rule of its refusal, which a read logs once.
+     */
+    private record HeldBack(Map<String, CatalogEntry> entries, String path, String rule) {
+
+        /** Tells whether another refusal names the same file and rule, so it was logged already. */
+        boolean sameRefusal(@Nullable HeldBack other) {
+            return other != null && path.equals(other.path) && rule.equals(other.rule);
+        }
+    }
+
+    /**
+     * The check of the tags across catalogs of one read: the places of the tags per catalog that read as readable,
+     * the catalogs the check holds back, and the declaration of a tag catalog by its name.
+     */
+    private record TagCheck(Map<String, List<TagSite>> sites, Map<String, HeldBack> heldBack,
+    Function<String, Optional<TagCatalog>> declared) {
+    }
+
     /** The reading of one snapshot: the catalogs found so far and the refusals. */
     private static final class Reader {
 
@@ -632,20 +712,25 @@ final class CatalogSnapshot {
         private final Set<String> leftOutCatalogs;
         private final Map<String, Map<String, String>> sources;
         private final @Nullable CatalogSnapshot previous;
+        private final Map<String, List<TagSite>> tagSites;
+        private final Map<String, HeldBack> heldBack;
+        private final Function<String, Optional<TagCatalog>> declared;
         private final EntryValidation validation;
         private final Log log;
         private final Reuse reuse;
 
-        Reader(Source tip, String alias, Found found, @Nullable CatalogSnapshot previous, EntryValidation validation,
-                Log log, Reuse reuse) {
-            this.tip = tip;
-            this.alias = alias;
+        Reader(Input input, Found found, TagCheck tagCheck, EntryValidation validation, Log log, Reuse reuse) {
+            this.tip = input.tip();
+            this.alias = input.alias();
             this.readable = found.readable();
             this.texts = found.texts();
             this.unreadableCatalogs = found.unreadableCatalogs();
             this.leftOutCatalogs = found.leftOutCatalogs();
             this.sources = found.sources();
-            this.previous = previous;
+            this.previous = input.previous();
+            this.tagSites = tagCheck.sites();
+            this.heldBack = tagCheck.heldBack();
+            this.declared = tagCheck.declared();
             this.validation = validation;
             this.log = log;
             this.reuse = reuse;
@@ -664,7 +749,9 @@ final class CatalogSnapshot {
         /**
          * Takes over a catalog of the previous snapshot whose files have the same blob ids at the same paths, readable or
          * unreadable as it was, unless {@link Reuse#WHOLE_CATALOGS} asks for a parse of a catalog that was not whole;
-         * otherwise records the files of the catalog for the next read.
+         * otherwise records the files of the catalog for the next read. A catalog the previous snapshot held back for
+         * a tag is taken over as its files read, readable, with the refusal it was logged with, so the check of the
+         * tags judges it again and logs only another refusal.
          */
         private boolean reused(String catalog, Map<String, String> files) {
             sources.put(catalog, Map.copyOf(files));
@@ -676,14 +763,23 @@ final class CatalogSnapshot {
                     || before.leftOutCatalogs.contains(catalog))) {
                 return false;
             }
-            if (before.unreadableCatalogs.contains(catalog)) {
+            HeldBack held = before.heldBack.get(catalog);
+            if (held == null && before.unreadableCatalogs.contains(catalog)) {
                 unreadableCatalogs.add(catalog);
-            } else {
-                readable.put(catalog, Objects.requireNonNull(before.readable.get(catalog)));
-                texts.put(catalog, Objects.requireNonNull(before.texts.get(catalog)));
-                if (before.leftOutCatalogs.contains(catalog)) {
-                    leftOutCatalogs.add(catalog);
-                }
+                return true;
+            }
+            readable.put(catalog, held != null ? held.entries() : Objects.requireNonNull(before.readable.get(catalog)));
+            texts.put(catalog, Objects.requireNonNull(before.texts.get(catalog)));
+            if (before.leftOutCatalogs.contains(catalog)) {
+                leftOutCatalogs.add(catalog);
+            }
+            List<TagSite> sites = before.tagSites.get(catalog);
+            if (sites != null) {
+                tagSites.put(catalog, sites);
+            }
+            if (held != null) {
+                // the refusal the previous read logged: the check of the tags logs it again only when it differs
+                heldBack.put(catalog, held);
             }
             return true;
         }
@@ -742,6 +838,61 @@ final class CatalogSnapshot {
         }
 
         /**
+         * Records the places of the tags of a published catalog, for the check across catalogs.
+         *
+         * @param catalog the catalog
+         * @param entries its entries
+         * @param place   the file and the key path of the field {@code tags} of an entry, by its id
+         */
+        private void tagged(String catalog, Map<String, CatalogEntry> entries, Function<String, TagSite> place) {
+            List<TagSite> sites = entries.values().stream().filter(entry -> !entry.tags().isEmpty())
+                    .map(entry -> place.apply(entry.id())).toList();
+            if (!sites.isEmpty()) {
+                tagSites.put(catalog, sites);
+            }
+        }
+
+        /**
+         * Checks the tags of every catalog read as readable against the tag catalogs (GDR-DIR-15): a tag whose tag
+         * catalog is readable and holds no entry of its id makes the catalog of its entry unreadable. A tag whose tag
+         * catalog is unreadable goes unchecked, so the catalogs carrying it stay readable. No tag catalog carries a
+         * tag, so no refusal here changes what another one reads.
+         */
+        void refuseUnknownTags() {
+            Map<String, HeldBack> loggedBefore = new HashMap<>(heldBack);
+            heldBack.clear();
+            tagSites.forEach((catalog, sites) -> {
+                HeldBack refusal = unknownTag(catalog, sites);
+                if (refusal != null) {
+                    readable.remove(catalog);
+                    unreadableCatalogs.add(catalog);
+                    heldBack.put(catalog, refusal);
+                    if (log == Log.LOGGED && !refusal.sameRefusal(loggedBefore.get(catalog))) {
+                        LOGGER.warn(GitDirectoryLogMessages.WARN.FILE_REFUSED, alias, refusal.path(), refusal.rule());
+                    }
+                }
+            });
+        }
+
+        /**
+         * Returns the refusal of a catalog for its first tag that names no entry of a readable tag catalog, or
+         * {@code null} when every tag names one or goes unchecked.
+         */
+        private @Nullable HeldBack unknownTag(String catalog, List<TagSite> sites) {
+            for (TagSite site : sites) {
+                for (int index = 0; index < site.tags().size(); index++) {
+                    String tag = site.tags().get(index);
+                    Map<String, CatalogEntry> tagCatalog = readable.get(TagReferences.catalog(tag));
+                    if (tagCatalog != null && !tagCatalog.containsKey(TagReferences.id(tag))) {
+                        return new HeldBack(Objects.requireNonNull(readable.get(catalog)), site.path(),
+                                site.at() + "[" + index + "]: " + TagReferences.UNKNOWN);
+                    }
+                }
+            }
+            return null;
+        }
+
+        /**
          * Reads a catalog from a list file, whose root is a mapping with the sequence {@code entries}; a missing file
          * is an empty catalog.
          */
@@ -775,6 +926,8 @@ final class CatalogSnapshot {
                     checkParents(path, entries, positions, leftOut);
                 }
                 publish(catalog, entries, header.texts(), checkOrder(header.order(), entries.keySet()));
+                tagged(catalog, entries, id -> new TagSite(path, ENTRIES + "[" + positions.get(id) + "]." + TAGS,
+                        Objects.requireNonNull(entries.get(id)).tags()));
                 if (!leftOut.isEmpty()) {
                     leftOutCatalogs.add(catalog);
                 }
@@ -790,7 +943,7 @@ final class CatalogSnapshot {
         private @Nullable CatalogEntry listedEntry(String path, @Nullable Object item, String catalog, Shape shape,
                 @Nullable FormSchema schema, String at, Set<String> leftOut) {
             try {
-                return checkedEntry(item, catalog, shape, schema, at, validation);
+                return checkedEntry(item, catalog, shape, schema, at);
             } catch (Skipped skipped) {
                 skipped(path, skipped.getMessage());
                 leftOut.add(skipped.id());
@@ -860,7 +1013,12 @@ final class CatalogSnapshot {
                     return;
                 }
             }
-            if (publishedWithMeta(catalog, prefix + META_FILE, entries) && leftOut) {
+            if (!publishedWithMeta(catalog, prefix + META_FILE, entries)) {
+                return;
+            }
+            tagged(catalog, entries, id -> new TagSite(prefix + id + YAML, ROOT + "." + TAGS,
+                    Objects.requireNonNull(entries.get(id)).tags()));
+            if (leftOut) {
                 leftOutCatalogs.add(catalog);
             }
         }
@@ -887,7 +1045,7 @@ final class CatalogSnapshot {
         /** Reads one entry file, whose id must be its file name. */
         private CatalogEntry entryFile(String path, String fileName, String catalog, FormSchema schema)
                 throws IOException {
-            CatalogEntry entry = checkedEntry(yaml(path), catalog, Shape.APPLICATION, schema, ROOT, validation);
+            CatalogEntry entry = checkedEntry(yaml(path), catalog, Shape.APPLICATION, schema, ROOT);
             if (!fileName.equals(entry.id())) {
                 throw new Refused(ROOT + "." + ID_KEY + ": not the file name");
             }
@@ -1159,8 +1317,8 @@ final class CatalogSnapshot {
          * Checks one entry and builds it; the checks run in a fixed order, so the first failing one decides the rule
          * reported.
          */
-        private static CatalogEntry checkedEntry(@Nullable Object value, String catalog, Shape shape,
-                @Nullable FormSchema schema, String at, EntryValidation validation) {
+        private CatalogEntry checkedEntry(@Nullable Object value, String catalog, Shape shape,
+                @Nullable FormSchema schema, String at) {
             Map<String, @Nullable Object> keys = checkKeys(value, shape, at);
             String id = checkId(keys, at);
             String name = checkName(keys, at, id);
@@ -1177,7 +1335,31 @@ final class CatalogSnapshot {
             }
             var translations = new Translations(checkTexts(keys, NAMES, at), checkTexts(keys, DESCRIPTIONS, at));
             return new CatalogEntry(catalog, id, name, description, retired, parent, fields, translations,
-                    checkDisplay(keys, at));
+                    checkDisplay(keys, at), checkTags(keys, catalog, at));
+        }
+
+        /**
+         * Checks the optional tags of an entry by the rules its file decides alone (GDR-DIR-15): a sequence of
+         * references to tag catalogs that apply to {@code entries}, none twice and within each catalog's cardinality;
+         * an entry of a tag catalog holds no key {@code tags}. The refusal names the key path and the rule, never a
+         * tag.
+         */
+        private List<String> checkTags(Map<String, @Nullable Object> keys, String catalog, String at) {
+            if (!keys.containsKey(TAGS)) {
+                return List.of();
+            }
+            String where = at + "." + TAGS;
+            if (declared.apply(catalog).isPresent()) {
+                throw new Refused(where + ": " + EntryTags.IN_TAG_CATALOG);
+            }
+            if (!(keys.get(TAGS) instanceof List<?> items)) {
+                throw new Refused(where + ": " + EntryTags.NOT_A_SEQUENCE);
+            }
+            Optional<String> refusal = EntryTags.refusal(items, declared);
+            if (refusal.isPresent()) {
+                throw new Refused(where + refusal.get());
+            }
+            return items.stream().map(String.class::cast).toList();
         }
 
         /** Checks that an entry is a mapping that holds only the keys of its shape, and copies its keys in order. */
@@ -1299,8 +1481,8 @@ final class CatalogSnapshot {
 
         /**
          * Returns what the schema of an application catalog validates of an entry: its keys without the texts per
-         * language and the display attributes, which are typed fields the library checks itself, so a schema need
-         * not declare them and cannot give them another form.
+         * language, the display attributes and the tags, which are typed fields the library checks itself, so a schema
+         * need not declare them and cannot give them another form.
          */
         private static Map<String, @Nullable Object> schemaView(Map<String, @Nullable Object> keys) {
             Map<String, @Nullable Object> view = new LinkedHashMap<>(keys);

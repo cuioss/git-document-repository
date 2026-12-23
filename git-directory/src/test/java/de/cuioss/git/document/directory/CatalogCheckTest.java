@@ -26,6 +26,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -63,6 +64,7 @@ import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.easymock.EasyMock;
 import org.eclipse.jgit.lib.ObjectId;
@@ -461,6 +463,125 @@ class CatalogCheckTest {
                 () -> assertEquals(Optional.of(standard), fileOnMain(remote.repository(),
                         STANDARDS + "/nist-csf.yaml"), "main holds the entry file"),
                 () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-10"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-15: a change that gives entries valid tags is saved")
+    void shouldSaveValidTags(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), TagFixtures.files());
+        var alias = word();
+        var teams = TagFixtures.TEAMS + "  tags: [company:gip]\n";
+        var sites = TagFixtures.SITES + "  tags: [company:former]\n";
+
+        var outcome = saveOnMain(remote, alias, TagFixtures.section(alias), List.of(
+                new GitTreeEdit.Put(CatalogSnapshot.TEAMS, teams.getBytes(UTF_8)),
+                new GitTreeEdit.Put(TagFixtures.SITES_FILE, sites.getBytes(UTF_8))), true);
+
+        assertAll(
+                () -> assertInstanceOf(SaveResult.Saved.class, outcome.saved(), "the save goes through"),
+                () -> assertEquals(Optional.of(teams), fileOnMain(remote.repository(), CatalogSnapshot.TEAMS),
+                        "main holds the tagged team"),
+                () -> assertEquals(Optional.of(sites), fileOnMain(remote.repository(), TagFixtures.SITES_FILE),
+                        "and the application entry with a retired tag, which the check takes"),
+                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "GIT_DIRECTORY-10"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-15: a change that gives an entry a tag naming no entry of its tag catalog is refused, also when another tag catalog gains an entry of that id with it")
+    void shouldRefuseUnknownTag(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), TagFixtures.files());
+        var alias = word();
+        var teams = TagFixtures.TEAMS + "  tags: [company:nowhere]\n";
+        var skills = TagFixtures.SKILLS + "- id: nowhere\n  name: Nowhere\n";
+
+        var outcome = saveOnMain(remote, alias, TagFixtures.section(alias), List.of(
+                new GitTreeEdit.Put(CatalogSnapshot.TEAMS, teams.getBytes(UTF_8)),
+                new GitTreeEdit.Put(TagFixtures.SKILLS_FILE, skills.getBytes(UTF_8))), false);
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "the file "
+                        + CatalogSnapshot.TEAMS + ": entries[3].tags[0]: no entry of its tag catalog"),
+                () -> LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, "nowhere"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-15: a change that repairs a tag catalog alone is refused when an unchanged catalog carries a tag naming none of its entries, and saved once the tag catalog serves that entry")
+    void shouldJudgeTheTagsOfAnUnchangedCatalogAgainstTheRepairedTagCatalog(@Remote LocalRemote remote)
+            throws Exception {
+        var files = TagFixtures.files();
+        files.put(TagFixtures.COMPANIES_FILE, "entries: 5\n");
+        files.put(CatalogSnapshot.TEAMS, TagFixtures.TEAMS + "  tags: [company:nowhere]\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var serving = TagFixtures.COMPANIES + "- id: nowhere\n  name: Nowhere\n";
+
+        var repairedAlone = saveOnMain(remote, alias, TagFixtures.section(alias), List.of(
+                new GitTreeEdit.Put(TagFixtures.COMPANIES_FILE, TagFixtures.COMPANIES.getBytes(UTF_8))), true);
+        var refusedLog = List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
+                .map(logRecord -> String.valueOf(logRecord.getMessage())).toList();
+        var second = word();
+        var withTheEntry = saveOnMain(remote, second, TagFixtures.section(second), List.of(
+                new GitTreeEdit.Put(TagFixtures.COMPANIES_FILE, serving.getBytes(UTF_8))), true);
+
+        assertAll(
+                () -> assertRefused(repairedAlone),
+                () -> assertTrue(refusedLog.stream().anyMatch(message -> message.contains("the file "
+                                + CatalogSnapshot.TEAMS + ": entries[3].tags[0]: no entry of its tag catalog")),
+                        () -> "the unchanged catalog is logged with the position of its tag: " + refusedLog),
+                () -> assertTrue(refusedLog.stream().noneMatch(message -> message.contains("nowhere")),
+                        "and never the tag"),
+                () -> assertInstanceOf(SaveResult.Saved.class, withTheEntry.saved(),
+                        "the repair that serves the entry goes through"),
+                () -> assertEquals(Optional.of(serving),
+                        fileOnMain(remote.repository(), TagFixtures.COMPANIES_FILE), "and main holds it"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-15: a catalog the tip holds back for a tag naming no entry keeps its entries from deletion: a repair that drops one is refused, the repair of the tag alone is saved")
+    void shouldRefuseDeletionFromACatalogHeldBackForItsTag(@Remote LocalRemote remote) throws Exception {
+        var files = TagFixtures.files();
+        files.put(CatalogSnapshot.TEAMS, TagFixtures.TEAMS + "  tags: [company:nowhere]\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var withoutBilling = TagFixtures.TEAMS.replace("- id: billing\n  name: Billing\n", "");
+
+        var dropping = saveOnMain(remote, alias, TagFixtures.section(alias), List.of(
+                new GitTreeEdit.Put(CatalogSnapshot.TEAMS, withoutBilling.getBytes(UTF_8))), true);
+        var second = word();
+        var repairing = saveOnMain(remote, second, TagFixtures.section(second), List.of(
+                new GitTreeEdit.Put(CatalogSnapshot.TEAMS, TagFixtures.TEAMS.getBytes(UTF_8))), true);
+
+        assertAll(
+                () -> assertFalse(withoutBilling.contains("billing"), "the control: the change drops the entry"),
+                () -> assertRefused(dropping),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + CatalogSnapshot.TEAMS + ": " + CatalogCheck.ENTRY_DELETED),
+                () -> assertInstanceOf(SaveResult.Saved.class, repairing.saved(),
+                        "the repair that keeps every entry goes through"),
+                () -> assertEquals(Optional.of(TagFixtures.TEAMS),
+                        fileOnMain(remote.repository(), CatalogSnapshot.TEAMS), "and main holds it"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-15: a change that gives an entry of a tag catalog a field tags, or an entry a tag above the cardinality, is refused")
+    void shouldRefuseTagsOfATagCatalogAndAboveTheCardinality(@Remote LocalRemote remote) throws Exception {
+        commitOnMain(remote.repository(), TagFixtures.files());
+        var alias = word();
+        var skills = TagFixtures.SKILLS + "  tags: [company:gip]\n";
+        var roles = TagFixtures.ROLES + "  tags: [company:gip, company:acme]\n";
+
+        var outcome = saveOnMain(remote, alias, TagFixtures.section(alias), List.of(
+                new GitTreeEdit.Put(TagFixtures.SKILLS_FILE, skills.getBytes(UTF_8)),
+                new GitTreeEdit.Put(CatalogSnapshot.ROLES, roles.getBytes(UTF_8))), true);
+
+        assertAll(
+                () -> assertRefused(outcome),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "the file "
+                        + TagFixtures.SKILLS_FILE + ": entries[2].tags: an entry of a tag catalog holds no tags"),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "the file "
+                        + CatalogSnapshot.ROLES
+                        + ": entries[1].tags[1]: a second tag of a catalog of the cardinality one"));
     }
 
     @Test

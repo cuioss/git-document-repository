@@ -49,36 +49,38 @@ import org.jspecify.annotations.Nullable;
  * <li>{@link #check(List, Collection, Catalogs)} refuses a write that sets an invalid tag, a retired one the entry
  * does not already hold included, as {@link StoreOutcome#MALFORMED} naming the position and the rule, and answers
  * {@link StoreOutcome#UNAVAILABLE} when it cannot read the tag catalog.</li>
- * <li>{@link #checkQuery(TagCriteria, Catalogs, StoreResult)} refuses a criterion that names no tag, so a typing error is a result
- * and never an empty list. A retired tag is a tag: a query may name it.</li>
+ * <li>{@link #checkQuery(TagCriteria, Catalogs, StoreResult)} refuses a criterion that names no tag, so a typing error
+ * is a result and never an empty list. A retired tag is a tag: a query may name it.</li>
  * </ul>
  * A tag of a person is personal data: no detail carries a tag, only its position and the rule it breaks (GDR-NFR-3).
+ * What the tags of every carrier share, the parts of a reference and the check of a query among it, is
+ * {@link TagReferences}.
  */
 final class PersonTags {
 
     /** The field of a person entry that holds the tags, and the prefix of every position. */
-    static final String FIELD = "tags";
+    static final String FIELD = TagReferences.FIELD;
 
     /** The rule of a text outside the form of a reference. */
-    static final String NOT_A_REFERENCE = "not of the form <catalog>:<id>";
+    static final String NOT_A_REFERENCE = TagReferences.NOT_A_REFERENCE;
 
     /** The rule of a tag whose catalog is no tag catalog that applies to persons. */
     static final String NOT_FOR_PERSONS = "no tag catalog that applies to persons";
 
     /** The rule of a tag whose catalog holds no entry of its id. */
-    static final String UNKNOWN = "no entry of its tag catalog";
+    static final String UNKNOWN = TagReferences.UNKNOWN;
 
     /** The rule of a retired tag the entry does not already hold. */
     static final String RETIRED = "a retired tag";
 
     /** The rule of a second tag of a catalog whose cardinality is {@code one}. */
-    static final String SECOND_OF_ONE = "a second tag of a catalog of the cardinality one";
+    static final String SECOND_OF_ONE = TagReferences.SECOND_OF_ONE;
 
     /** The rule of a tag a list names twice. */
-    static final String DUPLICATE = "a duplicate";
+    static final String DUPLICATE = TagReferences.DUPLICATE;
 
     /** The rule of a tag whose catalog cannot be read. */
-    static final String CATALOG_UNREADABLE = CatalogSnapshot.UNREADABLE;
+    static final String CATALOG_UNREADABLE = TagReferences.CATALOG_UNREADABLE;
 
     private PersonTags() {
     }
@@ -138,11 +140,7 @@ final class PersonTags {
 
     /** Tells whether a readable tag catalog of a current snapshot holds no entry of a tag. */
     private static boolean knownAbsent(String tag, @Nullable CatalogSnapshot snapshot) {
-        if (snapshot == null) {
-            return false;
-        }
-        Map<String, CatalogEntry> entries = snapshot.entries(catalog(tag));
-        return entries != null && !entries.containsKey(id(tag));
+        return snapshot != null && TagReferences.knownAbsent(tag, snapshot);
     }
 
     /**
@@ -228,6 +226,8 @@ final class PersonTags {
      *
      * @param criteria the criteria
      * @param catalogs the catalogs of the attachment
+     * @param current  the snapshot of the catalogs the search answers from, or why they serve none
+     * @param <V>      the type of the value of the search
      * @return empty for criteria a search evaluates; else {@link StoreOutcome#MALFORMED} with
      *         {@code tags.<list>[<index>]: <rule>} for a criterion that names no tag, or
      *         {@link StoreOutcome#UNAVAILABLE} when the catalogs are detached or stale or the catalog of a criterion
@@ -235,47 +235,20 @@ final class PersonTags {
      */
     static <V> Optional<StoreResult<V>> checkQuery(TagCriteria criteria, Catalogs catalogs,
             StoreResult<CatalogSnapshot> current) {
-        if (criteria.isEmpty()) {
-            return Optional.empty();
-        }
-        Optional<String> malformed = criteria.firstPosition(tag -> !TagCriteria.isReference(tag));
-        if (malformed.isPresent()) {
-            return Optional.of(refused(StoreOutcome.MALFORMED, malformed.get(), NOT_A_REFERENCE));
-        }
-        Optional<String> foreign = criteria.firstPosition(tag -> declaration(tag, catalogs).isEmpty());
-        if (foreign.isPresent()) {
-            return Optional.of(refused(StoreOutcome.MALFORMED, foreign.get(), NOT_FOR_PERSONS));
-        }
-        if (!current.isOk()) {
-            return Optional.of(new StoreResult<>(current.outcome(), null, current.detail()));
-        }
-        CatalogSnapshot snapshot = Objects.requireNonNull(current.value());
-        Optional<String> unreadable = criteria.firstPosition(tag -> snapshot.entries(catalog(tag)) == null);
-        if (unreadable.isPresent()) {
-            return Optional.of(refused(StoreOutcome.UNAVAILABLE, unreadable.get(), CATALOG_UNREADABLE));
-        }
-        return criteria.firstPosition(tag -> knownAbsent(tag, snapshot))
-                .map(position -> refused(StoreOutcome.MALFORMED, position, UNKNOWN));
-    }
-
-    private static <V> StoreResult<V> refused(StoreOutcome outcome, String position, String rule) {
-        return StoreResult.of(outcome, FIELD + "." + position + ": " + rule);
+        return TagReferences.checkQuery(criteria, TagCatalog.Carrier.PERSONS, catalogs::tagCatalog, current,
+                NOT_FOR_PERSONS);
     }
 
     /** Returns the declaration of the catalog of a tag when it is a tag catalog that applies to persons. */
     private static Optional<TagCatalog> declaration(String tag, Catalogs catalogs) {
-        if (!TagCriteria.isReference(tag)) {
-            return Optional.empty();
-        }
-        return catalogs.tagCatalog(catalog(tag)).filter(declared -> declared.appliesTo(TagCatalog.Carrier.PERSONS));
+        return TagReferences.declaration(tag, TagCatalog.Carrier.PERSONS, catalogs::tagCatalog);
     }
 
     private static String catalog(String tag) {
-        int colon = tag.indexOf(':');
-        return colon < 0 ? "" : tag.substring(0, colon);
+        return TagReferences.catalog(tag);
     }
 
     private static String id(String tag) {
-        return tag.substring(tag.indexOf(':') + 1);
+        return TagReferences.id(tag);
     }
 }

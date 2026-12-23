@@ -310,12 +310,8 @@ xref:requirements/git-forms.adoc#GDR-FORMS-12[GDR-FORMS-12]: design, implemented
 |xref:requirements/git-directory.adoc[git-directory]
 |Catalogs, persons, first login, contacts, profile image, initials, resolution, confirmation, erasure, wiring, catalog
 files, display attributes, tag catalogs, tags on persons, person and catalog search, tags on catalog entries
-a|* xref:requirements/git-directory.adoc#GDR-DIR-15[GDR-DIR-15]: design, implemented by PLAN-26.
-* xref:requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11],
-xref:requirements/git-directory.adoc#GDR-DIR-12[GDR-DIR-12] and
-xref:requirements/git-directory.adoc#GDR-DIR-14[GDR-DIR-14]: met in part. The tags of a catalog entry, the tag
-criteria of the catalog search and a write of a bound entry's tags alone are design of PLAN-26; a confirmation changes
-the tags of a bound entry.
+a|* xref:requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11]: met in part. The tags of a document are design,
+implemented by PLAN-20.
 * xref:requirements/git-directory.adoc#GDR-DIR-7[GDR-DIR-7]: one open defect. Only `git-directory`'s own writes
 check that an unbound pseudonym authors no save before its binding commit.
 
