@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-28",
+  "slug": "index-failure-containment",
+  "workstream": "WS-05",
+  "status": "shipped",
+  "lane": "plan-marshall",
+  "plan_marshall_plan_id": "28-index-failure-containment",
+  "pr": "218",
+  "landing": "landings/PLAN-28.md",
+  "seq": 28
+}

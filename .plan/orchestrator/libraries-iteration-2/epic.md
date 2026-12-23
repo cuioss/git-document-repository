@@ -50,8 +50,8 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:825-
   the resume by another transition went to PLAN-16 (deliverable 8), two false statements of `git-store` to PLAN-28
   (deliverable 6).
 - **PLAN-16 and PLAN-28 emitted 2026-12-23** (operator: "analyze, land and emit"); they share only `AGENTS.md`.
-- **PLAN-28** carries the `git-store` follow-ups of PLAN-11 (#204 `e85c9a77`); never beside PLAN-20, PLAN-24 or PLAN-10
-  (shared `git-store` files). (history.md:831-833)
+- **PLAN-28 shipped 2026-12-23** (#218 `8f3aea01`, landings/PLAN-28.md): no blocker, no major; three false sentences of the
+  `git-store` design and a narrow gap of the index retry went to PLAN-10 (deliverable 5).
 - **PLAN-10** changes the same person and directory files as PLAN-07, PLAN-19 and PLAN-26: read it again at `main` before
   the emit; the same holds for the `git-directory` parts of PLAN-20 and PLAN-24. (history.md:848-850)
 - **PLAN-10** runs after PLAN-09, PLAN-08, PLAN-07 (shipped) and after PLAN-16 and PLAN-20. (history.md:851, 865-868)
@@ -499,24 +499,20 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1247
 - **The right of a state does not cover a draft saved without edits** (landings/PLAN-15.md L3-1; owner 2026-12-23: it must),
   and a finalize can be resumed by another transition (L3-2). Deliverable 8 of PLAN-16.
   [keep: open_item — retire when PLAN-16 ships]
-- **PLAN-19 left a false finder claim and a test that cannot fail** (landings/PLAN-19.md): L3-3, a text criterion with an
-  unpaired surrogate answers `OK` (`SearchText.java:57-66` against `Finder.java:32-34`); L2-2, `git-store`
-  `PersonQueryTest:140-176` tests the double; also L3-1, L3-2, L2-1, L3-5. The `git-directory` items are fixed by PLAN-26
-  (#211); open: L2-2, deliverable 4 of PLAN-28. (history.md:1255-1260)
-  [keep: open_item — retire when PLAN-28 ships]
+- **An index publishes nothing while a retry keeps throwing** and every operation moves that source (F-1 of PLAN-28's run,
+  landings/PLAN-28.md): the listeners receive every commit, but all entries stay at the last published state until an
+  operation moves nothing there, such as a periodic fetch. Owner question: keep this (recommended, the shipped contributors never throw), or
+  publish the other documents. Nothing waits for the answer.
+  [keep: open_item — the owner answers]
+- **The index retry misses one case and three design sentences are false** (landings/PLAN-28.md F1, F2, F3, F5, F6).
+  Deliverable 5 of PLAN-10.
+  [keep: open_item — retire when PLAN-10 ships]
 - **Owner questions from PLAN-14 and PLAN-19** (**decided 2026-12-23**, Decisions, handle-open (3) to (8)): (1) may a kind ever change its id (#206 documents it as fixed once used);
   (2) PLAN-14 inbound points D2 to D4 (reserve the prefix `gdr-`, `VerifyConfiguration`, `--validate`); (3) should
   `RepositoryReader.history` give a topological order (commit-time order today, not reachable through library-written
   histories; would remove the copy of the rule in `ListDocuments`); (4) the `git-directory` search fold drops every
   combining mark, also Indic and Thai vowel signs, so "रोम" matches "राम" (GDR-DIR-13). (history.md:1261-1267)
   [keep: open_item — answered; retire when PLAN-16 ships (deliverable 7)]
-- **PLAN-11 left three majors in `git-store`** (landings/PLAN-11.md): R-1, an exception of `IndexContributor.reads`
-  escapes the failure record (`StoreIndex.java:818`); L3-1, a document that keeps failing keeps every listener from its
-  commits without bound (`StoreEvents.java:295-305` against GDR-STORE-10); L3-2, the documents still say the exception
-  "reaches a caller once". Three CodeRabbit threads on #204 are unresolved (posted 19:15, merged 19:17). PLAN-28 (operator);
-  owner on L3-1: change the behaviour, GDR-STORE-10 stays; PLAN-28 replies on and resolves the threads.
-  (history.md:1269-1276)
-  [keep: open_item — retire when PLAN-28 ships]
 - **PLAN-25 L3-1: an ignored listed path is left out of the commit silently** (`git-core/.../worktrees/ListedPaths.java:272-275`):
   `commit` with `paths = [changed.txt, ignored.log]` answers `OK` without `ignored.log`. Deliverable 7 of PLAN-24
   (operator; above the cap of six). (history.md:1278-1284)
@@ -531,6 +527,8 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1247
   `verify`; owner 2026-12-13: `verify -Ppre-commit` stays the gate. Root cause in manage-architecture
   `_needs_profile_enrichment`; filed as `libraries-iteration-2-012` (PR #2131). Until fixed, staged specs carry "run
   `verify -Ppre-commit` explicitly as the last task". (history.md:1313-1331)
+- Closed by PLAN-28 (#218): the three majors of PLAN-11 and its three threads on #204 (history.md:1269-1276); PLAN-19 L2-2
+  (history.md:1255-1260).
 - Closed: plan-marshall's uncommitted ledger messages, carried by its #2171 (history.md:1286); nothing open from the first
   epic (history.md:1287).
 
@@ -563,15 +561,11 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:1333
   carry of answer (c) and the call change `writer.schedules().fetchPeriodically(...)` / `.anchorPeriodically(...)`.
   (history.md:1399-1410)
   [keep: owed_outside — the operator carries answer (c) and the call change to Audit Notary]
-- **`Rfc3161ObtainTest.shouldNeverRenderToken` is flaky** (**decided 2026-12-23**, handle-open (9)) (PLAN-11 run finding 8): `logTexts` iterates the live log record
-  list while a mock-server thread logs (`Rfc3161ObtainTest.java:151-153`); `AGENTS.md` asks for `List.copyOf`. Deliverable 5
-  of PLAN-28. (history.md:1428-1432)
-  [keep: open_item — retire when PLAN-28 ships]
 - **PLAN-07 beyond its spec** (**decided 2026-12-23, retired**: the read is done, see Decisions, handle-open 2026-12-23
   (2)): answered "all ok" 2026-12-21. Owed: the read of Audit Notary's application flow for the
   refusal of `pseudonym` without an entry (a caller writing between `login` and `create`/`bind` breaks).
   (history.md:1434-1447)
-- Closed: PLAN-14's false documents and the kind check of `OutputCheck`, fixed by PLAN-15 #212 (history.md:1249-1254);
+- Closed: the `Rfc3161ObtainTest` flake, fixed by PLAN-28 #218 (history.md:1428-1432); PLAN-14's false documents and the kind check of `OutputCheck`, fixed by PLAN-15 #212 (history.md:1249-1254);
   archived pointers (history.md:1335-1337, 1352, 1378, 1384-1386); the change requests of pm-mcp-core's client plan, shipped by PLAN-25
   #199 (history.md:1338-1351); PLAN-17 index failure handling and the lock-order cycle, fixed by #204, follow-on PLAN-28
   (history.md:1411-1427); the pm-mcp-core credential on `GitFetchCommitInput`, shipped as deliverable 7 of PLAN-25 #199
