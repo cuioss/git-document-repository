@@ -372,6 +372,67 @@ class SaveTagsTest {
         }
     }
 
+    /** The stored fields the reading returns fewer tags of than they hold, each with the tags it reads. */
+    static Stream<Arguments> shortenedTags() {
+        return Stream.of(
+                Arguments.of("an item that is no text", "tags:\n  - 17\n  - \"skill:java\"\n", List.of(JAVA)),
+                Arguments.of("items that are no text only", "tags: [17, true]\n", List.of()),
+                Arguments.of("a scalar", "tags: 5\n", List.of()),
+                Arguments.of("no value", "tags:\n", List.of()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("shortenedTags")
+    @DisplayName("GDR-DIR-12: saveTags with the tags an entry reads as still replaces a stored field that holds more than the reading returns")
+    void shouldReplaceAStoredFieldTheReadingShortens(String description, String stored, List<String> read,
+            @Remote LocalRemote remote) throws Exception {
+        String pseudonym = new Pseudonyms().next();
+        String subject = word();
+        String entry = boundEntry(subject);
+        var files = TagFixtures.files();
+        files.put(path(pseudonym), entry.replace("since:", stored + "since:"));
+
+        try (var attached = attached(remote, files)) {
+            var persons = attached.directory();
+            var readBefore = tagsOf(persons, pseudonym);
+            RevCommit tip = mainCommit(remote.repository());
+
+            value(recorded(persons.saveTags(Caller.of(AUTHORITY, subject), attestation(), pseudonym, read)));
+            RevCommit written = mainCommit(remote.repository());
+            String file = fileOf(remote, pseudonym);
+
+            assertAll(description,
+                    () -> assertEquals(read, readBefore, "the control: the entry reads as the tags given"),
+                    () -> assertEquals(tip, written.getParent(0), "the write commits"),
+                    () -> assertEquals(read.isEmpty() ? entry
+                            : entry.replace("since:", tagLines(read.toArray(String[]::new)) + "since:"), file,
+                            "the file holds exactly the given tags and every other line as it was"),
+                    () -> assertEquals(read, tagsOf(persons, pseudonym), "and reads as them"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-12: saveTags leaves a valid field written in another form as it is")
+    void shouldKeepAValidFieldOfAnotherForm(@Remote LocalRemote remote) throws Exception {
+        String pseudonym = new Pseudonyms().next();
+        String subject = word();
+        String entry = boundEntry(subject).replace("since:", "tags: [skill:java, 'company:gip']\nsince:");
+        var files = TagFixtures.files();
+        files.put(path(pseudonym), entry);
+
+        try (var attached = attached(remote, files)) {
+            var persons = attached.directory();
+            RevCommit tip = mainCommit(remote.repository());
+
+            value(recorded(persons.saveTags(Caller.of(AUTHORITY, subject), attestation(), pseudonym,
+                    List.of(JAVA, GIP))));
+
+            assertAll(
+                    () -> assertEquals(tip, mainCommit(remote.repository()), "the stored tags write no commit"),
+                    () -> assertEquals(entry, fileOf(remote, pseudonym), "and the file stays byte for byte"));
+        }
+    }
+
     @Test
     @DisplayName("GDR-DIR-12: saveTags writes exactly the given tags, so a stored tag the read ignores is dropped with the first write")
     void shouldWriteExactlyTheGivenTags(@Remote LocalRemote remote) throws Exception {

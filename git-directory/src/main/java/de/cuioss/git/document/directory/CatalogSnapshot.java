@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -103,7 +104,10 @@ import org.jspecify.annotations.Nullable;
  * catalog of the entry that carries it unreadable, logged as {@code GIT_DIRECTORY-101} with the path and the position
  * of the tag. While a tag catalog is unreadable, the catalogs whose entries carry its tags stay readable and those
  * tags are held unchecked. A tag catalog carries no tags, so this check makes no tag catalog unreadable and its
- * verdicts do not depend on one another. The reader accepts a retired tag.
+ * verdicts do not depend on one another. The reader accepts a retired tag. An entry that is left out for its
+ * {@code id} or {@code name} is left out before its {@code tags} are looked at, so its tags are not checked and
+ * refuse nothing. A catalog that only this check refuses keeps its entries as read
+ * ({@link #catalogsLackingEntriesOf}).
  * <p>
  * A read given the previous snapshot reuses the catalog of the previous snapshot, readable or not, whose files, the
  * schema of an application catalog included, have the same blob ids at the same paths, so a commit that touches no file
@@ -358,21 +362,34 @@ final class CatalogSnapshot {
     }
 
     /**
-     * Returns the catalogs that lack an entry an earlier snapshot served, by catalog and id, a retired one included; an
-     * unreadable catalog of the earlier snapshot serves no entry, and so asks for none.
+     * Returns the catalogs that lack an entry an earlier snapshot held, by catalog and id, a retired one included: the
+     * entries it served, and the entries of a catalog it read and held back only for a tag naming no entry of its tag
+     * catalog, which it does not serve but which a later read serves again once the tag is repaired. A catalog of the
+     * earlier snapshot whose files are unreadable holds no entry, and so asks for none.
      *
      * @param earlier the snapshot read before
-     * @return the names of the catalogs of {@code earlier} with an entry missing here, in the order of the read
+     * @return the names of the catalogs of {@code earlier} with an entry missing here: those it served in the order of
+     *         the read, then those it held back in the order of their names
      */
     List<String> catalogsLackingEntriesOf(CatalogSnapshot earlier) {
         List<String> lacking = new ArrayList<>();
-        for (Map.Entry<String, Map<String, CatalogEntry>> catalog : earlier.readable.entrySet()) {
-            Map<String, CatalogEntry> entries = readable.get(catalog.getKey());
-            if (entries == null || !entries.keySet().containsAll(catalog.getValue().keySet())) {
-                lacking.add(catalog.getKey());
+        earlier.readable.forEach((catalog, entries) -> {
+            if (lacks(catalog, entries)) {
+                lacking.add(catalog);
             }
-        }
+        });
+        new TreeMap<>(earlier.heldBack).forEach((catalog, held) -> {
+            if (lacks(catalog, held.entries())) {
+                lacking.add(catalog);
+            }
+        });
         return lacking;
+    }
+
+    /** Tells whether a catalog is unreadable here or serves fewer ids than the given entries hold. */
+    private boolean lacks(String catalog, Map<String, CatalogEntry> entries) {
+        Map<String, CatalogEntry> here = readable.get(catalog);
+        return here == null || !here.keySet().containsAll(entries.keySet());
     }
 
     /**

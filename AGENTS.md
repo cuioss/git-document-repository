@@ -203,7 +203,8 @@ criteria over the entry's own tags), in the declared order; an unreadable catalo
 catalog (`Catalogs.tagCatalogs()`). An entry of every other catalog may hold `tags` of the tag catalogs that apply to
 `entries` (`CatalogEntry.tags()`), a typed key the schema is not shown and `fields` does not hold; an invalid tag
 (malformed, unknown, of a catalog not applying to `entries`, above the cardinality, or any in a tag catalog) makes
-its catalog unreadable, logged with the position and never the tag. Whether a tag names an entry is decided across
+its catalog unreadable, logged with the position and never the tag; the catalog check keeps the entries of a catalog
+held back for such a tag from deletion. Whether a tag names an entry is decided across
 the catalogs on every read; while a tag catalog cannot be read the catalogs carrying its tags stay readable, the tags
 unchecked, and a search naming one is `UNAVAILABLE`.
 `GitPersonDirectory` is the default `PersonDirectory` of `git-store`: first login, prefilled entries, contacts checked
@@ -214,7 +215,8 @@ characters over name and initials ignoring case and diacritics, binding, `confir
 `confirmationDueBefore()`); a text with an unpaired surrogate is `MALFORMED` in both searches, and `withSubTeams()`
 without a membership changes nothing. A person holds `tags` of the tag catalogs
 that apply to `persons`: set by `saveUnbound`, `save`, the confirmation with tags and `saveTags`, the write of the
-tags of a bound entry alone, by the person or an administrator, which leaves `confirmed` and every other field;
+tags of a bound entry alone, by the person or an administrator, which leaves `confirmed` and every other field
+(initials are assigned to an entry written by hand without them, as by every attested write);
 each writes exactly the list it is given and is checked before the save and on
 every attempt (`MALFORMED` naming position and rule, `UNAVAILABLE` while the tag catalog cannot be read); `create`
 takes none, `bind` keeps them, a write without tags leaves the field as stored; a stored invalid tag is ignored, one

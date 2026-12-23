@@ -1067,8 +1067,8 @@ public final class GitPersonDirectory implements PersonDirectory {
      * {@code includeSubTeams} a membership also matches every team of the catalog {@code team} whose chain of
      * {@code parent} reaches its team; the membership names its team by its reference {@code team:<id>} or by its
      * bare id, and the teams below are matched in the same form. A team the catalog does not hold has no teams
-     * below it. A query without a membership has no team to widen: {@code includeSubTeams} then changes nothing, and
-     * the search reads no catalog for it.</li>
+     * below it. A query without a membership has no team to widen: {@code includeSubTeams} then changes nothing and
+     * reads no catalog; the tag criteria of such a query read the catalogs as in any other.</li>
      * <li>{@code tags}: the tags the person holds, as {@link #entry(String)} returns them, satisfy the criteria. A
      * criterion must name a tag: a reference to an entry, a retired one included, of a tag catalog that applies to
      * persons.</li>
@@ -2581,13 +2581,14 @@ public final class GitPersonDirectory implements PersonDirectory {
      * to an entry of a tag catalog that applies to persons, none twice, at most one of a catalog of the cardinality
      * {@code one}, and a retired tag only when the entry stores it already. The write sets exactly the given tags: a
      * tag the entry stores and the list lacks is dropped, one the read ignores as invalid included, and an empty list
-     * removes the field. Setting the tags the entry stores changes nothing and writes no commit. An entry written by
-     * hand without initials is assigned them with the write, as every attested write of an entry does (GDR-DIR-18).
-     * The step also checks
-     * on the tip of every attempt that the entry exists and is bound and that the author's pseudonym names a bound
-     * entry; a file that would then be larger than the reading reads is refused as {@value #ENTRY_TOO_LARGE}, and one
-     * that can neither be edited line by line nor be rewritten in the canonical form without dropping a further key or
-     * a comment as {@value #ENTRY_NOT_EDITABLE_DETAIL}. No detail, log line or commit message names a tag: a refusal
+     * removes the field. Setting the tags the entry stores changes nothing and writes no commit, unless the stored
+     * field holds more than the reading returns of it, a value that is no sequence or an item that is no string,
+     * which the write replaces by the given tags. An entry written by hand without initials is assigned them with
+     * the write, as every attested write of an entry does (GDR-DIR-18). The step also checks on the tip of every
+     * attempt that the entry exists and is bound and that the author's pseudonym names a bound entry; a file that
+     * would then be larger than the reading reads is refused as {@value #ENTRY_TOO_LARGE}, and one that can neither be
+     * edited line by line nor be rewritten in the canonical form without dropping a further key or a comment as
+     * {@value #ENTRY_NOT_EDITABLE_DETAIL}. No detail, log line or commit message names a tag: a refusal
      * names the position of the tag in the list and the rule it breaks.
      *
      * @param author      the caller of the commit, the person of the entry or an administrator, whose pseudonym the

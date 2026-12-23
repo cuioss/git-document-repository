@@ -26,6 +26,7 @@ import static de.cuioss.git.document.directory.DirectoryFixtures.word;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -534,6 +535,32 @@ class CatalogCheckTest {
                         "the repair that serves the entry goes through"),
                 () -> assertEquals(Optional.of(serving),
                         fileOnMain(remote.repository(), TagFixtures.COMPANIES_FILE), "and main holds it"));
+    }
+
+    @Test
+    @DisplayName("GDR-DIR-15: a catalog the tip holds back for a tag naming no entry keeps its entries from deletion: a repair that drops one is refused, the repair of the tag alone is saved")
+    void shouldRefuseDeletionFromACatalogHeldBackForItsTag(@Remote LocalRemote remote) throws Exception {
+        var files = TagFixtures.files();
+        files.put(CatalogSnapshot.TEAMS, TagFixtures.TEAMS + "  tags: [company:nowhere]\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var withoutBilling = TagFixtures.TEAMS.replace("- id: billing\n  name: Billing\n", "");
+
+        var dropping = saveOnMain(remote, alias, TagFixtures.section(alias), List.of(
+                new GitTreeEdit.Put(CatalogSnapshot.TEAMS, withoutBilling.getBytes(UTF_8))), true);
+        var second = word();
+        var repairing = saveOnMain(remote, second, TagFixtures.section(second), List.of(
+                new GitTreeEdit.Put(CatalogSnapshot.TEAMS, TagFixtures.TEAMS.getBytes(UTF_8))), true);
+
+        assertAll(
+                () -> assertFalse(withoutBilling.contains("billing"), "the control: the change drops the entry"),
+                () -> assertRefused(dropping),
+                () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
+                        "the file " + CatalogSnapshot.TEAMS + ": " + CatalogCheck.ENTRY_DELETED),
+                () -> assertInstanceOf(SaveResult.Saved.class, repairing.saved(),
+                        "the repair that keeps every entry goes through"),
+                () -> assertEquals(Optional.of(TagFixtures.TEAMS),
+                        fileOnMain(remote.repository(), CatalogSnapshot.TEAMS), "and main holds it"));
     }
 
     @Test

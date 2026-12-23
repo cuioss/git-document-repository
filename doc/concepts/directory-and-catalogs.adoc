@@ -297,9 +297,10 @@ each catalog's `cardinality`.
    administrator, with the confirmation and the contacts;
 ** `saveTags(author, attestation, pseudonym, tags)` writes those of a bound entry alone, by the person or an
    administrator.
-* *When they change:* at any time, also on a bound entry (owner, 2026-12-09). `saveTags` changes the tags and nothing
-  else, so it leaves the periodic confirmation as it is; a confirmation writes the contacts and the tags together. The
-  name and memberships of a bound entry stay.
+* *When they change:* at any time, also on a bound entry (owner, 2026-12-09). `saveTags` changes the tags alone, so it
+  leaves the periodic confirmation as it is; a confirmation writes the contacts and the tags together. The name and
+  memberships of a bound entry stay. As every attested write of an entry, `saveTags` assigns initials to an entry
+  written by hand without them (<<_initials>>).
 * *A write sets exactly the tags it is given.* The entry the directory returns holds no stored tag the read ignores,
   so an entry read, edited and written back loses those tags from its file.
 * *No right derives from a tag.* The person sets their own tags, so a right derived from one would be self-granted.

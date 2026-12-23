@@ -429,8 +429,8 @@ The `with…` methods combine the criteria in one query. A refused criterion is 
   for a text that is no reference, a catalog that is no tag catalog for persons or an id the catalog does not hold;
 * `UNAVAILABLE` for a tag whose catalog cannot be read, and for a tag criterion or `withSubTeams()` with a membership
   while the catalogs are stale. `withSubTeams()` without a membership names no team to widen: the query answers as
-  without it and reads no catalog, also while the catalogs are stale
-  (`PersonSearchTest#shouldBeUnavailableForTagsWhileTheCatalogsAreStale`).
+  without it, and the flag reads no catalog, so such a query without tag criteria also answers while the catalogs are
+  stale (`PersonSearchTest#shouldBeUnavailableForTagsWhileTheCatalogsAreStale`).
 
 No detail and no log record carries the text or a tag of a query. A membership names its team as the entries record
 it, `team:payments` or a bare id; `withSubTeams()` names the teams below in the same form.
@@ -652,7 +652,9 @@ Source: `SaveTagsTest#shouldChangeTagsAndNoOtherField`, where `pair` is the `Cal
 that of another bound entry and `trailer` the `Trailer` of the attestation. The write returns the pseudonym and
 changes the lines of `tags` in the entry file and no other line: the name, the memberships, the contacts and
 `confirmed` stay, so it neither makes nor resets the periodic confirmation (<<_periodic_confirmation>>). Setting the
-tags the entry stores writes no commit, and an entry written by hand without initials gets them in the same commit.
+tags the entry stores writes no commit, unless the stored field holds more than the entry reads as, such as an item
+that is no text, which the write then removes (`SaveTagsTest#shouldReplaceAStoredFieldTheReadingShortens`). An entry
+written by hand without initials gets them in the same commit, the one other change the write may make.
 An unbound entry is `REFUSED` with `entry: not bound`, use `save` for it; the author is checked as for `saveContacts`
 (<<_set_contacts>>).
 
@@ -870,7 +872,10 @@ What the application owes:
   retired by a commit the instance has not yet read can still be set once. It is then held like any retired tag.
 * The tags of a catalog entry are checked when the catalogs are read. A commit outside `Catalogs.saveStep()` that
   removes an entry of a tag catalog makes every catalog whose entries carry that tag unreadable until the tag or the
-  entry is repaired; the check refuses the deletion of an entry, so a save with it cannot cause this.
+  entry is repaired. A save with the check cannot cause this: it refuses every produced tree in which a tag of a
+  catalog entry names no entry, whether the tip served that entry or its tag catalog was unreadable there. The tags of
+  persons are not part of that check: a save that repairs an unreadable tag catalog without one of its entries passes
+  when no catalog entry carries that tag, and the persons that store it then hold it no more (it is ignored).
 * The module refuses no retired tag on a catalog entry: it writes no catalog, so it cannot tell a tag set anew from
   one the entry held before (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-11[GDR-DIR-11]).
 * The bound on the match of a contact reads counts reads of characters. A catalog pattern that repeats a zero-width
