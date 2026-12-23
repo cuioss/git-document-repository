@@ -53,8 +53,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The deadlines of one kind of document (GDR-FORMS-6): which documents have a deadline of their workflow due at or
- * before an instant, and the status of every deadline of a document, {@link Status#OPEN}, {@link Status#MET} or
- * {@link Status#MISSED}, computed from the in-memory index of {@code git-store} and never stored.
+ * before an instant, and the status of every deadline of a document that has a due instant, {@link Status#OPEN},
+ * {@link Status#MET} or {@link Status#MISSED}, computed from the in-memory index of {@code git-store} and never stored.
  * <p>
  * The application registers {@link #contributor()} for the collection of the kind when it opens its
  * {@link StoreIndex}; the contributor keeps of every document or entry only its state, the values of the top-level
@@ -63,7 +63,8 @@ import org.jspecify.annotations.Nullable;
  * never other data. {@link #statuses(StoreIndex, Repository, Instant)}
  * then reads, per document, the current state from the indexed target branch of its key, else from {@code main}, as
  * {@link DocumentTransitions} does, and evaluates the deadlines of that state ({@link Workflow#deadlines(String)}),
- * without those whose condition does not hold, by the rules of {@link Deadline}: a deadline whose {@code met-by}
+ * without those whose condition does not hold and those whose rule gives no due instant, by the rules of
+ * {@link Deadline}: a deadline whose {@code met-by}
  * field is set is {@link Status#MET}, every other one {@link Status#MISSED} when its due instant is at or before the
  * instant asked about and {@link Status#OPEN} before it. {@link #due(StoreIndex, Repository, Instant)} lists the
  * missed ones. The instant a document entered its
@@ -270,7 +271,8 @@ public final class Deadlines {
      * (GDR-FORMS-6): {@link Status#MET} for a deadline whose {@code met-by} field is set, else
      * {@link Status#MISSED} for one due at or before the instant and {@link Status#OPEN} for one due after it. A
      * deadline whose condition does not hold, and one without a due instant, such as a {@code field} rule whose field
-     * the document does not hold as a date, is not listed. Nothing is stored: the status is computed on every call.
+     * the document does not hold as a date, is not listed, also when its {@code met-by} field is set. Nothing is
+     * stored: the status is computed on every call.
      *
      * @param index the index of the repository of the kind, opened with {@link #contributor()} for its collection
      * @param clone the bare clone of the writer the index reads, only read, for the history of a document file

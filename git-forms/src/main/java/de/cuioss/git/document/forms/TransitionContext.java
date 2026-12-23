@@ -134,9 +134,8 @@ final class TransitionContext {
             return FormsResult.ok(!after.blobIds(directory).isEmpty());
         }
         var before = clone.savedCommit(start.get());
-        return FormsResult.ok(ContentChange.between(
-                new ContentChange.Side(before.blobIds(directory), before::content),
-                new ContentChange.Side(after.blobIds(directory), after::content), guards.scope(directory)));
+        return FormsResult.ok(ContentChange.between(ContentChange.Side.of(before, directory),
+                ContentChange.Side.of(after, directory), guards.scope(directory)));
     }
 
     /**
@@ -453,10 +452,10 @@ final class TransitionContext {
      * @return {@link FormsOutcome#OK} with whether it does, {@code false} when the saved commit holds no file of the
      *         entry; or the passed-on outcome of a history that cannot be read
      * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a version or source commit the clone
-     *                                 does not hold included
+     *                                 does not hold and a trailer that names no commit id included
      */
     FormsResult<Boolean> versionHolds(String versionCommitId, DocumentKey key, String savedCommitId) {
-        List<String> sources = clone.trailerValues(versionCommitId, SOURCE_COMMIT);
+        List<String> sources = clone.trailerIds(versionCommitId, SOURCE_COMMIT);
         if (sources.isEmpty()) {
             String documentPath = documentPath(key);
             Optional<byte[]> finalized = clone.readAt(versionCommitId, documentPath);

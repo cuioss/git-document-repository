@@ -293,6 +293,24 @@ class VerifyFourEyesTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-20: a version whose trailer Source-Commit names no commit id ends the run with one line"
+            + " and the exit code 2")
+    void sourceCommitThatIsNoId(@Remote LocalRemote remote) throws Exception {
+        var main = seedMain(remote);
+        var key = document();
+        // the second line of the transition is one more trailer of the version commit
+        DocumentTransitionsTest.savedBy(remote.repository(), StoreReferences.version(key, 1),
+                new DocumentTransitionsTest.Performed("p-third", "release\nSource-Commit: not-an-id"),
+                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, data("First", "owner", "released")), main);
+
+        var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, FourEyesTest.DISTINCT), ALIAS);
+
+        assertEquals(new Ran(VerifyFourEyes.FAILED, List.of(),
+                        List.of("FAILED read: org.eclipse.jgit.errors.CorruptObjectException")), ran,
+                "a failure of the read, not a version that breaks the rule");
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-20: a usage error and a non-success end the run with one line and the exit code 2")
     void usageAndFailures(@Remote LocalRemote remote) throws Exception {
         var main = seedMain(remote);

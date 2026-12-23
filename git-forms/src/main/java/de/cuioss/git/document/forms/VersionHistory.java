@@ -98,12 +98,13 @@ final class VersionHistory {
      *
      * @param versionCommitId the full id of the version commit, or of a Git tag of it
      * @return the full ids of the commits
-     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone
+     * @throws CloneReader.ReadFailure for an I/O failure while reading the clone, a trailer that names no commit id
+     *                                 included
      */
     List<String> holding(String versionCommitId) {
         List<String> holding = new ArrayList<>();
         holding.add(versionCommitId);
-        holding.addAll(clone.trailerValues(versionCommitId, TransitionContext.SOURCE_COMMIT));
+        holding.addAll(clone.trailerIds(versionCommitId, TransitionContext.SOURCE_COMMIT));
         return holding;
     }
 

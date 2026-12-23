@@ -519,8 +519,9 @@ Source: `DeadlineRulesTest.WORKFLOW`; the first two rules are in the default wor
 * `met-by` names the top-level field whose value ends the deadline: once the document holds a value there, the
   deadline is met.
 * `deadlines.statuses(deadlineIndex, clone, at)` returns every deadline of the current states with its
-  `Deadlines.Status`: `OPEN` (due after `at`), `MISSED` (due at or before `at`) or `MET`. `due` returns the
-  `MISSED` ones. The status is computed on every call and stored nowhere
+  `Deadlines.Status`: `OPEN` (due after `at`), `MISSED` (due at or before `at`) or `MET`. A deadline whose rule
+  gives no due instant, a `field` the document does not hold as a date for example, is not returned, also when its
+  `met-by` field holds a value. `due` returns the `MISSED` ones. The status is computed on every call and stored nowhere
   (`DeadlineRulesTest#statusOverTheIndex`).
 
 === Write a schema

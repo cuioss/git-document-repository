@@ -16,7 +16,6 @@
 package de.cuioss.git.document.forms;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -315,17 +314,18 @@ final class TransitionGuards {
      * commit is compared with a directory without files.
      */
     private boolean changesContent(String directory, String commitId) {
-        SaveStep.Attempt after = clone.savedCommit(commitId);
         ContentChange.Side before = clone.firstParent(commitId).map(clone::savedCommit)
-                .map(parent -> new ContentChange.Side(parent.blobIds(directory), parent::content))
-                .orElseGet(() -> new ContentChange.Side(Map.of(), _ -> Optional.empty()));
-        return ContentChange.between(before, new ContentChange.Side(after.blobIds(directory), after::content),
+                .map(parent -> ContentChange.Side.of(parent, directory)).orElse(ContentChange.Side.EMPTY);
+        return ContentChange.between(before, ContentChange.Side.of(clone.savedCommit(commitId), directory),
                 scope(directory));
     }
 
     private boolean sameDirectory(DocumentKey key, String one, String other) {
         String directory = directory(key);
-        return clone.savedCommit(one).blobIds(directory).equals(clone.savedCommit(other).blobIds(directory));
+        SaveStep.Attempt first = clone.savedCommit(one);
+        SaveStep.Attempt second = clone.savedCommit(other);
+        return first.blobIds(directory).equals(second.blobIds(directory))
+                && first.modes(directory).equals(second.modes(directory));
     }
 
     /**

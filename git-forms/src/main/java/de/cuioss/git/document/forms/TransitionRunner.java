@@ -467,7 +467,8 @@ final class TransitionRunner {
      * versions, then the saved tip no version holds, whose state was entered from the transition's {@code from}.
      *
      * A state marked {@code frozen} ends every call that resumes nothing with
-     * {@link FormsOutcome#DOCUMENT_FROZEN} (GDR-FORMS-17). The commit that entered the state must carry the id of the
+     * {@link FormsOutcome#DOCUMENT_FROZEN} (GDR-FORMS-17), and before the access check and the verification when the
+     * clone already shows that ({@link #resumesNothing}). The commit that entered the state must carry the id of the
      * resumed transition in its trailer {@code Transition}; with a reviewed commit it must have been saved onto the
      * reviewed state (GDR-FORMS-19), and the persons the performer must differ from are read from the tip
      * (GDR-FORMS-20).
@@ -495,6 +496,9 @@ final class TransitionRunner {
             return new Ended(notResumed);
         }
         Transition finalizing = resumable.get();
+        if (context.guards().frozenIn(state).isPresent() && resumesNothing(caller.key(), finalizing)) {
+            return new Ended(notResumed);
+        }
         Optional<TransitionGuards.Refused> malformed = TransitionGuards
                 .reviewedForm(change.reviewedCommitId(), finalizing.mechanism());
         if (malformed.isPresent()) {
@@ -523,6 +527,35 @@ final class TransitionRunner {
             return located(caller, change.reviewedCommitId(), finalizing, verified, notResumed);
         } catch (ReadFailure e) {
             return new Ended(TransitionOutcomes.readFailed(e));
+        }
+    }
+
+    /**
+     * Whether the clone as it is, before a fetch, shows that a finalize transition into a frozen state resumes
+     * nothing: no tip without a version, or one whose state another transition entered. Such a call is refused as
+     * frozen before its access check and its identity verification (GDR-FORMS-17), which only the transition that
+     * entered the state passes first. A clone that shows no such thing, a state or a history that cannot be read and
+     * a read failure included, leaves the decision to the lookup on the fetched clone.
+     *
+     * @param key        the key of the call
+     * @param finalizing the finalize transition of the called id that leads to the frozen state
+     * @return whether the call resumes nothing
+     */
+    private boolean resumesNothing(DocumentKey key, Transition finalizing) {
+        String documentPath = context.documentPath(key);
+        try {
+            FormsResult<Optional<String>> located = context.tipWithoutVersion(key, documentPath, finalizing);
+            if (!located.isOk()) {
+                return false;
+            }
+            Optional<String> tip = Objects.requireNonNull(located.value());
+            if (tip.isEmpty()) {
+                return true;
+            }
+            FormsResult<Optional<String>> entered = context.enteredThrough(tip.get(), documentPath, finalizing);
+            return entered.isOk() && Objects.requireNonNull(entered.value()).isEmpty();
+        } catch (ReadFailure _) {
+            return false;
         }
     }
 

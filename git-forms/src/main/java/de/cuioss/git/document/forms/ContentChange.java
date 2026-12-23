@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.function.Function;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.SaveStep;
 import org.jspecify.annotations.Nullable;
 
@@ -38,8 +39,9 @@ import org.jspecify.annotations.Nullable;
  * writes, also into a part that did not exist; in a part no stage owns the key is content;</li>
  * <li>the generated output {@value DocumentLayout#OUTPUT_FILE}, which every save regenerates from the data.</li>
  * </ul>
- * A file of the directory that is added, removed or holds other bytes is changed content, a YAML file of the two
- * above only when its data differ beyond those keys; a file that cannot be decoded counts as changed, and the checks
+ * A file of the directory that is added, removed or holds other bytes is changed content, and so is a file whose
+ * mode differs, whatever it holds; a YAML file of the two above only when its data differ beyond those keys; a file
+ * that cannot be decoded counts as changed, and the checks
  * of the save then refuse it. A directory without {@value DocumentLayout#DOCUMENT_FILE} before is a new document or
  * entry, whose content is all new.
  */
@@ -58,9 +60,19 @@ final class ContentChange {
      * The files of a directory at one of the two sides of a comparison.
      *
      * @param blobIds the blob id of every file of the directory, by its path
+     * @param modes   the mode of every file of the directory, by its path
      * @param content the content of a file by its path, empty for an absent file
      */
-    record Side(Map<String, String> blobIds, Function<String, Optional<byte[]>> content) {
+    record Side(Map<String, String> blobIds, Map<String, GitTreeEdit.Mode> modes,
+    Function<String, Optional<byte[]>> content) {
+
+        /** A directory without files. */
+        static final Side EMPTY = new Side(Map.of(), Map.of(), _ -> Optional.empty());
+
+        /** The files of a directory as an attempt holds them, or a saved commit read as one. */
+        static Side of(SaveStep.Attempt attempt, String directory) {
+            return new Side(attempt.blobIds(directory), attempt.modes(directory), attempt::content);
+        }
     }
 
     /**
@@ -100,8 +112,9 @@ final class ContentChange {
     static boolean of(SaveStep.Attempt attempt, byte[] written, Scope scope) {
         Function<String, Optional<byte[]>> produced = path -> path.equals(scope.documentPath())
                 ? Optional.of(written) : attempt.content(path);
-        return between(new Side(attempt.tipBlobIds(scope.directory()), attempt::tipContent),
-                new Side(attempt.blobIds(scope.directory()), produced), scope);
+        String directory = scope.directory();
+        return between(new Side(attempt.tipBlobIds(directory), attempt.tipModes(directory), attempt::tipContent),
+                new Side(attempt.blobIds(directory), attempt.modes(directory), produced), scope);
     }
 
     /**
@@ -113,6 +126,9 @@ final class ContentChange {
      * @return whether the content differs
      */
     static boolean between(Side before, Side after, Scope scope) {
+        if (modeChanged(before, after)) {
+            return true;
+        }
         String documentPath = scope.documentPath();
         @Nullable String output = scope.output();
         Optional<byte[]> document = before.content().apply(documentPath);
@@ -134,6 +150,16 @@ final class ContentChange {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether a file has another mode after than before, a new file counting as a regular one before: the mode of a
+     * file is content whatever the file holds, so a file made executable or a link with its bytes unchanged is a
+     * change, and so is a file created as one.
+     */
+    private static boolean modeChanged(Side before, Side after) {
+        return after.modes().entrySet().stream().anyMatch(file -> file.getValue() != before.modes()
+                .getOrDefault(file.getKey(), GitTreeEdit.Mode.REGULAR_FILE));
     }
 
     /**

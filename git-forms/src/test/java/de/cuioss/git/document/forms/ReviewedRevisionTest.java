@@ -40,6 +40,7 @@ import static de.cuioss.git.document.forms.IntegrityFixtures.summary;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.nio.file.Path;
@@ -303,6 +304,32 @@ class ReviewedRevisionTest {
             assertEquals("Second, changed", files(remote.repository(), StoreReferences.target(changedEntry))
                     .get(COLLECTION + "/R-002/document.yaml").lines().filter(line -> line.startsWith("title"))
                     .findFirst().orElseThrow().substring("title: ".length()), "the changed entry as its save left it");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-19: a save that changes only the mode of a file of the reviewed entry moves it on")
+    void modeOnlyChangeMovesTheReviewedEntry(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var collection = value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.NUMBERED));
+        var key = new DocumentKey(collection, "R-001");
+        var definition = defined(numbered(), schema(), IntegrityFixtures.workflow(WORKFLOW), null);
+        // a file the library does not write itself, so its mode is saved as the draft holds it
+        String notes = COLLECTION + "/R-001/" + StageOperationsTest.NOTES;
+        byte[] text = bytes("Notes.\n");
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                     new TestSigning(Integer.MAX_VALUE))) {
+            var first = performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit", List.of(entry(key, "First"),
+                    new GitTreeEdit.Put(notes, text)))).commitId();
+            value(fixture.writer().draft(AUTHOR, key, List.of(new GitTreeEdit.Put(notes, text,
+                    GitTreeEdit.Mode.EXECUTABLE_FILE)), "Autosave"));
+            var saved = performed(fixture.perform(AUTHOR, ATTESTATION, key, "note", List.of())).commitId();
+
+            var result = perform(fixture, REVIEWER, key, "approve", reviewed(first));
+
+            assertAll(
+                    () -> assertNotEquals(first, saved, "the save of the mode wrote a commit"),
+                    () -> assertEquals(MOVED, result, "the entry is no longer what the reviewer saw"));
         }
     }
 

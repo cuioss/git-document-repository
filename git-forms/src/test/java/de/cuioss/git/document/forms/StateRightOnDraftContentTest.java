@@ -139,6 +139,29 @@ class StateRightOnDraftContentTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5: a draft that changes only the mode of a file holds changed content, so the right of the"
+            + " state is asked: denied, branch unchanged")
+    void modeOnlyChangeInTheDraftIsContent(@Remote LocalRemote remote) {
+        var key = document();
+        var seeded = StageOperationsTest.seed(remote, key, "draft", TRIAGED, null, null);
+        var check = new Recording(Map.of("edit", AccessResult.DENIED));
+        try (var fixture = open(remote, check)) {
+            // the notes as the branch holds them, a file the library does not write itself
+            autosave(fixture, AUTHOR, key, new GitTreeEdit.Put(directory(key) + StageOperationsTest.NOTES,
+                    bytes("Notes.\n"), GitTreeEdit.Mode.EXECUTABLE_FILE));
+
+            var result = perform(fixture, key, "submit");
+
+            assertAll(
+                    () -> assertEquals(STATE_DENIED, result, "the outcome"),
+                    () -> assertEquals(List.of("submit", "edit"), check.rights(),
+                            "the right of the transition, then the right of the state"),
+                    () -> assertEquals(seeded, tip(remote.repository(), StoreReferences.target(key)),
+                            "the target branch unchanged"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: a finalize transition without edits that would save changed draft content asks the"
             + " right of the state: denied, branch unchanged, no version")
     void finalizeTransitionWithDraftContentIsDenied(@Remote LocalRemote remote) {

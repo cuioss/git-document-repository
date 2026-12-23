@@ -19,6 +19,8 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.bytes;
 import static de.cuioss.git.document.forms.DocumentTransitionsTest.commit;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -30,6 +32,7 @@ import java.util.Map;
 import de.cuioss.git.document.forms.VersionHistory.Saved;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
@@ -59,6 +62,21 @@ class VersionHistoryTest {
 
     private static List<String> ids(List<Saved> read) {
         return read.stream().map(Saved::commitId).toList();
+    }
+
+    @Test
+    @DisplayName("a version commit whose trailer Source-Commit names no commit id is a read failure")
+    void sourceCommitThatIsNoId(@Remote LocalRemote remote) {
+        Repository repository = remote.repository();
+        // the second line of the transition is one more trailer of the commit
+        String version = DocumentTransitionsTest.savedBy(repository, "refs/heads/fixture-version",
+                new DocumentTransitionsTest.Performed("p-fixture", "release\nSource-Commit: not-an-id"),
+                Map.of(DIRECTORY + "/" + DocumentLayout.DOCUMENT_FILE, bytes("title: A\n"))).name();
+        var history = new VersionHistory(new CloneReader(repository));
+
+        var failure = assertThrows(CloneReader.ReadFailure.class, () -> history.holding(version));
+
+        assertInstanceOf(CorruptObjectException.class, failure.getCause(), "the cause names the kind of failure");
     }
 
     @Test

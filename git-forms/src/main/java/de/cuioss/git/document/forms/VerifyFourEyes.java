@@ -307,7 +307,7 @@ public final class VerifyFourEyes {
             VersionHistory history = source.history();
             @Nullable String before = version.before();
             List<String> holding = before == null ? List.of() : history.holding(before);
-            List<String> tips = source.files().trailerValues(version.commitId(), TransitionContext.SOURCE_COMMIT);
+            List<String> tips = source.files().trailerIds(version.commitId(), TransitionContext.SOURCE_COMMIT);
             List<Saved> commits = new ArrayList<>();
             for (String tip : tips.isEmpty() ? List.of(version.commitId()) : tips) {
                 commits.addAll(history.since(holding, version.directory(), tip));

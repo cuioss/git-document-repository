@@ -32,6 +32,7 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreReferences;
+import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
@@ -352,6 +353,24 @@ final class CloneReader {
         } catch (IOException e) {
             throw new ReadFailure(e);
         }
+    }
+
+    /**
+     * The commits a trailer of a commit names: the values of {@link #trailerValues(String, String)}, each of which
+     * must be a full commit id ({@code ObjectId.isId} of JGit 8.0.0).
+     *
+     * @param commitId the full id of the commit, or of an annotated tag of it
+     * @param key      the key of the trailer
+     * @return the full ids in the order of the message, empty when the commit carries no such trailer
+     * @throws ReadFailure for an I/O failure, a commit the clone does not hold included, and, with a
+     *                     {@link CorruptObjectException} as its cause, for a value that is no full id
+     */
+    List<String> trailerIds(String commitId, String key) {
+        List<String> values = trailerValues(commitId, key);
+        if (!values.stream().allMatch(ObjectId::isId)) {
+            throw new ReadFailure(new CorruptObjectException(ObjectId.fromString(commitId), "trailer"));
+        }
+        return values;
     }
 
     /**

@@ -205,6 +205,10 @@ class DeadlineRulesTest {
                 incident(reported, "2026-03-10T08:30:00Z", "2026-03-11T09:00:00Z", null), AWARE, main);
         DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(emptyReport),
                 incident(emptyReport, "2026-03-10T08:30:00Z", "", null), AWARE, main);
+        // a report without the field its deadline counts from: no due instant, so no deadline to meet
+        var reportedUnaware = document();
+        DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(reportedUnaware),
+                incident(reportedUnaware, null, "2026-03-11T09:00:00Z", null), AWARE, main);
         var definition = Objects.requireNonNull(define(WORKFLOW).value());
         var deadlines = new Deadlines(definition);
         var report = definition.workflow().deadlines().getFirst();
@@ -228,7 +232,8 @@ class DeadlineRulesTest {
                                         new Tracked(reported, "review", report, reportDue, Status.MET), true,
                                         new Tracked(emptyReport, "review", report, reportDue, Status.OPEN), true),
                                 before, "one millisecond before the report is due: open, the answer missed, a"
-                                + " reported one met, an empty report not met, no deadline without its field"),
+                                + " reported one met, an empty report not met, no deadline without its field, also"
+                                + " not a met one"),
                         () -> assertEquals(Map.of(
                                         new Tracked(open, "review", report, reportDue, Status.MISSED), true,
                                         new Tracked(open, "review", answer, answerDue, Status.MISSED), true,

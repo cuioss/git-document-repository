@@ -1416,7 +1416,8 @@ package-private `ContentChange` counts a difference as changed content unless it
 `gdr.kind` and `gdr.state` of `document.yaml`, the `gdr.completion` of the part of a stage, and the generated output
 of a kind with a template. The part of a stage that an operation creates with its completion alone is no content
 either; in a part no stage of the workflow owns, `gdr.completion` is content like every other key. A file added,
-removed or of other bytes is changed content, and so is a file that cannot be decoded
+removed or of other bytes is changed content, and so is a file whose mode differs, whatever it holds (a file made
+executable or a link, a new file that is no regular file), a file that cannot be decoded
 and the file `report.adoc` of a kind without a template, which nothing regenerates. A document or entry that does not
 exist yet is created with content when the call would save a file beside `document.yaml` and the generated output,
 or more in `document.yaml` than the kind and the state.
@@ -1890,6 +1891,11 @@ evaluated by their rule below. The enum `Deadlines.Status` is computed on every 
   entered. A value is anything but an absent key, `null` and the empty string;
 * `MISSED`: not met, and due at or before `at`;
 * `OPEN`: not met, and due after `at`.
+
+A deadline without a due instant is not listed, whatever its `met-by` field holds: a `field` rule whose field the
+document does not hold as a date gives no deadline, so there is nothing to meet yet. The deadline appears, as `MET`
+when the `met-by` field holds a value by then, once the rule gives a due instant
+(`DeadlineRulesTest#statusOverTheIndex`).
 
 `due(index, clone, at)` returns a `FormsResult<List<Deadlines.Due>>` in the same order: one `Due` (key, current
 state, `Deadline`, due instant) for every deadline `statuses` reports as `MISSED`. A deadline that is met is no
@@ -2604,8 +2610,8 @@ document:
 
 * `perform` in a frozen state finds no transition and ends as `DOCUMENT_FROZEN` instead of `TRANSITION_REFUSED`,
   whatever id it was given, `gdr-reopen` (<<GDR-FORMS-18>>) and the id of an `intermediate-save` included. Nothing is
-  asked of the access check or the verifier, and no draft is written. The one id that is asked is that of a finalize
-  transition into the state, by the resume rule below;
+  asked of the access check or the verifier, and no draft is written. The one id that is asked is that of the
+  finalize transition that entered the state while its finalize is unfinished, by the resume rule below;
 * `complete` and `reopen` end the same way after the stage was found, before a right is asked;
 * `Attachments.attach` and `detach` end the same way before the right of the state is asked and before the content
   is read. `Attachments` reads the state when the workflow has a frozen state, also when no state declares a right;
@@ -2621,9 +2627,13 @@ operation lands on a frozen tip.
 
 *The finalize that froze the document.* A finalize into a frozen state whose version was not created is completed by
 performing its transition again, by the resume rule (<<GDR-FORMS-5>>): the resumed call saves nothing and finalizes the
-saved tip. That rule asks the right of the transition and runs its identity verification before it reads whether a
-finalize is left to complete, so a call of the same transition once its version exists is asked both and then ends as
-`DOCUMENT_FROZEN`. Every other call in that state is `DOCUMENT_FROZEN` at once.
+saved tip. That rule asks the right of the transition and runs its identity verification before it fetches. In a
+frozen state the runner therefore reads the clone as it is first (`TransitionRunner.resumesNothing`): a clone that
+shows no tip without a version, or one whose state another transition entered, ends the call as `DOCUMENT_FROZEN`
+before a right is asked and before the verifier is called. So a call of the entering transition once its version
+exists, and a call of another finalize transition into the same state, are `DOCUMENT_FROZEN` at once, like every
+other call in that state. Only while the clone shows the finalize of the called transition unfinished, or cannot be
+read, is the call asked its right and its verification first; the fetched clone then decides.
 
 *Limits.* A draft holds what its author wrote before the document was frozen; nothing saves it any more, and the
 store expires it (xref:../../doc/requirements/git-store.adoc#GDR-STORE-7[GDR-STORE-7]). A write of a draft, by an
@@ -2642,7 +2652,9 @@ An application passes only paths of the document or entry a call names.
 
 Tests: `FrozenStateTest`: every transition, both stage operations, `attach` and `detach` on a frozen document, with
 the branch, `main` and the drafts unchanged; `possible`; a save and a stage operation that race the finalize into the
-frozen state, written onto the remote between the check on the clone and the save; the refusals of the file.
+frozen state, written onto the remote between the check on the clone and the save; two finalize transitions into the
+frozen state, each refused as frozen with no right asked and no verification once the document is frozen; the
+refusals of the file.
 
 [#GDR-FORMS-18]
 == GDR-FORMS-18: Reopen on Save
@@ -2685,6 +2697,10 @@ Source: `ReopenOnSaveTest#firstSaveReopens`.
   performed as before, with or without the option. In a state that is not finalized `gdr-reopen` is
   `TRANSITION_REFUSED` (`transition: not allowed in the current state`), in a frozen state `DOCUMENT_FROZEN`
   (<<GDR-FORMS-17>>).
+* *An unfinished finalize.* A finalized state is on the branch with the save of its finalize, also when the version
+  was not created (<<GDR-FORMS-5>>). `gdr-reopen` leaves such a state like every declared transition out of it: the
+  finalize is given up, the saved revision receives no version, and the next finalize writes the next number. A
+  caller who wants the version first performs the finalize transition again, which resumes it.
 
 *No other save keeps the document finalized.* The library does not turn another call into a reopening: what a call
 does is the transition its caller named, and the trailer of its commit says so. A save commit carries one operation
@@ -2730,7 +2746,7 @@ document's target branch when the application read the document for the reviewer
 * per-document kind: the tip of the working branch is the reviewed commit;
 * numbered kind: the collection branch is shared by every entry, so its tip moves with the saves of other entries.
   The tip must have the reviewed commit in its history and hold the same files in the directory of the entry as that
-  commit, compared by blob id (`TransitionGuards.unchangedSince`).
+  commit, compared by blob id and file mode (`TransitionGuards.unchangedSince`).
 
 *Where it is checked.*
 
@@ -2766,7 +2782,7 @@ reviewed, and a save in the finalized state after the failed finalize ends it as
 Tests: `ReviewedRevisionTest`: a reviewed tip finalized; a tip that moved before the call; a tip that moves during the
 call, pushed between the check on the clone and the save; content of the call's own; the form of the id; the resumed
 finalize; a retry onto the unfinished finalize of a call that saved content after the review; a numbered branch that
-moves with another entry.
+moves with another entry; an entry of which a save changed only the mode of a file.
 
 [#GDR-FORMS-20]
 == GDR-FORMS-20: Performer Distinct from Earlier Performers
@@ -2790,7 +2806,9 @@ default (the owner's decision of 2026-12-08).
 *The commits.* The rule reads the commits of the document or entry since its last version (`VersionHistory`): the
 commits in the history of the tip that changed a file of its directory and that the highest version of its key does
 not hold. The highest version holds a commit that is in the history of its version commit or of the commit its trailer
-`Source-Commit` names. A key without a version has every such commit. The history is walked from the tip with the
+`Source-Commit` names. The trailer is read through `CloneReader.trailerIds`: a value that is no full commit id is a
+read failure (`CloneReader.ReadFailure` with a `CorruptObjectException`), never an id passed on to JGit. A key
+without a version has every such commit. The history is walked from the tip with the
 commits the version holds marked uninteresting (`CloneReader.changedOutside`), so a commit outside the version is
 read wherever the commit times place it, also behind a newer commit of the version that a merge brings in. Of each
 commit two trailers are read, both
@@ -3072,8 +3090,9 @@ outcome. Every other exception propagates.
 | A reference, a commit or a tree cannot be read (`CloneReader.ReadFailure`, the wrapper of an `IOException`, a
 `CorruptObjectException` of `RepositoryReader` included); an argument is no path (`InvalidPathException`).
 | The `ReadFailure` ends the run with exit code `2` and `FAILED read: <class name>`, the `InvalidPathException` with
-`MALFORMED arguments: not a valid path`. The history of a version is read through `CloneReader` too. Every other
-exception propagates.
+`MALFORMED arguments: not a valid path`. The history of a version is read through `CloneReader` too, and a version
+commit whose trailer `Source-Commit` names no commit id is such a `ReadFailure`
+(`VerifyFourEyesTest#sourceCommitThatIsNoId`). Every other exception propagates.
 
 | `TransitionGuards`, the rules read from the clone before a save and on every attempt of it
 | The clone cannot be read, the history of the document included (`CloneReader.ReadFailure`).

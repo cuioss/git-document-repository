@@ -50,7 +50,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A deadline may name a top-level field that ends it, the key {@code met-by}: once the document holds a value in that
  * field, other than an empty string, the deadline is {@link Deadlines.Status#MET} and no longer due, whatever the
- * value is and whenever it was entered. Without {@code met-by} a deadline is {@link Deadlines.Status#OPEN} until its
+ * value is and whenever it was entered. A deadline whose rule gives no due instant for a document has no status,
+ * with or without a value in that field. Without {@code met-by} a deadline is {@link Deadlines.Status#OPEN} until its
  * due instant and {@link Deadlines.Status#MISSED} from it on.
  *
  * @param state the state the deadline belongs to, a state of its workflow

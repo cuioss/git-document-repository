@@ -140,7 +140,9 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
   met.
 * The library must list documents with a deadline due at or before an instant, computed from the index and each
   document's state history.
-* The library must answer the status of every deadline of a document at an instant: open, met or missed.
+* The library must answer the status of every deadline of a document that has a due instant, at an instant: open,
+  met or missed. A deadline whose rule gives no due instant for the document has no status, also when the field that
+  ends it holds a value.
 * Deadlines and their status must not be stored as separate data.
 * A deadline may carry a data condition (`when`); for a document where it does not hold, it gives none.
 * One condition language must serve the `when` of deadlines and stages (<<GDR-FORMS-5>>). A condition must be bounded

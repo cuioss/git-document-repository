@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.Set;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -48,7 +49,14 @@ class ContentChangeTest {
 
     /** A side of the files given as path and content; the blob id of a file is its content. */
     private static ContentChange.Side side(Map<String, String> files) {
-        return new ContentChange.Side(files, path -> Optional.ofNullable(files.get(path))
+        return side(files, GitTreeEdit.Mode.REGULAR_FILE);
+    }
+
+    /** A side whose files all have the given mode. */
+    private static ContentChange.Side side(Map<String, String> files, GitTreeEdit.Mode mode) {
+        Map<String, GitTreeEdit.Mode> modes = new LinkedHashMap<>();
+        files.keySet().forEach(path -> modes.put(path, mode));
+        return new ContentChange.Side(files, modes, path -> Optional.ofNullable(files.get(path))
                 .map(DocumentTransitionsTest::bytes));
     }
 
@@ -63,6 +71,33 @@ class ContentChangeTest {
     private static boolean changed(Map<String, String> before, Map<String, String> after, boolean generated) {
         return ContentChange.between(side(before), side(after),
                 new ContentChange.Scope(DIRECTORY, DOCUMENT, generated, Set.of("triage")));
+    }
+
+    @Test
+    @DisplayName("the mode of a file is content: another mode of an unchanged file, a new file that is no regular file")
+    void modeOfAFileIsContent() {
+        var files = files(DOCUMENT, "title: A\n", OUTPUT, "= A\n");
+        var created = files(DOCUMENT, WRITTEN_BY_THE_LIBRARY);
+        var nothing = side(Map.of());
+
+        assertAll(
+                () -> assertFalse(changed(files, files, true), "the same files with the same mode"),
+                () -> assertFalse(between(side(files, GitTreeEdit.Mode.EXECUTABLE_FILE),
+                        side(files, GitTreeEdit.Mode.EXECUTABLE_FILE)), "executable files left as they are"),
+                () -> assertTrue(between(side(files), side(files, GitTreeEdit.Mode.EXECUTABLE_FILE)),
+                        "unchanged files made executable"),
+                () -> assertTrue(between(side(files), side(files, GitTreeEdit.Mode.SYMLINK)),
+                        "unchanged files made links"),
+                () -> assertTrue(between(side(files, GitTreeEdit.Mode.EXECUTABLE_FILE), side(files)),
+                        "executable files made regular"),
+                () -> assertFalse(between(nothing, side(created)), "a document created with what the library writes"),
+                () -> assertTrue(between(nothing, side(created, GitTreeEdit.Mode.SYMLINK)),
+                        "the same document created as a link"));
+    }
+
+    private static boolean between(ContentChange.Side before, ContentChange.Side after) {
+        return ContentChange.between(before, after, new ContentChange.Scope(DIRECTORY, DOCUMENT, true,
+                Set.of("triage")));
     }
 
     @Test

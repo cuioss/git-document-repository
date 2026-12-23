@@ -42,12 +42,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 
+import de.cuioss.git.document.forms.AccessCheckTest.Recording;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
@@ -88,6 +90,20 @@ class FrozenStateTest {
               - { id: release, from: review, to: released, mechanism: finalize, step-up: false }
             """;
 
+    /** Two finalize transitions into the frozen state, each with a right of its own, one with verification. */
+    private static final String TWO_WAYS = """
+            initial: draft
+            states:
+              - draft
+              - review
+              - { name: released, finalized: true, frozen: true }
+            transitions:
+              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
+              - { id: submit,  from: draft,  to: review }
+              - { id: release, from: review, to: released, step-up: false, right: release }
+              - { id: publish, from: review, to: released, step-up: true,  right: publish }
+            """;
+
     @TempDir
     Path temp;
 
@@ -106,6 +122,72 @@ class FrozenStateTest {
                 bytes(content)));
         moved.put(directory(key) + DocumentLayout.DOCUMENT_FILE, data("A title", "owner", state));
         return moved;
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-17: on a frozen document every finalize transition into its state is refused as frozen"
+            + " before its access check and its identity verification")
+    void finalizeIntoTheFrozenStateOfAFrozenDocument(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var check = new Recording(Map.of("publish", AccessResult.DENIED));
+        List<VerificationRequest> verifications = new ArrayList<>();
+        IdentityVerifier verifier = request -> {
+            verifications.add(request);
+            return VerificationResult.VERIFIED;
+        };
+        try (var fixture = DocumentTransitionsTest.openChecked(temp, remote,
+                     DocumentTransitionsTest.perDocumentDefinition(IntegrityFixtures.workflow(TWO_WAYS)),
+                     new TestSigning(Integer.MAX_VALUE), verifier, check)) {
+            submitted(fixture, key);
+            performed(perform(fixture, REVIEWER, key, "release"));
+            List<String> asked = List.copyOf(check.rights());
+
+            var other = perform(fixture, REVIEWER, key, "publish");
+            var again = perform(fixture, REVIEWER, key, "release");
+
+            assertAll(
+                    () -> assertEquals(FROZEN, other, "the transition that did not enter the state"),
+                    () -> assertEquals(FROZEN, again, "the transition that entered it, its finalize complete"),
+                    () -> assertEquals(asked, check.rights(), "no right asked on the frozen document"),
+                    () -> assertEquals(List.of(), verifications, "no identity verification"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-17: while the finalize into a frozen state is unfinished, only the transition that entered"
+            + " the state is asked its right; another finalize transition into it is refused as frozen")
+    void unfinishedFinalizeIntoTheFrozenState(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var check = new Recording(Map.of("publish", AccessResult.DENIED));
+        try (var fixture = DocumentTransitionsTest.openChecked(temp, remote,
+                     DocumentTransitionsTest.perDocumentDefinition(IntegrityFixtures.workflow(TWO_WAYS)),
+                     new TestSigning(Integer.MAX_VALUE), DocumentTransitionsTest.VERIFY_EVERY, check)) {
+            submitted(fixture, key);
+            // the save of a finalize through release, whose version was not created
+            Map<String, byte[]> saved = new LinkedHashMap<>();
+            files(remote.repository(), target).forEach((path, text) -> saved.put(path,
+                    bytes(text.replace("state: review", "state: released"))));
+            var unfinished = savedThrough(remote.repository(), target, "release", saved,
+                    tip(remote.repository(), target));
+            value(fixture.writer().fetch());
+
+            var other = perform(fixture, REVIEWER, key, "publish");
+            List<String> askedByTheOther = List.copyOf(check.rights());
+            var resumed = perform(fixture, REVIEWER, key, "release");
+
+            assertAll(
+                    () -> assertEquals(FROZEN, other, "the transition that did not enter the state"),
+                    () -> assertEquals(List.of(), askedByTheOther, "no right asked for it"),
+                    () -> assertEquals(List.of("release"), check.rights(),
+                            "the entering transition is asked its right"),
+                    () -> assertEquals(1, Objects.requireNonNull(performed(resumed).version()).number(),
+                            "and completes the finalize: the first version"),
+                    () -> assertEquals(unfinished, tip(remote.repository(), target),
+                            "of the saved commit, nothing saved onto it"));
+        }
     }
 
     @Test
