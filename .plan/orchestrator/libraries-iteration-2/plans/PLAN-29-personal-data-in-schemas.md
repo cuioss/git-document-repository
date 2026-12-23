@@ -18,9 +18,9 @@ into this epic on 2026-12-23. The mark supports a control; it does not prove law
 
 ## Deliverables
 
-1. **The decision and the requirements.** Put the owner questions below through the question tool first, then write the
-   answers down: a new requirement of the group `GDR-FORMS` (the next free number on `main`), the concept
-   `doc/concepts/data-protection.adoc` and an ADR where the answers settle an alternative (the next free number on `main`;
+1. **The decision and the requirements.** Write the owner decisions below
+   down: a new requirement of the group `GDR-FORMS` (the next free number on `main`), the concept
+   `doc/concepts/data-protection.adoc` and an ADR where a decision settles an alternative (the next free number on `main`;
    an amendment of ADR-0006 if that fits better). The concept states what the mark does and what it cannot do: a content
    repository is never rotated, so a value cleared from a document stays in every earlier commit and version until the
    repository is deleted after its retention period, as the concept says today for an attached file.
@@ -50,24 +50,23 @@ into this epic on 2026-12-23. The mark supports a control; it does not prove law
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
 
-## Owner questions (ask before deliverable 1, each with the recommendation)
+## Owner decisions (2026-12-23, binding, do not ask again)
 
-1. **What does an erasure do with a marked field?** Recommended: the library only finds it, the application clears it with an
-   ordinary save, and the history keeps it. Alternative: the library offers a write that clears every marked field of a
-   document.
-2. **May the name field (`gdr-title`) be marked?** Recommended: yes; the name is then missing from the listing and the index
-   entry, and the application reads it from the document. Alternative: the combination is `MALFORMED`.
-3. **How is a search limited to one person?** A marked field holds free text, so the library cannot tell whose data it is.
-   Recommended: the search answers every document with a marked value, and combines with the other criteria of
-   `DocumentQuery`; a pseudonym is found through `gdr-person` fields only if the owner wants that criterion as well.
-4. **Does a schema without any mark mean "holds no personal data" or "not stated"?** The finding proposed a store option for
-   it. Recommended: "not stated", said in the guide, with no option.
+1. **An erasure request:** the library only finds the marked fields. The application clears them with an ordinary save, and
+   the history keeps the earlier values. The library offers no write that clears marked fields.
+2. **The name field (`gdr-title`) may be marked.** The name is then missing from the listing and the index entry; the
+   application reads it from the document.
+3. **The search is not limited to one person.** A marked field holds free text, so the library cannot tell whose data it is:
+   the search answers every document with a marked value and combines with the other criteria of `DocumentQuery`. A
+   criterion over `gdr-person` fields is not part of this plan.
+4. **A schema without any mark means "not stated",** not "holds no personal data". The guide says so; there is no store
+   option for it.
 
 ## Standing Constraints
 
 - **GDR-NFR-3 is the measure:** a detail names a position, a key or a rule, never a value of a document.
-- **Owner decisions are asked, not taken,** where this spec does not settle them; requirements change on the owner's answers
-  to the questions above only.
+- **Owner decisions are asked, not taken,** where this spec does not settle them; requirements change on the owner decisions
+  above only.
 - **No legal claim without a source.** Every statement about the GDPR or the BDSG cites the text it was checked against
   (`AGENTS.md`, _Project_); the concept stays a technical assessment, not legal advice.
 - **Owner rule of 2026-12-07 (binding):** no `catch` or `throw` of raw `Throwable`, `Exception`, `RuntimeException` or
@@ -89,7 +88,7 @@ into this epic on 2026-12-23. The mark supports a control; it does not prove law
 ## Done when
 
 - `verify` passes at the plan's head on the CI matrix (Java 25, 27).
-- The owner's answers to the four questions are in the requirement and the concept, with their date.
+- The four owner decisions are in the requirement and the concept.
 - A test per deliverable 2 to 4 fails without the change: a mark that is no boolean is refused; a marked property below
   `items` and one behind a `$ref` are answered as marked; `ListDocuments --names` leaves out a marked name; the search
   answers a document with a marked value and its pointer, and leaves out one whose marked field is absent.

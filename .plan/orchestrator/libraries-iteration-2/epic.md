@@ -480,9 +480,10 @@ Digest of generation 3 (condensed 2026-12-23); the full text is `history.md:825-
   (13) *The carry note for Audit Notary is complete* (orchestrator, 95): D10 added, line numbers re-read at `82b73a8`. The
   operator carries it.
   (14) *D7, the keyword for personal data, is built in this epic* (operator: "add it to this epic"): new plan **PLAN-29**
-  (`personal-data-in-schemas`, WS-05, five deliverables, after PLAN-16 and PLAN-20). Its run asks the owner four questions
-  first: what an erasure does with a marked field, whether the name field may be marked, how a search is limited to one
-  person, and what a schema without a mark means.
+  (`personal-data-in-schemas`, WS-05, five deliverables, after PLAN-16 and PLAN-20). The operator accepted
+  all four recommendations on 2026-12-23, so its run asks nothing first: the library only finds marked fields and the
+  application clears them with an ordinary save; the name field may be marked; the search is not limited to one person;
+  a schema without a mark means "not stated".
 
 ## Open Defects
 
