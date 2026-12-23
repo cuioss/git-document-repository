@@ -153,9 +153,9 @@ worktree from one call to the next.
    inline threads and some findings, not every kind; it has reported 0 for review bodies that held findings. A body
    is the entry of the kind `review_body` in `ci pr comments`; `ci pr reviews` lists reviewer, state and time only.
    Answer each body finding in a comment on the pull request (`ci pr reply`). Take the landing's
-   `review_body_findings_total` from your own count, and say in the landing where the gate's figure differs. A `--disposition` of `review-gate`
-   (`"{reviewer} {section} {id} — {sha|reason}"`) attaches to a finding the gate parsed; for one it did not parse, the
-   comment is the record. The `unresolved` of `ci pr comments` is no count of threads: it counts the review bodies and
+   `review_body_findings_total` from your own count, and say in the landing where the gate's figure differs. A
+   `--disposition` of `review-gate` (`"{reviewer} {section} {id} — {sha|reason}"`) attaches to a finding the gate
+   parsed; for one it did not parse, the comment is the record. The `unresolved` of `ci pr comments` is no count of threads: it counts the review bodies and
    the comments on the pull request too, and has read 6 with every thread resolved. The open threads are
    `unresolved_review_threads` of `review-gate`.
    - After a push, trigger a required reviewer again if its last review predates the head, unless `resolve` marks it
