@@ -93,10 +93,10 @@ class DeadlineBoundariesTest {
     private static final String WORKFLOW = """
             states: [draft, review, approved]
             transitions:
-              - { name: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
-              - { name: submit,  from: draft,  to: review,   mechanism: save }
-              - { name: rework,  from: review, to: draft,    mechanism: save }
-              - { name: approve, from: review, to: approved, mechanism: finalize }
+              - { id: edit,    from: draft,  to: draft,    mechanism: intermediate-save }
+              - { id: submit,  from: draft,  to: review,   mechanism: save }
+              - { id: rework,  from: review, to: draft,    mechanism: save }
+              - { id: approve, from: review, to: approved, mechanism: finalize }
             deadlines:
               - { state: review,   within: P14D }
               - { state: approved, field: review-by }

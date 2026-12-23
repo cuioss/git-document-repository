@@ -1,0 +1,57 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.forms;
+
+/**
+ * The check of a right of a user on a document, decided by the application (GDR-FORMS-5, ADR-0016).
+ * <p>
+ * A workflow declares rights and {@code git-forms} never decides one: a right is an opaque name on a transition, on
+ * the operation {@code complete} or {@code reopen} of a stage, or on a state. {@link DocumentTransitions} and
+ * {@link Attachments} ask the check the application passed them, and only {@link AccessResult#GRANTED} lets the call
+ * go on:
+ * <ul>
+ * <li>for the right of a transition or of a stage operation, on every {@link DocumentTransitions#perform},
+ * {@link DocumentTransitions#complete} and {@link DocumentTransitions#reopen} of it, a resumed finalize included;</li>
+ * <li>for the right of the current state, on every such call that carries edits of the caller, and on every
+ * {@link Attachments#attach} and {@link Attachments#detach}, which change the content of a document in that state;
+ * a state without a right stays open to every caller;</li>
+ * <li>for both, on {@link DocumentTransitions#possible}, which reports what a user may do without doing it.</li>
+ * </ul>
+ * The check runs after the transition or the stage was looked up, before the {@link IdentityVerifier} and before
+ * anything is written, outside every lock of the store, so it may ask a service. A call asks once per right it needs;
+ * it is never called for a transition, an operation or a state that declares no right.
+ * <p>
+ * A check that cannot decide returns {@link AccessResult#UNAVAILABLE}, which is never read as denied; a check reports
+ * every expected failure, an unreachable service included, that way, never by an exception. {@code git-forms} catches
+ * nothing around the call: an exception a check throws, of whatever type, propagates unchanged to the caller of the
+ * operation, and nothing has been written, the draft, the working or collection branch and {@code main} staying
+ * unchanged. A check that returns {@code null} against its contract ends the call with the passed-on
+ * {@link de.cuioss.git.document.core.GitOutcome#FAILED}.
+ *
+ * @since 0.1
+ */
+@FunctionalInterface
+public interface AccessCheck {
+
+    /**
+     * Decides whether a user holds a right on a document or entry.
+     *
+     * @param request the pseudonym of the user, the document or entry and the right the workflow declares
+     * @return {@link AccessResult#GRANTED} to let the call go on, {@link AccessResult#DENIED} to refuse it, or
+     *         {@link AccessResult#UNAVAILABLE} when the check cannot decide; never {@code null}
+     */
+    AccessResult check(AccessRequest request);
+}

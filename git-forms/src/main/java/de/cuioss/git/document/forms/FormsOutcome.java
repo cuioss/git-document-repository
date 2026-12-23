@@ -51,6 +51,12 @@ public enum FormsOutcome implements FormsResult.Outcome {
     IDENTITY_NOT_VERIFIED,
 
     /**
+     * Access denied: raised by a transition, a stage operation, or a change of the content of a document in a state,
+     * whose right the access check of the application denied (GDR-FORMS-5); nothing is written.
+     */
+    ACCESS_DENIED,
+
+    /**
      * Saved, not finalized: raised by a transition on {@code finalize} whose save succeeded but whose finalize only
      * completed an earlier, incomplete finalize of another save: the store reports {@code Version.newerSaveExists()},
      * or, for a numbered entry, the completed version's {@code Source-Commit} does not hold the saved state although the

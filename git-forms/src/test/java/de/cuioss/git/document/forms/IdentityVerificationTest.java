@@ -274,7 +274,7 @@ class IdentityVerificationTest {
                             "the resumed finalize is verified as well"),
                     () -> assertEquals(3, requests.size(), "once per perform"),
                     () -> assertTrue(requests.stream().allMatch(request -> "approve".equals(request.transition()
-                            .name())), "the resumed transition"),
+                            .id())), "the resumed transition"),
                     () -> assertEquals(saved, tip(remote.repository(), StoreReferences.target(key)),
                             "no second state write"),
                     () -> assertEquals("approved", state(remote.repository(), StoreReferences.MAIN, document),
@@ -458,8 +458,8 @@ class IdentityVerificationTest {
         var withoutVerification = Objects.requireNonNull(Workflow.parse("workflows/plain.yaml", bytes("""
                 states: [draft, review]
                 transitions:
-                  - { name: submit, from: draft, to: review, mechanism: save }
-                  - { name: close,  from: review, to: review, mechanism: finalize, verify-identity: false }
+                  - { id: submit, from: draft, to: review, mechanism: save }
+                  - { id: close,  from: review, to: review, mechanism: finalize, step-up: false }
                 """)).value());
 
         try (var fixture = open(remote, DocumentTransitionsTest.VERIFY_EVERY)) {
@@ -504,7 +504,7 @@ class IdentityVerificationTest {
             var byAuthor = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var byReviewer = fixture.perform(reviewer, ATTESTATION, key, "approve", List.of());
 
-            var expected = new Transition("approve", "review", "approved", Mechanism.FINALIZE, true);
+            var expected = new Transition("approve", "review", "approved", Mechanism.FINALIZE, true, null);
             assertAll(
                     () -> assertEquals(FormsOutcome.IDENTITY_NOT_VERIFIED, byAuthor.outcome(), "the author refused"),
                     () -> performed(byReviewer),
@@ -528,7 +528,7 @@ class IdentityVerificationTest {
             var result = fixture.transitions().complete(AUTHOR, ATTESTATION, key, "triage",
                     DocumentTransitions.Change.of(List.of(), "Complete triage"));
 
-            var selfLoop = new Transition("complete", "draft", "draft", Mechanism.SAVE, true);
+            var selfLoop = new Transition("complete", "draft", "draft", Mechanism.SAVE, true, null);
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.IDENTITY_NOT_VERIFIED,
                             "identity: not verified"), result, "refused by the verifier"),

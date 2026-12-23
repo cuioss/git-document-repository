@@ -45,7 +45,15 @@ import org.jspecify.annotations.Nullable;
  * of {@value DocumentLayout#DOCUMENT_FILE} of the document or entry on the local target branch (else {@code main});
  * a missing file or field is the initial state of the workflow. A transition the workflow does not have, or whose {@code from} is
  * not the current state, is {@link FormsOutcome#TRANSITION_REFUSED}, except the resumption of a finalize described
- * below. For a transition whose {@link Transition#verifyIdentity()} is {@code true}, the {@link IdentityVerifier} of
+ * below. Then the rights the workflow declares are asked through the {@link AccessCheck} of the application
+ * (GDR-FORMS-5, ADR-0016), before the identity verification and before anything is written: the {@code right} of the
+ * transition, and the {@code right} of the current state when the call carries edits of the caller, which change the
+ * content of the document in that state; a transition or a state without a right stays open to every caller. Only
+ * {@link AccessResult#GRANTED} lets the call go on; {@link AccessResult#DENIED} is
+ * {@link FormsOutcome#ACCESS_DENIED}, {@link AccessResult#UNAVAILABLE} the passed-on
+ * {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} and a check that returns {@code null} the passed-on
+ * {@link GitOutcome#FAILED}, nothing written; an exception of the check propagates unchanged. {@code git-forms} never
+ * interprets a right. For a transition whose {@link Transition#stepUp()} is {@code true}, the {@link IdentityVerifier} of
  * the application is called once, with a {@link VerificationRequest}, after the lookup and before anything is written,
  * outside every lock of the store (GDR-FORMS-7, ADR-0009); {@code git-forms} never checks an identity itself. Only
  * {@link VerificationResult#VERIFIED} lets the transition run; {@link VerificationResult#NOT_VERIFIED} is
@@ -55,7 +63,11 @@ import org.jspecify.annotations.Nullable;
  * unchanged. An exception of the verifier is not caught: it propagates unchanged to the caller of the transition, and
  * nothing has been written. The verifier is never called for a transition that does not require verification. Every save and version
  * commit of a verified transition carries, after the caller's attestation, the trailer
- * {@code Identity-Verification: performed} ({@link Attestation#verified(Attestation)}).
+ * {@code Identity-Verification: performed} ({@link Attestation#verified(Attestation)}). Every save and version commit
+ * of a transition carries, directly after {@code Actor}, the trailer {@code Transition: <id>}, and every save commit
+ * of a stage operation the trailer {@code Stage: <stage> complete} or {@code Stage: <stage> reopen}
+ * ({@link Attestation#operation(Attestation, de.cuioss.git.document.store.Trailer)}), so what a commit did is read from
+ * the repository and not from its message (GDR-FORMS-5); a draft commit carries none.
  * Then the mechanism runs:
  * <ul>
  * <li>{@code intermediate-save} writes the caller's edits as a draft through {@link StoreWriter#draft}; the state stays,
@@ -87,8 +99,9 @@ import org.jspecify.annotations.Nullable;
  * compensating write is made.</li>
  * </ul>
  * A transition on {@code finalize} whose save succeeded and whose finalize did not is resumed by performing it again:
- * its {@code from} is no longer the current state, but when the workflow has a transition of that name on
- * {@code finalize} whose {@code to} is the current state, its identity verification runs first, once, before the
+ * its {@code from} is no longer the current state, but when the workflow has a transition of that id on
+ * {@code finalize} whose {@code to} is the current state, its right is asked and its identity verification runs
+ * first, once, before the
  * fetch and before anything is written; then, when the clone, fetched through {@link StoreWriter#fetch()} (a failed
  * fetch passed on), shows no version of the saved state and that state entered from the transition's
  * {@code from} (the newest commit of the target branch that changed the file to another state holds {@code from}; an
@@ -159,6 +172,12 @@ public final class DocumentTransitions {
     /** The detail of a transition whose {@code from} is not the current state of the document. */
     static final String NOT_IN_CURRENT_STATE = "transition: not allowed in the current state";
 
+    /** The detail of a call whose transition or stage operation declares a right the access check denied. */
+    static final String ACCESS_DENIED_DETAIL = AccessGate.DENIED_DETAIL;
+
+    /** The detail of a call with edits in a state whose right the access check denied. */
+    static final String STATE_ACCESS_DENIED_DETAIL = AccessGate.STATE_DENIED_DETAIL;
+
     /** The detail of a transition whose identity verification the verifier refused. */
     static final String IDENTITY_NOT_VERIFIED_DETAIL = "identity: not verified";
 
@@ -175,14 +194,39 @@ public final class DocumentTransitions {
     /** The name of the receipt argument in its null check. */
     private static final String RECEIPT = "receipt";
 
+    /** The name of the argument that holds the caller, for a {@code NullPointerException}. */
+    private static final String CALLER_ARGUMENT = "caller";
+
     private final TransitionRunner runner;
+
+    /**
+     * Creates the transitions of a kind whose workflow declares no right.
+     *
+     * @param writer     the write path of the repository of the kind
+     * @param repository the bare clone of the writer, read for the current state and the draft
+     * @param definition the kind, its schema, its workflow and its template
+     * @param links      the resolution of the targets of the link fields (GDR-FORMS-8)
+     * @param persons    the person directory that decides about a newly entered person field (GDR-FORMS-13)
+     * @param verifier   the verification of the identity of the user the application decides (GDR-FORMS-7);
+     *                   {@code null} only for a workflow none of whose transitions and stage operations requires it
+     * @throws NullPointerException     if an argument other than {@code verifier} is {@code null}
+     * @throws IllegalArgumentException as
+     *                                  {@link #DocumentTransitions(StoreWriter, Repository, Definition, LinkTargets, PersonDirectory, IdentityVerifier, AccessCheck)}
+     *                                  throws it without an access check, so also for a workflow that declares a right
+     */
+    public DocumentTransitions(StoreWriter writer, Repository repository, Definition definition, LinkTargets links,
+            PersonDirectory persons, @Nullable IdentityVerifier verifier) {
+        this(writer, repository, definition, links, persons, verifier, null);
+    }
 
     /**
      * Creates the transitions of a kind.
      * <p>
-     * A workflow with a transition whose {@link Transition#verifyIdentity()} is {@code true}, as the default workflow's
+     * A workflow with a transition whose {@link Transition#stepUp()} is {@code true}, as the default workflow's
      * transitions on {@code finalize} are, or with a stage whose {@code complete} or {@code reopen} requires identity
-     * verification, needs a verifier; a workflow without either may be given none.
+     * verification, needs a verifier; a workflow without either may be given none. A workflow that declares a
+     * {@code right}, on a transition, on a stage operation or on a state, needs an access check; a workflow that
+     * declares none may be given none.
      *
      * @param writer     the write path of the repository of the kind
      * @param repository the bare clone of the writer, read for the current state and the draft
@@ -195,38 +239,74 @@ public final class DocumentTransitions {
      * @param verifier   the verification of the identity of the user the application decides (GDR-FORMS-7), called
      *                   for every transition and stage operation that requires it; {@code null} only for a workflow
      *                   none of whose transitions and stage operations requires it
-     * @throws NullPointerException     if an argument other than {@code verifier} is {@code null}
-     * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout}), or if a
+     * @param access     the check of the rights the workflow declares, decided by the application (GDR-FORMS-5),
+     *                   called for every transition, stage operation and state that declares one; {@code null} only
+     *                   for a workflow that declares no right
+     * @throws NullPointerException     if an argument other than {@code verifier} and {@code access} is {@code null}
+     * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout}), if a
      *                                  transition or a stage operation of the workflow requires identity verification
-     *                                  and no verifier was passed; the detail names the transition or the stage
+     *                                  and no verifier was passed, or if a transition, a stage operation or a state
+     *                                  of the workflow declares a right and no access check was passed; the detail
+     *                                  names the transition, the stage or the state
      */
     public DocumentTransitions(StoreWriter writer, Repository repository, Definition definition, LinkTargets links,
-            PersonDirectory persons, @Nullable IdentityVerifier verifier) {
+            PersonDirectory persons, @Nullable IdentityVerifier verifier, @Nullable AccessCheck access) {
         Objects.requireNonNull(writer, "writer");
         Objects.requireNonNull(repository, "repository");
         Objects.requireNonNull(definition, "definition");
         Objects.requireNonNull(links, "links");
         Objects.requireNonNull(persons, "persons");
         if (verifier == null) {
-            definition.workflow().transitions().stream().filter(Transition::verifyIdentity).findFirst()
+            definition.workflow().transitions().stream().filter(Transition::stepUp).findFirst()
                     .ifPresent(transition -> {
-                        throw new IllegalArgumentException("verifier: the transition " + transition.name()
+                        throw new IllegalArgumentException("verifier: the transition " + transition.id()
                                 + " requires identity verification and no verifier was passed");
                     });
             definition.workflow().stages().stream()
-                    .filter(stage -> stage.completeVerifyIdentity() || stage.reopenVerifyIdentity()).findFirst()
+                    .filter(stage -> stage.complete().stepUp() || stage.reopen().stepUp()).findFirst()
                     .ifPresent(stage -> {
                         throw new IllegalArgumentException("verifier: the stage " + stage.name()
                                 + " requires identity verification and no verifier was passed");
                     });
         }
-        this.runner = new TransitionRunner(writer, repository, definition, links, persons, verifier);
+        if (access == null) {
+            undecidedRight(definition.workflow()).ifPresent(declaring -> {
+                throw new IllegalArgumentException("access: " + declaring
+                        + " declares a right and no access check was passed");
+            });
+        }
+        this.runner = new TransitionRunner(writer, repository, definition, links, persons, verifier, access);
+    }
+
+    /**
+     * Finds what declares a right in a workflow, for the refusal of a workflow whose rights nothing would decide.
+     *
+     * @param workflow the workflow
+     * @return {@code the transition <id>}, {@code the stage <name>} or {@code the state <name>} of the first
+     *         declaration, transitions before stages before states, each in file order; empty for a workflow that
+     *         declares no right
+     */
+    static Optional<String> undecidedRight(Workflow workflow) {
+        Optional<String> transition = workflow.transitions().stream().filter(declared -> declared.right() != null)
+                .map(declared -> "the transition " + declared.id()).findFirst();
+        if (transition.isPresent()) {
+            return transition;
+        }
+        Optional<String> stage = workflow.stages().stream()
+                .filter(declared -> declared.complete().right() != null || declared.reopen().right() != null)
+                .map(declared -> "the stage " + declared.name()).findFirst();
+        if (stage.isPresent()) {
+            return stage;
+        }
+        return workflow.states().stream().filter(state -> workflow.right(state).isPresent())
+                .map(state -> "the state " + state).findFirst();
     }
 
     /**
      * Performs a transition of the workflow on a document or entry.
      * <p>
-     * An exception of the {@link IdentityVerifier} propagates unchanged, before anything is written. Of the
+     * An exception of the {@link AccessCheck} or of the {@link IdentityVerifier} propagates unchanged, before anything
+     * is written. Of the
      * {@link CatalogResolver} of the {@link LinkTargets}, an {@link java.io.UncheckedIOException} ends the transition
      * with the passed-on {@link GitOutcome#FAILED}, as the store ends a save whose step throws one, and every other
      * exception propagates unchanged out of the save that checks the link, nothing being pushed.
@@ -254,7 +334,7 @@ public final class DocumentTransitions {
      *                    transition that requires verification, and written as the trailers of every save and version
      *                    commit, marked as verified when the transition was verified
      * @param key         the document or entry, of the collection of the kind
-     * @param transition  the name of the transition
+     * @param transition  the id of the transition
      * @param change      the edits, the expected blob ids and the message of the call
      * @return {@link Result.Performed} with the commit the transition wrote and the key of the document or entry, the
      *         key of the allocated running number after the first save of a new entry; {@link Result.Refused} with the
@@ -265,13 +345,16 @@ public final class DocumentTransitions {
      *         entered person field that names no current member a {@link Violation} at its JSON Pointer with the
      *         message {@code person: not a current member} (GDR-FORMS-13);
      *         {@link Result.Conflicting} with the conflicting paths; or {@link Result.NotPerformed} with
-     *         {@link FormsOutcome#TRANSITION_REFUSED}, {@link FormsOutcome#IDENTITY_NOT_VERIFIED} when the verifier
+     *         {@link FormsOutcome#TRANSITION_REFUSED}, {@link FormsOutcome#ACCESS_DENIED} when the access check
+     *         denied the right of the transition (detail {@value #ACCESS_DENIED_DETAIL}) or, for a call with edits,
+     *         the right of the current state (detail {@value #STATE_ACCESS_DENIED_DETAIL}),
+     *         {@link FormsOutcome#IDENTITY_NOT_VERIFIED} when the verifier
      *         returned {@link VerificationResult#NOT_VERIFIED}, {@link FormsOutcome#SAVED_NOT_FINALIZED} for a
      *         finalize that only completed an earlier finalize of another save, the saved state staying on the branch
      *         until the transition is performed again, or the passed-on outcome of the store or of Git, for example
      *         the non-success of the person directory that resolves the pseudonym of the caller,
-     *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} when the verifier could not decide,
-     *         {@link GitOutcome#FAILED} when it returned no result,
+     *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} when the access check or the verifier
+     *         could not decide, {@link GitOutcome#FAILED} when one of them returned no result,
      *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file of the document
      *         that cannot be read or an attestation the store refuses, the outcome of a failed resolution of a link
      *         target, the non-success of the person directory for a newly entered person field, among them
@@ -308,7 +391,7 @@ public final class DocumentTransitions {
      * @param caller      the caller: by its pseudonym the owner of the draft and the author of the commits
      * @param attestation what the caller attests about themselves, as for the receipt-less form
      * @param key         the document or entry, of the collection of the kind
-     * @param transition  the name of the transition
+     * @param transition  the id of the transition
      * @param change      the edits, the expected blob ids and the message of the call
      * @param receipt     the receipt of this call, confined to its thread
      * @return the results of {@link #perform(Caller, Attestation, DocumentKey, String, Change)}
@@ -318,7 +401,7 @@ public final class DocumentTransitions {
     public Result perform(Caller caller, Attestation attestation, DocumentKey key, String transition, Change change,
             SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
-        Objects.requireNonNull(caller, "caller");
+        Objects.requireNonNull(caller, CALLER_ARGUMENT);
         Objects.requireNonNull(attestation, "attestation");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(transition, "transition");
@@ -333,10 +416,12 @@ public final class DocumentTransitions {
      * <p>
      * The current state is read as {@link #perform} reads it. A stage the workflow does not have is
      * {@link FormsOutcome#TRANSITION_REFUSED} with the detail {@value TransitionOutcomes#STAGE_NOT_IN_WORKFLOW}. When
-     * the stage declares {@code complete.verify-identity}, the {@link IdentityVerifier} is called once, with a
-     * {@link VerificationRequest} whose transition is the self-loop of the current state on {@code save} named
+     * the stage declares {@code complete.right}, and when the call carries edits and the current state declares a
+     * right, the {@link AccessCheck} is asked as for {@link #perform}, before the verifier. When
+     * the stage declares {@code complete.step-up}, the {@link IdentityVerifier} is called once, with a
+     * {@link VerificationRequest} whose transition is the self-loop of the current state on {@code save} with the id
      * {@code complete} and whose {@code stage} names the stage, before anything is written (GDR-FORMS-7), with the
-     * results of {@link #perform}. The caller's edits of other files and the part with {@code gdr.completion} are
+     * results of {@link #perform}. The save commit carries the trailer {@code Stage: <stage> complete}. The caller's edits of other files and the part with {@code gdr.completion} are
      * written as a draft and saved through {@link StoreWriter#save} with the step of the save, which on every attempt
      * writes the part as the author's draft holds it, with its edits (the part of the tip when the draft holds none),
      * with {@code gdr.completion} added and refuses: a state on the tip that is no
@@ -364,7 +449,8 @@ public final class DocumentTransitions {
      * @return {@link Result.Performed} with the save commit; {@link Result.Refused} with the findings of
      *         {@link FormsOutcome#INVALID} or {@link FormsOutcome#MANDATORY_FIELDS_MISSING}; {@link Result.Conflicting}
      *         with the conflicting paths; or {@link Result.NotPerformed} with {@link FormsOutcome#TRANSITION_REFUSED},
-     *         {@link FormsOutcome#STAGES_OPEN}, {@link FormsOutcome#IDENTITY_NOT_VERIFIED}, or the passed-on outcome of
+     *         {@link FormsOutcome#STAGES_OPEN}, {@link FormsOutcome#ACCESS_DENIED},
+     *         {@link FormsOutcome#IDENTITY_NOT_VERIFIED}, or the passed-on outcome of
      *         the store or of Git, as for {@link #perform}
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the key is not of the collection of the kind
@@ -402,8 +488,10 @@ public final class DocumentTransitions {
      * {@code gdr.completion} from the part of the stage, after which the part and the fragments of the stage may be
      * changed again.
      * <p>
-     * The current state, the lookup of the stage, the identity verification when the stage declares
-     * {@code reopen.verify-identity} (the self-loop named {@code reopen}) and the save are those of {@link #complete}.
+     * The current state, the lookup of the stage, the access check when the stage declares {@code reopen.right} or
+     * the call carries edits in a state with a right, the identity verification when the stage declares
+     * {@code reopen.step-up} (the self-loop with the id {@code reopen}) and the save are those of {@link #complete};
+     * the save commit carries the trailer {@code Stage: <stage> reopen}.
      * On every attempt the step writes the part as the author's draft holds it (the part of the tip when the draft
      * holds none) without {@code gdr.completion} and refuses a part that
      * holds none on the tip as {@link FormsOutcome#TRANSITION_REFUSED} with the detail
@@ -424,8 +512,8 @@ public final class DocumentTransitions {
      * @return {@link Result.Performed} with the save commit; {@link Result.Refused} with the findings of
      *         {@link FormsOutcome#INVALID}; {@link Result.Conflicting} with the conflicting paths; or
      *         {@link Result.NotPerformed} with {@link FormsOutcome#TRANSITION_REFUSED},
-     *         {@link FormsOutcome#IDENTITY_NOT_VERIFIED}, or the passed-on outcome of the store or of Git, as for
-     *         {@link #perform}
+     *         {@link FormsOutcome#ACCESS_DENIED}, {@link FormsOutcome#IDENTITY_NOT_VERIFIED}, or the passed-on outcome
+     *         of the store or of Git, as for {@link #perform}
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
@@ -453,10 +541,41 @@ public final class DocumentTransitions {
         return operate(caller, attestation, key, stage, change, TransitionCall.Operation.REOPEN, receipt);
     }
 
+    /**
+     * Answers what a user may do with a document or entry in its current state (GDR-FORMS-5), without doing it: the
+     * transitions whose {@code from} is the current state, in the order of the workflow file, each with its id, the
+     * state it enters, its right, whether it requires identity verification, whether it finalizes and whether the user
+     * holds its right; and whether the user may change the content in that state, which is the right of the state.
+     * <p>
+     * The pseudonym of the caller is resolved through {@link StoreWriter#pseudonym(Caller)} and the current state read
+     * as {@link #perform} reads it, from the clone as it is, without a fetch. The {@link AccessCheck} is asked once
+     * per distinct right, first for the right of the state, then for the rights of the transitions in their order; a
+     * transition or a state without a right is granted without a call. A denied right is no refusal of the query: the
+     * transition is listed with {@code granted} {@code false}. The answer is a statement about the moment of the call:
+     * {@link #perform} asks the check again. A finalize that a retry would resume is not listed, since its
+     * {@code from} is not the current state. Nothing is written and nothing is logged.
+     *
+     * @param caller the caller, whose pseudonym the access check is asked for
+     * @param key    the document or entry, of the collection of the kind
+     * @return {@link FormsOutcome#OK} with the current state, whether the caller may edit and the transitions; the
+     *         non-success of the person directory that resolves the pseudonym, passed on; the passed-on
+     *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file whose state cannot be read; the
+     *         passed-on {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} when the access check could not
+     *         decide about a right; the passed-on {@link GitOutcome#FAILED} when it returned no result, and for an
+     *         I/O failure while reading the clone
+     * @throws NullPointerException     if an argument is {@code null}
+     * @throws IllegalArgumentException if the key is not of the collection of the kind
+     */
+    public FormsResult<PossibleTransitions> possible(Caller caller, DocumentKey key) {
+        Objects.requireNonNull(caller, CALLER_ARGUMENT);
+        Objects.requireNonNull(key, "key");
+        return runner.possible(caller, key);
+    }
+
     private Result operate(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change,
             TransitionCall.Operation operation, SaveReceipt receipt) {
         Objects.requireNonNull(receipt, RECEIPT).clear();
-        Objects.requireNonNull(caller, "caller");
+        Objects.requireNonNull(caller, CALLER_ARGUMENT);
         Objects.requireNonNull(attestation, "attestation");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(stage, "stage");

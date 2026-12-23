@@ -32,6 +32,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <pre>
  * Actor: &lt;pseudonym&gt;
+ * Transition: &lt;id&gt;                       (only for an attestation that names an operation; or {@code Stage})
  * &lt;the trailers of the attestation, verbatim and in their order&gt;
  * Identity-Verification: performed     (only for an attestation marked as verified)
  * Source-Commit: &lt;full id&gt;              (only for a version commit: the finalized source commit)
@@ -45,15 +46,23 @@ import org.jspecify.annotations.Nullable;
  * characters and hyphens"), of at most {@value #MAX_KEY_LENGTH} characters; a value is on one line, without a control
  * character, without U+2028 or U+2029 and without the bidirectional formatting characters U+202A to U+202E, of at
  * most {@value #MAX_VALUE_LENGTH} characters; there are at most {@value #MAX_TRAILERS} trailers, a bound tested before
- * the list is copied; no key occurs twice and none is reserved ({@value #ACTOR}, {@value #IDENTITY_VERIFICATION},
- * {@value #SOURCE_COMMIT}), each compared without regard to case. A caller's commit message has no line that starts
- * with {@code ---} ({@link #checkMessage}). Every detail names the position and the rule, never a key, a value or a
- * message (GDR-NFR-3).
+ * the list is copied; no key occurs twice and none is reserved ({@value #ACTOR}, {@value #TRANSITION}, {@value #STAGE},
+ * {@value #IDENTITY_VERIFICATION}, {@value #SOURCE_COMMIT}), each compared without regard to case. The trailer of an
+ * operation ({@link Attestation#operation(Attestation, Trailer)}) carries one of the keys {@value #TRANSITION} and
+ * {@value #STAGE}, spelled so, and a value that is not blank and keeps the rules of a value. A caller's commit message
+ * has no line that starts with {@code ---} ({@link #checkMessage}). Every detail names the position and the rule,
+ * never a key, a value or a message (GDR-NFR-3).
  */
 final class IdentityTrailers {
 
     /** The key of the pseudonym trailer. */
     static final String ACTOR = "Actor";
+
+    /** The key of the trailer that names the transition of a workflow a commit belongs to. */
+    static final String TRANSITION = Attestation.TRANSITION;
+
+    /** The key of the trailer that names the stage operation a commit belongs to. */
+    static final String STAGE = Attestation.STAGE;
 
     /** The key of the trailer that records that the caller of the store states a verification ran. */
     static final String IDENTITY_VERIFICATION = "Identity-Verification";
@@ -104,8 +113,14 @@ final class IdentityTrailers {
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9-]+");
 
     /** The reserved keys, lower case. */
-    private static final Set<String> RESERVED = Set.of(lowerCase(ACTOR), lowerCase(IDENTITY_VERIFICATION),
-            lowerCase(SOURCE_COMMIT));
+    private static final Set<String> RESERVED = Set.of(lowerCase(ACTOR), lowerCase(TRANSITION), lowerCase(STAGE),
+            lowerCase(IDENTITY_VERIFICATION), lowerCase(SOURCE_COMMIT));
+
+    /** The keys of the trailer of an operation, as they are spelled. */
+    private static final Set<String> OPERATION_KEYS = Set.of(TRANSITION, STAGE);
+
+    /** The prefix of every detail about the trailer of an operation. */
+    private static final String OPERATION_DETAIL = DETAIL + "operation: ";
 
     private IdentityTrailers() {
     }
@@ -146,22 +161,73 @@ final class IdentityTrailers {
     }
 
     /**
+     * An attestation that names the operation its commits belong to, by
+     * {@link Attestation#operation(Attestation, Trailer)}; the store writes that trailer directly after
+     * {@value #ACTOR}.
+     *
+     * @param attestation the attestation
+     * @param operation   the trailer of the operation, checked when a save or finalize reads the attestation
+     */
+    record Operation(Attestation attestation, Trailer operation) implements Attestation {
+
+        @Override
+        public List<Trailer> trailers() {
+            return attestation.trailers();
+        }
+    }
+
+    /**
      * The trailers of an attestation as one save or finalize read and checked them: what every attempt writes.
      *
-     * @param trailers the checked trailers, immutable
-     * @param verified whether the attestation was marked as verified
+     * @param trailers  the checked trailers, immutable
+     * @param verified  whether the attestation was marked as verified
+     * @param operation the checked trailer of the operation the attestation names, or {@code null} for none
      */
-    record Checked(List<Trailer> trailers, boolean verified) {
+    record Checked(List<Trailer> trailers, boolean verified, @Nullable Trailer operation) {
 
         /**
          * Copies the trailers immutably.
          *
-         * @param trailers the trailers
-         * @param verified whether the attestation was marked
+         * @param trailers  the trailers
+         * @param verified  whether the attestation was marked
+         * @param operation the trailer of the operation, or {@code null}
          * @throws NullPointerException if {@code trailers} or one of them is {@code null}
          */
         Checked {
             trailers = List.copyOf(trailers);
+        }
+    }
+
+    /**
+     * An attestation without the marks {@link Attestation#verified(Attestation)} and
+     * {@link Attestation#operation(Attestation, Trailer)} put around it.
+     *
+     * @param source    the attestation whose trailers are read
+     * @param verified  whether a mark as verified was put around it
+     * @param operation the trailer of the outermost operation put around it, or {@code null} for none
+     */
+    private record Unwrapped(Attestation source, boolean verified, @Nullable Trailer operation) {
+
+        /** Takes the marks off an attestation, the outermost operation winning over one inside it. */
+        static Unwrapped of(Attestation attestation) {
+            Attestation source = attestation;
+            boolean verified = false;
+            @Nullable Trailer operation = null;
+            while (true) {
+                switch (source) {
+                    case Verified(Attestation marked) -> {
+                        verified = true;
+                        source = marked;
+                    }
+                    case Operation(Attestation marked, Trailer named) -> {
+                        operation = operation == null ? named : operation;
+                        source = marked;
+                    }
+                    default -> {
+                        return new Unwrapped(source, verified, operation);
+                    }
+                }
+            }
         }
     }
 
@@ -174,16 +240,23 @@ final class IdentityTrailers {
      * @param required    the keys every save and version commit must carry ({@code commit.required-trailers})
      * @return {@link StoreOutcome#OK} with the checked trailers;
      *         {@link StoreOutcome#MALFORMED} with the detail of {@link #check}, {@code attestation: no trailers} when
-     *         {@code trailers()} returned {@code null}, or {@code attestation: required trailer <n>: missing} naming
-     *         the position in {@code commit.required-trailers} of a key the attestation lacks; never a key or a value
+     *         {@code trailers()} returned {@code null}, {@code attestation: required trailer <n>: missing} naming
+     *         the position in {@code commit.required-trailers} of a key the attestation lacks, or
+     *         {@code attestation: operation: <rule>} for the trailer of an operation, the rule one of
+     *         {@code key no operation key}, {@code value blank}, {@code value not on one line},
+     *         {@code value control character} and {@code value too long}; never a key or a value
      * @throws NullPointerException if an argument is {@code null}
      */
     static StoreResult<Checked> read(Attestation attestation, List<String> required) {
         Objects.requireNonNull(attestation, "attestation");
         Objects.requireNonNull(required, "required");
-        boolean verified = attestation instanceof Verified;
-        Attestation source = attestation instanceof Verified(Attestation marked) ? marked : attestation;
-        @Nullable List<Trailer> trailers = source.trailers();
+        Unwrapped unwrapped = Unwrapped.of(attestation);
+        @Nullable Trailer operation = unwrapped.operation();
+        @Nullable String operationRule = operation == null ? null : violatedByOperation(operation);
+        if (operationRule != null) {
+            return StoreResult.of(StoreOutcome.MALFORMED, OPERATION_DETAIL + operationRule);
+        }
+        @Nullable List<Trailer> trailers = unwrapped.source().trailers();
         if (trailers == null) { // NOSONAR java:S2583 - an application attestation may return null against its contract
             return StoreResult.of(StoreOutcome.MALFORMED, DETAIL + "no trailers");
         }
@@ -200,7 +273,7 @@ final class IdentityTrailers {
                         DETAIL + "required trailer " + (index + 1) + ": missing");
             }
         }
-        return StoreResult.ok(new Checked(snapshot, verified));
+        return StoreResult.ok(new Checked(snapshot, unwrapped.verified(), operation));
     }
 
     /**
@@ -259,7 +332,11 @@ final class IdentityTrailers {
         if (!seen.add(lowerCase(key))) {
             return "key repeated";
         }
-        String value = trailer.value();
+        return violatedByValue(trailer.value());
+    }
+
+    /** The first rule the value of a trailer violates, or {@code null}. */
+    private static @Nullable String violatedByValue(String value) {
         if (value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0 || value.indexOf(LINE_SEPARATOR) >= 0
                 || value.indexOf(PARAGRAPH_SEPARATOR) >= 0) {
             return "value not on one line";
@@ -274,6 +351,20 @@ final class IdentityTrailers {
     }
 
     /**
+     * The first rule the trailer of an operation violates, or {@code null}: its key is {@value #TRANSITION} or
+     * {@value #STAGE}, spelled so, and its value is not blank and keeps the rules of a value.
+     */
+    private static @Nullable String violatedByOperation(Trailer operation) {
+        if (!OPERATION_KEYS.contains(operation.key())) {
+            return "key no operation key";
+        }
+        if (operation.value().isBlank()) {
+            return "value blank";
+        }
+        return violatedByValue(operation.value());
+    }
+
+    /**
      * Whether a text has the form of a trailer key: ASCII letters, digits and {@code -}, not empty.
      *
      * @param key the text
@@ -284,8 +375,8 @@ final class IdentityTrailers {
     }
 
     /**
-     * Whether a key is reserved for the store ({@value #ACTOR}, {@value #IDENTITY_VERIFICATION},
-     * {@value #SOURCE_COMMIT}), without regard to case.
+     * Whether a key is reserved for the store ({@value #ACTOR}, {@value #TRANSITION}, {@value #STAGE},
+     * {@value #IDENTITY_VERIFICATION}, {@value #SOURCE_COMMIT}), without regard to case.
      *
      * @param key the key
      * @return whether it is reserved
@@ -295,46 +386,49 @@ final class IdentityTrailers {
     }
 
     /**
-     * Appends the identity trailers to a commit message.
+     * Appends the identity trailers to the message of a save commit.
      *
      * @param message   the message of the commit
      * @param pseudonym the pseudonym of the author, of the form {@code [A-Za-z0-9-]+}
-     * @param trailers  the checked trailers of the attestation ({@link #read})
-     * @param verified  whether the trailer {@value #IDENTITY_VERIFICATION} follows them
+     * @param identity  the checked trailers of the attestation ({@link #read})
      * @return {@link StoreOutcome#OK} with the message and its trailers, or {@link StoreOutcome#MALFORMED} with the
      *         detail {@code pseudonym: invalid} for a pseudonym of another form; the detail never carries it
      * @throws NullPointerException if an argument is {@code null}
      */
-    static StoreResult<String> append(String message, String pseudonym, List<Trailer> trailers, boolean verified) {
-        return append(message, pseudonym, trailers, verified, null);
+    static StoreResult<String> append(String message, String pseudonym, Checked identity) {
+        return append(message, pseudonym, identity, null);
     }
 
     /**
-     * Appends the identity trailers to a commit message and, for a version commit, the trailer
-     * {@value #SOURCE_COMMIT} last.
+     * Appends the identity trailers to a commit message: {@value #ACTOR}, the trailer of the operation the
+     * attestation names, the trailers of the attestation, {@value #IDENTITY_VERIFICATION} for an attestation marked as
+     * verified and, for a version commit, the trailer {@value #SOURCE_COMMIT} last.
      *
      * @param message      the message of the commit
      * @param pseudonym    the pseudonym of the author, of the form {@code [A-Za-z0-9-]+}
-     * @param trailers     the checked trailers of the attestation ({@link #read})
-     * @param verified     whether the trailer {@value #IDENTITY_VERIFICATION} follows them
+     * @param identity     the checked trailers of the attestation ({@link #read})
      * @param sourceCommit the full id of the finalized source commit, written as {@value #SOURCE_COMMIT} after every
      *                     other trailer; {@code null} for a save commit, which carries none
      * @return {@link StoreOutcome#OK} with the message and its trailers, or {@link StoreOutcome#MALFORMED} with the
      *         detail {@code pseudonym: invalid} for a pseudonym of another form; the detail never carries it
-     * @throws NullPointerException if {@code message}, {@code pseudonym} or {@code trailers} is {@code null}
+     * @throws NullPointerException if {@code message}, {@code pseudonym} or {@code identity} is {@code null}
      */
-    static StoreResult<String> append(String message, String pseudonym, List<Trailer> trailers, boolean verified,
+    static StoreResult<String> append(String message, String pseudonym, Checked identity,
             @Nullable String sourceCommit) {
         Objects.requireNonNull(message, "message");
         Objects.requireNonNull(pseudonym, "pseudonym");
-        Objects.requireNonNull(trailers, "trailers");
+        Objects.requireNonNull(identity, "identity");
         if (!StoreReferences.isPseudonym(pseudonym)) {
             return StoreResult.of(StoreOutcome.MALFORMED, StoreReferences.INVALID_PSEUDONYM);
         }
         var composed = new StringBuilder(withoutTrailingLineBreaks(message)).append("\n\n");
         trailer(composed, ACTOR, pseudonym);
-        trailers.forEach(trailer -> trailer(composed, trailer.key(), trailer.value()));
-        if (verified) {
+        @Nullable Trailer operation = identity.operation();
+        if (operation != null) {
+            trailer(composed, operation.key(), operation.value());
+        }
+        identity.trailers().forEach(trailer -> trailer(composed, trailer.key(), trailer.value()));
+        if (identity.verified()) {
             trailer(composed, IDENTITY_VERIFICATION, PERFORMED);
         }
         if (sourceCommit != null) {

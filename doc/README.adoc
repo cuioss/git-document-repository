@@ -233,6 +233,9 @@ clients
 
 |xref:adr/0015-Binary_content_is_streamed_never_held_in_memory.adoc[0015]
 |Binary content is streamed, never held in memory
+
+|xref:adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[0016]
+|Workflow features are defined by the application and placed by one rule
 |===
 
 [[_requirements]]

@@ -59,7 +59,10 @@ import org.jspecify.annotations.Nullable;
  * refused unread; the bound equals {@code ExplicitSave.BLOB_LIMIT} of the store, by which the view of an attempt of a
  * save reads every blob, so a step never sees a file this check would refuse. Data that, joined with their parts, are
  * nested deeper than the nesting limit of the data model are refused as the passed-on {@link StoreOutcome#MALFORMED},
- * never with an exception. A detail names a path of the commit and the problem, never data (GDR-NFR-3); a mismatch names the
+ * never with an exception. {@link #check(Repository, String)} refuses a document or entry whose file records another
+ * kind than the kind of the check as {@code gdr.kind} (GDR-FORMS-15), as the passed-on {@link StoreOutcome#MALFORMED}
+ * naming neither kind; a file without a recorded kind is a document of the kind. A detail names a path of the commit
+ * and the problem, never data (GDR-NFR-3); a mismatch names the
  * output paths only. A check is immutable and may serve every thread.
  *
  * @since 0.1
@@ -106,13 +109,15 @@ public final class OutputCheck {
      * @return {@link FormsOutcome#OK} with the checked output paths, sorted, when every output matches (none for a
      *         kind without a template); {@link FormsOutcome#MISMATCH} whose detail names the mismatching output paths;
      *         the Git outcome of the snapshot passed on when the revision cannot be resolved; the passed-on
-     *         {@link StoreOutcome#MALFORMED} for data, a part or a fragment that cannot be read, and for data that,
-     *         joined with its parts, are nested deeper than the nesting limit of the data model; the passed-on
+     *         {@link StoreOutcome#MALFORMED} for data, a part or a fragment that cannot be read, for data that,
+     *         joined with its parts, are nested deeper than the nesting limit of the data model, and for a file that
+     *         records another kind than the kind of the check (GDR-FORMS-15), with the detail
+     *         {@code <path>: gdr.kind: not the kind of the collection}, which names neither kind; the passed-on
      *         {@link GitOutcome#FAILED} for an I/O failure
      * @throws NullPointerException if an argument is {@code null}
      */
     public FormsResult<List<String>> check(Repository repository, String revision) {
-        FormsResult<Comparison> compared = compare(repository, revision);
+        FormsResult<Comparison> compared = compare(repository, revision, true);
         if (!compared.isOk()) {
             return new FormsResult<>(compared.outcome(), null, compared.detail());
         }
@@ -125,14 +130,29 @@ public final class OutputCheck {
     }
 
     /**
-     * Compares the generated output of every document or entry of the kind in a commit.
+     * Compares the generated output of every document or entry of the kind in a commit, whatever kind its file
+     * records: the comparison of {@link VerifyOutput}, which is given a collection and no id of a kind.
      *
      * @param repository the repository
      * @param revision   the revision
      * @return {@link FormsOutcome#OK} with the checked and the mismatching output paths, or the refusal of
-     *         {@link #check(Repository, String)}
+     *         {@link #check(Repository, String)} other than the one of the recorded kind
      */
     FormsResult<Comparison> compare(Repository repository, String revision) {
+        return compare(repository, revision, false);
+    }
+
+    /**
+     * Compares the generated output of every document or entry of the kind in a commit.
+     *
+     * @param repository   the repository
+     * @param revision     the revision
+     * @param recordedKind whether a file that records another kind than the kind of the check is refused
+     *                     (GDR-FORMS-15)
+     * @return {@link FormsOutcome#OK} with the checked and the mismatching output paths, or the refusal of
+     *         {@link #check(Repository, String)}
+     */
+    private FormsResult<Comparison> compare(Repository repository, String revision, boolean recordedKind) {
         Objects.requireNonNull(repository, "repository");
         Objects.requireNonNull(revision, "revision");
         if (template == null) {
@@ -155,7 +175,7 @@ public final class OutputCheck {
             List<String> mismatching = new ArrayList<>();
             for (String unit : units(blobs.keySet())) {
                 String output = Objects.requireNonNull(outputPath(unit).value());
-                FormsResult<byte[]> generated = generate(files, unit);
+                FormsResult<byte[]> generated = generate(files, unit, recordedKind);
                 if (!generated.isOk()) {
                     return new FormsResult<>(generated.outcome(), null, generated.detail());
                 }
@@ -188,6 +208,15 @@ public final class OutputCheck {
      * @throws IllegalStateException if the kind has no template
      */
     FormsResult<byte[]> generate(DocumentFiles files, String unit) {
+        return generate(files, unit, false);
+    }
+
+    /**
+     * Generates the output of one document or entry as {@link #generate(DocumentFiles, String)} does, refusing on
+     * request a file that records another kind than the kind of the check (GDR-FORMS-15) as the passed-on
+     * {@link StoreOutcome#MALFORMED} at the path of the file, naming neither kind.
+     */
+    private FormsResult<byte[]> generate(DocumentFiles files, String unit, boolean recordedKind) {
         DocumentTemplate active = template;
         if (active == null) {
             throw new IllegalStateException("a kind without a template generates no output");
@@ -195,6 +224,9 @@ public final class OutputCheck {
         FormsResult<Map<String, @Nullable Object>> data = data(files, unit);
         if (!data.isOk()) {
             return new FormsResult<>(data.outcome(), null, data.detail());
+        }
+        if (recordedKind && !Reserved.recordsNoOtherKind(Objects.requireNonNull(data.value()), kind.id())) {
+            return malformed(Objects.requireNonNull(layout.document(unit).value()), Reserved.OTHER_KIND);
         }
         FormsResult<Map<String, String>> fragments = fragments(files, unit);
         if (!fragments.isOk()) {

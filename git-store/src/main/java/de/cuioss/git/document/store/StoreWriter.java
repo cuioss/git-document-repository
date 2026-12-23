@@ -49,7 +49,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Every save commit and every version commit is signed in the SSH signature format through the active
  * {@link SigningKeySource} under the key reference {@code signing.key} (GDR-STORE-12), and carries the trailer
- * {@code Actor} with the author's pseudonym followed by the trailers of the {@link Attestation} of the call, verbatim
+ * {@code Actor} with the author's pseudonym followed by the trailer of the operation an attestation names through
+ * {@link Attestation#operation(Attestation, Trailer)}, the trailers of the {@link Attestation} of the call, verbatim
  * and in their order, and, for an attestation marked by {@link Attestation#verified(Attestation)}, the trailer
  * {@code Identity-Verification: performed} (GDR-STORE-13); a version commit carries last the trailer
  * {@code Source-Commit} with the full id of the finalized source commit. The store reads the trailers of the
@@ -511,7 +512,8 @@ public final class StoreWriter implements AutoCloseable {
      * then the version reference. For a per-document collection the version commit merges the working branch into
      * {@code main}, with both tips as its parents; for a numbered collection it takes only the entry's paths from the
      * collection branch onto {@code main}, its only parent. Its message is {@code Finalize <collection>/<id> v<n>},
-     * composed by the store, followed by the trailer {@code Actor} of the user who finalizes, the trailers of the
+     * composed by the store, followed by the trailer {@code Actor} of the user who finalizes, the trailer of the
+     * operation the attestation names, the trailers of the
      * attestation, the trailer {@code Identity-Verification: performed} for an attestation marked as verified
      * (GDR-STORE-13) and, last, the trailer {@code Source-Commit} with the full id of the finalized source commit; its
      * author is that user, and it is signed through the active signing key source

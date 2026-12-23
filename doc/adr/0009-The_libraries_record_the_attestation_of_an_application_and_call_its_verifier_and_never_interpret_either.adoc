@@ -47,7 +47,7 @@ _that_ a verification ran, never _what_ was verified.
   version commit of a repository must carry; a missing key is `MALFORMED` before anything is written. Their values'
   meaning stays the application's convention.
 * *`git-forms` calls a verifier.*
-** A transition declaring `verify-identity` calls the application's `IdentityVerifier` exactly once per `perform`,
+** A transition declaring `step-up` calls the application's `IdentityVerifier` exactly once per `perform`,
    with a `VerificationRequest` of the attestation, the author's pseudonym, the document key and the transition.
 ** The call comes before anything is written and outside every lock of the store.
 ** `VERIFIED` performs the transition, `NOT_VERIFIED` ends it as `IDENTITY_NOT_VERIFIED`, and `UNAVAILABLE` passes
@@ -60,7 +60,8 @@ _that_ a verification ran, never _what_ was verified.
 * *The evidence of a verification is a trailer.* Every save and version commit of a verified transition carries
   `Identity-Verification: performed` after the attestation. The store writes it for an attestation wrapped by the
   factory `Attestation.verified`; `git-forms` wraps only after its verifier returned `VERIFIED`. `Actor` and
-  `Identity-Verification` are reserved: an attestation cannot carry them.
+  `Identity-Verification` are reserved: an attestation cannot carry them. The full list of reserved keys is in
+  xref:../requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13].
 * *A person is keyed by `authority` and `subject`.* `PersonDirectory.pseudonym` and `bind` take the pair, since a
   subject is unique only within its authority. What an authority is, a token issuer or any other identity source, is
   the application's choice.
@@ -71,8 +72,9 @@ trailer therefore records that the caller states a verification ran. Through `gi
 result; an application calling `StoreWriter` directly is trusted for it as for its attestation.
 
 The names are fixed: `Attestation`, `Trailer`, `authority`, `subject`, `IdentityVerifier`, `verifyIdentity`,
-`IDENTITY_NOT_VERIFIED`, the workflow key `verify-identity`, the configuration list `commit.required-trailers`, and
-the evidence trailer `Identity-Verification: performed` with its factory `Attestation.verified`.
+`IDENTITY_NOT_VERIFIED`, the configuration list `commit.required-trailers`, and the evidence trailer
+`Identity-Verification: performed` with its factory `Attestation.verified`. The workflow key is `step-up`
+(xref:0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016]).
 
 This decision amends the identity part of ADR-0005 (the trailers `Actor-Issuer`, `Auth-Time`, `Auth-Context` and the
 step-up default) and the person key of ADR-0006 (issuer and `sub`, now `authority` and `subject`). The rest of both

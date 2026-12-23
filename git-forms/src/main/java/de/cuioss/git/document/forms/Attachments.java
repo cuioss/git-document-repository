@@ -69,7 +69,16 @@ import org.jspecify.annotations.Nullable;
  * the entry applied onto it, at most {@value #RETRIES} times, after which the call ends as the passed-on
  * {@link GitOutcome#CONFLICT} with the draft as its last writer left it, and the caller attaches or detaches again. A later draft write of
  * {@value DocumentLayout#DOCUMENT_FILE} keeps the reserved key as it read it: a write without the entry of an attached
- * file leaves a file without an entry, which the next save refuses. A detail names a path or an argument, never a
+ * file leaves a file without an entry, which the next save refuses.
+ * <p>
+ * {@link #attach} and {@link #detach} change the content of a document in its current state, so they need the right
+ * that state declares in the workflow (GDR-FORMS-5): the current state is read as {@link DocumentTransitions} reads
+ * it, from the file on the target branch of the key (else {@code main}; a missing file is the initial state), and the
+ * {@link AccessCheck} of the application is asked for the right of that state, after the pseudonym of the caller was
+ * resolved and before anything is uploaded or written. {@link AccessResult#DENIED} is
+ * {@link FormsOutcome#ACCESS_DENIED}, {@link AccessResult#UNAVAILABLE} the passed-on {@link StoreOutcome#UNAVAILABLE};
+ * a state without a right stays open to every caller, and a workflow none of whose states declares a right reads no
+ * state. {@link #open} asks nothing: it reads. A detail names a path or an argument, never a
  * display name (GDR-NFR-3). An instance is immutable and may serve every thread.
  *
  * @since 0.1
@@ -87,22 +96,41 @@ public final class Attachments {
     private final DocumentLayout layout;
     private final YamlDocumentCodec codec;
     private final CloneReader clone;
+    private final Workflow workflow;
+    private final boolean stateRights;
+    private final AccessGate gate;
 
     /**
      * Creates the attached files of a kind.
      *
-     * @param writer the write path of the repository of the kind
-     * @param kind   the kind of document
-     * @param schema the schema of the kind
-     * @throws NullPointerException     if an argument is {@code null}
-     * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout})
+     * @param writer   the write path of the repository of the kind
+     * @param kind     the kind of document
+     * @param schema   the schema of the kind
+     * @param workflow the workflow of the kind, whose states declare the right {@link #attach} and {@link #detach}
+     *                 need (GDR-FORMS-5)
+     * @param access   the check of that right, decided by the application; {@code null} only for a workflow none of
+     *                 whose states declares a right
+     * @throws NullPointerException     if an argument other than {@code access} is {@code null}
+     * @throws IllegalArgumentException if the layout of the kind cannot be created ({@link DocumentLayout}), or if a
+     *                                  state of the workflow declares a right and no access check was passed; the
+     *                                  detail names the state
      */
-    public Attachments(StoreWriter writer, Kind kind, FormSchema schema) {
+    public Attachments(StoreWriter writer, Kind kind, FormSchema schema, Workflow workflow,
+            @Nullable AccessCheck access) {
         this.writer = Objects.requireNonNull(writer, "writer");
         this.kind = Objects.requireNonNull(kind, "kind");
         this.layout = new DocumentLayout(kind, Objects.requireNonNull(schema, "schema"));
         this.codec = new YamlDocumentCodec(schema);
         this.clone = new CloneReader(writer.repository());
+        this.workflow = Objects.requireNonNull(workflow, "workflow");
+        Optional<String> declaring = workflow.states().stream().filter(state -> workflow.right(state).isPresent())
+                .findFirst();
+        if (access == null && declaring.isPresent()) {
+            throw new IllegalArgumentException("access: the state " + declaring.get()
+                    + " declares a right and no access check was passed");
+        }
+        this.stateRights = declaring.isPresent();
+        this.gate = new AccessGate(access);
     }
 
     /**
@@ -116,7 +144,10 @@ public final class Attachments {
      * @param size      the size of the content in bytes, declared before it is read
      * @param message   the message of the draft commit
      * @return {@link FormsOutcome#OK} with the attached file, whose id is a new ULID; {@link FormsOutcome#INVALID} for a
-     *         name, a media type or a size outside its form, the detail naming the argument, nothing read; the
+     *         name, a media type or a size outside its form, the detail naming the argument, nothing read;
+     *         {@link FormsOutcome#ACCESS_DENIED} when the access check denied the right of the current state, the
+     *         passed-on {@link StoreOutcome#UNAVAILABLE} when it could not decide and the passed-on
+     *         {@link GitOutcome#FAILED} when it returned no result, nothing read or written; the
      *         passed-on {@link GitOutcome#REFUSED_BY_POLICY} of the upload for a size above the limit or a content
      *         shorter or longer than declared; the passed-on {@link StoreOutcome#MALFORMED} for a
      *         {@value DocumentLayout#DOCUMENT_FILE} of the draft that cannot be decoded; the passed-on
@@ -144,6 +175,10 @@ public final class Attachments {
         if (!pseudonym.isOk()) {
             return FormsResult.passOn(pseudonym);
         }
+        Optional<FormsResult<Boolean>> denied = denied(Objects.requireNonNull(pseudonym.value()), key);
+        if (denied.isPresent()) {
+            return new FormsResult<>(denied.get().outcome(), null, denied.get().detail());
+        }
         @Nullable Long lowered = kind.attachmentsMaxSize();
         StoreResult<BinaryRef> uploaded = writer.binaries().upload(content, size,
                 lowered == null ? Long.MAX_VALUE : lowered, BinaryCheck.none());
@@ -167,7 +202,7 @@ public final class Attachments {
      * @param attachment the attached file, as {@link Attachment#list(Map)} read it
      * @param message    the message of the draft commit
      * @return {@link FormsOutcome#OK} with the full id of the draft commit, or the non-successes of {@link #attach}
-     *         that concern no upload
+     *         that concern no upload, those of the access check included
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
@@ -179,6 +214,10 @@ public final class Attachments {
         StoreResult<String> pseudonym = writer.pseudonym(caller);
         if (!pseudonym.isOk()) {
             return FormsResult.passOn(pseudonym);
+        }
+        Optional<FormsResult<Boolean>> denied = denied(Objects.requireNonNull(pseudonym.value()), key);
+        if (denied.isPresent()) {
+            return new FormsResult<>(denied.get().outcome(), null, denied.get().detail());
         }
         GitTreeEdit delete = new GitTreeEdit.Delete(path(key, attachment));
         return rewrite(new Author(caller, Objects.requireNonNull(pseudonym.value())), key,
@@ -220,6 +259,37 @@ public final class Attachments {
         return Objects.requireNonNull(
                 layout.file(key.id(), attachment.id(), attachment.extension().orElse(null)).value(),
                 "a key holds a valid name segment, an attached file a ULID and an extension of its form");
+    }
+
+    /**
+     * Asks for the right of the current state of a document or entry (GDR-FORMS-5), which a change of its attached
+     * files needs. A workflow none of whose states declares a right reads no state and asks nothing.
+     *
+     * @param pseudonym the pseudonym of the caller
+     * @param key       the document or entry
+     * @return empty when the state declares no right or the check granted it; otherwise the non-success that ends the
+     *         call: {@link FormsOutcome#ACCESS_DENIED}, the non-success of the check, the passed-on
+     *         {@link StoreOutcome#MALFORMED} for a file whose state cannot be read, or the passed-on
+     *         {@link GitOutcome#FAILED} for an I/O failure while reading the clone
+     */
+    private Optional<FormsResult<Boolean>> denied(String pseudonym, DocumentKey key) {
+        if (!stateRights) {
+            return Optional.empty();
+        }
+        String documentPath = Objects.requireNonNull(layout.document(key.id()).value(),
+                "a key holds a valid name segment");
+        FormsResult<String> state;
+        try {
+            state = TransitionStep.readState(codec, clone.read(branchOf(key), documentPath), documentPath, kind.id(),
+                    workflow.initialState());
+        } catch (ReadFailure e) {
+            return Optional.of(FormsResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
+                    "read: " + e.getCause().getClass().getSimpleName()))));
+        }
+        if (!state.isOk()) {
+            return Optional.of(new FormsResult<>(state.outcome(), null, state.detail()));
+        }
+        return gate.refusal(pseudonym, key, null, workflow.right(Objects.requireNonNull(state.value())).orElse(null));
     }
 
     /**

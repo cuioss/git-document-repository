@@ -37,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -65,6 +66,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -109,12 +112,20 @@ class IdentityTrailersTest {
     }
 
     private static String append(String message, String pseudonym, List<Trailer> trailers, boolean verified) {
-        return value(IdentityTrailers.append(message, pseudonym, trailers, verified));
+        return value(IdentityTrailers.append(message, pseudonym,
+                new IdentityTrailers.Checked(trailers, verified, null)));
     }
 
     private static String append(String message, String pseudonym, List<Trailer> trailers, boolean verified,
             String sourceCommit) {
-        return value(IdentityTrailers.append(message, pseudonym, trailers, verified, sourceCommit));
+        return value(IdentityTrailers.append(message, pseudonym,
+                new IdentityTrailers.Checked(trailers, verified, null), sourceCommit));
+    }
+
+    /** The trailer of an operation: one of the two reserved keys with a generated value. */
+    private static Trailer operation() {
+        return new Trailer(Generators.fixedValues(Attestation.TRANSITION, Attestation.STAGE).next(),
+                word() + "." + word());
     }
 
     private static String objectId() {
@@ -189,7 +200,8 @@ class IdentityTrailersTest {
         void invalidPseudonym() {
             var pseudonym = word() + "\n" + word();
 
-            var result = IdentityTrailers.append(word(), pseudonym, trailers(), false);
+            var result = IdentityTrailers.append(word(), pseudonym,
+                    new IdentityTrailers.Checked(trailers(), false, null));
 
             assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "pseudonym: invalid"), result, "malformed");
         }
@@ -212,13 +224,31 @@ class IdentityTrailersTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-13: the trailer of an operation follows Actor, before the attestation")
+        void operationAfterActor() {
+            var message = word();
+            var pseudonym = pseudonym();
+            var trailers = trailers();
+            var operation = operation();
+            var source = objectId();
+
+            var composed = value(IdentityTrailers.append(message, pseudonym,
+                    new IdentityTrailers.Checked(trailers, true, operation), source));
+
+            assertEquals(message + "\n\nActor: " + pseudonym + "\n" + operation.key() + ": " + operation.value() + "\n"
+                    + block(trailers) + "Identity-Verification: performed\nSource-Commit: " + source + "\n", composed,
+                    "Actor, the operation, the attestation, the evidence, the source commit");
+        }
+
+        @Test
         @DisplayName("GDR-STORE-13: a save commit, without a source commit, carries no Source-Commit")
         void noSourceCommitOnSave() {
             var message = word();
             var pseudonym = pseudonym();
             var trailers = trailers();
 
-            var composed = value(IdentityTrailers.append(message, pseudonym, trailers, true, null));
+            var composed = value(IdentityTrailers.append(message, pseudonym,
+                    new IdentityTrailers.Checked(trailers, true, null), null));
 
             assertAll(
                     () -> assertFalse(composed.contains("Source-Commit"), () -> "no Source-Commit: " + composed),
@@ -232,8 +262,9 @@ class IdentityTrailersTest {
     class Checking {
 
         @ParameterizedTest(name = "key {0}")
-        @ValueSource(strings = {"Actor", "identity-verification", "Source-Commit", "source-commit", "SOURCE-COMMIT"})
-        @DisplayName("GDR-STORE-13: Actor, Identity-Verification and Source-Commit are reserved in any case")
+        @ValueSource(strings = {"Actor", "identity-verification", "Source-Commit", "source-commit", "SOURCE-COMMIT",
+                "Transition", "transition", "Stage", "STAGE"})
+        @DisplayName("GDR-STORE-13: Actor, Transition, Stage, Identity-Verification and Source-Commit are reserved in any case")
         void reserved(String key) {
             var result = IdentityTrailers.check(List.of(new Trailer("Example-Key", word()), new Trailer(key, word())));
 
@@ -374,6 +405,84 @@ class IdentityTrailersTest {
             assertAll(
                     () -> assertEquals(trailers, checked.trailers(), "the trailers of the marked attestation"),
                     () -> assertTrue(checked.verified(), "marked"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: an attestation that names an operation is read with it, marked as verified or not")
+        void readsOperation() {
+            var trailers = trailers();
+            var operation = operation();
+            Attestation attestation = () -> trailers;
+
+            var outside = value(IdentityTrailers.read(
+                    Attestation.operation(Attestation.verified(attestation), operation), List.of()));
+            var inside = value(IdentityTrailers.read(
+                    Attestation.verified(Attestation.operation(attestation, operation)), List.of()));
+            var unmarked = value(IdentityTrailers.read(Attestation.operation(attestation, operation), List.of()));
+
+            assertAll(
+                    () -> assertEquals(new IdentityTrailers.Checked(trailers, true, operation), outside,
+                            "the operation around the mark"),
+                    () -> assertEquals(new IdentityTrailers.Checked(trailers, true, operation), inside,
+                            "the mark around the operation"),
+                    () -> assertEquals(new IdentityTrailers.Checked(trailers, false, operation), unmarked,
+                            "an operation alone marks nothing as verified"),
+                    () -> assertEquals(trailers, Attestation.operation(attestation, operation).trailers(),
+                            "the trailers of the attestation itself stay without the operation"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: of two operations around one attestation the outer one is read")
+        void outerOperationWins() {
+            var trailers = trailers();
+            var inner = operation();
+            var outer = new Trailer(Attestation.STAGE, word() + " " + word());
+            Attestation attestation = () -> trailers;
+
+            var checked = value(IdentityTrailers.read(
+                    Attestation.operation(Attestation.operation(attestation, inner), outer), List.of()));
+
+            assertEquals(outer, checked.operation(), "the outer operation");
+        }
+
+        static Stream<Arguments> refusedOperations() {
+            return Stream.of(
+                    Arguments.of(new Trailer("Example-Key", word()), "key no operation key"),
+                    Arguments.of(new Trailer("transition", word()), "key no operation key"),
+                    Arguments.of(new Trailer(Attestation.TRANSITION, " "), "value blank"),
+                    Arguments.of(new Trailer(Attestation.TRANSITION, word() + "\n" + word()), "value not on one line"),
+                    Arguments.of(new Trailer(Attestation.STAGE, word() + "\u0007"), "value control character"),
+                    Arguments.of(new Trailer(Attestation.STAGE, "x".repeat(IdentityTrailers.MAX_VALUE_LENGTH + 1)),
+                            "value too long"));
+        }
+
+        @ParameterizedTest(name = "{1}")
+        @MethodSource("refusedOperations")
+        @DisplayName("GDR-STORE-13: the trailer of an operation outside its form is MALFORMED, naming the rule only")
+        void operationRefused(Trailer operation, String rule) {
+            int[] calls = {0};
+            Attestation attestation = () -> {
+                calls[0]++;
+                return trailers();
+            };
+
+            var result = IdentityTrailers.read(Attestation.operation(attestation, operation), List.of());
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "attestation: operation: " + rule),
+                            result, "refused with the rule"),
+                    () -> assertEquals(0, calls[0], "refused before the attestation is read"));
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: an operation needs an attestation and a trailer")
+        void operationArguments() {
+            var operation = operation();
+            var attestation = Attestation.empty();
+
+            assertAll(
+                    () -> assertThrows(NullPointerException.class, () -> Attestation.operation(null, operation)),
+                    () -> assertThrows(NullPointerException.class, () -> Attestation.operation(attestation, null)));
         }
 
         @Test
@@ -547,6 +656,57 @@ class IdentityTrailersTest {
                                 }
                             });
                 }
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-13: an attestation that names an operation puts its trailer after Actor on save and finalize")
+        void operationOnSaveAndFinalize(@Remote LocalRemote remote) throws Exception {
+            var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
+                    Ulid.next()));
+            commit(remote.repository(), StoreReferences.target(key), word());
+            var author = new Author(pseudonym(), null);
+            var trailers = trailers();
+            var operation = operation();
+            var attestation = Attestation.operation(value(Attestation.of(trailers.toArray(Trailer[]::new))), operation);
+            var refused = Attestation.operation(attestation, new Trailer(Attestation.TRANSITION, " "));
+            var saveMessage = word();
+            var gitDir = temp.resolve(word() + ".git");
+            var user = new TechnicalUser(word(), null, new UsernamePasswordCredentialsProvider(word(), word()));
+            var storeRepository = new StoreRepository(word(), remote.uri().toString(), word(), null);
+            var persons = new TestPersonDirectory();
+            var caller = persons.caller(author);
+            var identity = new IdentityTrailers.Checked(trailers, false, operation);
+
+            try (var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
+                         new StoreProviders(TestKeys.ed25519().source(), persons, null),
+                         new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(time(), ZoneOffset.UTC)))) {
+                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(word() + "x",
+                        word().getBytes(StandardCharsets.UTF_8))), word()));
+                var tipBefore = remote.repository().resolve(StoreReferences.target(key));
+                var notSaved = writer.save(caller, refused, key, Map.of(), saveMessage);
+                var tipAfterRefusal = remote.repository().resolve(StoreReferences.target(key));
+                var saved = assertInstanceOf(SaveResult.Saved.class,
+                        writer.save(caller, attestation, key, Map.of(), saveMessage));
+                var notFinalized = writer.finalizeVersion(caller, refused, key);
+                var version = value(writer.finalizeVersion(caller, attestation, key));
+
+                var save = parse(remote.repository(), saved.commitId());
+                var finalized = parse(remote.repository(), version.commitId());
+                assertAll(
+                        () -> assertEquals(SaveResult.NotSaved.of(StoreResult.of(StoreOutcome.MALFORMED,
+                                "attestation: operation: value blank")), notSaved, "a blank operation ends the save"),
+                        () -> assertEquals(tipBefore, tipAfterRefusal, "the refused save wrote nothing"),
+                        () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "attestation: operation: value blank"),
+                                notFinalized, "a blank operation ends the finalize"),
+                        () -> assertEquals(value(IdentityTrailers.append(saveMessage, author.pseudonym(), identity)),
+                                save.getFullMessage(), "the operation after Actor of the save"),
+                        () -> assertEquals(value(IdentityTrailers.append(
+                                "Finalize " + key.collection().name() + "/" + key.id() + " v1", author.pseudonym(),
+                                identity, saved.commitId())), finalized.getFullMessage(),
+                                "the operation after Actor of the version commit, Source-Commit last"),
+                        () -> assertTrue(save.getFullMessage().contains("\nActor: " + author.pseudonym() + "\n"
+                                + operation.key() + ": " + operation.value() + "\n"), "directly after Actor"));
             }
         }
 

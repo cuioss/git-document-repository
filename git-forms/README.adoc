@@ -26,6 +26,7 @@ exception.
 `git-forms` is no user interface, person directory or catalog:
 
 * It never checks an identity itself; it calls the application's `IdentityVerifier`.
+* It never decides a right; a workflow declares rights as names, and it asks the application's `AccessCheck`.
 * It resolves a catalog link through the `CatalogResolver` the application passes, for example the catalogs of
   `git-directory`.
 * It checks a newly entered person field against the `PersonDirectory` of `git-store` that the transitions take,
@@ -66,7 +67,7 @@ xref:doc/usage.adoc#_setup[Using `git-forms`, Setup].
 |`OutputCheck` |Compares committed with regenerated output
 |`VerifyOutput` |The CI main class of the output check
 |`ListDocuments` |The main class that lists the documents and entries of a repository
-|`Workflow` |States, transitions, deadlines and stages; the default workflow
+|`Workflow` |States, transitions, deadlines and stages of one workflow file; the default workflow
 |`Transition` |One transition of a workflow
 |`Mechanism` |The store mechanism of a transition: `intermediate-save`, `save` or `finalize`
 |`Stage` |A stage within a document, over one split part
@@ -77,6 +78,11 @@ xref:doc/usage.adoc#_setup[Using `git-forms`, Setup].
 |`Condition` |The one condition language
 |`DocumentTransitions` |Runs transitions and stage operations over `StoreWriter`, taking a `PersonDirectory` for the
 person fields; nests `Definition`, built by `Definition.of`, `Change` and `Result`
+|`PossibleTransitions` |What a user may do with a document in its current state, the answer of
+`DocumentTransitions.possible`
+|`AccessCheck` |The application's decision about a right a workflow declares
+|`AccessRequest` |What the access check decides on: pseudonym, document and right
+|`AccessResult` |`GRANTED`, `DENIED` or `UNAVAILABLE`
 |`IdentityVerifier` |The application's identity check per transition
 |`VerificationRequest` |What the verifier decides on
 |`VerificationResult` |`VERIFIED`, `NOT_VERIFIED` or `UNAVAILABLE`

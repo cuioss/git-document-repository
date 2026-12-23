@@ -167,11 +167,22 @@ together. Output: `DocumentTemplate`, `OutputCheck` and the main class `VerifyOu
 `ListDocuments [--names] <git-dir> <configuration-dir> <alias>` lists the documents and entries of a repository, one
 tab-separated line each (key, creation time in UTC, kind, state, name); it writes nothing and prints a name only with
 `--names` (GDR-FORMS-16). Both main classes read their files through the package-private `LocalFiles`.
-Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `LinkTargets` and `CatalogResolver` for
-the link fields (each a `TypedLink` of `git-store`; a text of neither form is `INVALID` at its field), and
-`RunningNumbers`. `DocumentTransitions` runs a transition or a stage operation over
-`StoreWriter`, on a `Definition` built by `Definition.of`, which returns a stage that does not match the schema or the
-template as `MALFORMED`. Every save checks a newly entered field of the format `gdr-person` for a current member of the
+Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `AccessCheck`, `LinkTargets` and
+`CatalogResolver` for the link fields (each a `TypedLink` of `git-store`; a text of neither form is `INVALID` at its
+field), and `RunningNumbers`. One workflow file serves the library and the application (ADR 0016): a transition has an
+`id` (one starting with `gdr-` is `MALFORMED`), `initial` names the initial state, `step-up` requires identity
+verification, a transition without `mechanism` is a `finalize` into a state marked `finalized: true` and a `save`
+otherwise, a state may carry `notify: <team>/<role>` (`Workflow.notify`, never interpreted), a key starting with `x-`
+is the application's and every other unknown key is `MALFORMED`. A `right` on a transition, a stage operation or a
+state is a name the application's `AccessCheck` decides, asked before the verifier and before anything is written
+(`ACCESS_DENIED`; `UNAVAILABLE` passed on; a workflow with a right is refused without a check); the right of a state
+is asked for a call with edits and by `Attachments.attach` and `detach`. `DocumentTransitions` runs a transition or a
+stage operation over `StoreWriter`, on a `Definition` built by `Definition.of`, which returns a stage that does not
+match the schema or the template as `MALFORMED`; its `possible(caller, key)` answers the transitions of the current
+state with whether the caller holds their rights (`PossibleTransitions`), and its save and version commits carry the
+trailer `Transition: <id>` or `Stage: <stage> complete|reopen` after `Actor`, both keys reserved by `git-store`.
+`OutputCheck.check` of a kind with a template refuses a document that records another kind (`MALFORMED`); a kind
+without a template is checked for nothing, and `VerifyOutput` is the one read that does not compare the kind. Every save checks a newly entered field of the format `gdr-person` for a current member of the
 `PersonDirectory` the transitions take (GDR-FORMS-13). `perform`, `complete` and `reopen` each have an overload taking
 a `SaveReceipt`, which holds the commit, the version of a completed finalize and the key of an allocated running
 number also when a callback throws after the push; a callback that throws on the save before a finalize leaves the

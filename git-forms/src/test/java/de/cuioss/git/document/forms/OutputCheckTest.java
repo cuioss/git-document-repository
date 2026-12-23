@@ -403,6 +403,70 @@ class OutputCheckTest {
                         () -> new OutputCheck(numbered, schema, template)));
     }
 
+    /** A per-document kind of the test collection with a generated id. */
+    private static Kind kindOf(String id) {
+        return new Kind(id, "register", COLLECTION, "schemas/item.schema.json", "templates/item.adoc.tpl",
+                "workflows/approval.yaml", null);
+    }
+
+    /** The committed files of a document whose file records a kind under the reserved key. */
+    private static Map<String, byte[]> recording(Document document, String recorded) {
+        Map<String, byte[]> files = new TreeMap<>(document.files(document.output()));
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
+        data.put("title", document.title());
+        data.put("owner", document.owner());
+        Map<String, @Nullable Object> block = new LinkedHashMap<>();
+        block.put(Reserved.KIND_KEY, recorded);
+        data.put(Reserved.KEY, block);
+        files.put(document.directory() + DocumentLayout.DOCUMENT_FILE, new YamlDocumentCodec(schema()).encode(data));
+        return files;
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-15: a document that records another kind is MALFORMED, naming neither kind")
+    void otherKindRecorded(@InMemory Repository repository) throws Exception {
+        var document = Document.generate();
+        String kind = word();
+        String recorded = word();
+        commit(repository, recording(document, recorded));
+
+        var result = check(kindOf(kind)).check(repository, BRANCH);
+
+        String detail = String.valueOf(result.detail());
+        assertAll(
+                () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                                document.directory() + DocumentLayout.DOCUMENT_FILE + ": gdr.kind: not the kind of the collection")),
+                        result, "refused at the path of the file, with the rule"),
+                () -> assertFalse(detail.contains(kind), "not the kind of the collection"),
+                () -> assertFalse(detail.contains(recorded), "not the recorded kind"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-15: a document that records the kind of its collection is checked")
+    void sameKindRecorded(@InMemory Repository repository) throws Exception {
+        var document = Document.generate();
+        String kind = word();
+        commit(repository, recording(document, kind));
+
+        var result = check(kindOf(kind)).check(repository, BRANCH);
+
+        assertEquals(FormsResult.ok(List.of(document.outputPath())), result, "the output checked and matching");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-15: a document without a recorded kind is checked as a document of its collection")
+    void noKindRecorded(@InMemory Repository repository) throws Exception {
+        var matching = Document.generate();
+        var edited = Document.generate();
+        Map<String, byte[]> files = new TreeMap<>(matching.files(matching.output()));
+        files.putAll(edited.files(edited.output() + word()));
+        commit(repository, files);
+
+        var result = check(kindOf(word())).check(repository, BRANCH);
+
+        assertMismatch(edited, result);
+    }
+
     private static void assertMismatch(Document document, FormsResult<List<String>> result) {
         assertAll(
                 () -> assertEquals(FormsResult.of(FormsOutcome.MISMATCH, "output mismatch: " + document.outputPath()),

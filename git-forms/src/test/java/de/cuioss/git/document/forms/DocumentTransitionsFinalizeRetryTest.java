@@ -325,9 +325,9 @@ class DocumentTransitionsFinalizeRetryTest {
     private static final String SAVE_TO_FINALIZED_STATE = """
             states: [draft, review, approved]
             transitions:
-              - { name: submit,   from: draft,  to: review,   mechanism: save }
-              - { name: shortcut, from: draft,  to: approved, mechanism: save }
-              - { name: approve,  from: review, to: approved, mechanism: finalize }
+              - { id: submit,   from: draft,  to: review,   mechanism: save }
+              - { id: shortcut, from: draft,  to: approved, mechanism: save }
+              - { id: approve,  from: review, to: approved, mechanism: finalize }
             """;
 
     @Test
@@ -397,9 +397,9 @@ class DocumentTransitionsFinalizeRetryTest {
     private static final String SAVE_IN_APPROVED = """
             states: [draft, review, approved]
             transitions:
-              - { name: submit,  from: draft,    to: review,   mechanism: save }
-              - { name: approve, from: review,   to: approved, mechanism: finalize }
-              - { name: amend,   from: approved, to: approved, mechanism: save }
+              - { id: submit,  from: draft,    to: review,   mechanism: save }
+              - { id: approve, from: review,   to: approved, mechanism: finalize }
+              - { id: amend,   from: approved, to: approved, mechanism: save }
             """;
 
     /** The file of the split part {@code details} of a document, relative to its directory. */
@@ -510,7 +510,7 @@ class DocumentTransitionsFinalizeRetryTest {
     private static final String FINALIZE_FIRST = """
             states: [draft, approved]
             transitions:
-              - { name: approve, from: draft, to: approved, mechanism: finalize }
+              - { id: approve, from: draft, to: approved, mechanism: finalize }
             """;
 
     @Test

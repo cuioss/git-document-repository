@@ -377,8 +377,11 @@ Attestation attestation = Objects.requireNonNull(Attestation.of(new Trailer("Exa
 
 Source: `ExplicitSaveTest`, constants `TRAILERS` and `ATTESTATION`. Every save and finalize takes an `Attestation`,
 whose trailers follow the trailer `Actor` verbatim. `Attestation.empty()` carries none;
-`Attestation.verified(attestation)` adds `Identity-Verification: performed`. Every value stays in the history for
-good, so what an attestation holds is the application's duty.
+`Attestation.verified(attestation)` adds `Identity-Verification: performed`, and
+`Attestation.operation(attestation, new Trailer(Attestation.TRANSITION, id))` writes the trailer of an operation
+directly after `Actor`. The keys `Actor`, `Transition`, `Stage`, `Identity-Verification` and `Source-Commit` are
+reserved: an attestation that uses one is `MALFORMED`. Every value stays in the history for good, so what an
+attestation holds is the application's duty.
 
 === Finalize a document into a version
 

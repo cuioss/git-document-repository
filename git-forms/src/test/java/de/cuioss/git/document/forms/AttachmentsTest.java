@@ -93,7 +93,7 @@ class AttachmentsTest {
     @TempDir
     Path temp;
 
-    private static Kind kind(@Nullable Long attachmentsMaxSize) {
+    static Kind kind(@Nullable Long attachmentsMaxSize) {
         return new Kind("item", "register", COLLECTION, "schemas/item.schema.json", "templates/item.adoc.tpl",
                 "workflows/approval.yaml", null, attachmentsMaxSize);
     }
@@ -108,7 +108,7 @@ class AttachmentsTest {
     }
 
     private static Attachments attachments(Fixture fixture) {
-        return new Attachments(fixture.writer(), kind(null), schema());
+        return new Attachments(fixture.writer(), kind(null), schema(), Workflow.defaultWorkflow(), null);
     }
 
     private static InputStream stream(byte[] content) {
@@ -343,7 +343,7 @@ class AttachmentsTest {
         var key = document();
         var unread = new Unread();
         try (var fixture = open(remote, 4L, null)) {
-            var attachments = new Attachments(fixture.writer(), kind(4L), schema());
+            var attachments = new Attachments(fixture.writer(), kind(4L), schema(), Workflow.defaultWorkflow(), null);
 
             var tooLarge = attachments.attach(AUTHOR, key, "a.pdf", PDF, unread, 5, "Attach");
             var atLimit = attachments.attach(AUTHOR, key, "a.pdf", PDF, stream(bytes("%PDF")), 4, "Attach");
@@ -365,7 +365,7 @@ class AttachmentsTest {
         var key = document();
         var unread = new Unread();
         try (var fixture = open(remote, 1_000L, 8L)) {
-            var raising = new Attachments(fixture.writer(), kind(1_000L), schema());
+            var raising = new Attachments(fixture.writer(), kind(1_000L), schema(), Workflow.defaultWorkflow(), null);
             var unlimited = attachments(fixture);
 
             var aboveStore = raising.attach(AUTHOR, key, "a.pdf", PDF, unread, 9, "Attach");

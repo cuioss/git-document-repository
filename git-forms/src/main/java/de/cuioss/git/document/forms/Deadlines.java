@@ -467,8 +467,8 @@ public final class Deadlines {
      * {@code field} rules of the workflow name and the positions of the deadlines whose {@code when} does not hold,
      * nothing else.
      *
-     * @param state      the current state, or {@code null} when the file cannot be decoded or its {@code gdr.state}
-     *                   is no string
+     * @param state      the current state, or {@code null} when the file cannot be decoded, records another kind than
+     *                   the kind of its collection (GDR-FORMS-15) or its {@code gdr.state} is no string
      * @param fields     the string value of every field a {@code field} rule names that the document holds as a string
      * @param notHolding the positions in {@link Workflow#deadlines()}, counted from 0, of the deadlines whose condition
      *                   does not hold for the document, which give it no deadline (GDR-FORMS-6)

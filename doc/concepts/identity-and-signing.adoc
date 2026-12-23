@@ -48,14 +48,18 @@ application's attestation are trailers, so they are signed
 Update data/section-a.yaml
 
 Actor: p-01J8Z3K4M5N6P7Q8R9S0T1V2W3 <1>
-Login-Source: https://login.example <2>
+Transition: approve <2>
+Login-Source: https://login.example <3>
 Login-Time: 2026-11-12T14:03:11Z
-Identity-Verification: performed <3>
+Identity-Verification: performed <4>
 ----
 <1> The pseudonym from the person directory, written by the store.
-<2> The application's attestation, here two example keys, written verbatim and in order; the libraries check only
+<2> The transition of the workflow the commit belongs to, named by `git-forms` and written by the store; a stage
+    operation gives `Stage: <stage> complete` or `Stage: <stage> reopen` instead
+    (xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
+<3> The application's attestation, here two example keys, written verbatim and in order; the libraries check only
     their syntax.
-<3> Present only after the application's verifier confirmed the user for this transition (see
+<4> Present only after the application's verifier confirmed the user for this transition (see
     <<_identity_verification>>).
 
 The application defines and documents the trailer keys and what an auditor reads from them. A repository can require
@@ -94,14 +98,16 @@ A transition can require *identity verification*: the application's decision tha
 attestation says, for example after a renewed sign-in. Every commit is signed the same way; verification raises the
 confidence in the identity behind an approval.
 
-The workflow declares it per transition (`verify-identity`, see
+The workflow declares it per transition (`step-up`, see
 xref:schema-driven-documents.adoc#_workflow[Schema-Driven Documents]). By default every finalize, and so every
 approval, requires it and nothing else does. A workflow may exempt a finalize or require it for a save, such as the
 submission into review; never for an intermediate save, which is automatic and never pushed
 (xref:../requirements/git-forms.adoc#GDR-FORMS-7[GDR-FORMS-7]).
 
-`git-forms` calls the application's verifier once per such transition, before anything is written. The answer is
-verified, not verified, or undecided; only a verified transition runs, and undecided never counts as not verified.
+`git-forms` calls the application's verifier once per such transition, after the access check for the rights the
+workflow declares (xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]) and before anything is written. The
+answer is verified, not verified, or undecided; only a verified transition runs, and undecided never counts as not
+verified.
 The libraries enforce _that_ a verification ran, never _what_ was verified: no method, level or age
 (xref:../adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
 A workflow requiring verification cannot run without a verifier, so "no verification" is always a verifier the
