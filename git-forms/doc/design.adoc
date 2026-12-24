@@ -3129,8 +3129,8 @@ guarded transition, and `VerifyFourEyes` would report nothing. Such a call is re
 detail `distinct-from: the save changed nothing, so it records no performer` (the owner's decision of 2026-12-24),
 whether the store called no step or the step wrote the tree the tip holds already (`TransitionGuards.mustBeRecorded`,
 `TransitionStep.wrote`): the commit such a save returns is the tip, and another person may have written it. Nothing is
-saved, and a passed `SaveReceipt` holds no commit. Only a self-loop can end this way: every other transition changes
-`gdr.state`. With a change the transition is performed, also when the change
+saved, and a passed `SaveReceipt` holds no commit. The store has settled the draft, which held nothing the branch lacks; a
+newer draft written meanwhile is kept. Only a self-loop can end this way: every other transition changes `gdr.state`. With a change the transition is performed, also when the change
 is a stale output the call regenerates; when another call regenerates it first, this one is refused. So is a retry of a
 call whose first save was pushed although its answer was lost: that commit stands and names the performer. A listed
 `finalize` is not refused: it ends in a version, and the rule counts since the last one.
