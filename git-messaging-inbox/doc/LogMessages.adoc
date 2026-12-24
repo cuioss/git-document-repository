@@ -1,0 +1,60 @@
+= Log Messages for git-messaging-inbox
+:toc: left
+:toclevels: 2
+
+== Overview
+
+The log-message catalogue of `git-messaging-inbox` (xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The
+messages are declared in `de.cuioss.git.document.messaging.inbox.GitMessagingInboxLogMessages`.
+
+* Every message at level INFO, WARN or ERROR carries a stable identifier `GIT_MESSAGING_INBOX-<identifier>`, rendered
+  by `LogRecord#resolveIdentifierString()` without leading zeros.
+* The identifiers follow the CUI `LogRecord` ranges: INFO 1-99, WARN 100-199, ERROR 200-299.
+* The module logs no debug or trace message.
+
+No message carries anything xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] forbids. A message names a
+count, a period, an outcome or the fixed detail of a refusal, never a subject, a text, a link, a pseudonym or the id of
+a message.
+
+== INFO Level (1-99)
+
+[cols="1,1,2,2", options="header"]
+|===
+|ID |Component |Message |Description
+|GIT_MESSAGING_INBOX-1 |GIT_MESSAGING_INBOX |Opened the inbox, done messages are kept for %s
+|Logged when `Inbox.open` built the inbox: the retention in force
+(xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-4[GDR-INBOX-4]).
+|GIT_MESSAGING_INBOX-2 |GIT_MESSAGING_INBOX |Removed %s done messages after their retention
+|Logged at the end of every run of `Inbox.expire` that reached the messages: the number removed, also when an inbox
+could not be written.
+|GIT_MESSAGING_INBOX-3 |GIT_MESSAGING_INBOX |Erased the inbox of one person: %s messages removed
+|Logged when `Inbox.erase` succeeded
+(xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-5[GDR-INBOX-5]): the number of files removed, `0` for a
+person without messages.
+|GIT_MESSAGING_INBOX-4 |GIT_MESSAGING_INBOX |Carried %s open messages of %s inboxes into the new repository
+|Logged when `Inbox.carryOpen` succeeded
+(xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-8[GDR-INBOX-8]): what this call wrote, without the
+inboxes an earlier call had carried.
+|===
+
+== WARN Level (100-199)
+
+[cols="1,1,2,2", options="header"]
+|===
+|ID |Component |Message |Description
+|GIT_MESSAGING_INBOX-100 |GIT_MESSAGING_INBOX |Refused to open the inbox: %s
+|Logged when `Inbox.open` refused the configuration or could not open its index: the detail, which names the
+configuration key or is that of the store.
+|GIT_MESSAGING_INBOX-101 |GIT_MESSAGING_INBOX |Could not discard the draft of an inbox write that was not saved: %s
+|Logged when a write was not saved and discarding its draft failed as well: the outcome of the discard. No later write
+uses the draft; the draft expiry of the store deletes it.
+|GIT_MESSAGING_INBOX-102 |GIT_MESSAGING_INBOX |The retention kept the expired messages of one inbox: %s
+|Logged when `Inbox.expire` could not save one inbox: the outcome of the save. A later run removes the messages.
+|GIT_MESSAGING_INBOX-103 |GIT_MESSAGING_INBOX |The retention kept %s files that cannot be read as messages
+|Logged when `Inbox.expire` found such files: their number. Only `Inbox.erase` removes them, or a commit by hand.
+|===
+
+== ERROR Level (200-299)
+
+`git-messaging-inbox` logs no message at level ERROR: a failure is returned as an outcome or propagates as an exception
+to the caller.

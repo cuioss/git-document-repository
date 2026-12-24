@@ -33,10 +33,7 @@ released together and consumed separately.
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
 | `git-directory` | Catalogs of roles, teams, communication types and application entries with texts per language, a declared order and display attributes, tag catalogs, tags on catalog entries, the catalog search; the person directory `git` with first login, contacts, profile image, unique initials, tags, periodic confirmation, erasure and prefilled entries, reference resolution and the person search (optional) | `git-forms` |
 | `git-messaging` | Message model, the call `send` with one report per recipient and type, channel SPI, mapping of communication types to channels, fallback along `messaging.fallback`, link from `messaging.link-template` (optional) | `git-store` |
-| `git-messaging-inbox` (planned) | The channel `INTERNAL`: inbox per recipient in `persons`, done, retention, erase operation, tasks and due notifications of a workflow | `git-messaging`, `git-forms` (proposed) |
-
-The seven modules above `git-messaging-inbox` exist. `git-messaging-inbox` is planned: it has no directory and no
-code yet, and its design is in [`doc/concepts/messaging.adoc`](doc/concepts/messaging.adoc) and ADR 0014.
+| `git-messaging-inbox` | The channel `INTERNAL`: inbox per recipient in `persons`, done, retention, erase operation, carrying the open messages of a rotation, tasks and due notifications of a workflow (optional) | `git-messaging`, `git-forms` |
 
 ## Current state
 
@@ -125,7 +122,9 @@ given expected blob ids writes only onto the files its caller read (`CONFLICT` o
 `store.binaries.max-size` (default 16 MiB), a use may lower it and add a `BinaryCheck`; save and finalize copy every
 file by blob id. Anchoring:
 `anchor()`, `SignedAnchorProvider`, `VerifyAnchors`. `TypedLink` (`DocumentLink`, `CatalogLink`, `parse`) is the link
-value of the modules above the store; `git-forms` and `git-messaging` use it. A `SaveStep` returns edits, binaries and
+value of the modules above the store; `git-forms`, `git-messaging` and `git-messaging-inbox` use it. A
+`DocumentCollection` of the kind `PER_KEY` keeps one branch per readable key, `refs/heads/<collection>/<key>`, which
+starts empty and not at `main` (GDR-STORE-29). A `SaveStep` returns edits, binaries and
 moves (`SaveStep.Edits`); a move puts a file at another path by its blob id. An `IndexContributor` may leave a file
 unread (`reads(path)`), which the index then never opens. `PersonDirectory.entry` answers the
 passed-on `NOT_FOUND` for a pseudonym without an entry and `MALFORMED` for a text outside the provider's form; every
@@ -141,7 +140,7 @@ emits an operation's updates however it ends. A callback exception still propaga
 `SaveReceipt`, passed to an overload of `save` and `finalizeVersion`, holds the commit and the version a call wrote
 even when a contributor or listener throws; an index holds a contributor failure, of `contribute` or of `reads`, to
 its document, skips that document while its files and the commit of its source are unchanged (WARN `GIT_STORE-117`)
-and retries it once with every new commit of the source; a thread that holds the lock of the indexes never waits for the lock of a
+and retries it once with every new commit of the source, also when an earlier refresh ended at another document; a thread that holds the lock of the indexes never waits for the lock of a
 subscription, so a contributor and a listener that both call the writer cannot deadlock; a listener left
 uncalled receives the commit with a later save, finalize or fetch that moves a reference, also one made from within
 another listener's call, each other listener whose call an exception leaves and each newly failing document delaying it by at
@@ -294,8 +293,32 @@ sealed `Delivery`, an `Internal` with the sender's `Caller` and the `Attestation
 `External` with pseudonyms and one address for every other type, and returns a `ChannelResult` (`DELIVERED`, `FAILED`,
 `UNAVAILABLE` or a store outcome passed on). `send` catches nothing: an exception of a channel propagates, and a
 `SendReceipt`, passed to an overload of `send`, holds the reports known by then. The module ships no channel; the
-channel of `internal` is the planned `git-messaging-inbox`. No detail, log message or rendering carries a subject, a
+channel of `internal` is the `Inbox` of `git-messaging-inbox`. No detail, log message or rendering carries a subject, a
 text or an address. Details: [`git-messaging/README.adoc`](git-messaging/README.adoc).
+
+### `git-messaging-inbox`
+
+Package `de.cuioss.git.document.messaging.inbox`. No outcome list of its own: every call returns a `StoreResult`,
+`deliver` a `ChannelResult`; log messages `GitMessagingInboxLogMessages`. `Inbox` (channel id `inbox`) is opened over
+the writer of the `persons` repository and passed to `Messaging.open` as an instance (it is not provided to
+`ServiceLoader`). A message is the file `inbox/<recipient>/<ulid>.yaml` on the branch `refs/heads/inbox/<recipient>`,
+which starts empty; the collection `inbox` is of the kind `PER_KEY`. Every write goes through the package-private
+`InboxWrites`, which gives it a draft of its own under a new ULID and discards it unless the save succeeded, so no write
+carries what a failed one left. `Inbox` is the `Finder` of messages over `InboxQuery` (recipient, status, received after
+and before), oldest first, from a `StoreIndex` it owns: a stale index is `UNAVAILABLE`, a file that is no message fails
+the searches of its recipient as `MALFORMED` naming its id. `markDone` takes the blob id the caller read, serves the
+caller's own inbox only, and is `OK` without a write for a message already done. `expire(caller, attestation, now)`
+(`messaging.inbox.retention`, default `P90D`, counted from done; one save per inbox, open messages and unreadable files
+kept), `erase(caller, attestation, recipient)` and `carryOpen(caller, attestation, target)` (a rotation: one signed root
+commit per recipient with its open messages, repeatable, refused as a whole while a file cannot be read) are the
+application's to call; the module schedules nothing. The removals decide on every attempt from the files at the tip
+(package-private `Removal`). `WorkflowTasks` finds the documents whose state names a role with `notify`, with the holders
+of that role, over `TaskQuery`; `holders(kind, state)` gives the recipients of a request to finalize. `DueNotifications`
+finds over `DueQuery` (`since` excluded, `until` included) the unmet deadlines of the current state that became due in
+the window: at the due instant, or at the commit since which the deadline applies when that is later (package-private
+`DocumentHistory`, read in pages); a review interval at its latest occurrence. Both compute on every call and store
+nothing. No commit message, detail, log line or rendering carries a subject, a text or a link; the details and log lines
+of `git-store` name the branch, and with it the pseudonym of the recipient. Details: [`git-messaging-inbox/README.adoc`](git-messaging-inbox/README.adoc).
 
 ## Build checks
 
@@ -304,7 +327,7 @@ The full description is in [`git-core/doc/design.adoc`](git-core/doc/design.adoc
 - **Layering (GDR-GEN-1).** The `maven-enforcer-plugin` that `cui-parent-pom` binds runs three executions:
   - `module-layering` (root `pom.xml`) bans every dependency between modules outside the module graph. Each module
     appends its own edges: `git-store` → `git-core`; `git-forms`, `git-timestamp` and `git-messaging` → `git-store`;
-    `git-directory` → `git-forms`.
+    `git-directory` → `git-forms`; `git-messaging-inbox` → `git-messaging` and `git-forms`.
   - `consumer-isolation` (`git-core/pom.xml`) bans every compile or runtime artifact outside what a consumer of
     `git-core` alone receives. It filters optional dependencies.
   - `direct-dependency-isolation` (`git-core/pom.xml`) bans every declared compile or runtime dependency other than
@@ -321,6 +344,7 @@ The full description is in [`git-core/doc/design.adoc`](git-core/doc/design.adoc
 | `git-timestamp` | none: no reflection or resources of its own; cui-http 3.2 ships none and its package `de.cuioss.http.client.handler` needs none |
 | `git-directory` | none: no reflection or resources of its own; its schema resources are covered by `git-forms` |
 | `git-messaging` | none: no reflection or resources of its own; it provides no channel to `ServiceLoader` |
+| `git-messaging-inbox` | none: no reflection or resources of its own; its channel is passed as an instance |
 
 - **Exports.** Add an `exports` directive with the first public class of a package: javac rejects exporting a package
   that contains only `package-info.java`.
@@ -391,7 +415,8 @@ These follow the foundation code that moves here from its first client (see
   `cui-test-juli-logger` 2.1.4 is a `Collections.synchronizedList`, which guards a copy and not an iteration.
 - **Dependencies.**
   - Third-party dependencies stay out of the lower modules: a consumer of `git-core` alone pulls none of the
-    dependencies of `git-store`, `git-forms`, `git-timestamp`, `git-directory` or `git-messaging`.
+    dependencies of `git-store`, `git-forms`, `git-timestamp`, `git-directory`, `git-messaging` or
+    `git-messaging-inbox`.
   - **Never add a dependency without the owner's approval**, JGit included.
   - A new module adds its allowed edges to the `module-layering` rule in its own POM, one `<include>` per edge (see
     `git-store/pom.xml`).

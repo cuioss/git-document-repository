@@ -1,0 +1,426 @@
+= git-document-repository: `git-messaging-inbox` Design
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+`git-messaging-inbox` (module `de.cuioss.git.document.messaging.inbox`, optional) is the channel of the type `internal`
+with the inbox of each recipient, and the searches for the tasks and due notifications of the workflows. It implements
+<<GDR-INBOX-1>> to <<GDR-INBOX-8>>. It depends on `git-messaging` and `git-forms` and adds no third-party dependency.
+
+Rationale: xref:../../doc/concepts/messaging.adoc[Messaging] and xref:../../doc/adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014].
+Requirements: xref:../../doc/requirements/git-messaging-inbox.adoc[`git-messaging-inbox` Requirements]. Guides:
+xref:usage.adoc[Using `git-messaging-inbox`], xref:extending.adoc[Extending `git-messaging-inbox`].
+
+image::../../doc/resources/diagrams/messaging-inbox-life-cycle.svg["The life cycle of an inbox message: open after a send, done after the recipient marked it, removed by the retention, erased by the erase operation; a rotation carries the open messages only",align=center]
+
+[#decisions]
+== Decisions
+
+The owner decided four points on 2026-12-24, recorded as D30 to D33 of xref:../../doc/adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014]:
+
+[cols="1,4"]
+|===
+|Decision |Content
+
+|D30 |One draft per message: the key of a write holds the recipient and a ULID (<<GDR-INBOX-1>>).
+|D31 |The application calls the retention and the erasure, each with a caller and an attestation; the module schedules
+nothing (<<GDR-INBOX-4>>, <<GDR-INBOX-5>>).
+|D32 |A rotation gives each kept branch one signed root commit: `main` its current files, a recipient's branch its open
+messages (<<GDR-INBOX-8>>).
+|D33 |The due search covers the deadlines of the current state that are not met. A deadline whose due instant had passed
+when the document received it counts from that save (<<GDR-INBOX-7>>).
+|===
+
+The module settles the following points itself:
+
+* *The library entry of an unreadable file is empty, not absent.* A search then reports the file instead of leaving a
+  message out, and the retention can count it.
+* *A search returns the oldest message first*, by the instant it was received and then by id.
+* *Marking a done message done again is `OK`* and writes nothing. The recipient reached what the call asks for.
+* *A run of the retention goes on after one inbox failed.* It returns the first failure at its end. It stops only when
+  the remote cannot be reached or refuses the credentials, which every further inbox would meet as well.
+* *The channel is not provided to `ServiceLoader`.* It needs the application's writer, so the application passes the
+  instance to `Messaging.open`.
+
+[#GDR-INBOX-1]
+== GDR-INBOX-1: Inbox per Recipient in `persons`
+
+Requirement: xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-1[GDR-INBOX-1].
+
+=== Layout
+
+`Inbox.COLLECTION` is the collection `inbox` of the kind `PER_KEY`
+(xref:../../git-store/doc/design.adoc#GDR-STORE-29[`git-store`, GDR-STORE-29]). Its readable key is the pseudonym of
+the recipient:
+
+[cols="1,2"]
+|===
+|What |Where
+
+|the branch of a recipient |`refs/heads/inbox/<recipient>`, which starts empty and never holds a file of `main`
+|a message |the file `inbox/<recipient>/<ulid>.yaml` on that branch
+|the draft of a write |`refs/drafts/<author>/inbox/<recipient>/<ulid>`
+|===
+
+The application passes the writer of the `persons` repository to `Inbox.open`. There is no storage SPI.
+
+`Inbox.open` is `REFUSED` while the repository holds the branch `refs/heads/inbox`, which a numbered collection named
+`inbox` uses: Git cannot keep a branch below it.
+
+=== The message file
+
+`MessageFile` writes the canonical YAML of `YamlDocumentCodec`
+(xref:../../git-forms/doc/design.adoc[`git-forms` Design]) with these keys:
+
+[source,yaml]
+----
+subject: Please review
+text: "First line\nSecond line\n"
+sender: p-ben
+document:
+  repository: register
+  kind: note
+  id: 01JD0000000000000000000000
+  fragment: part
+link: "https://app.example/register/note/1"
+received: "2026-12-01T08:00:00Z"
+done: "2026-12-02T08:00:00.500Z"
+----
+
+Source: `MessageFileTest.isStable`.
+
+* *The recipient and the id* are those of the path, so the file does not repeat them.
+* *`document`* holds the components of the `TypedLink.DocumentLink`, not its text form. `fragment` is absent for a link
+  without one.
+* *`link`* is the link `git-messaging` filled when the message was sent. A later change of `messaging.link-template`
+  leaves it as it is.
+* *`received` and `done`* are instants with the precision of a millisecond. `done` is absent for an open message.
+* *A text with an unpaired surrogate* has no UTF-8 form. Such a body is refused as `FAILED` before anything is written.
+* *A body, a fragment or a filled link of more than 65,536 characters* is refused the same way, and a file that holds one
+  is no message. So the codec can always write and read a message, also with the key `done` added.
+
+A file with a missing or malformed key is no message, and neither is one with another suffix or in a directory of the
+id. The searches of its recipient report it (<<GDR-INBOX-2>>).
+
+=== The delivery
+
+`Inbox.deliver` takes a `Delivery.Internal`. It writes with the `Caller` and the `Attestation` of the delivery, so the
+commit names the sender as author, is signed and carries the attestation like every save.
+
+`InboxWrites` is the one place the module writes. Every write has a new ULID in its key, and with it a draft of its
+own:
+
+. It writes the draft with `StoreWriter.newDraft`.
+. It saves the draft with `StoreWriter.save`. Two senders to one recipient write different files, so the one that loses
+  the lease retries and both messages arrive.
+. It discards the draft unless the save succeeded, also when an exception ends the write.
+
+A later write therefore never carries the content of an earlier one, whether or not the discard succeeded. A discard
+that fails is logged as `GIT_MESSAGING_INBOX-101`, and the draft expiry of the store deletes the draft.
+
+*Limit.* A push whose connection breaks can end as `UNREACHABLE` or `FAILED` although the remote took it. The delivery
+is then reported as not made, and the message arrives with the next fetch.
+
+Tests: `InboxDeliveryTest` (commit, layout, content, concurrent senders, refusals, a failed delivery followed by
+another, the channel in a `Messaging`) and `MessageFileTest`.
+
+[#GDR-INBOX-2]
+== GDR-INBOX-2: Reading the Inbox
+
+Requirement: xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-2[GDR-INBOX-2].
+
+`Inbox` is a `Finder<InboxMessage, InboxQuery>`. `InboxQuery` names the recipient, and optionally the status (`OPEN`,
+`DONE`) and an instant the message was received after or before, both excluded.
+
+The inbox owns a `StoreIndex` over its collection. The index holds every message of every recipient in memory and
+follows every save and fetch of the writer. One search reads one published index:
+
+[cols="2,3"]
+|===
+|Case |Answer
+
+|the recipient has no branch |`OK`, empty
+|the index is stale (`StoreIndex.isStale()`) |`UNAVAILABLE`, `inbox: the index is stale`
+|the recipient is no pseudonym a branch can be named by |`MALFORMED`, `recipient: invalid`
+|a file of the recipient is no message |`MALFORMED`, `inbox: <ulid>: the file cannot be read as a message`
+|===
+
+A search never returns a partial list. A file that is no message fails the searches of its own recipient only.
+
+Test: `InboxQueryTest`.
+
+[#GDR-INBOX-3]
+== GDR-INBOX-3: Marking a Message Done
+
+Requirement: xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-3[GDR-INBOX-3].
+
+`Inbox.markDone(caller, attestation, messageId, blobId)` resolves the pseudonym of the caller and looks into that
+person's inbox only. A message of another person is `NOT_FOUND`. A message the clone does not hold is looked for once
+more after a fetch.
+
+The save puts the file with the key `done` and names the blob id the caller read
+(xref:../../git-store/doc/design.adoc#GDR-STORE-5[`git-store`, GDR-STORE-5]). A file that is gone or has changed at the
+tip of an attempt is a conflict, so a removed message is never written again.
+
+[cols="2,3"]
+|===
+|State of the message |Answer
+
+|open, with the blob id the caller names |the message as it is done
+|done, also by another device while this call ran |`OK` with the message as it is; its first instant stays, nothing is
+written
+|removed or changed since the caller read it |passed-on `CONFLICT`, `message: changed since it was read`
+|not in the inbox of the caller |passed-on `NOT_FOUND`, `message: not in the inbox`
+|not found, or found done, while the index is stale |`UNAVAILABLE`, `inbox: the index is stale`
+|not found while the store holds the inbox back |`REFUSED`, `inbox: the store holds a branch back`
+|===
+
+The write has a draft of its own like every write, so a later save never carries a mark that failed.
+
+Test: `InboxDoneTest`, with two clones of one remote as two devices of a person.
+
+[#GDR-INBOX-4]
+== GDR-INBOX-4: Retention
+
+Requirement: xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-4[GDR-INBOX-4].
+
+`InboxConfiguration` reads `messaging.inbox.retention`, an ISO 8601 period such as `P90D`, the default. A zero period
+and one with a negative part are `MALFORMED`. Every other key of the section `messaging.inbox` is ignored.
+
+`Inbox.expire(caller, attestation, now)` fetches and removes every message whose `done` instant plus the retention,
+added in UTC, is not after `now`. It makes one save per inbox that holds such a message. An open message is never
+removed, and neither is a file that is no message; those are counted in `GIT_MESSAGING_INBOX-103`. A retention that
+leaves the range of the calendar never ends.
+
+A run over a stale index removes what the index knows and returns `UNAVAILABLE`, since an expired message may be left.
+While the store holds an inbox back (xref:../../git-store/doc/design.adoc#GDR-STORE-26[`git-store`, GDR-STORE-26]), the
+clone does not show its newest messages, so the run returns `REFUSED` in the same way.
+
+=== The removal
+
+`Removal` is a `SaveStep`, so it decides on every attempt from the files at the tip of that attempt:
+
+* The draft puts an empty marker at the path of its own key, which no other write uses.
+* The step deletes the marker and every file it was asked to remove that is still there with the same blob id.
+
+The save therefore never conflicts with a message that arrives or is marked done meanwhile. When another instance
+removed the messages first, the tree equals that of the tip and no commit is made.
+
+Test: `InboxRemovalTest`.
+
+[#GDR-INBOX-5]
+== GDR-INBOX-5: Erasing a Person's Messages
+
+Requirement: xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-5[GDR-INBOX-5].
+
+`Inbox.erase(caller, attestation, recipient)` fetches and removes every file of the recipient's branch in one save,
+with the `Removal` of <<GDR-INBOX-4>>. It removes what cannot be read as a message too. The branch stays, without
+files. A person without a branch or without files is `OK` with `0`. An inbox the store holds back is `REFUSED`: its
+messages are on the remote although the clone does not show them.
+
+The operation asks the person directory for the caller only, never for the recipient, whose entry is erased by then.
+The application calls it after the erasure in the person directory, once every sending instance has taken that up and
+every running send has returned (xref:usage.adoc#_erase_a_persons_messages[Using `git-messaging-inbox`]). A message
+saved after the call stays.
+
+The history of the branch keeps the messages until the repository is rotated (<<GDR-INBOX-8>>).
+
+Test: `InboxRemovalTest`.
+
+[#GDR-INBOX-6]
+== GDR-INBOX-6: Tasks from Workflows
+
+Requirement: xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-6[GDR-INBOX-6].
+
+`WorkflowTasks` is a `Finder<WorkflowTask, TaskQuery>` over the definitions of kinds, the `StoreIndex` and the clone of
+one repository, and the active `PersonDirectory`.
+
+. For each kind whose workflow names a role with `notify`, it runs one document search
+  (xref:../../git-forms/doc/design.adoc#GDR-FORMS-11[`git-forms`, GDR-FORMS-11]). One search reads one published
+  index, so a document that moves between two states meanwhile is found in one of them.
+. It keeps the documents whose state names a role (`Workflow.notify`).
+. It asks `PersonDirectory.find` for the holders of each role once per call.
+
+A `WorkflowTask` holds the typed link and the key of the document, its state, the role and the holders. The matches
+come by collection and id. A task whose role nobody holds is returned by a search without a person, with no holders.
+
+A deadline and a stage are not read, so they create no task. Leaving the state ends the task with the next refresh of
+the index.
+
+`WorkflowTasks.holders(kind, state)` returns the holders of the role of a state as recipients of a request to finalize.
+The module knows no right and lists no holder of one.
+
+A stale index, also for a kind without `notify`, a document that cannot be decoded and a person directory that cannot answer give their own non-success,
+never a partial list.
+
+Test: `WorkflowTasksTest`.
+
+[#GDR-INBOX-7]
+== GDR-INBOX-7: Due Notifications
+
+Requirement: xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-7[GDR-INBOX-7].
+
+`DueNotifications` is a `Finder<DueNotification, DueQuery>`. `DueQuery` holds `since`, excluded, `until`, included, and
+optionally a kind. A window that ends before it starts is `MALFORMED`.
+
+The search starts from `DocumentQuery.withDueAtOrBefore(until)`: the deadlines of the current state of each document
+that are due by `until` and not met. For each it computes the instant the deadline *became due*, and reports those that
+lie in the window:
+
+[cols="2,3"]
+|===
+|Case |The deadline became due
+
+|it applied to the document before its due instant |at its due instant
+|it applied to the document only later, for example through a date already past |at the commit time of the save since
+which it applies
+|`review-interval` |at its latest occurrence by `until`; an earlier occurrence in the same window is not reported
+|===
+
+`DocumentHistory` finds that save. It reads the versions of the document from the indexed commit backwards, each into
+the entry the index would hold of it. The run of versions ends at the first one in another state, with the condition of
+the deadline not holding, with its `met-by` field set, or with another value of its date field. The commits are read in
+pages that double from 16, so a document with few versions costs few reads.
+
+A deadline that was met before the search ran, or whose document left its state, is not reported, whatever its due
+instant. An application that must notice each one searches more often than its deadlines are met.
+
+The search knows the commits the clone has received, and the commit time is the clock of the instance that saved. A save
+that arrives after the search with a commit time inside its window would fall into no window. The window must therefore
+end before the last fetch, with a margin (xref:usage.adoc#_notify_about_due_deadlines[Using `git-messaging-inbox`]).
+
+A document that cannot be decoded is `MALFORMED`, naming it. An earlier version that cannot be decoded is passed over by
+`DocumentHistory`: it neither ends the run of versions nor dates it, since a search made while it was the current one had
+no answer. A history that cannot be read is `UNAVAILABLE`.
+
+*Limit.* For the rules `within` and `review-interval` the document search itself reads the history of the state to find
+the due instant (xref:../../git-forms/doc/design.adoc#GDR-FORMS-6[`git-forms`, GDR-FORMS-6]). It answers `MALFORMED` for a
+version of that state it cannot read, before `DocumentHistory` is asked, and the due search passes that on.
+
+The matches and the commits their histories start at come from one published index. A match that was saved while the
+search ran is `UNAVAILABLE`, `documents: a match changed during the search`, and the application searches the window again.
+
+Nothing is stored about a notification, and the module sends none.
+
+Tests: `DueNotificationsTest` (each rule, windows, a condition that starts to hold, `met-by`, a state left and entered
+again, more versions than a page, a broken version, also within a state with a `within` deadline) and `DocumentHistoryTest` (a version saved after the search, a removed document).
+
+[#GDR-INBOX-8]
+== GDR-INBOX-8: Rotation of `persons`
+
+Requirement: xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-8[GDR-INBOX-8].
+
+`Inbox.carryOpen(caller, attestation, target)` writes the open messages into the repository of another writer. Each
+inbox with an open message becomes one save there. The branch starts empty in the new repository, so that save is a
+signed root commit holding the open messages and nothing else. Ids, contents and instants stay.
+
+* *It writes nothing when it cannot read everything.* A file that is no message may be an open one, so it refuses the
+  whole call as `MALFORMED`, naming the id.
+* *It writes nothing while the store holds an inbox back.* The clone would show a part of the messages only, so the call
+  is `REFUSED`.
+* *It can be repeated.* An inbox that has a branch in the new repository is left as it is. A call that ended early is
+  called again until it is `OK`.
+* *The caller is resolved by the directory of the target writer*, so the person entries are carried first.
+
+The rest of the rotation, the root commit of `main` and the new checkpoint chain, is not part of this module
+(xref:../../doc/requirements/general.adoc#GDR-GEN-8[GDR-GEN-8]).
+
+Test: `InboxRotationTest`.
+
+[#GDR-GEN-1]
+== GDR-GEN-1: Third-Party Dependencies of `git-messaging-inbox`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-1[GDR-GEN-1].
+
+Besides `org.jspecify:jspecify`, which every module declares
+(xref:../../git-core/doc/design.adoc#reactor-dependencies[`git-core`, Third-Party Dependencies of All Modules]),
+`git-messaging-inbox` declares `cui-java-tools` for `CuiLogger` and nothing else in compile scope. In test scope it
+declares `git-testing`, JUnit Jupiter, `cui-test-generator`, `cui-test-juli-logger`, EasyMock and ArchUnit; none reaches
+a consumer.
+
+Its edges to `git-messaging` and `git-forms` are the two `<include>` entries its POM adds to the enforcer rule
+`module-layering` (xref:../../git-core/doc/design.adoc#GDR-GEN-1[`git-core`, GDR-GEN-1]). It has no edge to
+`git-directory`. `DomainTermAbsenceTest` asserts that no public type carries a domain term.
+
+[#test-doubles]
+=== Test doubles
+
+`InboxFixtures.Persons` is an EasyMock mock of `PersonDirectory`
+(xref:../../doc/requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]). Two doubles are written by hand:
+
+* `InboxFixtures.Signing` signs with a real Ed25519 key, because the store checks its signatures. It runs an action
+  once before it signs, by which a test lets a second instance push between the attempt and the push of the first.
+* `InboxFixtures.TestClock` is a `Clock` a test moves.
+
+The tests run against the local remote of `git-testing` and need no network.
+
+[#GDR-GEN-4]
+== GDR-GEN-4: Logging in `git-messaging-inbox`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]. Shared design:
+xref:../../git-core/doc/design.adoc#GDR-GEN-4[`git-core`, GDR-GEN-4].
+
+The `LogRecord` holder is `GitMessagingInboxLogMessages`; its catalogue is xref:LogMessages.adoc[].
+`GitMessagingInboxLogMessagesTest` checks prefix, ranges and uniqueness by reflection. Each record is asserted where it
+is logged: 1 and 100 in `InboxOpenTest`, 2, 3, 102 and 103 in `InboxRemovalTest`, 4 in `InboxRotationTest` and 101 in
+`InboxSecretsTest`.
+
+[#GDR-NFR-3]
+== GDR-NFR-3: Secrets in `git-messaging-inbox`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3].
+
+The subject, the text and the link of a message are personal data. They lie in the message file and in the
+`InboxMessage` a search returns, and nowhere else:
+
+* the commit messages are fixed texts, such as `Deliver a message`;
+* a detail names a rule, or a message by its ULID;
+* `InboxMessage.toString()` renders the id and the status; `DueNotification.toString()` renders no due instant, which
+  may be a value of the document;
+* a log message of the module names a count, a period or an outcome.
+
+The pseudonym of the recipient is part of the branch name and the path, that of the author part of the commit, as in
+every save. The details and log messages of `git-store` name the branch, and with it the recipient's pseudonym
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-29[GDR-STORE-29]). The module passes such a detail on unchanged.
+
+Test: `InboxSecretsTest` sends marked secrets through delivering, refused, failing and removing paths and asserts that
+no commit message, detail, rendering or log record at any level carries a marker.
+
+[#GDR-NFR-4]
+== GDR-NFR-4: Native Image of `git-messaging-inbox`
+
+Requirement: xref:../../doc/requirements/general.adoc#GDR-NFR-4[GDR-NFR-4].
+
+`git-messaging-inbox` ships no native-image metadata. Its main code has no reflection, resource or resource-bundle
+access of its own, and it provides nothing to `ServiceLoader`. The YAML codec and the workflow are those of
+`git-forms`, which ships the metadata it needs. No native image of `git-messaging-inbox` is built here.
+
+[#failure-analysis]
+== Failure analysis
+
+The main code catches no `Throwable`, `Exception`, `RuntimeException` or `Error` and throws none, as the owner's rule
+of 2026-12-07 (`AGENTS.md`, _Conventions_) requires. It catches an exception by its specific type at these sites:
+
+[cols="2,2,3"]
+|===
+|Site |Caught |Result
+
+|`InboxConfiguration` |`DateTimeParseException`, `ArithmeticException` of `Period.parse` |`MALFORMED`, naming the key
+|`MessageFile.decode` |`IllegalArgumentException`, `URISyntaxException`, `DateTimeParseException` of a value of the file
+|no message; the searches report the file
+|`Inbox.expire` |`DateTimeException`, `ArithmeticException` of adding the retention |the message is not expired
+|`OpenMessages.hasBranch` |`IOException` of reading a reference of the clone |passed-on `FAILED`, naming the class
+|`DocumentHistory` |`IOException` of reading the clone |`UNAVAILABLE`, naming the document
+|===
+
+What propagates, and to whom:
+
+* *A violated precondition.* A `null` argument is a `NullPointerException`; definitions of kinds `DocumentIndex` refuses
+  are its `IllegalArgumentException`.
+* *An exception of the application's code.* One of the `Attestation`, the person directory, the signing key source, an
+  index contributor or a commit listener leaves the operation unchanged. After the last two the save is made all the
+  same (xref:../../git-store/doc/usage.adoc#_read_what_a_save_or_finalize_wrote_also_when_it_throws[Using
+  `git-store`]).
+
+The module suppresses no warning.

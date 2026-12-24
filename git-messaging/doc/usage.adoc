@@ -240,7 +240,7 @@ git-messaging].
 
 == Known gaps
 
-* No channel is shipped. The channel of `internal` is the planned module `git-messaging-inbox`.
+* No channel is shipped. The channel of `internal` is that of xref:../../git-messaging-inbox/README.adoc[`git-messaging-inbox`].
 * No attachments (xref:../../doc/concepts/messaging.adoc#_open_questions[Messaging, Open Questions]).
 * No retry and no schedule: a failed delivery stays failed until the application sends again.
 * A send to many recipients is not parallel and has no deadline of its own; a slow channel delays the recipients after

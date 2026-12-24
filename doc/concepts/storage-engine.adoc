@@ -131,6 +131,9 @@ Others see a change when it is saved. Each user's draft lies above the branch a 
 * *Numbered collection*: one collection branch `refs/heads/<collection>` for all entries (see
   xref:schema-driven-documents.adoc#_running_numbers[Schema-Driven Documents]).
 * *`MAIN`*: content without versions, such as the directory's person entries, saved onto `main`.
+* *`PER_KEY`*: content without versions that belongs to one holder, such as a recipient's messages: one branch
+  `refs/heads/<collection>/<key>` per readable key, which starts empty
+  (xref:../requirements/git-store.adoc#GDR-STORE-29[GDR-STORE-29]).
 
 The client remembers the blob id it loaded, like an ETag, to detect a concurrent change of the same file.
 
@@ -149,8 +152,8 @@ the right to approve to other people than the right to edit.
 
 == Reading and Queries
 
-Dashboards, deadlines and evaluations are computed from an *in-memory index* of `main`, every working branch and the
-collection branches. It is rebuilt at start and after every fetch, save and finalize; a periodic fetch brings changes
+Dashboards, deadlines and evaluations are computed from an *in-memory index* of `main`, every working branch, the
+collection branches and the branches of per-key collections. It is rebuilt at start and after every fetch, save and finalize; a periodic fetch brings changes
 made on the Git server (xref:../requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]). For 500 documents of 90 fields
 it retains less than 16 MB of heap (xref:../requirements/general.adoc#GDR-NFR-1[GDR-NFR-1], measured by
 `IndexFootprintTest`).

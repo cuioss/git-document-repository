@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: The documented default installation has two repositories: content (kinds.yaml, schemas, workflows, templates, catalogs and documents) and persons (person entries, erasures.yaml and the inbox of PLAN-10). Catalogs stay in content so their audit history survives; persons is rotated, keeping its current files and dropping its history with a new root commit and a new checkpoint chain, while a running application stops, rotates and restarts. The registry of several repositories stays the escape hatch, and a persons repository that is not rotated remains possible. The rotation is designed here and implemented by a later plan.
+// summary: The documented default installation has two repositories: content (kinds.yaml, schemas, workflows, templates, catalogs and documents) and persons (person entries, erasures.yaml and the inbox). Catalogs stay in content so their audit history survives; persons is rotated, keeping its current files and dropping its history with a new root commit and a new checkpoint chain, one root commit per kept branch, while a running application stops, rotates and restarts. The registry of several repositories stays the escape hatch, and a persons repository that is not rotated remains possible. The rotation is designed here and implemented by a later plan.
 // tags: repositories, topology, rotation, data-protection, erasure, catalogs
 // affects: git-store, git-directory, git-forms
 // supersedes:
@@ -28,9 +28,9 @@ How many repositories does an installation have by default, what lies where, and
 
 * *D10, two repositories by default.* More stay possible.
 ** `content` holds the configuration (`kinds.yaml`, schemas, workflows, templates), the catalogs and the documents.
-** `persons` holds the person entries, `erasures.yaml` and the inbox of PLAN-10.
+** `persons` holds the person entries, `erasures.yaml` and the inbox.
 * *D11, catalogs live in `content`*, not in `persons`, so a rotation keeps their audit history.
-* *D12, the inbox of PLAN-10 lives in `persons`*, beside the other personal data.
+* *D12, the inbox lives in `persons`*, beside the other personal data.
 * *D13, `persons` is rotated.* The rotation is designed below and implemented by a later plan outside this epic.
 
 The reasons for this cut:
@@ -45,6 +45,10 @@ NOTE: Amended on 2026-12-18 (PLAN-07): `persons` also holds the profile images, 
 (xref:../requirements/git-directory.adoc#GDR-DIR-17[GDR-DIR-17]). The catalog `communication-type`, in
 `catalog/communication-types.yaml`, is a catalog like the others and lives in `content` (D11). A rotation keeps the
 current image files with the entries; an erased person's image leaves the history with it.
+
+NOTE: Amended on 2026-12-24 (PLAN-10): a rotation writes one signed root commit per kept branch, not one for the whole
+repository, since each recipient's inbox is a branch of its own
+(xref:../requirements/git-messaging-inbox.adoc#GDR-INBOX-8[GDR-INBOX-8]).
 
 The configuration needs no new key. `directory.persons.repository` names the alias of `persons`; it defaults to
 `directory.repository`, the alias that holds the catalogs.
@@ -65,10 +69,13 @@ A rotation replaces the history of `persons` with one new commit, so erased data
 |The history: every earlier version of every entry, erased ones included.
 
 |Signatures
-|A new root commit holds the kept files, signed by the application like every commit.
+|A new root commit per kept branch, signed by the application like every commit: `main` holds the kept files, the
+branch of each recipient that inbox's open messages (owner's decision of 2026-12-24). `Inbox.carryOpen` of
+`git-messaging-inbox` writes the recipient branches
+(xref:../requirements/git-messaging-inbox.adoc#GDR-INBOX-8[GDR-INBOX-8]).
 
 |Anchoring
-|A new checkpoint chain starts at the new root; the chain of the old repository ends.
+|A new checkpoint chain starts at the new root of `main`; the chain of the old repository ends.
 
 |Precondition
 |An installation that keeps catalogs with the person entries moves them to `content` before it rotates, together with
@@ -144,8 +151,8 @@ with a defined start.
 * The old checkpoint chain ends; proofs of it remain valid for the old repository only.
 * A catalog history moved from `persons` into `content` does not keep the signatures of its original commits, because a
   rewrite breaks them (ADR-0006), nor the e-mail addresses they held.
-* Until the later plan implements it, a rotation is a manual task of the operator. The libraries give no operation or
-  procedure for it.
+* Until the later plan implements it, a rotation is a manual task of the operator. The libraries give an operation for
+  the recipient branches only, `Inbox.carryOpen`.
 
 === When this is revisited
 

@@ -9,7 +9,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">The life cycle of a message in the inbox of git-messaging-inbox</title>
-  <desc  id="desc">A send to the type INTERNAL creates an open message on the recipient's branch of the persons repository, keyed by a ULID, in a signed, attested save. Marking it done is a signed, attested save. A done message leaves the current record after messaging.inbox.retention, by default P90D. The erase operation, which the application calls together with the erasure in the person directory, removes a person's messages from the current record, open or done. The history of persons keeps every state, removed and erased messages included, until a rotation of persons, which keeps the open messages and drops the history.</desc>
+  <desc  id="desc">A send to the type INTERNAL creates an open message on the recipient's branch of the persons repository, keyed by a ULID, in a signed, attested save. Marking it done is a signed, attested save. The retention, which the application runs, removes a done message from the current record after messaging.inbox.retention, by default P90D. The erase operation, which the application calls after the erasure in the person directory, removes a person's messages from the current record, open or done. The history of persons keeps every state, removed and erased messages included, until a rotation of persons, which carries the open messages and drops the history.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
             markerWidth="9" markerHeight="9" orient="auto">
@@ -70,7 +70,7 @@
   <path class="arrow" d="M210,152 C210,250 300,320 388,322" marker-end="url(#arrow)"/>
   <line class="arrow" x1="480" y1="152" x2="480" y2="288" marker-end="url(#arrow)"/>
   <text x="120" y="262" class="edge-lbl">erase</text>
-  <text x="120" y="280" class="edge-sub">with the directory erasure</text>
+  <text x="120" y="280" class="edge-sub">after the directory erasure</text>
   <text x="530" y="226" class="edge-lbl">erase</text>
 
   <!-- legend -->
@@ -79,6 +79,6 @@
   <rect class="left" x="620" y="316" width="28" height="14" rx="3" ry="3"/>
   <text x="656" y="327" class="legend">left the current record</text>
 
-  <text x="450" y="390" class="caption">Every state stays in the history of persons until a rotation; a rotation keeps the open messages and drops the history.</text>
+  <text x="450" y="390" class="caption">Every state stays in the history of persons until a rotation; a rotation carries the open messages and drops the history.</text>
   <text x="450" y="408" class="caption">Messages lie in the persons repository, one branch per recipient, and are read through find(InboxQuery).</text>
 </svg>

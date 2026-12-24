@@ -468,7 +468,7 @@ var index = value(StoreIndex.open(writer, contributors));
 ----
 
 Source: `StoreIndexTest.open`. The contributor turns the files of one document into the value the index keeps. The
-index reads `main`, every working and collection branch, and refreshes after every fetch, save and finalize.
+index reads `main`, every working and collection branch and every branch of a per-key collection, and refreshes after every fetch, save and finalize.
 
 * `entries(source, collection)` reads the values of one source.
 * `sourceEntries(source, collection)` reads the values together with the indexed commit.
@@ -825,7 +825,11 @@ configuration report the finding again; the stored proof is the operator's to ex
      rest, so the exception reaches a caller once for that commit; every new commit of the source calls the
      contributor for the document again, once, and a contributor that throws again throws into that operation, so one
      that throws for good costs one operation per commit of the source; a refresh ends at the first document that
-     throws, so each failing document costs one operation; `StoreIndex.open` and `snapshot` throw each time;
+     throws, so each failing document costs one operation; a refresh that ends so publishes nothing, so while a
+     contributor keeps throwing and every operation moves that source, the whole index, every other document and source
+     included, keeps the state it published last; an operation that leaves the source where it is ends this, a fetch
+     that moves nothing for example, because its refresh skips the document and publishes the rest;
+     `StoreIndex.open` and `snapshot` throw each time;
   ** the operation in which a document fails for the first time calls no listener; one in which a document fails again
      that the index holds a failure of calls the listeners before the exception reaches its caller, and an exception
      a listener throws then is added to it as suppressed;

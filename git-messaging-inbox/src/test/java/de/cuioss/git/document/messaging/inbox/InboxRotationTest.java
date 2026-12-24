@@ -1,0 +1,148 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.messaging.inbox;
+
+import static de.cuioss.git.document.messaging.inbox.InboxFixtures.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+
+import de.cuioss.git.document.store.Caller;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.Ulid;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import de.cuioss.test.juli.LogAsserts;
+import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.junit5.EnableTestLogger;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** GDR-INBOX-8: a rotated {@code persons} repository starts with the open messages alone, one signed root commit each. */
+@EnableGeneratorController
+@EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
+@DisplayName("Rotation (GDR-INBOX-8)")
+class InboxRotationTest {
+
+    @TempDir
+    Path temp;
+
+    @Test
+    @DisplayName("GDR-INBOX-8: the new repository holds each open message in one signed root commit and no done one")
+    void carriesTheOpenMessages(@Remote LocalRemote old, @Remote LocalRemote rotated) throws Exception {
+        var first = pseudonym();
+        var second = pseudonym();
+        var finished = pseudonym();
+        var operator = pseudonym();
+        try (var from = open(old, temp);var to = open(rotated, temp)) {
+            var open = List.of(delivered(from.inbox(), first), delivered(from.inbox(), first));
+            done(from.inbox(), delivered(from.inbox(), first));
+            var other = delivered(from.inbox(), second);
+            done(from.inbox(), delivered(from.inbox(), finished));
+
+            var carried = from.inbox().carryOpen(caller(operator), attestation(), to.writer());
+            var again = from.inbox().carryOpen(caller(operator), attestation(), to.writer());
+
+            var root = parse(rotated.repository(), branch(first));
+            assertAll(
+                    () -> assertEquals(StoreResult.ok(3), carried),
+                    () -> assertEquals(StoreResult.ok(0), again, "a branch of the new repository is left as it is"),
+                    () -> assertEquals(Set.of(branch(first), branch(second)),
+                            Set.copyOf(references(rotated.repository(), "refs/heads/")),
+                            "an inbox without an open message is not carried"),
+                    () -> assertEquals(Set.copyOf(open),
+                            Set.copyOf(value(to.inbox().find(InboxQuery.of(first)))), "content, ids and instants stay"),
+                    () -> assertEquals(List.of(other), value(to.inbox().find(InboxQuery.of(second)))),
+                    () -> assertEquals(0, root.getParentCount()),
+                    () -> assertNotNull(root.getRawGpgSignature()),
+                    () -> assertEquals(operator, root.getAuthorIdent().getName()));
+            LogAsserts.assertLogMessagePresent(TestLogLevel.INFO,
+                    GitMessagingInboxLogMessages.INFO.CARRIED.format(3, 2));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-8: a call that failed is repeated until every inbox is carried")
+    void isRepeatable(@Remote LocalRemote old, @Remote LocalRemote rotated) {
+        try (var from = open(old, temp);var to = open(rotated, temp)) {
+            var recipient = pseudonym();
+            var message = delivered(from.inbox(), recipient);
+            to.signing().refuse(true);
+            var failed = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+            to.signing().refuse(false);
+
+            var carried = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.REFUSED, failed.outcome()),
+                    () -> assertEquals(StoreResult.ok(1), carried),
+                    () -> assertEquals(List.of(message), value(to.inbox().find(InboxQuery.of(recipient)))));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-8: a file that is no message, the same repository and a closed inbox carry nothing")
+    void refusesBeforeWriting(@Remote LocalRemote old, @Remote LocalRemote rotated) throws Exception {
+        var recipient = pseudonym();
+        var id = Ulid.next();
+        commit(old.repository(), branch(recipient), Map.of("inbox/" + recipient + "/" + id + ".yaml",
+                bytes(word())), START);
+        try (var from = open(old, temp);var to = open(rotated, temp)) {
+            delivered(from.inbox(), pseudonym());
+            var stranger = Caller.of(AUTHORITY, word());
+
+            var unreadable = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+            var same = from.inbox().carryOpen(caller(pseudonym()), attestation(), from.writer());
+            var unknown = to.inbox().carryOpen(stranger, attestation(), from.writer());
+            from.inbox().close();
+            var closed = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED,
+                            "inbox: " + id + ": the file cannot be read as a message"), unreadable),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED,
+                            "target: the repository of this inbox"), same),
+                    () -> assertEquals(StoreOutcome.REFUSED, unknown.outcome()),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, "inbox: the index is stale"), closed),
+                    () -> assertEquals(List.of(), references(rotated.repository(), "refs/heads/")));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-8: while the store holds an inbox back, nothing is carried")
+    void refusesAHeldInbox(@Remote LocalRemote old, @Remote LocalRemote rotated) throws Exception {
+        try (var other = open(old, temp);var to = open(rotated, temp)) {
+            delivered(other.inbox(), pseudonym());
+            try (var from = openHolding(old, temp, other.signing())) {
+                delivered(from.inbox(), pseudonym());
+
+                var refused = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+
+                assertAll(
+                        () -> assertEquals(
+                                StoreResult.of(StoreOutcome.REFUSED, "inbox: the store holds a branch back"), refused),
+                        () -> assertEquals(List.of(), references(rotated.repository(), "refs/heads/")));
+            }
+        }
+    }
+}

@@ -324,7 +324,7 @@ holds it to the document it was thrown for (`StoreIndexTest.throwingReadsIsRecor
   refresh that reads the source at a commit at which the document has other content than recorded, or none, drops the
   record before it calls any contributor of that source; from then on the contributor is called for the document
   whenever a refresh finds it changed against the indexed commit, also when it changed back to the content it failed
-  with. The same content on another source, for example after a finalize onto `main`, is called once more.
+  with, and whenever the index was published without the content the document has at the indexed commit. The same content on another source, for example after a finalize onto `main`, is called once more.
 * *`StoreIndex.open` and `snapshot`* skip no document and propagate the exception each time; `open` closes the index it
   began.
 * On a periodic fetch the exception ends the schedule, logged once as `GIT_STORE-116`; `FetchSchedule.failure()`
@@ -543,7 +543,7 @@ the remote policy and the refusing file system, hold for the JGit implementation
 
 * `StoreOutcome` is a closed list. A module above defines its own and passes a store outcome on, as `git-forms` and
   `git-directory` do.
-* The reference layout of `StoreReferences` is fixed: working and collection branches, drafts, versions and checkpoint
+* The reference layout of `StoreReferences` is fixed: working, collection and per-key branches, drafts, versions and checkpoint
   tags, notes, uploads. The push reference specifications never carry `refs/drafts/*` or `refs/uploads/*`.
 * A draft of `Binaries` or a save step names a binary by a `BinaryRef` of its own writer only. A `GitTreeEdit.PutBlob` of the caller,
   which would name any object of the clone, is refused as `MALFORMED`.

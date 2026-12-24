@@ -194,6 +194,18 @@ class StoreIndexTest {
         }
     }
 
+    /** Sets a reference to a commit the repository holds, whatever it pointed at. */
+    private static void forceTo(Repository repository, String ref, ObjectId commit) {
+        try {
+            RefUpdate update = repository.updateRef(ref);
+            update.setNewObjectId(commit);
+            update.setForceUpdate(true);
+            assertEquals(RefUpdate.Result.FORCED, update.update(), "the fixture reference is set back");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private static void delete(Repository repository, String ref) throws IOException {
         RefUpdate update = repository.updateRef(ref);
         update.setForceUpdate(true);
@@ -312,8 +324,10 @@ class StoreIndexTest {
     }
 
     private static Layout layout(Repository remote) {
-        var documents = collection(Kind.PER_DOCUMENT);
-        var numbered = collection(Kind.NUMBERED);
+        return layout(remote, collection(Kind.PER_DOCUMENT), collection(Kind.NUMBERED));
+    }
+
+    private static Layout layout(Repository remote, DocumentCollection documents, DocumentCollection numbered) {
         var finalized = value(DocumentKey.of(documents, Ulid.next()));
         var working = value(DocumentKey.of(documents, Ulid.next()));
         int number = Generators.integers(1, 9_999).next();
@@ -1785,6 +1799,113 @@ class StoreIndexTest {
                         () -> assertEquals(entry(otherFiles),
                                 fixture.entries(StoreReferences.MAIN, layout.documents()).get(other),
                                 "the other document, unchanged, is retried by the new commit of main"));
+            }
+        }
+
+        /**
+         * The index is published at a commit whose content of one document it skipped, keeping the older entry of that
+         * document. The next commit changes the document, which drops its record, and its refresh ends at another
+         * document, so nothing is published. The third commit restores the content the index skipped: no path of the
+         * document changed since the published commit and no record names it, and still the published entry is not that
+         * of the content, so the contributor is called again.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: a skipped content that comes back after an ended refresh calls the contributor again")
+        void skippedContentComeBackAfterAnEndedRefreshIsRetried(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var poison = content();
+            var failing = layout.finalized();
+            var other = value(DocumentKey.of(layout.documents(), Ulid.next()));
+            Map<String, String> failingTree = merged(layout.main(), Map.of(path(failing, ".json"), poison));
+            var olderEntry = entry(filesOf(failing, layout.main()));
+
+            try (var fixture = open(remote, layout)) {
+                fixture.recorder().poison = poison;
+                var skipped = commit(remote.repository(), StoreReferences.MAIN, failingTree, layout.mainTip());
+                var writer = fixture.writer();
+                assertThrows(IllegalStateException.class, writer::fetch, "the first refresh records the document");
+                value(writer.fetch());
+                var publishedWithout = fixture.index().commitId(StoreReferences.MAIN);
+                var changed = commit(remote.repository(), StoreReferences.MAIN,
+                        merged(layout.main(), Map.of(path(failing, ".json"), content(), path(other, ".json"), poison)),
+                        skipped);
+                assertThrows(IllegalStateException.class, writer::fetch, "another document ends the next refresh");
+                fixture.recorder().reset();
+                var restored = commit(remote.repository(), StoreReferences.MAIN, failingTree, changed);
+
+                var retried = assertThrows(IllegalStateException.class, writer::fetch,
+                        "the contributor is called for the content come back and throws again");
+                var callsOfRestore = fixture.recorder().calls();
+                var staleAfterRestore = fixture.index().isStale();
+                value(writer.fetch());
+                var mainAfterRestore = fixture.index().commitId(StoreReferences.MAIN);
+                var entryAfterRestore = fixture.entries(StoreReferences.MAIN, layout.documents()).get(failing);
+                var staleWhileSkipped = fixture.index().isStale();
+                fixture.recorder().poison = null;
+                commit(remote.repository(), StoreReferences.MAIN,
+                        merged(failingTree, Map.of(path(other, ".json"), content())), restored);
+                value(writer.fetch());
+
+                assertAll(
+                        () -> assertEquals(Optional.of(skipped.name()), publishedWithout,
+                                "the index is published at the commit whose content it skipped"),
+                        () -> assertEquals(poison, retried.getMessage(), "the contributor's own exception"),
+                        () -> assertEquals(1, Collections.frequency(callsOfRestore, failing),
+                                "the contributor is called once for the content come back"),
+                        () -> assertTrue(staleAfterRestore, "the ended refresh leaves the index stale"),
+                        () -> assertEquals(Optional.of(restored.name()), mainAfterRestore,
+                                "the next operation publishes main at the restoring commit"),
+                        () -> assertEquals(olderEntry, entryAfterRestore, "with the older entry of the document"),
+                        () -> assertTrue(staleWhileSkipped, "and tells that it holds a skipped document"),
+                        () -> assertEquals(entry(filesOf(failing, failingTree)),
+                                fixture.entries(StoreReferences.MAIN, layout.documents()).get(failing),
+                                "a content the contributor accepts is indexed by a later commit"),
+                        () -> assertFalse(fixture.index().isStale(), "which leaves the index current"));
+            }
+        }
+
+        /**
+         * As {@link #skippedContentComeBackAfterAnEndedRefreshIsRetried}, with {@code main} set back to the very commit
+         * the index is published at: the tip equals the indexed commit and no record of the source is left, so only
+         * what the published source itself tells about its skipped document makes the refresh read it again.
+         */
+        @Test
+        @DisplayName("GDR-STORE-9: a source set back to the commit it was published at calls the contributor for its skipped document")
+        void sourceSetBackToItsPublishedCommitRetriesItsSkippedDocument(@Remote LocalRemote remote) {
+            // the sources are read in the order of their names: a collection branch read after main ends the refresh
+            var layout = layout(remote.repository(), collection(Kind.PER_DOCUMENT),
+                    value(DocumentCollection.of("z" + word(), Kind.NUMBERED)));
+            var poison = content();
+            var failing = layout.finalized();
+            Map<String, String> failingTree = merged(layout.main(), Map.of(path(failing, ".json"), poison));
+            Map<String, String> failingCollectionTree = merged(layout.collectionTree(),
+                    Map.of(path(layout.firstEntry(), ".json"), poison));
+
+            try (var fixture = open(remote, layout)) {
+                fixture.recorder().poison = poison;
+                var skipped = commit(remote.repository(), StoreReferences.MAIN, failingTree, layout.mainTip());
+                var writer = fixture.writer();
+                assertThrows(IllegalStateException.class, writer::fetch, "the first refresh records the document");
+                value(writer.fetch());
+                commit(remote.repository(), StoreReferences.MAIN,
+                        merged(layout.main(), Map.of(path(failing, ".json"), content())), skipped);
+                commit(remote.repository(), layout.collectionBranch(), failingCollectionTree, layout.mainTip());
+                assertThrows(IllegalStateException.class, writer::fetch, "a document of another source ends the refresh");
+                fixture.recorder().poison = null;
+                fixture.recorder().reset();
+                forceTo(remote.repository(), StoreReferences.MAIN, skipped);
+                commit(remote.repository(), layout.collectionBranch(), layout.collectionTree(), layout.mainTip());
+                value(writer.fetch());
+
+                assertAll(
+                        () -> assertEquals(1, Collections.frequency(fixture.recorder().calls(), failing),
+                                "the contributor is called for the skipped document"),
+                        () -> assertEquals(Optional.of(skipped.name()), fixture.index().commitId(StoreReferences.MAIN),
+                                "main is published at the commit it was set back to"),
+                        () -> assertEquals(entry(filesOf(failing, failingTree)),
+                                fixture.entries(StoreReferences.MAIN, layout.documents()).get(failing),
+                                "with the entry of its content"),
+                        () -> assertFalse(fixture.index().isStale(), "the index is current"));
             }
         }
 

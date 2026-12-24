@@ -160,7 +160,7 @@ due check pushes it instead of making a new checkpoint or requesting a new proof
 |GIT_STORE-113 |GIT_STORE |Kept the previous index entries of repository %s for a %s that could not be read: %s
 |Logged when a refresh of the index could not read one of its sources, for example because a blob of its tip is
 missing from the clone (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]): the repository alias,
-the class of the source (`main`, `working branch` or `collection branch`), never its reference name, which may carry a
+the class of the source (`main`, `working branch`, `collection branch` or `key branch`), never its reference name, which may carry a
 document id, and the class name (`Class.getName()`) of the exception, never its message. The source keeps the entries
 it was indexed with (a new source stays out of the index), the other sources are published fresh, and the next
 save, finalize or fetch of the writer retries the refresh.
@@ -192,8 +192,8 @@ and is not logged here.
 |Logged by every refresh of a `StoreIndex` that skips a document recorded as failed
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9]): its contributor threw for the files the document
 still has, at the commit its source is still at, so the contributor is not called and the document keeps its previous
-entry or stays out. The repository alias, the full name of the source reference (`main`, a collection branch or a
-working branch, never a draft) and the key of the document as `<collection>/<id>`. Never a path, a content or the
+entry or stays out. The repository alias, the full name of the source reference (`main`, a collection branch, a
+working branch or the branch of a readable key, never a draft) and the key of the document as `<collection>/<id>`. Never a path, a content or the
 exception. A new commit of the source retries the document; a change of its files drops the record.
 |===
 

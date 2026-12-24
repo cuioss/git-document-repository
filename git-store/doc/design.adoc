@@ -235,6 +235,8 @@ image::../../doc/resources/diagrams/store-reference-layout.svg["Reference layout
 |`refs/heads/main` |finalized state |yes
 |`refs/heads/<collection>/<id>` |working branch of one document of a per-document collection |yes
 |`refs/heads/<collection>` |collection branch of a numbered collection: every entry and the counter file |yes
+|`refs/heads/<collection>/<key>` |branch of one readable key of a per-key collection, holding the files kept under that
+key and nothing else (<<GDR-STORE-29>>) |yes
 |`refs/tags/<collection>/<id>/v<n>` |version `n` of one document or numbered entry, stored as a Git tag, never moved
 |yes
 |`refs/tags/checkpoints/<n>` |checkpoint `n` (<<GDR-STORE-16>>), never moved |yes
@@ -249,7 +251,7 @@ checked it |*never*
 |`refs/uploads/<ulid>` |an uploaded binary not yet consumed by a draft or save (<<GDR-STORE-27>>) |*never*
 |===
 
-* A collection is per-document or numbered, never both: JGit refuses a reference nested below an existing one or
+* A collection has one kind, so it is never per-document and numbered at once: JGit refuses a reference nested below an existing one or
   containing one (`RefDatabase.isNameConflicting`, checked by `RefUpdate.updateImpl`;
   link:{jgit-src}/lib/RefDatabase.java[JGit 8.0.0 `RefDatabase`]), so `refs/heads/risks` and `refs/heads/risks/<id>`
   cannot coexist. No collection is named `main` or `checkpoints`.
@@ -295,9 +297,10 @@ from any other Git tag. `PUSH_REF_SPECS` push `refs/heads/*`, `refs/tags/*` and
 |Name |Form
 
 |`DocumentCollection` |name `[a-z0-9-]+`, neither `main` nor `checkpoints`; kind `PER_DOCUMENT` (one working branch per
-document), `NUMBERED` (one collection branch) or `MAIN` (content without versions, saved onto `main`)
-|`DocumentKey` |collection and id: the ULID for a per-document collection, else `[A-Za-z0-9-]+`. `Ulid.next()` draws
-from a `SecureRandom`, without the optional monotonic mode.
+document), `NUMBERED` (one collection branch), `MAIN` (content without versions, saved onto `main`) or `PER_KEY`
+(content without versions, one branch per readable key, <<GDR-STORE-29>>)
+|`DocumentKey` |collection and id: the ULID for a per-document collection, `<key>/<ulid>` for a per-key one, else
+`[A-Za-z0-9-]+`. `Ulid.next()` draws from a `SecureRandom`, without the optional monotonic mode.
 |pseudonym |a reference segment `[A-Za-z0-9-]+`; any other is `MALFORMED`, detail `pseudonym: invalid`
 |===
 
@@ -375,7 +378,8 @@ A save turns a user's draft into one signed commit on the target branch:
   (xref:../../doc/requirements/git-core.adoc#GDR-CORE-5[GDR-CORE-5]); a draft that moved meanwhile is kept.
 
 The target is the document's working branch or its numbered collection's branch. A new target starts at `main`'s tip,
-which gives the finalize its merge base; the push expects it absent on the remote. Content without versions, such as the
+which gives the finalize its merge base; the push expects it absent on the remote. The branch of a readable key
+starts empty instead (<<GDR-STORE-29>>). Content without versions, such as the
 person entries and erasure record of `git-directory`, is saved the same way onto `main`
 (xref:../../doc/requirements/git-directory.adoc#GDR-DIR-3[GDR-DIR-3],
 xref:../../doc/requirements/git-directory.adoc#GDR-DIR-6[GDR-DIR-6],
@@ -694,8 +698,8 @@ approver.
 `finalizeVersion(caller, attestation, key, expectedCommitId)` return a `StoreResult<Version>`: the full name of the
 version's reference, the full version commit id, the number `n`, and `newerSaveExists`, which only a repair reports
 (below). The finalizing user's pseudonym is resolved first through the person directory (<<GDR-STORE-19>>); a
-non-success of the directory is the result, nothing fetched, written or pushed. A key of a `MAIN` collection is
-`MALFORMED`, detail `key: content without versions`.
+non-success of the directory is the result, nothing fetched, written or pushed. A key of a `MAIN` or a
+`PER_KEY` collection is `MALFORMED`, detail `key: content without versions`.
 
 A finalize holds the shared maintenance side and no draft lock. Each attempt holds the transport lock
 (<<GDR-STORE-3>>) from its fetch to the push of its version. It fetches through the hold of the clone with
@@ -970,8 +974,8 @@ its value; so the author field receives the address the application supplied. Au
 
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9].
 
-The consumer registers a contributor per collection, called with the snapshots of `main` and every working and
-collection branch; a save re-reads only changed documents. `StoreIndex.snapshot(version | commit)` builds a reporting
+The consumer registers a contributor per collection, called with the snapshots of `main` and every working,
+collection and key branch; a save re-reads only changed documents. `StoreIndex.snapshot(version | commit)` builds a reporting
 date's index.
 
 *Contributor.* `IndexContributor<E>` receives an `IndexContributor.Document`: the `DocumentKey`, its source, and each
@@ -982,9 +986,12 @@ passed-on `FAILED`, detail `index: <exception class>`, when the clone cannot be 
 
 *Sources.* The index reads these branches; other branches, and collections without a contributor, are not indexed:
 
-* `refs/heads/main`: the finalized documents of every collection with a contributor;
+* `refs/heads/main`: the finalized documents of every collection with a contributor, a per-key one excepted, which has
+  no finalized state;
 * a working branch `refs/heads/<collection>/<id>`: the one document `<collection>/<id>`;
-* a collection branch `refs/heads/<collection>`: the numbered entries; the counter file is no document.
+* a collection branch `refs/heads/<collection>`: the numbered entries; the counter file is no document;
+* a branch `refs/heads/<collection>/<key>` of a per-key collection: the files kept under that key
+  (<<GDR-STORE-29>>).
 
 [cols="1,2"]
 |===
@@ -1003,7 +1010,8 @@ consumer walking the history from the indexed commit reads both through `sourceE
 *Refresh.* Every fetch, save and finalize hands the references it moved to the writer's `StoreEvents` once it released
 every store lock. The index then refreshes from the source tips:
 
-* an unmoved source is kept, unless it holds the record of a failed document (_Contributor failure_ below);
+* an unmoved source is kept, unless it holds the record of a failed document or was published without the current
+  content of one (_Contributor failure_ below);
 * a moved source re-reads only documents with a path changed between indexed commit and new tip
   (`RepositoryReader.changes`, xref:../../doc/requirements/git-core.adoc#GDR-CORE-9[GDR-CORE-9]), enumerating each
   collection's files once; if those paths cannot be read, say the indexed commit left the clone, it is read in full;
@@ -1011,7 +1019,7 @@ every store lock. The index then refreshes from the source tips:
 
 *Per-source failure.* Sources are read in isolation. An unreadable source, a blob of its tip missing for example, keeps
 its previous entries (a new one stays out), marks the index stale, and is logged as `GIT_STORE-113` with the alias, the
-source class (`main`, `working branch` or `collection branch`) and the exception's class name. Its reference name,
+source class (`main`, `working branch`, `collection branch` or `key branch`) and the exception's class name. Its reference name,
 which may carry a document id, is never logged. Every other source is published fresh. Only a failure to read the
 clone's references keeps the whole previous index.
 
@@ -1102,6 +1110,16 @@ writer; whether it calls the listeners depends on whether the document failed be
   document. A file the
   index cannot read, one above the bound of a blob for example, is no contributor failure and writes no record: it
   leaves its whole source unread (_Per-source failure_ above).
+* *Held documents.* A source published while it skips a document carries that document (`Source.held`): its entry is
+  older than the content of the indexed commit, or missing. A refresh reads every held document of a source again,
+  whatever paths changed, and so also reads a source that holds one when its tip did not move. The record alone does
+  not carry this: a refresh that finds other content drops the record, and when another document then ends that refresh
+  nothing is published. If the next commit brings the skipped content back, no path differs from the indexed commit
+  and no record is left; the held document still leads to the call
+  (`StoreIndexTest.skippedContentComeBackAfterAnEndedRefreshIsRetried`, and
+  `StoreIndexTest.sourceSetBackToItsPublishedCommitRetriesItsSkippedDocument` for a source set back to the commit it is
+  indexed at). A document leaves the held ones when a refresh publishes the source with an entry of its contributor, or
+  without the document.
 * *Retry on changed content.* A refresh compares every record of a source with the files the document has at the commit it reads the
   source at. It does so before it calls any contributor of that source, so also when another document of the source
   throws in the same refresh. A record that differs, by another path or blob id of any of the document's files, or
@@ -1119,7 +1137,8 @@ writer; whether it calls the listeners depends on whether the document failed be
   (xref:../../doc/requirements/git-store.adoc#GDR-STORE-10[GDR-STORE-10]; the owner's decision of 2026-12-22). The
   index keeps, per source, the documents whose contributor threw (`StoreIndex.known`). A document enters with its
   record and leaves when a refresh publishes its source without a record of it: its contributor completed, the
-  document or the branch of the source is gone, or it has the content the index holds. So it stays while a refresh
+  document or the branch of the source is gone, or it has the content its entry in the index was built from. A content
+  the index skipped is no such content: its document is held and read again. So it stays while a refresh
   drops its record and ends, at another document, before it publishes: for a changed content it has not yet called
   the contributor for (`CommitListenerTest.changedFailingDocumentReadLaterKeepsNoListenerBehind`), and for a source
   whose branch is gone and created again before a refresh published the index without it
@@ -1141,7 +1160,7 @@ writer; whether it calls the listeners depends on whether the document failed be
   commit of the source), `CommitListenerTest.listenerExceptionAfterARecordedDocumentIsSuppressed` and
   `StoreIndexTest.listenerAndContributorThatFetchDoNotDeadlock`.
 * *Limit.* The document's entry stays at its previous content until its content changes or its source gets a new
-  commit. The same content on another
+  commit, and longer when the contributor throws for that too. The same content on another
   source, for example after the document is finalized onto `main`, is a new document there, for which the contributor
   is called once more.
 * *Lock.* The record is read and written only under the index lock, under which every contributor call of a refresh
@@ -1152,8 +1171,10 @@ writer; whether it calls the listeners depends on whether the document failed be
   never leaves a document out of a reporting index silently.
 
 The tests are in `StoreIndexTest`: a contributor throwing for one document on `main`, the other documents published by
-the next save, finalize or fetch, a later finalize of another document not throwing, the retry on a changed content and the snapshot
-that still throws.
+the next save, finalize or fetch, a later finalize of another document that moves `main` calling the contributor for
+the held back document again and, where it throws again, throwing in its turn
+(`finalizeOfAnotherDocumentRetriesTheHeldBackDocument`), the retry on a changed content and the snapshot that still
+throws.
 
 Every index of the writer is marked stale before an emission calls its first index (`StoreEvents.Observer.invalidate`).
 So an index whose refresh did not complete is refreshed by the next save, finalize or fetch too, even a fetch that moves nothing
@@ -2702,10 +2723,12 @@ scheduled run. Every JGit exception named below was read in the sources of JGit 
 An exception of a callback still propagates, but its effects are contained by state, never by a catch:
 
 * *Index.* A contributor failure is held to its document: the next refresh skips the document while its content is
-  unchanged and reads the rest of its source; each further failing document costs one more operation
-  (<<GDR-STORE-9>>).
-* *Listeners.* Every move is queued for its subscriptions in a `finally` once every index was called, before any
-  listener is called, and every dispatch, also one within a listener call, drains every subscription with a queued move
+  unchanged and its source is at the commit the failure was recorded at, and reads the rest of its source. Every new
+  commit of the source calls the contributor for the document again, once. A call that throws again, and each further
+  failing document, costs one more operation (<<GDR-STORE-9>>).
+* *Listeners.* Every move is queued for its subscriptions once every index was called, before any listener is called,
+  also when an index throws: the resource of a try-with-resources around the index calls queues it when it is closed
+  (`StoreEvents.Delivery`), and every dispatch, also one within a listener call, drains every subscription with a queued move
   whose lock its thread does not hold, the listeners whose call an exception left last. So a listener left uncalled
   receives the commit with a later save, finalize or fetch of the writer that moves a reference, also one made from
   within another listener's call; each other listener whose call an exception leaves and each newly failing document can delay it by
@@ -2785,8 +2808,8 @@ its new tip once every failing document is recorded. *Listeners:* the operation 
 first time calls none; one whose refresh ends at a document the index already holds a failure of calls them
 before the exception reaches its caller, an exception of a listener then being added to it as suppressed. A refresh that reads the source at a
 commit at which the document has other content than recorded, or none, drops the record before it calls any
-contributor of that source; from then on a refresh that finds the document changed against the indexed commit calls
-the contributor again. `open` and `snapshot` record nothing and propagate each time. A refresh that did not publish
+contributor of that source; from then on a refresh that finds the document changed against the indexed commit, or the
+source published without its content, calls the contributor again. `open` and `snapshot` record nothing and propagate each time. A refresh that did not publish
 marks the index stale, and `open` closes the index it began (both `finally`). An `IOException`
 of a clone read is caught per source (`GIT_STORE-113`). The tip of a source is parsed through
 `RepositoryReader.parseCommit`, its files are walked through `RepositoryReader.read`, and its changed paths are read
@@ -3232,6 +3255,47 @@ xref:../../doc/adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_loca
   (xref:../../git-messaging/doc/design.adoc#GDR-MSG-4[`git-messaging` Design, GDR-MSG-4]).
 
 Test: `TypedLinkTest`.
+
+[#GDR-STORE-29]
+== GDR-STORE-29: Per-Key Collection
+
+Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-29[GDR-STORE-29].
+
+The kind `DocumentCollection.Kind.PER_KEY` keeps many small files that belong to one holder on one branch, such as the
+messages of one recipient. References grow with the holders, not with the files, and a holder's files are read and
+removed without touching those of another.
+
+[cols="1,3"]
+|===
+|Part |Form
+
+|Id of a file |`<key>/<ulid>`: the readable key, `[A-Za-z0-9-]+`, and the ULID of the file. Any other text is
+`MALFORMED`, detail `id: invalid`. `DocumentKey.readableKey()` returns the key.
+|Path |`<collection>/<key>/<ulid>.<suffix>`, or a directory `<collection>/<key>/<ulid>/`
+|Branch |`refs/heads/<collection>/<key>`; `StoreReferences.target(collection, key)` names it without a file, for the
+read of an index, and refuses a collection of another kind and an invalid key as `MALFORMED`
+|Draft |`refs/drafts/<pseudonym>/<collection>/<key>/<ulid>`: one per user and file. Two operations of one user under
+one key share no draft, so a save carries the changes of its own file only.
+|===
+
+* *Empty start.* The first draft and the first save of a missing branch have no parent (`StoreReferences.start`),
+  where every other kind starts at the tip of `main`. The branch therefore never holds a file of `main`.
+* *Saves* are the saves of <<GDR-STORE-3>>. Two instances that create one branch at the same time both save, the later
+  one on top of the earlier. A draft whose branch another draft created meanwhile shares no commit with it; the save
+  applies its changes path by path all the same.
+* *Only files of the key.* An edit, a binary or a move of a save step that names a path outside `<collection>/<key>/` is
+  `MALFORMED`, detail `edits: a path outside the readable key`. A draft is refused before it is written, a save before its
+  commit (`DocumentPaths.isWritable`). Several files under one key may change in one save.
+* *Removal* deletes the file in a save. The branch stays when its last file is gone, with an empty tree, and takes the
+  next file.
+* *No versions.* A finalize is `MALFORMED`, detail `key: content without versions`.
+* *Index.* Each branch is a source of its own, holding the files of its readable key; `main` and a snapshot hold no
+  per-key collection. A file below another key on the branch is not indexed.
+* *Data protection.* The readable key is a segment of a reference name, and log messages and details may name a
+  reference. It therefore must hold nothing
+  xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3] keeps out of them; a pseudonym qualifies.
+
+Tests: `PerKeyCollectionTest`.
 
 [#GDR-GEN-1]
 == GDR-GEN-1: Third-Party Dependencies of `git-store`

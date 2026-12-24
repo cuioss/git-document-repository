@@ -18,6 +18,7 @@ package de.cuioss.git.document.store;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -29,7 +30,8 @@ import java.util.regex.Pattern;
  * <p>
  * Every reference name is built from segments that contain no character git-check-ref-format(1) forbids, no dot and no
  * slash: the collection name ({@code [a-z0-9-]+}, {@link DocumentCollection}), the id ({@link DocumentKey}) and the
- * pseudonym ({@code [A-Za-z0-9-]+}). A collection is either per-document or numbered, never both, because JGit refuses a
+ * pseudonym ({@code [A-Za-z0-9-]+}); the id of a per-key collection is two such segments, {@code <key>/<ulid>}, and its
+ * readable key alone names the branch. A collection has one kind, never two, because JGit refuses a
  * reference nested below an existing one and one that would contain an existing one ({@code RefDatabase
  * .isNameConflicting}, JGit 8.0.0), so {@code refs/heads/<collection>} and {@code refs/heads/<collection>/<id>} cannot
  * exist side by side; {@link #collections(List)} refuses a name declared twice.
@@ -171,7 +173,8 @@ public final class StoreReferences {
      *
      * @param key the key of the document or entry
      * @return {@code refs/heads/<collection>/<id>} for a per-document collection, {@code refs/heads/<collection>} for a
-     *         numbered collection, and {@value #MAIN} for content without versions
+     *         numbered collection, {@code refs/heads/<collection>/<key>} for a per-key collection, and {@value #MAIN}
+     *         for content without versions
      * @throws NullPointerException if {@code key} is {@code null}
      */
     public static String target(DocumentKey key) {
@@ -181,7 +184,44 @@ public final class StoreReferences {
             case PER_DOCUMENT -> HEADS + collection.name() + "/" + key.id();
             case NUMBERED -> HEADS + collection.name();
             case MAIN -> MAIN;
+            case PER_KEY -> branch(collection, key.readableKey().orElseThrow());
         };
+    }
+
+    /**
+     * Returns the branch of one readable key of a per-key collection (GDR-STORE-29), the source an index holds its files
+     * under.
+     *
+     * @param collection  the collection
+     * @param readableKey the readable key
+     * @return {@link StoreOutcome#OK} with {@code refs/heads/<collection>/<key>}, or {@link StoreOutcome#MALFORMED} with
+     *         the detail {@code collection: not kept per key} for a collection of another kind or {@code key: invalid}
+     *         for a readable key outside {@code [A-Za-z0-9-]+}; the detail never carries the key
+     * @throws NullPointerException if {@code collection} or {@code readableKey} is {@code null}
+     */
+    public static StoreResult<String> target(DocumentCollection collection, String readableKey) {
+        Objects.requireNonNull(collection, "collection");
+        Objects.requireNonNull(readableKey, "readableKey");
+        if (collection.kind() != DocumentCollection.Kind.PER_KEY) {
+            return StoreResult.of(StoreOutcome.MALFORMED, "collection: not kept per key");
+        }
+        return DocumentKey.isReadableKey(readableKey) ? StoreResult.ok(branch(collection, readableKey))
+                : StoreResult.of(StoreOutcome.MALFORMED, "key: invalid");
+    }
+
+    private static String branch(DocumentCollection collection, String readableKey) {
+        return HEADS + collection.name() + "/" + readableKey;
+    }
+
+    /**
+     * Returns the branch at whose tip a missing target branch of the document or entry starts: the first commit of a
+     * draft and of a save have it as their parent.
+     *
+     * @param key the key of the document or entry
+     * @return {@value #MAIN}, or empty for a per-key collection, whose branch starts empty (GDR-STORE-29)
+     */
+    static Optional<String> start(DocumentKey key) {
+        return key.collection().kind() == DocumentCollection.Kind.PER_KEY ? Optional.empty() : Optional.of(MAIN);
     }
 
     /**
