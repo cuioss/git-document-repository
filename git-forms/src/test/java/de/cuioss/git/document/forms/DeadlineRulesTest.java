@@ -436,12 +436,12 @@ class DeadlineRulesTest {
                 () -> assertEquals(mismatch, define(PART_SCHEMA, PART_WORKFLOW.replace("field: received-on",
                         "field: /triage/calls/0")), "an item of a list is not followed"),
                 () -> assertEquals(mismatch, define(PART_SCHEMA.replace("\"calls\": {\"type\": \"array\",",
-                        "\"calls\": {\"type\": \"array\", \"properties\": {\"0\": {\"format\": \"date-time\"}},"),
+                                "\"calls\": {\"type\": \"array\", \"properties\": {\"0\": {\"format\": \"date-time\"}},"),
                         PART_WORKFLOW.replace("field: received-on", "field: /triage/calls/0")),
                         "the properties of a list describe none of its items"),
                 () -> assertTrue(define(PART_SCHEMA.replace("\"calls\": {\"type\": \"array\",",
-                        "\"calls\": {\"type\": [\"object\", \"null\"], \"properties\": {\"0\": {\"format\": \"date-time\"}},"),
-                        PART_WORKFLOW.replace("field: received-on", "field: /triage/calls/0")).isOk(),
+                                        "\"calls\": {\"type\": [\"object\", \"null\"], \"properties\": {\"0\": {\"format\": \"date-time\"}},"),
+                                PART_WORKFLOW.replace("field: received-on", "field: /triage/calls/0")).isOk(),
                         "a property named by a number"));
     }
 
