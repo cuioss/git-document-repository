@@ -1,0 +1,241 @@
+= Using `git-messaging-inbox`
+:toc: macro
+
+How an application keeps an inbox per person and finds tasks and due deadlines with `git-messaging-inbox`. Behaviour:
+xref:design.adoc[`git-messaging-inbox` Design]; requirements:
+xref:../../doc/requirements/git-messaging-inbox.adoc[`git-messaging-inbox` Requirements].
+
+toc::[]
+
+== Overview
+
+The module has three entry points:
+
+* `Inbox`, the channel of the type `internal`, opened once over the writer of the `persons` repository;
+* `WorkflowTasks`, the documents that wait for a role, one instance per repository with documents;
+* `DueNotifications`, the deadlines that became due in a window, one instance per repository with documents.
+
+The application owns every schedule: the retention, the due search and the fetches of the writers.
+
+== Setup
+
+Dependency:
+
+[source,xml]
+----
+<dependency>
+    <groupId>de.cuioss</groupId>
+    <artifactId>git-messaging-inbox</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+</dependency>
+----
+
+`module-info.java` of a consumer:
+
+[source,java]
+----
+requires de.cuioss.git.document.messaging.inbox;
+----
+
+`git-messaging` and `git-forms` are required transitively, and `git-store` through them.
+
+The module reads one key of the configuration tree:
+
+[cols="1,1,3"]
+|===
+|Key |Required |Semantics
+
+|`messaging.inbox.retention` |no |How long a done message stays in the current record, a positive ISO 8601 period.
+Default: `P90D`
+|===
+
+[source,yaml]
+----
+messaging:
+  link-template: https://app.example/{alias}/{kind}/{id}
+  channels:
+    internal: inbox
+  inbox:
+    retention: P30D
+----
+
+Source: `InboxDeliveryTest.servesTheTypeInternal`, which builds this tree as nested maps.
+
+A key of `signing.allowed-signers` that is restricted with `paths` must be allowed to sign below `inbox/` when it signs
+inbox saves (xref:../../git-store/doc/usage.adoc#_restrict_a_signing_key_to_paths[Using `git-store`, Restrict a signing
+key to paths]).
+
+== Wiring order
+
+. Open the writer of the repository `directory.persons.repository` names, by default `directory.repository`.
+. Open the inbox over that writer. It keeps an index of its own, which follows the writer.
+. Pass the inbox to `Messaging.open` and map it with `messaging.channels.internal: inbox`.
+. Close the inbox before its writer.
+
+[source,java]
+----
+Inbox inbox = Inbox.open(persons, configuration, Clock.systemUTC()).value();
+Messaging messaging = Messaging.open(configuration, directory, List.of(inbox)).value();
+----
+
+Source: `InboxDeliveryTest.servesTheTypeInternal`. Check both results before reading their value.
+
+The retention, the erasure and the carrying of a rotation run as a caller of the application, typically a technical
+user. That caller needs a person entry of its own, like every caller of a save.
+
+== Tasks
+
+=== Show an inbox
+
+[source,java]
+----
+StoreResult<List<InboxMessage>> open = inbox.find(InboxQuery.of(pseudonym).withStatus(InboxQuery.Status.OPEN));
+----
+
+Source: `InboxQueryTest.findsByStatusAndTime`.
+
+The messages come oldest first. Decide before the call whether the user may read this inbox: the search does not. A
+message another instance delivered appears after the next fetch of the writer.
+
+=== Mark a message done
+
+[source,java]
+----
+StoreResult<InboxMessage> done = inbox.markDone(caller, attestation, message.id(), message.blobId());
+----
+
+Source: `InboxDoneTest.marksDone`.
+
+The caller is the recipient; nobody else can mark the message done. Pass the blob id of the message the user saw. A
+`CONFLICT` means the message was removed or changed meanwhile: read the inbox again.
+
+=== Run the retention
+
+[source,java]
+----
+StoreResult<Integer> removed = inbox.expire(technicalUser, attestation, clock.instant());
+----
+
+Source: `InboxRemovalTest.removesDoneMessagesAfterTheDefaultRetention`.
+
+Call it from the scheduler of the application, for example once a day. A failure leaves the rest for the next run.
+
+[#_erase_a_persons_messages]
+=== Erase a person's messages
+
+An erasure is complete only when the application does all of this, in this order:
+
+. Erase the person in the person directory.
+. Wait until every instance that sends has fetched the erasure, and until every send that was running has returned.
+. Call `inbox.erase(technicalUser, attestation, pseudonym)` and check that it is `OK`.
+
+Source: `InboxRemovalTest.erasesOnePerson` for the last step.
+
+The history keeps the messages until the repository is rotated and the old one deleted
+(xref:../../doc/concepts/data-protection.adoc#_erasing_a_person[Data Protection, Erasing a Person]).
+
+=== Carry the open messages of a rotation
+
+. Stop every write to `persons`.
+. Write the person entries into the new repository.
+. Open a writer over the new repository and call `inbox.carryOpen(technicalUser, attestation, target)`. Repeat a call
+  that failed until it is `OK`.
+. Restart the application with the new remote.
+
+Source: `InboxRotationTest.carriesTheOpenMessages` for the third step.
+
+A file that cannot be read as a message stops the call before it writes anything. The detail names its id: repair or
+delete the file first. Done messages stay behind.
+
+=== List the tasks of a person
+
+[source,java]
+----
+var tasks = new WorkflowTasks(definitions, index, writer.repository(), directory);
+
+StoreResult<List<WorkflowTask>> mine = tasks.find(TaskQuery.person(pseudonym));
+----
+
+Source: `DocumentFixtures.Searches.open` and `WorkflowTasksTest.isATaskOfEveryHolder`.
+
+`index` is a `StoreIndex` opened with `DocumentIndex.contributors(definitions)`, the one the document search of
+`git-forms` uses. A document is a task while its state declares `notify`. The task ends when a transition leaves the
+state; there is nothing to mark done.
+
+A search with `TaskQuery.all()` also returns the documents whose role nobody holds, with an empty list of holders.
+
+=== Ask for a document to be finalized
+
+[source,java]
+----
+StoreResult<List<String>> holders = tasks.holders("note", state);
+messaging.send(sender, attestation, holders.value(), body, CommunicationType.INTERNAL);
+----
+
+Source: `WorkflowTasksTest.namesTheHoldersForARequest` for the first call.
+
+=== Notify about due deadlines
+
+[source,java]
+----
+var due = new DueNotifications(definitions, index, writer.repository());
+
+StoreResult<List<DueNotification>> found = due.find(DueQuery.window(lastEnd, now));
+----
+
+Source: `DocumentFixtures.Searches.open` and `DueNotificationsTest.reportsAtTheDueInstant`.
+
+. Search the window from the end of the last run to now.
+. Send one message per notification, with the technical user of the scheduler as sender. `notification.document()` is
+  the link of the body.
+. Read the reports, then keep `now` as the end of the last run.
+
+A run that stops between the second and the third step sends its window again. An application that must not repeat a
+notification keeps its own record of what it sent.
+
+[#_outcomes]
+== Outcomes
+
+Every call returns a result of `git-store`, `deliver` a `ChannelResult` of `git-messaging`:
+
+[cols="1,2,2"]
+|===
+|Outcome |When |Handling
+
+|`OK` |the call ran; a number is what it removed or carried |-
+|`MALFORMED` |the detail names a configuration key, a criterion, or a file or document that cannot be read |correct the
+call or the configuration; repair the named file with a commit
+|`UNAVAILABLE` |an index is stale, a history cannot be read, or the person directory cannot answer |try again after the
+next fetch; check the log of `git-store` when it stays
+|passed-on `NOT_FOUND`, `CONFLICT` |`markDone`: the message is not in the inbox, or changed since it was read |read the
+inbox again
+|passed-on `UNREACHABLE`, `CREDENTIALS_INVALID` |a fetch or push failed |nothing was reported as written; see
+<<_limits>>
+|another outcome |passed on from the person directory, the signature or the save
+(xref:../../git-store/doc/usage.adoc#_outcomes_and_how_to_handle_them[Using `git-store`]) |as for a save
+|`FAILED` of a delivery |a delivery of another type than `internal`, or a body with an unpaired surrogate |correct the
+mapping or the body
+|===
+
+Log messages: xref:LogMessages.adoc[Log Messages for git-messaging-inbox].
+
+[#_limits]
+== Limits
+
+* The index holds every message of every inbox in memory, removed ones excluded. A longer retention keeps more of them
+  there.
+* A push that broke off can have arrived: a delivery reported as `UNREACHABLE` may still appear in the inbox, and a
+  message sent again then appears twice.
+* Each search answers for one repository. Merge the lists of several repositories in the application.
+* A due search reads the history of every document with a due deadline that is not met. Its cost grows with their
+  number and versions.
+* A deadline that is met, or left with its state, between two runs is never reported.
+* A review interval is reported once per window, at its latest occurrence.
+
+== Known gaps
+
+* The rotation as a whole is a manual task of the operator; the module carries the inboxes only
+  (xref:../../doc/requirements/general.adoc#GDR-GEN-8[GDR-GEN-8]).
+* No assignment of a document or a task to a person, and no attachments
+  (xref:../../doc/concepts/messaging.adoc#_open_questions[Messaging, Open Questions]).
+* No native image of `git-messaging-inbox` is built here.

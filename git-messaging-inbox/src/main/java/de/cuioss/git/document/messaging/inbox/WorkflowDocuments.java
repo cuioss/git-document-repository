@@ -55,7 +55,7 @@ final class WorkflowDocuments {
             .comparing((DocumentKey key) -> key.collection().name()).thenComparing(DocumentKey::id);
 
     /** The searches name no tag, so the resolver of the tags is never asked. */
-    private static final CatalogResolver NO_TAGS = (catalog, id) -> StoreResult.of(StoreOutcome.UNAVAILABLE,
+    private static final CatalogResolver NO_TAGS = (_, _) -> StoreResult.of(StoreOutcome.UNAVAILABLE,
             "tags: not searched");
 
     private final Map<DocumentCollection, Entries> kinds = new LinkedHashMap<>();

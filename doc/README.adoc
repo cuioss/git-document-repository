@@ -151,7 +151,7 @@ repositories with the rotation of `persons`, repositories per class
 search over query records, the directory of persons under pseudonyms
 
 |xref:concepts/messaging.adoc[Messaging]
-|Messaging: the sending API with channels and their SPI, built as `git-messaging`; and the design of the planned
+|Messaging: the sending API with channels and their SPI, `git-messaging`; and
 `git-messaging-inbox`, the local inbox per recipient in `persons` with tasks and due notifications from workflows; data
 protection of message content
 
@@ -257,19 +257,21 @@ open defects and limits, each explained in a note under its requirement.
 and domain terms, repositories of an installation, rotation of `persons`
 a|* xref:requirements/general.adoc#GDR-GEN-3[GDR-GEN-3]: met. `git-forms` checks a newly entered person field for a
 current member of the person directory (xref:requirements/git-forms.adoc#GDR-FORMS-13[GDR-FORMS-13]).
-* xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]: followed by the six modules that log; `git-testing` logs nothing.
+* xref:requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]: followed by the seven modules that log; `git-testing` logs nothing.
 * xref:requirements/general.adoc#GDR-GEN-5[GDR-GEN-5]: met in part. Every module declares EasyMock; `git-forms` still
 writes some fixed-answer doubles by hand.
 * xref:requirements/general.adoc#GDR-NFR-1[GDR-NFR-1] and xref:requirements/general.adoc#GDR-NFR-2[GDR-NFR-2]: covered by tests of `git-store`.
 * xref:requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]: covered by tests of `git-store` (write path, signature, finalize, index, listeners,
 anchoring), `git-forms` (schema validation, nesting limit), `git-timestamp` (configuration, transport, verification),
-`git-directory` (every write path) and `git-messaging` (open, send, every delivery outcome).
+`git-directory` (every write path), `git-messaging` (open, send, every delivery outcome) and `git-messaging-inbox`
+(delivery, done, retention, erasure).
 * xref:requirements/general.adoc#GDR-NFR-4[GDR-NFR-4]: `git-core` and `git-forms` ship native-image metadata; the other modules need
 none of their own. Whether a module works in a native image is verified by the consumer that builds one.
-* xref:requirements/general.adoc#GDR-GEN-7[GDR-GEN-7]: met in part. The concepts document the default, and
-`directory.persons.repository` places the person entries in any registered repository; the inbox of the planned
-module `git-messaging-inbox` does not exist yet (xref:concepts/messaging.adoc[Messaging]).
-* xref:requirements/general.adoc#GDR-GEN-8[GDR-GEN-8]: not met. The rotation is design for a later plan.
+* xref:requirements/general.adoc#GDR-GEN-7[GDR-GEN-7]: met. The concepts document the default, and
+`directory.persons.repository` places the person entries in any registered repository; the application opens the inbox
+over the writer of that repository.
+* xref:requirements/general.adoc#GDR-GEN-8[GDR-GEN-8]: met in part. `git-messaging-inbox` carries the inboxes; the rest of the rotation is
+design for a later plan.
 
 |xref:requirements/git-core.adoc[git-core]
 |Hardened repositories, remote policy, bare clone, in-core writing, compare-and-swap, merge, transport, cache
@@ -319,13 +321,13 @@ resolution and fallback, delivery outcomes, data protection of message content
 |xref:requirements/git-messaging-inbox.adoc[git-messaging-inbox]
 |Inbox per recipient in `persons`, reading, marking done, retention, erasing a person's messages, tasks from
 workflows, due notifications, rotation of `persons`
-|Design; the module does not exist yet.
+|Implemented.
 |===
 
 [[_modules]]
 == Modules
 
-Each existing module holds a README, a design document, a usage guide and an extension guide.
+Each module holds a README, a design document, a usage guide and an extension guide.
 
 [cols="1,1,2,1,1"]
 |===
@@ -373,12 +375,9 @@ Each existing module holds a README, a design document, a usage guide and an ext
 |xref:../git-messaging/doc/usage.adoc[Usage]
 |xref:../git-messaging/doc/extending.adoc[Extending]
 
-|`git-messaging-inbox` (planned)
-|-
-|-
-|-
-|-
+|`git-messaging-inbox`
+|xref:../git-messaging-inbox/README.adoc[README]
+|xref:../git-messaging-inbox/doc/design.adoc[Design]
+|xref:../git-messaging-inbox/doc/usage.adoc[Usage]
+|xref:../git-messaging-inbox/doc/extending.adoc[Extending]
 |===
-
-The planned module does not exist yet; its design is in xref:concepts/messaging.adoc[Messaging]. Its proposed edges
-are `git-messaging-inbox` -> `git-messaging` and `git-forms`.

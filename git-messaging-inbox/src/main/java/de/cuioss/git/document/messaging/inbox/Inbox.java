@@ -23,7 +23,6 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,6 +30,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiPredicate;
+import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -359,38 +359,48 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         if (!started.isOk()) {
             return passOn(started);
         }
+        Map<String, Map<DocumentKey, Optional<InboxMessage>>> inboxes = inboxes();
         int removed = 0;
-        int unreadable = 0;
         @Nullable StoreResult<Integer> failure = null;
-        for (Map.Entry<String, Map<DocumentKey, Optional<InboxMessage>>> inbox : inboxes().entrySet()) {
-            Set<String> expired = new HashSet<>();
-            for (Map.Entry<DocumentKey, Optional<InboxMessage>> held : inbox.getValue().entrySet()) {
-                if (held.getValue().isEmpty()) {
-                    unreadable++;
-                } else if (isExpired(held.getValue().get(), now)) {
-                    expired.add(MessageFile.path(held.getKey()) + "@" + held.getValue().get().blobId());
-                }
-            }
-            if (expired.isEmpty()) {
-                continue;
-            }
-            StoreResult<Integer> saved = remove(value(started), attestation, inbox.getKey(), "Remove expired messages",
-                    (path, blobId) -> expired.contains(path + "@" + blobId));
+        for (Map.Entry<String, Map<DocumentKey, Optional<InboxMessage>>> inbox : inboxes.entrySet()) {
+            StoreResult<Integer> saved = removeExpired(value(started), attestation, inbox.getKey(),
+                    expired(inbox.getValue(), now));
             if (saved.isOk()) {
                 removed += value(saved);
-                continue;
-            }
-            LOGGER.warn(GitMessagingInboxLogMessages.WARN.EXPIRY_INCOMPLETE, InboxWrites.name(saved.outcome()));
-            failure = failure == null ? saved : failure;
-            if (endsTheRun(saved)) {
-                break;
+            } else {
+                LOGGER.warn(GitMessagingInboxLogMessages.WARN.EXPIRY_INCOMPLETE, InboxWrites.name(saved.outcome()));
+                failure = failure == null ? saved : failure;
+                if (endsTheRun(saved)) {
+                    break;
+                }
             }
         }
+        long unreadable = inboxes.values().stream().flatMap(inbox -> inbox.values().stream()).filter(Optional::isEmpty)
+                .count();
         if (unreadable > 0) {
             LOGGER.warn(GitMessagingInboxLogMessages.WARN.UNREADABLE_KEPT, unreadable);
         }
         LOGGER.info(GitMessagingInboxLogMessages.INFO.EXPIRED, removed);
         return failure == null ? StoreResult.ok(removed) : failure;
+    }
+
+    /** The files of an inbox whose retention has ended, each as its path and its blob id. */
+    private Set<String> expired(Map<DocumentKey, Optional<InboxMessage>> inbox, Instant now) {
+        return inbox.entrySet().stream()
+                .filter(held -> held.getValue().filter(message -> isExpired(message, now)).isPresent())
+                .map(held -> file(MessageFile.path(held.getKey()), held.getValue().orElseThrow().blobId()))
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    private StoreResult<Integer> removeExpired(Caller caller, Attestation attestation, String recipient,
+            Set<String> expired) {
+        return expired.isEmpty() ? StoreResult.ok(0)
+                : remove(caller, attestation, recipient, "Remove expired messages",
+                        (path, blobId) -> expired.contains(file(path, blobId)));
+    }
+
+    private static String file(String path, String blobId) {
+        return path + "@" + blobId;
     }
 
     private boolean isExpired(InboxMessage message, Instant now) {
@@ -442,7 +452,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
             return passOn(present);
         }
         StoreResult<Integer> removed = Boolean.TRUE.equals(present.value())
-                ? remove(value(started), attestation, recipient, "Erase an inbox", (path, blobId) -> true)
+                ? remove(value(started), attestation, recipient, "Erase an inbox", (_, _) -> true)
                 : StoreResult.ok(0);
         if (removed.isOk()) {
             LOGGER.info(GitMessagingInboxLogMessages.INFO.ERASED, removed.value());

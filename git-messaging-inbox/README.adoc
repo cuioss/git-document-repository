@@ -1,0 +1,79 @@
+= `git-messaging-inbox`
+
+The local inbox of `git-document-repository`: the channel of the type `internal`, which keeps the messages of each
+recipient in Git, and the tasks and due notifications computed from the workflows. Module
+`de.cuioss.git.document.messaging.inbox`, optional, depending on `git-messaging` and `git-forms`.
+
+image::../doc/resources/diagrams/messaging-inbox-life-cycle.svg["The life cycle of an inbox message: a send of the type internal creates it open, the recipient marks it done, the retention removes a done message from the current record, and the erase operation removes open and done messages; the history keeps every state until a rotation, which carries the open messages only",align=center]
+
+== What it is and what it is not
+
+`Inbox` is a `MessageChannel` of `git-messaging`. A delivery is one signed, attested save of one file on the branch of
+its recipient, `refs/heads/inbox/<recipient>`, in the `persons` repository. `Inbox.find` returns the messages of a
+recipient from an index in memory, and the recipient marks a message done. Three further operations are the
+application's to call: the retention, the erasure of a person's messages and the carrying of the open messages into a
+rotated repository.
+
+`WorkflowTasks` finds the documents that wait for the holders of a role, and `DueNotifications` the deadlines that
+became due in a window. Both are computed on every call. Nothing about them is stored.
+
+The module schedules nothing, sends nothing on its own and decides no right: whether a user may read an inbox or run
+the retention is the application's decision. It does not depend on `git-directory`; the person directory is reached
+through the interface of `git-store`. Expected outcomes are results, never exceptions.
+
+Rationale: xref:../doc/concepts/messaging.adoc#_the_local_inbox[Messaging, The Local Inbox] and
+xref:../doc/adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014].
+
+== Coordinates and dependencies
+
+[source,xml]
+----
+<dependency>
+    <groupId>de.cuioss</groupId>
+    <artifactId>git-messaging-inbox</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+</dependency>
+----
+
+[cols="1,3"]
+|===
+|Dependency |Scope and reason
+
+|`de.cuioss:git-messaging` |`compile`, `requires transitive`: `Inbox` implements `MessageChannel`, and an
+`InboxMessage` holds a `MessageBody`; brings `git-store`
+|`de.cuioss:git-forms` |`compile`, `requires transitive`: the searches take its definitions of kinds and its library
+index entry; the message file is written with its YAML codec
+|`de.cuioss:cui-java-tools` |`compile`: `CuiLogger`; `GitMessagingInboxLogMessages` exposes its `LogRecord`
+|`org.jspecify:jspecify` |`compile`, `requires static`: null-safety annotations
+|===
+
+The module adds no third-party dependency of its own. The test scope adds `git-testing`, JUnit 5,
+`cui-test-generator`, `cui-test-juli-logger`, EasyMock and ArchUnit, none reaching a consumer.
+
+== Packages and entry types
+
+The table lists the public types of the package `de.cuioss.git.document.messaging.inbox`:
+
+[cols="1,3"]
+|===
+|Type |Purpose
+
+|`Inbox` |the channel and the inbox: `open`, `deliver`, `find`, `markDone`, `expire`, `erase`, `carryOpen`
+|`InboxQuery` |the query record of `Inbox.find`: recipient, status, received after and before
+|`InboxMessage` |one message: sender, body, link, the instants it was received and marked done, id and blob id
+|`WorkflowTasks` |the search of the documents that wait for a role, and the holders of the role of a state
+|`TaskQuery`, `WorkflowTask` |its query record (person, kind) and its match
+|`DueNotifications` |the search of the deadlines that became due in a window
+|`DueQuery`, `DueNotification` |its query record (`since`, `until`, kind) and its match
+|`GitMessagingInboxLogMessages` |its `LogRecord` holder
+|===
+
+== Documentation
+
+* Requirements: xref:../doc/requirements/git-messaging-inbox.adoc[`git-messaging-inbox` Requirements] (`GDR-INBOX-1`
+  to `GDR-INBOX-8`)
+* Design: xref:doc/design.adoc[`git-messaging-inbox` Design]
+* Usage: xref:doc/usage.adoc[Using `git-messaging-inbox`]
+* Extending: xref:doc/extending.adoc[Extending `git-messaging-inbox`]
+* Log messages: xref:doc/LogMessages.adoc[Log Messages for git-messaging-inbox]
+* Index of all modules: xref:../doc/README.adoc[Documentation]

@@ -98,39 +98,46 @@ public final class WorkflowTasks implements Finder<WorkflowTask, TaskQuery> {
         if (!searched.isOk()) {
             return Inbox.passOn(searched);
         }
-        Map<Membership, List<String>> holders = new HashMap<>();
+        Map<Membership, StoreResult<List<String>>> holders = new HashMap<>();
         List<WorkflowTask> tasks = new ArrayList<>();
         for (Definition definition : Inbox.value(searched)) {
-            Workflow workflow = definition.workflow();
-            if (workflow.states().stream().allMatch(state -> workflow.notify(state).isEmpty())) {
-                continue;
+            StoreResult<List<WorkflowTask>> found = tasks(definition, holders);
+            if (!found.isOk()) {
+                return found;
             }
-            // one search of the kind reads one published index, so a document that moves is in one state only
-            StoreResult<List<DocumentIndex.Hit>> hits = documents.find(DocumentQuery.kind(definition.kind().id()));
-            if (!hits.isOk()) {
-                return Inbox.passOn(hits);
-            }
-            for (DocumentIndex.Hit hit : Inbox.value(hits)) {
-                String state = Objects.requireNonNull(hit.entry().state(), "a match is readable");
-                Optional<Membership> role = workflow.notify(state);
-                if (role.isEmpty()) {
-                    continue;
+            tasks.addAll(Inbox.value(found));
+        }
+        return StoreResult.ok(tasks.stream()
+                .filter(task -> query.person() == null || task.holders().contains(query.person()))
+                .sorted(Comparator.comparing(WorkflowTask::key, WorkflowDocuments.KEY_ORDER)).toList());
+    }
+
+    /** The tasks of a kind, the holders of each role asked for once per search. */
+    private StoreResult<List<WorkflowTask>> tasks(Definition definition,
+            Map<Membership, StoreResult<List<String>>> holders) {
+        Workflow workflow = definition.workflow();
+        if (workflow.states().stream().allMatch(state -> workflow.notify(state).isEmpty())) {
+            return StoreResult.ok(List.of());
+        }
+        // one search of the kind reads one published index, so a document that moves is in one state only
+        StoreResult<List<DocumentIndex.Hit>> hits = documents.find(DocumentQuery.kind(definition.kind().id()));
+        if (!hits.isOk()) {
+            return Inbox.passOn(hits);
+        }
+        List<WorkflowTask> tasks = new ArrayList<>();
+        for (DocumentIndex.Hit hit : Inbox.value(hits)) {
+            String state = Objects.requireNonNull(hit.entry().state(), "a match is readable");
+            Optional<Membership> role = workflow.notify(state);
+            if (role.isPresent()) {
+                StoreResult<List<String>> notified = holders.computeIfAbsent(role.get(), this::holders);
+                if (!notified.isOk()) {
+                    return Inbox.passOn(notified);
                 }
-                if (!holders.containsKey(role.get())) {
-                    StoreResult<List<String>> found = holders(role.get());
-                    if (!found.isOk()) {
-                        return Inbox.passOn(found);
-                    }
-                    holders.put(role.get(), Inbox.value(found));
-                }
-                List<String> notified = holders.get(role.get());
-                if (query.person() == null || notified.contains(query.person())) {
-                    tasks.add(new WorkflowTask(documents.link(hit.key()), hit.key(), state, role.get(), notified));
-                }
+                tasks.add(new WorkflowTask(documents.link(hit.key()), hit.key(), state, role.get(),
+                        Inbox.value(notified)));
             }
         }
-        tasks.sort(Comparator.comparing(WorkflowTask::key, WorkflowDocuments.KEY_ORDER));
-        return StoreResult.ok(List.copyOf(tasks));
+        return StoreResult.ok(tasks);
     }
 
     /**

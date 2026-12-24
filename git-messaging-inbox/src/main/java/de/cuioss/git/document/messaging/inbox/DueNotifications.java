@@ -112,23 +112,34 @@ public final class DueNotifications implements Finder<DueNotification, DueQuery>
             if (commit.isEmpty()) {
                 return DocumentHistory.unreadable(hit.key());
             }
-            DocumentHistory history = new DocumentHistory(clone, documents.entries(hit.key()), hit.key(), commit.get());
-            for (DocumentIndex.Due deadline : hit.due()) {
-                StoreResult<Instant> since = history.carriedSince(hit.entry(), deadline.deadline());
-                if (!since.isOk()) {
-                    return Inbox.passOn(since);
-                }
-                Instant carried = Inbox.value(since);
-                Instant became = carried.isAfter(deadline.due()) ? carried : deadline.due();
-                if (query.contains(became)) {
-                    notifications.add(new DueNotification(documents.link(hit.key()), hit.key(),
-                            deadline.deadline().state(), deadline.deadline(), deadline.due(), became));
-                }
+            StoreResult<List<DueNotification>> found = notifications(hit, commit.get(), query);
+            if (!found.isOk()) {
+                return found;
             }
+            notifications.addAll(Inbox.value(found));
         }
         notifications.sort(Comparator.comparing(DueNotification::becameDue).thenComparing(DueNotification::key,
                 WorkflowDocuments.KEY_ORDER));
         return StoreResult.ok(List.copyOf(notifications));
+    }
+
+    /** The deadlines of one document that became due in the window. */
+    private StoreResult<List<DueNotification>> notifications(DocumentIndex.Hit hit, String commit, DueQuery query) {
+        DocumentHistory history = new DocumentHistory(clone, documents.entries(hit.key()), hit.key(), commit);
+        List<DueNotification> notifications = new ArrayList<>();
+        for (DocumentIndex.Due deadline : hit.due()) {
+            StoreResult<Instant> since = history.carriedSince(hit.entry(), deadline.deadline());
+            if (!since.isOk()) {
+                return Inbox.passOn(since);
+            }
+            Instant carried = Inbox.value(since);
+            Instant became = carried.isAfter(deadline.due()) ? carried : deadline.due();
+            if (query.contains(became)) {
+                notifications.add(new DueNotification(documents.link(hit.key()), hit.key(),
+                        deadline.deadline().state(), deadline.deadline(), deadline.due(), became));
+            }
+        }
+        return StoreResult.ok(notifications);
     }
 
     /** The commit a document is indexed at: that of its own branch, else that of {@code main}. */

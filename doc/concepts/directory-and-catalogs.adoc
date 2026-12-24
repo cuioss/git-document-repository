@@ -47,10 +47,10 @@ persons (repository, directory.persons.repository)
                                   tags, hash of the login, no authority, no subject
   persons/<pseudonym>.<format>  ← the person's profile image, png, jpeg or webp, optional
   erasures.yaml                 ← erased pseudonyms with their date and memberships, no name
-  refs/heads/<collection>/<pseudonym>  ← planned inbox: one branch per recipient, not a path on main
+  refs/heads/inbox/<pseudonym>  ← the inbox: one branch per recipient, not a path on main
 ----
 
-The inbox in the listing is design of the planned module `git-messaging-inbox`
+The inbox in the listing is that of the module `git-messaging-inbox`
 (xref:messaging.adoc#_the_local_inbox[Messaging, The Local Inbox]).
 
 * *Roles, teams and communication types* lie at the fixed paths above; an application catalog at the path its
@@ -520,7 +520,7 @@ The patterns are examples, as the types are; the tests check against the same sh
 * *A pattern per type* (owner, 2026-12-18): a Java regular expression that matches a contact value whole. A type
   without one, or with one that does not compile, makes the catalog unreadable.
 * *Several contacts of one type*, at most one of them `preferred: true`.
-* *No `internal` value.* Every person is reachable internally by pseudonym, so the address of the planned inbox is no
+* *No `internal` value.* Every person is reachable internally by pseudonym, so the address of the inbox is no
   contact. `git-messaging` reserves the id `internal` for the application-local channel: it delivers that type by
   pseudonym and reads no contact of it, so a contact of a type named `internal` is never an address.
 * *Retire, not delete*, as for every catalog: a retired type is not newly set, and a contact a person already holds
@@ -687,7 +687,7 @@ drift, not remove it; hence no right depends on it in the first iteration.
 . *Inheritance of a tag through a team*: whether a person holds the tags of the teams they belong to.
 . *Rights derived from tags.* None today (<<_tags_on_persons>>); a right would need tags set by an administrator
   only.
-. *Sending a message to every holder of a tag*, for example through the planned inbox
+. *Sending a message to every holder of a tag*, for example through the inbox
   (xref:messaging.adoc[Messaging]).
 
 == Related
