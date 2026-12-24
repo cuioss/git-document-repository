@@ -43,8 +43,8 @@ import org.jspecify.annotations.Nullable;
  * after a successful validation.
  * <p>
  * Each format may be declared on a string or on a list of strings, whose items are then the fields; any other value at
- * such a location is no field of the format and is left out; its type is the business of the schema. A location reported twice for the same format, by two schemas applied to
- * the same value, is one field. The pointer and the value are data of the document and never logged (GDR-NFR-3).
+ * such a location is no field of the format and is left out; its type is the business of the schema. A location reported twice for the same
+ * format, by two schemas applied to the same value, is one field. The pointer and the value are data of the document and never logged (GDR-NFR-3).
  */
 final class LinkFields {
 

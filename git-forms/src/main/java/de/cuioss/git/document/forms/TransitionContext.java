@@ -138,7 +138,7 @@ final class TransitionContext {
         if (tip == null || clone.savedCommit(tip).blobIds(directory).isEmpty()) {
             return FormsResult.ok(ContentChange.between(ContentChange.Side.EMPTY, after, guards.scope(directory)));
         }
-        Optional<String> started = clone.startCommit(reference, branchOf(key));
+        Optional<String> started = clone.startCommit(reference, draft.get(), branchOf(key));
         if (started.isEmpty()) {
             return FormsResult.ok(ContentChange.between(ContentChange.Side.EMPTY, after, guards.scope(directory)));
         }

@@ -501,16 +501,26 @@ final class CloneReader {
      * @throws ReadFailure for an I/O failure while reading the clone
      */
     Optional<String> startCommit(String draft, String branch) {
-        Optional<String> written = tip(draft);
-        if (written.isEmpty()) {
-            return tip(branch);
-        }
+        return tip(draft).map(written -> startCommit(draft, written, branch)).orElseGet(() -> tip(branch));
+    }
+
+    /**
+     * The commit the changes of a draft count from, as {@link #startCommit(String, String)}, for a draft whose tip the
+     * caller has read. A save that settles and deletes the draft meanwhile does not change the answer, so the tip and
+     * its start always belong together.
+     *
+     * @param draft   the full name of the draft reference
+     * @param written the full id of the draft commit
+     * @param branch  the full name of the branch of the key
+     * @return the full id of the commit, or empty when the draft commit and the branch have no common commit
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    Optional<String> startCommit(String draft, String written, String branch) {
         Optional<String> applied = tip(appliedRef(draft));
-        if (applied.isPresent() && contains(written.get(), applied.get())) {
+        if (applied.isPresent() && contains(written, applied.get())) {
             return applied;
         }
-        @Nullable ObjectId mergeBase = mergeBase(draft, branch);
-        return Optional.ofNullable(mergeBase).map(ObjectId::name);
+        return Optional.ofNullable(mergeBase(ObjectId.fromString(written), branch)).map(ObjectId::name);
     }
 
     /**
@@ -545,21 +555,20 @@ final class CloneReader {
     }
 
     /**
-     * The merge base of two references, or {@code null} when one is absent or they have no common commit.
+     * The merge base of a commit and a reference, or {@code null} when the reference is absent or they have no common
+     * commit.
      *
      * @throws ReadFailure for an I/O failure while reading the clone
      */
-    private @Nullable ObjectId mergeBase(String first, String second) {
+    private @Nullable ObjectId mergeBase(ObjectId commit, String branch) {
         try (ObjectReader reader = repository.newObjectReader()) {
-            Ref one = repository.exactRef(first);
-            Ref other = repository.exactRef(second);
-            @Nullable ObjectId oneId = one == null ? null : one.getObjectId();
-            @Nullable ObjectId otherId = other == null ? null : other.getObjectId();
-            if (oneId == null || otherId == null) {
+            Ref ref = repository.exactRef(branch);
+            @Nullable ObjectId tip = ref == null ? null : ref.getObjectId();
+            if (tip == null) {
                 return null;
             }
             // a CorruptObjectException for a commit on the way JGit cannot parse is an IOException
-            List<ObjectId> bases = RepositoryReader.mergeBases(reader, oneId, otherId);
+            List<ObjectId> bases = RepositoryReader.mergeBases(reader, commit, tip);
             return bases.isEmpty() ? null : bases.getFirst();
         } catch (IOException e) {
             throw new ReadFailure(e);

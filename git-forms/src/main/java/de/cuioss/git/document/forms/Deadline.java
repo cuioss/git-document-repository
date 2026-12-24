@@ -57,7 +57,8 @@ import org.jspecify.annotations.Nullable;
  * @param state the state the deadline belongs to, a state of its workflow
  * @param rule  the rule of the deadline
  * @param when  the condition under which the deadline applies, or {@code null} for a deadline that always applies
- * @param metBy the field that ends the deadline once it is set, a top-level property or a JSON Pointer, or {@code null} for a deadline nothing ends
+ * @param metBy the field that ends the deadline once it is set, a top-level property or a JSON Pointer,
+ *              or {@code null} for a deadline nothing ends
  * @since 0.1
  */
 public record Deadline(String state, Rule rule, @Nullable Condition when, @Nullable String metBy) {
@@ -147,7 +148,8 @@ public record Deadline(String state, Rule rule, @Nullable Condition when, @Nulla
     /**
      * Due at the date of a data field: the key {@code field}.
      *
-     * @param field the name of a top-level property, or a JSON Pointer (RFC 6901) into the document joined with its parts
+     * @param field the name of a top-level property, or a JSON Pointer (RFC 6901) into the document joined with its
+     *              parts
      * @since 0.1
      */
     public record DateField(String field) implements Rule {

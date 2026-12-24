@@ -120,6 +120,12 @@ import org.jspecify.annotations.Nullable;
  * {@link FormsOutcome#DOCUMENT_FROZEN} when the version exists already. A write through
  * {@link StoreWriter} that does not pass these calls is not checked.
  * <p>
+ * A call writes only files in the directory of the document or entry it names (GDR-FORMS-22). An edit outside it ends
+ * {@link #perform}, {@link #complete} and {@link #reopen} right after the attestation is checked, before the state of
+ * the document is read, and a draft of the caller that changes a file outside it ends them after the rights and before
+ * the verifier, each with the passed-on {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED}, nothing written
+ * and no path named. Every attempt of a save checks the files the draft changes again.
+ * <p>
  * A workflow with {@code reopen-on-save} has, in every finalized state that is not frozen, the transition
  * {@value Workflow#REOPEN_ID} on {@code save} (GDR-FORMS-18), which the application performs for the first save of a
  * finalized document: its one commit holds the edits and the state the option names and carries the trailer
@@ -413,7 +419,8 @@ public final class DocumentTransitions {
      *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} when the access check or the verifier
      *         could not decide, {@link GitOutcome#FAILED} when one of them returned no result,
      *         {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file of the document
-     *         that cannot be read or an attestation the store refuses, the outcome of a failed resolution of a link
+     *         that cannot be read, an attestation the store refuses, or an edit or a changed file of the draft outside
+     *         the directory of the document or entry (GDR-FORMS-22), the outcome of a failed resolution of a link
      *         target, the non-success of the person directory for a newly entered person field, among them
      *         {@link de.cuioss.git.document.store.StoreOutcome#UNAVAILABLE} for a directory that is not attached or is
      *         stale, or {@link GitOutcome#REJECTED} after the last attempt of the save; a finalize whose save
@@ -850,7 +857,8 @@ public final class DocumentTransitions {
     /**
      * The input of a transition besides its name: the caller's edits, the blob ids the caller loaded and the message.
      *
-     * @param edits           the edits of the document; for {@code intermediate-save} the draft's edits, for
+     * @param edits           the edits, each of a path in the directory of the document or entry the call names
+     *                        (GDR-FORMS-22); for {@code intermediate-save} the draft's edits, for
      *                        {@code save} and {@code finalize} written as a draft before the save, together with the
      *                        state; an edit of the file of the document or entry is whole-file intent, merged onto
      *                        the tip key by key against the file the draft started from, so a concurrent change of that

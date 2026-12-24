@@ -693,7 +693,7 @@ class DocumentSearchTest {
                             due.stream().map(hit -> hit.due().getFirst().due()).toList(),
                             "from the first version in the state, which a broken one before it does not date"),
                     () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "documents: " + COLLECTION + "/"
-                            + within.id() + ": " + DocumentIndex.UNDECODABLE), current,
+                                    + within.id() + ": " + DocumentIndex.UNDECODABLE), current,
                             "a current file that cannot be decoded fails the search"));
         }
     }

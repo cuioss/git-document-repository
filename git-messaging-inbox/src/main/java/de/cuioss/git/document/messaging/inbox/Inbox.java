@@ -270,7 +270,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * @return {@link StoreOutcome#OK} with the messages by the instant they were received and then by id, the oldest
      *         first, none for a recipient without a branch; {@link StoreOutcome#UNAVAILABLE} with the detail
      *         {@value #STALE} while the index does not hold every branch at its tip, which it also does for a moment
-     *         beside a running save or fetch; {@link StoreOutcome#MALFORMED} for a recipient that is no pseudonym, or
+     *         beside a running save or fetch, and when a refresh replaced the index while the search asked; {@link StoreOutcome#MALFORMED} for a recipient that is no pseudonym, or
      *         for a file of the recipient that cannot be read as a message, the detail naming its id: the search then
      *         returns no partial list
      * @throws NullPointerException if {@code query} is {@code null}

@@ -42,7 +42,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The step reads the current state from the file of the document or entry on the tip the attempt commits on (a missing
  * file or a file without {@code gdr.state} is in the initial state of the workflow) and refuses the attempt when it is
- * not the {@code from} of the transition. It writes that file as the merge of {@link StateMerge}: the file on the tip,
+ * not the {@code from} of the transition. Before that it refuses an attempt that changes a file outside the directory
+ * of the document or entry ({@link OwnFiles}, GDR-FORMS-22). It writes the file of the document as the merge of {@link StateMerge}: the file on the tip,
  * with the value of the draft for every top-level key the draft changed against the file it started from, the base read
  * on every attempt, and {@code gdr.state} set to the {@code to} of the transition; so a transition that changes only
  * the state writes the tip's content with the new state and never restores an untouched field from the draft's copy.

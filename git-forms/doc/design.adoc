@@ -1175,15 +1175,15 @@ verifier: `StoreWriter` exposes no `StoreConfiguration`, so `git-forms` cannot c
 The current state is `gdr.state` of `document.yaml` on the local target branch, else on `main`; a missing file or
 key is the initial state. A call runs in this order, each step ending it with nothing written:
 
-. the lookup of the transition in the current state, where a frozen state refuses the call (<<GDR-FORMS-17>>);
 . the paths of the edits (<<GDR-FORMS-22>>);
+. the lookup of the transition in the current state, where a frozen state refuses the call (<<GDR-FORMS-17>>);
 . the access check for the rights the workflow declares (<<rights>>);
 . on the clone, the files the caller's draft changes (<<GDR-FORMS-22>>), the reviewed commit (<<GDR-FORMS-19>>) and
   the persons the performer must differ from (<<GDR-FORMS-20>>);
 . where required, the identity verification (<<GDR-FORMS-7>>);
 . the mechanism.
 
-The rules of the first and fourth step, and the right of the state for changed content, are applied again to every
+The rules of the second and fourth step, and the right of the state for changed content, are applied again to every
 attempt of the save, against the tip that attempt commits on, by the package-private `TransitionGuards`: what was true
 of the clone before the call need not be true of the commit the call writes. Every save and
 version commit it writes carries the attestation, marked as verified when the transition was verified, and the trailer
@@ -1694,10 +1694,10 @@ pseudonym (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 `DocumentTransitions.reopen(caller, attestation, key, stage, change)` return the `DocumentTransitions.Result` of
 <<GDR-FORMS-5>>. Each is an operation over the mechanism `save` that keeps the state and never finalizes. It:
 
+. refuses an edit outside the directory of the document or entry (<<GDR-FORMS-22>>);
 . reads the current state as `perform` does;
 . refuses a stage the workflow does not have with `TRANSITION_REFUSED` and the detail `stage: not in the workflow`;
 . refuses a document in a frozen state with `DOCUMENT_FROZEN` (<<GDR-FORMS-17>>);
-. refuses an edit outside the directory of the document or entry (<<GDR-FORMS-22>>);
 . asks the access check for the right the stage declares for the operation and, for a call that changes the content,
   the right of the state (<<rights>>);
 . refuses a draft that changes a file outside that directory (<<GDR-FORMS-22>>);
@@ -1900,8 +1900,8 @@ refuses as the workflow's passed-on `MALFORMED`, the detail naming the key path 
 
 * a plain name, `aware-at`: the top-level property of that name;
 * a text that starts with `/`, `/triage/aware-at`: a JSON Pointer
-  (link:https://www.rfc-editor.org/rfc/rfc6901[RFC 6901]) from the root of the document's data joined with its parts, by
-  the rules of the `field` of a condition (<<conditions>>). A top-level property whose own name starts with `/` is
+  (link:https://www.rfc-editor.org/rfc/rfc6901[RFC 6901]) from the root of the document's data joined with its parts, in
+  the form of the `field` of a condition (<<conditions>>). A top-level property whose own name starts with `/` is
   written as a pointer, `/~1name`.
 
 A text that starts with `/` and is no JSON Pointer is the `MALFORMED` of the workflow file, with the detail
@@ -3364,7 +3364,8 @@ the passed-on `MALFORMED`, at three points:
 |Checked |When |Detail
 
 |the edits of the call, deletions included
-|by `perform`, `complete` and `reopen` after the frozen state, before a right is asked and anything is read of the draft
+|by `perform`, `complete` and `reopen` right after the attestation, as a malformed argument of the call: before the
+state is read, so also for a document in a frozen state
 |`edits: a path outside the directory of the document`
 
 |the files the caller's draft changes
@@ -3384,8 +3385,10 @@ the draft and the branch last met (`CloneReader.startCommit`). A file whose cont
 of a draft that shares no commit with the branch is one.
 
 *The attempt.* `SaveStep.Attempt` shows the step the files of the tip and the files of the attempt. `OwnFiles.attempt`
-compares the blob id and the mode of every file outside the directory. So a file written into the draft after the second
-check, through `StoreWriter.draft` or `Binaries`, is refused with nothing pushed.
+compares the blob id and the mode of every file outside the directory. The view names no changed paths, so each attempt
+lists the files of the whole tree, twice of the tip and twice of the attempt, without reading one: the cost of a save
+grows with the number of files on its branch. A file written into the draft after the second
+check, through `StoreWriter.draft` or `Binaries`, is thus refused with nothing pushed.
 
 *The files of the library.* The step returns its own edits after the check: the counter `<collection>/.counter` and the
 move of a new entry from the directory of its ULID to that of its number (<<GDR-FORMS-9>>). An edit of the counter by a

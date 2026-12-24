@@ -89,7 +89,7 @@ final class OwnFiles {
             return Optional.empty();
         }
         String tip = written.get();
-        List<String> changed = clone.startCommit(draft, branch)
+        List<String> changed = clone.startCommit(draft, tip, branch)
                 .map(start -> clone.changes(start, tip).stream().map(PathChange::path).toList())
                 .orElseGet(() -> clone.savedCommit(tip).paths(""));
         return changed.stream().allMatch(path -> isBelow(path, directory)) ? Optional.empty()
@@ -98,7 +98,8 @@ final class OwnFiles {
 
     /**
      * Checks what an attempt of a save changes on the tip it commits on, before the step adds its own edits: the blob
-     * id and the mode of every file outside the directory must be those of the tip.
+     * id and the mode of every file outside the directory must be those of the tip. The view of an attempt names no
+     * changed paths, so every file of the tree is listed, and none is read.
      *
      * @param attempt   the attempt
      * @param directory the directory of the document or entry the call names

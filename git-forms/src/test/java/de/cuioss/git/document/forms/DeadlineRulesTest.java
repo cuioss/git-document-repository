@@ -325,12 +325,14 @@ class DeadlineRulesTest {
         var inline = document();
         var split = document();
         var met = document();
+        var metInline = document();
         var emptyReport = document();
         var unaware = document();
         String aware = "aware-at: \"2026-03-10T08:30:00Z\"";
         Map.of(inline, triaged(inline, false, aware),
                 split, triaged(split, true, aware),
                 met, triaged(met, true, aware, "reported-at: \"2026-03-11T09:00:00Z\""),
+                metInline, triaged(metInline, false, aware, "reported-at: \"2026-03-11T09:00:00Z\""),
                 emptyReport, triaged(emptyReport, true, aware, "reported-at: \"\""),
                 unaware, triaged(unaware, true, "note: nothing yet")).forEach((key, files) -> DeadlineBoundariesTest
                 .commitAt(remote.repository(), StoreReferences.target(key), files, AWARE, main));
@@ -356,7 +358,8 @@ class DeadlineRulesTest {
                                         new Tracked(inline, "review", report, due, Status.MISSED), true,
                                         new Tracked(split, "review", report, due, Status.MISSED), true,
                                         new Tracked(emptyReport, "review", report, due, Status.MISSED), true,
-                                        new Tracked(met, "review", report, due, Status.MET), true),
+                                        new Tracked(met, "review", report, due, Status.MET), true,
+                                        new Tracked(metInline, "review", report, due, Status.MET), true),
                                 statuses, "met by the field of the part; a pointer that meets no value gives none"));
             }
         }
@@ -452,11 +455,11 @@ class DeadlineRulesTest {
     void markedFieldBehindAPointer(String what, String schema, String pointer) {
         String workflow = PART_WORKFLOW.replace("field: /triage/aware-at, offset: PT72H", "field: aware-at")
                 .replace("field: received-on, offset: P3D", "field: " + pointer).replace("met-by: /triage/reported-at",
-                        "met-by: " + pointer);
+                "met-by: " + pointer);
 
         assertAll(
                 () -> assertEquals(new FormsResult<>(new FormsResult.PassedOn(StoreOutcome.MALFORMED), null,
-                        "deadlines[1].field: marked with gdr-personal, whose value the index would hold"),
+                                "deadlines[1].field: marked with gdr-personal, whose value the index would hold"),
                         define(schema, workflow), what),
                 () -> assertTrue(define(schema, workflow.replace("{ state: review, field: " + pointer + " }",
                         "{ state: review, within: P3D }")).isOk(), "met-by may be marked: the index holds no value"));

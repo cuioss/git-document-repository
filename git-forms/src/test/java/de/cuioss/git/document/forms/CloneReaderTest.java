@@ -279,6 +279,27 @@ class CloneReaderTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-22: a draft a save deleted after its tip was read still counts from where it started")
+    void startOfADraftDeletedMeanwhile(@InMemory Repository repository) throws Exception {
+        String branch = Constants.R_HEADS + "register";
+        String draft = StoreReferences.DRAFTS + "p-author/register/R-001";
+        var started = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));
+        var written = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))),
+                started);
+        var movedOn = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))),
+                started);
+        point(repository, branch, movedOn);
+
+        var reader = new CloneReader(repository);
+
+        assertAll(
+                () -> assertEquals(Optional.of(started.name()), reader.startCommit(draft, written.name(), branch),
+                        "by the tip read before: the merge base, not the branch that moved on"),
+                () -> assertEquals(Optional.of(movedOn.name()), reader.startCommit(draft, branch),
+                        "by the reference: a draft that does not exist has changed nothing"));
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: a commit the clone does not hold is a read failure")
     void containsUnknownCommit(@InMemory Repository repository) throws Exception {
         var saved = commit(repository, List.of(new Entry(word(), FileMode.REGULAR_FILE, blob(repository, word()))));

@@ -53,8 +53,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The application registers {@link DocumentIndex#contributor} for the collection of the kind when it opens its
  * {@link StoreIndex}; the library index entry it builds ({@link DocumentEntry}) holds of the deadlines the state, the
- * values of the fields the {@code field} rules of the workflow name, under those names, the positions of the deadlines whose
- * {@code when} does not hold for the document joined with its parts and the positions of the deadlines whose
+ * values of the fields the {@code field} rules of the workflow name, under those names, the positions of the deadlines
+ * whose {@code when} does not hold for the document joined with its parts and the positions of the deadlines whose
  * {@code met-by} field is set. {@link #statuses(StoreIndex, Repository, Instant)}
  * then reads, per document, the current state from the indexed target branch of its key, else from {@code main}, as
  * {@link DocumentTransitions} does, and evaluates the deadlines of that state ({@link Workflow#deadlines(String)}),
@@ -64,15 +64,15 @@ import org.jspecify.annotations.Nullable;
  * instant asked about and {@link Status#OPEN} before it. The document search lists the missed ones
  * ({@link DocumentQuery#withDueAtOrBefore}, GDR-FORMS-11). The instant a document entered its
  * current state is the commit time of the oldest commit of the trailing run of commits that changed its file and whose
- * file holds that state, a version that cannot be decoded passed over, read with {@link RepositoryReader#history(Repository, String, String, int)} of
- * {@code git-core} from the indexed commit of the source; a save that keeps the state continues the run, and a state
+ * file holds that state, a version that cannot be decoded passed over, read with
+ * {@link RepositoryReader#history(Repository, String, String, int)} of {@code git-core} from the indexed commit of the source; a save that keeps the state continues the run, and a state
  * left and entered again starts a new one. It is computed on every call and read only for a state with a
  * {@code within} or {@code review-interval} rule; the walk ends
  * at the first commit whose file holds another state, or no file, and reads the history in pages of
  * {@value #FIRST_PAGE} commits that double while the run goes on.
  * <p>
- * Nothing is stored and nothing is written: no file, reference or object. A document whose current file cannot be decoded, or
- * whose history cannot be read, ends the call with the passed-on outcome, never with an exception; a detail names the
+ * Nothing is stored and nothing is written: no file, reference or object. A document whose current file cannot be
+ * decoded, or whose history cannot be read, ends the call with the passed-on outcome, never with an exception; a detail names the
  * key and the problem, never a data value or a pseudonym (GDR-NFR-3). An instance holds no state of its own beyond the
  * definition and may serve every thread; {@code statuses} reads the clone and the index only.
  *
@@ -197,8 +197,8 @@ public final class Deadlines {
      * The instant a document entered its current state: the commit time of the oldest commit of the trailing run of
      * commits that changed its file and whose file holds the state. Empty when no commit of the source holds the file.
      * The run ends at a commit without the file or whose file holds another state. A version of the file that cannot
-     * be decoded, or whose {@code gdr.state} is no string, says nothing about the state, so it neither ends the run nor
-     * dates it; one Git cannot read ends the call with the passed-on failure.
+     * be decoded, that records another kind or whose {@code gdr.state} is no string says nothing about the state, so it
+     * neither ends the run nor dates it; one Git cannot read ends the call with the passed-on failure.
      */
     private FormsResult<Optional<Instant>> entered(Repository clone, CloneReader files, DocumentKey key,
             String commitId, String state) {
@@ -262,8 +262,8 @@ public final class Deadlines {
         /** The commit has no file, or its file holds another state. */
         ELSEWHERE,
 
-        /** The file cannot be decoded, so it says nothing. */
-        UNDECODABLE
+        /** The file cannot be read as one of the kind ({@link TransitionStep#readState}), so it says nothing. */
+        UNREADABLE
     }
 
     private Version version(Optional<byte[]> content, String path, String state) {
@@ -273,7 +273,7 @@ public final class Deadlines {
         FormsResult<String> read = TransitionStep.readState(codec, content, path, definition.kind().id(),
                 definition.workflow().initialState());
         if (!read.isOk()) {
-            return Version.UNDECODABLE;
+            return Version.UNREADABLE;
         }
         return state.equals(read.value()) ? Version.IN_STATE : Version.ELSEWHERE;
     }

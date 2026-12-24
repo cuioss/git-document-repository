@@ -451,7 +451,8 @@ Source: owner's decision of 2026-12-24.
 * A transition, a stage operation, an intermediate save and the attaching and detaching of a file must write only files
   in the directory of the document or entry the call names.
 * A call whose edits name a path outside that directory, or whose caller's draft changes a file outside it, must be
-  refused as malformed before any write. The refusal must name no path (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+  refused as malformed before any write. The refusal must name no path (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]). For the
+  edits it may come before the state of the document is read, so before the outcome of <<GDR-FORMS-17>>.
 * The refusal must hold for the commit a save writes: every attempt of a save must check the files the draft changes, so
   a file written into the draft while the call runs is refused too.
 * The files the library writes itself must stay possible: the counter of a numbered kind and the move of a new entry to

@@ -63,8 +63,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * What the search answers instead of a list:
  * <ul>
- * <li>{@link StoreOutcome#UNAVAILABLE} when the index is stale ({@link StoreIndex#isStale()}, detail
- * {@value #STALE}), when a tag criterion names a tag of a catalog the {@link CatalogResolver} cannot read, and, for a
+ * <li>{@link StoreOutcome#UNAVAILABLE} when the index is stale ({@link StoreIndex#isStale()}) or a refresh replaced it while the
+ * search asked, both with the detail {@value #STALE}, when a tag criterion names a tag of a catalog the {@link CatalogResolver} cannot read, and, for a
  * search with {@code dueAtOrBefore}, when the state history of a document cannot be read from the clone. A Git outcome
  * is never passed on.</li>
  * <li>{@link StoreOutcome#MALFORMED} for a criterion that is malformed or unknown, the detail naming its position and
@@ -219,7 +219,7 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      * @param query the query record; its values are never logged or named in a detail
      * @return {@link StoreOutcome#OK} with the matches, possibly none, in key order, or for a query with
      *         {@code dueAtOrBefore} by earliest due instant and then key; {@link StoreOutcome#UNAVAILABLE} for a stale
-     *         index, a tag catalog that cannot be read or a state history that cannot be read;
+     *         index, one a refresh replaced while the search asked, a tag catalog that cannot be read or a state history that cannot be read;
      *         {@link StoreOutcome#MALFORMED} for a malformed or unknown criterion, naming its position, and for a
      *         document of a searched kind that cannot be decoded, naming its key and the problem
      * @throws NullPointerException if {@code query} is {@code null}

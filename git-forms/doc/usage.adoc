@@ -1160,7 +1160,9 @@ written again after a save deleted it. Either way, read the draft before perform
 * *`FAILED` of a catalog resolver*: ends the save; the draft is handled as after any unsuccessful save.
 * *`MALFORMED`*: refused again with the same input. With the detail `edits: a path outside the directory of the
   document`, pass only paths of the document or entry the call names. With `draft: a changed file outside the directory
-  of the document`, put that file back through `StoreWriter.draft`, or discard the draft.
+  of the document`, put that file back through `StoreWriter.draft`, or discard the draft. That also happens to the draft
+  of a new document when another writer creates its branch meanwhile from an older commit of `main`: discard the draft
+  and enter the change again.
 * *Every other*, `REJECTED` included: as
   xref:../../git-store/doc/usage.adoc#_outcomes_and_how_to_handle_them[Using `git-store`, Outcomes and how to handle
   them] states.

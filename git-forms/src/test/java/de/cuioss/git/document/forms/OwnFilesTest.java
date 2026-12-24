@@ -222,12 +222,12 @@ class OwnFilesTest {
                 assertAll(
                         () -> assertEquals("R-002", result.key().id(), "the number"),
                         () -> assertEquals(new String(new CounterCodec().encode(2L),
-                                StandardCharsets.UTF_8), saved.get(COLLECTION + "/.counter"),
+                                        StandardCharsets.UTF_8), saved.get(COLLECTION + "/.counter"),
                                 "the counter"),
                         () -> assertEquals("Written in the draft.\n",
                                 saved.get(COLLECTION + "/R-002/narrative/summary.adoc"), "the moved file"),
                         () -> assertEquals(List.of(), saved.keySet().stream()
-                                .filter(path -> path.startsWith(directory(created))).toList(),
+                                        .filter(path -> path.startsWith(directory(created))).toList(),
                                 "nothing left under the ULID"));
             }
         }
@@ -461,12 +461,16 @@ class OwnFilesTest {
                 value(fixture.writer().fetch());
 
                 var edited = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of(foreign(frozen)));
+                var onFrozen = fixture.perform(AUTHOR, ATTESTATION, frozen, "approve", List.of(foreign(key)));
+                var unknown = fixture.perform(AUTHOR, ATTESTATION, key, "missing", List.of(foreign(frozen)));
                 var askedForTheEdit = List.copyOf(check.rights());
                 autosave(fixture, AUTHOR, key, foreign(frozen));
                 var drafted = perform(fixture, AUTHOR, key, "approve");
 
                 assertAll(
                         () -> assertEquals(EDIT_REFUSED, edited, "the edit"),
+                        () -> assertEquals(EDIT_REFUSED, onFrozen, "before the state is read, so also a frozen one"),
+                        () -> assertEquals(EDIT_REFUSED, unknown, "before the transition is looked up"),
                         () -> assertEquals(List.of(), askedForTheEdit, "no right asked"),
                         () -> assertEquals(DRAFT_REFUSED, drafted, "the draft"),
                         () -> assertEquals(List.of("approve"), check.rights(), "after the right"),
