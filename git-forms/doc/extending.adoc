@@ -26,10 +26,12 @@ schemas, workflows, stages, deadlines and templates are files.
 `possible`, `attach` and `detach`, once per right the call needs, before the verifier and before anything is written
 |`IdentityVerifier` |the constructor of `DocumentTransitions` |`perform`, `complete` and `reopen`, once per call that
 requires verification, after the access check and before anything is written
-|`CatalogResolver` |the constructor of `LinkTargets` |the per-attempt step of every save, once per catalog link
+|`CatalogResolver` |the constructor of `LinkTargets` |the per-attempt step of every save, once per catalog link and
+per tag, and once more per retired check
 |`PersonDirectory` (`git-store`) |the constructor of `DocumentTransitions` |the per-attempt step of every save, once per
 newly entered person field
-|`IndexContributor` of `Stages` and `Deadlines` |`StoreIndex.open`, by the application |every refresh and snapshot of
+|`CatalogResolver` |the constructor of `DocumentIndex` |every search with tag criteria, once or twice per criterion
+|`IndexContributor` of a kind |`StoreIndex.open`, by the application |every refresh and snapshot of
 the index, once per document read
 |`Codec` of `YamlDocumentCodec` and `CounterCodec` |the module's own implementations |the application's code and the
 transitions; never `git-store`
@@ -150,6 +152,19 @@ after the attestation.
 * `OK` with `false` when it does not or the catalog is unknown;
 * any other outcome when the catalog cannot be read, which refuses the save with that outcome passed on.
 
+Two further methods have defaults, which a provider of tag catalogs or of retired entries overrides:
+
+* `StoreResult<Boolean> retired(String catalog, String id)` tells whether an entry is retired; the default answers
+  `false`. A tag field and a link field restricted to named catalogs refuse a retired entry that is newly assigned
+  (xref:design.adoc#GDR-FORMS-10[Design, GDR-FORMS-10], xref:design.adoc#GDR-FORMS-12[GDR-FORMS-12]).
+* `Optional<TagCatalog> tagCatalog(String catalog)` returns the declaration of a tag catalog, with the carriers it
+  applies to and its cardinality; the default answers empty, so that no tag is accepted. The tag fields and the tag
+  criteria of the document search ask it. It answers what is declared, not whether the catalog can be read, and has
+  no failure to return: empty means "no tag catalog of this name". A tag catalog that is declared but cannot be read
+  is still returned, and `resolve` reports the failed read.
+
+Both answer from memory, within milliseconds, as `resolve` does; `retired` returns a failure as a result.
+
 The id is data of the document; a detail never names it. The call runs in the per-attempt step of a save, under the
 store's save locks, once per catalog link and attempt. It also runs outside every save, without those locks, when a save
 that changed nothing has its saved commit checked, and when a resumed finalize checks the tip (`UnchangedSave`,
@@ -167,11 +182,12 @@ private static final CatalogResolver CATALOGS = (catalog, id) -> StoreResult.ok(
         && TEAMS.contains(id));
 ----
 
-Source: `TypedLinkCheckTest.TEAMS` and `TypedLinkCheckTest.CATALOGS`. The catalogs of `git-directory` are a
-`CatalogResolver` as well.
+Source: `TypedLinkCheckTest.TEAMS` and `TypedLinkCheckTest.CATALOGS`. A resolver with tag catalogs and retired
+entries is the class `TestCatalogs` of the tests. The catalogs of `git-directory` are a `CatalogResolver` as well,
+with all three methods.
 
 *Registration.* The third argument of `new LinkTargets(kinds, indexes, catalogs)`, which goes to
-`DocumentTransitions`.
+`DocumentTransitions`, and the last argument of `new DocumentIndex(definitions, index, clone, catalogs)`.
 
 *Failure behaviour.* A resolver reports a catalog it cannot read as a non-`OK` result, never by an exception.
 
@@ -221,42 +237,37 @@ contract states.
 * Its detail is passed on unchanged, so it must not carry a name, a subject or an e-mail address; the pseudonym of the
   field never appears in a detail of `git-forms`.
 
-=== `IndexContributor` of `Stages` and `Deadlines`
+=== `IndexContributor` of a kind
 
-*Contract.* Per document of the kind, each keeps only:
+*Contract.* `DocumentIndex.contributor(definition)` is the `IndexContributor<DocumentEntry>` of one kind. Per document
+it keeps the library index entry and nothing else: the state, the name of the document, the value of the property the
+schema marks with `gdr-title` (xref:design.adoc#GDR-FORMS-14[Design, GDR-FORMS-14]), the status per stage, the
+string values of the fields a `field` rule of a deadline names with the positions of the deadlines whose `when` does
+not hold or whose `met-by` field is set, and the tags. A name may be personal data, so the index of a kind with a
+name field holds it in memory (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]);
+`DocumentEntry.toString()` leaves out the name, the field values and the tags.
 
-* `Stages.contributor()`, an `IndexContributor<Stages.Entry>`: the state, the status per stage and the name of the
-  document, the value of the property the schema marks with `gdr-title`
-  (xref:design.adoc#GDR-FORMS-14[Design, GDR-FORMS-14]). A name may be personal data, so the index of a kind with a
-  name field holds it in memory (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]);
-  `Stages.Entry.toString()` leaves it out;
-* `Deadlines.contributor()`, an `IndexContributor<Deadlines.Entry>`: the state, the string values of the fields a
-  `field` rule names, and the positions of the deadlines whose `when` does not hold. It keeps no name.
-
-Both answer `reads(path)` with `false` for the attached files of a document, the paths below `files/`, so the index
+It answers `reads(path)` with `false` for the attached files of a document, the paths below `files/`, so the index
 reads none of them. A document without its file is left out; one whose file or part cannot be decoded is kept as
-`Entry.unreadable()`.
-`Deadlines` reads the parts only when a deadline declares `when`, so without one an undecodable part makes no
-`Entry.unreadable()` (`Deadlines.entryOf`).
+`DocumentEntry.unreadable()`.
 
-*How to implement.* Nothing to implement: build `new Stages(definition)` or `new Deadlines(definition)` and register
-its contributor for the kind's collection.
+*How to implement.* Nothing to implement: register the contributor of every kind of the repository for its collection.
 
 [source,java]
 ----
-var deadlines = new Deadlines(definition);
-StoreResult<StoreIndex<Deadlines.Entry>> opened = StoreIndex.open(writer,
-        Map.of(collection, deadlines.contributor()));
+var definitions = List.of(definition);
+StoreResult<StoreIndex<DocumentEntry>> opened = StoreIndex.open(writer,
+        DocumentIndex.contributors(definitions));
 ----
 
-Source: `DeadlinesTest.OverTheIndex#withinOverTheIndex`; `writer` and `collection` as in
+Source: `CatalogFieldCheckTest#taggedDocumentIsFound`; `writer` as in
 xref:usage.adoc#_wiring_order[Using `git-forms`, Wiring order].
 
-*Registration.* `StoreIndex.open` of `git-store`, one contributor per collection. `Deadlines.due` needs
-an index of value type `Deadlines.Entry`. To keep a value of its own as well, an application opens a further index on
-the same writer, as the test does.
+*Registration.* `StoreIndex.open` of `git-store`, one contributor per collection. `DocumentIndex` and
+`Deadlines.statuses` need an index of the value type `DocumentEntry`. To keep a value of its own as well, an
+application opens a further index on the same writer, as the test does.
 
-*Failure behaviour.* Neither contributor throws for unreadable data. `Deadlines.due` then ends with the passed-on
+*Failure behaviour.* The contributor throws for no unreadable data. A search then ends as
 `MALFORMED` naming the key of the document, never a value. Should a contributor throw all the same, the store catches
 nothing but holds the failure to its document
 (xref:../../git-store/doc/extending.adoc[Extending `git-store`, `IndexContributor`]): the exception reaches the caller
@@ -301,7 +312,8 @@ These parts are fixed:
   and `all`. `Condition` is sealed.
 * *The schema dialect.* Only JSON Schema Draft 2020-12 within one file; the refusals are listed in
   xref:usage.adoc#_write_a_schema[Using `git-forms`, Write a schema]. `format` asserts nothing; the only keywords of
-  `git-forms` are the annotations `gdr-split` and `gdr-title` and the formats `gdr-link` and `gdr-person`. No
+  `git-forms` are the annotations `gdr-split`, `gdr-title` and `gdr-catalogs` and the formats `gdr-link`,
+  `gdr-person` and `gdr-tag`. No
   validator, vocabulary or format evaluator can be registered.
 * *The mechanisms.* A transition runs on `intermediate-save`, `save` or `finalize` of the store; `Mechanism` is an
   enum. An application's own transition id, such as `approve` or `publish`, binds to one of them.
@@ -325,5 +337,5 @@ These parts are fixed:
 [#_known_gaps]
 == Known gaps
 
-* No contributor combines `Stages`, `Deadlines` and a value of the application in one entry; an application that
-  needs them together opens one index per value type.
+* No contributor combines the library index entry and a value of the application in one entry; an application that
+  needs both opens one index per value type.

@@ -116,6 +116,9 @@ public final class SchemaValidator {
      * schema that fails, so an annotation of a branch of {@code anyOf} or {@code oneOf} the value does not satisfy is
      * gone, while one reached through {@code $ref} or {@code allOf} stays; {@code Validator.Result.getAnnotations}
      * returns them. Only for a valid result are the annotations complete, because a failing root discards them all.
+     * Each annotation carries the location of the schema object that declares the keyword
+     * ({@code Annotation.getSchemaLocation}), from which the catalogs of {@value FormSchema#CATALOGS} beside the
+     * {@code format} are read.
      * As for {@link #validate(FormSchema, Map)}, every pattern of the schema compiles, refused at parse otherwise.
      *
      * @param schema the schema of the kind
@@ -138,7 +141,8 @@ public final class SchemaValidator {
             List<FormatAnnotation> formats = new ArrayList<>();
             for (Annotation annotation : result.getAnnotations()) {
                 if (FORMAT.equals(annotation.getKeyword()) && annotation.getAnnotation() instanceof String format) {
-                    formats.add(new FormatAnnotation(annotation.getInstanceLocation(), format));
+                    formats.add(new FormatAnnotation(annotation.getInstanceLocation(), format,
+                            catalogs(schema, annotation.getSchemaLocation())));
                 }
             }
             return new Evaluation(new ValidationResult.Valid(), List.copyOf(formats));
@@ -149,6 +153,22 @@ public final class SchemaValidator {
         return new Evaluation(new ValidationResult.Invalid(
                         violations.isEmpty() ? List.of(new Violation("", "does not match the schema")) : violations),
                 List.of());
+    }
+
+    /**
+     * The catalogs the schema object at a schema location names with {@value FormSchema#CATALOGS} (GDR-FORMS-12): the
+     * sibling of the {@code format} keyword whose annotation the validator reported from that location. The location
+     * is read as {@link #constraint} reads the location of an error.
+     *
+     * @return the names, or none for a schema object without the keyword
+     */
+    private static List<String> catalogs(FormSchema schema, String schemaLocation) {
+        @Nullable Object named = constraint(schema.withoutRequired(), schemaLocation, FormSchema.CATALOGS);
+        List<String> catalogs = new ArrayList<>();
+        if (named instanceof List<?> names) {
+            names.stream().filter(String.class::isInstance).map(String.class::cast).forEach(catalogs::add);
+        }
+        return catalogs;
     }
 
     /**
@@ -339,8 +359,20 @@ public final class SchemaValidator {
      *
      * @param instanceLocation the JSON Pointer (RFC 6901) of the value, encoded; data of the document, never logged
      * @param format           the value of the keyword {@code format}
+     * @param catalogs         the catalogs the declaring schema object names with {@value FormSchema#CATALOGS}
+     *                         (GDR-FORMS-12), none for a schema object without the keyword
      */
-    record FormatAnnotation(String instanceLocation, String format) {
+    record FormatAnnotation(String instanceLocation, String format, List<String> catalogs) {
+
+        /** Copies the catalogs. */
+        FormatAnnotation {
+            catalogs = List.copyOf(catalogs);
+        }
+
+        /** An annotation of a schema object that names no catalogs. */
+        FormatAnnotation(String instanceLocation, String format) {
+            this(instanceLocation, format, List.of());
+        }
     }
 
     /**

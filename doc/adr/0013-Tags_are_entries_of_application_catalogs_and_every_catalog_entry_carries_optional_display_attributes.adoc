@@ -6,7 +6,7 @@
 :source-highlighter: highlight.js
 
 // adr-metadata
-// summary: A tag catalog is an application catalog (directory.catalogs[n]) with a tag block; a person's tags are set through the attested writes, a bound person's by an own write, and dropped by erasure; a document carries tags through the schema format gdr-tag, a catalog entry in the field tags; a retired tag is not newly set, apart from one accepted window, a catalog search leaves out retired entries unless asked, and no right derives from a tag. An unreadable tag catalog leaves the catalogs carrying its tags usable, and an invalid tag stored on a person is ignored. Every catalog entry may carry the typed display attributes description, color and icon, checked for syntax only, and per-language names and descriptions; a catalog file's root becomes a mapping with the catalog's texts, declared order and entries, and a catalog of one file per entry keeps them in the reserved file catalog.meta.yaml. The catalog and person side is implemented, the tags on catalog entries and the write of a bound person's tags alone included; PLAN-20 implements the document side.
+// summary: A tag catalog is an application catalog (directory.catalogs[n]) with a tag block; a person's tags are set through the attested writes, a bound person's by an own write, and dropped by erasure; a document carries tags through the schema format gdr-tag, a catalog entry in the field tags; a retired tag is not newly set, apart from one accepted window, a catalog search leaves out retired entries unless asked, and no right derives from a tag. An unreadable tag catalog leaves the catalogs carrying its tags usable, and an invalid tag stored on a person is ignored. Every catalog entry may carry the typed display attributes description, color and icon, checked for syntax only, and per-language names and descriptions; a catalog file's root becomes a mapping with the catalog's texts, declared order and entries, and a catalog of one file per entry keeps them in the reserved file catalog.meta.yaml. The catalog and person side is implemented, the tags on catalog entries and the write of a bound person's tags alone included, and the document side with the schema keyword gdr-catalogs for a restricted link field.
 // tags: tags, catalogs, display-attributes, i18n, search, data-protection
 // affects: git-directory, git-store, git-forms
 // supersedes:
@@ -106,8 +106,9 @@ xref:../concepts/directory-and-catalogs.adoc#_catalog_files[Directory and Catalo
 `git-store` and `git-directory` hold the catalog and person side: the catalog file format with per-language texts and
 a declared order, `color` and `icon`, tag catalogs, the tags of persons with the attested write `saveTags` that
 changes only the tags of a bound person, the tags on catalog entries, and the person and catalog search with the tag
-criteria, the text criterion and the sub-teams. One part is design: the document side in `git-forms`, with `gdr-tag`,
-the tag criteria of `DocumentQuery` and the restricted link field of R1, implemented by PLAN-20.
+criteria, the text criterion and the sub-teams. `git-forms` holds the document side: the tag field `gdr-tag`, the tag
+criteria of `DocumentQuery` and the restricted link field of R1, declared with the schema keyword `gdr-catalogs`
+(owner's decision of 2026-12-24).
 
 == Alternatives rejected
 

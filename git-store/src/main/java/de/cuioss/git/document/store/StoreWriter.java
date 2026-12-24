@@ -316,16 +316,14 @@ public final class StoreWriter implements AutoCloseable {
     }
 
     /**
-     * Lists the drafts of a user, sorted by reference name (GDR-STORE-2).
+     * Returns the draft search of this writer (GDR-STORE-25): the finder of the drafts of one user (GDR-STORE-2). It
+     * reads the draft references of the clone on every call and keeps nothing between two calls; it answers for this
+     * repository only, and is {@link StoreOutcome#UNAVAILABLE} once this writer is closed.
      *
-     * @param pseudonym the pseudonym of the user
-     * @return {@link StoreOutcome#OK} with the drafts, possibly none; {@link StoreOutcome#MALFORMED} for a pseudonym
-     *         outside {@code [A-Za-z0-9-]+}; or the passed-on {@link de.cuioss.git.document.core.GitOutcome#FAILED}
-     * @throws NullPointerException if {@code pseudonym} is {@code null}
+     * @return the finder of the drafts; it holds no state and may serve every thread
      */
-    public StoreResult<List<Draft>> drafts(String pseudonym) {
-        Objects.requireNonNull(pseudonym, "pseudonym");
-        return binaries.storeClone().writes().drafts(pseudonym);
+    public DraftFinder draftFinder() {
+        return new DraftFinder(binaries.storeClone().writes());
     }
 
     /**

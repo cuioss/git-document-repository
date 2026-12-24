@@ -53,6 +53,7 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Draft;
+import de.cuioss.git.document.store.DraftQuery;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
@@ -201,7 +202,7 @@ class PersonSaveTest {
                     () -> assertEquals(2, checks.get(), "the second run checked the fetched tip"),
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), failed.result().outcome()),
                     () -> assertEquals(List.of(added.get()),
-                            value(writer.drafts(author)).stream().map(Draft::commitId).toList(),
+                            value(writer.draftFinder().find(DraftQuery.of(author))).stream().map(Draft::commitId).toList(),
                             "the added draft is kept as it was written"),
                     () -> assertEquals(moved.get(), mainCommit(remote.repository()).getId(), "main is unchanged"));
         }
@@ -488,7 +489,7 @@ class PersonSaveTest {
             List<Integer> draftsAtCheck = new ArrayList<>();
 
             var result = persons.save(entry, held, view -> {
-                draftsAtCheck.add(value(persons.opened().writer().drafts(author)).size());
+                draftsAtCheck.add(value(persons.opened().writer().draftFinder().find(DraftQuery.of(author))).size());
                 return new PersonSave.Proceed(List.of());
             });
 

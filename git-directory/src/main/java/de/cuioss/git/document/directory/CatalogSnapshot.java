@@ -490,6 +490,24 @@ final class CatalogSnapshot {
     }
 
     /**
+     * Tells whether an entry of a catalog is retired.
+     *
+     * @param catalog the name of the catalog
+     * @param id      the id of the entry
+     * @return {@link StoreOutcome#OK} with {@code true} for a retired entry and {@code false} for any other entry and
+     *         for an unknown catalog or entry, or {@link StoreOutcome#MALFORMED} with {@value #UNREADABLE} for an
+     *         unreadable catalog; no detail names the id
+     */
+    StoreResult<Boolean> retired(String catalog, String id) {
+        if (unreadableCatalogs.contains(catalog)) {
+            return StoreResult.of(StoreOutcome.MALFORMED, UNREADABLE);
+        }
+        Map<String, CatalogEntry> entries = readable.get(catalog);
+        @Nullable CatalogEntry entry = entries == null ? null : entries.get(id);
+        return StoreResult.ok(entry != null && entry.retired());
+    }
+
+    /**
      * Resolves a reference {@code <catalog>:<id>} to its entry, a retired one included.
      *
      * @param reference the reference

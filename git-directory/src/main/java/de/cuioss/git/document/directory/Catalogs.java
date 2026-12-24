@@ -495,6 +495,30 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
     }
 
     /**
+     * Tells whether an entry of a catalog is retired (GDR-DIR-11), from the published snapshot only: the question the
+     * tag fields and the restricted link fields of {@code git-forms} ask before they accept a newly assigned entry.
+     *
+     * @param catalog the name of the catalog
+     * @param id      the id of the entry; never logged or named in a detail
+     * @return {@link StoreOutcome#OK} with {@code true} for a retired entry and {@code false} for any other entry and
+     *         for an unknown catalog or entry; {@link StoreOutcome#MALFORMED} for a catalog whose files are
+     *         unreadable; {@link StoreOutcome#UNAVAILABLE} with the detail {@value #NOT_ATTACHED} before
+     *         {@link #attach(StoreWriter, Repository)}, or with the detail {@value #STALE} after a failed read
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    @Override
+    public StoreResult<Boolean> retired(String catalog, String id) {
+        Objects.requireNonNull(catalog, CATALOG_ARGUMENT);
+        Objects.requireNonNull(id, "id");
+        Published current = state.get();
+        StoreResult<Boolean> unavailable = unavailable(current);
+        if (unavailable != null) {
+            return unavailable;
+        }
+        return Objects.requireNonNull(current).snapshot().retired(catalog, id);
+    }
+
+    /**
      * Resolves a catalog reference to its entry (GDR-DIR-4), a retired one included, from the published snapshot only.
      *
      * @param reference the reference {@code <catalog>:<id>}, for example {@code role:security-champion}
@@ -604,6 +628,7 @@ public final class Catalogs implements CatalogResolver, Finder<CatalogEntry, Cat
      * @return the declaration, or empty for a catalog that is no tag catalog
      * @throws NullPointerException if {@code catalog} is {@code null}
      */
+    @Override
     public Optional<TagCatalog> tagCatalog(String catalog) {
         return configuration.tagCatalog(Objects.requireNonNull(catalog, CATALOG_ARGUMENT));
     }

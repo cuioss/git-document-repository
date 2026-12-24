@@ -445,6 +445,7 @@ class StoreIndexTest {
             try (var index = value(StoreIndex.open(alias, repository, events, contributors))) {
                 var workingBefore = index.entries(layout.workingBranch(), layout.documents());
                 var workingCommit = index.commitId(layout.workingBranch());
+                boolean staleWhenBuilt = index.isStale();
                 var broken = brokenCommit(repository, layout.workingBranch(), path(layout.working(), ".json"),
                         ObjectId.fromString(workingCommit.orElseThrow()));
                 Map<String, String> mainNow = merged(layout.main(), Map.of(path(layout.finalized(), ".json"),
@@ -458,6 +459,8 @@ class StoreIndexTest {
                         broken.name())));
 
                 assertAll(
+                        () -> assertFalse(staleWhenBuilt, "an index that read every source is not stale"),
+                        () -> assertTrue(index.isStale(), "GDR-STORE-22: an unread source makes the index stale"),
                         () -> assertEquals(workingBefore, index.entries(layout.workingBranch(), layout.documents()),
                                 "the unreadable source keeps its previous entries"),
                         () -> assertEquals(workingCommit, index.commitId(layout.workingBranch()),
@@ -685,6 +688,38 @@ class StoreIndexTest {
                 assertEquals(entry(filesOf(layout.finalized(), layout.main())),
                         snapshot.entries(layout.documents()).get(layout.finalized()),
                         "the files of the document, without the link and the gitlink");
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-22: a view is one published index and does not follow a later refresh")
+        void viewIsOnePublishedIndex(@Remote LocalRemote remote) {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+            var absent = StoreReferences.target(value(DocumentKey.of(layout.documents(), Ulid.next())));
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors(layout)))) {
+                var view = index.view();
+                var before = index.commitId(layout.workingBranch()).orElseThrow();
+                Map<String, String> movedTree = merged(layout.workingTree(), Map.of(path(layout.working(), ".json"),
+                        content()));
+                var moved = commit(repository, layout.workingBranch(), movedTree, ObjectId.fromString(before));
+                events.emit(List.of(new StoreEvents.Update(layout.workingBranch(), before, moved.name())));
+
+                var held = view.sourceEntries(layout.workingBranch(), layout.documents()).orElseThrow();
+                var refreshed = index.view().sourceEntries(layout.workingBranch(), layout.documents()).orElseThrow();
+
+                assertAll(
+                        () -> assertEquals(index.sources(), view.sources(), "the sources of the index"),
+                        () -> assertEquals(before, held.commitId(), "the view keeps the commit it was taken at"),
+                        () -> assertEquals(entry(filesOf(layout.working(), layout.workingTree())),
+                                held.entries().get(layout.working()), "with the entries read at it"),
+                        () -> assertEquals(moved.name(), refreshed.commitId(), "a new view reads the refreshed index"),
+                        () -> assertEquals(Optional.empty(), view.sourceEntries(absent, layout.documents()),
+                                "empty for a source the view does not hold"));
             }
         }
 
@@ -1456,6 +1491,60 @@ class StoreIndexTest {
                         () -> assertTrue(skipped.getFirst().endsWith("document " + key),
                                 "it names the key of the document"),
                         () -> assertEquals(skipped, naming, "no other record names the skipped document"));
+            }
+        }
+
+        /**
+         * The question a finder asks: the index is stale from the refresh a contributor ends, stays stale while a
+         * later refresh skips the recorded document, whose entry is not current, and is current again once a retry
+         * of the document completed.
+         */
+        @Test
+        @DisplayName("GDR-STORE-22: an index is stale while it holds a document whose contributor threw")
+        void staleWhileADocumentIsHeld(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+            var poison = content();
+            var failing = value(DocumentKey.of(layout.documents(), Ulid.next()));
+
+            try (var fixture = open(remote, layout)) {
+                boolean built = fixture.index().isStale();
+                fixture.recorder().poison = poison;
+                Map<String, String> withFailing = merged(layout.main(), Map.of(path(failing, ".json"), poison));
+                var failed = commit(remote.repository(), StoreReferences.MAIN, withFailing, layout.mainTip());
+                var writer = fixture.writer();
+                assertThrows(IllegalStateException.class, writer::fetch, "the contributor throws for the document");
+                boolean afterFailure = fixture.index().isStale();
+                assertDoesNotThrow(writer::fetch, "the next operation skips the recorded document");
+                boolean whileSkipped = fixture.index().isStale();
+                fixture.recorder().poison = null;
+                commit(remote.repository(), StoreReferences.MAIN,
+                        merged(withFailing, Map.of(path(layout.finalized(), ".json"), content())), failed);
+                assertDoesNotThrow(writer::fetch, "the new commit of the source retries the document");
+                boolean afterRetry = fixture.index().isStale();
+
+                assertAll(
+                        () -> assertFalse(built, "a built index is not stale"),
+                        () -> assertTrue(afterFailure, "the refresh the contributor ended leaves it stale"),
+                        () -> assertTrue(whileSkipped, "a skipped document keeps it stale: its entry is not current"),
+                        () -> assertFalse(afterRetry, "the completed retry ends it"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-22: a closed index is stale and keeps its entries")
+        void staleOnceClosed(@Remote LocalRemote remote) {
+            var layout = layout(remote.repository());
+
+            try (var fixture = open(remote, layout)) {
+                var index = fixture.index();
+                boolean open = index.isStale();
+                var sources = index.sources();
+                index.close();
+
+                assertAll(
+                        () -> assertFalse(open, "an open index is not stale"),
+                        () -> assertTrue(index.isStale(), "a closed one no longer follows its clone"),
+                        () -> assertEquals(sources, index.sources(), "its entries stay readable"));
             }
         }
 

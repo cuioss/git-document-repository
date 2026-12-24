@@ -52,6 +52,7 @@ import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.BinaryContent;
 import de.cuioss.git.document.store.Caller;
+import de.cuioss.git.document.store.DraftQuery;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.PersonEntry;
@@ -181,9 +182,9 @@ class IdentityScopeTest {
                     () -> assertEquals(new StoreResult.PassedOn(GitOutcome.CONFLICT), failed.result().outcome(),
                             "as a conflict, not as a draft looked up under another pseudonym"),
                     () -> assertEquals(Caller.IDENTITY_CHANGED, failed.result().detail(), "naming no pseudonym"),
-                    () -> assertEquals(1, value(opened.writer().drafts(author)).size(),
+                    () -> assertEquals(1, value(opened.writer().draftFinder().find(DraftQuery.of(author))).size(),
                             "the draft written under the pseudonym of the operation stays for its expiry"),
-                    () -> assertTrue(value(opened.writer().drafts(other)).isEmpty(),
+                    () -> assertTrue(value(opened.writer().draftFinder().find(DraftQuery.of(other))).isEmpty(),
                             "nothing is written under the pseudonym the directory answers now"),
                     () -> assertEquals(tip, mainCommit(remote.repository()), "nothing is pushed"));
         }

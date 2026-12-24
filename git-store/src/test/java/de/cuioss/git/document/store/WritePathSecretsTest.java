@@ -296,7 +296,7 @@ class WritePathSecretsTest {
             written.add(ObjectId.fromString(value(draft)));
             authorAddresses.put(written.getLast(), secrets.authorAddress());
             authorNames.put(written.getLast(), author.pseudonym());
-            rendered.add(writer.drafts(author.pseudonym()));
+            rendered.add(writer.draftFinder().find(DraftQuery.of(author.pseudonym())));
             var saved = writer.save(persons.caller(author), attestation, key, Map.of(path, blob(loaded)), word());
             rendered.add(saved);
             written.add(ObjectId.fromString(assertInstanceOf(SaveResult.Saved.class, saved).commitId()));

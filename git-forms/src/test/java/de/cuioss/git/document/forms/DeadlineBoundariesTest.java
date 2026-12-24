@@ -44,6 +44,7 @@ import java.util.stream.Collectors;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreIndex;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import org.eclipse.jgit.dircache.DirCache;
@@ -69,7 +70,7 @@ import org.junit.jupiter.api.io.TempDir;
  * and one millisecond after its due instant; a state left and entered again later restarts {@code within}; a save that
  * keeps the state keeps the instant it was entered; a {@code review-interval} is due at its second occurrence and, asked
  * about at or near the end of the range of {@link Instant}, at its latest occurrence that exists; and
- * {@link Deadlines#due} writes nothing to the clone.
+ * the due search of {@link DocumentIndex} writes nothing to the clone.
  * <p>
  * The history of each document is written onto its working branch on the remote with fixed commit times, the instants
  * the requirement is about; the workflow and the instants are literals, being the contract, the keys generated ULIDs.
@@ -190,27 +191,26 @@ class DeadlineBoundariesTest {
     }
 
     /** The due deadlines of the remote's documents at each instant, read over a fresh writer and its index. */
-    private List<FormsResult<List<Deadlines.Due>>> dueAt(LocalRemote remote, Instant... instants) {
+    private List<StoreResult<List<DueSearch.Due>>> dueAt(LocalRemote remote, Instant... instants) {
         var definition = definition();
-        var deadlines = new Deadlines(definition);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             value(fixture.writer().fetch());
-            try (StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
-                         Map.of(DocumentTransitionsTest.collection(definition.kind()), deadlines.contributor())))) {
-                return Arrays.stream(instants).map(at -> deadlines.due(index, fixture.bareClone(), at))
+            try (StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(),
+                         Map.of(DocumentTransitionsTest.collection(definition.kind()), DocumentIndex.contributor(definition))))) {
+                return Arrays.stream(instants).map(at -> DueSearch.due(definition, index, fixture.bareClone(), at))
                         .toList();
             }
         }
     }
 
-    private static FormsResult<List<Deadlines.Due>> listed(DocumentKey key, String state, Deadline deadline,
+    private static StoreResult<List<DueSearch.Due>> listed(DocumentKey key, String state, Deadline deadline,
             Instant due) {
-        return FormsResult.ok(List.of(new Deadlines.Due(key, state, deadline, due)));
+        return StoreResult.ok(List.of(new DueSearch.Due(key, state, deadline, due)));
     }
 
-    private static FormsResult<List<Deadlines.Due>> none() {
-        return FormsResult.ok(List.of());
+    private static StoreResult<List<DueSearch.Due>> none() {
+        return StoreResult.ok(List.of());
     }
 
     @Test
@@ -355,16 +355,15 @@ class DeadlineBoundariesTest {
         var key = document();
         history(remote, key, version("draft", T.minus(Duration.ofDays(1))), version("review", T));
         var definition = definition();
-        var deadlines = new Deadlines(definition);
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             value(fixture.writer().fetch());
-            try (StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
-                         Map.of(DocumentTransitionsTest.collection(definition.kind()), deadlines.contributor())))) {
+            try (StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(),
+                         Map.of(DocumentTransitionsTest.collection(definition.kind()), DocumentIndex.contributor(definition))))) {
                 var before = refs(fixture.bareClone());
                 var remoteBefore = refs(remote.repository());
 
-                var due = deadlines.due(index, fixture.bareClone(), T.plus(Duration.ofDays(14)));
+                var due = DueSearch.due(definition, index, fixture.bareClone(), T.plus(Duration.ofDays(14)));
 
                 assertAll(
                         () -> assertEquals(listed(key, "review", within(), T.plus(Duration.ofDays(14))), due,

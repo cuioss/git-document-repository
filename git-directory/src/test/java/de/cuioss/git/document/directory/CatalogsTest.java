@@ -582,6 +582,38 @@ class CatalogsTest {
     }
 
     @Test
+    @DisplayName("GDR-DIR-11: retired answers a retired entry, no other, MALFORMED for an unreadable catalog")
+    void shouldAnswerWhetherAnEntryIsRetired(@Remote LocalRemote remote) throws Exception {
+        var files = files();
+        files.put(CatalogSnapshot.TEAMS, TEAMS + "- id: payments\n  name: Second payments\n");
+        commitOnMain(remote.repository(), files);
+        var alias = word();
+        var catalogs = catalogs(alias);
+        var unattached = catalogs.retired("role", "auditor");
+
+        try (var opened = opened(remote, alias)) {
+            value(catalogs.attach(opened.writer(), opened.repository()));
+
+            var unreadable = catalogs.retired("team", "payments");
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, Catalogs.NOT_ATTACHED), unattached,
+                            "before attach"),
+                    () -> assertEquals(StoreResult.ok(true), catalogs.retired("role", "auditor"), "a retired entry"),
+                    () -> assertEquals(StoreResult.ok(false), catalogs.retired("role", "security-champion"),
+                            "an entry in use"),
+                    () -> assertEquals(StoreResult.ok(false), catalogs.retired("role", word()), "no such entry"),
+                    () -> assertEquals(StoreResult.ok(false), catalogs.retired(word(), "auditor"), "no such catalog"),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, CatalogSnapshot.UNREADABLE), unreadable,
+                            "a catalog that cannot be read, the detail naming no id"),
+                    () -> assertThrows(NullPointerException.class, () -> catalogs.retired(null, "auditor"),
+                            "a null catalog"),
+                    () -> assertThrows(NullPointerException.class, () -> catalogs.retired("role", null),
+                            "a null id"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-DIR-1: before attach every read is UNAVAILABLE")
     void shouldBeUnavailableBeforeAttach() {
         var catalogs = catalogs(word());

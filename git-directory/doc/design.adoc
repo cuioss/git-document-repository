@@ -986,7 +986,12 @@ section declares tags. `DirectoryConfiguration` reads it into a `TagCatalog` of 
 (xref:../../git-store/doc/design.adoc#GDR-STORE-23[`git-store` Design, GDR-STORE-23]): the name of the catalog, the
 carriers of `applies-to` and the cardinality. `Catalogs.tagCatalogs()` returns the declarations in the order of the
 configuration and `Catalogs.tagCatalog(name)` one of them. They come from the configuration, so both answer before the
-attach and while the catalogs are stale.
+attach and while the catalogs are stale. `tagCatalog` is also the answer of the `CatalogResolver` to the tag fields
+and the document search of `git-forms`
+(xref:../../git-forms/doc/design.adoc#GDR-FORMS-10[`git-forms` Design, GDR-FORMS-10]).
+`Catalogs.retired(catalog, id)` tells them whether an entry is retired, from the published snapshot: `false` for an
+unknown catalog or entry, `MALFORMED` for an unreadable catalog and `UNAVAILABLE` before `attach` and while stale
+(`CatalogsTest#shouldAnswerWhetherAnEntryIsRetired`).
 
 A refused mapping is `MALFORMED` at `Catalogs.from`, the detail naming the key path and the rule, never a configured
 value:

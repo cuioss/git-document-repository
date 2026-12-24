@@ -49,6 +49,7 @@ import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Draft;
+import de.cuioss.git.document.store.DraftQuery;
 import de.cuioss.git.document.store.PersonDirectory;
 import de.cuioss.git.document.store.SaveResult;
 import de.cuioss.git.document.store.SaveStep;
@@ -228,7 +229,7 @@ class CatalogCheckTest {
             SaveStep check = catalogs.saveStep();
             SaveResult saved = writer.save(caller, attestation, key, leases, message, check);
 
-            return new Outcome(saved, before, remoteMain(remote), value(writer.drafts(pseudonym)), key.id());
+            return new Outcome(saved, before, remoteMain(remote), value(writer.draftFinder().find(DraftQuery.of(pseudonym))), key.id());
         }
     }
 

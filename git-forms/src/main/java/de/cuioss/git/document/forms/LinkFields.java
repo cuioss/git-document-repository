@@ -28,8 +28,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The fields of data that carry a format of {@code git-forms}: the link fields (GDR-FORMS-8), every value at an instance
- * location where a schema the validator applied declares {@code "format": "gdr-link"}, and the person fields
- * (GDR-FORMS-13), every value at a location declared {@code "format": "gdr-person"}, each with its JSON Pointer.
+ * location where a schema the validator applied declares {@code "format": "gdr-link"}, the person fields
+ * (GDR-FORMS-13), every value at a location declared {@code "format": "gdr-person"}, and the tag fields
+ * (GDR-FORMS-10), every value at a location declared {@code "format": "gdr-tag"}, each with its JSON Pointer.
  * <p>
  * The locations are the {@code format} annotations of the one evaluation of the schema without {@code required}
  * ({@link SchemaValidator#evaluate(FormSchema, Map)}), as the prepared validator of {@code dev.harrel:json-schema} 1.9.1
@@ -54,10 +55,16 @@ final class LinkFields {
     static final String PERSON_FORMAT = "gdr-person";
 
     /**
+     * The format that marks a tag field, whose value is a reference {@code <catalog>:<id>} to an entry of a tag
+     * catalog that applies to documents (GDR-FORMS-10).
+     */
+    static final String TAG_FORMAT = "gdr-tag";
+
+    /**
      * The values of {@code format} the library defines, each with the reserved prefix: the one list of them. A value
      * with that prefix that is not in it is refused when a schema is parsed.
      */
-    static final Set<String> FORMATS = Set.of(LINK_FORMAT, PERSON_FORMAT);
+    static final Set<String> FORMATS = Set.of(LINK_FORMAT, PERSON_FORMAT, TAG_FORMAT);
 
     private LinkFields() {
     }
@@ -67,7 +74,8 @@ final class LinkFields {
      *
      * @param data    the data the schema was evaluated on
      * @param formats the {@code format} annotations of that evaluation
-     * @param format  the format of the fields, {@value #LINK_FORMAT} or {@value #PERSON_FORMAT}
+     * @param format  the format of the fields, {@value #LINK_FORMAT} or {@value #PERSON_FORMAT}; the tag fields are
+     *                collected by {@link #collectTags}
      * @return the field of every distinct location annotated with {@code format} whose value is a string, in the order
      *         of the annotations
      */
@@ -82,6 +90,58 @@ final class LinkFields {
             }
         }
         return fields;
+    }
+
+    /**
+     * Collects the tag fields of valid data (GDR-FORMS-10). A schema marks a tag field with
+     * {@value #TAG_FORMAT} on a string, or on an array of strings: a location annotated with the format whose value is
+     * a list gives one field per string item, at the pointer of the item, so that a schema may declare the format on
+     * the array or on its items. An item that is no string is left out; its type is the business of the schema.
+     *
+     * @param data    the data the schema was evaluated on
+     * @param formats the {@code format} annotations of that evaluation
+     * @return the field of every distinct tag location, in the order of the annotations and of the items
+     */
+    static List<Field> collectTags(Map<String, ?> data, List<SchemaValidator.FormatAnnotation> formats) {
+        List<Field> fields = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (SchemaValidator.FormatAnnotation annotation : formats) {
+            if (!TAG_FORMAT.equals(annotation.format())) {
+                continue;
+            }
+            String pointer = annotation.instanceLocation();
+            @Nullable Object value = SchemaResources.pointer(data, pointer);
+            if (value instanceof String text && seen.add(pointer)) {
+                fields.add(new Field(pointer, text));
+            } else if (value instanceof List<?> items) {
+                for (int index = 0; index < items.size(); index++) {
+                    String item = pointer + "/" + index;
+                    if (items.get(index) instanceof String text && seen.add(item)) {
+                        fields.add(new Field(item, text));
+                    }
+                }
+            }
+        }
+        return fields;
+    }
+
+    /**
+     * The catalogs every link field of valid data is restricted to (GDR-FORMS-12): per pointer of a location annotated
+     * with {@value #LINK_FORMAT}, the names each declaring schema object lists with {@value FormSchema#CATALOGS}. A
+     * location two schemas restrict holds both lists, and a link there must satisfy each.
+     *
+     * @param formats the {@code format} annotations of the evaluation
+     * @return the restrictions by pointer; a field without a restriction has no entry
+     */
+    static Map<String, List<Set<String>>> restrictions(List<SchemaValidator.FormatAnnotation> formats) {
+        Map<String, List<Set<String>>> restrictions = new HashMap<>();
+        for (SchemaValidator.FormatAnnotation annotation : formats) {
+            if (LINK_FORMAT.equals(annotation.format()) && !annotation.catalogs().isEmpty()) {
+                restrictions.computeIfAbsent(annotation.instanceLocation(), _ -> new ArrayList<>())
+                        .add(Set.copyOf(annotation.catalogs()));
+            }
+        }
+        return restrictions;
     }
 
     /**
@@ -181,7 +241,7 @@ final class LinkFields {
      * A field of a format.
      *
      * @param pointer the JSON Pointer (RFC 6901) of the field, as the validator reports it
-     * @param text    the value of the field: the text of a link, not yet parsed, or the pseudonym of a person
+     * @param text    the value of the field: the text of a link or a tag, not yet parsed, or the pseudonym of a person
      */
     record Field(String pointer, String text) {
 

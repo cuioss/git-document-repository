@@ -51,7 +51,7 @@ import org.junit.jupiter.api.io.TempDir;
  * The deadline rules on a field (GDR-FORMS-6): a deadline counted from a date-time field plus an offset, and from a
  * date field plus an offset of whole days counted from the start of that day in UTC; {@code met-by}, which ends a
  * deadline once its field holds a value; the computed status {@code OPEN}, {@code MET} or {@code MISSED} of every
- * deadline of a document over a real index of a local remote, of which {@link Deadlines#due} lists the missed ones;
+ * deadline of a document over a real index of a local remote, of which the due search of {@link DocumentIndex} lists the missed ones;
  * and the refusal at load of an offset on a field the schema does not declare as a date.
  * <p>
  * The instants, rules, workflows and details are literals, being the contract; the keys are generated ULIDs.
@@ -218,12 +218,12 @@ class DeadlineRulesTest {
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             value(fixture.writer().fetch());
-            try (StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
-                         Map.of(DocumentTransitionsTest.collection(definition.kind()), deadlines.contributor())))) {
+            try (StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(),
+                         Map.of(DocumentTransitionsTest.collection(definition.kind()), DocumentIndex.contributor(definition))))) {
 
                 var before = statusesOf(deadlines.statuses(index, fixture.bareClone(), reportDue.minusMillis(1)));
                 var atDue = statusesOf(deadlines.statuses(index, fixture.bareClone(), reportDue));
-                var due = deadlines.due(index, fixture.bareClone(), reportDue);
+                var due = DueSearch.due(definition, index, fixture.bareClone(), reportDue);
 
                 assertAll(
                         () -> assertEquals(Map.of(
@@ -244,7 +244,7 @@ class DeadlineRulesTest {
                         () -> assertTrue(Objects.requireNonNull(due.value()).stream().noneMatch(
                                 found -> found.key().equals(reported)), "a met deadline is not due"),
                         () -> assertTrue(Objects.requireNonNull(due.value()).contains(
-                                new Deadlines.Due(open, "review", report, reportDue)), "a missed deadline is due"));
+                                new DueSearch.Due(open, "review", report, reportDue)), "a missed deadline is due"));
             }
         }
     }
@@ -272,8 +272,8 @@ class DeadlineRulesTest {
         try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                      new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
             value(fixture.writer().fetch());
-            try (StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
-                         Map.of(DocumentTransitionsTest.collection(definition.kind()), deadlines.contributor())))) {
+            try (StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(),
+                         Map.of(DocumentTransitionsTest.collection(definition.kind()), DocumentIndex.contributor(definition))))) {
 
                 var statuses = statusesOf(deadlines.statuses(index, fixture.bareClone(), reportDue));
 

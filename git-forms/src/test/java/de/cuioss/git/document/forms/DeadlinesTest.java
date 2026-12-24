@@ -57,6 +57,7 @@ import de.cuioss.git.document.store.IndexContributor;
 import de.cuioss.git.document.store.StoreIndex;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -73,9 +74,9 @@ import org.junit.jupiter.api.io.TempDir;
  * The deadlines of a workflow (GDR-FORMS-6): the arithmetic of each rule form ({@code within} and
  * {@code review-interval} with a {@link Period} across a month end and a {@link Duration} with a time part,
  * {@code field} with a date and a date-time), the inclusive bound, the contributor that keeps only the state and the
- * named fields, and {@link Deadlines#due} over a real index of a local remote, which lists a document in
+ * named fields, and the due search of {@link DocumentIndex} over a real index of a local remote, which lists a document in
  * {@code review} with {@code within: P14D} entered at T for T plus 14 days and not one millisecond before, and whose
- * whole listing ends as the passed-on {@code MALFORMED} naming the key, never a value, when one document cannot be
+ * whole search ends as {@code MALFORMED} naming the key, never a value, when one document cannot be
  * decoded; under clock skew between writers the entering instant is the commit time of the commit that entered the
  * state, read in the order of the history.
  * <p>
@@ -237,7 +238,7 @@ class DeadlinesTest {
     @DisplayName("contributor")
     class Contributor {
 
-        private final Deadlines deadlines = new Deadlines(definition());
+        private final DocumentTransitions.Definition definition = definition();
 
         private IndexContributor.Document file(DocumentKey key, byte[] content) {
             return new IndexContributor.Document(key, StoreReferences.target(key),
@@ -252,7 +253,7 @@ class DeadlinesTest {
         @DisplayName("GDR-FORMS-3: the contributor reads the fields of a document, not its attached files")
         void readsNoAttachedFile() {
             var key = document();
-            var contributor = deadlines.contributor();
+            var contributor = DocumentIndex.contributor(definition);
 
             assertAll(
                     () -> assertFalse(contributor.reads(directory(key) + "files/" + Ulid.next()),
@@ -270,11 +271,11 @@ class DeadlinesTest {
             data.put("gdr", Map.of("state", "approved"));
             data.put(REVIEW_BY, "2026-12-01");
 
-            var entry = deadlines.contributor().contribute(file(key, fields(data)));
+            var entry = DocumentIndex.contributor(definition).contribute(file(key, fields(data)));
 
             var kept = Objects.requireNonNull(entry);
             assertAll(
-                    () -> assertEquals(new Deadlines.Entry("approved", Map.of(REVIEW_BY, "2026-12-01"), Set.of()), kept,
+                    () -> assertEquals(DueSearch.entry("approved", Map.of(REVIEW_BY, "2026-12-01"), Set.of()), kept,
                             "the state and the field of the field rule"),
                     () -> assertFalse(kept.toString().contains("2026-12-01"), "the rendering names no value"));
         }
@@ -288,11 +289,11 @@ class DeadlinesTest {
             withNumber.put(REVIEW_BY, 20261201L);
 
             assertAll(
-                    () -> assertEquals(new Deadlines.Entry("approved", Map.of(), Set.of()),
-                            deadlines.contributor().contribute(file(key, fields(Map.of("gdr", Map.of("state", "approved"))))),
+                    () -> assertEquals(DueSearch.entry("approved", Map.of(), Set.of()),
+                            DocumentIndex.contributor(definition).contribute(file(key, fields(Map.of("gdr", Map.of("state", "approved"))))),
                             "no field"),
-                    () -> assertEquals(new Deadlines.Entry("approved", Map.of(), Set.of()),
-                            deadlines.contributor().contribute(file(key, fields(withNumber))), "a number"));
+                    () -> assertEquals(DueSearch.entry("approved", Map.of(), Set.of()),
+                            DocumentIndex.contributor(definition).contribute(file(key, fields(withNumber))), "a number"));
         }
 
         @Test
@@ -303,14 +304,14 @@ class DeadlinesTest {
             numberState.put("gdr", Map.of("state", 3L));
 
             assertAll(
-                    () -> assertEquals(new Deadlines.Entry("draft", Map.of(), Set.of()),
-                            deadlines.contributor().contribute(file(key, fields(Map.of("title", "x")))),
+                    () -> assertEquals(DueSearch.entry("draft", Map.of(), Set.of()),
+                            DocumentIndex.contributor(definition).contribute(file(key, fields(Map.of("title", "x")))),
                             "the initial state"),
-                    () -> assertEquals(Deadlines.Entry.unreadable(), deadlines.contributor().contribute(
+                    () -> assertEquals(DocumentEntry.unreadable(), DocumentIndex.contributor(definition).contribute(
                             file(key, "a: [".getBytes(StandardCharsets.UTF_8))), "not YAML"),
-                    () -> assertEquals(Deadlines.Entry.unreadable(),
-                            deadlines.contributor().contribute(file(key, fields(numberState))), "a state no string"),
-                    () -> assertNull(deadlines.contributor().contribute(new IndexContributor.Document(key,
+                    () -> assertEquals(DocumentEntry.unreadable(),
+                            DocumentIndex.contributor(definition).contribute(file(key, fields(numberState))), "a state no string"),
+                    () -> assertNull(DocumentIndex.contributor(definition).contribute(new IndexContributor.Document(key,
                                     StoreReferences.target(key), Map.of(directory(key) + "narrative/a.adoc", bytes("a")))),
                             "no file of the document, left out"));
         }
@@ -336,12 +337,11 @@ class DeadlinesTest {
             DocumentTransitionsTest.seedMain(remote);
             var key = document();
             var definition = definition();
-            var deadlines = new Deadlines(definition);
             var collection = value(DocumentCollection.of(COLLECTION, DocumentCollection.Kind.PER_DOCUMENT));
             try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                          new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
-                 StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
-                         Map.of(collection, deadlines.contributor())))) {
+                 StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(),
+                         Map.of(collection, DocumentIndex.contributor(definition))))) {
                 var author = TestPersons.caller("p-author");
                 var edits = List.<GitTreeEdit>of(
                         new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
@@ -352,14 +352,14 @@ class DeadlinesTest {
                 var dueAt = NOW.plus(Duration.ofDays(14));
                 var before = refs(fixture.bareClone());
 
-                var atDue = deadlines.due(index, fixture.bareClone(), dueAt);
-                var justBefore = deadlines.due(index, fixture.bareClone(), dueAt.minusMillis(1));
+                var atDue = DueSearch.due(definition, index, fixture.bareClone(), dueAt);
+                var justBefore = DueSearch.due(definition, index, fixture.bareClone(), dueAt.minusMillis(1));
 
                 var deadline = workflow().deadlines("review").getFirst();
                 assertAll(
-                        () -> assertEquals(FormsResult.ok(List.of(new Deadlines.Due(key, "review", deadline, dueAt))),
+                        () -> assertEquals(StoreResult.ok(List.of(new DueSearch.Due(key, "review", deadline, dueAt))),
                                 atDue, "listed at T + 14 days"),
-                        () -> assertEquals(FormsResult.ok(List.of()), justBefore,
+                        () -> assertEquals(StoreResult.ok(List.of()), justBefore,
                                 "not listed one millisecond before"),
                         () -> assertEquals(before, refs(fixture.bareClone()), "nothing written to the clone"));
             }
@@ -374,20 +374,19 @@ class DeadlinesTest {
             DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
                     Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, bytes("a: [\n")), main);
             var definition = definition();
-            var deadlines = new Deadlines(definition);
             var collection = key.collection();
             try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                          new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
                 value(fixture.writer().fetch());
-                try (StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
-                             Map.of(collection, deadlines.contributor())))) {
+                try (StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(),
+                             Map.of(collection, DocumentIndex.contributor(definition))))) {
 
-                    var result = deadlines.due(index, fixture.bareClone(), NOW);
+                    var result = DueSearch.due(definition, index, fixture.bareClone(), NOW);
 
                     assertAll(
-                            () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), result.outcome(),
+                            () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(),
                                     "passed on, no exception"),
-                            () -> assertEquals("deadlines: " + key.id() + ": the file cannot be read", result.detail(),
+                            () -> assertEquals("documents: " + COLLECTION + "/" + key.id() + ": the file cannot be read", result.detail(),
                                     "the key and the problem"));
                 }
             }
@@ -405,30 +404,29 @@ class DeadlinesTest {
                     Map.of(directory(inReview) + DocumentLayout.DOCUMENT_FILE,
                             DocumentTransitionsTest.data("First", "owner", "review")), main);
             var definition = definition();
-            var deadlines = new Deadlines(definition);
             // far after 14 days from the commit: the document in review is due
             var at = Instant.now().plus(Duration.ofDays(365));
             try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                          new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
                 value(fixture.writer().fetch());
-                try (StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
-                             Map.of(collection, deadlines.contributor())))) {
-                    var alone = deadlines.due(index, fixture.bareClone(), at);
+                try (StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(),
+                             Map.of(collection, DocumentIndex.contributor(definition))))) {
+                    var alone = DueSearch.due(definition, index, fixture.bareClone(), at);
                     DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(undecodable),
                             Map.of(directory(undecodable) + DocumentLayout.DOCUMENT_FILE,
                                     bytes("title: " + title + "\nowner: [\n")), main);
                     value(fixture.writer().fetch());
 
-                    var result = deadlines.due(index, fixture.bareClone(), at);
+                    var result = DueSearch.due(definition, index, fixture.bareClone(), at);
 
                     assertAll(
                             () -> assertTrue(alone.isOk(), "the document in review alone is listed"),
                             () -> assertEquals(List.of(inReview), Objects.requireNonNull(alone.value()).stream()
-                                    .map(Deadlines.Due::key).toList(), "it is due"),
-                            () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), result.outcome(),
+                                    .map(DueSearch.Due::key).toList(), "it is due"),
+                            () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(),
                                     "the undecodable document ends the call, passed on"),
                             () -> assertNull(result.value(), "no partial list, the due document is not listed"),
-                            () -> assertEquals("deadlines: " + undecodable.id() + ": the file cannot be read",
+                            () -> assertEquals("documents: " + COLLECTION + "/" + undecodable.id() + ": the file cannot be read",
                                     result.detail(), "the key and the problem"),
                             () -> assertFalse(String.valueOf(result.detail()).contains(title),
                                     "the detail names no value of the file"));
@@ -453,18 +451,17 @@ class DeadlinesTest {
             DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
                     Map.of(path, DocumentTransitionsTest.data("First", "owner", "review")), earlier);
             var definition = definition();
-            var deadlines = new Deadlines(definition);
             try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                          new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
                 value(fixture.writer().fetch());
-                try (StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
-                             Map.of(key.collection(), deadlines.contributor())))) {
+                try (StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(),
+                             Map.of(key.collection(), DocumentIndex.contributor(definition))))) {
 
                     // far after 14 days from either commit: an entering instant read from the newer commit is due
-                    var result = deadlines.due(index, fixture.bareClone(), Instant.now().plus(Duration.ofDays(365)));
+                    var result = DueSearch.due(definition, index, fixture.bareClone(), Instant.now().plus(Duration.ofDays(365)));
 
                     assertAll(
-                            () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.MALFORMED), result.outcome(),
+                            () -> assertEquals(StoreOutcome.MALFORMED, result.outcome(),
                                     "the unreadable earlier state passed on, no due instant"),
                             () -> assertNull(result.value(), "no deadline computed from the newer commits"),
                             () -> assertNotNull(result.detail(), "the non-success carries a detail"));
@@ -493,21 +490,20 @@ class DeadlinesTest {
         }
 
         /** The due deadlines of the remote's documents at each instant, read over a fresh writer and its index. */
-        private List<FormsResult<List<Deadlines.Due>>> dueAt(LocalRemote remote, Instant... instants) {
+        private List<StoreResult<List<DueSearch.Due>>> dueAt(LocalRemote remote, Instant... instants) {
             var definition = definition();
-            var deadlines = new Deadlines(definition);
             try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                          new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
                 value(fixture.writer().fetch());
-                try (StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
-                             Map.of(DocumentTransitionsTest.collection(definition.kind()), deadlines.contributor())))) {
-                    return Stream.of(instants).map(at -> deadlines.due(index, fixture.bareClone(), at)).toList();
+                try (StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(),
+                             Map.of(DocumentTransitionsTest.collection(definition.kind()), DocumentIndex.contributor(definition))))) {
+                    return Stream.of(instants).map(at -> DueSearch.due(definition, index, fixture.bareClone(), at)).toList();
                 }
             }
         }
 
-        private static Deadlines.Due review(DocumentKey key, Instant due) {
-            return new Deadlines.Due(key, "review", workflow().deadlines("review").getFirst(), due);
+        private static DueSearch.Due review(DocumentKey key, Instant due) {
+            return new DueSearch.Due(key, "review", workflow().deadlines("review").getFirst(), due);
         }
 
         @Test
@@ -530,13 +526,13 @@ class DeadlinesTest {
             var results = dueAt(remote, firstDue.minusMillis(1), firstDue, secondDue.minusMillis(1), secondDue);
 
             assertAll(
-                    () -> assertEquals(FormsResult.ok(List.of()), results.getFirst(),
+                    () -> assertEquals(StoreResult.ok(List.of()), results.getFirst(),
                             "nothing due before 14 days after the skewed entering commit"),
-                    () -> assertEquals(FormsResult.ok(List.of(review(enteredEarlierThanItsParent, firstDue))),
+                    () -> assertEquals(StoreResult.ok(List.of(review(enteredEarlierThanItsParent, firstDue))),
                             results.get(1), "entered at the commit time of the entering commit, before its parent"),
-                    () -> assertEquals(FormsResult.ok(List.of(review(enteredEarlierThanItsParent, firstDue))),
+                    () -> assertEquals(StoreResult.ok(List.of(review(enteredEarlierThanItsParent, firstDue))),
                             results.get(2), "a later save with an earlier time moves nothing"),
-                    () -> assertEquals(FormsResult.ok(List.of(review(enteredEarlierThanItsParent, firstDue),
+                    () -> assertEquals(StoreResult.ok(List.of(review(enteredEarlierThanItsParent, firstDue),
                                     review(savedEarlierThanItsEntry, secondDue))), results.get(3),
                             "entered at the entering commit, not at the earliest commit time of the run"));
         }
@@ -557,8 +553,8 @@ class DeadlinesTest {
             var results = dueAt(remote, due.minusMillis(1), due);
 
             assertAll(
-                    () -> assertEquals(FormsResult.ok(List.of()), results.getFirst(), "not due one millisecond before"),
-                    () -> assertEquals(FormsResult.ok(List.of(review(key, due))), results.getLast(),
+                    () -> assertEquals(StoreResult.ok(List.of()), results.getFirst(), "not due one millisecond before"),
+                    () -> assertEquals(StoreResult.ok(List.of(review(key, due))), results.getLast(),
                             "entered at the first review commit, not at a commit where a page of the walk ends"));
         }
     }
@@ -608,8 +604,8 @@ class DeadlinesTest {
             return files;
         }
 
-        private static Deadlines.@Nullable Entry contribute(DocumentKey key, Map<String, byte[]> files) {
-            return new Deadlines(conditional()).contributor()
+        private static @Nullable DocumentEntry contribute(DocumentKey key, Map<String, byte[]> files) {
+            return DocumentIndex.contributor(conditional())
                     .contribute(new IndexContributor.Document(key, StoreReferences.target(key), files));
         }
 
@@ -621,13 +617,13 @@ class DeadlinesTest {
             undecodable.put(directory(key) + "parts/triage.yaml", bytes("relevant: [\n"));
 
             assertAll(
-                    () -> assertEquals(new Deadlines.Entry("review", Map.of(), Set.of()),
+                    () -> assertEquals(DueSearch.entry("review", Map.of(), Set.of()),
                             contribute(key, files(key, true)), "the condition on the part holds"),
-                    () -> assertEquals(new Deadlines.Entry("review", Map.of(), Set.of(0)),
+                    () -> assertEquals(DueSearch.entry("review", Map.of(), Set.of(0)),
                             contribute(key, files(key, false)), "the condition on the part does not hold"),
-                    () -> assertEquals(new Deadlines.Entry("review", Map.of(), Set.of(0)),
+                    () -> assertEquals(DueSearch.entry("review", Map.of(), Set.of(0)),
                             contribute(key, files(key, null)), "no part, the field is missing"),
-                    () -> assertEquals(Deadlines.Entry.unreadable(), contribute(key, undecodable),
+                    () -> assertEquals(DocumentEntry.unreadable(), contribute(key, undecodable),
                             "a part that cannot be decoded"));
         }
 
@@ -642,7 +638,6 @@ class DeadlinesTest {
             DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(irrelevant),
                     files(irrelevant, false), T, main);
             var definition = conditional();
-            var deadlines = new Deadlines(definition);
             var conditionalDeadline = definition.workflow().deadlines().getFirst();
             var always = definition.workflow().deadlines().get(1);
             var in14Days = T.plus(Duration.ofDays(14));
@@ -650,21 +645,21 @@ class DeadlinesTest {
             try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
                          new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE))) {
                 value(fixture.writer().fetch());
-                try (StoreIndex<Deadlines.Entry> index = value(StoreIndex.open(fixture.writer(),
-                             Map.of(DocumentTransitionsTest.collection(definition.kind()), deadlines.contributor())))) {
+                try (StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(),
+                             Map.of(DocumentTransitionsTest.collection(definition.kind()), DocumentIndex.contributor(definition))))) {
 
-                    var at14 = deadlines.due(index, fixture.bareClone(), in14Days);
-                    var at30 = deadlines.due(index, fixture.bareClone(), in30Days);
+                    var at14 = DueSearch.due(definition, index, fixture.bareClone(), in14Days);
+                    var at30 = DueSearch.due(definition, index, fixture.bareClone(), in30Days);
 
-                    var expectedAt30 = new ArrayList<>(List.of(new Deadlines.Due(relevant, "review", always, in30Days),
-                            new Deadlines.Due(irrelevant, "review", always, in30Days)));
+                    var expectedAt30 = new ArrayList<>(List.of(new DueSearch.Due(relevant, "review", always, in30Days),
+                            new DueSearch.Due(irrelevant, "review", always, in30Days)));
                     expectedAt30.sort(Comparator.comparing(found -> found.key().id()));
-                    expectedAt30.addFirst(new Deadlines.Due(relevant, "review", conditionalDeadline, in14Days));
+                    expectedAt30.addFirst(new DueSearch.Due(relevant, "review", conditionalDeadline, in14Days));
                     assertAll(
-                            () -> assertEquals(FormsResult.ok(List.of(new Deadlines.Due(relevant, "review",
+                            () -> assertEquals(StoreResult.ok(List.of(new DueSearch.Due(relevant, "review",
                                             conditionalDeadline, in14Days))), at14,
                                     "only the document whose condition holds has the 14-day deadline"),
-                            () -> assertEquals(FormsResult.ok(expectedAt30), at30,
+                            () -> assertEquals(StoreResult.ok(expectedAt30), at30,
                                     "the deadline without when applies to both"));
                 }
             }

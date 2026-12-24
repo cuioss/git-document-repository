@@ -26,7 +26,7 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-1[GDR-STORE-1].
 * The push refspec must carry `refs/heads/*`, the Git tags and `refs/notes/*`, never `refs/drafts/*`.
 * The store must list a user's drafts.
 
-NOTE: <<GDR-STORE-25>> moves this list to a finder. The method `StoreWriter.drafts` stays until PLAN-20 implements it.
+NOTE: The list is the draft search (<<GDR-STORE-25>>).
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2].
 
@@ -394,7 +394,7 @@ Source: ADR-0010, owner's decision of 2026-12-10.
   pseudonym.
 * That search must replace `StoreWriter.drafts`.
 
-NOTE: Not met: design, implemented by PLAN-20.
+Design: xref:../../git-store/doc/design.adoc#GDR-STORE-25[GDR-STORE-25].
 
 [#GDR-STORE-26]
 == GDR-STORE-26: Allowed signers scoped by path

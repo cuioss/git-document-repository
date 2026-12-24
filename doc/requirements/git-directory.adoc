@@ -192,8 +192,8 @@ Source: ADR-0013, owner's decision D1 of 2026-12-08, the owner's decisions of 20
 * On a catalog entry that rule binds whoever edits the catalog. The module writes no catalog. It can check a catalog
   save that an application passes its check to; that check need not refuse a retired tag.
 
-NOTE: Met in part: tag catalogs and the tags of a person and of a catalog entry (<<GDR-DIR-15>>) exist. The tags of
-a document (xref:git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10]) are design, implemented by PLAN-20.
+NOTE: The tags of a person are <<GDR-DIR-12>> and those of a catalog entry <<GDR-DIR-15>>; the tags of a document are
+xref:git-forms.adoc#GDR-FORMS-10[GDR-FORMS-10].
 
 Design: xref:../../git-directory/doc/design.adoc#GDR-DIR-11[GDR-DIR-11].
 

@@ -195,7 +195,9 @@ Source: `StoreWriterDraftTest.key` and `StoreWriterDraftTest.IntermediateSaves#d
 numbered collection takes a readable id such as `R-042` instead of the ULID.
 
 A draft commit lies on `refs/drafts/<pseudonym>/<collection>/<id>` in the clone only. It is unsigned, carries no
-trailer and is never pushed. `writer.drafts(pseudonym)` lists the drafts of one user.
+trailer and is never pushed. `writer.draftFinder().find(DraftQuery.of(pseudonym))` lists the drafts of one
+user in key order; a closed writer and a draft that cannot be read are `UNAVAILABLE`
+(xref:design.adoc#GDR-STORE-25[Design, GDR-STORE-25]).
 
 `writer.draft` adds onto a draft the user already holds. `writer.newDraft`, with the same arguments, writes only where
 the user holds none, and answers the passed-on `CONFLICT` with that draft kept otherwise. `writer.discardDraft(caller,

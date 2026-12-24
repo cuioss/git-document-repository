@@ -513,7 +513,7 @@ class StoreWriterDraftTest {
                                 fixture.writer().draft(persons.caller(invalid), key(Kind.MAIN), put(word()), word()),
                                 "the draft is refused"),
                         () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "pseudonym: invalid"),
-                                fixture.writer().drafts(invalid), "the listing is refused"));
+                                fixture.writer().draftFinder().find(DraftQuery.of(invalid)), "the listing is refused"));
             }
         }
 
@@ -530,6 +530,8 @@ class StoreWriterDraftTest {
                 DocumentKey nullKey = nullValue();
                 List<GitTreeEdit> nullEdits = nullValue();
                 String nullText = nullValue();
+                DraftQuery nullQuery = nullValue();
+                var finder = writer.draftFinder();
                 assertAll(
                         () -> assertThrows(NullPointerException.class,
                                 () -> writer.draft(nullAuthor, key, edits, message), "author"),
@@ -539,7 +541,8 @@ class StoreWriterDraftTest {
                                 () -> writer.draft(author, key, nullEdits, message), "edits"),
                         () -> assertThrows(NullPointerException.class,
                                 () -> writer.draft(author, key, edits, nullText), "message"),
-                        () -> assertThrows(NullPointerException.class, () -> writer.drafts(nullText), "pseudonym"));
+                        () -> assertThrows(NullPointerException.class, () -> DraftQuery.of(nullText), "pseudonym"),
+                        () -> assertThrows(NullPointerException.class, () -> finder.find(nullQuery), "query"));
             }
         }
     }
@@ -602,11 +605,12 @@ class StoreWriterDraftTest {
          * A draft commit whose committer time lies beyond {@link Instant#MAX}: JGit 8.0.0
          * {@code RawParseUtils.parsePersonIdent} hands the seconds to {@code Instant.ofEpochSecond}
          * ({@code DateTimeException}), which {@code RepositoryReader.committer} converts into a
-         * {@code CorruptObjectException}, so the listing is the passed-on {@code FAILED}, no exception.
+         * {@code CorruptObjectException}, so the drafts are unreadable and the search is {@code UNAVAILABLE}, no
+         * exception.
          */
         @Test
-        @DisplayName("GDR-STORE-2: a draft whose committer time lies beyond Instant.MAX makes the listing FAILED")
-        void committerOutOfRangeListingIsFailed() throws Exception {
+        @DisplayName("GDR-STORE-25: a draft whose committer time lies beyond Instant.MAX makes the search UNAVAILABLE")
+        void committerOutOfRangeSearchIsUnavailable() throws Exception {
             var gitDir = bareRepository();
             var author = Author.of(pseudonym());
             var draftRef = value(StoreReferences.draft(author.pseudonym(), key(Kind.PER_DOCUMENT)));
@@ -623,9 +627,8 @@ class StoreWriterDraftTest {
 
                 var result = assertDoesNotThrow(() -> drafts.list(author.pseudonym()), "the listing throws nothing");
 
-                assertEquals(new StoreResult<List<Draft>>(new StoreResult.PassedOn(GitOutcome.FAILED), null,
-                                StoreReferences.drafts(author.pseudonym()) + ": CorruptObjectException"), result,
-                        "the malformed draft ends the listing as a read failure");
+                assertEquals(StoreResult.<List<Draft>>of(StoreOutcome.UNAVAILABLE, "drafts: CorruptObjectException"),
+                        result, "the malformed draft makes the drafts unreadable, named by the exception class only");
             }
         }
 
@@ -926,7 +929,7 @@ class StoreWriterDraftTest {
     class Listing {
 
         @Test
-        @DisplayName("GDR-STORE-2: the listing returns the drafts of the user only, sorted by reference name")
+        @DisplayName("GDR-STORE-25: the finder returns the drafts of the user of the query only, in key order")
         void listsDraftsOfUserOnly(@Remote LocalRemote remote) throws Exception {
             commit(remote.repository(), StoreReferences.MAIN, word());
             var user = Author.of(pseudonym());
@@ -945,15 +948,89 @@ class StoreWriterDraftTest {
                     var key = keys.get(index);
                     expected.add(new Draft(key.collection().name(), key.id(), commitIds.get(index), fixture.now()));
                 }
-                expected.sort(Comparator.comparing(draft -> draft.collection() + "/" + draft.id()));
+                expected.sort(Comparator.comparing(Draft::collection).thenComparing(Draft::id));
 
                 assertAll(
-                        () -> assertEquals(expected, value(fixture.writer().drafts(user.pseudonym())),
+                        () -> assertEquals(expected,
+                                value(fixture.writer().draftFinder().find(DraftQuery.of(user.pseudonym()))),
                                 "the drafts of the user, sorted"),
-                        () -> assertEquals(1, value(fixture.writer().drafts(other.pseudonym())).size(),
+                        () -> assertEquals(1,
+                                value(fixture.writer().draftFinder().find(DraftQuery.of(other.pseudonym()))).size(),
                                 "the other user has one draft"),
-                        () -> assertEquals(List.of(), value(fixture.writer().drafts(pseudonym() + "-n")),
+                        () -> assertEquals(List.of(),
+                                value(fixture.writer().draftFinder().find(DraftQuery.of(pseudonym() + "-n"))),
                                 "a user without drafts has none"));
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-25: key order is collection then id, where the order of the reference names differs")
+        void findsInKeyOrder(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN, word());
+            var user = Author.of(pseudonym());
+            var name = "c" + word();
+            // '-' sorts before '/', so refs/drafts/<p>/<name>-x/... precedes refs/drafts/<p>/<name>/...
+            var first = value(DocumentKey.of(value(DocumentCollection.of(name, Kind.NUMBERED)), "R-2"));
+            var second = value(DocumentKey.of(value(DocumentCollection.of(name, Kind.NUMBERED)), "R-1"));
+            var third = value(DocumentKey.of(value(DocumentCollection.of(name + "-x", Kind.NUMBERED)), "R-1"));
+
+            try (var fixture = open(remote)) {
+                for (DocumentKey key : List.of(first, second, third)) {
+                    value(fixture.writer().draft(persons.caller(user), key, put(word()), word()));
+                }
+
+                var found = value(fixture.writer().draftFinder().find(DraftQuery.of(user.pseudonym())));
+
+                assertEquals(List.of(name + "/R-1", name + "/R-2", name + "-x/R-1"),
+                        found.stream().map(draft -> draft.collection() + "/" + draft.id()).toList(),
+                        "by the name of the collection, then by the id");
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-25: a closed writer answers the search as UNAVAILABLE")
+        void closedWriterIsUnavailable(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN, word());
+            var user = Author.of(pseudonym());
+
+            try (var fixture = open(remote)) {
+                value(fixture.writer().draft(persons.caller(user), key(Kind.PER_DOCUMENT), put(word()), word()));
+                var finder = fixture.writer().draftFinder();
+                fixture.writer().close();
+
+                var result = finder.find(DraftQuery.of(user.pseudonym()));
+
+                assertEquals(StoreResult.<List<Draft>>of(StoreOutcome.UNAVAILABLE, "drafts: the writer is closed"),
+                        result, "a closed writer answers for no draft");
+            }
+        }
+
+        @Test
+        @DisplayName("GDR-STORE-25: a draft commit that cannot be read makes the search UNAVAILABLE, naming no pseudonym")
+        void unreadableDraftIsUnavailable(@Remote LocalRemote remote) throws Exception {
+            commit(remote.repository(), StoreReferences.MAIN, word());
+            var user = Author.of(pseudonym());
+            var other = Author.of(user.pseudonym() + "-o");
+            var malformed = value(StoreReferences.draft(user.pseudonym(), key(Kind.NUMBERED)));
+
+            try (var fixture = open(remote)) {
+                value(fixture.writer().draft(persons.caller(user), key(Kind.PER_DOCUMENT), put(word()), word()));
+                value(fixture.writer().draft(persons.caller(other), key(Kind.PER_DOCUMENT), put(word()), word()));
+                try (Repository clone = fixture.openClone(); ObjectInserter inserter = clone.newObjectInserter()) {
+                    var tree = inserter.insert(new TreeFormatter());
+                    inserter.flush();
+                    FixtureRefs.committerOutOfRangeCommit(clone, malformed, tree);
+                }
+                var finder = fixture.writer().draftFinder();
+
+                var result = finder.find(DraftQuery.of(user.pseudonym()));
+                var others = finder.find(DraftQuery.of(other.pseudonym()));
+
+                assertAll(
+                        () -> assertEquals(
+                                StoreResult.<List<Draft>>of(StoreOutcome.UNAVAILABLE, "drafts: CorruptObjectException"),
+                                result, "no partial list, and a detail of the exception class only"),
+                        () -> assertEquals(1, value(others).size(), "the drafts of another user are still answered"));
             }
         }
 
@@ -975,7 +1052,7 @@ class StoreWriterDraftTest {
                     assertEquals(RefUpdate.Result.NEW, update.update(), "the foreign reference points at a blob");
                 }
 
-                var drafts = fixture.writer().drafts(user.pseudonym());
+                var drafts = fixture.writer().draftFinder().find(DraftQuery.of(user.pseudonym()));
 
                 assertEquals(List.of(new Draft(key.collection().name(), key.id(), commitId, fixture.now())),
                         value(drafts), "the listing holds the draft and skips the reference at the blob");
@@ -1103,7 +1180,8 @@ class StoreWriterDraftTest {
                     assertNull(clone.exactRef(value(StoreReferences.draft(after, key))),
                             "no draft is written under the pseudonym the directory answers now");
                 }
-                assertTrue(value(fixture.writer().drafts(after)).isEmpty(), "the other pseudonym holds no draft");
+                assertTrue(value(fixture.writer().draftFinder().find(DraftQuery.of(after))).isEmpty(),
+                        "the other pseudonym holds no draft");
             }
         }
 
@@ -1154,8 +1232,9 @@ class StoreWriterDraftTest {
 
                 value(fixture.writer().draft(caller, key, put(word()), word()));
 
-                assertEquals(1, value(fixture.writer().drafts(after)).size(), "the directory's answer names the draft");
-                assertTrue(value(fixture.writer().drafts(before)).isEmpty(), "the stale pseudonym names none");
+                assertEquals(1, value(fixture.writer().draftFinder().find(DraftQuery.of(after))).size(),
+                        "the directory's answer names the draft");
+                assertTrue(value(fixture.writer().draftFinder().find(DraftQuery.of(before))).isEmpty(), "the stale pseudonym names none");
             }
         }
     }

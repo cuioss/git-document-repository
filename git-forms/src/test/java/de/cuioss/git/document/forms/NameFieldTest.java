@@ -24,9 +24,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 
@@ -45,7 +47,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 /**
  * The name field of a kind (GDR-FORMS-14): the annotation keyword {@code gdr-title} on one top-level property of type
  * {@code string}, refused at parse anywhere else, with another value or on a second property; the property the schema
- * exposes; and the name the index contributor of {@link Stages} keeps of every document.
+ * exposes; and the name the index contributor of the kind ({@link DocumentIndex#contributor}) keeps of every document.
  * <p>
  * The keyword, the schema texts and the details of a refusal are the specified vocabulary and kept as literals; the
  * name of a document is generated, being a value the library only carries.
@@ -73,12 +75,12 @@ class NameFieldTest {
         return Objects.requireNonNull(parse(schema).value(), "the schema is accepted");
     }
 
-    /** The entry the contributor of {@link Stages} keeps of a document of a kind with the schema. */
-    private static Stages.@Nullable Entry indexed(String schema, String document) {
+    /** The entry the contributor of the kind keeps of a document of a kind with the schema. */
+    private static @Nullable DocumentEntry indexed(String schema, String document) {
         DocumentKey key = document();
         var definition = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(schema),
                 Workflow.defaultWorkflow(), DocumentTransitionsTest.template());
-        return new Stages(definition).contributor().contribute(new IndexContributor.Document(key,
+        return DocumentIndex.contributor(definition).contribute(new IndexContributor.Document(key,
                 StoreReferences.target(key), Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, bytes(document))));
     }
 
@@ -143,6 +145,10 @@ class NameFieldTest {
                         "false marks nothing"));
     }
 
+    private static DocumentEntry entry(@Nullable String name) {
+        return new DocumentEntry("review", name, Map.of(), Map.of(), Set.of(), Set.of(), List.of());
+    }
+
     @Test
     @DisplayName("GDR-FORMS-14: the contributor keeps the name of a document, none for a kind without a name field")
     void contributorKeepsTheName() {
@@ -153,9 +159,9 @@ class NameFieldTest {
         var unnamed = indexed(UNNAMED, document);
 
         assertAll(
-                () -> assertEquals(new Stages.Entry("review", Map.of(), name), named,
+                () -> assertEquals(entry(name), named,
                         "the value of the name field, beside the state"),
-                () -> assertEquals(new Stages.Entry("review", Map.of(), null), unnamed, "no name field, no name"),
+                () -> assertEquals(entry(null), unnamed, "no name field, no name"),
                 () -> assertNull(Objects.requireNonNull(indexed(NAMED, "title: other\n")).name(),
                         "a document without the field"),
                 () -> assertNull(Objects.requireNonNull(indexed(NAMED, "subject: 7\n")).name(),
@@ -167,10 +173,12 @@ class NameFieldTest {
     void entryTextCarriesNoName() {
         var name = GitGenerators.distinctTexts().next();
 
-        var text = new Stages.Entry("review", Map.of("triage", StageStatus.OPEN), name).toString();
+        var text = new DocumentEntry("review", name, Map.of("triage", StageStatus.OPEN), Map.of(), Set.of(), Set.of(),
+                List.of()).toString();
 
         assertAll(
-                () -> assertEquals("Entry[state=review, status={triage=OPEN}]", text, "the state and the status"),
+                () -> assertEquals("DocumentEntry[state=review, stages={triage=OPEN}, deadlineFields=[], notHolding=[],"
+                        + " met=[], tags=0]", text, "the state and the status, the tags as a count"),
                 () -> assertFalse(text.contains(name), "no name"));
     }
 }

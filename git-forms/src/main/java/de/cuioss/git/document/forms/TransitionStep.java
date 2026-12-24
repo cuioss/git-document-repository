@@ -33,7 +33,6 @@ import de.cuioss.git.document.store.SaveReceipt;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
-import de.cuioss.git.document.store.TypedLink;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -111,7 +110,7 @@ final class TransitionStep implements SaveStep {
     static final String NO_STATE = Reserved.KEY + ": no mapping, or its " + Reserved.STATE_KEY + " no string";
 
     /** The message of the violation of a link field whose target does not exist (GDR-FORMS-8). */
-    static final String NO_SUCH_TARGET = "link: no such target";
+    static final String NO_SUCH_TARGET = CatalogReferences.NO_SUCH_TARGET;
 
     /** The message of the violation of a newly entered person field that names no current member (GDR-FORMS-13). */
     static final String NOT_A_CURRENT_MEMBER = "person: not a current member";
@@ -119,6 +118,9 @@ final class TransitionStep implements SaveStep {
     private static final CounterCodec COUNTER = new CounterCodec();
 
     private static final String NAME_SEGMENT = "a key is a name segment";
+
+    /** The detail of a refusal a catalog resolver passed on without one. */
+    private static final String NO_DETAIL = "catalog: the resolver gave no detail";
 
     /** The outcome the directory passes on for a pseudonym without entry. */
     private static final StoreResult.Outcome NO_ENTRY = new StoreResult.PassedOn(GitOutcome.NOT_FOUND);
@@ -130,7 +132,7 @@ final class TransitionStep implements SaveStep {
     private final SchemaValidator validator;
     private final YamlDocumentCodec codec;
     private final OutputCheck output;
-    private final LinkTargets links;
+    private final CatalogReferences references;
     private final PersonDirectory persons;
     private final String unit;
     private final String documentPath;
@@ -177,7 +179,7 @@ final class TransitionStep implements SaveStep {
         this.validator = new SchemaValidator();
         this.codec = new YamlDocumentCodec(schema);
         this.output = output;
-        this.links = links;
+        this.references = new CatalogReferences(links);
         this.persons = persons;
         this.unit = unit;
         this.documentPath = documentPath;
@@ -441,7 +443,7 @@ final class TransitionStep implements SaveStep {
     /**
      * Validates the data of the files and returns the edits of the file, the regenerated output and the further edits.
      *
-     * @param attempt     the attempt, whose tip holds the person fields that count as held
+     * @param attempt     the attempt, whose tip holds the fields that count as held
      * @param files       the files of the attempt, the file of the document or entry replaced by the content written
      * @param written     the content of the file of the document or entry
      * @param destination where the attempt holds the document or entry and where the edits write it
@@ -466,11 +468,13 @@ final class TransitionStep implements SaveStep {
         if (!(validation instanceof ValidationResult.Valid)) {
             return refuse(validation.outcome(), validation.detail().orElseThrow(), validation);
         }
-        Optional<Refusal> brokenLink = checkLinks(values, evaluation.formats());
-        if (brokenLink.isPresent()) {
-            return brokenLink.get();
+        HeldFields held = new HeldFields(() -> attempt.tipContent(path).isEmpty() ? FormsResult.ok(Map.of())
+                : output.data(StageChecks.tipFiles(attempt), name), validator, schema);
+        Optional<Refusal> brokenReference = checkReferences(values, evaluation.formats(), held);
+        if (brokenReference.isPresent()) {
+            return brokenReference.get();
         }
-        Optional<Refusal> unknownPerson = checkPersons(values, evaluation.formats(), attempt, name, path);
+        Optional<Refusal> unknownPerson = checkPersons(values, evaluation.formats(), held);
         if (unknownPerson.isPresent()) {
             return unknownPerson.get();
         }
@@ -569,29 +573,33 @@ final class TransitionStep implements SaveStep {
     }
 
     /**
-     * Checks every link field of valid data (GDR-FORMS-8): a text of neither link form, or a link whose target does not
-     * exist, is a {@link Violation} at the pointer of its field; a resolution that fails ends the check with its
-     * outcome passed on.
+     * Checks the fields of valid data that reference a document or a catalog entry ({@link CatalogReferences}): the
+     * link fields (GDR-FORMS-8), with the catalogs a schema restricts one to (GDR-FORMS-12), then the tag fields
+     * (GDR-FORMS-10).
      *
-     * @return the refusal, or empty when every link resolves
+     * @return the refusal, or empty when every link and every tag passes
      */
-    private Optional<Refusal> checkLinks(Map<String, @Nullable Object> values,
-            List<SchemaValidator.FormatAnnotation> formats) {
-        List<Violation> violations = new ArrayList<>();
-        for (LinkFields.Field field : LinkFields.collect(values, formats, LinkFields.LINK_FORMAT)) {
-            StoreResult<TypedLink> parsed = TypedLink.parse(field.text());
-            if (!parsed.isOk()) {
-                violations.add(new Violation(field.pointer(), Objects.requireNonNull(parsed.detail())));
-                continue;
-            }
-            FormsResult<Boolean> exists = links.exists(Objects.requireNonNull(parsed.value()));
-            if (!exists.isOk()) {
-                return Optional.of(refuse(exists.outcome(), Objects.requireNonNull(exists.detail()), null));
-            }
-            if (!Boolean.TRUE.equals(exists.value())) {
-                violations.add(new Violation(field.pointer(), NO_SUCH_TARGET));
-            }
+    private Optional<Refusal> checkReferences(Map<String, @Nullable Object> values,
+            List<SchemaValidator.FormatAnnotation> formats, HeldFields held) {
+        Optional<Refusal> brokenLink = refusal(references.links(values, formats, held));
+        if (brokenLink.isPresent()) {
+            return brokenLink;
         }
+        return refusal(references.tags(values, formats, held));
+    }
+
+    /** The refusal of a check of references: its failure passed on, or its violations as invalid data. */
+    private Optional<Refusal> refusal(CatalogReferences.Checked checked) {
+        FormsResult<?> failure = checked.failure();
+        if (failure != null) {
+            @Nullable String detail = failure.detail();
+            return Optional.of(refuse(failure.outcome(), detail == null ? NO_DETAIL : detail, null));
+        }
+        return invalid(checked.violations());
+    }
+
+    /** The refusal of violations as invalid data, or empty when there are none. */
+    private Optional<Refusal> invalid(List<Violation> violations) {
         if (violations.isEmpty()) {
             return Optional.empty();
         }
@@ -609,32 +617,21 @@ final class TransitionStep implements SaveStep {
      *
      * @param values  the valid data of the attempt
      * @param formats the {@code format} annotations of their evaluation
-     * @param attempt the attempt, whose tip holds the values that count as held
-     * @param name    the ULID of the document or the running number of the entry
-     * @param path    the path of the file of the document or entry
+     * @param held    the comparison with the tip of the attempt, whose values count as held
      * @return the refusal, or empty when every newly entered person field names a current member
      */
     private Optional<Refusal> checkPersons(Map<String, @Nullable Object> values,
-            List<SchemaValidator.FormatAnnotation> formats, Attempt attempt, String name, String path) {
+            List<SchemaValidator.FormatAnnotation> formats, HeldFields held) {
         List<LinkFields.Field> fields = LinkFields.collect(values, formats, LinkFields.PERSON_FORMAT);
         if (fields.isEmpty()) {
             return Optional.empty();
         }
-        FormsResult<Map<String, @Nullable Object>> tip = attempt.tipContent(path).isEmpty()
-                ? FormsResult.ok(Map.of())
-                : output.data(StageChecks.tipFiles(attempt), name);
-        if (!tip.isOk()) {
-            return Optional.of(refuse(tip.outcome(), Objects.requireNonNull(tip.detail()), null));
+        FormsResult<List<LinkFields.Field>> entered = held.entered(fields, values, LinkFields.PERSON_FORMAT);
+        if (!entered.isOk()) {
+            return Optional.of(refuse(entered.outcome(), Objects.requireNonNull(entered.detail()), null));
         }
-        Map<String, @Nullable Object> before = Objects.requireNonNull(tip.value());
-        SchemaValidator.Evaluation evaluated = validator.evaluate(schema, before);
-        // a value of the tip is held only where the tip holds it in a person field; a tip the schema no longer
-        // accepts has no annotations, so there every value of the same field counts
-        List<LinkFields.Field> held = evaluated.validation() instanceof ValidationResult.Valid
-                ? LinkFields.collect(before, evaluated.formats(), LinkFields.PERSON_FORMAT)
-                : LinkFields.strings(before);
         List<Violation> violations = new ArrayList<>();
-        for (LinkFields.Field field : LinkFields.entered(fields, values, held, before)) {
+        for (LinkFields.Field field : Objects.requireNonNull(entered.value())) {
             StoreResult<PersonEntry> entry = persons.entry(field.text());
             boolean member = entry.isOk() && entry.value() instanceof PersonEntry.Member;
             if (member) {
@@ -646,11 +643,7 @@ final class TransitionStep implements SaveStep {
             }
             violations.add(new Violation(field.pointer(), NOT_A_CURRENT_MEMBER));
         }
-        if (violations.isEmpty()) {
-            return Optional.empty();
-        }
-        ValidationResult.Invalid invalid = new ValidationResult.Invalid(violations);
-        return Optional.of(refuse(invalid.outcome(), invalid.detail().orElseThrow(), invalid));
+        return invalid(violations);
     }
 
     /** Whether a non-success of the directory says that a pseudonym names no current member. */
