@@ -172,6 +172,33 @@ class DocumentTransitionsFinalizeRetryTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-22: the retry of a finalize whose draft holds a file of another document is refused, no"
+            + " version written")
+    void retryWithForeignDraft(@Remote LocalRemote remote) {
+        var key = inReview(remote);
+        var foreign = directory(document()) + DocumentLayout.DOCUMENT_FILE;
+        var operations = new ScriptedOperations().fail(ScriptedOperations.Call.PUSH_MAIN, GitOutcome.UNREACHABLE, 1);
+        try (var fixture = open(remote, operations)) {
+            value(fixture.writer().fetch());
+            fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+            value(fixture.writer().draft(AUTHOR, key,
+                    List.of(new GitTreeEdit.Put(foreign, data("Other", "owner", "draft"))), "Autosave"));
+
+            var refused = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+            var version = tip(remote.repository(), StoreReferences.version(key, 1));
+            value(fixture.writer().draft(AUTHOR, key, List.of(new GitTreeEdit.Delete(foreign)), "Put back"));
+            var resumed = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+
+            assertAll(
+                    () -> assertEquals(IntegrityFixtures.refused(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                            "draft: a changed file outside the directory of the document"), refused, "refused"),
+                    () -> assertNull(version, "no version written by the refused call"),
+                    () -> assertInstanceOf(DocumentTransitions.Result.Performed.class, resumed,
+                            "resumed once the file is put back"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: a finalize completing only an earlier one is SAVED_NOT_FINALIZED, the retry finalizes")
     void savedNotFinalized(@Remote LocalRemote remote) {
         var key = inReview(remote);

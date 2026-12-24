@@ -270,7 +270,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * @return {@link StoreOutcome#OK} with the messages by the instant they were received and then by id, the oldest
      *         first, none for a recipient without a branch; {@link StoreOutcome#UNAVAILABLE} with the detail
      *         {@value #STALE} while the index does not hold every branch at its tip, which it also does for a moment
-     *         beside a running save or fetch, and when a refresh replaced the index while the search asked; {@link StoreOutcome#MALFORMED} for a recipient that is no pseudonym, or
+     *         beside a running save or fetch, and when a refresh changed the index while the search asked; {@link StoreOutcome#MALFORMED} for a recipient that is no pseudonym, or
      *         for a file of the recipient that cannot be read as a message, the detail naming its id: the search then
      *         returns no partial list
      * @throws NullPointerException if {@code query} is {@code null}
@@ -626,7 +626,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * The published index, when it is known to be current: the index is not stale while it is published. An index is
      * stale from the report of a move until a refresh has published every branch, so a view read before and after
      * {@link StoreIndex#isStale()} answers {@code false} was the current one in between. One that a refresh replaced
-     * meanwhile may have been published stale and is not answered from.
+     * meanwhile by another content may have been published stale and is not answered from, nor is one that is stale once
+     * the second view is read. Two views are compared by what they hold, since a view names no refresh.
      *
      * @param view  reads the published index
      * @param stale tells whether the index is stale
@@ -635,7 +636,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      */
     static <E> Optional<StoreIndex.View<E>> current(Supplier<StoreIndex.View<E>> view, BooleanSupplier stale) {
         StoreIndex.View<E> published = view.get();
-        return !stale.getAsBoolean() && holdSame(published, view.get()) ? Optional.of(published) : Optional.empty();
+        return !stale.getAsBoolean() && holdSame(published, view.get()) && !stale.getAsBoolean()
+                ? Optional.of(published) : Optional.empty();
     }
 
     /** Whether two views hold the same branches at the same commits with the same messages. */

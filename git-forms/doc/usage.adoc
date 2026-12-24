@@ -532,8 +532,8 @@ Source: `DocumentSearchTest#tagsDueDeadlineAndOpenStage`.
 
 What a search answers instead of a list:
 
-* `UNAVAILABLE` while the index is stale or when a refresh replaced it as the search began, while a tag catalog a criterion names cannot be read, and for a due search
-  when the state history of a document cannot be read;
+* `UNAVAILABLE` while the index is stale or when a refresh changed it as the search began, while a tag catalog a
+  criterion names cannot be read, and for a due search when the state history of a document cannot be read;
 * `MALFORMED` for a criterion that is malformed or unknown, naming its position and never its value
   (`tags.allOf[0]: no entry of its tag catalog`): an unknown kind, state, stage or tag is never an empty list;
 * `MALFORMED` for a document that cannot be read as one of its kind, naming its key: a file or a part that cannot be

@@ -482,8 +482,8 @@ final class TransitionRunner {
     /**
      * Looks up the resumption of a finalize transition whose finalize did not complete, for a transition not found in
      * the current state: the resumable finalize transition, then its right, which a resumed finalize needs as the
-     * finalize did (the right of the state is not asked, since a resumed finalize takes no edits), then its identity
-     * verification when it requires one,
+     * finalize did (the right of the state is not asked, since a resumed finalize takes no edits), then the files the
+     * draft of the caller changes ({@link OwnFiles}), then its identity verification when it requires one,
      * before the fetch and before anything is written, then a fetch of the writer, so the clone mirrors the remote's
      * versions, then the saved tip no version holds, whose state was entered from the transition's {@code from}.
      *
@@ -503,7 +503,7 @@ final class TransitionRunner {
      *         otherwise {@link Ended} with the lookup failure, or {@link FormsOutcome#DOCUMENT_FROZEN} in a frozen
      *         state, when no finalize transition of that id leads to the
      *         state, no tip without a version exists or its state was not entered through that transition, the refusal
-     *         of the access check or of the verification, the passed-on failure of the fetch or of the history, the failed state read of the file of
+     *         of the access check, of the draft or of the verification, the passed-on failure of the fetch or of the history, the failed state read of the file of
      *         the tip or of an older revision of it ({@link TransitionStep#readState}), checked before the entering of
      *         the state, the refusal of a rule of {@link TransitionGuards}, or the read failure of the clone
      */
@@ -530,6 +530,15 @@ final class TransitionRunner {
                 null);
         if (denied.isPresent()) {
             return new Ended(finalizing.mechanism().fileName(), TransitionOutcomes.notPerformed(denied.get()));
+        }
+        try {
+            Optional<TransitionGuards.Refused> foreign = context.foreignDraft(caller.pseudonym(), caller.key());
+            if (foreign.isPresent()) {
+                return new Ended(finalizing.mechanism().fileName(),
+                        TransitionOutcomes.notPerformed(foreign.get().result()));
+            }
+        } catch (ReadFailure e) {
+            return new Ended(finalizing.mechanism().fileName(), TransitionOutcomes.readFailed(e));
         }
         boolean verified = false;
         if (finalizing.stepUp()) {

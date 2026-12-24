@@ -128,12 +128,15 @@ class InboxQueryTest {
                 return index.isStale();
             });
             var stale = Inbox.current(index::view, () -> true);
+            var answers = List.of(false, true).iterator();
+            var staleAfterwards = Inbox.current(index::view, answers::next);
 
             assertAll(
                     () -> assertEquals(1, known.orElseThrow().sources().size(), "current: the index as published"),
                     () -> assertFalse(index.isStale(), "the refresh published every branch"),
                     () -> assertEquals(Optional.empty(), replaced, "read before the refresh the answer speaks for"),
-                    () -> assertEquals(Optional.empty(), stale, "a stale index"));
+                    () -> assertEquals(Optional.empty(), stale, "a stale index"),
+                    () -> assertEquals(Optional.empty(), staleAfterwards, "stale once the index is read again"));
         }
     }
 

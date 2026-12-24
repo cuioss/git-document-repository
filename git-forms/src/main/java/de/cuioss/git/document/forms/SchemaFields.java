@@ -203,7 +203,7 @@ final class SchemaFields {
     /**
      * Whether a field is marked as personal data, by its own schema, one applied to it, or one of a value that holds
      * it, the root included. No data tell here whether a position on the path is a list, so a segment that may be an
-     * index is followed both as an item and as a property.
+     * index is followed both as an item and as a property; the first is a property only, since the data are a mapping.
      *
      * @param root the root of the schema file
      * @param path the member names and item positions from the root of the data to the field
@@ -211,15 +211,17 @@ final class SchemaFields {
      */
     boolean marksField(Map<?, ?> root, List<String> path) {
         List<Map<?, ?>> applied = inPlace(List.of(root));
+        boolean mapping = true;
         for (String segment : path) {
             if (applied.stream().anyMatch(SchemaFields::isMarked)) {
                 return true;
             }
             List<Map<?, ?>> below = new ArrayList<>(ofProperty(applied, segment));
             int index = SchemaResources.itemIndex(segment);
-            if (index >= 0) {
+            if (index >= 0 && !mapping) {
                 below.addAll(ofItem(applied, index));
             }
+            mapping = false;
             applied = inPlace(below);
         }
         return applied.stream().anyMatch(SchemaFields::isMarked);

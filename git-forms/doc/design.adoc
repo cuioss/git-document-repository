@@ -1248,8 +1248,10 @@ is the current state (`Workflow.transition(id)` finds it by id alone):
 
 . The access check is asked for the right of the transition, when it declares one (<<rights>>). The right of the
   state is not asked: a resumed finalize saves nothing.
+. A draft of the caller that changes a file outside the directory of the document refuses the call
+  (<<GDR-FORMS-22>>), although a resumed finalize saves no draft.
 . Its identity verification runs once, when required (<<GDR-FORMS-7>>), before the fetch and before anything is
-  written. A refusal of either ends the call as on every perform.
+  written. A refusal of one of the three ends the call as on every perform.
 . The writer fetches (`StoreWriter.fetch`, a failed fetch passed on). The clone then mirrors the remote's branches and
   versions and holds no local version reference of a failed finalize attempt the remote never accepted.
 . The transition is resumed when the clone shows its finalize not complete and its saved state entered through that
@@ -2445,8 +2447,9 @@ The refusals, in this order:
   is stale and takes the published index again (`DocumentIndex.current`). An index is stale from the report of a moved
   reference until a refresh has published every source, so an index published both before and after the answer "not
   stale" was current when it was given. The search reads every kind and every history from that one. When a refresh
-  published another one in between, the first may have been out of date, and the search is `UNAVAILABLE` as for a stale
-  index (`DocumentSearchTest#refreshWhileAsking`). A refresh that publishes later changes nothing of the search
+  published another content in between, or the index is stale once it is taken again, the first may have been out of
+  date, and the search is `UNAVAILABLE` as for a stale index (`DocumentSearchTest#refreshWhileAsking`). The two are
+  compared by what they hold, since `StoreIndex.View` names no refresh. A refresh that publishes later changes nothing of the search
   (`DocumentSearchTest#refreshDuringTheSearch`).
 . A criterion that is malformed or unknown is `MALFORMED`, the detail naming its position and never its value: a
   `kind` the search was not built for, a `state` no searched kind has, a stage of `openStages` no searched kind
@@ -3369,7 +3372,7 @@ state is read, so also for a document in a frozen state
 |`edits: a path outside the directory of the document`
 
 |the files the caller's draft changes
-|by the same calls after the rights and before the verifier, and by `Attachments.attach` and `detach` after the right of
+|by the same calls after the rights and before the verifier, the retry of an unfinished finalize included, and by `Attachments.attach` and `detach` after the right of
 the state, before the content is read
 |`draft: a changed file outside the directory of the document`
 
@@ -3401,6 +3404,9 @@ the file back through `StoreWriter.draft`, or discards the draft.
 
 * A save an application makes through `StoreWriter` directly runs no step of `git-forms` and is not checked. A file it
   puts on the working branch of a document reaches `main` with the finalize of that document.
+* The check of a draft before a write and the write itself are two steps. A file written into the same draft in between
+  is refused by the attempt of a save. `Attachments.attach` and `detach` and an `intermediate-save` write the draft of
+  the clone only: they can succeed onto such a draft, and the next save refuses it.
 * The view of an attempt lists files. A submodule entry (gitlink) that a draft adds or removes is not in it.
 * A new document whose draft starts from a commit of `main` can meet a working branch another writer created from an
   older one meanwhile. The files `main` changed in between then count as changes of the draft, and the save is refused.
@@ -3408,7 +3414,8 @@ the file back through `StoreWriter.draft`, or discards the draft.
 
 Tests: `OwnFilesTest`: an edit and a draft with a file of a frozen entry or document, for a save and a finalize, with
 the branch and `main` unchanged; the counter; a new entry that receives its number; a draft put back; a file written
-between the check and the save; `intermediate-save`, `attach`, `detach`, `complete` and `reopen`; a transition that a
+between the check and the save; the retry of a finalize
+(`DocumentTransitionsFinalizeRetryTest#retryWithForeignDraft`); `intermediate-save`, `attach`, `detach`, `complete` and `reopen`; a transition that a
 `distinct-from` lists, with an edit outside the directory only; the order of the checks.
 
 [#GDR-GEN-1]

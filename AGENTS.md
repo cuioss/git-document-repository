@@ -193,7 +193,7 @@ fields that hold personal data), built by
 `DocumentIndex.contributor(definition)`; `DocumentIndex` is the `Finder` of the documents of one repository over
 `DocumentQuery` (kind, state, `TagCriteria`, `dueAtOrBefore`, open stages, `withPersonalData()`), in key order, or by earliest due instant
 and then key with each due deadline named. It answers from an index known to be current (`DocumentIndex.current`): a
-stale index, one a refresh replaced while the search asked, an unreadable tag catalog and an unreadable state history
+stale index, one a refresh changed while the search asked, an unreadable tag catalog and an unreadable state history
 are `UNAVAILABLE`; a malformed or unknown criterion is `MALFORMED` naming its position, and a document that cannot be
 decoded fails the whole search as `MALFORMED` naming its key; one that no longer matches its schema stays searchable
 (GDR-FORMS-11).
@@ -320,7 +320,7 @@ the writer of the `persons` repository and passed to `Messaging.open` as an inst
 which starts empty; the collection `inbox` is of the kind `PER_KEY`. Every write goes through the package-private
 `InboxWrites`, which gives it a draft of its own under a new ULID and discards it unless the save succeeded, so no write
 carries what a failed one left. `Inbox` is the `Finder` of messages over `InboxQuery` (recipient, status, received after
-and before), oldest first, from a `StoreIndex` it owns: a stale index, or one a refresh replaced while the search asked, is `UNAVAILABLE`, a file that is no message fails
+and before), oldest first, from a `StoreIndex` it owns: a stale index, or one a refresh changed while the search asked, is `UNAVAILABLE`, a file that is no message fails
 the searches of its recipient as `MALFORMED` naming its id. `markDone` takes the blob id the caller read, serves the
 caller's own inbox only, and is `OK` without a write for a message already done. `expire(caller, attestation, now)`
 (`messaging.inbox.retention`, default `P90D`, counted from done; one save per inbox, open messages and unreadable files

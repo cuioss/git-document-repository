@@ -137,8 +137,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
   (link:https://www.rfc-editor.org/rfc/rfc6901[RFC 6901]) into the data of the document joined with its parts. A
   malformed pointer must be refused as malformed when the workflow is loaded, naming its position.
 * The field of an offset must be declared by the schema as a date-time, or as a date when the offset is of whole
-  days, which are counted from the start of that day in UTC. Every other combination must be refused as malformed
-  when the kind is loaded.
+  days, which are counted from the start of that day in UTC. It must be a property, at any depth, and no item of a
+  list. Every other combination must be refused as malformed when the kind is loaded.
 * A deadline may name a data field that ends it (`met-by`): once the document holds a value there, the deadline is
   met.
 * The library must list documents with a deadline due at or before an instant, computed from the index and each

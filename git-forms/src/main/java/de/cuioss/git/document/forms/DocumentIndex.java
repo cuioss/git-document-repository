@@ -63,7 +63,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * What the search answers instead of a list:
  * <ul>
- * <li>{@link StoreOutcome#UNAVAILABLE} when the index is stale ({@link StoreIndex#isStale()}) or a refresh replaced it while the
+ * <li>{@link StoreOutcome#UNAVAILABLE} when the index is stale ({@link StoreIndex#isStale()}) or a refresh changed it while the
  * search asked, both with the detail {@value #STALE}, when a tag criterion names a tag of a catalog the {@link CatalogResolver} cannot read, and, for a
  * search with {@code dueAtOrBefore}, when the state history of a document cannot be read from the clone. A Git outcome
  * is never passed on.</li>
@@ -219,7 +219,7 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      * @param query the query record; its values are never logged or named in a detail
      * @return {@link StoreOutcome#OK} with the matches, possibly none, in key order, or for a query with
      *         {@code dueAtOrBefore} by earliest due instant and then key; {@link StoreOutcome#UNAVAILABLE} for a stale
-     *         index, one a refresh replaced while the search asked, a tag catalog that cannot be read or a state history that cannot be read;
+     *         index, one a refresh changed while the search asked, a tag catalog that cannot be read or a state history that cannot be read;
      *         {@link StoreOutcome#MALFORMED} for a malformed or unknown criterion, naming its position, and for a
      *         document of a searched kind that cannot be decoded, naming its key and the problem
      * @throws NullPointerException if {@code query} is {@code null}
@@ -261,7 +261,8 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      * The published index, when it is known to be current: the index is not stale while it is published. An index is
      * stale from the report of a move until a refresh has published every source, so a view read before and after
      * {@link StoreIndex#isStale()} answers {@code false} was the current one in between. One that a refresh replaced
-     * meanwhile may have been published stale and is not answered from.
+     * meanwhile by another content may have been published stale and is not answered from, nor is one that is stale once
+     * the second view is read. Two views are compared by what they hold, since a view names no refresh.
      *
      * @param view        reads the published index
      * @param stale       tells whether the index is stale
@@ -271,8 +272,8 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
     static Optional<StoreIndex.View<DocumentEntry>> current(Supplier<StoreIndex.View<DocumentEntry>> view,
             BooleanSupplier stale, Collection<DocumentCollection> collections) {
         StoreIndex.View<DocumentEntry> published = view.get();
-        return !stale.getAsBoolean() && holdSame(published, view.get(), collections) ? Optional.of(published)
-                : Optional.empty();
+        return !stale.getAsBoolean() && holdSame(published, view.get(), collections) && !stale.getAsBoolean()
+                ? Optional.of(published) : Optional.empty();
     }
 
     /** Whether two views hold the same sources at the same commits with the same entries. */

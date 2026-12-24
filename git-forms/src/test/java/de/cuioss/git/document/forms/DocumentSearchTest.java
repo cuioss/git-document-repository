@@ -715,13 +715,16 @@ class DocumentSearchTest {
                 return index.isStale();
             }, collections);
             var stale = DocumentIndex.current(index::view, () -> true, collections);
+            var answers = List.of(false, true).iterator();
+            var staleAfterwards = DocumentIndex.current(index::view, answers::next, collections);
 
             assertAll(
                     () -> assertEquals(Set.of(StoreReferences.MAIN, StoreReferences.target(key)),
                             known.orElseThrow().sources(), "current: the index as published"),
                     () -> assertFalse(index.isStale(), "the refresh published every source"),
                     () -> assertEquals(Optional.empty(), replaced, "read before the refresh the answer speaks for"),
-                    () -> assertEquals(Optional.empty(), stale, "a stale index"));
+                    () -> assertEquals(Optional.empty(), stale, "a stale index"),
+                    () -> assertEquals(Optional.empty(), staleAfterwards, "stale once the index is read again"));
         }
     }
 

@@ -141,7 +141,7 @@ follows every save and fetch of the writer. One search reads one published index
 |Case |Answer
 
 |the recipient has no branch |`OK`, empty
-|the index is stale (`StoreIndex.isStale()`), or a refresh replaced it while the search asked (`Inbox.current`)
+|the index is stale (`StoreIndex.isStale()`), or a refresh changed what it holds while the search asked (`Inbox.current`)
 |`UNAVAILABLE`, `inbox: the index is stale`
 |the recipient is no pseudonym a branch can be named by |`MALFORMED`, `recipient: invalid`
 |a file of the recipient is no message |`MALFORMED`, `inbox: <ulid>: the file cannot be read as a message`
