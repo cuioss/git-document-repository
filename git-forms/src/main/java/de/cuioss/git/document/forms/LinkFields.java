@@ -42,8 +42,8 @@ import org.jspecify.annotations.Nullable;
  * the annotations of a schema that fails. The annotations are complete only for valid data, so the fields are collected
  * after a successful validation.
  * <p>
- * {@code format} applies to strings: a value at such a location that is no string is no field of the format and is left
- * out; its type is the business of the schema. A location reported twice for the same format, by two schemas applied to
+ * Each format may be declared on a string or on a list of strings, whose items are then the fields; any other value at
+ * such a location is no field of the format and is left out; its type is the business of the schema. A location reported twice for the same format, by two schemas applied to
  * the same value, is one field. The pointer and the value are data of the document and never logged (GDR-NFR-3).
  */
 final class LinkFields {
@@ -70,75 +70,61 @@ final class LinkFields {
     }
 
     /**
-     * Collects the fields of one format of valid data.
+     * Collects the fields of one format of valid data. A schema declares the format on a string, or on a list of
+     * strings: a location annotated with the format whose value is a list gives one field per string item, at the
+     * pointer of the item, so that a schema may declare the format on the list or on its items. A value or an item that
+     * is no string is left out; its type is the business of the schema.
      *
      * @param data    the data the schema was evaluated on
      * @param formats the {@code format} annotations of that evaluation
-     * @param format  the format of the fields, {@value #LINK_FORMAT} or {@value #PERSON_FORMAT}; the tag fields are
-     *                collected by {@link #collectTags}
-     * @return the field of every distinct location annotated with {@code format} whose value is a string, in the order
-     *         of the annotations
+     * @param format  the format of the fields, one of {@link #FORMATS}
+     * @return the field of every distinct location, in the order of the annotations and of the items
      */
     static List<Field> collect(Map<String, ?> data, List<SchemaValidator.FormatAnnotation> formats, String format) {
-        List<Field> fields = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
+        Map<String, Field> fields = new LinkedHashMap<>();
         for (SchemaValidator.FormatAnnotation annotation : formats) {
-            String pointer = annotation.instanceLocation();
-            if (format.equals(annotation.format()) && seen.add(pointer)
-                    && SchemaResources.pointer(data, pointer) instanceof String text) {
-                fields.add(new Field(pointer, text));
+            if (format.equals(annotation.format())) {
+                at(data, annotation).forEach(field -> fields.putIfAbsent(field.pointer(), field));
             }
         }
-        return fields;
+        return List.copyOf(fields.values());
     }
 
-    /**
-     * Collects the tag fields of valid data (GDR-FORMS-10). A schema marks a tag field with
-     * {@value #TAG_FORMAT} on a string, or on an array of strings: a location annotated with the format whose value is
-     * a list gives one field per string item, at the pointer of the item, so that a schema may declare the format on
-     * the array or on its items. An item that is no string is left out; its type is the business of the schema.
-     *
-     * @param data    the data the schema was evaluated on
-     * @param formats the {@code format} annotations of that evaluation
-     * @return the field of every distinct tag location, in the order of the annotations and of the items
-     */
-    static List<Field> collectTags(Map<String, ?> data, List<SchemaValidator.FormatAnnotation> formats) {
-        List<Field> fields = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        for (SchemaValidator.FormatAnnotation annotation : formats) {
-            if (!TAG_FORMAT.equals(annotation.format())) {
-                continue;
-            }
-            String pointer = annotation.instanceLocation();
-            @Nullable Object value = SchemaResources.pointer(data, pointer);
-            if (value instanceof String text && seen.add(pointer)) {
-                fields.add(new Field(pointer, text));
-            } else if (value instanceof List<?> items) {
-                for (int index = 0; index < items.size(); index++) {
-                    String item = pointer + "/" + index;
-                    if (items.get(index) instanceof String text && seen.add(item)) {
-                        fields.add(new Field(item, text));
-                    }
+    /** The fields one annotation declares: the string at its location, or every string item of the list there. */
+    private static List<Field> at(Map<String, ?> data, SchemaValidator.FormatAnnotation annotation) {
+        String pointer = annotation.instanceLocation();
+        @Nullable Object value = SchemaResources.pointer(data, pointer);
+        if (value instanceof String text) {
+            return List.of(new Field(pointer, text));
+        }
+        List<Field> items = new ArrayList<>();
+        if (value instanceof List<?> list) {
+            for (int index = 0; index < list.size(); index++) {
+                if (list.get(index) instanceof String text) {
+                    items.add(new Field(pointer + "/" + index, text));
                 }
             }
         }
-        return fields;
+        return items;
     }
 
     /**
-     * The catalogs every link field of valid data is restricted to (GDR-FORMS-12): per pointer of a location annotated
-     * with {@value #LINK_FORMAT}, the names each declaring schema object lists with {@value FormSchema#CATALOGS}. A
-     * location two schemas restrict holds both lists, and a link there must satisfy each.
+     * The catalogs every link field of valid data is restricted to (GDR-FORMS-12): per pointer of a field
+     * {@link #collect} answers for {@value #LINK_FORMAT}, the names each declaring schema object lists with
+     * {@value FormSchema#CATALOGS}. A restriction declared on a list holds for each of its items. A field two schemas
+     * restrict holds both lists, and a link there must satisfy each.
      *
+     * @param data    the data the schema was evaluated on
      * @param formats the {@code format} annotations of the evaluation
      * @return the restrictions by pointer; a field without a restriction has no entry
      */
-    static Map<String, List<Set<String>>> restrictions(List<SchemaValidator.FormatAnnotation> formats) {
+    static Map<String, List<Set<String>>> restrictions(Map<String, ?> data,
+            List<SchemaValidator.FormatAnnotation> formats) {
         Map<String, List<Set<String>>> restrictions = new HashMap<>();
         for (SchemaValidator.FormatAnnotation annotation : formats) {
             if (LINK_FORMAT.equals(annotation.format()) && !annotation.catalogs().isEmpty()) {
-                restrictions.computeIfAbsent(annotation.instanceLocation(), _ -> new ArrayList<>())
-                        .add(Set.copyOf(annotation.catalogs()));
+                at(data, annotation).forEach(field -> restrictions
+                        .computeIfAbsent(field.pointer(), _ -> new ArrayList<>()).add(Set.copyOf(annotation.catalogs())));
             }
         }
         return restrictions;

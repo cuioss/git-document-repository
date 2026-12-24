@@ -734,8 +734,8 @@ public final class DocumentTransitions {
 
         /**
          * The first deadline with an offset whose field the schema does not declare as a date (GDR-FORMS-6): the
-         * top-level property must carry {@code "format": "date-time"}, in its own schema or one it reaches through
-         * references, or {@code "format": "date"} for an offset of whole days, a {@link Period}.
+         * property the name or the pointer leads to must carry {@code "format": "date-time"}, in its own schema or one
+         * it reaches through references, or {@code "format": "date"} for an offset of whole days, a {@link Period}.
          */
         private static Optional<String> offsetMismatch(FormSchema schema, Workflow workflow) {
             List<Deadline> deadlines = workflow.deadlines();
@@ -764,7 +764,7 @@ public final class DocumentTransitions {
                     case Deadline.FieldOffset(String name, var _) -> name;
                     case Deadline.Within _, Deadline.ReviewInterval _ -> null;
                 };
-                if (field != null && schema.marksProperty(field)) {
+                if (field != null && schema.marksField(field)) {
                     return Optional.of("deadlines[" + index + "].field: " + MARKED);
                 }
             }
@@ -773,26 +773,41 @@ public final class DocumentTransitions {
         }
 
         /**
-         * The values of {@code format} a top-level property declares: in its own schema and in every schema it
-         * reaches through references, also a reference of a referenced schema. Each schema is read once, so
-         * references that lead back end.
+         * The values of {@code format} the field of a deadline declares: in its own schema and in every schema it
+         * reaches through references. Each step of a pointer is followed through {@code properties} of the schemas so
+         * reached; an item of a list and a property another keyword describes declare no format here.
          */
         private static Set<@Nullable Object> formats(FormSchema schema, String field) {
+            List<Map<?, ?>> reached = withReferenced(schema, List.of(schema.schema()));
+            for (String name : DataField.path(field)) {
+                List<Map<?, ?>> below = new ArrayList<>();
+                for (Map<?, ?> holding : reached) {
+                    if (holding.get("properties") instanceof Map<?, ?> properties
+                            && properties.get(name) instanceof Map<?, ?> property) {
+                        below.add(property);
+                    }
+                }
+                reached = withReferenced(schema, below);
+            }
             Set<@Nullable Object> formats = new HashSet<>();
-            if (schema.schema().get("properties") instanceof Map<?, ?> properties
-                    && properties.get(field) instanceof Map<?, ?> property) {
-                List<Map<?, ?>> read = new ArrayList<>();
-                read.add(property);
-                for (int index = 0; index < read.size(); index++) {
-                    formats.add(read.get(index).get(FORMAT));
-                    for (Map<?, ?> referenced : schema.referencedSchemas(read.get(index))) {
-                        if (read.stream().noneMatch(seen -> seen == referenced)) {
-                            read.add(referenced);
-                        }
+            reached.forEach(declaring -> formats.add(declaring.get(FORMAT)));
+            return formats;
+        }
+
+        /**
+         * The schemas with every schema they reach through references, also a reference of a referenced schema. Each is
+         * read once, so references that lead back end.
+         */
+        private static List<Map<?, ?>> withReferenced(FormSchema schema, List<Map<?, ?>> schemas) {
+            List<Map<?, ?>> read = new ArrayList<>(schemas);
+            for (int index = 0; index < read.size(); index++) {
+                for (Map<?, ?> referenced : schema.referencedSchemas(read.get(index))) {
+                    if (read.stream().noneMatch(seen -> seen == referenced)) {
+                        read.add(referenced);
                     }
                 }
             }
-            return formats;
+            return read;
         }
 
         /**

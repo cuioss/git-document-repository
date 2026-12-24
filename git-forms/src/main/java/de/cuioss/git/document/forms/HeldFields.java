@@ -81,14 +81,8 @@ final class HeldFields {
             evaluation = validator.evaluate(schema, before);
             evaluated = evaluation;
         }
-        List<LinkFields.Field> held;
-        if (!(evaluation.validation() instanceof ValidationResult.Valid)) {
-            held = LinkFields.strings(before);
-        } else if (LinkFields.TAG_FORMAT.equals(format)) {
-            held = LinkFields.collectTags(before, evaluation.formats());
-        } else {
-            held = LinkFields.collect(before, evaluation.formats(), format);
-        }
+        List<LinkFields.Field> held = evaluation.validation() instanceof ValidationResult.Valid
+                ? LinkFields.collect(before, evaluation.formats(), format) : LinkFields.strings(before);
         return FormsResult.ok(LinkFields.entered(fields, values, held, before));
     }
 }

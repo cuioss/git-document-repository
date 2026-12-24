@@ -31,7 +31,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiPredicate;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -276,7 +278,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
     @Override
     public StoreResult<List<InboxMessage>> find(InboxQuery query) {
         Objects.requireNonNull(query, "query");
-        if (index.isStale()) {
+        Optional<StoreIndex.View<Held>> published = current(index::view, index::isStale);
+        if (published.isEmpty()) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
         }
         StoreResult<String> branch = StoreReferences.target(COLLECTION, query.recipient());
@@ -284,7 +287,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
             return StoreResult.of(StoreOutcome.MALFORMED, INVALID_RECIPIENT);
         }
         List<InboxMessage> found = new ArrayList<>();
-        for (Map.Entry<DocumentKey, Held> held : entries(value(branch)).entrySet()) {
+        for (Map.Entry<DocumentKey, Held> held : entries(published.get(), value(branch)).entrySet()) {
             InboxMessage message = held.getValue().message();
             if (message == null) {
                 return unreadable(held.getKey());
@@ -384,9 +387,10 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         return switch (saved) {
             case SaveResult.Saved _ -> StoreResult.ok(done);
             // the save fetched the branch: another device of the recipient may have marked the message done
-            case SaveResult.Conflicting _ -> index.isStale() ? StoreResult.of(StoreOutcome.UNAVAILABLE, STALE)
-                    : held(key).map(Held::message).filter(InboxMessage::isDone)
-                    .map(StoreResult::ok).orElseGet(() -> passedOn(GitOutcome.CONFLICT, CHANGED));
+            case SaveResult.Conflicting _ -> current(index::view, index::isStale)
+                    .map(view -> held(view, key).map(Held::message).filter(InboxMessage::isDone)
+                            .map(StoreResult::ok).orElseGet(() -> passedOn(GitOutcome.CONFLICT, CHANGED)))
+                    .orElseGet(() -> StoreResult.of(StoreOutcome.UNAVAILABLE, STALE));
             case SaveResult.NotSaved _ -> passOn(saved.toResult());
         };
     }
@@ -424,8 +428,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
             return passOn(started);
         }
         // an inbox the index could not read is left out below, so a run without another failure must say so
-        boolean stale = index.isStale();
-        Map<String, Map<DocumentKey, Held>> inboxes = inboxes();
+        Optional<StoreIndex.View<Held>> published = current(index::view, index::isStale);
+        boolean stale = published.isEmpty();
+        Map<String, Map<DocumentKey, Held>> inboxes = inboxes(published.orElseGet(index::view));
         int removed = 0;
         @Nullable StoreResult<Integer> failure = null;
         for (Map.Entry<String, Map<DocumentKey, Held>> inbox : inboxes.entrySet()) {
@@ -572,14 +577,15 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         if (!fetched.isOk()) {
             return passOn(fetched);
         }
-        if (index.isStale()) {
+        Optional<StoreIndex.View<Held>> published = current(index::view, index::isStale);
+        if (published.isEmpty()) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
         }
         if (isHeld(Inbox::isInbox)) {
             return StoreResult.of(StoreOutcome.REFUSED, HELD);
         }
         Map<String, List<InboxMessage>> open = new TreeMap<>();
-        for (Map.Entry<String, Map<DocumentKey, Held>> inbox : inboxes().entrySet()) {
+        for (Map.Entry<String, Map<DocumentKey, Held>> inbox : inboxes(published.get()).entrySet()) {
             List<InboxMessage> messages = new ArrayList<>();
             for (Map.Entry<DocumentKey, Held> held : inbox.getValue().entrySet()) {
                 InboxMessage message = held.getValue().message();
@@ -616,9 +622,31 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         return saved instanceof SaveResult.Saved ? StoreResult.ok(removal.removed()) : passOn(saved.toResult());
     }
 
+    /**
+     * The published index, when it is known to be current: the index is not stale while it is published. An index is
+     * stale from the report of a move until a refresh has published every branch, so a view read before and after
+     * {@link StoreIndex#isStale()} answers {@code false} was the current one in between. One that a refresh replaced
+     * meanwhile may have been published stale and is not answered from.
+     *
+     * @param view  reads the published index
+     * @param stale tells whether the index is stale
+     * @param <E>   the type of the entry values
+     * @return the view, or empty for an index that is stale or was refreshed meanwhile
+     */
+    static <E> Optional<StoreIndex.View<E>> current(Supplier<StoreIndex.View<E>> view, BooleanSupplier stale) {
+        StoreIndex.View<E> published = view.get();
+        return !stale.getAsBoolean() && holdSame(published, view.get()) ? Optional.of(published) : Optional.empty();
+    }
+
+    /** Whether two views hold the same branches at the same commits with the same messages. */
+    private static <E> boolean holdSame(StoreIndex.View<E> one, StoreIndex.View<E> other) {
+        Set<String> sources = one.sources();
+        return sources.equals(other.sources()) && sources.stream().allMatch(source -> one
+                .sourceEntries(source, COLLECTION).equals(other.sourceEntries(source, COLLECTION)));
+    }
+
     /** The entries of every inbox by its recipient, all from one published index. */
-    private Map<String, Map<DocumentKey, Held>> inboxes() {
-        StoreIndex.View<Held> view = index.view();
+    private static Map<String, Map<DocumentKey, Held>> inboxes(StoreIndex.View<Held> view) {
         Map<String, Map<DocumentKey, Held>> inboxes = new TreeMap<>();
         for (String source : view.sources()) {
             if (source.startsWith(BRANCHES)) {
@@ -629,13 +657,17 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         return inboxes;
     }
 
-    private Map<DocumentKey, Held> entries(String branch) {
-        return index.view().sourceEntries(branch, COLLECTION).map(StoreIndex.SourceEntries::entries).orElse(Map.of());
+    private static Map<DocumentKey, Held> entries(StoreIndex.View<Held> view, String branch) {
+        return view.sourceEntries(branch, COLLECTION).map(StoreIndex.SourceEntries::entries).orElse(Map.of());
     }
 
     /** What the index holds of a message file, empty for none. */
     private Optional<Held> held(DocumentKey key) {
-        return Optional.ofNullable(entries(StoreReferences.target(key)).get(key));
+        return held(index.view(), key);
+    }
+
+    private static Optional<Held> held(StoreIndex.View<Held> view, DocumentKey key) {
+        return Optional.ofNullable(entries(view, StoreReferences.target(key)).get(key));
     }
 
     /** The current instant with the precision of the files. */

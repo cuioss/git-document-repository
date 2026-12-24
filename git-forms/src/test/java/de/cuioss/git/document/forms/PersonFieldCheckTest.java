@@ -289,6 +289,33 @@ class PersonFieldCheckTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-FORMS-13: with the format on a list, an item that is no current member is INVALID at the item")
+    void listOfPersons(@Remote LocalRemote remote) {
+        var key = document();
+        var current = pseudonym();
+        var former = pseudonym();
+        PersonDirectory persons = mock(PersonDirectory.class);
+        expect(persons.entry(current)).andReturn(member(current));
+        expect(persons.entry(former)).andReturn(formerMember(former));
+        replay(persons);
+        var schema = Objects.requireNonNull(FormSchema.parse("schemas/item.schema.json", bytes(SCHEMA.replace(
+                "\"reviewer\": {\"type\": \"string\"", "\"reviewer\": {\"type\": \"array\""))).value());
+        Map<String, @Nullable Object> data = new LinkedHashMap<>(Map.of("title", "Reviewed", "owner", "owner",
+                "reviewer", List.of(current, former)));
+        try (var fixture = open(remote, persons, schema)) {
+
+            var refusal = refused(fixture.perform(AUTHOR, ATTESTATION, key, "submit", edits(key, schema, data)));
+
+            assertAll(
+                    () -> assertEquals(new ValidationResult.Invalid(List.of(new Violation("/reviewer/1",
+                            TransitionStep.NOT_A_CURRENT_MEMBER))), refusal.findings(), "the pointer of the item"),
+                    () -> assertFalse(refusal.detail().orElseThrow().contains(former), "the value is not named"),
+                    () -> assertNull(tip(remote.repository(), StoreReferences.target(key)), "nothing saved"),
+                    () -> verify(persons));
+        }
+    }
+
     /** The schema of an item with a list of reviewers and a list of steps that each name an owner. */
     private static final String LIST_SCHEMA = """
             {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",

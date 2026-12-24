@@ -353,14 +353,25 @@ final class SchemaResources {
      * {@code /allOf/+1} would otherwise select an item here that the validator does not find.
      */
     private static @Nullable Object index(List<?> list, String segment) {
+        int index = itemIndex(segment);
+        return index >= 0 && index < list.size() ? list.get(index) : null;
+    }
+
+    /**
+     * The position a segment of a JSON Pointer names in an array.
+     *
+     * @param segment the segment
+     * @return the position, or {@code -1} for a segment that is no index in the canonical form or is beyond the range
+     *         of {@code int}
+     */
+    static int itemIndex(String segment) {
         if (!CANONICAL_INDEX.matcher(segment).matches()) {
-            return null;
+            return -1;
         }
         try {
-            int index = Integer.parseInt(segment);
-            return index >= 0 && index < list.size() ? list.get(index) : null;
-        } catch (NumberFormatException e) {
-            return null;
+            return Integer.parseInt(segment);
+        } catch (NumberFormatException _) {
+            return -1;
         }
     }
 }

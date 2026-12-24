@@ -131,7 +131,7 @@ final class DocumentEntries implements IndexContributor<DocumentEntry> {
         }
         Map<String, @Nullable Object> whole = joined.get();
         SchemaFields.Found found = definition.schema().fields(whole);
-        return new DocumentEntry(state.get(), definition.schema().titleOf(data), stages(whole), keptFields(data),
+        return new DocumentEntry(state.get(), definition.schema().titleOf(data), stages(whole), keptFields(whole),
                 notHolding(whole), met(whole), found.tags(), found.personal());
     }
 
@@ -149,11 +149,11 @@ final class DocumentEntries implements IndexContributor<DocumentEntry> {
         return status;
     }
 
-    /** The values of the fields the {@code field} rules name, each only when the file holds it as a string. */
-    private Map<String, String> keptFields(Map<String, @Nullable Object> data) {
+    /** The values of the fields the {@code field} rules name, each only when the joined data hold it as a string. */
+    private Map<String, String> keptFields(Map<String, @Nullable Object> whole) {
         Map<String, String> kept = new LinkedHashMap<>();
         for (String field : dateFields) {
-            if (data.get(field) instanceof String value) {
+            if (DataField.value(whole, field) instanceof String value) {
                 kept.put(field, value);
             }
         }
@@ -182,7 +182,7 @@ final class DocumentEntries implements IndexContributor<DocumentEntry> {
         List<Deadline> deadlines = definition.workflow().deadlines();
         for (int position = 0; position < deadlines.size(); position++) {
             @Nullable String field = deadlines.get(position).metBy();
-            @Nullable Object value = field == null ? null : whole.get(field);
+            @Nullable Object value = field == null ? null : DataField.value(whole, field);
             if (value != null && !"".equals(value)) {
                 positions.add(position);
             }

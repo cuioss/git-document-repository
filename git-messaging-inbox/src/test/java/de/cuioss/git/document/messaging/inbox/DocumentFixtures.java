@@ -63,7 +63,9 @@ final class DocumentFixtures {
                             "answer-by": {"type": "string", "format": "date"},
                             "asked-on": {"type": "string", "format": "date"},
                             "answered-on": {"type": "string", "format": "date"},
-                            "check": {"type": "object", "gdr-split": true}}}
+                            "check": {"type": "object", "gdr-split": true,
+                                      "properties": {"asked-on": {"type": "string", "format": "date"},
+                                                     "answered-on": {"type": "string", "format": "date"}}}}}
             """;
 
     /** The kind {@code note}: two states with a role, and one deadline of every rule. */
@@ -116,6 +118,17 @@ final class DocumentFixtures {
                   - { id: submit, from: draft, to: review, mechanism: save }
                 stages:
                   - { name: check, part: check }
+                """);
+    }
+
+    /** The kind {@code parted}: a deadline that starts and ends with fields inside a part. */
+    static Definition parted() {
+        return definition("parted", "parted", """
+                states: [draft, closed]
+                transitions:
+                  - { id: close, from: draft, to: closed, mechanism: save }
+                deadlines:
+                  - { state: draft, field: /check/asked-on, offset: P7D, met-by: /check/answered-on }
                 """);
     }
 

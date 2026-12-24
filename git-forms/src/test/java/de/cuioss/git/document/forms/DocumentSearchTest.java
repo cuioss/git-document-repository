@@ -35,9 +35,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -50,6 +52,7 @@ import de.cuioss.git.document.store.StoreIndex;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.TagCatalog;
 import de.cuioss.git.document.store.TagCriteria;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -666,20 +669,125 @@ class DocumentSearchTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-11: an earlier version that cannot be decoded fails a due search as MALFORMED, naming the key")
+    @DisplayName("GDR-FORMS-11: an earlier version that cannot be decoded neither ends nor dates the run of the state")
     void undecodableEarlierVersion(@Remote LocalRemote remote) {
         var main = DocumentTransitionsTest.seedMain(remote);
-        var key = item();
-        var earlier = DocumentTransitionsTest.commit(remote.repository(), StoreReferences.target(key),
-                Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, bytes("title: a\ngdr:\n  state: 3\n")), main);
-        DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(key),
-                files(key, REVIEW, List.of(GIP), false), T, earlier);
+        var within = item();
+        var before = item();
+        var last = commitAll(remote, within, main, files(within, REVIEW, List.of(GIP), false), broken(within),
+                files(within, REVIEW, List.of(GIP), false));
+        commitAll(remote, before, main, broken(before), files(before, REVIEW, List.of(GIP), false));
+        var firstDue = T.plus(Duration.ofDays(14));
         try (var search = open(remote, new TestCatalogs())) {
 
-            var result = search.find(DocumentQuery.all().withDueAtOrBefore(Instant.now().plus(Duration.ofDays(365))));
+            var due = value(search.find(DocumentQuery.all().withDueAtOrBefore(firstDue.plus(Duration.ofDays(2)))));
+            DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(within), broken(within),
+                    T.plus(Duration.ofDays(3)), last);
+            value(search.fixture().writer().fetch());
+            var current = search.find(DocumentQuery.all().withDueAtOrBefore(firstDue));
 
-            assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "documents: " + COLLECTION + "/" + key.id() + ": "
-                    + DocumentIndex.UNDECODABLE_VERSION), result, "the document the search cannot decode");
+            assertAll(
+                    () -> assertEquals(List.of(within, before), due.stream().map(DocumentIndex.Hit::key).toList(),
+                            "both are due, by the instant each entered the state"),
+                    () -> assertEquals(List.of(firstDue, firstDue.plus(Duration.ofDays(1))),
+                            due.stream().map(hit -> hit.due().getFirst().due()).toList(),
+                            "from the first version in the state, which a broken one before it does not date"),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "documents: " + COLLECTION + "/"
+                            + within.id() + ": " + DocumentIndex.UNDECODABLE), current,
+                            "a current file that cannot be decoded fails the search"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: an index a refresh replaced while the search asked is not known to be current")
+    void refreshWhileAsking(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var key = seeded(remote, main, REVIEW, GIP);
+        var added = item();
+        var collections = Set.of(key.collection());
+        try (var search = open(remote, new TestCatalogs())) {
+            var index = search.index();
+
+            var known = DocumentIndex.current(index::view, index::isStale, collections);
+            var replaced = DocumentIndex.current(index::view, () -> {
+                commitAll(remote, added, main, files(added, REVIEW, List.of(GIP), false));
+                value(search.fixture().writer().fetch());
+                return index.isStale();
+            }, collections);
+            var stale = DocumentIndex.current(index::view, () -> true, collections);
+
+            assertAll(
+                    () -> assertEquals(Set.of(StoreReferences.MAIN, StoreReferences.target(key)),
+                            known.orElseThrow().sources(), "current: the index as published"),
+                    () -> assertFalse(index.isStale(), "the refresh published every source"),
+                    () -> assertEquals(Optional.empty(), replaced, "read before the refresh the answer speaks for"),
+                    () -> assertEquals(Optional.empty(), stale, "a stale index"));
+        }
+    }
+
+    private static Map<String, byte[]> broken(DocumentKey key) {
+        return Map.of(directory(key) + DocumentLayout.DOCUMENT_FILE, bytes("title: a\ngdr:\n  state: 3\n"));
+    }
+
+    /** Commits the versions of a document onto its working branch, the first at {@link #T} and one a day after. */
+    @SafeVarargs
+    private static ObjectId commitAll(LocalRemote remote, DocumentKey key, ObjectId main,
+            Map<String, byte[]>... versions) {
+        ObjectId tip = main;
+        for (int day = 0; day < versions.length; day++) {
+            tip = DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(key), versions[day],
+                    T.plus(Duration.ofDays(day)), tip);
+        }
+        return tip;
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: a refresh that leaves a source unread during a search does not reach its answer")
+    void refreshDuringTheSearch(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var first = item();
+        var second = item();
+        var firstTip = commitAll(remote, first, main, files(first, REVIEW, List.of(GIP), false));
+        var secondTip = commitAll(remote, second, main, files(second, REVIEW, List.of(GIP), false));
+        var during = new AtomicReference<Runnable>(() -> {
+            // nothing happens during the resolution yet
+        });
+        var known = new TestCatalogs();
+        var catalogs = new CatalogResolver() {
+
+            @Override
+            public StoreResult<Boolean> resolve(String catalog, String id) {
+                during.getAndSet(() -> {
+                    // the branches move once
+                }).run();
+                return known.resolve(catalog, id);
+            }
+
+            @Override
+            public Optional<TagCatalog> tagCatalog(String catalog) {
+                return known.tagCatalog(catalog);
+            }
+        };
+        try (var search = open(remote, catalogs)) {
+            during.set(() -> {
+                DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(first),
+                        files(first, "closed", List.of(ACME), false), T.plusSeconds(60), firstTip);
+                // a file above the bound of a blob leaves its source unread, at its previous entries
+                DeadlineBoundariesTest.commitAt(remote.repository(), StoreReferences.target(second),
+                        Map.of(directory(second) + DocumentLayout.DOCUMENT_FILE, new byte[16 * 1024 * 1024 + 1]),
+                        T.plusSeconds(60), secondTip);
+                value(search.fixture().writer().fetch());
+            });
+
+            var found = search.find(tagged(GIP));
+            var after = search.find(tagged(GIP));
+
+            assertAll(
+                    () -> assertTrue(search.index().isStale(), "the refresh left a source unread"),
+                    () -> assertEquals(sorted(first, second), value(found).stream().map(DocumentIndex.Hit::key).toList(),
+                            "the index that was current when the search asked, not one source new and one old"),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, DocumentIndex.STALE), after,
+                            "the next search finds the index stale"));
         }
     }
 

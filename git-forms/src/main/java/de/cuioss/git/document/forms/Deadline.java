@@ -62,6 +62,8 @@ import org.jspecify.annotations.Nullable;
  */
 public record Deadline(String state, Rule rule, @Nullable Condition when, @Nullable String metBy) {
 
+    private static final String FIELD = "field";
+
     /**
      * Checks the components.
      *
@@ -70,13 +72,16 @@ public record Deadline(String state, Rule rule, @Nullable Condition when, @Nulla
      * @param when  the condition, or {@code null}
      * @param metBy the field that ends the deadline, or {@code null}
      * @throws NullPointerException     if {@code state} or {@code rule} is {@code null}
-     * @throws IllegalArgumentException if {@code metBy} is blank
+     * @throws IllegalArgumentException if {@code metBy} is blank, or starts with {@code /} and is no JSON Pointer
      */
     public Deadline {
         Objects.requireNonNull(state, "state");
         Objects.requireNonNull(rule, "rule");
         if (metBy != null && metBy.isBlank()) {
             throw new IllegalArgumentException("metBy: blank");
+        }
+        if (metBy != null) {
+            DataField.require("metBy", metBy);
         }
     }
 
@@ -142,7 +147,7 @@ public record Deadline(String state, Rule rule, @Nullable Condition when, @Nulla
     /**
      * Due at the date of a data field: the key {@code field}.
      *
-     * @param field the name of the field
+     * @param field the name of a top-level property, or a JSON Pointer (RFC 6901) into the document joined with its parts
      * @since 0.1
      */
     public record DateField(String field) implements Rule {
@@ -151,17 +156,19 @@ public record Deadline(String state, Rule rule, @Nullable Condition when, @Nulla
          * Checks the field.
          *
          * @param field the field
-         * @throws NullPointerException if {@code field} is {@code null}
+         * @throws NullPointerException     if {@code field} is {@code null}
+         * @throws IllegalArgumentException if {@code field} starts with {@code /} and is no JSON Pointer
          */
         public DateField {
-            Objects.requireNonNull(field, "field");
+            DataField.require(FIELD, Objects.requireNonNull(field, FIELD));
         }
     }
 
     /**
      * Due an offset after the date of a data field: the keys {@code field} and {@code offset}.
      *
-     * @param field  the name of the field
+     * @param field  the name of a top-level property, or a JSON Pointer (RFC 6901) into the document joined with its
+     *               parts
      * @param offset the positive duration added to the value of the field
      * @since 0.1
      */
@@ -172,10 +179,11 @@ public record Deadline(String state, Rule rule, @Nullable Condition when, @Nulla
          *
          * @param field  the field
          * @param offset the offset
-         * @throws NullPointerException if a component is {@code null}
+         * @throws NullPointerException     if a component is {@code null}
+         * @throws IllegalArgumentException if {@code field} starts with {@code /} and is no JSON Pointer
          */
         public FieldOffset {
-            Objects.requireNonNull(field, "field");
+            DataField.require(FIELD, Objects.requireNonNull(field, FIELD));
             Objects.requireNonNull(offset, "offset");
         }
     }

@@ -72,7 +72,9 @@ import org.jspecify.annotations.Nullable;
  * <li>{@code deadlines}, optional, a list of entries with the key {@code state}, exactly one of {@code within},
  * {@code review-interval} and {@code field}, with {@code field} the optional {@code offset} (a duration added to the
  * value of the field), the optional {@code met-by} (a field that ends the deadline once it is set) and the optional
- * condition {@code when} of the condition language, {@link Condition}.</li>
+ * condition {@code when} of the condition language, {@link Condition}. {@code field} and {@code met-by} name a top-level
+ * property, or with a JSON Pointer (RFC 6901), a text that starts with {@code /}, a field of the document joined with
+ * its parts.</li>
  * <li>{@code stages}, optional, the stages within a document ({@link Stage}: {@code name}, {@code part},
  * {@code after}, {@code when}, {@code narrative}, and {@code complete} and {@code reopen}, each a mapping with the
  * optional boolean {@code step-up}, {@code false} by default, and the optional {@code right}).</li>
@@ -98,7 +100,7 @@ import org.jspecify.annotations.Nullable;
  * {@code intermediate-save} that declares {@code step-up: true} (GDR-FORMS-7) or changes the state, a deadline whose
  * state names no state, a deadline without or with more than one rule, an {@code offset} without {@code field}, a
  * duration that is not a positive ISO 8601
- * duration, a {@code field} or a {@code met-by} that is blank, a {@code when} the condition language refuses (malformed, or beyond a bound
+ * duration, a {@code field} or a {@code met-by} that is blank or starts with {@code /} and is no JSON Pointer, a {@code when} the condition language refuses (malformed, or beyond a bound
  * of {@link Condition}), a duplicate stage name, a part another stage owns, an {@code after} that names no stage, a
  * cycle of {@code after}, and a narrative name that is no name segment.
  * The detail names the file, the key path, positions counted from 0, and the rule
@@ -707,12 +709,21 @@ public final class Workflow {
             default -> fieldRule(keys, path);
         };
         return new Deadline(state, rule, keys.containsKey(WHEN) ? condition(keys.get(WHEN), path + "." + WHEN) : null,
-                optional(keys, MET_BY, path));
+                keys.containsKey(MET_BY) ? dataField(keys, MET_BY, path) : null);
+    }
+
+    /** The name of a field of the data: a plain name, or a well-formed JSON Pointer ({@link DataField}). */
+    private static String dataField(Map<String, @Nullable Object> keys, String key, String path) {
+        String name = string(keys, key, path);
+        if (!DataField.isField(name)) {
+            throw new Malformed(path + "." + key + ": " + DataField.NOT_A_POINTER);
+        }
+        return name;
     }
 
     /** The rule of the key {@code field}: the date of the field, or with {@code offset} the date plus the offset. */
     private static Deadline.Rule fieldRule(Map<String, @Nullable Object> keys, String path) {
-        String field = string(keys, FIELD, path);
+        String field = dataField(keys, FIELD, path);
         return keys.containsKey(OFFSET) ? new Deadline.FieldOffset(field, duration(keys, OFFSET, path))
                 : new Deadline.DateField(field);
     }
