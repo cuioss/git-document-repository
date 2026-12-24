@@ -215,7 +215,14 @@ final class DraftStaging {
      * result of the transition is reported either way; what happened is returned, never thrown. A restore for a caller
      * whose pseudonym the directory answers differently now than when the call staged is {@link Restoration#SKIPPED}:
      * it writes nothing, and the staged edits stay in the draft of the first pseudonym. The check and the
-     * write are not atomic, so a draft write that lands between them is not detected. A transition that is no stage
+     * write are not atomic, so a draft write that lands between them is not detected.
+     * <p>
+     * A save whose push was not acknowledged may be published all the same, and a restore on top of the commit it applied
+     * would then be a change of the author that reverts it. So the restoring commit counts as applied in its place
+     * ({@link CloneReader#takeBack}): a published save stays, and of one that was not published nothing is left. A
+     * restoring commit that follows a later draft write as well cannot count so, since that write is not published. The
+     * draft is then left as it is and the restore is {@link Restoration#FAILED}, as it is when the record cannot be
+     * written. A transition that is no stage
      * operation and overtook no write restores nothing.
      *
      * @param call    the transition that was not performed
@@ -235,7 +242,12 @@ final class DraftStaging {
             return Restoration.NOTHING;
         }
         List<GitTreeEdit> edits;
+        boolean unsettled;
         try {
+            unsettled = context.reader().unsettled(restoring.draftRef(), restoring.commitId());
+            if (unsettled && writtenAgain(restoring)) {
+                return Restoration.FAILED;
+            }
             edits = restoreEdits(restoring, paths);
         } catch (ReadFailure _) {
             return Restoration.FAILED;
@@ -249,7 +261,20 @@ final class DraftStaging {
             // write into, so nothing is restored there, and nothing is redirected
             return Caller.IDENTITY_CHANGED.equals(restored.detail()) ? Restoration.SKIPPED : Restoration.FAILED;
         }
+        if (unsettled) {
+            try {
+                context.reader().takeBack(restoring.draftRef(), restoring.commitId(),
+                        Objects.requireNonNull(restored.value()));
+            } catch (ReadFailure _) {
+                return Restoration.FAILED;
+            }
+        }
         return edits.size() == paths.size() ? Restoration.RESTORED : Restoration.PARTLY_RESTORED;
+    }
+
+    /** Whether the draft exists and its tip is another commit than the one the call wrote. */
+    private boolean writtenAgain(Restoring restoring) {
+        return context.reader().tip(restoring.draftRef()).filter(tip -> !tip.equals(restoring.commitId())).isPresent();
     }
 
     /**
@@ -520,7 +545,9 @@ final class DraftStaging {
         SKIPPED,
         /**
          * Nothing was put back: the clone could not be read, the files the draft held before the call's draft commit
-         * could not be read after it, or the draft write failed for another reason.
+         * could not be read after it, the draft write failed for another reason, or the author wrote the draft again
+         * while a save that was not acknowledged applied it. Also when such a save applied the draft and the clone could
+         * not record that the restoring commit counts in its place.
          */
         FAILED
     }

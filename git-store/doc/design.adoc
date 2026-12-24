@@ -462,22 +462,29 @@ nothing pushed and the draft kept
 |the draft is kept and its applied-draft reference cannot be written |kept; the save is `Saved`
 |===
 
-The next save reads the records with the draft tip. After the fetch of an attempt it takes as applied the newest draft
+Every attempt of the next save reads the records. After its fetch it takes as applied the newest draft
 commit, of those the draft descends from, that the applied-draft reference names or a record whose save commit the
 base holds. When only a record names it, the save writes the applied-draft reference first; when that fails, it ends as
 the same `FAILED`, nothing applied. So it never applies a change again. A record whose save commit is not on the base
 was not published and counts for nothing. A draft a former save applied as a whole and could not settle has no
-changes; the step of the save still runs, over the tip of the target branch alone, since the step's edits are not on
-the branch yet. A record of the draft tip tells such a draft. One written again since with the same content has no
+changes; the step of the save still runs, over the tip of the target branch alone, since it belongs to another call.
+When the former save had a step as well, the tip holds what that one wrote, and the step decides from it. A record of
+the draft tip tells such a draft. One written again since with the same content has no
 changes either and calls no step. A save without a
 commit (_Nothing left to change_) publishes nothing and writes no record; when it can neither delete the draft nor
 write the applied-draft reference, it ends as `FAILED` too.
 
 The rule is `AppliedDrafts`, public because `git-forms` counts the changes of a draft from the same commit
-(xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
+(xref:../../doc/requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]). A caller that takes back what a save applied
+without an acknowledgment (`isUnsettled`) writes a draft commit with the earlier content and names it with `takeBack`.
+The record then names that commit: a published save is not reverted by the next one, and of an unpublished one nothing
+is left.
 
 Limit: a target branch the remote deleted or rewrote after the save no longer holds the save commit. A record of that
-save then counts as not published, and the draft's changes are applied again. The applied-draft reference names no save
+save then counts as not published, and the draft's changes are applied again: the clone cannot tell it from a push that
+never arrived, and refusing both would block every draft after an unreachable remote. A rewrite between two attempts of
+one save changes nothing, because the first one wrote the applied-draft reference
+(`recoveredCommitCountsForTheNextAttempt`). The applied-draft reference names no save
 commit and still counts: of a newer draft the later changes are saved only, and a save of the applied draft itself
 publishes nothing, `NOT_FOUND` with the draft kept, when the target branch is gone, also with a step
 (`deletedBranchKeepsTheAppliedDraft`).
@@ -487,7 +494,8 @@ fails with it.
 
 Tests (`AppliedDraftTest`): `deletionIsNotAppliedAgain` (a file the draft once deleted and another writer wrote later
 stays, with and without an older applied-draft reference), `nothingAppliedWhileTheReferenceIsOutOfDate`,
-`lostAcknowledgment`, `unpublishedSaveIsAppliedLater`, `unrecordedSavePushesNothing`,
+`lostAcknowledgment`, `unpublishedSaveIsAppliedLater`, `takenBackCommit`, `takeBackOfALockedRecordFails`,
+`unrecordedSavePushesNothing`,
 `unchangedSaveIsNotSavedWithoutItsRecord`, `discardDeletesTheRecords`.
 
 *Commit and push.* `InCoreWriter` of `git-core` writes one commit, the base its only parent and the changes its edits,
@@ -2573,7 +2581,9 @@ never from the repository.
   a changed file may make an earlier commit offending or restoring, and when no entry carries `paths` any more. The
   next check then judges every commit again. A check that failed part way leaves the states of the commits it completed.
 * The states are kept per writer and in memory only, one entry for each judged commit, also of one no branch reaches any
-  more; commits that see the same offenses share the sets. A writer that shares the clone judges for itself.
+  more; commits that see the same offenses share the sets. An entry is small beside the commit object, which the clone
+  keeps as well until a collection, so the number of entries is not bounded apart: a new writer starts without any. A
+  writer that shares the clone judges for itself.
 
 *Offending and restored.* A commit whose check is `OUTSIDE_PATHS` is offending. Seen from a later commit, it is
 resolved when a commit between the two, itself included, is signed with a key valid and unrestricted at its committer

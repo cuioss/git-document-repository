@@ -1776,8 +1776,16 @@ operation that ends before its draft is written writes nothing, for example when
 refuse the author's next save or stage operation. The exceptions: the restore failed, or a later write of the author
 changed the part, which then holds what that write left.
 
+A save that ends as `UNREACHABLE` or `FAILED` may have published what the operation staged. A restore on top of it
+would then be a change of the author, and the next save would revert the published completion. So the restoring commit
+counts as applied in place of the operation's (`AppliedDrafts.takeBack`,
+xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]): a published completion stays, and of an
+unpublished one nothing is left. When the author wrote the draft again meanwhile, the restoring commit cannot count so,
+because it follows a write nobody published. The draft is then left with what the operation staged, reported as `FAILED`
+(`StageOperationsTest.unacknowledgedCompleteIsNotReverted`).
+
 `TransitionSave.notSaved` logs what the restore did when it is incomplete: a restore that put nothing back because the
-clone could not be read or the draft write failed (`FAILED`), or that put back only the paths no later write changed
+clone could not be read, the draft write failed or the draft of an unacknowledged save was written again (`FAILED`), or that put back only the paths no later write changed
 (`PARTLY_RESTORED`), is logged as WARN `GIT_FORMS-100` with the mechanism, `save` or, for a `finalize` transition
 that overtook an autosave, `finalize`, and the name of the restoration only, never a path, a pseudonym or a value
 (link:LogMessages.adoc[Log Messages]). The result of the operation is the same either way.

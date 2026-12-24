@@ -49,7 +49,9 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2].
 * After a successful save the draft reference must be deleted only if it still points to the applied draft commit;
   a newer one must be kept.
 * A save must never apply again a change of the draft that an earlier save published, also when that save could not
-  record it as applied or its push was published unseen.
+  record it as applied or its push was published unseen. A push published unseen is known by its commit on the target
+  branch, so a branch the remote rewrote without that commit before the clone fetched it counts as one the push did not
+  reach.
 * The result must report one of: saved, conflict, malformed, refused, unavailable, not found, failed, rejected,
   unreachable, refused by policy, credentials expired or invalid.
 

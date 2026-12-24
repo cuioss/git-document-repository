@@ -1176,9 +1176,9 @@ public final class RepositoryReader {
 
     /** Whether one of the paths lies below a directory. */
     private static boolean leadsTo(ByteBuffer directory, Set<ByteBuffer> paths) {
-        int length = directory.limit();
-        return paths.stream().anyMatch(path -> path.limit() > length && path.get(length) == '/'
-                && path.duplicate().limit(length).equals(directory));
+        int length = directory.remaining();
+        return paths.stream().anyMatch(path -> path.remaining() > length && path.get(path.position() + length) == '/'
+                && path.slice(path.position(), length).equals(directory));
     }
 
     /**

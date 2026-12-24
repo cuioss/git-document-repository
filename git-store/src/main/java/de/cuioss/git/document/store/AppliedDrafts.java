@@ -24,6 +24,7 @@ import java.util.Optional;
 import de.cuioss.git.document.core.RepositoryReader;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.jspecify.annotations.Nullable;
@@ -60,6 +61,54 @@ public final class AppliedDrafts {
         @Nullable ObjectId draft = tip(repository, draftRef);
         return draft == null ? Optional.empty()
                 : Optional.ofNullable(newest(repository, draft, tip(repository, branch), records)).map(ObjectId::name);
+    }
+
+    /**
+     * Tells whether a save applied a draft commit without learning whether the remote took its push: the record written
+     * before the push is left. Every other save deleted it, so for them the answer is {@code false}.
+     *
+     * @param repository  the clone of the store
+     * @param draftRef    the full name of the draft reference
+     * @param draftCommit the full id of the draft commit
+     * @return whether the save commit may be on the target branch
+     * @throws IOException              if the references cannot be read
+     * @throws IllegalArgumentException if {@code draftRef} is no draft reference or {@code draftCommit} no full id
+     */
+    public static boolean isUnsettled(Repository repository, String draftRef, String draftCommit) throws IOException {
+        return records(repository, draftRef).applying().containsValue(ObjectId.fromString(draftCommit));
+    }
+
+    /**
+     * Lets the draft commit that takes back an unsettled one ({@link #isUnsettled}) count as applied in its place. When
+     * the save turns out to be published, the changes of the draft count from the commit that takes it back, so the next
+     * save does not revert what was published; when it was not, the record counts for nothing and the draft holds no
+     * change of the commit taken back.
+     *
+     * @param repository  the clone of the store
+     * @param draftRef    the full name of the draft reference
+     * @param draftCommit the full id of the unsettled draft commit
+     * @param takenBack   the full id of its child, the draft commit that takes back its changes and holds no other one
+     * @throws IOException              if a record cannot be read or written
+     * @throws IllegalArgumentException if {@code draftRef} is no draft reference or an id no full id
+     */
+    public static void takeBack(Repository repository, String draftRef, String draftCommit, String takenBack)
+            throws IOException {
+        ObjectId unsettled = ObjectId.fromString(draftCommit);
+        String prefix = StoreReferences.applyingPrefix(draftRef);
+        for (Map.Entry<ObjectId, ObjectId> save : records(repository, draftRef).applying().entrySet()) {
+            if (save.getValue().equals(unsettled)) {
+                String name = prefix + save.getKey().name();
+                RefUpdate update = repository.updateRef(name);
+                update.setExpectedOldObjectId(unsettled);
+                update.setNewObjectId(ObjectId.fromString(takenBack));
+                update.disableRefLog();
+                RefUpdate.Result result = RepositoryReader.update(repository, update);
+                // a record another save deleted meanwhile needs no change: that save settled the draft
+                if (result != RefUpdate.Result.FAST_FORWARD && unsettled.equals(tip(repository, name))) {
+                    throw new IOException("a record of a save was not written: " + result);
+                }
+            }
+        }
     }
 
     /**

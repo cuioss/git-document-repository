@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -157,6 +158,15 @@ class AppliedDraftTest {
             return files;
         }
 
+        /** Another writer rewrites the target branch to a commit after an earlier one. */
+        void rewrite(ObjectId after, Map<String, String> files) {
+            try {
+                BranchHoldTest.commit(remote, target(), null, files, after);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
         /** Another writer puts a file onto the target branch. */
         void theirs(String path, String content) throws IOException {
             Map<String, String> files = published();
@@ -282,6 +292,83 @@ class AppliedDraftTest {
                     () -> assertEquals(expected, fixture.published(), "its edits are published, the deletion is not"),
                     () -> assertNull(fixture.tip(fixture.draft()), "the draft is settled"),
                     () -> assertEquals(0, fixture.records(), "with its records"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a save that learned of a published one keeps it when the branch is rewritten before its push")
+    void recoveredCommitCountsForTheNextAttempt(@Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            var first = remote.repository().exactRef(fixture.target()).getObjectId();
+            fixture.delete();
+            fixture.operations().loseNextAcknowledgment();
+            fixture.save();
+            var content = word();
+            fixture.edit(content);
+            var theirs = word();
+            var rewritten = Map.of(fixture.deleted(), theirs, fixture.kept(), word());
+            fixture.operations().beforeNextPush(() -> fixture.rewrite(first, rewritten));
+
+            fixture.saved();
+
+            assertEquals(Map.of(fixture.deleted(), theirs, fixture.kept(), content), fixture.published(),
+                    "the second attempt applies the later edit, not the deletion again");
+        }
+    }
+
+    @ParameterizedTest(name = "the unacknowledged save was published: {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("GDR-STORE-3: taking back a draft commit of an unacknowledged save reverts nothing that was published")
+    void takenBackCommit(boolean published, @Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            var before = fixture.published();
+            fixture.delete();
+            var staged = Objects.requireNonNull(fixture.tip(fixture.draft())).name();
+            if (published) {
+                fixture.operations().loseNextAcknowledgment();
+            } else {
+                fixture.operations().failPush(GitOutcome.UNREACHABLE);
+            }
+            fixture.save();
+            var clone = fixture.writer().repository();
+            var unsettled = AppliedDrafts.isUnsettled(clone, fixture.draft(), staged);
+            fixture.draft(put(fixture.deleted(), before.get(fixture.deleted())));
+            AppliedDrafts.takeBack(clone, fixture.draft(), staged,
+                    Objects.requireNonNull(fixture.tip(fixture.draft())).name());
+            var content = word();
+            fixture.edit(content);
+
+            fixture.saved();
+
+            var expected = new TreeMap<>(before);
+            expected.put(fixture.kept(), content);
+            if (published) {
+                expected.remove(fixture.deleted());
+            }
+            assertAll(
+                    () -> assertTrue(unsettled, "the save does not know whether it was published"),
+                    () -> assertFalse(AppliedDrafts.isUnsettled(clone, fixture.draft(), staged)),
+                    () -> assertEquals(expected, fixture.published(), "the later edit alone is applied"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-3: a record that cannot be moved to the commit that takes back is a failure")
+    void takeBackOfALockedRecordFails(@Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            fixture.delete();
+            var staged = Objects.requireNonNull(fixture.tip(fixture.draft())).name();
+            fixture.operations().loseNextAcknowledgment();
+            fixture.save();
+            fixture.edit(word());
+            var clone = fixture.writer().repository();
+            var takenBack = Objects.requireNonNull(fixture.tip(fixture.draft())).name();
+            fixture.lock(clone.getRefDatabase().getRefsByPrefix(StoreReferences.applyingPrefix(fixture.draft()))
+                    .getFirst().getName());
+
+            assertThrows(IOException.class,
+                    () -> AppliedDrafts.takeBack(clone, fixture.draft(), staged, takenBack));
+            assertTrue(AppliedDrafts.isUnsettled(clone, fixture.draft(), staged), "the record is as it was");
         }
     }
 

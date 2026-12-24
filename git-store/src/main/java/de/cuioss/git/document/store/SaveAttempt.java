@@ -129,16 +129,12 @@ final class SaveAttempt {
     /**
      * The draft a save works on with its signing, read once at the start of the save.
      *
-     * @param draftRef the full name of the draft reference
-     * @param draft    the draft commit every attempt applies
-     * @param target   the target branch, named by a failure of the signing
-     * @return the draft, the draft commits its former saves recorded, and a signing prepared by the first attempt that
-     *         writes a commit
-     * @throws IOException if the references of the clone cannot be read
+     * @param draft  the draft commit every attempt applies
+     * @param target the target branch, named by a failure of the signing
+     * @return the draft and a signing prepared by the first attempt that writes a commit
      */
-    Drafted drafted(String draftRef, ObjectId draft, String target) throws IOException {
-        return new Drafted(draft, AppliedDrafts.records(clone.repository(), draftRef),
-                committing.signatures().lazy(target));
+    Drafted drafted(ObjectId draft, String target) {
+        return new Drafted(draft, committing.signatures().lazy(target));
     }
 
     /**
@@ -166,9 +162,10 @@ final class SaveAttempt {
                 RevCommit draftCommit = RepositoryReader.parseCommit(walk, drafted.draft());
                 @Nullable ObjectId baseId = base.commit();
                 @Nullable RevCommit baseCommit = baseId == null ? null : RepositoryReader.parseCommit(walk, baseId);
-                @Nullable ObjectId applied = AppliedDrafts.newest(repository, draftCommit, baseCommit,
-                        drafted.records());
-                if (applied != null && !applied.equals(drafted.records().applied())
+                // read by every attempt: a former one may have written the applied-draft reference
+                AppliedDrafts.Records records = AppliedDrafts.records(repository, request.draft());
+                @Nullable ObjectId applied = AppliedDrafts.newest(repository, draftCommit, baseCommit, records);
+                if (applied != null && !applied.equals(records.applied())
                         && !setApplied(StoreReferences.applied(request.draft()), applied)) {
                     // the step may read the reference as well: with an older one it would take back what a save applied
                     return Optional.of(notSaved(GitOutcome.FAILED, request.target() + NOT_RECORDED));
@@ -178,7 +175,7 @@ final class SaveAttempt {
                     return Optional.of(passedOn(changes));
                 }
                 List<PathChange> changed = Objects.requireNonNull(changes.value());
-                if (changed.isEmpty() && !onlyTheStep(request, drafted, applied, base)) {
+                if (changed.isEmpty() && !onlyTheStep(request, drafted, records, applied, base)) {
                     return Optional.of(unchanged(request, drafted.draft(), base));
                 }
                 List<String> conflicts = SaveTrees.conflicts(repository, changed, request.expected(), baseCommit);
@@ -319,13 +316,15 @@ final class SaveAttempt {
 
     /**
      * Whether a save without changes of its draft runs its step all the same: a former save applied the draft as a whole
-     * and could not settle it, so this save is the caller's next one and its step has not run yet. The record written
-     * before the push of the former save tells it. Not without the target branch: the commit would create it without the
+     * and could not settle it, so this save is another call of the caller and its step has not run. The step decides from
+     * the tip it sees, which holds what the step of the former save wrote. The record written before the push of the
+     * former save tells such a draft. Not without the target branch: the commit would create it without the
      * content of the draft.
      */
-    private static boolean onlyTheStep(SaveRequest request, Drafted drafted, @Nullable ObjectId applied, Base base) {
+    private static boolean onlyTheStep(SaveRequest request, Drafted drafted, AppliedDrafts.Records records,
+            @Nullable ObjectId applied, Base base) {
         return request.step() != null && drafted.draft().equals(applied)
-                && drafted.records().applying().containsValue(applied) && !ObjectId.zeroId().equals(base.lease());
+                && records.applying().containsValue(applied) && !ObjectId.zeroId().equals(base.lease());
     }
 
     /**
@@ -646,10 +645,9 @@ final class SaveAttempt {
      * The draft a save works on and its signing, both read once at its start.
      *
      * @param draft   the draft commit every attempt applies
-     * @param records what the former saves of the draft recorded about the draft commits they applied
      * @param signing the signing, prepared by the first attempt that writes a commit and re-used by the later ones
      */
-    record Drafted(ObjectId draft, AppliedDrafts.Records records, CommitSignatures.Lazy signing) {
+    record Drafted(ObjectId draft, CommitSignatures.Lazy signing) {
     }
 
     /**

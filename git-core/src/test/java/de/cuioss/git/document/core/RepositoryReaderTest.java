@@ -683,6 +683,24 @@ class RepositoryReaderTest {
         }
 
         @Test
+        @DisplayName("GDR-CORE-9: a path is the remaining bytes of its buffer, whatever precedes them")
+        void pathBehindThePositionOfItsBuffer(@InMemory Repository repository) throws Exception {
+            var nested = TestCommits.name() + "/" + TestCommits.name();
+            var files = Map.of(nested, file());
+            var tree = parse(repository, commit(repository, files).name()).getTree();
+            var before = TestCommits.name();
+            var positioned = path(before + nested).position(before.length());
+
+            try (ObjectReader objects = repository.newObjectReader()) {
+                var found = RepositoryReader.findEntries(objects, tree, Set.of(positioned));
+
+                assertAll(
+                        () -> assertEquals(blobId(files.get(nested).content()), found.file(path(nested)).objectId()),
+                        () -> assertEquals(before.length(), positioned.position(), "the caller's buffer is unchanged"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-CORE-9: files and directories are found at any depth, a path without an entry is absent")
         void filesAndDirectories(@InMemory Repository repository) throws Exception {
             var top = TestCommits.name();

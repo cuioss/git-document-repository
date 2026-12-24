@@ -468,7 +468,7 @@ final class ExplicitSave {
             if (draft == null) {
                 return SaveAttempt.notSaved(GitOutcome.NOT_FOUND, DRAFT_NOT_FOUND);
             }
-            drafted = attempt.drafted(request.draft(), draft, request.target());
+            drafted = attempt.drafted(draft, request.target());
         } catch (IOException e) {
             return attempt.failed(request, e);
         }

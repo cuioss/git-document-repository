@@ -493,6 +493,40 @@ final class CloneReader {
     }
 
     /**
+     * Whether a save applied a draft commit without learning whether the remote took its push
+     * ({@link AppliedDrafts#isUnsettled}).
+     *
+     * @param draft    the full name of the draft reference
+     * @param commitId the full id of the draft commit
+     * @return whether the save commit may be on the branch
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    boolean unsettled(String draft, String commitId) {
+        try {
+            return AppliedDrafts.isUnsettled(repository, draft, commitId);
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /**
+     * Lets the draft commit that takes back an unsettled one count as applied in its place
+     * ({@link AppliedDrafts#takeBack}).
+     *
+     * @param draft     the full name of the draft reference
+     * @param commitId  the full id of the unsettled draft commit
+     * @param takenBack the full id of its child, which takes back its changes
+     * @throws ReadFailure for an I/O failure while reading or writing the records
+     */
+    void takeBack(String draft, String commitId, String takenBack) {
+        try {
+            AppliedDrafts.takeBack(repository, draft, commitId, takenBack);
+        } catch (IOException e) {
+            throw new ReadFailure(e);
+        }
+    }
+
+    /**
      * The commit the changes of a draft count from, as the save of the store counts them: the draft commit a former
      * save applied ({@link #applied});
      * else the merge base of the draft and the branch ({@code RepositoryReader.mergeBases} of {@code git-core}). For a
