@@ -489,10 +489,10 @@ final class CloneReader {
      * The commit the changes of a draft count from, as the save of the store counts them: the draft commit a former
      * save applied, the applied-draft reference below {@link StoreReferences#APPLIED}, when the draft descends from it;
      * else the merge base of the draft and the branch ({@code RepositoryReader.mergeBases} of {@code git-core}). For a
-     * draft that does not exist it is the tip of the branch. A draft that shares no commit with the branch started from
-     * nothing, so every file of it is a change, as for the store: it has no such commit. A save keeps a draft its
-     * author wrote again meanwhile, and what it applied is no change of that draft any more, while a value the author
-     * took back is one.
+     * draft that does not exist it is the tip of the branch. A draft that shares no commit with the branch has no such
+     * commit: nothing tells what it started from, so every file of it is a change, as for the store. A save keeps a
+     * draft its author wrote again meanwhile, and what it applied is no change of that draft any more, while a value
+     * the author took back is one.
      *
      * @param draft  the full name of the draft reference
      * @param branch the full name of the branch of the key
