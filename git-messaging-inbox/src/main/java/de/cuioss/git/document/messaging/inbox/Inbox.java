@@ -23,6 +23,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -30,7 +31,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiPredicate;
-import java.util.stream.Collectors;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -116,18 +116,19 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
     /** The detail of a target of the open messages that is the repository they are in. */
     static final String SAME_REPOSITORY = "target: the repository of this inbox";
 
+    private static final String ATTESTATION = "attestation";
     private static final String UNREADABLE = ": the file cannot be read as a message";
     private static final String BRANCHES = "refs/heads/" + CHANNEL + "/";
 
     private static final CuiLogger LOGGER = new CuiLogger(Inbox.class);
 
     private final StoreWriter writer;
-    private final StoreIndex<Optional<InboxMessage>> index;
+    private final StoreIndex<Held> index;
     private final Period retention;
     private final Clock clock;
     private final InboxWrites writes;
 
-    private Inbox(StoreWriter writer, StoreIndex<Optional<InboxMessage>> index, Period retention, Clock clock) {
+    private Inbox(StoreWriter writer, StoreIndex<Held> index, Period retention, Clock clock) {
         this.writer = writer;
         this.index = index;
         this.retention = retention;
@@ -157,7 +158,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
             return refusedToOpen(read);
         }
         Period retention = value(read).retention();
-        StoreResult<StoreIndex<Optional<InboxMessage>>> index = StoreIndex.open(persons,
+        StoreResult<StoreIndex<Held>> index = StoreIndex.open(persons,
                 Map.of(COLLECTION, new Messages()));
         if (!index.isOk()) {
             return refusedToOpen(index);
@@ -171,13 +172,25 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         return passOn(refusal);
     }
 
-    /** Reads one message file into the index: a file that is no message stays an empty value, so a search reports it. */
-    private static final class Messages implements IndexContributor<Optional<InboxMessage>> {
+    /**
+     * What the index holds of a message file.
+     *
+     * @param message the message, or {@code null} for a file that is no message, so a search reports it
+     */
+    private record Held(@Nullable InboxMessage message) {
+
+        boolean isUnreadable() {
+            return message == null;
+        }
+    }
+
+    /** Reads one message file into the index. */
+    private static final class Messages implements IndexContributor<Held> {
 
         @Override
-        public @Nullable Optional<InboxMessage> contribute(Document document) {
+        public @Nullable Held contribute(Document document) {
             byte[] content = document.files().get(MessageFile.path(document.key()));
-            return content == null ? null : MessageFile.decode(document.key(), content);
+            return content == null ? null : new Held(MessageFile.decode(document.key(), content).orElse(null));
         }
     }
 
@@ -248,11 +261,14 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
             return StoreResult.of(StoreOutcome.MALFORMED, INVALID_RECIPIENT);
         }
         List<InboxMessage> found = new ArrayList<>();
-        for (Map.Entry<DocumentKey, Optional<InboxMessage>> held : entries(value(branch)).entrySet()) {
-            if (held.getValue().isEmpty()) {
+        for (Map.Entry<DocumentKey, Held> held : entries(value(branch)).entrySet()) {
+            InboxMessage message = held.getValue().message();
+            if (message == null) {
                 return unreadable(held.getKey());
             }
-            held.getValue().filter(query::matches).ifPresent(found::add);
+            if (query.matches(message)) {
+                found.add(message);
+            }
         }
         found.sort(Comparator.comparing(InboxMessage::received).thenComparing(InboxMessage::id));
         return StoreResult.ok(List.copyOf(found));
@@ -271,14 +287,16 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * @param blobId      the blob id of the message the caller read ({@link InboxMessage#blobId()})
      * @return {@link StoreOutcome#OK} with the message as it is done, also for one that was done before;
      *         {@link StoreOutcome#MALFORMED} for an id that is no ULID and for a file that cannot be read as a message;
-     *         the passed-on {@link GitOutcome#NOT_FOUND} for a message the caller's inbox does not hold; the passed-on
-     *         {@link GitOutcome#CONFLICT} for a message that changed or was removed since it was read; or the
+     *         the passed-on {@link GitOutcome#NOT_FOUND} for a message the caller's inbox does not hold;
+     *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #STALE} for one not found while the index does
+     *         not hold every branch at its tip; the passed-on {@link GitOutcome#CONFLICT} for a message that changed
+     *         or was removed since it was read; or the
      *         non-success of the person directory, the fetch or the save, nothing being marked
      * @throws NullPointerException if an argument is {@code null}
      */
     public StoreResult<InboxMessage> markDone(Caller caller, Attestation attestation, String messageId,
             String blobId) {
-        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(messageId, "messageId");
         Objects.requireNonNull(blobId, "blobId");
         StoreResult<String> pseudonym = writer.pseudonym(caller);
@@ -298,14 +316,15 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
                 return passOn(fetched);
             }
         }
-        Optional<Optional<InboxMessage>> held = held(key);
+        Optional<Held> held = held(key);
         if (held.isEmpty()) {
-            return passedOn(GitOutcome.NOT_FOUND, NO_MESSAGE);
+            return index.isStale() ? StoreResult.of(StoreOutcome.UNAVAILABLE, STALE)
+                    : passedOn(GitOutcome.NOT_FOUND, NO_MESSAGE);
         }
-        if (held.get().isEmpty()) {
+        InboxMessage message = held.get().message();
+        if (message == null) {
             return unreadable(key);
         }
-        InboxMessage message = held.get().get();
         if (message.isDone()) {
             return StoreResult.ok(message);
         }
@@ -324,7 +343,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         return switch (saved) {
             case SaveResult.Saved _ -> StoreResult.ok(done);
             // the save fetched the branch: another device of the recipient may have marked the message done
-            case SaveResult.Conflicting _ -> held(key).flatMap(found -> found).filter(InboxMessage::isDone)
+            case SaveResult.Conflicting _ -> held(key).map(Held::message).filter(InboxMessage::isDone)
                     .map(StoreResult::ok).orElseGet(() -> passedOn(GitOutcome.CONFLICT, CHANGED));
             case SaveResult.NotSaved _ -> passOn(saved.toResult());
         };
@@ -348,21 +367,25 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * @param now         the instant of the run
      * @return {@link StoreOutcome#OK} with the number of messages removed. Else the non-success of the person
      *         directory, of the fetch, or of the first inbox that could not be saved; the other inboxes are written all
-     *         the same, unless the remote cannot be reached or refuses the credentials, which ends the run. What was
-     *         removed stays removed, and a later run removes the rest
+     *         the same, unless the remote cannot be reached or refuses the credentials, which ends the run; or
+     *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #STALE} when the index did not hold every branch
+     *         at its tip, so an expired message may be left. What was removed stays removed, and a later run removes
+     *         the rest
      * @throws NullPointerException if an argument is {@code null}
      */
     public StoreResult<Integer> expire(Caller caller, Attestation attestation, Instant now) {
-        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(now, "now");
         StoreResult<Caller> started = start(caller);
         if (!started.isOk()) {
             return passOn(started);
         }
-        Map<String, Map<DocumentKey, Optional<InboxMessage>>> inboxes = inboxes();
+        // an inbox the index could not read is left out below, so a run without another failure must say so
+        boolean stale = index.isStale();
+        Map<String, Map<DocumentKey, Held>> inboxes = inboxes();
         int removed = 0;
         @Nullable StoreResult<Integer> failure = null;
-        for (Map.Entry<String, Map<DocumentKey, Optional<InboxMessage>>> inbox : inboxes.entrySet()) {
+        for (Map.Entry<String, Map<DocumentKey, Held>> inbox : inboxes.entrySet()) {
             StoreResult<Integer> saved = removeExpired(value(started), attestation, inbox.getKey(),
                     expired(inbox.getValue(), now));
             if (saved.isOk()) {
@@ -375,21 +398,28 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
                 }
             }
         }
-        long unreadable = inboxes.values().stream().flatMap(inbox -> inbox.values().stream()).filter(Optional::isEmpty)
+        long unreadable = inboxes.values().stream().flatMap(inbox -> inbox.values().stream()).filter(Held::isUnreadable)
                 .count();
         if (unreadable > 0) {
             LOGGER.warn(GitMessagingInboxLogMessages.WARN.UNREADABLE_KEPT, unreadable);
         }
         LOGGER.info(GitMessagingInboxLogMessages.INFO.EXPIRED, removed);
+        if (failure == null && stale) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+        }
         return failure == null ? StoreResult.ok(removed) : failure;
     }
 
     /** The files of an inbox whose retention has ended, each as its path and its blob id. */
-    private Set<String> expired(Map<DocumentKey, Optional<InboxMessage>> inbox, Instant now) {
-        return inbox.entrySet().stream()
-                .filter(held -> held.getValue().filter(message -> isExpired(message, now)).isPresent())
-                .map(held -> file(MessageFile.path(held.getKey()), held.getValue().orElseThrow().blobId()))
-                .collect(Collectors.toUnmodifiableSet());
+    private Set<String> expired(Map<DocumentKey, Held> inbox, Instant now) {
+        Set<String> expired = new HashSet<>();
+        for (Map.Entry<DocumentKey, Held> held : inbox.entrySet()) {
+            InboxMessage message = held.getValue().message();
+            if (message != null && isExpired(message, now)) {
+                expired.add(file(MessageFile.path(held.getKey()), message.blobId()));
+            }
+        }
+        return expired;
     }
 
     private StoreResult<Integer> removeExpired(Caller caller, Attestation attestation, String recipient,
@@ -437,7 +467,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * @throws NullPointerException if an argument is {@code null}
      */
     public StoreResult<Integer> erase(Caller caller, Attestation attestation, String recipient) {
-        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(recipient, "recipient");
         StoreResult<String> branch = StoreReferences.target(COLLECTION, recipient);
         if (!branch.isOk()) {
@@ -481,7 +511,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      */
     public StoreResult<Integer> carryOpen(Caller caller, Attestation attestation, StoreWriter target) {
         Objects.requireNonNull(caller, "caller");
-        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(attestation, ATTESTATION);
         Objects.requireNonNull(target, "target");
         if (target == writer) {
             return StoreResult.of(StoreOutcome.MALFORMED, SAME_REPOSITORY);
@@ -494,13 +524,16 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
             return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
         }
         Map<String, List<InboxMessage>> open = new TreeMap<>();
-        for (Map.Entry<String, Map<DocumentKey, Optional<InboxMessage>>> inbox : inboxes().entrySet()) {
+        for (Map.Entry<String, Map<DocumentKey, Held>> inbox : inboxes().entrySet()) {
             List<InboxMessage> messages = new ArrayList<>();
-            for (Map.Entry<DocumentKey, Optional<InboxMessage>> held : inbox.getValue().entrySet()) {
-                if (held.getValue().isEmpty()) {
+            for (Map.Entry<DocumentKey, Held> held : inbox.getValue().entrySet()) {
+                InboxMessage message = held.getValue().message();
+                if (message == null) {
                     return unreadable(held.getKey());
                 }
-                held.getValue().filter(message -> !message.isDone()).ifPresent(messages::add);
+                if (!message.isDone()) {
+                    messages.add(message);
+                }
             }
             if (!messages.isEmpty()) {
                 open.put(inbox.getKey(), messages);
@@ -529,9 +562,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
     }
 
     /** The entries of every inbox by its recipient, all from one published index. */
-    private Map<String, Map<DocumentKey, Optional<InboxMessage>>> inboxes() {
-        StoreIndex.View<Optional<InboxMessage>> view = index.view();
-        Map<String, Map<DocumentKey, Optional<InboxMessage>>> inboxes = new TreeMap<>();
+    private Map<String, Map<DocumentKey, Held>> inboxes() {
+        StoreIndex.View<Held> view = index.view();
+        Map<String, Map<DocumentKey, Held>> inboxes = new TreeMap<>();
         for (String source : view.sources()) {
             if (source.startsWith(BRANCHES)) {
                 view.sourceEntries(source, COLLECTION)
@@ -541,12 +574,12 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         return inboxes;
     }
 
-    private Map<DocumentKey, Optional<InboxMessage>> entries(String branch) {
+    private Map<DocumentKey, Held> entries(String branch) {
         return index.view().sourceEntries(branch, COLLECTION).map(StoreIndex.SourceEntries::entries).orElse(Map.of());
     }
 
-    /** What the index holds of a message file: nothing, a file that is no message, or the message. */
-    private Optional<Optional<InboxMessage>> held(DocumentKey key) {
+    /** What the index holds of a message file, empty for none. */
+    private Optional<Held> held(DocumentKey key) {
         return Optional.ofNullable(entries(StoreReferences.target(key)).get(key));
     }
 

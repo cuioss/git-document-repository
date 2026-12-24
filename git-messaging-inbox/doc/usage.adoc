@@ -180,17 +180,20 @@ Source: `WorkflowTasksTest.namesTheHoldersForARequest` for the first call.
 ----
 var due = new DueNotifications(definitions, index, writer.repository());
 
-StoreResult<List<DueNotification>> found = due.find(DueQuery.window(lastEnd, now));
+StoreResult<List<DueNotification>> found = due.find(DueQuery.window(lastEnd, end));
 ----
 
 Source: `DocumentFixtures.Searches.open` and `DueNotificationsTest.reportsAtTheDueInstant`.
 
-. Search the window from the end of the last run to now.
+. Choose `end`: the current instant less a margin for the longest save and the difference between the clocks of the
+  instances, for example five minutes. Then fetch with `writer.fetch()` and go on only when it is `OK`. A save of
+  another instance that arrives after the search with a commit time inside the window is never reported.
+. Search the window from the end of the last run to `end`.
 . Send one message per notification, with the technical user of the scheduler as sender. `notification.document()` is
   the link of the body.
-. Read the reports, then keep `now` as the end of the last run.
+. Read the reports, then keep `end` as the end of the last run.
 
-A run that stops between the second and the third step sends its window again. An application that must not repeat a
+A run that stops between the third and the fourth step sends its window again. An application that must not repeat a
 notification keeps its own record of what it sent.
 
 [#_outcomes]
@@ -205,7 +208,7 @@ Every call returns a result of `git-store`, `deliver` a `ChannelResult` of `git-
 |`OK` |the call ran; a number is what it removed or carried |-
 |`MALFORMED` |the detail names a configuration key, a criterion, or a file or document that cannot be read |correct the
 call or the configuration; repair the named file with a commit
-|`UNAVAILABLE` |an index is stale, a history cannot be read, or the person directory cannot answer |try again after the
+|`UNAVAILABLE` |an index is stale (`expire` has then removed what it knows), a history cannot be read, or the person directory cannot answer |try again after the
 next fetch; check the log of `git-store` when it stays
 |passed-on `NOT_FOUND`, `CONFLICT` |`markDone`: the message is not in the inbox, or changed since it was read |read the
 inbox again
@@ -229,6 +232,7 @@ Log messages: xref:LogMessages.adoc[Log Messages for git-messaging-inbox].
 * Each search answers for one repository. Merge the lists of several repositories in the application.
 * A due search reads the history of every document with a due deadline that is not met. Its cost grows with their
   number and versions.
+* A due search sees the commits its clone has fetched; end its window before the last fetch, with a margin.
 * A deadline that is met, or left with its state, between two runs is never reported.
 * A review interval is reported once per window, at its latest occurrence.
 

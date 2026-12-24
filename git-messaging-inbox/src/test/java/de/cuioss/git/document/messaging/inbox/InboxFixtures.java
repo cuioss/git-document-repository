@@ -218,9 +218,9 @@ final class InboxFixtures {
             holders.put(role, List.of(pseudonyms));
         }
 
-        /** Resolves no caller from now on. */
-        void forget() {
-            forgotten.set(true);
+        /** Resolves no caller while told to. */
+        void forget(boolean all) {
+            forgotten.set(all);
         }
 
         void fail() {
@@ -287,7 +287,7 @@ final class InboxFixtures {
                 signature.initSign(keys.getPrivate());
                 signature.update(data);
                 return StoreResult.ok(signature.sign());
-            } catch (GeneralSecurityException e) {
+            } catch (GeneralSecurityException _) {
                 return StoreResult.of(StoreOutcome.REFUSED, "the test source cannot sign");
             }
         }

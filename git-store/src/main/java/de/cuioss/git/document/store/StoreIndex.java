@@ -128,8 +128,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Each source is read in isolation: a source that cannot be read, for example because a blob of its tip is missing
  * from the clone, keeps the entries it was indexed with before (a new source stays out of the index), is logged
- * ({@code GIT_STORE-113}) with the alias and the class of the source ({@code main}, {@code working branch} or
- * {@code collection branch}), never its reference name, and the other sources are published fresh. Every blob handed to
+ * ({@code GIT_STORE-113}) with the alias and the class of the source ({@code main}, {@code working branch},
+ * {@code collection branch} or {@code key branch}), never its reference name, and the other sources are published fresh. Every blob handed to
  * a contributor is read bounded by {@link ExplicitSave#BLOB_LIMIT}, so a document with a larger blob among the files
  * its contributor reads makes its source unreadable in that sense, and makes a snapshot the passed-on
  * {@link GitOutcome#FAILED}; a file the contributor does not read ({@link IndexContributor#reads}), such as an

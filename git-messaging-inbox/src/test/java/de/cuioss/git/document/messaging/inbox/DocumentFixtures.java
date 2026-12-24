@@ -62,7 +62,8 @@ final class DocumentFixtures {
              "properties": {"title": {"type": "string"}, "urgent": {"type": "boolean"},
                             "answer-by": {"type": "string", "format": "date"},
                             "asked-on": {"type": "string", "format": "date"},
-                            "answered-on": {"type": "string", "format": "date"}}}
+                            "answered-on": {"type": "string", "format": "date"},
+                            "check": {"type": "object", "gdr-split": true}}}
             """;
 
     /** The kind {@code note}: two states with a role, and one deadline of every rule. */
@@ -103,6 +104,19 @@ final class DocumentFixtures {
 
     static Definition memos() {
         return definition("memo", "memos", MEMO_WORKFLOW);
+    }
+
+    /** The kind {@code staged}: a stage in a state without a role, and a state with a role. */
+    static Definition staged() {
+        return definition("staged", "staged", """
+                states:
+                  - draft
+                  - { name: review, notify: quality/reviewer }
+                transitions:
+                  - { id: submit, from: draft, to: review, mechanism: save }
+                stages:
+                  - { name: check, part: check }
+                """);
     }
 
     /** A kind whose workflow names no role. */

@@ -188,6 +188,38 @@ class InboxDoneTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-INBOX-3: later writes to an inbox do not carry a mark done that was refused")
+    void laterWritesCarryNoRefusedMark(@Remote LocalRemote remote) throws Exception {
+        var recipient = pseudonym();
+        try (var instance = open(remote, temp)) {
+            var refused = delivered(instance.inbox(), recipient);
+            instance.signing().refuseNext();
+            var mark = instance.inbox().markDone(caller(recipient), attestation(), refused.id(), refused.blobId());
+
+            var later = done(instance.inbox(), delivered(instance.inbox(), recipient));
+
+            assertAll(
+                    () -> assertFalse(mark.isOk()),
+                    () -> assertEquals(Map.of(path(refused), refused.blobId(), path(later), later.blobId()),
+                            files(remote.repository(), branch(recipient))));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-3: a message a stale index does not hold is UNAVAILABLE, not absent")
+    void isUnavailableWhileStale(@Remote LocalRemote remote) {
+        var recipient = pseudonym();
+        try (var phone = open(remote, temp);var desk = open(remote, temp)) {
+            var message = delivered(phone.inbox(), recipient);
+            desk.inbox().close();
+
+            var stale = desk.inbox().markDone(caller(recipient), attestation(), message.id(), message.blobId());
+
+            assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, "inbox: the index is stale"), stale);
+        }
+    }
+
     private static int count(LocalRemote remote, String recipient) throws IOException {
         int count = 0;
         try (var walk = new RevWalk(remote.repository())) {

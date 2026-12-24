@@ -22,10 +22,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.stream.Stream;
 
 
+import de.cuioss.git.document.forms.DocumentIndex;
+import de.cuioss.git.document.forms.DocumentQuery;
 import de.cuioss.git.document.messaging.inbox.DocumentFixtures.Searches;
 import de.cuioss.git.document.messaging.inbox.DocumentFixtures.Versions;
 import de.cuioss.git.document.store.StoreOutcome;
@@ -97,6 +100,29 @@ class WorkflowTasksTest {
             assertAll(
                     () -> assertEquals(List.of(note.key()), before.stream().map(WorkflowTask::key).toList()),
                     () -> assertEquals(List.of(), value(searches.tasks().find(TaskQuery.all()))));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-6: an overdue deadline and an open stage create no task")
+    void aDeadlineAndAStageAreNoTask(@Remote LocalRemote remote) throws Exception {
+        var overdue = new Versions(remote, notes()).save(START, content(DRAFT, "answer-by: \"2026-11-01\""));
+        var open = new Versions(remote, staged()).save(START, content(DRAFT));
+        try (var searches = Searches.open(remote, temp, notes(), staged())) {
+            searches.persons().hold(REVIEWER, pseudonym());
+            var documents = new WorkflowDocuments(List.of(notes(), staged()), searches.index(),
+                    searches.writer().repository());
+
+            var tasks = value(searches.tasks().find(TaskQuery.all()));
+
+            assertAll(
+                    () -> assertEquals(List.of(overdue.key()),
+                            value(searches.due().find(DueQuery.window(Instant.EPOCH, START))).stream()
+                                    .map(DueNotification::key).toList()),
+                    () -> assertEquals(List.of(open.key()),
+                            value(documents.find(DocumentQuery.kind("staged").withOpenStages("check"))).stream()
+                                    .map(DocumentIndex.Hit::key).toList()),
+                    () -> assertEquals(List.of(), tasks));
         }
     }
 

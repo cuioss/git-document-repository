@@ -47,6 +47,10 @@ import org.jspecify.annotations.Nullable;
  * met and, for a deadline of a field, with the same value of that field. So every such deadline falls into exactly one
  * of two adjacent windows. A {@code review-interval} is reported at its latest occurrence in the window only.
  * <p>
+ * The search knows the commits its clone has received. A save of another instance that arrives after the search, with a
+ * commit time inside the window, falls into no later window. So the application fetches first, and ends the window
+ * before that fetch by as much as a save may take and the clocks of its instances may differ.
+ * <p>
  * A deadline that was met, or whose document left the state, before the search ran is not reported, whatever its due
  * instant. The search stores nothing and sends nothing: the application keeps the end of its last window and sends
  * through {@code Messaging.send}.
@@ -87,8 +91,7 @@ public final class DueNotifications implements Finder<DueNotification, DueQuery>
      * @param query the window
      * @return {@link StoreOutcome#OK} with the notifications by the instant they became due and then by document;
      *         {@link StoreOutcome#MALFORMED} for a window that ends before it starts, for a kind the search does not
-     *         cover, and for a document, or an earlier version of it, that cannot be decoded, the detail naming its
-     *         key; {@link StoreOutcome#UNAVAILABLE} for a stale index or a history that cannot be read; never a partial
+     *         cover, and for a document that cannot be decoded, the detail naming its key; {@link StoreOutcome#UNAVAILABLE} for a stale index or a history that cannot be read; never a partial
      *         list
      * @throws NullPointerException if {@code query} is {@code null}
      */

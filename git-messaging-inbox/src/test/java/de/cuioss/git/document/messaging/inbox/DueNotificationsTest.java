@@ -39,7 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * GDR-INBOX-7: every deadline that is not met falls into exactly one of two adjacent windows: at its due instant, or at
+ * GDR-INBOX-7: every deadline that is not met and in the clone falls into exactly one of two adjacent windows: at its due instant, or at
  * the save that gave the document the deadline when that instant had passed already.
  */
 @EnableGeneratorController
@@ -50,6 +50,9 @@ class DueNotificationsTest {
 
     /** The end of the last window of a test, after every instant in it. */
     private static final Instant END = START.plus(Duration.ofDays(400));
+
+    /** The content of a document file that is no mapping. */
+    private static final String BROKEN = "- broken\n";
 
     @TempDir
     Path temp;
@@ -205,14 +208,32 @@ class DueNotificationsTest {
     }
 
     @Test
-    @DisplayName("GDR-INBOX-7: an inverted window, an unknown kind, a broken version and a stale index give no list")
+    @DisplayName("GDR-INBOX-7: a repaired document is searched again; its broken version neither ends nor dates a deadline")
+    void passesOverABrokenVersion(@Remote LocalRemote remote) throws Exception {
+        var past = "answer-by: \"2026-11-01\"";
+        var repaired = new Versions(remote, notes()).save(START, BROKEN).save(day(1), content(DRAFT, past));
+        var kept = new Versions(remote, notes()).save(day(2), content(DRAFT, past)).save(day(3), BROKEN)
+                .save(day(4), content(DRAFT, past));
+        try (var searches = Searches.open(remote, temp, notes())) {
+
+            var found = found(searches, Instant.EPOCH, END);
+
+            assertAll(
+                    () -> assertEquals(List.of(day(1), day(2)),
+                            found.stream().map(DueNotification::becameDue).toList()),
+                    () -> assertEquals(List.of(repaired.key(), kept.key()),
+                            found.stream().map(DueNotification::key).toList()));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-7: an inverted window, an unknown kind, a broken document and a stale index give no list")
     void refusesWithoutAnswer(@Remote LocalRemote remote) throws Exception {
         try (var searches = Searches.open(remote, temp, notes())) {
             var due = searches.due();
             var inverted = due.find(DueQuery.window(START, START.minusMillis(1)));
             var unknown = due.find(DueQuery.window(START, END).withKind(word()));
-            var note = new Versions(remote, notes()).save(START, "- " + word() + "\n")
-                    .save(day(1), content(DRAFT, "answer-by: \"2026-11-01\""));
+            var note = new Versions(remote, notes()).save(START, BROKEN);
             value(searches.writer().fetch());
             var broken = due.find(DueQuery.window(START, END));
             searches.index().close();
@@ -223,7 +244,7 @@ class DueNotificationsTest {
                     () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "since: after until"), inverted),
                     () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "kind: no kind of the search"), unknown),
                     () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "documents: notes/" + note.key().id()
-                            + ": a version of the file cannot be read"), broken),
+                            + ": the file cannot be read"), broken),
                     () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, "documents: the index is stale"),
                             stale));
         }

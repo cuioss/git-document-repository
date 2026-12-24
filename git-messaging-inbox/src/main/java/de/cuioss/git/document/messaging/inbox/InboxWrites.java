@@ -74,7 +74,7 @@ final class InboxWrites {
      */
     static StoreResult<DocumentKey> newKey(DocumentCollection collection, String recipient) {
         StoreResult<DocumentKey> key = DocumentKey.of(collection, recipient + "/" + Ulid.next());
-        return key.isOk() ? key : StoreResult.of(StoreOutcome.MALFORMED, "recipient: invalid");
+        return key.isOk() ? key : StoreResult.of(StoreOutcome.MALFORMED, Inbox.INVALID_RECIPIENT);
     }
 
     /**

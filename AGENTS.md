@@ -317,8 +317,8 @@ of that role, over `TaskQuery`; `holders(kind, state)` gives the recipients of a
 finds over `DueQuery` (`since` excluded, `until` included) the unmet deadlines of the current state that became due in
 the window: at the due instant, or at the commit since which the deadline applies when that is later (package-private
 `DocumentHistory`, read in pages); a review interval at its latest occurrence. Both compute on every call and store
-nothing. No commit message, detail, log line or rendering carries a subject, a text, a link or a pseudonym of a
-recipient. Details: [`git-messaging-inbox/README.adoc`](git-messaging-inbox/README.adoc).
+nothing. No commit message, detail, log line or rendering carries a subject, a text or a link; the details and log lines
+of `git-store` name the branch, and with it the pseudonym of the recipient. Details: [`git-messaging-inbox/README.adoc`](git-messaging-inbox/README.adoc).
 
 ## Build checks
 

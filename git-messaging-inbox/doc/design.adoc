@@ -166,6 +166,7 @@ tip of an attempt is a conflict, so a removed message is never written again.
 written
 |removed or changed since the caller read it |passed-on `CONFLICT`, `message: changed since it was read`
 |not in the inbox of the caller |passed-on `NOT_FOUND`, `message: not in the inbox`
+|not found while the index is stale |`UNAVAILABLE`, `inbox: the index is stale`
 |===
 
 The write has a draft of its own like every write, so a later save never carries a mark that failed.
@@ -184,6 +185,8 @@ and one with a negative part are `MALFORMED`. Every other key of the section `me
 added in UTC, is not after `now`. It makes one save per inbox that holds such a message. An open message is never
 removed, and neither is a file that is no message; those are counted in `GIT_MESSAGING_INBOX-103`. A retention that
 leaves the range of the calendar never ends.
+
+A run over a stale index removes what the index knows and returns `UNAVAILABLE`, since an expired message may be left.
 
 === The removal
 
@@ -273,11 +276,16 @@ pages that double from 16, so a document with few versions costs few reads.
 A deadline that was met before the search ran, or whose document left its state, is not reported, whatever its due
 instant. An application that must notice each one searches more often than its deadlines are met.
 
-An earlier version that cannot be decoded is `MALFORMED` naming the document. A history that cannot be read is
-`UNAVAILABLE`. Nothing is stored about a notification, and the module sends none.
+The search knows the commits the clone has received, and the commit time is the clock of the instance that saved. A save
+that arrives after the search with a commit time inside its window would fall into no window. The window must therefore
+end before the last fetch, with a margin (xref:usage.adoc#_notify_about_due_deadlines[Using `git-messaging-inbox`]).
+
+A document that cannot be decoded is `MALFORMED`, naming it. An earlier version that cannot be decoded is passed over:
+it neither ends the run of versions nor dates it, since a search made while it was the current one had no answer. A
+history that cannot be read is `UNAVAILABLE`. Nothing is stored about a notification, and the module sends none.
 
 Tests: `DueNotificationsTest` (each rule, windows, a condition that starts to hold, `met-by`, a state left and entered
-again, more versions than a page) and `DocumentHistoryTest` (a version saved after the search, a removed document).
+again, more versions than a page, a broken version) and `DocumentHistoryTest` (a version saved after the search, a removed document).
 
 [#GDR-INBOX-8]
 == GDR-INBOX-8: Rotation of `persons`
@@ -349,10 +357,11 @@ The subject, the text and the link of a message are personal data. They lie in t
 * a detail names a rule, or a message by its ULID;
 * `InboxMessage.toString()` renders the id and the status; `DueNotification.toString()` renders no due instant, which
   may be a value of the document;
-* a log message names a count, a period or an outcome.
+* a log message of the module names a count, a period or an outcome.
 
 The pseudonym of the recipient is part of the branch name and the path, that of the author part of the commit, as in
-every save.
+every save. The details and log messages of `git-store` name the branch, and with it the recipient's pseudonym
+(xref:../../doc/requirements/git-store.adoc#GDR-STORE-29[GDR-STORE-29]). The module passes such a detail on unchanged.
 
 Test: `InboxSecretsTest` sends marked secrets through delivering, refused, failing and removing paths and asserts that
 no commit message, detail, rendering or log record at any level carries a marker.

@@ -88,38 +88,42 @@ final class DocumentHistory {
     /**
      * The commit time since which the document has carried a deadline of its current state unchanged: the oldest of the
      * newest unbroken run of versions in that state, with the deadline applying, not met and, for a deadline of a field,
-     * with the same value of that field.
+     * with the same value of that field. A version that cannot be decoded neither ends the run nor dates it: a search made
+     * while it was the current one had no answer.
      *
      * @param current  the entry of the document the deadline was found due for
      * @param deadline the deadline
-     * @return {@link StoreOutcome#OK} with the instant; {@link StoreOutcome#MALFORMED} for a version that cannot be
-     *         decoded; or {@link StoreOutcome#UNAVAILABLE} for a history that cannot be read or does not hold the
-     *         current entry
+     * @return {@link StoreOutcome#OK} with the instant, or {@link StoreOutcome#UNAVAILABLE} for a history that
+     *         cannot be read or does not hold the current entry
      */
     StoreResult<Instant> carriedSince(DocumentEntry current, Deadline deadline) {
         int position = kind.definition().workflow().deadlines().indexOf(deadline);
         @Nullable Instant since = null;
         try {
             for (int number = 0;;number++) {
-                Optional<Version> version = version(number);
-                @Nullable DocumentEntry entry = version.map(Version::entry).orElse(null);
-                if (entry != null && !entry.isReadable()) {
-                    return StoreResult.of(StoreOutcome.MALFORMED, detail(key) + "a version of the file cannot be read");
-                }
-                if (entry != null && carries(entry, current, position)) {
-                    since = version.get().committedAt();
-                } else if (since != null || version.isEmpty()) {
+                Optional<Version> found = version(number);
+                if (found.isEmpty()) {
                     return since == null ? unreadable(key) : StoreResult.ok(since);
                 }
-                // else a version newer than the one the search read
+                Version version = found.get();
+                if (carries(version.entry(), current, position)) {
+                    since = version.committedAt();
+                } else if (since != null && !isUnreadable(version.entry())) {
+                    return StoreResult.ok(since);
+                }
+                // else a version newer than the one the search read, or one that says nothing about the deadline
             }
         } catch (IOException _) {
             return unreadable(key);
         }
     }
 
-    private boolean carries(DocumentEntry entry, DocumentEntry current, int position) {
-        if (!Objects.equals(entry.state(), current.state()) || entry.notHolding().contains(position)
+    private static boolean isUnreadable(@Nullable DocumentEntry entry) {
+        return entry != null && !entry.isReadable();
+    }
+
+    private boolean carries(@Nullable DocumentEntry entry, DocumentEntry current, int position) {
+        if (entry == null || !entry.isReadable() || !Objects.equals(entry.state(), current.state()) || entry.notHolding().contains(position)
                 || entry.met().contains(position)) {
             return false;
         }

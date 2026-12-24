@@ -236,6 +236,7 @@ query record holding `since` and `until`, `find(DueQuery)`
 The window excludes `since` and includes `until` (D18), so a deadline falls into exactly one of two adjacent windows.
 The search covers the deadlines of a document's current state that are not met, a review interval at its latest
 occurrence. A date already in the past when a save sets it counts from that save, so such a deadline is not lost (D33).
+The application fetches before the search and ends the window before that fetch, with a margin for running saves.
 
 Nothing is stored by the library: the window the application keeps is the only state. A run that stops after a send and
 before it keeps the end therefore sends that window again, so a recipient can get a notification twice. An application

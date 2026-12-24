@@ -132,18 +132,26 @@ class InboxSecretsTest {
     }
 
     @Test
-    @DisplayName("A draft that cannot be discarded after a refused save is logged with the outcome alone")
+    @DisplayName("A draft that cannot be discarded is logged with the outcome alone, and no later delivery carries it")
     void logsADraftItCannotDiscard(@Remote LocalRemote remote) {
         var recipient = pseudonym();
         try (var instance = open(remote, temp)) {
             instance.signing().beforeNext(() -> {
                 instance.signing().refuse(true);
-                instance.persons().forget();
+                instance.persons().forget(true);
             });
 
-            var result = instance.inbox().deliver(delivery(pseudonym(), recipient, body()));
+            var sender = pseudonym();
+            var result = instance.inbox().deliver(delivery(sender, recipient, body()));
+            instance.signing().refuse(false);
+            instance.persons().forget(false);
+            var later = body();
+            var delivered = instance.inbox().deliver(delivery(sender, recipient, later));
 
             assertFalse(result.isDelivered());
+            assertTrue(delivered.isDelivered());
+            assertEquals(List.of(later),
+                    value(instance.inbox().find(InboxQuery.of(recipient))).stream().map(InboxMessage::body).toList());
             LogAsserts.assertLogMessagePresent(TestLogLevel.WARN,
                     GitMessagingInboxLogMessages.WARN.DRAFT_KEPT.format(StoreOutcome.REFUSED.name()));
         }

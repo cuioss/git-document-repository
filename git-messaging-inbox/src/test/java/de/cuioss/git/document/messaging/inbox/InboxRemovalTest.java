@@ -185,6 +185,22 @@ class InboxRemovalTest {
     }
 
     @Test
+    @DisplayName("GDR-INBOX-4: a run over a stale index removes what it knows and is UNAVAILABLE")
+    void reportsAStaleIndex(@Remote LocalRemote remote) throws Exception {
+        var recipient = pseudonym();
+        try (var instance = open(remote, temp)) {
+            done(instance.inbox(), delivered(instance.inbox(), recipient));
+            instance.inbox().close();
+
+            var stale = instance.inbox().expire(caller(pseudonym()), attestation(), START.plus(Duration.ofDays(90)));
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, "inbox: the index is stale"), stale),
+                    () -> assertEquals(Map.of(), files(remote.repository(), branch(recipient))));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-INBOX-5: an erasure removes every message of one person in one signed save and no other")
     void erasesOnePerson(@Remote LocalRemote remote) throws Exception {
         var person = pseudonym();

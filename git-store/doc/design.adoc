@@ -974,8 +974,8 @@ its value; so the author field receives the address the application supplied. Au
 
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-9[GDR-STORE-9].
 
-The consumer registers a contributor per collection, called with the snapshots of `main` and every working and
-collection branch; a save re-reads only changed documents. `StoreIndex.snapshot(version | commit)` builds a reporting
+The consumer registers a contributor per collection, called with the snapshots of `main` and every working,
+collection and key branch; a save re-reads only changed documents. `StoreIndex.snapshot(version | commit)` builds a reporting
 date's index.
 
 *Contributor.* `IndexContributor<E>` receives an `IndexContributor.Document`: the `DocumentKey`, its source, and each

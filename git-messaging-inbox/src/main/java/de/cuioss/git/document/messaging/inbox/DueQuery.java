@@ -23,7 +23,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The query record of the due notifications (GDR-INBOX-7): a window of time. A match became due after {@code since} and
- * at or before {@code until}, so a deadline falls into exactly one of two adjacent windows.
+ * at or before {@code until}, so a deadline falls into exactly one of two adjacent windows. That holds for the commits
+ * the clone has received when the search runs: {@link DueNotifications} says which end of the window is safe.
  *
  * @param since the start of the window, itself excluded: the end of the window of the last run
  * @param until the end of the window, itself included; not before {@code since}
