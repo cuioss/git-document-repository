@@ -54,9 +54,10 @@ import org.jspecify.annotations.Nullable;
  * Where only a validation tells whether a schema applies, a branch of {@code anyOf} or {@code oneOf}, a conditional, a
  * dependent schema or {@code contains}, the schema counts as applied: a value is counted rather than left out.
  * {@code not}, {@code propertyNames}, {@code contentSchema} and {@code additionalItems} describe no field of the data
- * and are not followed, and neither is {@code unevaluatedProperties} beside {@code additionalProperties} or
- * {@code unevaluatedItems} beside {@code items}, to which no property and no item is left; {@link SchemaChecks} refuses
- * a mark that only they reach.
+ * and are not followed, and neither is {@code unevaluatedProperties} or {@code unevaluatedItems} of
+ * a schema that leaves no property or no item to it, since it, or a schema it applies for certain, has
+ * {@code additionalProperties} or {@code items}, or such a schema has the same keyword; {@link SchemaChecks} refuses a
+ * mark that only they reach.
  * <p>
  * A location is named by a JSON Pointer that holds declared names and positions only. A key that neither {@code
  * properties} nor {@code required} of an applied schema names, one of a free-form map for example, is data of the
@@ -341,7 +342,7 @@ final class SchemaFields {
     }
 
     /**
-     * Whether one key may match both patterns: no unless both start with a literal text and neither text starts with
+     * Whether one key may match both patterns: yes unless both start with a literal text and neither text starts with
      * the other.
      */
     private static boolean mayMatchOneKey(String pattern, String other) {
@@ -352,11 +353,11 @@ final class SchemaFields {
 
     /**
      * The text every key a pattern matches starts with: the letters, digits, {@code _} and {@code -} after a leading
-     * {@code ^}, without the last one when a quantifier may leave it out. Empty for a pattern with an alternative and
-     * for one that starts otherwise.
+     * {@code ^}, without the last one when a quantifier may leave it out. Empty for a pattern with an alternative, for
+     * one with a quote, behind which a quantifier may belong to the text before it, and for one that starts otherwise.
      */
     private static String literalStart(String pattern) {
-        if (!pattern.startsWith("^") || pattern.contains("|")) {
+        if (!pattern.startsWith("^") || pattern.contains("|") || pattern.contains("\\Q")) {
             return "";
         }
         int end = 1;

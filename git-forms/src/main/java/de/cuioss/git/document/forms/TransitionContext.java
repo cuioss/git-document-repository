@@ -110,9 +110,10 @@ final class TransitionContext {
      * Whether the draft of a caller holds changed content of a document or entry (GDR-FORMS-5, {@link ContentChange}):
      * its files differ from those of the commit its changes count from ({@link CloneReader#startCommit}), beyond what
      * the library writes itself. That is what a save applies: after a save that kept a newer draft, the changes since
-     * the draft commit it applied. While the branch holds no file of the document or entry, every file of the draft
-     * counts, since there is no saved content it could repeat: also under the ULID of an entry a former save numbered,
-     * where the call then saves nothing. A caller without a draft holds none.
+     * the draft commit it applied. Every file of the draft counts when it shares no commit with the branch, and while
+     * the branch holds no file of the document or entry, since there is no saved content it could repeat: also under
+     * the ULID of an entry a former save numbered, where the call then saves nothing. A caller without a draft holds
+     * none.
      *
      * @param pseudonym the pseudonym of the caller
      * @param key       the document or entry
@@ -137,7 +138,11 @@ final class TransitionContext {
         if (tip == null || clone.savedCommit(tip).blobIds(directory).isEmpty()) {
             return FormsResult.ok(ContentChange.between(ContentChange.Side.EMPTY, after, guards.scope(directory)));
         }
-        String start = clone.startCommit(reference, branchOf(key)).orElse(tip);
+        Optional<String> started = clone.startCommit(reference, branchOf(key));
+        if (started.isEmpty()) {
+            return FormsResult.ok(ContentChange.between(ContentChange.Side.EMPTY, after, guards.scope(directory)));
+        }
+        String start = started.get();
         if (clone.changes(start, draft.get()).stream()
                 .noneMatch(change -> change.path().startsWith(directory + "/"))) {
             return FormsResult.ok(false);

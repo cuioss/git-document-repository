@@ -509,6 +509,28 @@ class StateRightOnDraftContentTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-FORMS-5: a draft that shares no commit with the branch of another writer deletes none of its"
+            + " fields")
+    void draftWithoutACommonCommit(@Remote LocalRemote remote) {
+        var key = document();
+        var target = StoreReferences.target(key);
+        var path = directory(key) + DocumentLayout.DOCUMENT_FILE;
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.WORKFLOW)) {
+            // the clone holds neither main nor this branch, so the draft of the call has no parent
+            DocumentTransitionsTest.commit(remote.repository(), target,
+                    Map.of(path, DocumentTransitionsTest.data("Title of another writer", "owner", "draft")));
+
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit",
+                    List.of(new GitTreeEdit.Put(path, DocumentTransitionsTest.data("Changed", null, "draft")))));
+
+            var saved = DocumentTransitionsTest.decoded(remote, target, key);
+            assertAll(
+                    () -> assertEquals("Changed", saved.get("title"), "the field of the draft"),
+                    () -> assertEquals("owner", saved.get("owner"), "the field only the other writer has"));
+        }
+    }
+
     /** The files of a seeded document under the directory of another key, in a state. */
     private static Map<String, byte[]> moved(LocalRemote remote, DocumentKey from, DocumentKey to, String state) {
         Map<String, byte[]> files = new LinkedHashMap<>();

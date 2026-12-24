@@ -353,6 +353,10 @@ class PersonalDataTest {
                         entered + ", \"m\": { \"patternProperties\": { \"^t_\": { \"format\": \"gdr-tag\" }, \"^p_|t_\": "
                                 + MARK + " } }",
                         PATH + ": /properties/m/patternProperties/*" + tag),
+                Arguments.of("the keys a pattern matches that leaves its last letter out behind an empty quote",
+                        entered + ", \"m\": { \"patternProperties\": { \"^ab\\\\Q\\\\E?\": " + MARK
+                                + ", \"^ac\": { \"format\": \"gdr-tag\" } } }",
+                        PATH + ": /properties/m/patternProperties/*" + tag),
                 Arguments.of("an item no schema names, behind a leading one",
                         entered + ", \"l\": { \"allOf\": [ { \"prefixItems\": [ {} ] } ], \"unevaluatedItems\":"
                                 + " { \"gdr-personal\": true, \"format\": \"gdr-tag\" } }",

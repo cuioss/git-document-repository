@@ -1335,8 +1335,10 @@ another writer's change on the tip. Its inputs:
    value the author took back since is one;
 ** else the merge base of the draft reference and the target branch, else `main` (`RevFilter.MERGE_BASE` of JGit
    8.0.0);
-** without a draft yet, or without a common commit, the branch the draft's copy is read from, so the draft has changed
-   nothing.
+** without a draft yet, the branch the draft's copy is read from, so the draft has changed nothing;
+** for a draft without a common commit, nothing: it started from nothing, as in a repository without `main` before the
+   branch another writer created was fetched. Every key it holds is a change, and it deletes none of the other writer
+   (`StateRightOnDraftContentTest#draftWithoutACommonCommit`).
 
 A top-level key the draft changed is one whose value in DRAFT differs from BASE, compared deeply, or one DRAFT added or
 deleted. The step writes TIP with DRAFT's value for every changed key (removed where DRAFT deleted it), every other
@@ -1433,7 +1435,8 @@ whoever wrote it and however: an autosave through `StoreWriter.draft`, an attach
 state or under a right revoked since. `TransitionContext.draftHoldsContent` compares the files of the directory of the
 document or entry in the draft with those of the commit the changes of the draft count from, the commit of BASE in the
 merge rule: after a save that kept a newer draft, the draft that save applied. A draft that only repeats what was saved
-is thus no changed content, and one that takes saved content back is. While the branch holds no file of the document or
+is thus no changed content, and one that takes saved content back is. A draft without a common commit is
+compared with an empty directory, as BASE is empty then. While the branch holds no file of the document or
 entry, there is no saved content to repeat: every file of the draft is compared with an empty directory. So a draft kept
 under the ULID of an entry a save has numbered asks for the right, although the call then ends as `MALFORMED`, since the
 entry is under its number. The files that differ come from `RepositoryReader.changes` of `git-core`
@@ -2419,9 +2422,9 @@ The refusals, in this order:
   criterion of a catalog the resolver cannot read is `UNAVAILABLE`.
 . A document of a searched kind that cannot be read as one of its kind is `MALFORMED` for the whole search, whether or not
   it would match: `documents: <collection>/<id>: the file cannot be read`. That is a file or a part that cannot be
-  decoded, a reserved key `gdr` that is no mapping or holds a state that is no string, and a file that records another
-  kind. No partial list is returned. Data that can be decoded
-  and do not match the schema end no search.
+  decoded, a part whose property `document.yaml` holds as well, data nested too deep (`DocumentLayout.join`), a reserved
+  key `gdr` that is no mapping or holds a state that is no string, and a file that records another kind. No partial list
+  is returned. Data that can be decoded and do not match the schema end no search.
 . For a search with `dueAtOrBefore`, a state history that cannot be read from the clone is `UNAVAILABLE`, never the
   Git outcome. An earlier version of the file that cannot be decoded is the `MALFORMED` of the third case.
 
@@ -3232,7 +3235,8 @@ depth, and covers everything below it; at the root it covers the whole document.
 *Parse.* `FormSchema.parse` refuses as the passed-on `MALFORMED` (`SchemaChecks`) a value that is no boolean
 (`gdr-personal: not a boolean`), and a mark that marks no field (`gdr-personal: on a schema that marks no
 field`): only `not`, `propertyNames`, `contentSchema` or `additionalItems` reaches it, or it stands in
-`unevaluatedProperties` beside `additionalProperties` or in `unevaluatedItems` beside `items`, to which nothing is left.
+an `unevaluatedProperties` or `unevaluatedItems` to which nothing is left: the schema, or one it applies through `allOf`
+or a reference, has `additionalProperties` or `items`, or such an applied schema has the same `unevaluated` keyword.
 Such a mark would change nothing and say nothing.
 
 *What `FormSchema` answers.*

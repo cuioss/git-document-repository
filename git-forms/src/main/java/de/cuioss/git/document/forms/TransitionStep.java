@@ -41,13 +41,13 @@ import org.jspecify.annotations.Nullable;
  * run by the store on every attempt of the save, the first and each re-application onto a new remote tip.
  * <p>
  * The step reads the current state from the file of the document or entry on the tip the attempt commits on (a missing
- * file or a file without {@code gdr.state} is in the initial state of the workflow) and refuses the attempt when it is not
- * the {@code from} of the transition. It writes that file as the merge of {@link StateMerge}: the file on the tip, with
- * the value of the draft for every top-level key the draft changed against the file it started from, the base the step
- * is created with, and {@code gdr.state} set to the {@code to} of the transition; so a transition that changes only the
- * state writes the tip's content with the new state and never restores an untouched field from the draft's copy. The
- * merge is computed per attempt, so a re-applied attempt on a new tip merges again. The step then joins the data with
- * its parts, validates them without {@code required}, checks every link field of the data through {@link LinkTargets}
+ * file or a file without {@code gdr.state} is in the initial state of the workflow) and refuses the attempt when it is
+ * not the {@code from} of the transition. It writes that file as the merge of {@link StateMerge}: the file on the tip,
+ * with the value of the draft for every top-level key the draft changed against the file it started from, the base read
+ * on every attempt, and {@code gdr.state} set to the {@code to} of the transition; so a transition that changes only
+ * the state writes the tip's content with the new state and never restores an untouched field from the draft's copy.
+ * The merge is computed per attempt, so a re-applied attempt on a new tip merges again. The step then joins the data
+ * with its parts, validates them without {@code required}, checks every link field of the data through {@link LinkTargets}
  * (GDR-FORMS-8), and checks {@code required} when the transition leaves the initial state or has the mechanism
  * {@code finalize}. A link field whose text is of neither link form, or whose target does not exist, refuses the
  * attempt as {@link ValidationResult.Invalid} with a {@link Violation} at the JSON Pointer of the field, the message

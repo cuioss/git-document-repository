@@ -42,7 +42,8 @@ import org.jspecify.annotations.Nullable;
  * rules of the workflow name, the positions of the deadlines whose {@code when} does not hold and of those whose
  * {@code met-by} field is set, the values of the tag fields, and the JSON Pointers of the fields marked as personal data
  * that hold a value (GDR-FORMS-21), never such a value or other data. A document without its file is left
- * out; a file or a part that cannot be decoded, a file whose reserved key is no mapping or holds a state that is no
+ * out; a file or a part that cannot be decoded, a part whose property the file holds as well, data nested deeper than
+ * {@link DocumentLayout#join} takes, a file whose reserved key is no mapping or holds a state that is no
  * string, and a file that records another kind than the kind of the collection (GDR-FORMS-15) gives
  * {@link DocumentEntry#unreadable()}. The contributor reads no attached file ({@link IndexContributor#reads(String)}),
  * so the index holds none in memory.

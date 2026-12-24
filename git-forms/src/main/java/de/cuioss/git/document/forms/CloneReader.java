@@ -444,7 +444,7 @@ final class CloneReader {
 
     /**
      * Reads the file the draft started from: the file at the commit {@link #startCommit} answers, so that a draft that
-     * does not exist yet has changed nothing.
+     * does not exist yet has changed nothing and one that shares no commit with the branch has written every value.
      *
      * @param draft  the full name of the draft reference
      * @param branch the full name of the branch of the key
@@ -488,15 +488,16 @@ final class CloneReader {
     /**
      * The commit the changes of a draft count from, as the save of the store counts them: the draft commit a former
      * save applied, the applied-draft reference below {@link StoreReferences#APPLIED}, when the draft descends from it;
-     * else the merge base of the draft and the branch ({@code RepositoryReader.mergeBases} of {@code git-core}); else,
-     * for a draft that does not exist or shares no commit with the branch, the tip of the branch (the store counts
-     * every file of such a draft). A save keeps a draft its author wrote again meanwhile, and what it applied is no
-     * change of that draft any more, while a value the author took back is one.
+     * else the merge base of the draft and the branch ({@code RepositoryReader.mergeBases} of {@code git-core}). For a
+     * draft that does not exist it is the tip of the branch. A draft that shares no commit with the branch started from
+     * nothing, so every file of it is a change, as for the store: it has no such commit. A save keeps a draft its
+     * author wrote again meanwhile, and what it applied is no change of that draft any more, while a value the author
+     * took back is one.
      *
      * @param draft  the full name of the draft reference
      * @param branch the full name of the branch of the key
-     * @return the full id of the commit, or empty when the draft and the branch have no common commit and the branch
-     *         is absent
+     * @return the full id of the commit, or empty when the draft and the branch have no common commit, and when neither
+     *         exists
      * @throws ReadFailure for an I/O failure while reading the clone
      */
     Optional<String> startCommit(String draft, String branch) {
@@ -509,7 +510,7 @@ final class CloneReader {
             return applied;
         }
         @Nullable ObjectId mergeBase = mergeBase(draft, branch);
-        return mergeBase == null ? tip(branch) : Optional.of(mergeBase.name());
+        return Optional.ofNullable(mergeBase).map(ObjectId::name);
     }
 
     /**

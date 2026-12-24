@@ -62,8 +62,9 @@ final class DraftStaging {
     /**
      * The decoded file the draft started from, the base of the merge of {@link StateMerge}: the file at the commit the
      * changes of the draft count from ({@link CloneReader#startCommit}), the draft commit a former save applied, else
-     * the merge base of the draft and the branch of the key, else the tip of that branch, so that a draft that does not
-     * exist yet has changed nothing; empty when there is no file.
+     * the merge base of the draft and the branch of the key; the tip of that branch for a draft that does not exist
+     * yet, which has changed nothing; empty for a draft that shares no commit with the branch, which deletes nothing of
+     * it, and when there is no file.
      *
      * @param draft        the full name of the draft reference
      * @param key          the document or entry
