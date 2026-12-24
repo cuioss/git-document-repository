@@ -1,0 +1,132 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.messaging.inbox;
+
+import static de.cuioss.git.document.messaging.inbox.InboxFixtures.*;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+
+
+import de.cuioss.git.document.messaging.inbox.InboxQuery.Status;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.Ulid;
+import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * GDR-INBOX-2: one search over a query record answers the inbox of a recipient by status and time from the index, never
+ * a partial list.
+ */
+@EnableGeneratorController
+@DisplayName("Inbox search (GDR-INBOX-2)")
+class InboxQueryTest {
+
+    private static final Duration HOUR = Duration.ofHours(1);
+
+    @TempDir
+    Path temp;
+
+    private static List<String> ids(StoreResult<List<InboxMessage>> found) {
+        return value(found).stream().map(InboxMessage::id).toList();
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-2: the search answers one recipient by status and by the time received, the oldest first")
+    void findsByStatusAndTime(@Remote LocalRemote remote) {
+        var recipient = pseudonym();
+        try (var instance = open(remote, temp)) {
+            var inbox = instance.inbox();
+            var first = delivered(inbox, recipient);
+            instance.clock().advance(HOUR);
+            var second = delivered(inbox, recipient);
+            instance.clock().advance(HOUR);
+            var third = delivered(inbox, recipient);
+            delivered(inbox, pseudonym());
+            done(inbox, second);
+            var query = InboxQuery.of(recipient);
+
+            assertAll(
+                    () -> assertEquals(List.of(first.id(), second.id(), third.id()), ids(inbox.find(query))),
+                    () -> assertEquals(List.of(first.id(), third.id()), ids(inbox.find(query.withStatus(Status.OPEN)))),
+                    () -> assertEquals(List.of(second.id()), ids(inbox.find(query.withStatus(Status.DONE)))),
+                    () -> assertEquals(List.of(second.id(), third.id()),
+                            ids(inbox.find(query.withReceivedAfter(START))), "the lower bound is excluded"),
+                    () -> assertEquals(List.of(first.id(), second.id()),
+                            ids(inbox.find(query.withReceivedBefore(START.plus(HOUR).plus(HOUR)))),
+                            "the upper bound is excluded"),
+                    () -> assertEquals(List.of(), ids(inbox.find(query.withStatus(Status.DONE).withReceivedAfter(
+                            START.plus(HOUR)))), "a match satisfies every criterion"),
+                    () -> assertEquals(List.of(), ids(inbox.find(InboxQuery.of(pseudonym()))), "no branch"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-2: a message delivered through another instance is found after a fetch")
+    void followsTheFetch(@Remote LocalRemote remote) {
+        var recipient = pseudonym();
+        try (var instance = open(remote, temp);var other = open(remote, temp)) {
+            var message = delivered(other.inbox(), recipient);
+            var before = ids(instance.inbox().find(InboxQuery.of(recipient)));
+
+            value(instance.writer().fetch());
+
+            assertAll(
+                    () -> assertEquals(List.of(), before),
+                    () -> assertEquals(List.of(message), value(instance.inbox().find(InboxQuery.of(recipient)))));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-2: a stale index is UNAVAILABLE and a text that is no pseudonym MALFORMED")
+    void refusesWithoutAnswer(@Remote LocalRemote remote) {
+        var instance = open(remote, temp);
+        try (instance) {
+            assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "recipient: invalid"),
+                    instance.inbox().find(InboxQuery.of("../" + word())));
+        }
+        assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, "inbox: the index is stale"),
+                instance.inbox().find(InboxQuery.of(pseudonym())), "a closed inbox");
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-2: a file that is no message fails the search of its recipient only, naming the id")
+    void namesTheUnreadableMessage(@Remote LocalRemote remote) throws Exception {
+        var broken = pseudonym();
+        var recipient = pseudonym();
+        var id = Ulid.next();
+        commit(remote.repository(), branch(broken), Map.of("inbox/" + broken + "/" + id + ".yaml",
+                bytes("subject: " + word() + "\n")), START);
+        try (var instance = open(remote, temp)) {
+            var message = delivered(instance.inbox(), recipient);
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED,
+                                    "inbox: " + id + ": the file cannot be read as a message"),
+                            instance.inbox().find(InboxQuery.of(broken))),
+                    () -> assertEquals(List.of(message), value(instance.inbox().find(InboxQuery.of(recipient)))));
+        }
+    }
+}

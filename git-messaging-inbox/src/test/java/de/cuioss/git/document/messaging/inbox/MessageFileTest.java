@@ -1,0 +1,108 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.messaging.inbox;
+
+import static de.cuioss.git.document.messaging.inbox.InboxFixtures.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Optional;
+
+
+import de.cuioss.git.document.messaging.MessageBody;
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.TypedLink.DocumentLink;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/** The file of a message, whose keys and order are a contract with every stored message (GDR-INBOX-1). */
+@EnableGeneratorController
+@DisplayName("The message file (GDR-INBOX-1)")
+class MessageFileTest {
+
+    private static final String ID = "01JE0000000000000000000000";
+
+    private static final DocumentKey KEY = new DocumentKey(Inbox.COLLECTION, "p-ada/" + ID);
+
+    private static final String FILE = """
+            subject: Please review
+            text: "First line\\nSecond line\\n"
+            sender: p-ben
+            document:
+              repository: register
+              kind: note
+              id: 01JD0000000000000000000000
+              fragment: part
+            link: "https://app.example/register/note/1"
+            received: "2026-12-01T08:00:00Z"
+            done: "2026-12-02T08:00:00.500Z"
+            """;
+
+    @Test
+    @DisplayName("GDR-INBOX-1: the format of the file")
+    void isStable() {
+        var message = new InboxMessage("p-ada", ID, MessageFile.blobId(bytes(FILE)), "p-ben",
+                new MessageBody("Please review", "First line\nSecond line\n",
+                        new DocumentLink("register", "note", "01JD0000000000000000000000", "part")),
+                URI.create("https://app.example/register/note/1"), START, Instant.parse("2026-12-02T08:00:00.500Z"));
+
+        assertAll(
+                () -> assertEquals(Optional.of(message), MessageFile.decode(KEY, bytes(FILE))),
+                () -> assertEquals(Optional.of(message), MessageFile.decode(KEY, MessageFile.encode(message)).map(
+                        read -> new InboxMessage(read.recipient(), read.id(), message.blobId(), read.sender(),
+                                read.body(), read.link(), read.received(), read.done()))),
+                () -> assertEquals(FILE, new String(MessageFile.encode(message), StandardCharsets.UTF_8)),
+                () -> assertEquals("inbox/p-ada/" + ID + ".yaml", MessageFile.path(KEY)));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            subject: Please review      | subject: 7
+            sender: p-ben               | other: p-ben
+            https://app.example/        | a b
+            2026-12-01T08:00:00Z        | yesterday
+            2026-12-02T08:00:00.500Z    | tomorrow
+            repository: register        | repository: ""
+            fragment: part              | fragment: 7
+            document:                   | documents:
+            text: "First                | text: ["First
+            """, quoteCharacter = '`')
+    @DisplayName("GDR-INBOX-1: a file with a key that is missing or malformed is no message")
+    void refusesAMalformedFile(String text, String replacement) {
+        var changed = FILE.replace(text, replacement);
+
+        assertAll(
+                () -> assertNotEquals(FILE, changed, "the test changes the file"),
+                () -> assertEquals(Optional.empty(), MessageFile.decode(KEY, bytes(changed))));
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-1: a text or a fragment with an unpaired surrogate cannot be written")
+    void knowsWhatItCannotWrite() {
+        var link = document();
+        assertAll(
+                () -> assertTrue(MessageFile.isWritable(new MessageBody("\uD83D\uDE00", "", link)), "a pair"),
+                () -> assertFalse(MessageFile.isWritable(new MessageBody("\uD83D", "", link))),
+                () -> assertFalse(MessageFile.isWritable(new MessageBody("a", "\uDE00", link))),
+                () -> assertFalse(MessageFile.isWritable(new MessageBody("a", "",
+                        new DocumentLink("register", "note", "1", "\uD800")))));
+    }
+}

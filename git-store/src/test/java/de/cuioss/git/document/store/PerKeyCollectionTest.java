@@ -470,7 +470,7 @@ class PerKeyCollectionTest {
                     Map.of(file(key), "x".repeat(ExplicitSave.BLOB_LIMIT + 1)));
 
             try (var writer = open(remote);
-                    var index = value(StoreIndex.open(writer, Map.of(collection, new Recorder())))) {
+                 var index = value(StoreIndex.open(writer, Map.of(collection, new Recorder())))) {
                 assertAll(
                         () -> assertTrue(index.isStale(), "the branch is not read"),
                         () -> LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "for a key branch"),

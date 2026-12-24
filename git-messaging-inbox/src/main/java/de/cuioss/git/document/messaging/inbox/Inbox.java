@@ -1,0 +1,588 @@
+/*
+ * Copyright © 2026-present CUI-OpenSource-Software (info@cuioss.de)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package de.cuioss.git.document.messaging.inbox;
+
+import java.time.Clock;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.Period;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.BiPredicate;
+
+
+import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.messaging.ChannelResult;
+import de.cuioss.git.document.messaging.Delivery;
+import de.cuioss.git.document.messaging.MessageBody;
+import de.cuioss.git.document.messaging.MessageChannel;
+import de.cuioss.git.document.store.Attestation;
+import de.cuioss.git.document.store.Caller;
+import de.cuioss.git.document.store.DocumentCollection;
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.Finder;
+import de.cuioss.git.document.store.IndexContributor;
+import de.cuioss.git.document.store.SaveResult;
+import de.cuioss.git.document.store.StoreIndex;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.StoreResult;
+import de.cuioss.git.document.store.StoreWriter;
+import de.cuioss.tools.logging.CuiLogger;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The local inbox: the channel of the type {@code internal}, which keeps the messages of each recipient on a branch of
+ * its own in the {@code persons} repository (GDR-INBOX-1 to GDR-INBOX-5, GDR-INBOX-8).
+ * <p>
+ * A message is one file on {@code refs/heads/inbox/<recipient>}. Every change is a save of the store, signed and
+ * carrying the attestation of whoever makes it:
+ * <ul>
+ * <li>{@link #deliver} adds an open message, as the sender;</li>
+ * <li>{@link #markDone} marks one done, as the recipient;</li>
+ * <li>{@link #expire} removes the messages marked done longer ago than {@code messaging.inbox.retention};</li>
+ * <li>{@link #erase} removes every message of a person;</li>
+ * <li>{@link #carryOpen} writes the open messages into a new repository.</li>
+ * </ul>
+ * The inbox schedules nothing: the application calls the retention, the erasure and the carrying, with a caller of its
+ * own that has a person entry. Whether a caller may do so is the application's decision. A removal is a commit, so the
+ * history of the branch keeps what it removed until the repository is rotated.
+ * <p>
+ * {@link #find} answers from an index in memory that follows every save and fetch of the writer.
+ * <p>
+ * <b>Failures.</b> Every expected failure is a result. An exception of the {@link Attestation}, of the person directory,
+ * of a signing key source, or of an index contributor or a commit listener the application registered on the writer
+ * propagates unchanged; after the last two the save is made all the same. A save whose push ends as
+ * {@link GitOutcome#UNREACHABLE} or {@link GitOutcome#FAILED} may have reached the remote before the connection broke:
+ * its message then arrives although it was reported as not delivered.
+ * <p>
+ * An inbox may serve every thread. No detail, log message or rendering carries a subject, a text or a link.
+ *
+ * @since 0.1
+ */
+public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQuery>, AutoCloseable {
+
+    /** The id of the channel, the value of {@code messaging.channels.internal}. */
+    public static final String CHANNEL = "inbox";
+
+    /** The collection of the messages, one branch per recipient (GDR-STORE-29). */
+    public static final DocumentCollection COLLECTION = new DocumentCollection(CHANNEL,
+            DocumentCollection.Kind.PER_KEY);
+
+    /** The detail of a search over a stale index. */
+    public static final String STALE = "inbox: the index is stale";
+
+    /** The detail of a delivery of another type than {@code internal}. */
+    static final String NOT_INTERNAL = "inbox: not an internal delivery";
+
+    /** The detail of a delivery whose text has no UTF-8 form. */
+    static final String NOT_UNICODE = "inbox: the body is not valid Unicode";
+
+    /** The detail of a recipient that names no branch. */
+    static final String INVALID_RECIPIENT = "recipient: invalid";
+
+    /** The detail of an id that is no ULID. */
+    static final String INVALID_MESSAGE = "message: invalid";
+
+    /** The detail of a message the inbox does not hold. */
+    static final String NO_MESSAGE = "message: not in the inbox";
+
+    /** The detail of a message whose file is another one than the caller read. */
+    static final String CHANGED = "message: changed since it was read";
+
+    /** The detail of a target of the open messages that is the repository they are in. */
+    static final String SAME_REPOSITORY = "target: the repository of this inbox";
+
+    private static final String UNREADABLE = ": the file cannot be read as a message";
+    private static final String BRANCHES = "refs/heads/" + CHANNEL + "/";
+
+    private static final CuiLogger LOGGER = new CuiLogger(Inbox.class);
+
+    private final StoreWriter writer;
+    private final StoreIndex<Optional<InboxMessage>> index;
+    private final Period retention;
+    private final Clock clock;
+    private final InboxWrites writes;
+
+    private Inbox(StoreWriter writer, StoreIndex<Optional<InboxMessage>> index, Period retention, Clock clock) {
+        this.writer = writer;
+        this.index = index;
+        this.retention = retention;
+        this.clock = clock;
+        this.writes = new InboxWrites(writer);
+    }
+
+    /**
+     * Opens the inbox over the writer of the {@code persons} repository.
+     * <p>
+     * The application passes the writer of the repository {@code directory.persons.repository} names, by default
+     * {@code directory.repository}. The writer stays the application's: closing the inbox does not close it.
+     *
+     * @param persons       the writer of the {@code persons} repository
+     * @param configuration the root of the shared configuration, nested maps keyed by segment, for
+     *                      {@code messaging.inbox.retention}, by default {@code P90D}
+     * @param clock         the clock of the instants a message is received and marked done
+     * @return {@link StoreOutcome#OK} with the inbox; {@link StoreOutcome#MALFORMED} naming the key of a retention that
+     *         is no positive ISO 8601 period; or the non-success of {@link StoreIndex#open}
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public static StoreResult<Inbox> open(StoreWriter persons, Map<String, ?> configuration, Clock clock) {
+        Objects.requireNonNull(persons, "persons");
+        Objects.requireNonNull(clock, "clock");
+        StoreResult<InboxConfiguration> read = InboxConfiguration.from(configuration);
+        if (!read.isOk()) {
+            return refusedToOpen(read);
+        }
+        Period retention = value(read).retention();
+        StoreResult<StoreIndex<Optional<InboxMessage>>> index = StoreIndex.open(persons,
+                Map.of(COLLECTION, new Messages()));
+        if (!index.isOk()) {
+            return refusedToOpen(index);
+        }
+        LOGGER.info(GitMessagingInboxLogMessages.INFO.OPENED, retention);
+        return StoreResult.ok(new Inbox(persons, value(index), retention, clock));
+    }
+
+    private static StoreResult<Inbox> refusedToOpen(StoreResult<?> refusal) {
+        LOGGER.warn(GitMessagingInboxLogMessages.WARN.OPEN_REFUSED, refusal.detail());
+        return passOn(refusal);
+    }
+
+    /** Reads one message file into the index: a file that is no message stays an empty value, so a search reports it. */
+    private static final class Messages implements IndexContributor<Optional<InboxMessage>> {
+
+        @Override
+        public @Nullable Optional<InboxMessage> contribute(Document document) {
+            byte[] content = document.files().get(MessageFile.path(document.key()));
+            return content == null ? null : MessageFile.decode(document.key(), content);
+        }
+    }
+
+    /**
+     * Returns the id of the channel.
+     *
+     * @return {@value #CHANNEL}
+     */
+    @Override
+    public String id() {
+        return CHANNEL;
+    }
+
+    /**
+     * Delivers a message into the inbox of its recipient: one signed save under the pseudonym of the sender, carrying
+     * the attestation of the send (GDR-INBOX-1).
+     * <p>
+     * A delivery that is not made leaves nothing behind that a later one could deliver.
+     *
+     * @param delivery the delivery, of the form {@link Delivery.Internal}
+     * @return a delivery made; {@link de.cuioss.git.document.messaging.MessagingOutcome#FAILED} for a delivery of
+     *         another form or a body with an unpaired surrogate; or the outcome of the store passed on
+     * @throws NullPointerException if {@code delivery} is {@code null} or its body holds no document link, which
+     *                              {@code Messaging.send} refuses
+     */
+    @Override
+    public ChannelResult deliver(Delivery delivery) {
+        Objects.requireNonNull(delivery, "delivery");
+        if (!(delivery instanceof Delivery.Internal internal)) {
+            return ChannelResult.failed(NOT_INTERNAL);
+        }
+        MessageBody body = internal.body();
+        if (!MessageFile.isWritable(body)) {
+            return ChannelResult.failed(NOT_UNICODE);
+        }
+        StoreResult<DocumentKey> named = InboxWrites.newKey(COLLECTION, internal.recipient());
+        if (!named.isOk()) {
+            return ChannelResult.passOn(named);
+        }
+        DocumentKey key = value(named);
+        byte[] content = MessageFile.encode(new InboxMessage(internal.recipient(), messageId(key), "", internal.sender(),
+                body, internal.link(), now(), null));
+        SaveResult saved = writes.save(internal.caller(), internal.attestation(), new InboxWrites.Write(key,
+                List.of(new GitTreeEdit.Put(MessageFile.path(key), content)), Map.of(), "Deliver a message", null));
+        return saved instanceof SaveResult.Saved ? ChannelResult.delivered() : ChannelResult.passOn(saved.toResult());
+    }
+
+    /**
+     * Returns the messages of a recipient that satisfy the query (GDR-INBOX-2).
+     *
+     * @param query the query
+     * @return {@link StoreOutcome#OK} with the messages by the instant they were received and then by id, the oldest
+     *         first, none for a recipient without a branch; {@link StoreOutcome#UNAVAILABLE} with the detail
+     *         {@value #STALE} while the index does not hold every branch at its tip, which it also does for a moment
+     *         beside a running save or fetch; {@link StoreOutcome#MALFORMED} for a recipient that is no pseudonym, or
+     *         for a file of the recipient that cannot be read as a message, the detail naming its id: the search then
+     *         returns no partial list
+     * @throws NullPointerException if {@code query} is {@code null}
+     */
+    @Override
+    public StoreResult<List<InboxMessage>> find(InboxQuery query) {
+        Objects.requireNonNull(query, "query");
+        if (index.isStale()) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+        }
+        StoreResult<String> branch = StoreReferences.target(COLLECTION, query.recipient());
+        if (!branch.isOk()) {
+            return StoreResult.of(StoreOutcome.MALFORMED, INVALID_RECIPIENT);
+        }
+        List<InboxMessage> found = new ArrayList<>();
+        for (Map.Entry<DocumentKey, Optional<InboxMessage>> held : entries(value(branch)).entrySet()) {
+            if (held.getValue().isEmpty()) {
+                return unreadable(held.getKey());
+            }
+            held.getValue().filter(query::matches).ifPresent(found::add);
+        }
+        found.sort(Comparator.comparing(InboxMessage::received).thenComparing(InboxMessage::id));
+        return StoreResult.ok(List.copyOf(found));
+    }
+
+    /**
+     * Marks a message of the caller's own inbox done: a signed save under the pseudonym of the caller, carrying the
+     * attestation (GDR-INBOX-3).
+     * <p>
+     * The save names the blob id the caller read, so it never writes a message again that was removed meanwhile. Two
+     * devices of one person that mark the same message done both succeed: the first instant stays.
+     *
+     * @param caller      the recipient of the message
+     * @param attestation the attestation of the recipient
+     * @param messageId   the id of the message ({@link InboxMessage#id()})
+     * @param blobId      the blob id of the message the caller read ({@link InboxMessage#blobId()})
+     * @return {@link StoreOutcome#OK} with the message as it is done, also for one that was done before;
+     *         {@link StoreOutcome#MALFORMED} for an id that is no ULID and for a file that cannot be read as a message;
+     *         the passed-on {@link GitOutcome#NOT_FOUND} for a message the caller's inbox does not hold; the passed-on
+     *         {@link GitOutcome#CONFLICT} for a message that changed or was removed since it was read; or the
+     *         non-success of the person directory, the fetch or the save, nothing being marked
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public StoreResult<InboxMessage> markDone(Caller caller, Attestation attestation, String messageId,
+            String blobId) {
+        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(messageId, "messageId");
+        Objects.requireNonNull(blobId, "blobId");
+        StoreResult<String> pseudonym = writer.pseudonym(caller);
+        if (!pseudonym.isOk()) {
+            return passOn(pseudonym);
+        }
+        String recipient = value(pseudonym);
+        StoreResult<DocumentKey> named = DocumentKey.of(COLLECTION, recipient + "/" + messageId);
+        if (!named.isOk()) {
+            return StoreResult.of(StoreOutcome.MALFORMED, INVALID_MESSAGE);
+        }
+        DocumentKey key = value(named);
+        if (held(key).isEmpty()) {
+            // another instance may have delivered it since the last fetch
+            StoreResult<List<String>> fetched = writer.fetch();
+            if (!fetched.isOk()) {
+                return passOn(fetched);
+            }
+        }
+        Optional<Optional<InboxMessage>> held = held(key);
+        if (held.isEmpty()) {
+            return passedOn(GitOutcome.NOT_FOUND, NO_MESSAGE);
+        }
+        if (held.get().isEmpty()) {
+            return unreadable(key);
+        }
+        InboxMessage message = held.get().get();
+        if (message.isDone()) {
+            return StoreResult.ok(message);
+        }
+        return message.blobId().equals(blobId) ? markDone(caller.expecting(recipient), attestation, key, message)
+                : passedOn(GitOutcome.CONFLICT, CHANGED);
+    }
+
+    private StoreResult<InboxMessage> markDone(Caller caller, Attestation attestation, DocumentKey key,
+            InboxMessage open) {
+        String path = MessageFile.path(key);
+        byte[] content = MessageFile.encode(done(open, open.blobId(), now()));
+        InboxMessage done = MessageFile.decode(key, content).orElseThrow();
+        SaveResult saved = writes.save(caller, attestation, new InboxWrites.Write(
+                value(InboxWrites.newKey(COLLECTION, open.recipient())), List.of(new GitTreeEdit.Put(path, content)),
+                Map.of(path, open.blobId()), "Mark a message done", null));
+        return switch (saved) {
+            case SaveResult.Saved _ -> StoreResult.ok(done);
+            // the save fetched the branch: another device of the recipient may have marked the message done
+            case SaveResult.Conflicting _ -> held(key).flatMap(found -> found).filter(InboxMessage::isDone)
+                    .map(StoreResult::ok).orElseGet(() -> passedOn(GitOutcome.CONFLICT, CHANGED));
+            case SaveResult.NotSaved _ -> passOn(saved.toResult());
+        };
+    }
+
+    private static InboxMessage done(InboxMessage message, String blobId, Instant done) {
+        return new InboxMessage(message.recipient(), message.id(), blobId, message.sender(), message.body(),
+                message.link(), message.received(), done);
+    }
+
+    /**
+     * Removes every message marked done {@code messaging.inbox.retention} ago or earlier, one signed save per inbox
+     * that holds such a message (GDR-INBOX-4). The period is added to the instant a message was marked done, in UTC. An
+     * open message is never removed, and neither is a file that cannot be read as a message.
+     * <p>
+     * The application calls it as often as it wants the retention enforced; the library schedules nothing. Two instances
+     * may run it at the same time.
+     *
+     * @param caller      the caller the saves are made as, usually a technical user of the application
+     * @param attestation the attestation of the caller
+     * @param now         the instant of the run
+     * @return {@link StoreOutcome#OK} with the number of messages removed. Else the non-success of the person
+     *         directory, of the fetch, or of the first inbox that could not be saved; the other inboxes are written all
+     *         the same, unless the remote cannot be reached or refuses the credentials, which ends the run. What was
+     *         removed stays removed, and a later run removes the rest
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public StoreResult<Integer> expire(Caller caller, Attestation attestation, Instant now) {
+        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(now, "now");
+        StoreResult<Caller> started = start(caller);
+        if (!started.isOk()) {
+            return passOn(started);
+        }
+        int removed = 0;
+        int unreadable = 0;
+        @Nullable StoreResult<Integer> failure = null;
+        for (Map.Entry<String, Map<DocumentKey, Optional<InboxMessage>>> inbox : inboxes().entrySet()) {
+            Set<String> expired = new HashSet<>();
+            for (Map.Entry<DocumentKey, Optional<InboxMessage>> held : inbox.getValue().entrySet()) {
+                if (held.getValue().isEmpty()) {
+                    unreadable++;
+                } else if (isExpired(held.getValue().get(), now)) {
+                    expired.add(MessageFile.path(held.getKey()) + "@" + held.getValue().get().blobId());
+                }
+            }
+            if (expired.isEmpty()) {
+                continue;
+            }
+            StoreResult<Integer> saved = remove(value(started), attestation, inbox.getKey(), "Remove expired messages",
+                    (path, blobId) -> expired.contains(path + "@" + blobId));
+            if (saved.isOk()) {
+                removed += value(saved);
+                continue;
+            }
+            LOGGER.warn(GitMessagingInboxLogMessages.WARN.EXPIRY_INCOMPLETE, InboxWrites.name(saved.outcome()));
+            failure = failure == null ? saved : failure;
+            if (endsTheRun(saved)) {
+                break;
+            }
+        }
+        if (unreadable > 0) {
+            LOGGER.warn(GitMessagingInboxLogMessages.WARN.UNREADABLE_KEPT, unreadable);
+        }
+        LOGGER.info(GitMessagingInboxLogMessages.INFO.EXPIRED, removed);
+        return failure == null ? StoreResult.ok(removed) : failure;
+    }
+
+    private boolean isExpired(InboxMessage message, Instant now) {
+        if (message.done() == null) {
+            return false;
+        }
+        try {
+            return !message.done().atOffset(ZoneOffset.UTC).plus(retention).toInstant().isAfter(now);
+        } catch (DateTimeException | ArithmeticException _) {
+            // a retention that leaves the range of the calendar never ends
+            return false;
+        }
+    }
+
+    /** Whether a failure of one inbox is one of the remote, which every other inbox would meet as well. */
+    private static boolean endsTheRun(StoreResult<?> failure) {
+        return failure.outcome() instanceof StoreResult.PassedOn(var git)
+                && (git == GitOutcome.UNREACHABLE || git == GitOutcome.CREDENTIALS_INVALID);
+    }
+
+    /**
+     * Removes every message of a person, open and done, in one signed save (GDR-INBOX-5). The branch stays, without
+     * files.
+     * <p>
+     * The application erases the person in the person directory first, waits until every sending instance has taken that
+     * up and every running send has returned, and calls this operation then. A message that arrives later is not removed.
+     *
+     * @param caller      the caller the save is made as
+     * @param attestation the attestation of the caller
+     * @param recipient   the pseudonym of the person
+     * @return {@link StoreOutcome#OK} with the number of files removed, {@code 0} for a person without messages;
+     *         {@link StoreOutcome#MALFORMED} for a text that is no pseudonym; or the non-success of the person
+     *         directory, the fetch or the save, nothing being removed
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public StoreResult<Integer> erase(Caller caller, Attestation attestation, String recipient) {
+        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(recipient, "recipient");
+        StoreResult<String> branch = StoreReferences.target(COLLECTION, recipient);
+        if (!branch.isOk()) {
+            return StoreResult.of(StoreOutcome.MALFORMED, INVALID_RECIPIENT);
+        }
+        StoreResult<Caller> started = start(caller);
+        if (!started.isOk()) {
+            return passOn(started);
+        }
+        StoreResult<Boolean> present = OpenMessages.hasBranch(writer, value(branch));
+        if (!present.isOk()) {
+            return passOn(present);
+        }
+        StoreResult<Integer> removed = Boolean.TRUE.equals(present.value())
+                ? remove(value(started), attestation, recipient, "Erase an inbox", (path, blobId) -> true)
+                : StoreResult.ok(0);
+        if (removed.isOk()) {
+            LOGGER.info(GitMessagingInboxLogMessages.INFO.ERASED, removed.value());
+        }
+        return removed;
+    }
+
+    /**
+     * Writes the open messages into a new repository, for a rotation of {@code persons} (GDR-INBOX-8): one signed root
+     * commit per inbox that holds an open message, on the branch of the same name. A done message is not carried, also
+     * one within its retention.
+     * <p>
+     * The application stops its writes first and writes the person entries into the new repository, since the store
+     * resolves the caller through the directory of {@code target}. An inbox that has a branch in the new repository is
+     * left as it is, so a call that ended early is repeated until it succeeds.
+     *
+     * @param caller      the caller the saves are made as
+     * @param attestation the attestation of the caller
+     * @param target      the writer of the new repository
+     * @return {@link StoreOutcome#OK} with the number of messages carried; {@link StoreOutcome#MALFORMED} when
+     *         {@code target} is the writer of this inbox, or for a file that cannot be read as a message, since it may
+     *         be an open one, nothing being written; {@link StoreOutcome#UNAVAILABLE} while the index does not hold
+     *         every branch at its tip; or the non-success of the person directory, a fetch or the first save that
+     *         fails, which ends the call
+     * @throws NullPointerException if an argument is {@code null}
+     */
+    public StoreResult<Integer> carryOpen(Caller caller, Attestation attestation, StoreWriter target) {
+        Objects.requireNonNull(caller, "caller");
+        Objects.requireNonNull(attestation, "attestation");
+        Objects.requireNonNull(target, "target");
+        if (target == writer) {
+            return StoreResult.of(StoreOutcome.MALFORMED, SAME_REPOSITORY);
+        }
+        StoreResult<List<String>> fetched = writer.fetch();
+        if (!fetched.isOk()) {
+            return passOn(fetched);
+        }
+        if (index.isStale()) {
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
+        }
+        Map<String, List<InboxMessage>> open = new TreeMap<>();
+        for (Map.Entry<String, Map<DocumentKey, Optional<InboxMessage>>> inbox : inboxes().entrySet()) {
+            List<InboxMessage> messages = new ArrayList<>();
+            for (Map.Entry<DocumentKey, Optional<InboxMessage>> held : inbox.getValue().entrySet()) {
+                if (held.getValue().isEmpty()) {
+                    return unreadable(held.getKey());
+                }
+                held.getValue().filter(message -> !message.isDone()).ifPresent(messages::add);
+            }
+            if (!messages.isEmpty()) {
+                open.put(inbox.getKey(), messages);
+            }
+        }
+        return new OpenMessages(target).carry(caller, attestation, open);
+    }
+
+    /** Resolves the caller of an operation of several steps, held to its pseudonym, and fetches the branches. */
+    private StoreResult<Caller> start(Caller caller) {
+        StoreResult<String> pseudonym = writer.pseudonym(caller);
+        if (!pseudonym.isOk()) {
+            return passOn(pseudonym);
+        }
+        StoreResult<List<String>> fetched = writer.fetch();
+        return fetched.isOk() ? StoreResult.ok(caller.expecting(value(pseudonym))) : passOn(fetched);
+    }
+
+    private StoreResult<Integer> remove(Caller caller, Attestation attestation, String recipient, String message,
+            BiPredicate<String, String> removes) {
+        DocumentKey key = value(InboxWrites.newKey(COLLECTION, recipient));
+        Removal removal = new Removal(key, removes);
+        SaveResult saved = writes.save(caller, attestation,
+                new InboxWrites.Write(key, removal.draft(), Map.of(), message, removal));
+        return saved instanceof SaveResult.Saved ? StoreResult.ok(removal.removed()) : passOn(saved.toResult());
+    }
+
+    /** The entries of every inbox by its recipient, all from one published index. */
+    private Map<String, Map<DocumentKey, Optional<InboxMessage>>> inboxes() {
+        StoreIndex.View<Optional<InboxMessage>> view = index.view();
+        Map<String, Map<DocumentKey, Optional<InboxMessage>>> inboxes = new TreeMap<>();
+        for (String source : view.sources()) {
+            if (source.startsWith(BRANCHES)) {
+                view.sourceEntries(source, COLLECTION)
+                        .ifPresent(read -> inboxes.put(source.substring(BRANCHES.length()), read.entries()));
+            }
+        }
+        return inboxes;
+    }
+
+    private Map<DocumentKey, Optional<InboxMessage>> entries(String branch) {
+        return index.view().sourceEntries(branch, COLLECTION).map(StoreIndex.SourceEntries::entries).orElse(Map.of());
+    }
+
+    /** What the index holds of a message file: nothing, a file that is no message, or the message. */
+    private Optional<Optional<InboxMessage>> held(DocumentKey key) {
+        return Optional.ofNullable(entries(StoreReferences.target(key)).get(key));
+    }
+
+    /** The current instant with the precision of the files. */
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    /** The ULID of a message file, the part of its key behind the recipient. */
+    static String messageId(DocumentKey key) {
+        return key.id().substring(key.id().indexOf('/') + 1);
+    }
+
+    /** The refusal of a file that is no message, which names its id and not its recipient. */
+    private static <V> StoreResult<V> unreadable(DocumentKey key) {
+        return StoreResult.of(StoreOutcome.MALFORMED,
+                "inbox: " + messageId(key) + UNREADABLE);
+    }
+
+    private static <V> StoreResult<V> passedOn(GitOutcome outcome, String detail) {
+        return new StoreResult<>(new StoreResult.PassedOn(outcome), null, detail);
+    }
+
+    /** A non-success with another type of value. */
+    static <V> StoreResult<V> passOn(StoreResult<?> refusal) {
+        return new StoreResult<>(refusal.outcome(), null, refusal.detail());
+    }
+
+    /** The value of a success. */
+    static <V> V value(StoreResult<V> success) {
+        return Objects.requireNonNull(success.value(), "a success carries its value");
+    }
+
+    /** Ends the index of the inbox. The writer stays open; a search of a closed inbox is unavailable. */
+    @Override
+    public void close() {
+        index.close();
+    }
+
+    /**
+     * Renders the retention.
+     *
+     * @return the rendering
+     */
+    @Override
+    public String toString() {
+        return "Inbox[retention=" + retention + "]";
+    }
+}
