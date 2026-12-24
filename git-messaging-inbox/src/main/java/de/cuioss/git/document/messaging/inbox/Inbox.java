@@ -396,7 +396,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
             Set<String> expired) {
         return expired.isEmpty() ? StoreResult.ok(0)
                 : remove(caller, attestation, recipient, "Remove expired messages",
-                        (path, blobId) -> expired.contains(file(path, blobId)));
+                (path, blobId) -> expired.contains(file(path, blobId)));
     }
 
     private static String file(String path, String blobId) {
