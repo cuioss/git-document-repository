@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.GitResult;
@@ -511,10 +512,10 @@ final class TransitionContext {
      * The step of a save of a call, merging the file against a base.
      *
      * @param call the transition
-     * @param base the decoded file the draft started from, empty when there was none
+     * @param base reads the decoded file the draft started from, empty when there was none, on every attempt
      * @return a fresh step
      */
-    TransitionStep step(TransitionCall call, Map<String, @Nullable Object> base) {
+    TransitionStep step(TransitionCall call, Supplier<FormsResult<Map<String, @Nullable Object>>> base) {
         return new TransitionStep(guards.of(call), definition, output, links, persons,
                 call.key().id(),
                 call.documentPath(), base, allocation(call.key()), stageChecks(call));

@@ -536,8 +536,9 @@ What a search answers instead of a list:
   when the state history of a document cannot be read;
 * `MALFORMED` for a criterion that is malformed or unknown, naming its position and never its value
   (`tags.allOf[0]: no entry of its tag catalog`): an unknown kind, state, stage or tag is never an empty list;
-* `MALFORMED` for a document that cannot be decoded, naming its key: the search fails as a whole and returns no
-  partial list.
+* `MALFORMED` for a document that cannot be read as one of its kind, naming its key: a file that cannot be decoded, one
+  whose reserved key `gdr` is no mapping or holds a state that is no string, and one that records another kind. The search
+  fails as a whole and returns no partial list.
 
 A document whose data can be decoded but no longer match its schema, after a value left an enumeration for example, is
 searched like every other, by its tags too (`DocumentSearchTest#documentThatNoLongerMatchesItsSchema`).
@@ -617,7 +618,8 @@ completion of a stage and the attached files lie under the reserved key `gdr`, w
 * `gdr-title` other than a boolean, `"gdr-title": true` anywhere but on a top-level property of type `string`, and
   `"gdr-title": true` on more than one property (`gdr-title: on more than one property`);
 * `gdr-personal` other than a boolean, and `"gdr-personal": true` where it marks no field: only below `not`,
-  `propertyNames`, `contentSchema` or `additionalItems`;
+  `propertyNames`, `contentSchema` or `additionalItems`, or in `unevaluatedProperties` beside `additionalProperties` and
+  `unevaluatedItems` beside `items`, to which nothing is left;
 * a keyword that starts with `gdr-` and is none of `gdr-split`, `gdr-title`, `gdr-catalogs` and `gdr-personal`, and a `format` whose
   value starts with `gdr-` and is none of `gdr-link`, `gdr-person` and `gdr-tag`, on any schema of the file: the prefix is reserved, so a misspelt
   `gdr-titel` is refused instead of ignored. The detail quotes neither. A property may be named `gdr-…`
@@ -1104,7 +1106,8 @@ with `editors` an author of a save, since the last version.
 answers `samePerson()`.
 |`NOTHING_RECORDED` |A `distinct-from` lists the transition, and its save changed nothing, so no commit would name its
 performer.
-|Nothing saved. Perform it with an edit, or give a sign-off without edits a state of its own.
+|Nothing saved. The draft held nothing the branch lacks and is settled, as after every save that changes nothing. Perform
+the transition with an edit, or give a sign-off without edits a state of its own.
 |`IDENTITY_NOT_VERIFIED` |The `IdentityVerifier` returned `NOT_VERIFIED`.
 |Nothing written. Perform again once the user is verified; every perform calls the verifier again.
 |`SAVED_NOT_FINALIZED` |The save succeeded, but the finalize only completed an earlier finalize, whose version holds

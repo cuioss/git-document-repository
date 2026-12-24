@@ -71,8 +71,7 @@ class PersonalDataTest {
     }
 
     static Stream<Arguments> refused() {
-        String noField = "gdr-personal: only below not, propertyNames, contentSchema or additionalItems, where it"
-                + " marks no field";
+        String noField = "gdr-personal: on a schema that marks no field";
         return Stream.of(
                 Arguments.of("a value that is no boolean",
                         "{ \"properties\": { \"name\": { \"gdr-personal\": \"secret\" } } }",
@@ -84,6 +83,16 @@ class PersonalDataTest {
                         noField),
                 Arguments.of("a mark below propertyNames, behind a reference",
                         "{ \"propertyNames\": { \"$ref\": \"#/$defs/n\" }, \"$defs\": { \"n\": " + MARK + " } }",
+                        noField),
+                Arguments.of("a mark on the properties additionalProperties leaves, which are none",
+                        "{ \"additionalProperties\": true, \"unevaluatedProperties\": " + MARK + " }", noField),
+                Arguments.of("a mark on the properties a schema of allOf leaves, which are none",
+                        "{ \"allOf\": [ { \"unevaluatedProperties\": {} } ], \"unevaluatedProperties\": " + MARK + " }",
+                        noField),
+                Arguments.of("a mark on the items items leaves, which are none",
+                        "{ \"items\": {}, \"unevaluatedItems\": " + MARK + " }", noField),
+                Arguments.of("a mark on the items a schema of allOf leaves, which are none",
+                        "{ \"allOf\": [ { \"unevaluatedItems\": {} } ], \"unevaluatedItems\": " + MARK + " }",
                         noField));
     }
 
@@ -209,6 +218,21 @@ class PersonalDataTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-21: a list held at many places of the data is looked at once for a value")
+    void sharedValue() {
+        var schema = schema("{ \"properties\": { \"name\": " + MARK + " } }");
+        List<Object> shared = List.of();
+        for (int level = 0; level < 60; level++) {
+            shared = List.of(shared, shared);
+        }
+        Map<String, Object> data = Map.of("name", shared);
+
+        var found = assertTimeoutPreemptively(Duration.ofSeconds(30), () -> schema.personalFields(data));
+
+        assertEquals(List.of(), found, "it holds nothing");
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-21, GDR-NFR-3: an exception for a marked value the data model does not know names no value")
     void exceptionNamesNoValue() {
         var schema = schema("{ \"properties\": { \"name\": " + MARK + " } }");
@@ -317,6 +341,18 @@ class PersonalDataTest {
                         entered + ", \"m\": { \"allOf\": [ { \"additionalProperties\": " + MARK
                                 + " }, { \"patternProperties\": { \"^t_\": { \"format\": \"gdr-tag\" } } } ] }",
                         PATH + ": /properties/m/allOf/1/patternProperties/*" + tag),
+                Arguments.of("the keys two patterns may both match",
+                        entered + ", \"m\": { \"patternProperties\": { \"^a\": { \"format\": \"gdr-tag\" }, \"b$\": "
+                                + MARK + " } }",
+                        PATH + ": /properties/m/patternProperties/*" + tag),
+                Arguments.of("the keys two patterns of the same beginning may both match, in two schemas",
+                        entered + ", \"m\": { \"allOf\": [ { \"patternProperties\": { \"^ab?\": " + MARK
+                                + " } }, { \"patternProperties\": { \"^ac\": { \"format\": \"gdr-tag\" } } } ] }",
+                        PATH + ": /properties/m/allOf/1/patternProperties/*" + tag),
+                Arguments.of("the keys an alternative of a pattern may match",
+                        entered + ", \"m\": { \"patternProperties\": { \"^t_\": { \"format\": \"gdr-tag\" }, \"^p_|t_\": "
+                                + MARK + " } }",
+                        PATH + ": /properties/m/patternProperties/*" + tag),
                 Arguments.of("an item no schema names, behind a leading one",
                         entered + ", \"l\": { \"allOf\": [ { \"prefixItems\": [ {} ] } ], \"unevaluatedItems\":"
                                 + " { \"gdr-personal\": true, \"format\": \"gdr-tag\" } }",
@@ -351,19 +387,13 @@ class PersonalDataTest {
                 + MARK + " } }");
         var others = definition(entered + "{ \"patternProperties\": { \"^t_\": { \"format\": \"gdr-tag\" } },"
                 + " \"additionalProperties\": " + MARK + " }");
-        var evaluated = definition(entered + "{ \"allOf\": [ { \"additionalProperties\": { \"format\": \"gdr-tag\" } } ],"
-                + " \"unevaluatedProperties\": " + MARK + " }");
-        var branch = definition(entered + "{ \"allOf\": [ { \"unevaluatedProperties\": { \"format\": \"gdr-tag\" } } ],"
-                + " \"unevaluatedProperties\": " + MARK + " }");
-        var items = definition(entered + "{ \"allOf\": [ { \"unevaluatedItems\": { \"format\": \"gdr-tag\" } } ],"
-                + " \"unevaluatedItems\": " + MARK + " }");
+        var evaluated = definition(entered + "{ \"allOf\": [ { \"patternProperties\": { \"^t_\": { \"format\": \"gdr-tag\" }"
+                + " } } ], \"unevaluatedProperties\": " + MARK + " }");
 
         assertAll(
                 () -> assertTrue(patterns.isOk(), () -> "two patterns: " + patterns.detail()),
                 () -> assertTrue(others.isOk(), () -> "the keys no pattern selects: " + others.detail()),
-                () -> assertTrue(evaluated.isOk(), () -> "nothing is left unevaluated: " + evaluated.detail()),
-                () -> assertTrue(branch.isOk(), () -> "the branch evaluates every key: " + branch.detail()),
-                () -> assertTrue(items.isOk(), () -> "the branch evaluates every item: " + items.detail()));
+                () -> assertTrue(evaluated.isOk(), () -> "the keys the branch leaves: " + evaluated.detail()));
     }
 
     @Test

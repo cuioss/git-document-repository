@@ -54,7 +54,9 @@ import org.jspecify.annotations.Nullable;
  * Where only a validation tells whether a schema applies, a branch of {@code anyOf} or {@code oneOf}, a conditional, a
  * dependent schema or {@code contains}, the schema counts as applied: a value is counted rather than left out.
  * {@code not}, {@code propertyNames}, {@code contentSchema} and {@code additionalItems} describe no field of the data
- * and are not followed; {@link SchemaChecks} refuses a mark that only they reach.
+ * and are not followed, and neither is {@code unevaluatedProperties} beside {@code additionalProperties} or
+ * {@code unevaluatedItems} beside {@code items}, to which no property and no item is left; {@link SchemaChecks} refuses
+ * a mark that only they reach.
  * <p>
  * A location is named by a JSON Pointer that holds declared names and positions only. A key that neither {@code
  * properties} nor {@code required} of an applied schema names, one of a free-form map for example, is data of the
@@ -123,7 +125,7 @@ final class SchemaFields {
     private void visit(@Nullable Object value, List<Map<?, ?>> applied, Location location, boolean tagged,
             Set<String> personal, List<String> tags) {
         if (applied.stream().anyMatch(SchemaFields::isMarked)) {
-            if (holdsValue(value)) {
+            if (holdsValue(value, FormSchema.identitySet())) {
                 personal.add(location.pointer());
             }
             return;
@@ -148,13 +150,17 @@ final class SchemaFields {
     /**
      * Whether a value holds something: {@code null}, an empty text, and an object or a list that holds nothing else
      * hold no value, so a field an application cleared that way is not found again.
+     *
+     * @param value the value
+     * @param seen  the objects and lists looked at, compared by identity: one met again held nothing, since a value
+     *              that holds something ends the walk, so a shared one costs one look and not one per path to it
      */
-    private static boolean holdsValue(@Nullable Object value) {
+    private static boolean holdsValue(@Nullable Object value, Set<Object> seen) {
         if (value instanceof Map<?, ?> object) {
-            return object.values().stream().anyMatch(SchemaFields::holdsValue);
+            return seen.add(object) && object.values().stream().anyMatch(held -> holdsValue(held, seen));
         }
         if (value instanceof List<?> items) {
-            return items.stream().anyMatch(SchemaFields::holdsValue);
+            return seen.add(items) && items.stream().anyMatch(item -> holdsValue(item, seen));
         }
         return value != null && !"".equals(value);
     }
@@ -211,11 +217,10 @@ final class SchemaFields {
      * that a schema applied to it, or to a value that holds it, marks as personal data.
      * <p>
      * The walk follows pairs of schemas that apply to the same value, one towards a mark and one towards a tag field,
-     * so its cost is bounded by the pairs of schemas of the file. The keys a free-form map may hold are not known here:
-     * a pattern is combined with the same pattern and with {@code additionalProperties} and
-     * {@code unevaluatedProperties} of another schema, also when that schema selects every key the pattern matches; two
-     * different patterns are not combined, since nothing tells whether a key matches both. {@link #find} never reads a
-     * tag of a marked value, also there.
+     * so its cost is bounded by the pairs of schemas of the file. The keys a free-form map may hold are not known here.
+     * A pattern is combined with {@code additionalProperties} and {@code unevaluatedProperties} of another schema, also
+     * when that schema selects every key the pattern matches. Two patterns are combined unless the literal texts they
+     * start with show that no key matches both. {@link #find} never reads a tag of a marked value.
      *
      * @param root the root of the schema file
      * @return the schema object that declares the format, or empty
@@ -225,10 +230,7 @@ final class SchemaFields {
         Set<Key> seen = new HashSet<>();
         pending.add(new Pair(root, root, false));
         while (!pending.isEmpty()) {
-            Pair pair = pending.remove();
-            if (pair.marking() != null && isMarked(pair.marking())) {
-                pair = new Pair(null, pair.tag(), pair.item());
-            }
+            Pair pair = pending.remove().covered();
             if (seen.add(pair.key(resources))) {
                 if (pair.marking() == null && (pair.item() || isTagField(pair.tag()))) {
                     return Optional.of(pair.tag());
@@ -270,23 +272,29 @@ final class SchemaFields {
 
     /**
      * The ways from a value to one below it that the schemas tell apart, each as the function from a schema to those it
-     * applies there: every declared property, every pattern, the other keys, every leading item and the items after.
+     * applies there: every declared property, every pattern, every two patterns one key may match, the other keys, every leading item and the items after.
      */
     private List<UnaryOperator<List<Map<?, ?>>>> below(List<Map<?, ?>> schemas) {
         Set<String> names = new LinkedHashSet<>();
-        Set<Object> patterns = new LinkedHashSet<>();
+        Set<String> matched = new LinkedHashSet<>();
         for (Map<?, ?> schema : schemas) {
             if (schema.get(PROPERTIES) instanceof Map<?, ?> named) {
                 named.keySet().forEach(name -> names.add((String) name));
             }
             if (schema.get(PATTERN_PROPERTIES) instanceof Map<?, ?> byPattern) {
-                patterns.addAll(byPattern.keySet());
+                byPattern.keySet().forEach(pattern -> matched.add((String) pattern));
             }
         }
         List<UnaryOperator<List<Map<?, ?>>>> ways = new ArrayList<>();
         names.forEach(name -> ways.add(applied -> ofProperty(applied, name)));
-        patterns.forEach(pattern -> ways.add(applied -> ofUndeclared(applied, pattern)));
-        ways.add(applied -> ofUndeclared(applied, null));
+        ways.add(applied -> ofUndeclared(applied, List.of()));
+        List<String> patterns = List.copyOf(matched);
+        for (int index = 0; index < patterns.size(); index++) {
+            String pattern = patterns.get(index);
+            ways.add(applied -> ofUndeclared(applied, List.of(pattern)));
+            patterns.subList(index + 1, patterns.size()).stream().filter(other -> mayMatchOneKey(pattern, other))
+                    .forEach(other -> ways.add(applied -> ofUndeclared(applied, List.of(pattern, other))));
+        }
         for (int index = 0; index <= leadingItems(schemas); index++) {
             int position = index;
             ways.add(applied -> ofItem(applied, position));
@@ -301,30 +309,66 @@ final class SchemaFields {
     }
 
     /**
-     * The schemas the given ones apply to a property no {@code properties} names, known by a pattern it matches or, for
-     * {@code null}, by none.
+     * The schemas the given ones apply to a property no {@code properties} names, known by the patterns it matches.
+     *
+     * @param applied  the schemas
+     * @param patterns the patterns the property matches, empty for one that matches none
      */
-    private List<Map<?, ?>> ofUndeclared(List<Map<?, ?>> applied, @Nullable Object pattern) {
+    private List<Map<?, ?>> ofUndeclared(List<Map<?, ?>> applied, List<String> patterns) {
         List<Map<?, ?>> found = new ArrayList<>();
         for (Map<?, ?> schema : applied) {
-            if (hasPattern(schema, pattern)) {
-                FormSchema.addSchema(found, ((Map<?, ?>) Objects.requireNonNull(schema.get(PATTERN_PROPERTIES)))
-                        .get(pattern));
-            } else {
+            List<Object> selected = selectedBy(schema, patterns);
+            selected.forEach(below -> FormSchema.addSchema(found, below));
+            if (selected.isEmpty()) {
                 FormSchema.addSchema(found, schema.get(ADDITIONAL_PROPERTIES));
             }
-            if (schema.get(UNEVALUATED_PROPERTIES) instanceof Map<?, ?> rest && certain(schema).stream()
-                    .noneMatch(own -> own.containsKey(ADDITIONAL_PROPERTIES) || hasPattern(own, pattern)
-                            || own != schema && own.containsKey(UNEVALUATED_PROPERTIES))) {
+            if (schema.get(UNEVALUATED_PROPERTIES) instanceof Map<?, ?> rest && leavesProperties(schema)
+                    && certain(schema).stream().allMatch(own -> selectedBy(own, patterns).isEmpty())) {
                 found.add(rest);
             }
         }
         return found;
     }
 
-    private static boolean hasPattern(Map<?, ?> schema, @Nullable Object pattern) {
-        return pattern != null && schema.get(PATTERN_PROPERTIES) instanceof Map<?, ?> byPattern
-                && byPattern.containsKey(pattern);
+    /** The schemas, boolean ones included, the patterns select in {@code patternProperties} of one schema. */
+    private static List<Object> selectedBy(Map<?, ?> schema, List<String> patterns) {
+        List<Object> selected = new ArrayList<>();
+        if (schema.get(PATTERN_PROPERTIES) instanceof Map<?, ?> byPattern) {
+            patterns.stream().filter(byPattern::containsKey)
+                    .forEach(pattern -> selected.add(Objects.requireNonNull(byPattern.get(pattern))));
+        }
+        return selected;
+    }
+
+    /**
+     * Whether one key may match both patterns: no unless both start with a literal text and neither text starts with
+     * the other.
+     */
+    private static boolean mayMatchOneKey(String pattern, String other) {
+        String start = literalStart(pattern);
+        String otherStart = literalStart(other);
+        return start.startsWith(otherStart) || otherStart.startsWith(start);
+    }
+
+    /**
+     * The text every key a pattern matches starts with: the letters, digits, {@code _} and {@code -} after a leading
+     * {@code ^}, without the last one when a quantifier may leave it out. Empty for a pattern with an alternative and
+     * for one that starts otherwise.
+     */
+    private static String literalStart(String pattern) {
+        if (!pattern.startsWith("^") || pattern.contains("|")) {
+            return "";
+        }
+        int end = 1;
+        while (end < pattern.length() && isLiteral(pattern.charAt(end))) {
+            end++;
+        }
+        boolean mayBeLeftOut = end > 1 && end < pattern.length() && "?*{".indexOf(pattern.charAt(end)) >= 0;
+        return pattern.substring(1, mayBeLeftOut ? end - 1 : end);
+    }
+
+    private static boolean isLiteral(char character) {
+        return Character.isLetterOrDigit(character) || character == '_' || character == '-';
     }
 
     /**
@@ -345,8 +389,9 @@ final class SchemaFields {
 
     /**
      * A mark that no field of the data can be found by: it stands in a schema that only a keyword reaches which
-     * describes no field ({@code not}, {@code propertyNames}, {@code contentSchema}, {@code additionalItems}). A schema
-     * nothing applies, such as an unused entry of {@code $defs}, is no such schema.
+     * describes no field ({@code not}, {@code propertyNames}, {@code contentSchema}, {@code additionalItems}), or below
+     * {@code unevaluatedProperties} or {@code unevaluatedItems} of a schema that leaves no property or no item to it. A
+     * schema nothing applies, such as an unused entry of {@code $defs}, is no such schema.
      *
      * @param root the root of the schema file
      * @return whether the file holds such a mark
@@ -369,7 +414,9 @@ final class SchemaFields {
                 continue;
             }
             schema.forEach((keyword, value) -> {
-                boolean field = IN_PLACE.contains(keyword) || DESCENDING.contains(keyword);
+                boolean field = IN_PLACE.contains(keyword) || DESCENDING.contains(keyword)
+                        && (!UNEVALUATED_PROPERTIES.equals(keyword) || leavesProperties(schema))
+                        && (!UNEVALUATED_ITEMS.equals(keyword) || leavesItems(schema));
                 if (field || everyKeyword && !SchemaChecks.DEFINITIONS.contains(keyword)) {
                     FormSchema.subSchemas(keyword, value).forEach(pending::push);
                 }
@@ -477,9 +524,8 @@ final class SchemaFields {
 
     /** Whether the schema, or one it applies through {@code allOf} or a reference, selects the property for certain. */
     private boolean evaluatesProperty(Map<?, ?> schema, String name) {
-        return certain(schema).stream()
-                .anyMatch(own -> own.containsKey(ADDITIONAL_PROPERTIES) || addSelected(own, name, new ArrayList<>())
-                        || own != schema && own.containsKey(UNEVALUATED_PROPERTIES));
+        return !leavesProperties(schema)
+                || certain(schema).stream().anyMatch(own -> addSelected(own, name, new ArrayList<>()));
     }
 
     /** The schemas the given ones apply to an item of the value. */
@@ -501,9 +547,23 @@ final class SchemaFields {
 
     /** Whether the schema, or one it applies through {@code allOf} or a reference, selects the item for certain. */
     private boolean evaluatesItem(Map<?, ?> schema, int index) {
+        return !leavesItems(schema) || certain(schema).stream().anyMatch(own -> index < leading(own).size());
+    }
+
+    /** Whether a schema leaves properties to its {@code unevaluatedProperties}. */
+    private boolean leavesProperties(Map<?, ?> schema) {
+        return leaves(schema, ADDITIONAL_PROPERTIES, UNEVALUATED_PROPERTIES);
+    }
+
+    /** Whether a schema leaves items to its {@code unevaluatedItems}. */
+    private boolean leavesItems(Map<?, ?> schema) {
+        return leaves(schema, ITEMS, UNEVALUATED_ITEMS);
+    }
+
+    /** Whether neither the schema nor one it applies for certain takes every value that is left. */
+    private boolean leaves(Map<?, ?> schema, String rest, String unevaluated) {
         return certain(schema).stream()
-                .anyMatch(own -> own.containsKey(ITEMS) || index < leading(own).size()
-                        || own != schema && own.containsKey(UNEVALUATED_ITEMS));
+                .noneMatch(own -> own.containsKey(rest) || own != schema && own.containsKey(unevaluated));
     }
 
     /**
@@ -537,6 +597,11 @@ final class SchemaFields {
      * @param item    whether the value is an item of the list {@code tag} declares a tag field
      */
     private record Pair(@Nullable Map<?, ?> marking, Map<?, ?> tag, boolean item) {
+
+        /** The pair itself, or without the schema towards a mark when that schema is the mark. */
+        Pair covered() {
+            return marking != null && isMarked(marking) ? new Pair(null, tag, item) : this;
+        }
 
         /** What tells two pairs apart, by the pointers of the schemas, since equal schemas may stand twice. */
         Key key(SchemaResources resources) {

@@ -1326,7 +1326,9 @@ another writer's change on the tip. Its inputs:
 * TIP: the decoded file on the attempt's tip;
 * DRAFT: the file the draft stages, with the new state;
 * BASE: the file at the commit the changes of the draft count from (`CloneReader.startCommit`), in the bare clone, read
-  once before the save. The store counts the changes a save applies the same way
+  on every attempt, within the save. The save holds the lock of the draft, so no other save of the same draft applies
+  changes between the read and the merge, and a value it applied is no change of this one
+  (`StateRightOnDraftContentTest#overlappingSaveOfTheSameDraft`). The store counts the changes a save applies the same way
   (xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]):
 ** the draft commit a former save applied, the applied-draft reference below `refs/applied/`, when the draft descends
    from it. A save keeps a draft its author wrote again meanwhile; what that save applied is no change any more, and a
@@ -1435,7 +1437,8 @@ is thus no changed content, and one that takes saved content back is. While the 
 entry, there is no saved content to repeat: every file of the draft is compared with an empty directory. So a draft kept
 under the ULID of an entry a save has numbered asks for the right, although the call then ends as `MALFORMED`, since the
 entry is under its number. The files that differ come from `RepositoryReader.changes` of `git-core`
-(`CloneReader.changes`), and only when one lies in the directory is its content compared. The package-private `ContentChange` counts a difference as changed content unless it is what the library writes itself:
+(`CloneReader.changes`), and only when one lies in the directory is its content compared. The package-private `ContentChange` counts a difference as
+changed content unless it is what the library writes itself:
 `gdr.kind` and `gdr.state` of `document.yaml`, the `gdr.completion` of the part of a stage, and the generated output
 of a kind with a template. The part of a stage that an operation creates with its completion alone is no content
 either; in a part no stage of the workflow owns, `gdr.completion` is content like every other key. A file added,
@@ -1550,7 +1553,8 @@ Tests: `OperationTrailerTest`; in `git-store`, `IdentityTrailersTest`.
 
 === Result
 
-The draft written before a save stays when the save does not succeed, as every draft of the user does. The result is
+The draft written before a save stays when the save does not succeed, as every draft of the user does. After
+`NOTHING_RECORDED` it is settled: the store found nothing in it that the branch lacks. The result is
 the sealed `DocumentTransitions.Result`, which carries its findings as data, as `SaveResult` and `ValidationResult` do:
 
 [cols="1,4",options="header"]
@@ -2410,10 +2414,12 @@ The refusals, in this order:
   the index it began with.
 . A criterion that is malformed or unknown is `MALFORMED`, the detail naming its position and never its value: a
   `kind` the search was not built for, a `state` no searched kind has, a stage of `openStages` no searched kind
-  declares, `personalData` when no searched kind marks a field, and a tag criterion (`tags.allOf[0]`) that is no reference, names no tag catalog applying to documents or
-  names no entry of its catalog. A tag criterion of a catalog the resolver cannot read is `UNAVAILABLE`.
-. A document of a searched kind that cannot be decoded is `MALFORMED` for the whole search, whether or not it would
-  match: `documents: <collection>/<id>: the file cannot be read`. No partial list is returned. Data that can be decoded
+  declares, `personalData` when no searched kind marks a field, and a tag criterion (`tags.allOf[0]`) that is no
+  reference, names no tag catalog applying to documents or names no entry of its catalog. A tag criterion of a catalog the resolver cannot read is `UNAVAILABLE`.
+. A document of a searched kind that cannot be read as one of its kind is `MALFORMED` for the whole search, whether or not
+  it would match: `documents: <collection>/<id>: the file cannot be read`. That is a file or a part that cannot be
+  decoded, a reserved key `gdr` that is no mapping or holds a state that is no string, and a file that records another
+  kind. No partial list is returned. Data that can be decoded
   and do not match the schema end no search.
 . For a search with `dueAtOrBefore`, a state history that cannot be read from the clone is `UNAVAILABLE`, never the
   Git outcome. An earlier version of the file that cannot be decoded is the `MALFORMED` of the third case.
@@ -3223,8 +3229,10 @@ Source: `DocumentSearchTest.MARKED_SCHEMA`, shortened. The mark may stand on any
 depth, and covers everything below it; at the root it covers the whole document. `false` marks nothing.
 
 *Parse.* `FormSchema.parse` refuses as the passed-on `MALFORMED` (`SchemaChecks`) a value that is no boolean
-(`gdr-personal: not a boolean`), and a mark only `not`, `propertyNames`, `contentSchema` or `additionalItems` reaches.
-None of the four describes a field of the data, so such a mark would change nothing and say nothing.
+(`gdr-personal: not a boolean`), and a mark that marks no field (`gdr-personal: on a schema that marks no
+field`): only `not`, `propertyNames`, `contentSchema` or `additionalItems` reaches it, or it stands in
+`unevaluatedProperties` beside `additionalProperties` or in `unevaluatedItems` beside `items`, to which nothing is left.
+Such a mark would change nothing and say nothing.
 
 *What `FormSchema` answers.*
 
@@ -3270,10 +3278,11 @@ holds the key: a number in `phones` is named `/phones`, and the empty pointer is
 ** a tag field: `<schema file>: <pointer>: a tag field marked with gdr-personal, whose value the index would hold`, the
    pointer naming the schema that declares the format. A mark on an object that holds a tag field covers the tag and is
    refused as well. The check follows pairs of schemas that apply to the same value, one towards a mark and one towards
-   a tag field, so its cost is bounded by the pairs of schemas of the file. Two different keys of `patternProperties`
-   are not combined, since nothing tells whether a key of the data matches both; a tag of a value both select is still
-   no tag of the index entry. A pattern is combined with the `additionalProperties` of another schema even when that
-   schema selects every key the pattern matches, so such a schema is refused although mark and tag never meet.
+   a tag field, so its cost is bounded by the pairs of schemas of the file. Two patterns of
+   `patternProperties`, one with the mark and one with the format, are refused unless the literal texts they start with
+   show that no key matches both, as `^t_` and `^p_` do. A pattern is combined with the `additionalProperties` of another schema even when that
+   schema selects every key the pattern matches. So a schema can be refused although mark and tag never meet; declare the
+   names in `properties` then.
 +
 The `met-by` field of a deadline may be marked: the index holds only whether it has a value.
 * *The listing.* `ListDocuments` prints `-` for a marked name, also with `--names` (<<GDR-FORMS-16>>).

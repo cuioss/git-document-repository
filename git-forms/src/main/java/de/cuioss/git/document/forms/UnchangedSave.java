@@ -81,7 +81,7 @@ final class UnchangedSave {
      */
     Result verifySaved(TransitionCall call, String commitId, SaveReceipt receipt) {
         SaveStep.Attempt view = context.reader().savedCommit(commitId);
-        var check = context.step(call, Map.of());
+        var check = context.step(call, () -> FormsResult.ok(Map.of()));
         SaveStep.Outcome outcome;
         List<GitTreeEdit> stale = List.of();
         try {
@@ -123,7 +123,9 @@ final class UnchangedSave {
         if (!drafted.isOk()) {
             return TransitionOutcomes.passOn(drafted);
         }
-        var step = context.step(call, Objects.requireNonNull(saved.value(), "the verification decoded the saved file"));
+        FormsResult<Map<String, @Nullable Object>> base = FormsResult.ok(
+                Objects.requireNonNull(saved.value(), "the verification decoded the saved file"));
+        var step = context.step(call, () -> base);
         var rewriteReceipt = new SaveReceipt();
         SaveResult result;
         try {

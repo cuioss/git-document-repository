@@ -106,6 +106,7 @@ final class TransitionSave {
             return TransitionOutcomes.passOn(draftRef);
         }
         String draft = Objects.requireNonNull(draftRef.value());
+        // read here only to end the call before its draft is written; the step reads the base of each attempt
         FormsResult<Map<String, @Nullable Object>> base;
         try {
             base = staging.base(draft, call.key(), call.documentPath());
@@ -127,7 +128,7 @@ final class TransitionSave {
         TransitionStep step;
         SaveResult saved;
         try (var restoreGuard = new DraftRestoreGuard(call, drafted)) {
-            step = context.step(call, Objects.requireNonNull(base.value()));
+            step = context.step(call, () -> staging.base(draft, call.key(), call.documentPath()));
             step.recordAllocationsIn(receipt, call.key());
             saved = writer.save(call.caller(), call.commitAttestation(), call.key(),
                     call.change().expectedBlobIds(), call.change().message(), step, receipt);
@@ -301,7 +302,7 @@ final class TransitionSave {
      * @return {@code null} when the tip passes the checks; otherwise the result that ends the transition
      */
     private @Nullable Result checkResumed(TransitionCall call, String tipCommitId) {
-        TransitionStep check = context.step(call, Map.of());
+        TransitionStep check = context.step(call, () -> FormsResult.ok(Map.of()));
         try {
             if (check.checkSaved(context.reader().savedCommit(tipCommitId)) instanceof SaveStep.Edits) {
                 return null;

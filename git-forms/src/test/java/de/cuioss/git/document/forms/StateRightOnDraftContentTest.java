@@ -466,6 +466,49 @@ class StateRightOnDraftContentTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-FORMS-5: a value another save of the same draft applied meanwhile does not undo a later change of"
+            + " another writer")
+    void overlappingSaveOfTheSameDraft(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        var during = new DuringSave();
+        var caller = TestPersons.caller("p-overlapping");
+        var changed = new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                DocumentTransitionsTest.data("Changed", "owner", "review"));
+        var newer = new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                DocumentTransitionsTest.data("Changed", "another owner", "review"));
+        try (var fixture = DocumentTransitionsTest.openChecked(temp, remote,
+                     DocumentTransitionsTest.perDocumentDefinition(
+                             IntegrityFixtures.workflow(IntegrityFixtures.WORKFLOW)),
+                     during, DocumentTransitionsTest.VERIFY_EVERY, new Recording(Map.of()))) {
+            IntegrityFixtures.submitted(fixture, key);
+            // the call has written its draft and looks its caller up for the save: another call of the same caller
+            // saves that draft and keeps a newer one, then another writer changes the saved field
+            TestPersons.beforeLookup(caller, 2, () -> {
+                during.action.set(() -> autosave(fixture, caller, key, newer));
+                performed(IntegrityFixtures.perform(fixture, caller, key, "note"));
+                Map<String, byte[]> files = new LinkedHashMap<>();
+                DocumentTransitionsTest.files(remote.repository(), target)
+                        .forEach((path, content) -> files.put(path, bytes(content)));
+                files.put(directory(key) + DocumentLayout.DOCUMENT_FILE,
+                        DocumentTransitionsTest.data("Title of another writer", "owner", "review"));
+                DocumentTransitionsTest.commit(remote.repository(), target, files,
+                        Objects.requireNonNull(tip(remote.repository(), target)));
+            });
+
+            performed(fixture.perform(caller, ATTESTATION, key, "note", List.of(changed)));
+
+            var saved = DocumentTransitionsTest.decoded(remote, target, key);
+            assertAll(
+                    () -> assertEquals("Title of another writer", saved.get("title"), "the later value stays"),
+                    () -> assertEquals("another owner", saved.get("owner"), "the new content of the draft is saved"));
+        } finally {
+            TestPersons.forget(caller);
+        }
+    }
+
     /** The files of a seeded document under the directory of another key, in a state. */
     private static Map<String, byte[]> moved(LocalRemote remote, DocumentKey from, DocumentKey to, String state) {
         Map<String, byte[]> files = new LinkedHashMap<>();

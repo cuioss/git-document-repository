@@ -57,7 +57,7 @@ xref:../requirements/git-forms.adoc#GDR-FORMS-21[GDR-FORMS-21]).
   index, and the application reads it from the document.
 * *The search finds it.* The document search answers every document that holds a value in a marked field and names the
   fields, never a value. It finds them from the structure of the schema, so a document that no longer matches its schema
-  is answered too; it fails only for a document that cannot be decoded.
+  is answered too; it fails only for a document that cannot be read as one of its kind.
 * *The index holds no marked value.* A mark on a field whose value the index needs, a deadline field or a tag field, is
   refused when the kind is loaded.
 

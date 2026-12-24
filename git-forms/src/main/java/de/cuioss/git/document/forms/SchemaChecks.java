@@ -76,9 +76,11 @@ final class SchemaChecks {
     /** The reason of a schema that marks more than one property as the name field. */
     static final String SECOND_TITLE = FormSchema.TITLE + ": on more than one property";
 
-    /** The problem of {@value FormSchema#PERSONAL} in a schema only a keyword applies that describes no field. */
-    static final String MARKS_NO_FIELD = FormSchema.PERSONAL
-            + ": only below not, propertyNames, contentSchema or additionalItems, where it marks no field";
+    /**
+     * The problem of {@value FormSchema#PERSONAL} where it marks no field: in a schema that only a keyword applies which
+     * describes no field, or for the properties or items a schema leaves unevaluated although it leaves none.
+     */
+    static final String MARKS_NO_FIELD = FormSchema.PERSONAL + ": on a schema that marks no field";
 
     private static final String NOT_A_BOOLEAN = ": not a boolean";
 

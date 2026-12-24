@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -136,7 +137,7 @@ final class TransitionStep implements SaveStep {
     private final PersonDirectory persons;
     private final String unit;
     private final String documentPath;
-    private final Map<String, @Nullable Object> base;
+    private final Supplier<FormsResult<Map<String, @Nullable Object>>> base;
     private final @Nullable Allocation allocation;
     private final @Nullable StageChecks stageChecks;
     private final TransitionGuards.OfCall guarded;
@@ -159,7 +160,9 @@ final class TransitionStep implements SaveStep {
      * @param unit        the ULID of the document, the running number of the entry, or the ULID of the draft of a new
      *                     entry
      * @param documentPath the path of {@value DocumentLayout#DOCUMENT_FILE} of {@code unit}
-     * @param base         the decoded file the draft started from, empty when there was none (see {@link StateMerge})
+     * @param base         reads the decoded file the draft started from, empty when there was none (see
+     *                     {@link StateMerge}); asked on every attempt, within the save, which holds the lock of the
+     *                     draft, so it belongs to the draft the save applies
      * @param allocation   the layout and numbering of a numbered kind when {@code unit} is the ULID of a new entry,
      *                     which receives its running number on every attempt; {@code null} otherwise
      * @param stageChecks  the stage checks of the save for a kind whose workflow declares stages, with the stage
@@ -171,7 +174,7 @@ final class TransitionStep implements SaveStep {
     @SuppressWarnings("java:S107")
     TransitionStep(TransitionGuards.OfCall guarded, Definition definition, OutputCheck output,
             LinkTargets links, PersonDirectory persons, String unit, String documentPath,
-            Map<String, @Nullable Object> base, @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
+            Supplier<FormsResult<Map<String, @Nullable Object>>> base, @Nullable Allocation allocation, @Nullable StageChecks stageChecks) {
         this.guarded = guarded;
         this.transition = guarded.transition();
         this.kind = definition.kind().id();
@@ -449,8 +452,21 @@ final class TransitionStep implements SaveStep {
             }
             tip = decoded.value();
         }
-        return FormsResult.ok(codec.encode(StateMerge.merge(tip, Objects.requireNonNull(draft.value()), base, kind,
-                transition.to())));
+        FormsResult<Map<String, @Nullable Object>> started = started();
+        if (!started.isOk()) {
+            return new FormsResult<>(started.outcome(), null, started.detail());
+        }
+        return FormsResult.ok(codec.encode(StateMerge.merge(tip, Objects.requireNonNull(draft.value()),
+                Objects.requireNonNull(started.value()), kind, transition.to())));
+    }
+
+    /** The base of the merge; an I/O failure while reading the clone is the failure the rules of an attempt answer. */
+    private FormsResult<Map<String, @Nullable Object>> started() {
+        try {
+            return base.get();
+        } catch (CloneReader.ReadFailure e) {
+            return TransitionGuards.readFailed(e).result();
+        }
     }
 
     /**

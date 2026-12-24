@@ -38,9 +38,11 @@ when a person asks for erasure
 * *A schema without a mark means "not stated"*, not "holds no personal data". There is no option of the store for it.
 * *A document that no longer matches its schema stays searchable.* Marked fields and tag fields are found from the
   structure of the schema, not from a successful validation. A search fails only for a document that cannot be
-  decoded.
+  read as one of its kind: a file that cannot be decoded, one whose reserved key `gdr` is no mapping or holds a state
+  that is no string, and one that records another kind.
 * *A mark on a deadline field or a tag field is refused* when the definition of the kind is loaded, because the index
-  holds the values of both.
+  holds the values of both. That includes two entries of `patternProperties`, one with the mark and one with the format,
+  unless the literal texts the patterns start with show that no key matches both.
 
 Requirement: xref:../requirements/git-forms.adoc#GDR-FORMS-21[GDR-FORMS-21]. Concept:
 xref:../concepts/data-protection.adoc#_personal_data_in_a_document[Data Protection, Personal Data in a Document].
