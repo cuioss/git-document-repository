@@ -29,7 +29,7 @@ released together and consumed separately.
 | `git-core` | Hardened repositories, remote policy, commit and reference identity, results, transport, reading (snapshot, history, changes, merge base, blame), cache repository, in-core writing, compare-and-swap, in-core merge, notes; linked working trees, commit from a working tree of every change or of listed paths, working-tree status (package `worktrees`) | - |
 | `git-testing` | Generators and fixtures: local and in-memory repositories, a local remote | - |
 | `git-store` | Repository registry, typed configuration, codec interface, outcome list and result, service interfaces with provider selection, the search contract (`Finder`, tag criteria, person query, draft query); write path: reference layout, drafts, explicit save with lease and per-attempt step, conflicts and change detection, finalize into a version, draft expiry; read side: in-memory index with contributors, fetch and snapshots, post-commit listeners; signing and its verification; anchoring: checkpoints, proofs as notes, the provider `signed`, anchor verification | `git-core` |
-| `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers, tag fields, link fields restricted to named catalogs, the library index entry and the document search | `git-store` |
+| `git-forms` | Schema-driven documents: outcome list and result, log messages, kinds of documents as configuration, schema validation, data layout, YAML codec, template and generated output with its check, workflow with its transitions over the store mechanisms, stages within a document, one condition language, deadlines per state, identity verification per transition, typed links, running numbers, tag fields, link fields restricted to named catalogs, fields marked as personal data, the library index entry and the document search | `git-store` |
 | `git-timestamp` | The RFC 3161 anchor provider `rfc3161`: obtaining timestamp tokens from an external authority and verifying them against `timestamp.trust`, on an own DER/CMS reader and writer (optional) | `git-store` |
 | `git-directory` | Catalogs of roles, teams, communication types and application entries with texts per language, a declared order and display attributes, tag catalogs, tags on catalog entries, the catalog search; the person directory `git` with first login, contacts, profile image, unique initials, tags, periodic confirmation, erasure and prefilled entries, reference resolution and the person search (optional) | `git-forms` |
 | `git-messaging` | Message model, the call `send` with one report per recipient and type, channel SPI, mapping of communication types to channels, fallback along `messaging.fallback`, link from `messaging.link-template` (optional) | `git-store` |
@@ -165,7 +165,13 @@ which a schema may not declare (`MALFORMED`) and the validator never sees. Every
 `gdr.kind`; a file that records another kind than the kind of its collection is `MALFORMED`, naming neither
 (GDR-FORMS-15). The schema keyword `gdr-title` marks one top-level string property as the name field of a kind
 (`FormSchema.titleProperty()`, `DocumentEntry.name()`; a second mark, one elsewhere or a non-boolean is `MALFORMED`);
-no path, reference, commit message, log record or detail carries a name (GDR-FORMS-14). `Attachments` with
+no path, reference, commit message, log record or detail carries a name (GDR-FORMS-14). The keyword `gdr-personal`
+marks a field at any depth, with everything below it, as personal data (GDR-FORMS-21): `FormSchema.personalLocations()`
+answers the marks, `personalFields(data)` the fields of a document that hold a value. A marked name is in no listing and
+no index entry, a finding in a marked field names no key the schema does not declare, and `Definition.of` refuses a mark
+on a deadline field or a tag field. The package-private `SchemaFields` finds marked fields and tag fields from the
+structure of the schema, without a validation; where only a validation tells whether a schema applies, the value
+counts. `Attachments` with
 `Attachment` attaches a file of
 any type through `Binaries` of `git-store`, bounded by `store.binaries.max-size` or the lower `attachments.max-size`
 of the kind; its name, media type and size are `gdr.files.<ulid>`, and every save checks that entry and file belong
@@ -182,12 +188,14 @@ is no tag catalog applying to `documents`, an unknown entry, a further tag of a 
 (counted across the tag fields) and a newly assigned retired tag are `INVALID` at the field, never naming the value,
 and a catalog that cannot be read is passed on (GDR-FORMS-10). The keyword `gdr-catalogs` beside `gdr-link` restricts
 a link field to entries of the named catalogs, with the same rule for a retired target (GDR-FORMS-12).
-`DocumentEntry` is the one library index entry (state, name, stage status, deadline fields, tags), built by
+`DocumentEntry` is the one library index entry (state, name, stage status, deadline fields, tags, pointers of the
+fields that hold personal data), built by
 `DocumentIndex.contributor(definition)`; `DocumentIndex` is the `Finder` of the documents of one repository over
-`DocumentQuery` (kind, state, `TagCriteria`, `dueAtOrBefore`, open stages), in key order, or by earliest due instant
+`DocumentQuery` (kind, state, `TagCriteria`, `dueAtOrBefore`, open stages, `withPersonalData()`), in key order, or by earliest due instant
 and then key with each due deadline named. A stale index, an unreadable tag catalog and an unreadable state history
 are `UNAVAILABLE`; a malformed or unknown criterion is `MALFORMED` naming its position, and a document that cannot be
-decoded fails the whole search as `MALFORMED` naming its key (GDR-FORMS-11).
+decoded fails the whole search as `MALFORMED` naming its key; one that no longer matches its schema stays searchable
+(GDR-FORMS-11).
 Workflow: `Workflow`, `Condition`, `Deadlines`, `Stages`, `IdentityVerifier`, `AccessCheck`, `LinkTargets` and
 `CatalogResolver` for the link fields (each a `TypedLink` of `git-store`; a text of neither form is `INVALID` at its
 field), and `RunningNumbers`. One workflow file serves the library and the application (ADR 0016): a transition has an
@@ -203,7 +211,8 @@ and `detach`. Rules for every writer, each off unless declared and checked on ev
 `reopen-on-save: <state>` adds the transition `gdr-reopen` (`Workflow.REOPEN_ID`) for the first save of a finalized
 document (GDR-FORMS-18); `Change.reviewed(commitId)` binds a call to the commit its reviewer saw
 (`CHANGED_SINCE_REVIEW`, GDR-FORMS-19); `distinct-from` on a transition lists transitions and `editors` whose
-performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), and the main class
+performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), a listed transition on `save` that changes nothing is
+refused (`NOTHING_RECORDED`), and the main class
 `VerifyFourEyes [--since <commit>] <git-dir> <configuration-dir> <alias>` reports the versions that break it, by the
 workflow as configured when it runs. A deadline may be `field` with `offset` and carry `met-by`;
 `Deadlines.statuses` computes `OPEN`, `MET` or `MISSED` over the library index entry (GDR-FORMS-6); the documents
@@ -219,7 +228,7 @@ without a template is checked for nothing, and `VerifyOutput` is the one read th
 a `SaveReceipt`, which holds the commit, the version of a completed finalize and the key of an allocated running
 number also when a callback throws after the push; a callback that throws on the save before a finalize leaves the
 commit of that save and no version. The package-private `CloneReader` reads the clone through `RepositoryReader` of `git-core` and
-keeps no conversion of its own. Package-private helpers include `SchemaResources`, `EvaluatedLocations`, `LinkFields`,
+keeps no conversion of its own. Package-private helpers include `SchemaResources`, `SchemaFields`, `EvaluatedLocations`, `LinkFields`,
 `CatalogReferences`, `HeldFields`, `DocumentEntries`,
 `StateMerge`, `TransitionCall`, `TransitionGuards`, `VersionHistory`, `ContentChange` and `TransitionOutcomes`. Details: [`git-forms/README.adoc`](git-forms/README.adoc).
 

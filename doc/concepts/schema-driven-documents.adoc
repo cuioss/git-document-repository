@@ -207,9 +207,14 @@ xref:../requirements/git-forms.adoc#GDR-FORMS-11[GDR-FORMS-11]):
 * *Due deadlines* are answered by that search: which documents have a deadline due at or before an instant. Each match
   names the due deadlines and their due instants.
 * *A document it cannot decode* fails the whole search as `MALFORMED`, naming the document's key (owner, 2026-12-10).
-  So nobody takes a partial list for a complete one.
+  So nobody takes a partial list for a complete one. A document that no longer matches its schema stays searchable
+  (owner, 2026-12-24).
+* *Personal data* is a mark of the schema, `gdr-personal`. The same search answers the documents that hold a value in a
+  marked field and names the fields
+  (xref:data-protection.adoc#_personal_data_in_a_document[Data Protection, Personal Data in a Document]).
 * *The name* is the property a kind's schema marks with `gdr-title`
-  (xref:../requirements/git-forms.adoc#GDR-FORMS-14[GDR-FORMS-14]). A kind without it has none.
+  (xref:../requirements/git-forms.adoc#GDR-FORMS-14[GDR-FORMS-14]). A kind without it has none, and
+  the index keeps none that is marked as personal data.
 
 == Running Numbers
 

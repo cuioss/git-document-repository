@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -41,6 +42,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.IndexContributor;
@@ -72,7 +74,8 @@ import org.junit.jupiter.params.provider.MethodSource;
  * criterion is {@code MALFORMED} naming its position and never its value; a stale index, a tag catalog that cannot be
  * read and a state history that cannot be read are {@code UNAVAILABLE}; one document that cannot be decoded fails the
  * whole search as {@code MALFORMED} naming its key. A document tagged through a save is searched in
- * {@link CatalogFieldCheckTest}.
+ * {@link CatalogFieldCheckTest}. A document the current schema refuses stays searchable, and the documents that hold
+ * personal data are found with the pointers of the fields (GDR-FORMS-21).
  * <p>
  * The schema, the workflow, the catalogs and the instants are literals, being the contract; the keys are generated
  * ULIDs.
@@ -576,6 +579,35 @@ class DocumentSearchTest {
                     () -> assertTrue(hits.stream().allMatch(hit -> hit.entry().name() == null),
                             "a marked name is in no entry"),
                     () -> assertFalse(hits.toString().contains("/people"), "the text form names no field"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-21: an application clears the found fields with an ordinary save; the search answers the"
+            + " document no more, its output is regenerated, and the history keeps the earlier value")
+    void clearedField(@Remote LocalRemote remote) {
+        var key = written(remote, DocumentTransitionsTest.seedMain(remote),
+                "title: A person\nstatus: known\nphones:\n  Home: '1'\n");
+        var target = StoreReferences.target(key);
+        var before = Objects.requireNonNull(DocumentTransitionsTest.tip(remote.repository(), target));
+        try (var search = open(remote, new TestCatalogs(), List.of(markedItems()), Function.identity())) {
+            var found = value(search.find(DocumentQuery.all().withPersonalData())).getFirst();
+
+            var cleared = bytes("status: known\n");
+            var saved = search.fixture().perform(TestPersons.caller("p-author"), DocumentTransitionsTest.ATTESTATION,
+                    key, "finish", List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, cleared)));
+
+            var after = search.keys(DocumentQuery.all().withPersonalData());
+            var files = DocumentTransitionsTest.files(remote.repository(), target);
+            assertAll(
+                    () -> assertEquals(List.of("/title", "/phones"), found.entry().personalFields(), "found"),
+                    () -> assertEquals(FormsOutcome.OK, saved.outcome(), () -> "saved: " + saved.detail()),
+                    () -> assertEquals(List.of(), after, "no document holds a marked value any more"),
+                    () -> assertTrue(files.values().stream().noneMatch(text -> text.contains("A person")),
+                            "neither the data nor the generated output"),
+                    () -> assertTrue(new String(new CloneReader(search.fixture().bareClone()).readAt(before.name(),
+                            directory(key) + DocumentLayout.DOCUMENT_FILE).orElseThrow(), StandardCharsets.UTF_8)
+                            .contains("A person"), "the earlier commit keeps the value"));
         }
     }
 

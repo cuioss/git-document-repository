@@ -236,6 +236,9 @@ clients
 
 |xref:adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[0016]
 |Workflow features are defined by the application and placed by one rule
+
+|xref:adr/0017-A_schema_marks_personal_data_and_the_library_finds_the_marked_fields_and_clears_none.adoc[0017]
+|A schema marks personal data, and the library finds the marked fields and clears none
 |===
 
 [[_requirements]]

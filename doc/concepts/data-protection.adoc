@@ -28,7 +28,8 @@ anchor proof. Names therefore stay out of commits and documents, confined to the
 
 == Pseudonyms in Commits and Documents
 
-Commits and documents name no person; they hold pseudonyms, roles and ids.
+Commits and documents name no person; they hold pseudonyms, roles and ids. A kind of document that needs a field with
+personal data marks it (<<_personal_data_in_a_document>>).
 
 * *Commits*: the author is a random pseudonym (`p-<random>`), mapped to the person by the person directory.
 * *Roles* in documents (`owner: role:it-security-lead`), resolved by the directory (see
@@ -41,6 +42,40 @@ Commits and documents name no person; they hold pseudonyms, roles and ids.
 
 After an erasure a pseudonym resolves to the person's team and role, without a name (see <<_erasing_a_person>>), so
 references and responsibilities through roles stay understandable.
+
+== Personal Data in a Document
+
+A kind of document may need a field that holds personal data itself, such as the name of an external contact. Its schema
+marks the field with the keyword `gdr-personal`
+(xref:../adr/0017-A_schema_marks_personal_data_and_the_library_finds_the_marked_fields_and_clears_none.adoc[ADR-0017],
+xref:../requirements/git-forms.adoc#GDR-FORMS-21[GDR-FORMS-21]).
+
+*What the mark does:*
+
+* *The value stays in the document.* The library's listing, its index, its details, exceptions, log messages and commit
+  messages carry none. The name field of a kind may be marked too; the name is then missing from the listing and the
+  index, and the application reads it from the document.
+* *The search finds it.* The document search answers every document that holds a value in a marked field and names the
+  fields, never a value. It finds them from the structure of the schema, so a document that no longer matches its schema
+  is answered too; it fails only for a document that cannot be decoded.
+* *The index holds no marked value.* A mark on a field whose value the index needs, a deadline field or a tag field, is
+  refused when the kind is loaded.
+
+*What it cannot do:*
+
+* *It clears nothing.* The library only finds the fields. The application decides which of them an erasure request
+  concerns and clears them with an ordinary save.
+* *It does not know the person.* A marked field holds free text, so the search is not limited to one person: it answers
+  every document with a marked value, and the application reads the documents.
+* *The history keeps the earlier value.* A value cleared from a document stays in every earlier commit and version,
+  readable by anyone who may read the repository, until the repository is deleted after its retention period
+  (<<_repositories_per_confidentiality_and_retention_class>>). No rotation applies to a content repository.
+* *It covers the data of the schema only*: no narrative, no attached file or its name, and not the generated output,
+  which holds what its template prints until the next save regenerates it.
+* *No mark means "not stated"*, not "holds no personal data". The library cannot tell a schema without personal data
+  from one nobody has marked.
+* *It proves nothing.* The mark supports a control. Whether the processing is lawful, and whether every field with
+  personal data is marked, the operator answers.
 
 == The Person Directory
 
@@ -249,6 +284,7 @@ with a retention period. The concrete cut beyond the default is the application'
 * xref:../requirements/general.adoc#GDR-GEN-7[GDR-GEN-7] and xref:../requirements/general.adoc#GDR-GEN-8[GDR-GEN-8]
   -- the repositories of an installation and the rotation of `persons`.
 * xref:../requirements/git-directory.adoc#GDR-DIR-12[GDR-DIR-12] -- tags on persons.
+* xref:../requirements/git-forms.adoc#GDR-FORMS-21[GDR-FORMS-21] -- personal data marked in a schema.
 
 == Sources
 
