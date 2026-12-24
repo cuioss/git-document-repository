@@ -17,6 +17,7 @@ package de.cuioss.git.document.store;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -58,14 +59,16 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The sources of the index are the branches of the clone: {@code main}, holding the finalized documents of every
  * collection that has a contributor; every working branch {@code refs/heads/<collection>/<id>} of a per-document
- * collection, holding the one document {@code <collection>/<id>}; and every collection branch
- * {@code refs/heads/<collection>} of a numbered collection, holding its entries. A document is found by the path
+ * collection, holding the one document {@code <collection>/<id>}; every collection branch
+ * {@code refs/heads/<collection>} of a numbered collection, holding its entries; and every branch
+ * {@code refs/heads/<collection>/<key>} of a per-key collection, holding the files kept under its readable key. A
+ * per-key collection has no finalized state, so {@code main} holds none of it. A document is found by the path
  * convention of {@link DocumentPaths}; the counter file of a numbered collection is no document. Every other branch,
  * and every collection without a contributor, is not indexed.
  * <p>
  * The index is built when it is opened and refreshed after every fetch, save and finalize of its {@link StoreWriter},
  * once that operation released every lock of the store. A refresh reads the tips of the source branches and keeps a
- * source whose tip did not move and that holds no record of a failed document (below); for any other source indexed
+ * source whose tip did not move and that holds no failed document (below); for any other source indexed
  * before, it re-reads only the documents with a path changed between the indexed commit and the tip
  * ({@link RepositoryReader#changes}); a new source is read in full, and a source whose branch is gone is dropped. Only
  * when the changed paths cannot be read, for example because the indexed commit is no longer in the clone, the source
@@ -107,8 +110,10 @@ import org.jspecify.annotations.Nullable;
  * at which the document has other content than recorded: another path or blob id of any of its files, or no file at
  * all. It does so before it calls any contributor of that source, so also when another document of the source throws
  * in the same refresh. From then on the document is read like any other: its contributor is called whenever a refresh
- * finds it changed against the indexed commit, also when it changes back to the content it failed with. Every document
- * of a source whose branch is gone is no longer recorded. The limit of the rule: the document's entry stays at its
+ * finds it changed against the indexed commit, also when it changes back to the content it failed with. A document the
+ * index skipped at its indexed commit is read whatever changed: the published source names it, so its contributor is
+ * called again also when a refresh that another document ended dropped its record and the content the index skipped
+ * comes back. Every document of a source whose branch is gone is no longer recorded. The limit of the rule: the document's entry stays at its
  * previous content until its content changes or a retry completes, and the same content on another source, for example
  * after it is finalized onto {@code main}, is a new document on that source, for which the contributor is called once
  * more. Since every index is called, the first newly failing document of each index of the writer is recorded by one
@@ -321,8 +326,9 @@ public final class StoreIndex<E> implements AutoCloseable {
      * source, by source reference: a document among them whose contributor throws is no newly failing one, also when
      * a refresh dropped its record because its content changed and ended before it called the contributor for it. A
      * document enters with its record ({@link #recording}) and leaves when its source is published without a record of
-     * it: its contributor completed, the document or the branch of its source is gone, or it has the content the
-     * index holds ({@link #settle}). So the documents of a source whose branch is gone, whose records a refresh drops
+     * it: its contributor completed, the document or the branch of its source is gone, or it has the content its entry
+     * in the index was built from ({@link #settle}). A content the index skipped is no such content: its document is
+     * held by the published source ({@link Source#held()}) and read again. So the documents of a source whose branch is gone, whose records a refresh drops
      * before it calls any contributor, stay until a refresh publishes the index without that source. Read and written
      * only under the lock of the index, as {@link #failures}.
      */
@@ -506,7 +512,10 @@ public final class StoreIndex<E> implements AutoCloseable {
      * could not be read, a source could not be read and kept its previous entries, a contributor threw, or a move was
      * reported while the refresh ran. It is stale as well while it holds a document whose contributor threw, at the
      * entry that document had before or without an entry: a later refresh skips such a document and publishes the
-     * rest, so the index is complete but for that document. The answer becomes {@code false} again with the first
+     * rest, so the index is complete but for that document. It is stale, too, from the report of a move until the
+     * refresh that follows has published: a save, finalize or fetch marks every index of its writer before it calls the
+     * first one, so a search beside such an operation can find the index stale for a moment. The answer becomes
+     * {@code false} again with the first
      * refresh that reads every source and leaves no such document: after a failed refresh the next save, finalize or
      * fetch of the writer runs it, and a held document is read again when its source moves. A closed index no longer
      * follows its clone and stays stale.
@@ -628,7 +637,7 @@ public final class StoreIndex<E> implements AutoCloseable {
         }
         lock.lock();
         try {
-            var scope = new Scope(List.copyOf(collections.values()), null);
+            var scope = finalized();
             String commitId = read.commitId();
             // no failure record: a snapshot calls the contributor of every document, so it leaves none out silently
             return StoreResult.ok(new Snapshot<>(commitId, contribute(scope, files, (key, blobs) -> {
@@ -734,11 +743,11 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
-     * Puts one source into the next index: kept when its tip did not move and it holds no record of a failed document,
-     * else read again, so every record is compared with the commit the source is published at; a source that cannot be
-     * read keeps its previous entries, or stays out when it is new, is logged by its class and keeps the records of the
-     * retries its read accepted, whose entries it does not publish. A document recorded as
-     * failed with its current content at the commit the source is read at is skipped and keeps its previous entry,
+     * Puts one source into the next index: kept when its tip did not move, it has no record of a failed document and it
+     * was published without a held one ({@link Source#held()}), else read again, so every record is compared with the
+     * commit the source is published at; a source that cannot be read keeps its previous entries, or stays out when it
+     * is new, is logged by its class and keeps the records of the retries its read accepted, whose entries it does not
+     * publish. A document recorded as failed with its current content at the commit the source is read at is skipped and keeps its previous entry,
      * which leaves the source current; one recorded at another commit is passed to its contributor again. An
      * exception a contributor throws is not caught: its document is recorded and the exception leaves the refresh.
      *
@@ -747,7 +756,7 @@ public final class StoreIndex<E> implements AutoCloseable {
     private boolean refreshSource(String ref, Scope scope, ObjectId tip, Map<String, Source<E>> before,
             Map<String, Source<E>> next) {
         @Nullable Source<E> indexed = before.get(ref);
-        if (indexed != null && indexed.commit().equals(tip) && !failures.containsKey(ref)) {
+        if (indexed != null && indexed.commit().equals(tip) && indexed.held().isEmpty() && !failures.containsKey(ref)) {
             next.put(ref, indexed);
             return true;
         }
@@ -765,22 +774,40 @@ public final class StoreIndex<E> implements AutoCloseable {
         }
     }
 
-    /** The class of a source for the log, never its reference name: {@code main}, a collection or a working branch. */
-    private static String sourceClass(String ref) {
+    /**
+     * The class of a source for the log, never its reference name: {@code main}, a collection branch, the branch of a
+     * readable key or a working branch.
+     */
+    private String sourceClass(String ref) {
         if (StoreReferences.MAIN.equals(ref)) {
             return "main";
         }
-        return ref.indexOf('/', StoreReferences.HEADS.length()) < 0 ? "collection branch" : "working branch";
+        int slash = ref.indexOf('/', StoreReferences.HEADS.length());
+        if (slash < 0) {
+            return "collection branch";
+        }
+        @Nullable DocumentCollection collection = collections.get(ref.substring(StoreReferences.HEADS.length(), slash));
+        return collection != null && collection.kind() == DocumentCollection.Kind.PER_KEY ? "key branch"
+                : "working branch";
     }
 
     /**
-     * The scope of a branch: {@code main} holds every indexed collection, a collection branch of a numbered collection
-     * its entries, and a working branch of a per-document collection its one document; {@code null} for any other
-     * branch.
+     * The scope of {@code main} and of a snapshot: every indexed collection but the per-key ones, which have no
+     * finalized state (GDR-STORE-29).
+     */
+    private Scope finalized() {
+        return new Scope(collections.values().stream()
+                .filter(collection -> collection.kind() != DocumentCollection.Kind.PER_KEY).toList(), null, null);
+    }
+
+    /**
+     * The scope of a branch: {@code main} holds every indexed collection but the per-key ones, a collection branch of a
+     * numbered collection its entries, a working branch of a per-document collection its one document, and a branch of
+     * a per-key collection the files kept under its readable key; {@code null} for any other branch.
      */
     private @Nullable Scope scope(String ref) {
         if (StoreReferences.MAIN.equals(ref)) {
-            return new Scope(List.copyOf(collections.values()), null);
+            return finalized();
         }
         String rest = ref.substring(StoreReferences.HEADS.length());
         int slash = rest.indexOf('/');
@@ -789,13 +816,18 @@ public final class StoreIndex<E> implements AutoCloseable {
             return null;
         }
         if (slash < 0) {
-            return collection.kind() == DocumentCollection.Kind.NUMBERED ? new Scope(List.of(collection), null) : null;
+            return collection.kind() == DocumentCollection.Kind.NUMBERED ? new Scope(List.of(collection), null, null)
+                    : null;
+        }
+        String name = rest.substring(slash + 1);
+        if (collection.kind() == DocumentCollection.Kind.PER_KEY) {
+            return DocumentKey.isReadableKey(name) ? new Scope(List.of(collection), null, name) : null;
         }
         if (collection.kind() != DocumentCollection.Kind.PER_DOCUMENT) {
             return null;
         }
-        var key = DocumentKey.of(collection, rest.substring(slash + 1));
-        return key.isOk() ? new Scope(List.of(collection), key.value()) : null;
+        var key = DocumentKey.of(collection, name);
+        return key.isOk() ? new Scope(List.of(collection), key.value(), null) : null;
     }
 
     /**
@@ -820,7 +852,8 @@ public final class StoreIndex<E> implements AutoCloseable {
             GitResult<List<PathChange>> changes = reader.changes(repository, indexed.commit().name(), commit.name());
             if (changes.isOk()) {
                 List<String> paths = Objects.requireNonNull(changes.value()).stream().map(PathChange::path).toList();
-                return new Source<>(commit.copy(), reread(source, scope, indexed, commit, paths, enumerated));
+                var reread = reread(source, scope, indexed, commit, paths, enumerated);
+                return new Source<>(commit.copy(), reread, held(source));
             }
             LOGGER.debug("The changes of a source of %s since its indexed commit were not read: %s", alias,
                     changes.outcome());
@@ -828,7 +861,19 @@ public final class StoreIndex<E> implements AutoCloseable {
         Map<String, ObjectId> files = files(commit.getTree(), scope.collections());
         var entries = contribute(scope, files,
                 (key, blobs) -> contributeRecorded(key, source, blobs, previous(indexed, key), commit));
-        return new Source<>(commit.copy(), entries);
+        return new Source<>(commit.copy(), entries, held(source));
+    }
+
+    /**
+     * The documents a read of a source has just skipped: those with a record left, except the ones whose contributor
+     * completed in this refresh ({@link #accepted}). Every record of the source was compared with the commit before
+     * ({@link #dropChanged}) and its document visited by the read, so each of these keeps an older entry, or none.
+     */
+    private Set<DocumentKey> held(String source) {
+        // in the order of recording, in which a refresh retries them
+        Set<DocumentKey> held = new LinkedHashSet<>(failures.getOrDefault(source, Map.of()).keySet());
+        held.removeAll(accepted.getOrDefault(source, Set.of()));
+        return Collections.unmodifiableSet(held);
     }
 
     /**
@@ -869,11 +914,14 @@ public final class StoreIndex<E> implements AutoCloseable {
 
     /**
      * Re-reads the documents of the source with a changed path, then every document still recorded as failed on the
-     * source, and keeps every other entry. The files of a collection are enumerated once per collection, however many of
-     * its documents changed, shared with {@link #dropChanged}, which ran before. A recorded document is visited also
+     * source and every one the source was published without reading ({@link Source#held()}), and keeps every other
+     * entry. The files of a collection are enumerated once per collection, however many of its documents changed,
+     * shared with {@link #dropChanged}, which ran before. A recorded document is visited also
      * when no changed path names it, so a new commit of the source that leaves its files as they were calls its
      * contributor again, and a refresh at the commit it failed at skips it where it is seen
-     * ({@link #contributeRecorded}); a document that is gone is left out.
+     * ({@link #contributeRecorded}); a document that is gone is left out. A held document is visited also when a refresh
+     * that published nothing dropped its record: its entry is not that of the content the indexed commit holds, so no
+     * changed path would tell that it is still to be read.
      */
     private Map<DocumentCollection, Map<DocumentKey, E>> reread(String source, Scope scope, Source<E> indexed,
             RevCommit commit, List<String> changedPaths, Map<DocumentCollection, CollectionFiles> enumerated)
@@ -883,6 +931,8 @@ public final class StoreIndex<E> implements AutoCloseable {
         Set<DocumentKey> visited = new LinkedHashSet<>(DocumentPaths.changed(scope.collections(), changedPaths));
         // the records dropChanged left hold the files their documents have at this commit
         visited.addAll(failures.getOrDefault(source, Map.of()).keySet());
+        // no entry of the indexed source was built from the content of these at the indexed commit
+        visited.addAll(indexed.held());
         for (DocumentKey key : visited) {
             if (!scope.covers(key)) {
                 continue;
@@ -1012,8 +1062,8 @@ public final class StoreIndex<E> implements AutoCloseable {
     /**
      * Keeps, for every source a refresh has just published, only the failing documents the source holds a record of
      * ({@link #known}): every other one was read by that refresh without an exception, is gone, as every document of
-     * a source whose branch is gone, or has the content the index holds. A source the refresh left unread keeps its
-     * documents.
+     * a source whose branch is gone, or has the content its entry in the index was built from. A source the refresh left
+     * unread keeps its documents.
      *
      * @param unread the sources the refresh did not read
      */
@@ -1179,9 +1229,13 @@ public final class StoreIndex<E> implements AutoCloseable {
      *
      * @param commit  the commit the source is indexed at
      * @param entries the entry values, by collection and key
+     * @param held    the documents the source was published without reading, because their contributor had thrown for
+     *                the content they have at the commit: each keeps an older entry, or none, until a refresh that reads
+     *                the source calls its contributor or skips it again
      * @param <E>     the type of the entry values
      */
-    private record Source<E>(ObjectId commit, Map<DocumentCollection, Map<DocumentKey, E>> entries) {
+    private record Source<E>(ObjectId commit, Map<DocumentCollection, Map<DocumentKey, E>> entries,
+    Set<DocumentKey> held) {
     }
 
     /**
@@ -1198,11 +1252,18 @@ public final class StoreIndex<E> implements AutoCloseable {
      *
      * @param collections the collections of the source
      * @param only        the one document of a working branch; {@code null} for every document of the collections
+     * @param readableKey the readable key of a branch of a per-key collection, whose files alone it holds;
+     *                    {@code null} for any other source
      */
-    private record Scope(List<DocumentCollection> collections, @Nullable DocumentKey only) {
+    private record Scope(List<DocumentCollection> collections, @Nullable DocumentKey only,
+    @Nullable String readableKey) {
 
         boolean covers(DocumentKey key) {
-            return only == null ? collections.contains(key.collection()) : only.equals(key);
+            if (only != null) {
+                return only.equals(key);
+            }
+            return collections.contains(key.collection())
+                    && (readableKey == null || key.readableKey().filter(readableKey::equals).isPresent());
         }
     }
 }

@@ -151,7 +151,7 @@ final class SaveAttempt {
             if (held.isPresent()) {
                 return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED, held.get()));
             }
-            Base base = base(repository, request.target());
+            Base base = base(repository, request);
             try (RevWalk walk = RepositoryReader.walk(repository)) {
                 RevCommit draftCommit = RepositoryReader.parseCommit(walk, drafted.draft());
                 @Nullable ObjectId baseId = base.commit();
@@ -438,17 +438,18 @@ final class SaveAttempt {
     }
 
     /**
-     * The base of an attempt: the local tip of the target branch, else of {@code main} with the zero-id lease, else
-     * nothing with the zero-id lease. The fetch before has pruned a target branch the remote deleted.
+     * The base of an attempt: the local tip of the target branch, else of the branch it starts at ({@code main}, or
+     * none for a branch that starts empty) with the zero-id lease, else nothing with the zero-id lease. The fetch before has pruned a target branch the remote deleted.
      */
-    private static Base base(Repository repository, String target) throws IOException {
-        Ref targetRef = repository.exactRef(target);
+    private static Base base(Repository repository, SaveRequest request) throws IOException {
+        Ref targetRef = repository.exactRef(request.target());
         @Nullable ObjectId tip = targetRef == null ? null : targetRef.getObjectId();
         if (tip != null) {
             return new Base(tip, tip, tip);
         }
-        Ref main = repository.exactRef(StoreReferences.MAIN);
-        @Nullable ObjectId start = main == null ? null : main.getObjectId();
+        @Nullable String startBranch = request.start();
+        @Nullable Ref startRef = startBranch == null ? null : repository.exactRef(startBranch);
+        @Nullable ObjectId start = startRef == null ? null : startRef.getObjectId();
         return new Base(start, ObjectId.zeroId(), ObjectId.zeroId());
     }
 

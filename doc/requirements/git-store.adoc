@@ -119,8 +119,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-8[GDR-STORE-8].
 [#GDR-STORE-9]
 == GDR-STORE-9: In-Memory Index
 
-* The store must build an index from `main` and every working and collection branch (<<GDR-STORE-2>>) at start and
-  after every fetch, save and finalize.
+* The store must build an index from `main`, every working and collection branch (<<GDR-STORE-2>>) and every branch of
+  a per-key collection (<<GDR-STORE-29>>) at start and after every fetch, save and finalize.
 * The consumer must supply the index content through an index interface.
 * The store must fetch every `fetch.interval`, so outside changes reach the index.
 * The schedule of that fetch may end, when a run throws. Its end must be logged and its caller must be able to read
@@ -501,3 +501,18 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-27[GDR-STORE-27].
   text.
 
 Design: xref:../../git-store/doc/design.adoc#GDR-STORE-28[GDR-STORE-28].
+
+[#GDR-STORE-29]
+== GDR-STORE-29: Per-Key Collection
+
+* The store must offer a kind of collection that keeps one branch per readable key,
+  `refs/heads/<collection>/<key>`, for many files that belong to one holder.
+* The branch must start empty, never at the tip of `main`, and hold only files kept under its key.
+* Each file must have an id of its own, `<key>/<ulid>`, and each user one draft per file, so a save carries the changes
+  of its own file only.
+* The files must have no versions; a finalize must be refused as `MALFORMED`.
+* The index must hold the files of each branch under that branch, and none under `main`.
+* The readable key is part of a reference name, which a log message or a result detail may name. A consumer must
+  therefore choose a key that holds nothing xref:general.adoc#GDR-NFR-3[GDR-NFR-3] forbids there.
+
+Design: xref:../../git-store/doc/design.adoc#GDR-STORE-29[GDR-STORE-29].

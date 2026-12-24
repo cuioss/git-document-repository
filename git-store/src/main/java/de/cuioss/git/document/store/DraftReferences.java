@@ -51,7 +51,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The first commit of a draft that does not exist yet has the tip of the local target branch of its document
  * ({@link StoreReferences#target(DocumentKey)}) as its parent, else the tip of {@code refs/heads/main}, else none, so
- * it holds the state the user started from. It is written through {@link InCoreWriter} first, and only then is the
+ * it holds the state the user started from; a branch of a per-key collection starts empty, so the first draft of a
+ * missing one never has {@code main} as its parent ({@link StoreReferences#start(DocumentKey)}). It is written through {@link InCoreWriter} first, and only then is the
  * draft reference published by a {@link RefUpdate} that expects it to be absent (the zero id) and writes no reflog, so
  * a refused first write, for example two edits of one path, leaves no draft behind. That update's
  * {@link RefUpdate.Result#LOCK_FAILURE} means that another writer published the draft first or that its lock could not
@@ -251,7 +252,7 @@ final class DraftReferences {
 
     /**
      * Writes the first commit of a missing draft with the tip of the local target branch as its parent, else the tip
-     * of {@code main}, else as a root commit, and only then publishes the draft reference, expecting it absent. A
+     * of {@code main}, unless the target branch starts empty, else as a root commit, and only then publishes the draft reference, expecting it absent. A
      * first write that is refused publishes nothing, so no draft is listed that holds no change of the user.
      *
      * @return the result of the write, or empty when the publication met a held lock or a draft another writer
@@ -260,8 +261,9 @@ final class DraftReferences {
     private Optional<StoreResult<String>> create(Author author, DocumentKey key, String refName, Content content)
             throws IOException {
         Optional<ObjectId> base = tip(StoreReferences.target(key));
-        if (base.isEmpty()) {
-            base = tip(StoreReferences.MAIN);
+        Optional<String> start = StoreReferences.start(key);
+        if (base.isEmpty() && start.isPresent()) {
+            base = tip(start.get());
         }
         if (!content.expected().isEmpty()) {
             @Nullable ObjectId tree = null;
@@ -380,14 +382,17 @@ final class DraftReferences {
 
     /**
      * The draft a reference below the drafts of a user holds; empty for a reference that is no draft: one not of the
-     * form {@code <collection>/<id>}, without a tip, or whose tip is no commit.
+     * form {@code <collection>/<id>}, the id being one segment or the {@code <key>/<ulid>} of a per-key collection,
+     * without a tip, or whose tip is no commit.
      *
      * @throws IOException if the tip cannot be read, a {@code CorruptObjectException} for a malformed draft commit
      */
     private Optional<Draft> draft(RevWalk walk, String prefix, Ref ref) throws IOException {
-        String[] segments = ref.getName().substring(prefix.length()).split("/");
+        // the limit keeps a further slash in the last segment, which is then no ULID
+        String[] segments = ref.getName().substring(prefix.length()).split("/", 3);
         ObjectId id = ref.getObjectId();
-        if (segments.length != 2 || id == null) {
+        boolean perKey = segments.length == 3 && Ulid.isValid(segments[2]);
+        if (segments.length != 2 && !perKey || id == null) {
             // only this class writes below refs/drafts/, always as <collection>/<id>
             LOGGER.debug("Skipped a reference in %s, which is no draft of the form <collection>/<id>", alias);
             return Optional.empty();
@@ -395,7 +400,8 @@ final class DraftReferences {
         try {
             // a malformed draft commit or committer time is a CorruptObjectException (RepositoryReader), an IOException
             RevCommit commit = RepositoryReader.parseCommit(walk, id);
-            return Optional.of(new Draft(segments[0], segments[1], id.name(),
+            String document = perKey ? segments[1] + "/" + segments[2] : segments[1];
+            return Optional.of(new Draft(segments[0], document, id.name(),
                     RepositoryReader.committer(commit).getWhenAsInstant()));
         } catch (IncorrectObjectTypeException e) {
             // a reference of this form whose tip is no commit was not written by this class; it is no draft

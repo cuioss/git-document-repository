@@ -22,7 +22,7 @@ import java.util.Objects;
  * One draft of a user, as listed from {@code refs/drafts/<pseudonym>/<collection>/<id>} (GDR-STORE-2).
  *
  * @param collection the name of the collection
- * @param id         the id of the document or entry within the collection
+ * @param id         the id of the document or entry within the collection; {@code <key>/<ulid>} for a per-key one
  * @param commitId   the full id of the draft's tip commit
  * @param changedAt  the committer time of the draft's tip commit, the time of its last intermediate save
  * @since 0.1

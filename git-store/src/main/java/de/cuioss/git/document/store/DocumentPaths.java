@@ -34,8 +34,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A path belongs to the document or entry {@code <collection>/<id>} when it is the file {@code <collection>/<id>}, a
  * file at any depth below the directory {@code <collection>/<id>/}, or the file {@code <collection>/<id>.<suffix>} with
- * a non-empty suffix, which may hold further dots but no slash. An id holds no dot and no slash ({@link DocumentKey}),
- * so the first dot after the id starts the suffix. A path whose segment after the collection starts with a dot, such as
+ * a non-empty suffix, which may hold further dots but no slash. An id holds no dot, and no slash but the one of a
+ * {@link DocumentCollection.Kind#PER_KEY} collection, whose id is {@code <key>/<ulid>} ({@link DocumentKey}), so the
+ * first dot after the id starts the suffix. A path whose segment after the collection starts with a dot, such as
  * the counter file {@value #COUNTER} of a numbered collection, belongs to no document. Every path is repository-relative,
  * its segments separated by {@code /}.
  * <p>
@@ -68,7 +69,9 @@ final class DocumentPaths {
             return Optional.empty();
         }
         String rest = path.substring(prefix.length());
-        int slash = rest.indexOf('/');
+        // the id of a per-key collection holds the readable key and a slash: the search starts behind them
+        int from = collection.kind() == DocumentCollection.Kind.PER_KEY ? rest.indexOf('/') + 1 : 0;
+        int slash = rest.indexOf('/', from);
         String id;
         if (slash < 0) {
             int dot = rest.indexOf('.');

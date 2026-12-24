@@ -423,7 +423,8 @@ final class ExplicitSave {
             return report(target, SaveResult.NotSaved.of(composed));
         }
         var session = binaries.open();
-        var request = new SaveRequest(author, target, Objects.requireNonNull(draftRef.value()), expected,
+        var request = new SaveRequest(author, target, StoreReferences.start(key).orElse(null),
+                Objects.requireNonNull(draftRef.value()), expected,
                 Objects.requireNonNull(composed.value()), step, new ArrayList<>(), session);
         RepositoryGuard guard = clone.guard();
         // the moves the fetch of an attempt made reach the observers also when the step or the signing key source

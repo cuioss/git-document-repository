@@ -313,7 +313,8 @@ final class DocumentFinalization {
         Objects.requireNonNull(receipt, "receipt");
         receipt.recordKey(key);
         String source = StoreReferences.target(key);
-        if (key.collection().kind() == DocumentCollection.Kind.MAIN) {
+        if (key.collection().kind() == DocumentCollection.Kind.MAIN
+                || key.collection().kind() == DocumentCollection.Kind.PER_KEY) {
             return report(source, StoreResult.of(StoreOutcome.MALFORMED, NO_VERSIONS));
         }
         if (!StoreReferences.isPseudonym(author.pseudonym())) {

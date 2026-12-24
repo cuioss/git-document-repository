@@ -14,6 +14,8 @@ image::../doc/resources/diagrams/store-reference-layout.svg["Reference layout of
 The module provides:
 
 * the repository registry and the typed configuration;
+* four kinds of collection: a branch per document, one branch of numbered entries, `main`, and a branch per readable
+  key (xref:doc/design.adoc#GDR-STORE-29[design]);
 * drafts, the explicit save with lease, the finalize into a version and the draft expiry;
 * binary content uploaded and opened as streams through `writer.binaries()`, a blob stored whole of at least 64 KiB
   never held whole in memory; the limits are in xref:doc/design.adoc#binary-known-limits[design, Known limits]
@@ -74,7 +76,8 @@ binaries, and `open` of a file as a stream
 |`StoreSchedules` |The periodic work of a writer on the caller's executor: `fetchPeriodically` and `anchorPeriodically`
 |`DocumentCollection` |A collection and the way its documents are kept on branches
 |`DocumentKey` |A collection and the id of a document or entry within it
-|`Ulid` |The id of a document of a per-document collection and of the draft of a new numbered entry
+|`Ulid` |The id of a document of a per-document collection, of a file of a per-key collection and of the draft of a new
+numbered entry
 |`TypedLink` |A link value for the modules above the store: `DocumentLink` or `CatalogLink`, read by `parse`
 |`Caller` |The user who calls a draft, save or finalize: authority, subject and optional address; the store resolves
 the author pseudonym through the person directory
@@ -113,7 +116,7 @@ ended it
 
 == Documentation
 
-* Requirements: xref:../doc/requirements/git-store.adoc[`git-store` Requirements] (`GDR-STORE-1` to `GDR-STORE-28`)
+* Requirements: xref:../doc/requirements/git-store.adoc[`git-store` Requirements] (`GDR-STORE-1` to `GDR-STORE-29`)
 * Design and behaviour: xref:doc/design.adoc[`git-store` Design]
 * Usage: xref:doc/usage.adoc[Using `git-store`]
 * Extending: xref:doc/extending.adoc[Extending `git-store`]

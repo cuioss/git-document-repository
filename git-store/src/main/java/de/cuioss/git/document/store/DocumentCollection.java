@@ -61,7 +61,16 @@ public record DocumentCollection(String name, Kind kind) {
         NUMBERED,
 
         /** Content without versions, saved onto {@code refs/heads/main} itself. */
-        MAIN
+        MAIN,
+
+        /**
+         * Content without versions on one branch per readable key, {@code refs/heads/<collection>/<key>}, such as the
+         * messages of one recipient (GDR-STORE-29). The branch holds every file kept under its key and nothing else: it
+         * starts empty, never at {@code main}. The id of one such file is {@code <key>/<ulid>}, so every file has its own
+         * draft. The readable key is part of a reference name, which log messages and result details may name: it holds
+         * nothing GDR-NFR-3 keeps out of them.
+         */
+        PER_KEY
     }
 
     /**
