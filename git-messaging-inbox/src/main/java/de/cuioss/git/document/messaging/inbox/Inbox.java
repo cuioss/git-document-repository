@@ -447,13 +447,15 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
             LOGGER.warn(GitMessagingInboxLogMessages.WARN.UNREADABLE_KEPT, unreadable);
         }
         LOGGER.info(GitMessagingInboxLogMessages.INFO.EXPIRED, removed);
-        if (failure == null && stale) {
+        return failure == null ? expired(removed, stale) : failure;
+    }
+
+    /** The result of a run without a failure: a success only when the run saw every message. */
+    private StoreResult<Integer> expired(int removed, boolean stale) {
+        if (stale) {
             return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
         }
-        if (failure == null && isHeld(Inbox::isInbox)) {
-            return StoreResult.of(StoreOutcome.REFUSED, HELD);
-        }
-        return failure == null ? StoreResult.ok(removed) : failure;
+        return isHeld(Inbox::isInbox) ? StoreResult.of(StoreOutcome.REFUSED, HELD) : StoreResult.ok(removed);
     }
 
     /** The files of an inbox whose retention has ended, each as its path and its blob id. */
