@@ -493,7 +493,7 @@ public final class StoreIndex<E> implements AutoCloseable {
             Source<E> found = published.get(source);
             return found == null ? Optional.empty()
                     : Optional.of(new SourceEntries<>(found.commit().name(),
-                            found.entries().getOrDefault(collection, Map.of())));
+                    found.entries().getOrDefault(collection, Map.of())));
         }
     }
 
