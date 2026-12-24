@@ -310,6 +310,22 @@ class CommitListedPathsTest {
     }
 
     @Test
+    @DisplayName("GDR-CORE-20: a tracked path an ignore rule excludes is committed, and an excluded path that names nothing adds no change")
+    void trackedIgnoredPath(@LocalRepository Repository source) throws Exception {
+        var main = JGitWorktreeOperationsTest.mainTree(source, temp);
+        var listed = main.files().getFirst();
+        var absent = name();
+        Files.write(main.root().resolve(Constants.DOT_GIT_IGNORE), List.of("/" + listed, "/" + absent));
+        edit(main.root().resolve(listed));
+        var expected = new TreeMap<>(tree(main.root(), Constants.HEAD));
+        expected.put(listed, entry(FileMode.REGULAR_FILE, blob(main.root().resolve(listed))));
+
+        var result = operations.commit(input(main.root(), listed, absent));
+
+        assertEquals(expected, tree(main.root(), committed(result).id()), "the tracked change is committed");
+    }
+
+    @Test
     @DisplayName("GDR-CORE-20: a path listed twice counts once, and a listed path that names nothing adds no change")
     void twiceAndNothing(@LocalRepository Repository source) throws Exception {
         var main = JGitWorktreeOperationsTest.mainTree(source, temp);

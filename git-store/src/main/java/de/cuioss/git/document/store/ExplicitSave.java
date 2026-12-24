@@ -52,8 +52,15 @@ import org.jspecify.annotations.Nullable;
  * A save runs under the shared side of the clone's maintenance lock and under the lock of its draft reference, and
  * each of its attempts under the clone's transport lock ({@link RepositoryGuard}). The draft lock serialises the saves
  * of one draft within the process: a save reads the draft tip and its applied-draft reference only after every
- * earlier save of that draft has settled, so it never applies again the changes an earlier save applied; a failed
- * write of the applied-draft reference for a kept draft is outside that guarantee (see {@code setApplied}). The save
+ * earlier save of that draft has settled, so it never applies again the changes an earlier save applied. That holds
+ * also when the earlier save could not write the applied-draft reference of a kept draft, when the acknowledgment of
+ * its push was lost and when the process ended in between: every save records the draft commit it applies under the id
+ * of its commit before it pushes ({@link StoreReferences#APPLYING}), and the next save, once its fetch shows that commit
+ * on the target branch, writes the applied-draft reference before it reads a change. A reference that cannot be written
+ * ends that save as the passed-on {@link GitOutcome#FAILED} with the detail
+ * {@code <target>}{@value SaveAttempt#NOT_RECORDED}, nothing applied or pushed and the draft kept. A target branch the
+ * remote deleted or rewrote after the earlier save no longer shows its commit, so the draft then counts as not applied
+ * by it. The save
  * reads the draft tip once, and every attempt applies that draft commit, so a draft written during the save is not
  * applied with the expectations and the message of this save. An attempt fetches through the {@link BranchHold} of the
  * clone, with the reference specifications {@link StoreReferences#FETCH_REF_SPECS}, passed explicitly, and the
@@ -65,9 +72,10 @@ import org.jspecify.annotations.Nullable;
  * them reaches a draft or an applied-draft reference, so neither is ever pruned. The hold then moves every branch of the clone to its checked tip (GDR-STORE-26); a
  * target branch held before a commit outside the paths of its key ends the save as {@link StoreOutcome#REFUSED} with
  * the detail {@code <target>}{@value BranchHold#HELD_BEFORE}{@code <commit id>}, nothing written or pushed, since its
- * local tip is no lease the remote would accept. It takes the local tip of the target branch as the base; a target branch that does not exist (any more) starts at the local tip of {@code main} (else at
- * nothing, so the commit is a root commit) and is pushed against the zero-id lease, which expects the remote branch to
- * be absent. The changes of the draft are the paths changed since the draft commit a former save applied
+ * local tip is no lease the remote would accept. It takes the local tip of the target branch as the base; a target
+ * branch that does not exist (any more) starts at the local tip of {@code main}, and at nothing, so the commit is a
+ * root commit, without {@code main} and for a per-key collection, whose branch starts empty (GDR-STORE-29); it is
+ * pushed against the zero-id lease, which expects the remote branch to be absent. The changes of the draft are the paths changed since the draft commit a former save applied
  * ({@link StoreReferences#APPLIED}), when the draft descends from it; otherwise between the merge base of draft tip
  * and base ({@code RepositoryReader.mergeBases}) and the draft tip ({@link RepositoryReader#changes}); without a merge
  * base
@@ -117,7 +125,8 @@ import org.jspecify.annotations.Nullable;
  * caught and propagates unchanged to the caller of the save. In all three cases nothing is written or pushed, and the
  * draft and the remote target branch stay as they are; the fetch of the attempt may have moved the local mirror of the
  * target. A draft without
- * changes calls no step. The step's edits are written into the one signed, trailer-carrying save commit; there is no
+ * changes calls no step, except one an earlier save applied as a whole and could not settle: its changes are on the
+ * target branch, and the step runs over them alone. The step's edits are written into the one signed, trailer-carrying save commit; there is no
  * second commit path. The step runs under the locks of the save: one that calls back into the writer gets
  * {@link StoreOutcome#REFUSED} for a draft expiry ({@link RepositoryGuard#exclusive}) instead of a deadlock.
  * <p>
@@ -144,7 +153,8 @@ import org.jspecify.annotations.Nullable;
  * commit the local target branch moves by a {@link RefUpdate} expecting the base, with the reflog disabled (an I/O failure
  * there is logged and the save stays {@link SaveResult.Saved}), and the draft is deleted by
  * {@link ReferenceUpdater#compareAndDelete} expecting the applied draft commit, so a newer draft is kept; for a kept
- * draft the applied-draft reference records the applied commit, otherwise it is deleted with the draft. A draft
+ * draft the applied-draft reference records the applied commit, otherwise it is deleted with the draft, and the record
+ * written before the push is deleted after either. A draft
  * without changes is saved as the tip of an existing target branch, with no commit and no push; without the target
  * branch it is {@link GitOutcome#NOT_FOUND} and kept. The same holds for an attempt whose edits, the draft's and the
  * step's together, leave the tree of an existing target branch as it is, because another writer made the same change
@@ -184,7 +194,10 @@ import org.jspecify.annotations.Nullable;
  * {@link SaveTrees}. One attempt, its fetch, step, signing, push and settling of the draft, is the package-private
  * {@link SaveAttempt}; this class runs the save: requests, locks, the attempts with their pause, receipt and emission.
  * <p>
- * A detail names a reference or a field, never a path, a content, a pseudonym or an address (GDR-NFR-3).
+ * A detail names a reference or a field, never a path, a content or an address (GDR-NFR-3), and the only references it
+ * names are branches: a draft reference, which carries the pseudonym of its author, is never one of them. The branch of
+ * a per-key collection carries its readable key, which an application may choose to be a pseudonym (GDR-STORE-29), so a
+ * detail that names such a branch, as that of a held one does, names it too.
  */
 final class ExplicitSave {
 
@@ -448,20 +461,17 @@ final class ExplicitSave {
      */
     private SaveResult saveDraft(SaveRequest request) {
         Repository repository = clone.repository();
-        Ref draftTip;
-        Ref appliedTip;
+        SaveAttempt.Drafted drafted;
         try {
-            draftTip = repository.exactRef(request.draft());
-            appliedTip = repository.exactRef(StoreReferences.applied(request.draft()));
+            Ref draftTip = repository.exactRef(request.draft());
+            @Nullable ObjectId draft = draftTip == null ? null : draftTip.getObjectId();
+            if (draft == null) {
+                return SaveAttempt.notSaved(GitOutcome.NOT_FOUND, DRAFT_NOT_FOUND);
+            }
+            drafted = attempt.drafted(request.draft(), draft, request.target());
         } catch (IOException e) {
             return attempt.failed(request, e);
         }
-        @Nullable ObjectId draft = draftTip == null ? null : draftTip.getObjectId();
-        if (draft == null) {
-            return SaveAttempt.notSaved(GitOutcome.NOT_FOUND, DRAFT_NOT_FOUND);
-        }
-        SaveAttempt.Drafted drafted = attempt.drafted(draft, appliedTip == null ? null : appliedTip.getObjectId(),
-                request.target());
         int attempts = attempt.attempts();
         for (int number = 1; number <= attempts; number++) {
             Optional<SaveResult> done = clone.guard().transport(() -> attempt.run(request, drafted));

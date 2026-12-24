@@ -59,6 +59,7 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
     private final List<CloneInput> clones = new ArrayList<>();
     private final List<FetchInput> fetches = new ArrayList<>();
     private int unchangedFetches;
+    private int lostAcknowledgments;
     private final List<PushInput> pushes = new ArrayList<>();
 
     /**
@@ -106,6 +107,17 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
      */
     synchronized ScriptedRepositoryOperations failPushTo(String remoteRef, GitOutcome... outcomes) {
         pushScriptByRef.computeIfAbsent(remoteRef, ref -> new ArrayDeque<>()).addAll(List.of(outcomes));
+        return this;
+    }
+
+    /**
+     * Scripts the next push to reach the remote and to end as {@link GitOutcome#UNREACHABLE} all the same, as one whose
+     * acknowledgment was lost does.
+     *
+     * @return this double
+     */
+    synchronized ScriptedRepositoryOperations loseNextAcknowledgment() {
+        lostAcknowledgments++;
         return this;
     }
 
@@ -217,6 +229,7 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
     @Override
     public GitResult<RefUpdate> push(PushInput input) {
         GitOutcome scripted;
+        boolean lost = false;
         @Nullable Runnable action = null;
         @Nullable Consumer<PushInput> refAction = null;
         synchronized (this) {
@@ -227,6 +240,10 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
                 Deque<Consumer<PushInput>> actions = beforePushByRef.get(input.remoteRef());
                 refAction = actions == null ? null : actions.poll();
                 action = refAction == null ? beforePush.poll() : null;
+                lost = lostAcknowledgments > 0;
+                if (lost) {
+                    lostAcknowledgments--;
+                }
             }
         }
         if (scripted != null) {
@@ -238,7 +255,8 @@ final class ScriptedRepositoryOperations implements RepositoryOperations {
         if (action != null) {
             action.run();
         }
-        return delegate.push(input);
+        GitResult<RefUpdate> pushed = delegate.push(input);
+        return lost && pushed.isOk() ? GitResult.of(GitOutcome.UNREACHABLE, SCRIPTED) : pushed;
     }
 
     @Override

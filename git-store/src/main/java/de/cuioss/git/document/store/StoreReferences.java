@@ -55,6 +55,15 @@ public final class StoreReferences {
     public static final String APPLIED = "refs/applied/";
 
     /**
+     * The prefix of the references a save writes before its push, {@code refs/applying/}. The reference
+     * {@code refs/applying/<pseudonym>/<collection>/<id>/<save commit id>} points at the draft commit the save commit
+     * applies, and stays when the save could not settle the draft: once the target branch holds that save commit, the
+     * next save knows from it that the applied-draft reference is out of date ({@link SaveAttempt}). It lives in the
+     * clone only: never pushed, never fetched.
+     */
+    static final String APPLYING = "refs/applying/";
+
+    /**
      * The prefix of every upload reference, {@code refs/uploads/}. The reference {@code refs/uploads/<ulid>} points at
      * the blob of one upload ({@link Binaries#upload}) and keeps it reachable, so no garbage collection prunes it,
      * until the draft or save that consumes it references the blob from its commit and deletes the reference; the
@@ -427,6 +436,33 @@ public final class StoreReferences {
             throw new IllegalArgumentException("not an applied-draft reference");
         }
         return DRAFTS + appliedRef.substring(APPLIED.length());
+    }
+
+    /**
+     * Returns the prefix of the references the saves of a draft write before their push.
+     *
+     * @param draftRef a draft reference, below {@value #DRAFTS}
+     * @return the name of the draft below {@value #APPLYING}, ending in {@code /}, followed by the full id of a save
+     *         commit
+     * @throws IllegalArgumentException if {@code draftRef} is no draft reference
+     */
+    static String applying(String draftRef) {
+        return APPLYING + applied(draftRef).substring(APPLIED.length()) + "/";
+    }
+
+    /**
+     * Returns the draft reference a reference written before a push belongs to.
+     *
+     * @param applyingRef a reference below {@value #APPLYING}
+     * @return the reference of its name without the last segment below {@value #DRAFTS}
+     * @throws IllegalArgumentException if {@code applyingRef} is no such reference
+     */
+    static String draftOfApplying(String applyingRef) {
+        int end = applyingRef.lastIndexOf('/');
+        if (!applyingRef.startsWith(APPLYING) || end < APPLYING.length()) {
+            throw new IllegalArgumentException("not a reference written before a push");
+        }
+        return DRAFTS + applyingRef.substring(APPLYING.length(), end);
     }
 
     /**

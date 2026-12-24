@@ -56,8 +56,8 @@ import org.eclipse.jgit.revwalk.RevWalk;
  * ({@link RepositoryGuard#exclusive}): while a draft write, a save, a finalize or another expiry holds the lock, it
  * ends at once as the passed-on {@link GitOutcome#CONFLICT} with the detail {@value RepositoryGuard#BUSY}, nothing
  * deleted and no garbage collected, and the caller retries later. Every applied-draft reference
- * ({@link StoreReferences#APPLIED}) whose draft no longer exists is deleted the same way, so it keeps no draft commit
- * alive. Every upload reference ({@link StoreReferences#UPLOADS}) whose ULID time lies at or before the same cutoff is
+ * ({@link StoreReferences#APPLIED}) and every record a save wrote before its push ({@link StoreReferences#APPLYING})
+ * whose draft no longer exists is deleted the same way, so neither keeps a draft commit alive. Every upload reference ({@link StoreReferences#UPLOADS}) whose ULID time lies at or before the same cutoff is
  * deleted expecting its blob ({@link Uploads#deleteStale}), so an upload no draft or save consumed is collected by the
  * same collection, and its handle leaves the handles the uploads record as spent; one that is younger is kept, so a
  * collection between an upload and its save keeps the blob. The
@@ -243,14 +243,19 @@ final class DraftExpiry {
     }
 
     /**
-     * Deletes every applied-draft reference whose draft no longer exists, by compare-and-delete expecting the tip that
+     * Deletes every applied-draft reference and every record of a save written before its push whose draft no longer
+     * exists, by compare-and-delete expecting the tip that
      * was read, so the draft commits it kept reachable are collected as well; the value of a success is unused.
      */
     private StoreResult<List<String>> deleteOrphanedApplied() {
         try {
-            for (Ref ref : repository.getRefDatabase().getRefsByPrefix(StoreReferences.APPLIED)) {
+            List<Ref> refs = new ArrayList<>(repository.getRefDatabase().getRefsByPrefix(StoreReferences.APPLIED));
+            refs.addAll(repository.getRefDatabase().getRefsByPrefix(StoreReferences.APPLYING));
+            for (Ref ref : refs) {
                 ObjectId tip = ref.getObjectId();
-                if (tip != null && repository.exactRef(StoreReferences.draftOf(ref.getName())) == null) {
+                String draft = ref.getName().startsWith(StoreReferences.APPLIED)
+                        ? StoreReferences.draftOf(ref.getName()) : StoreReferences.draftOfApplying(ref.getName());
+                if (tip != null && repository.exactRef(draft) == null) {
                     var result = updater.compareAndDelete(repository, ref.getName(), tip.name(), attempts);
                     if (!result.isOk() && result.outcome() != GitOutcome.CONFLICT) {
                         return StoreResult.passOn(result);

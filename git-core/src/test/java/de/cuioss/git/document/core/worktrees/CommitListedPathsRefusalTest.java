@@ -213,6 +213,81 @@ class CommitListedPathsRefusalTest {
                 () -> assertEquals(before, index(main.root()), "the index is as it was"));
     }
 
+    /** Writes the ignore rules of a working tree, one per line. */
+    private static void ignore(Path root, String... rules) throws Exception {
+        Files.write(root.resolve(Constants.DOT_GIT_IGNORE), List.of(rules));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-20: an untracked path an ignore rule excludes is refused, a tracked change listed before it not committed without it")
+    void ignoredBesideATrackedChange(@LocalRepository Repository source) throws Exception {
+        var main = JGitWorktreeOperationsTest.mainTree(source, temp);
+        var edited = main.files().getFirst();
+        var ignored = name();
+        ignore(main.root(), "/" + ignored);
+        Files.writeString(main.root().resolve(ignored), content());
+        edit(main.root().resolve(edited));
+        var before = index(main.root());
+
+        var result = operations.commit(input(main.root(), edited, ignored));
+
+        assertRefused(main.root(), GitOutcome.PATH_REFUSED, ListedPaths.IGNORED, before, main.head().name(), result);
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-20: an untracked path an ignore rule excludes, listed alone, is refused and not answered as nothing to commit")
+    void ignoredAlone(@LocalRepository Repository source) throws Exception {
+        var main = JGitWorktreeOperationsTest.mainTree(source, temp);
+        var ignored = name();
+        ignore(main.root(), "/" + ignored);
+        Files.writeString(main.root().resolve(ignored), content());
+        var before = index(main.root());
+
+        var result = operations.commit(input(main.root(), ignored));
+
+        assertAll(
+                () -> assertEquals(GitOutcome.PATH_REFUSED, result.outcome(), "the outcome"),
+                () -> assertEquals("paths[0]: " + ListedPaths.IGNORED, result.detail(), "the detail names the place"),
+                () -> assertEquals(before, index(main.root()), "nothing was staged"),
+                () -> assertEquals(main.head().name(), head(main.root()), "no commit was made"));
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-20: a path below a directory an ignore rule excludes is refused")
+    void belowAnIgnoredDirectory(@LocalRepository Repository source) throws Exception {
+        var main = JGitWorktreeOperationsTest.mainTree(source, temp);
+        var edited = main.files().getFirst();
+        var directory = name();
+        var ignored = directory + "/" + name() + "/" + name();
+        ignore(main.root(), "/" + directory + "/");
+        Files.createDirectories(main.root().resolve(ignored).getParent());
+        Files.writeString(main.root().resolve(ignored), content());
+        edit(main.root().resolve(edited));
+        var before = index(main.root());
+
+        var result = operations.commit(input(main.root(), edited, ignored));
+
+        assertRefused(main.root(), GitOutcome.PATH_REFUSED, ListedPaths.IGNORED, before, main.head().name(), result);
+    }
+
+    @Test
+    @DisplayName("GDR-CORE-20: an ignored path HEAD holds and the index no longer does is refused")
+    void ignoredAndRemovedFromTheIndex(@LocalRepository Repository source) throws Exception {
+        var main = JGitWorktreeOperationsTest.mainTree(source, temp);
+        var edited = main.files().getFirst();
+        var removed = main.files().getLast();
+        ignore(main.root(), "/" + removed);
+        try (Git git = Git.open(main.root().toFile())) {
+            git.rm().setCached(true).addFilepattern(removed).call();
+        }
+        edit(main.root().resolve(edited));
+        var before = index(main.root());
+
+        var result = operations.commit(input(main.root(), edited, removed));
+
+        assertRefused(main.root(), GitOutcome.PATH_REFUSED, ListedPaths.IGNORED, before, main.head().name(), result);
+    }
+
     /** A main working tree with a committed directory of two files, one of them in a directory below it. */
     private record Tracked(JGitWorktreeOperationsTest.MainTree main, String directory, String first, String second) {
 

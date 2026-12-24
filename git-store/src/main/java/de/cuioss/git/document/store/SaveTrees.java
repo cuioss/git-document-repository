@@ -78,21 +78,51 @@ final class SaveTrees {
     }
 
     /**
-     * The paths the draft changed: since the draft commit a former save applied, when the draft descends from it;
-     * otherwise between the merge base of draft tip and base and the draft tip ({@link RepositoryReader#changes}), or
+     * The newest draft commit a former save applied, of those the draft descends from: the one the applied-draft
+     * reference records, or one a save recorded before its push whose save commit the base holds, so the push was
+     * accepted although the save could not settle the draft. A save commit the clone does not hold was never published.
+     *
+     * @param repository the clone
+     * @param draft      the draft commit
+     * @param base       the tip of the target branch, else of the branch it starts at; {@code null} for none
+     * @param recorded   the draft commit the applied-draft reference records; {@code null} for none
+     * @param applying   the draft commits recorded before a push, by the id of the save commit
+     * @return the draft commit the changes of the draft count from; {@code null} when no save applied the draft
+     * @throws IOException if a commit cannot be read
+     */
+    static @Nullable ObjectId applied(Repository repository, RevCommit draft, @Nullable RevCommit base,
+            @Nullable ObjectId recorded, Map<ObjectId, ObjectId> applying) throws IOException {
+        @Nullable ObjectId newest = recorded != null && descends(repository, draft, recorded) ? recorded : null;
+        for (Map.Entry<ObjectId, ObjectId> save : applying.entrySet()) {
+            ObjectId applied = save.getValue();
+            if (base != null && holds(repository, base, save.getKey()) && descends(repository, draft, applied)
+                    && (newest == null || descends(repository, applied, newest))) {
+                newest = applied;
+            }
+        }
+        return newest;
+    }
+
+    /** Whether a commit, possibly one the clone does not hold, is reachable from the base. */
+    private static boolean holds(Repository repository, RevCommit base, ObjectId commit) throws IOException {
+        return repository.getObjectDatabase().has(commit) && descends(repository, base, commit);
+    }
+
+    /**
+     * The paths the draft changed: since the draft commit a former save applied ({@link #applied}); otherwise between the merge base of draft tip and base and the draft tip ({@link RepositoryReader#changes}), or
      * every entry of the draft tree when there is no merge base ({@link #entries}).
      *
      * @param repository the clone
      * @param draft      the draft commit
      * @param base       the base commit; {@code null} for none
-     * @param applied    the draft commit a former save applied; {@code null} for none
+     * @param applied    the draft commit a former save applied, which the draft descends from; {@code null} for none
      * @return the changed paths, or the non-success of {@link RepositoryReader#changes}
      * @throws IOException if a commit or a tree cannot be read
      */
     static GitResult<List<PathChange>> changes(Repository repository, RevCommit draft, @Nullable RevCommit base,
             @Nullable ObjectId applied) throws IOException {
         // RepositoryReader.changes returns a commit or tree JGit cannot parse as FAILED itself
-        if (applied != null && descends(repository, draft, applied)) {
+        if (applied != null) {
             return READER.changes(repository, applied.name(), draft.name());
         }
         @Nullable ObjectId mergeBase = base == null ? null : mergeBase(repository, draft, base);
@@ -133,11 +163,11 @@ final class SaveTrees {
         }
     }
 
-    /** Whether the draft commit descends from, or is, the commit a former save applied. */
-    private static boolean descends(Repository repository, RevCommit draft, ObjectId applied) throws IOException {
+    /** Whether a commit descends from, or is, another one. */
+    private static boolean descends(Repository repository, ObjectId commit, ObjectId ancestor) throws IOException {
         try (RevWalk walk = RepositoryReader.walk(repository)) {
-            return RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, applied),
-                    RepositoryReader.parseCommit(walk, draft));
+            return RepositoryReader.isMergedInto(walk, RepositoryReader.parseCommit(walk, ancestor),
+                    RepositoryReader.parseCommit(walk, commit));
         }
     }
 
