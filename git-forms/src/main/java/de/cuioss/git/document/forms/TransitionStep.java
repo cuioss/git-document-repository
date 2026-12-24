@@ -592,7 +592,8 @@ final class TransitionStep implements SaveStep {
     private Optional<Refusal> refusal(CatalogReferences.Checked checked) {
         FormsResult<?> failure = checked.failure();
         if (failure != null) {
-            return Optional.of(refuse(failure.outcome(), Objects.requireNonNullElse(failure.detail(), NO_DETAIL), null));
+            @Nullable String detail = failure.detail();
+            return Optional.of(refuse(failure.outcome(), detail == null ? NO_DETAIL : detail, null));
         }
         return invalid(checked.violations());
     }

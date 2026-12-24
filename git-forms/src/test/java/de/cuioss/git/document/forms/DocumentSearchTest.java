@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -377,6 +378,30 @@ class DocumentSearchTest {
                     () -> assertEquals(StoreOutcome.UNAVAILABLE, result.outcome(), "the source of the answer is gone"),
                     () -> assertEquals("tags.allOf[0]: " + DocumentIndex.CATALOG_UNREADABLE, result.detail(),
                             "the position and the rule"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-11: a tag of a query is resolved once, so one answer decides both of its rules")
+    void tagResolvedOnce(@Remote LocalRemote remote) {
+        var main = DocumentTransitionsTest.seedMain(remote);
+        var present = seeded(remote, main, REVIEW, GIP);
+        var calls = new AtomicInteger();
+        var catalogs = new TestCatalogs() {
+            @Override
+            public StoreResult<Boolean> resolve(String catalog, String id) {
+                // a catalog that cannot be read from the second resolution on
+                return calls.incrementAndGet() > 1 ? StoreResult.of(StoreOutcome.UNAVAILABLE, "catalogs: unreadable")
+                        : super.resolve(catalog, id);
+            }
+        };
+        try (var search = open(remote, catalogs)) {
+
+            var found = search.keys(tagged(GIP));
+
+            assertAll(
+                    () -> assertEquals(List.of(present), found, "the one answer says the tag is known"),
+                    () -> assertEquals(1, calls.get(), "one resolution, read by both rules"));
         }
     }
 

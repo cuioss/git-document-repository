@@ -129,8 +129,8 @@ public final class Deadlines {
         Objects.requireNonNull(at, "at");
         CloneReader files = new CloneReader(clone);
         List<Tracked> tracked = new ArrayList<>();
-        for (Map.Entry<DocumentKey, DocumentIndex.Indexed> current : DocumentIndex.current(index, collection)
-                .entrySet()) {
+        for (Map.Entry<DocumentKey, DocumentIndex.Indexed> current : DocumentIndex.current(index.view(),
+                collection).entrySet()) {
             FormsResult<List<Tracked>> found = tracked(clone, files, current.getKey(), current.getValue(), at);
             if (!found.isOk()) {
                 return found;

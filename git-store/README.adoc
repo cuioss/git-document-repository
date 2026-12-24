@@ -83,6 +83,7 @@ the author pseudonym through the person directory
 |`Trailer` |One key and value of an attestation
 |`Draft` |One draft of a user, as the draft search returns it
 |`DraftQuery` |The query record of the draft search: the pseudonym of the user
+|`DraftFinder` |The draft search of a writer, from `StoreWriter.draftFinder()`
 |`SaveStep` |The optional per-attempt step of a save: adds edits or refuses with an outcome, `REFUSED` by default; its
 view `SaveStep.Attempt` gives the contents, modes and paths of the attempt and, by `tipBlobIds` and `blobIds`, the blob
 ids of a directory on the tip and in the produced tree, by `tipModes` and `modes` their modes

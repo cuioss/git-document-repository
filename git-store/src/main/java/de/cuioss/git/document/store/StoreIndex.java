@@ -443,6 +443,61 @@ public final class StoreIndex<E> implements AutoCloseable {
     }
 
     /**
+     * Returns the index as it is published now: every source with its entries, held together. A refresh replaces the
+     * published index as a whole, so one view never pairs the entries of a source from one refresh with those of
+     * another source from the next, which two calls of {@link #sourceEntries(String, DocumentCollection)} can. A
+     * finder asks {@link #isStale()} and then reads all it returns from one view.
+     *
+     * @return the published index; it does not change, also when the index is refreshed or closed
+     * @since 0.1
+     */
+    public View<E> view() {
+        return new View<>(current.get());
+    }
+
+    /**
+     * One published index ({@link #view()}): the sources and their entries as one refresh published them.
+     *
+     * @param <E> the type of the entry values
+     * @since 0.1
+     */
+    public static final class View<E> {
+
+        private final Map<String, Source<E>> published;
+
+        private View(Map<String, Source<E>> published) {
+            this.published = published;
+        }
+
+        /**
+         * Returns the source references the view holds.
+         *
+         * @return the full names of the sources, sorted
+         */
+        public Set<String> sources() {
+            return new TreeSet<>(published.keySet());
+        }
+
+        /**
+         * Returns the commit a source reference is indexed at together with the entries of one collection on it.
+         *
+         * @param source     the full name of a source reference, such as {@code refs/heads/main}
+         * @param collection the collection
+         * @return the indexed commit and the entries of the collection on the source, the entries empty when the
+         *         source holds no document of the collection; empty when the view does not hold the source
+         * @throws NullPointerException if an argument is {@code null}
+         */
+        public Optional<SourceEntries<E>> sourceEntries(String source, DocumentCollection collection) {
+            Objects.requireNonNull(source, SOURCE);
+            Objects.requireNonNull(collection, COLLECTION);
+            Source<E> found = published.get(source);
+            return found == null ? Optional.empty()
+                    : Optional.of(new SourceEntries<>(found.commit().name(),
+                            found.entries().getOrDefault(collection, Map.of())));
+        }
+    }
+
+    /**
      * Tells whether the index may differ from the branches of the clone it was last asked to read (GDR-STORE-22): the
      * question a {@link Finder} built on the index asks before it answers, so that it returns
      * {@link StoreOutcome#UNAVAILABLE} and never a list read from entries that are not current.
@@ -508,12 +563,7 @@ public final class StoreIndex<E> implements AutoCloseable {
      * @since 0.1
      */
     public Optional<SourceEntries<E>> sourceEntries(String source, DocumentCollection collection) {
-        Objects.requireNonNull(source, SOURCE);
-        Objects.requireNonNull(collection, COLLECTION);
-        Source<E> found = current.get().get(source);
-        return found == null ? Optional.empty()
-                : Optional.of(new SourceEntries<>(found.commit().name(),
-                found.entries().getOrDefault(collection, Map.of())));
+        return view().sourceEntries(source, collection);
     }
 
     /**

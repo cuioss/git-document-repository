@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -236,17 +237,13 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
             return refused.get();
         }
         List<Hit> hits = new ArrayList<>();
-        CloneReader files = new CloneReader(clone);
+        // one published index for every kind: a refresh that publishes meanwhile changes nothing of this search
+        Reading reading = new Reading(index.view(), new CloneReader(clone));
         for (Searched one : searched) {
-            Optional<StoreResult<List<Hit>>> failed = matches(one, query, files, hits);
+            Optional<StoreResult<List<Hit>>> failed = matches(one, query, reading, hits);
             if (failed.isPresent()) {
                 return failed.get();
             }
-        }
-        // a refresh that began after the first question marks the index before it publishes: the entries read above
-        // may be those of two published indexes, so the question is asked again before the list is returned
-        if (index.isStale()) {
-            return StoreResult.of(StoreOutcome.UNAVAILABLE, STALE);
         }
         Comparator<Hit> byKey = Comparator.comparing(Hit::key, KEY_ORDER);
         hits.sort(query.dueAtOrBefore() == null ? byKey
@@ -286,11 +283,16 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
         if (foreign.isPresent()) {
             return Optional.of(refused(StoreOutcome.MALFORMED, foreign.get(), NOT_FOR_DOCUMENTS));
         }
-        Optional<String> unreadable = criteria.firstPosition(tag -> !resolve(tag).isOk());
+        // each tag is resolved once: both rules below read the same answer, also when the catalog changes meanwhile
+        Map<String, StoreResult<Boolean>> resolved = new HashMap<>();
+        for (List<String> tags : List.of(criteria.allOf(), criteria.anyOf(), criteria.noneOf())) {
+            tags.forEach(tag -> resolved.computeIfAbsent(tag, this::resolve));
+        }
+        Optional<String> unreadable = criteria.firstPosition(tag -> !resolved.get(tag).isOk());
         if (unreadable.isPresent()) {
             return Optional.of(refused(StoreOutcome.UNAVAILABLE, unreadable.get(), CATALOG_UNREADABLE));
         }
-        return criteria.firstPosition(tag -> !Boolean.TRUE.equals(resolve(tag).value()))
+        return criteria.firstPosition(tag -> !Boolean.TRUE.equals(resolved.get(tag).value()))
                 .map(position -> refused(StoreOutcome.MALFORMED, position, UNKNOWN_TAG));
     }
 
@@ -311,9 +313,10 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
      *
      * @return the failure that ends the whole search, or empty
      */
-    private Optional<StoreResult<List<Hit>>> matches(Searched searched, DocumentQuery query, CloneReader files,
+    private Optional<StoreResult<List<Hit>>> matches(Searched searched, DocumentQuery query, Reading reading,
             List<Hit> hits) {
-        for (Map.Entry<DocumentKey, Indexed> current : current(index, searched.collection()).entrySet()) {
+        CloneReader files = reading.files();
+        for (Map.Entry<DocumentKey, Indexed> current : current(reading.view(), searched.collection()).entrySet()) {
             DocumentKey key = current.getKey();
             DocumentEntry entry = current.getValue().entry();
             if (!entry.isReadable()) {
@@ -400,11 +403,10 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
 
     /**
      * The current entry of every document of a collection, in key order: the one of the indexed target branch of its
-     * key, else the one of {@code main}, with the commit of the source it was read from. The commit and the entries
-     * of a source are read from one published index ({@link StoreIndex#sourceEntries}), so a refresh in between cannot
-     * pair them wrongly.
+     * key, else the one of {@code main}, with the commit of the source it was read from. All are read from one
+     * published index, so a refresh in between cannot pair them wrongly.
      */
-    static Map<DocumentKey, Indexed> current(StoreIndex<DocumentEntry> index, DocumentCollection collection) {
+    static Map<DocumentKey, Indexed> current(StoreIndex.View<DocumentEntry> index, DocumentCollection collection) {
         Map<DocumentKey, Indexed> current = new TreeMap<>(KEY_ORDER);
         for (String source : index.sources()) {
             boolean main = StoreReferences.MAIN.equals(source);
@@ -420,6 +422,10 @@ public final class DocumentIndex implements Finder<DocumentIndex.Hit, DocumentQu
             });
         }
         return current;
+    }
+
+    /** What one search reads: one published index and the clone. */
+    private record Reading(StoreIndex.View<DocumentEntry> view, CloneReader files) {
     }
 
     /** A kind of the search with its collection and its deadlines. */

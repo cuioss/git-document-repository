@@ -36,7 +36,7 @@ import org.jspecify.annotations.Nullable;
  * {@code team} ({@code payments}, {@code legacy}) and {@code role} ({@code reviewer}). A test retires an entry and
  * makes every read fail with an outcome, as a stale catalog does.
  */
-final class TestCatalogs implements CatalogResolver {
+class TestCatalogs implements CatalogResolver {
 
     private static final Map<String, Set<String>> ENTRIES = Map.of(
             "company", Set.of("gip", "acme", "former"),

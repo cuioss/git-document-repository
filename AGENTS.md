@@ -99,9 +99,10 @@ Package `de.cuioss.git.document.store`. Foundation: `StoreOutcome`, `StoreResult
 `StoreConfiguration` (over the package-private `ConfigurationTree`), the services `SigningKeySource`, `AnchorProvider`
 and `PersonDirectory`, selected by `StoreProviders`. Paths: `StoreWriter` (drafts, save, finalize, expiry, fetch,
 listeners, `repository()` for its bare clone) and `StoreIndex` with `IndexContributor`. `StoreWriter.draftFinder()` is
-the `Finder` of a user's drafts over `DraftQuery` (the pseudonym), in key order; a closed writer and a draft that
+the `Finder` of a user's drafts (`DraftFinder`) over `DraftQuery` (the pseudonym), in key order; a closed writer and a draft that
 cannot be read are `UNAVAILABLE` (GDR-STORE-25). `StoreIndex.isStale()` tells a finder built on the index that its
-last refresh did not publish every source, or that it holds a document whose contributor threw. Every draft, save and finalize
+last refresh did not publish every source, that it holds a document whose contributor threw, or that it is closed;
+`StoreIndex.view()` is the published index as a whole, which a finder reads all its sources from. Every draft, save and finalize
 takes a `Caller` (authority, subject); the writer resolves the author pseudonym through the active `PersonDirectory`,
 which creates none and answers no pair without an entry but for the save that writes it, and `Author` is
 package-private. `PersonDirectory` reads

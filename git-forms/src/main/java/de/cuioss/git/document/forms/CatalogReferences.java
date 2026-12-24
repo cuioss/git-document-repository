@@ -101,29 +101,44 @@ final class CatalogReferences {
         List<Violation> violations = new ArrayList<>();
         List<Reference> restricted = new ArrayList<>();
         for (LinkFields.Field field : fields) {
-            StoreResult<TypedLink> parsed = TypedLink.parse(field.text());
-            if (!parsed.isOk()) {
-                violations.add(new Violation(field.pointer(), Objects.requireNonNull(parsed.detail())));
-                continue;
-            }
-            TypedLink link = Objects.requireNonNull(parsed.value());
-            List<Set<String>> named = restrictions.getOrDefault(field.pointer(), List.of());
-            if (!allowed(link, named)) {
-                violations.add(new Violation(field.pointer(), OTHER_CATALOG));
-                continue;
-            }
-            FormsResult<Boolean> exists = links.exists(link);
-            if (!exists.isOk()) {
-                return Checked.failed(exists);
-            }
-            if (!Boolean.TRUE.equals(exists.value())) {
-                violations.add(new Violation(field.pointer(), NO_SUCH_TARGET));
-            } else if (!named.isEmpty() && link instanceof TypedLink.CatalogLink entry) {
-                restricted.add(new Reference(field, entry.catalog(), entry.id()));
+            @Nullable FormsResult<?> failure = link(field, restrictions.getOrDefault(field.pointer(), List.of()),
+                    violations, restricted);
+            if (failure != null) {
+                return Checked.failed(failure);
             }
         }
         return withRetired(violations, restricted, new Entered(fields, values, LinkFields.LINK_FORMAT, held),
                 RETIRED_TARGET);
+    }
+
+    /**
+     * Checks one link field: adds its violation, or it to {@code restricted} when it is an existing entry of a
+     * restricted field.
+     *
+     * @return the failure of the resolution, which ends the check, or {@code null}
+     */
+    private @Nullable FormsResult<?> link(LinkFields.Field field, List<Set<String>> named, List<Violation> violations,
+            List<Reference> restricted) {
+        StoreResult<TypedLink> parsed = TypedLink.parse(field.text());
+        if (!parsed.isOk()) {
+            violations.add(new Violation(field.pointer(), Objects.requireNonNull(parsed.detail())));
+            return null;
+        }
+        TypedLink link = Objects.requireNonNull(parsed.value());
+        if (!allowed(link, named)) {
+            violations.add(new Violation(field.pointer(), OTHER_CATALOG));
+            return null;
+        }
+        FormsResult<Boolean> exists = links.exists(link);
+        if (!exists.isOk()) {
+            return exists;
+        }
+        if (!Boolean.TRUE.equals(exists.value())) {
+            violations.add(new Violation(field.pointer(), NO_SUCH_TARGET));
+        } else if (!named.isEmpty() && link instanceof TypedLink.CatalogLink(String catalog, String id)) {
+            restricted.add(new Reference(field, catalog, id));
+        }
+        return null;
     }
 
     /** Whether a link satisfies every restriction of its field: a catalog link into a catalog each one names. */
@@ -131,8 +146,8 @@ final class CatalogReferences {
         if (named.isEmpty()) {
             return true;
         }
-        return link instanceof TypedLink.CatalogLink entry
-                && named.stream().allMatch(catalogs -> catalogs.contains(entry.catalog()));
+        return link instanceof TypedLink.CatalogLink(String catalog, String _)
+                && named.stream().allMatch(catalogs -> catalogs.contains(catalog));
     }
 
     /**
@@ -153,32 +168,47 @@ final class CatalogReferences {
         List<Reference> tags = new ArrayList<>();
         Map<String, Integer> perCatalog = new HashMap<>();
         for (LinkFields.Field field : fields) {
-            String text = field.text();
-            if (!TagCriteria.isReference(text)) {
-                violations.add(new Violation(field.pointer(), NOT_A_TAG));
-                continue;
-            }
-            int colon = text.indexOf(':');
-            Reference tag = new Reference(field, text.substring(0, colon), text.substring(colon + 1));
-            Optional<TagCatalog> declared = catalogs.tagCatalog(tag.catalog());
-            if (declared.isEmpty() || !declared.get().appliesTo(TagCatalog.Carrier.DOCUMENTS)) {
-                violations.add(new Violation(field.pointer(), NOT_FOR_DOCUMENTS));
-                continue;
-            }
-            StoreResult<Boolean> resolved = catalogs.resolve(tag.catalog(), tag.id());
-            if (!resolved.isOk()) {
-                return Checked.failed(FormsResult.passOn(resolved));
-            }
-            if (!Boolean.TRUE.equals(resolved.value())) {
-                violations.add(new Violation(field.pointer(), NO_SUCH_TAG));
-            } else if (declared.get().cardinality() == TagCatalog.Cardinality.ONE
-                    && perCatalog.merge(tag.catalog(), 1, Integer::sum) > 1) {
-                violations.add(new Violation(field.pointer(), SECOND_TAG));
-            } else {
-                tags.add(tag);
+            @Nullable FormsResult<?> failure = tag(field, perCatalog, violations, tags);
+            if (failure != null) {
+                return Checked.failed(failure);
             }
         }
         return withRetired(violations, tags, new Entered(fields, values, LinkFields.TAG_FORMAT, held), RETIRED_TAG);
+    }
+
+    /**
+     * Checks one tag field: adds its violation, or it to {@code tags} when it is a tag the document may hold.
+     *
+     * @param perCatalog the tags counted so far, by catalog
+     * @return the failure of the resolution, which ends the check, or {@code null}
+     */
+    private @Nullable FormsResult<?> tag(LinkFields.Field field, Map<String, Integer> perCatalog,
+            List<Violation> violations, List<Reference> tags) {
+        String text = field.text();
+        if (!TagCriteria.isReference(text)) {
+            violations.add(new Violation(field.pointer(), NOT_A_TAG));
+            return null;
+        }
+        int colon = text.indexOf(':');
+        Reference tag = new Reference(field, text.substring(0, colon), text.substring(colon + 1));
+        Optional<TagCatalog> declared = catalogs.tagCatalog(tag.catalog());
+        if (declared.isEmpty() || !declared.get().appliesTo(TagCatalog.Carrier.DOCUMENTS)) {
+            violations.add(new Violation(field.pointer(), NOT_FOR_DOCUMENTS));
+            return null;
+        }
+        StoreResult<Boolean> resolved = catalogs.resolve(tag.catalog(), tag.id());
+        if (!resolved.isOk()) {
+            return FormsResult.passOn(resolved);
+        }
+        if (!Boolean.TRUE.equals(resolved.value())) {
+            violations.add(new Violation(field.pointer(), NO_SUCH_TAG));
+        } else if (declared.get().cardinality() == TagCatalog.Cardinality.ONE
+                && perCatalog.merge(tag.catalog(), 1, Integer::sum) > 1) {
+            violations.add(new Violation(field.pointer(), SECOND_TAG));
+        } else {
+            tags.add(tag);
+        }
+        return null;
     }
 
     /**

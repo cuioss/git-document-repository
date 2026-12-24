@@ -494,7 +494,10 @@ try (StoreIndex<DocumentEntry> index = Objects.requireNonNull(
 }
 ----
 
-Source: `CatalogFieldCheckTest#taggedDocumentIsFound`; `catalogs` is the `CatalogResolver` of the link targets. The
+Source: `CatalogFieldCheckTest#taggedDocumentIsFound`; `definition` is the `Definition` of the kind `item` of that
+test, and `catalogs` is the `CatalogResolver` of the link targets. A query for a kind that is not among
+`definitions` is `MALFORMED`. The index stays open as long as the search is used: a closed index is stale, and the
+examples below run inside this `try` block. The
 query answers every document of the kind `item` in the state `review` that is tagged `company:gip`. A `Hit` holds the
 key and the `DocumentEntry` of the document: its state, its name, the status per stage and its tags, so no lookup per
 key follows. The matches are in key order.
@@ -597,8 +600,8 @@ completion of a stage and the attached files lie under the reserved key `gdr`, w
   `"gdr-split": false` is accepted on any schema node (`SchemaChecks.checkMark`);
 * `gdr-title` other than a boolean, `"gdr-title": true` anywhere but on a top-level property of type `string`, and
   `"gdr-title": true` on more than one property (`gdr-title: on more than one property`);
-* a keyword that starts with `gdr-` and is neither `gdr-split` nor `gdr-title`, and a `format` whose value starts with
-  `gdr-` and is neither `gdr-link` nor `gdr-person`, on any schema of the file: the prefix is reserved, so a misspelt
+* a keyword that starts with `gdr-` and is none of `gdr-split`, `gdr-title` and `gdr-catalogs`, and a `format` whose
+  value starts with `gdr-` and is none of `gdr-link`, `gdr-person` and `gdr-tag`, on any schema of the file: the prefix is reserved, so a misspelt
   `gdr-titel` is refused instead of ignored. The detail quotes neither. A property may be named `gdr-…`
   (`ConfigurationNamesTest#prefixOutsideKeywordsIsAccepted`);
 * a `pattern` or a key of `patternProperties` that is no Java regular expression, such as `"pattern": "["`, with the

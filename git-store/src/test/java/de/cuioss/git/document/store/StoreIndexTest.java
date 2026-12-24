@@ -692,6 +692,38 @@ class StoreIndexTest {
         }
 
         @Test
+        @DisplayName("GDR-STORE-22: a view is one published index and does not follow a later refresh")
+        void viewIsOnePublishedIndex(@Remote LocalRemote remote) {
+            var repository = remote.repository();
+            var layout = layout(repository);
+            var events = new StoreEvents(updates -> {
+                // no listeners in this test
+            });
+            var absent = StoreReferences.target(value(DocumentKey.of(layout.documents(), Ulid.next())));
+
+            try (var index = value(StoreIndex.open(word(), repository, events, contributors(layout)))) {
+                var view = index.view();
+                var before = index.commitId(layout.workingBranch()).orElseThrow();
+                Map<String, String> movedTree = merged(layout.workingTree(), Map.of(path(layout.working(), ".json"),
+                        content()));
+                var moved = commit(repository, layout.workingBranch(), movedTree, ObjectId.fromString(before));
+                events.emit(List.of(new StoreEvents.Update(layout.workingBranch(), before, moved.name())));
+
+                var held = view.sourceEntries(layout.workingBranch(), layout.documents()).orElseThrow();
+                var refreshed = index.view().sourceEntries(layout.workingBranch(), layout.documents()).orElseThrow();
+
+                assertAll(
+                        () -> assertEquals(index.sources(), view.sources(), "the sources of the index"),
+                        () -> assertEquals(before, held.commitId(), "the view keeps the commit it was taken at"),
+                        () -> assertEquals(entry(filesOf(layout.working(), layout.workingTree())),
+                                held.entries().get(layout.working()), "with the entries read at it"),
+                        () -> assertEquals(moved.name(), refreshed.commitId(), "a new view reads the refreshed index"),
+                        () -> assertEquals(Optional.empty(), view.sourceEntries(absent, layout.documents()),
+                                "empty for a source the view does not hold"));
+            }
+        }
+
+        @Test
         @DisplayName("GDR-STORE-9: sourceEntries reads the commit and the entries of a source from one published index")
         void sourceEntriesReadTogether(@Remote LocalRemote remote) {
             var repository = remote.repository();

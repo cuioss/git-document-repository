@@ -159,9 +159,11 @@ Two further methods have defaults, which a provider of tag catalogs or of retire
   (xref:design.adoc#GDR-FORMS-10[Design, GDR-FORMS-10], xref:design.adoc#GDR-FORMS-12[GDR-FORMS-12]).
 * `Optional<TagCatalog> tagCatalog(String catalog)` returns the declaration of a tag catalog, with the carriers it
   applies to and its cardinality; the default answers empty, so that no tag is accepted. The tag fields and the tag
-  criteria of the document search ask it.
+  criteria of the document search ask it. It answers what is declared, not whether the catalog can be read, and has
+  no failure to return: empty means "no tag catalog of this name". A tag catalog that is declared but cannot be read
+  is still returned, and `resolve` reports the failed read.
 
-Both follow the rules of `resolve`: in memory, within milliseconds, a failure as a result.
+Both answer from memory, within milliseconds, as `resolve` does; `retired` returns a failure as a result.
 
 The id is data of the document; a detail never names it. The call runs in the per-attempt step of a save, under the
 store's save locks, once per catalog link and attempt. It also runs outside every save, without those locks, when a save

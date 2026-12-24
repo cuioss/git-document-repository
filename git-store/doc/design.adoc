@@ -2236,7 +2236,8 @@ What an implementation answers:
   last refresh did not publish every source at its tip (the references or a source could not be read, a contributor
   threw, or a move was reported while the refresh ran), and while the index holds a document whose contributor threw,
   which later refreshes skip. It is `false` again with the first refresh that reads every source and leaves no such
-  document. A closed index no longer follows its clone and stays stale. The answer follows the clone and says nothing about commits not yet fetched. The document search of
+  document. A closed index no longer follows its clone and stays stale. `StoreIndex.view()` returns
+  the published index as a whole, so a finder that reads several sources or collections reads them from one refresh. The answer follows the clone and says nothing about commits not yet fetched. The document search of
   `git-forms` is built on it
   (xref:../../git-forms/doc/design.adoc#GDR-FORMS-11[`git-forms` Design, GDR-FORMS-11]).
 * *No exception for an expected outcome.* A `null` query is a `NullPointerException`; every other outcome is a result.
@@ -2346,7 +2347,8 @@ Tests: `PersonQueryTest`, `PersonEntryTest`.
 
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-25[GDR-STORE-25].
 
-`StoreWriter.draftFinder()` returns the `Finder<Draft, DraftQuery>` of the writer's clone (<<GDR-STORE-22>>).
+`StoreWriter.draftFinder()` returns the `DraftFinder` of the writer's clone, a `Finder<Draft, DraftQuery>`
+(<<GDR-STORE-22>>).
 `DraftQuery` names the pseudonym of the user, and `DraftQuery.of(pseudonym)` creates it; its `toString()` names the
 record only. The writer offers no other list of drafts.
 
