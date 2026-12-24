@@ -270,9 +270,10 @@ class DocumentSearchTest {
     @DisplayName("GDR-FORMS-11: one find combines tags with a due deadline and an open stage")
     void tagsDueDeadlineAndOpenStage(@Remote LocalRemote remote) {
         var main = DocumentTransitionsTest.seedMain(remote);
+        // the document that is due last is created first, so the order by due instant is not the key order
+        var later = seeded(remote, main, REVIEW, List.of(GIP), false, T.plus(Duration.ofDays(10)));
         var dueAndOpen = seeded(remote, main, REVIEW, List.of(GIP), false, T);
         var triaged = seeded(remote, main, REVIEW, List.of(GIP), true, T);
-        var later = seeded(remote, main, REVIEW, List.of(GIP), false, T.plus(Duration.ofDays(10)));
         seeded(remote, main, REVIEW, List.of(ACME), false, T);
         seeded(remote, main, "closed", List.of(GIP), false, T);
         var in14Days = T.plus(Duration.ofDays(14));
@@ -296,6 +297,8 @@ class DocumentSearchTest {
                             "and carries the status of its stages"),
                     () -> assertEquals(List.of(), before, "not due one millisecond before"),
                     () -> assertEquals(sorted(dueAndOpen, later), open, "the open stage alone, in key order"),
+                    () -> assertEquals(later, sorted(later, dueAndOpen, triaged).getFirst(),
+                            "the key of the document due last is the first in key order"),
                     () -> assertEquals(byDue, due.stream().map(DocumentIndex.Hit::key).toList(),
                             "a due search is ordered by the earliest due instant, then by key"),
                     () -> assertEquals(in14Days.plus(Duration.ofDays(10)), due.getLast().due().getFirst().due(),

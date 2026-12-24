@@ -146,7 +146,7 @@ final class CatalogReferences {
         if (named.isEmpty()) {
             return true;
         }
-        return link instanceof TypedLink.CatalogLink(String catalog, String _)
+        return link instanceof TypedLink.CatalogLink(String catalog, _)
                 && named.stream().allMatch(catalogs -> catalogs.contains(catalog));
     }
 

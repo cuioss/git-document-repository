@@ -486,9 +486,9 @@ Open an index of the library index entry for the kinds of the repository, and bu
 [source,java]
 ----
 var definitions = List.of(definition);
-try (StoreIndex<DocumentEntry> index = Objects.requireNonNull(
+try (StoreIndex<DocumentEntry> documentIndex = Objects.requireNonNull(
         StoreIndex.open(writer, DocumentIndex.contributors(definitions)).value())) {
-    var documents = new DocumentIndex(definitions, index, clone, catalogs);
+    var documents = new DocumentIndex(definitions, documentIndex, clone, catalogs);
     StoreResult<List<DocumentIndex.Hit>> found = documents.find(DocumentQuery.kind("item").withState("review")
             .withTags(TagCriteria.allOf("company:gip")));
 }
@@ -524,7 +524,10 @@ What a search answers instead of a list:
 * `MALFORMED` for a criterion that is malformed or unknown, naming its position and never its value
   (`tags.allOf[0]: no entry of its tag catalog`): an unknown kind, state, stage or tag is never an empty list;
 * `MALFORMED` for a document that cannot be decoded, naming its key: the search fails as a whole and returns no
-  partial list.
+  partial list;
+* `MALFORMED` naming the key, for a search with tag criteria, when the data of a document can be decoded but do not
+  match its schema: its tag fields cannot be told. A search without tag criteria still reads its state
+  (`DocumentSearchTest#tagsThatCannotBeTold`).
 
 A search answers for one repository. Details: xref:design.adoc#GDR-FORMS-11[Design, GDR-FORMS-11].
 

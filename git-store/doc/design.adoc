@@ -2903,8 +2903,8 @@ repository writes one; it is converted either way.
 | `RepositoryReader` turns it into `CorruptObjectException`, the result of any read failure (<<GDR-STORE-2>>,
 <<GDR-STORE-7>>). The expiry ends as the passed-on `FAILED` (`refs/drafts/: CorruptObjectException`); drafts deleted
 before it in name order stay deleted, and no garbage is collected (`DraftExpiryTest.committerOutOfRangeIsFailed`). The
-listing ends as the passed-on `FAILED` (`refs/drafts/<pseudonym>/: CorruptObjectException`,
-`StoreWriterDraftTest.committerOutOfRangeListingIsFailed`).
+draft search ends as `UNAVAILABLE` (`drafts: CorruptObjectException`,
+`StoreWriterDraftTest.Races#committerOutOfRangeSearchIsUnavailable`; <<GDR-STORE-25>>).
 
 | `CommitSignatures.prepare`, the call of `SigningKeySource.publicKey`
 | The source refuses or cannot be reached (a result); the source throws.
