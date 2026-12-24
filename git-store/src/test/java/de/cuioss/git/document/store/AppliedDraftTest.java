@@ -130,7 +130,7 @@ class AppliedDraftTest {
 
         /** The records of saves that did not settle the draft. */
         int records() throws IOException {
-            return writer.repository().getRefDatabase().getRefsByPrefix(StoreReferences.applying(draft)).size();
+            return writer.repository().getRefDatabase().getRefsByPrefix(StoreReferences.applyingPrefix(draft)).size();
         }
 
         /** The lock file another process holds on a reference of the clone. */

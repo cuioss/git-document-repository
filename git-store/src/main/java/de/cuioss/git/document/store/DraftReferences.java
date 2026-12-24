@@ -305,7 +305,7 @@ final class DraftReferences {
     /**
      * Discards a draft of the author: deletes the draft reference by compare-and-delete, expecting the tip read here,
      * and then its applied-draft reference ({@link StoreReferences#applied(String)}) and the records its saves wrote
-     * before their push ({@link StoreReferences#applying(String)}) the same way, so a later draft of
+     * before their push ({@link StoreReferences#applyingPrefix(String)}) the same way, so a later draft of
      * the key starts anew on its target branch or {@code main} and its save applies nothing of the discarded one. A
      * draft that does not exist is no failure. The caller holds the lock of the draft ({@link RepositoryGuard#draft}),
      * so no save of the draft runs meanwhile; a draft write takes no such lock, so one that moves the draft between the
@@ -328,7 +328,7 @@ final class DraftReferences {
         Objects.requireNonNull(refName, "refName");
         try {
             List<String> names = new ArrayList<>(List.of(refName, StoreReferences.applied(refName)));
-            repository.getRefDatabase().getRefsByPrefix(StoreReferences.applying(refName))
+            repository.getRefDatabase().getRefsByPrefix(StoreReferences.applyingPrefix(refName))
                     .forEach(ref -> names.add(ref.getName()));
             for (String name : names) {
                 Optional<ObjectId> tip = tip(name);

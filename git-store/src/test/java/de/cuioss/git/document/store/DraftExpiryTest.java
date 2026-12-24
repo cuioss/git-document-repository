@@ -688,8 +688,8 @@ class DraftExpiryTest {
             var orphan = StoreReferences.applied(orphanDraft);
             var live = StoreReferences.applied(liveDraft);
             var save = ObjectId.fromRaw(Arrays.copyOf(word().getBytes(StandardCharsets.UTF_8), 20)).name();
-            var orphanRecord = StoreReferences.applying(orphanDraft) + save;
-            var liveRecord = StoreReferences.applying(liveDraft) + save;
+            var orphanRecord = StoreReferences.applyingPrefix(orphanDraft) + save;
+            var liveRecord = StoreReferences.applyingPrefix(liveDraft) + save;
             ObjectId orphanCommit;
             ObjectId liveCommit;
             try (Repository writer = openRepository(gitDir)) {

@@ -446,7 +446,7 @@ public final class StoreReferences {
      *         commit
      * @throws IllegalArgumentException if {@code draftRef} is no draft reference
      */
-    static String applying(String draftRef) {
+    static String applyingPrefix(String draftRef) {
         return APPLYING + applied(draftRef).substring(APPLIED.length()) + "/";
     }
 

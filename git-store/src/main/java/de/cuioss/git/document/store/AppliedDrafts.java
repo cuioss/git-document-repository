@@ -81,7 +81,7 @@ public final class AppliedDrafts {
      * @throws IOException if the references cannot be read
      */
     static Records records(Repository repository, String draftRef) throws IOException {
-        String prefix = StoreReferences.applying(draftRef);
+        String prefix = StoreReferences.applyingPrefix(draftRef);
         Map<ObjectId, ObjectId> applying = new LinkedHashMap<>();
         for (Ref ref : repository.getRefDatabase().getRefsByPrefix(prefix)) {
             String save = ref.getName().substring(prefix.length());

@@ -36,7 +36,6 @@ import de.cuioss.git.document.core.RepositoryReader.PathEntry;
 import de.cuioss.git.document.core.RepositoryReader.TreeEntries;
 import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectIdOwnerMap;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
@@ -67,7 +66,7 @@ final class HoldStates {
 
     private final Repository repository;
     private final AllowedSigners signers;
-    private final ObjectIdOwnerMap<State> states = new ObjectIdOwnerMap<>();
+    private final Map<ObjectId, State> states = new HashMap<>();
     private final Map<ObjectId, Offense> offenses = new HashMap<>();
 
     /**
@@ -100,8 +99,8 @@ final class HoldStates {
      * @throws IOException                                    if an object cannot be read
      */
     Optional<Held> judge(ObjectId tip) throws IOException {
-        ObjectId commit = states.contains(tip) ? tip : judgeHistory(tip);
-        return Optional.ofNullable(states.get(commit).held);
+        ObjectId commit = states.containsKey(tip) ? tip : judgeHistory(tip);
+        return Optional.ofNullable(state(commit).held());
     }
 
     /**
@@ -130,7 +129,7 @@ final class HoldStates {
                 RevCommit commit = pending.element();
                 boolean ready = true;
                 for (RevCommit parent : commit.getParents()) {
-                    if (!states.contains(parent)) {
+                    if (!states.containsKey(parent)) {
                         pending.push(RepositoryReader.parseCommit(walk, parent));
                         ready = false;
                     }
@@ -138,7 +137,7 @@ final class HoldStates {
                 if (ready) {
                     pending.pop();
                     // a commit two children wait for is pending twice
-                    if (!states.contains(commit)) {
+                    if (!states.containsKey(commit)) {
                         add(walk, commit, SignatureVerification.holdCheck(checks, commit, signers));
                     }
                 }
@@ -153,10 +152,10 @@ final class HoldStates {
         Set<ObjectId> open = new HashSet<>();
         Set<ObjectId> done = new HashSet<>();
         for (RevCommit parent : commit.getParents()) {
-            State state = states.get(parent);
+            State state = state(parent);
             parents.add(state);
-            open.addAll(state.unresolved);
-            done.addAll(state.resolved);
+            open.addAll(state.unresolved());
+            done.addAll(state.resolved());
         }
         open.removeAll(done);
         if (check.unrestricted()) {
@@ -172,9 +171,14 @@ final class HoldStates {
             offenses.put(id, offense(walk, commit, Set.copyOf(check.outsideRawPaths()), open));
             open.add(id);
         }
-        Set<ObjectId> unresolved = shared(open, parents.stream().map(state -> state.unresolved).toList());
-        Set<ObjectId> resolved = shared(done, parents.stream().map(state -> state.resolved).toList());
-        states.add(new State(id, unresolved, resolved, held(walk, commit, unresolved)));
+        Set<ObjectId> unresolved = shared(open, parents.stream().map(State::unresolved).toList());
+        Set<ObjectId> resolved = shared(done, parents.stream().map(State::resolved).toList());
+        states.put(id, new State(unresolved, resolved, held(walk, commit, unresolved)));
+    }
+
+    /** The state of a judged commit. */
+    private State state(AnyObjectId commit) {
+        return Objects.requireNonNull(states.get(commit));
     }
 
     /** The set of a parent where a commit sees the same offending commits as that parent, a copy otherwise. */
@@ -195,7 +199,7 @@ final class HoldStates {
             return new Held(null, commit.copy());
         }
         RevCommit first = commit.getParent(0);
-        @Nullable Held before = states.get(first).held;
+        @Nullable Held before = state(first).held();
         return before != null ? before : new Held(first.copy(), oldest(walk.getObjectReader(), commit, unresolved));
     }
 
@@ -305,7 +309,7 @@ final class HoldStates {
 
     /** Whether an unresolved offense on the file is seen from a judged commit. */
     private boolean reachesOffenseOn(AnyObjectId commit, ByteBuffer path) {
-        return states.get(commit).unresolved.stream()
+        return state(commit).unresolved().stream()
                 .anyMatch(offending -> offenses.get(offending).restored().containsKey(path));
     }
 
@@ -333,18 +337,13 @@ final class HoldStates {
     private record Offense(Map<ByteBuffer, Set<PathEntry>> restored) {
     }
 
-    /** The state of one judged commit. */
-    private static final class State extends ObjectIdOwnerMap.Entry {
-
-        private final Set<ObjectId> unresolved;
-        private final Set<ObjectId> resolved;
-        private final @Nullable Held held;
-
-        State(AnyObjectId commit, Set<ObjectId> unresolved, Set<ObjectId> resolved, @Nullable Held held) {
-            super(commit);
-            this.unresolved = unresolved;
-            this.resolved = resolved;
-            this.held = held;
-        }
+    /**
+     * The state of one judged commit.
+     *
+     * @param unresolved the offending commits it reaches unresolved
+     * @param resolved   the offending commits resolved as seen from it
+     * @param held       the hold of a branch with the commit as its fetched tip; {@code null} for none
+     */
+    private record State(Set<ObjectId> unresolved, Set<ObjectId> resolved, @Nullable Held held) {
     }
 }

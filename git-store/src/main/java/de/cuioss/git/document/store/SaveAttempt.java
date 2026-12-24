@@ -373,7 +373,6 @@ final class SaveAttempt {
                     request.target());
             return Optional.of(unsigned.<SaveResult>map(SaveResult.NotSaved::of).orElseGet(() -> passedOn(written)));
         }
-        ObjectId draft = drafted.draft();
         String commit = Objects.requireNonNull(written.value());
         // a commit the hold of every other instance would hold the target before is never published
         var checked = hold.beforePush(request.target(), ObjectId.fromString(commit));
@@ -385,7 +384,15 @@ final class SaveAttempt {
             LOGGER.debug("A save in %s is refused: its commit or its history would be held", clone.alias());
             return Optional.of(new SaveResult.NotSaved(StoreOutcome.REFUSED, refusal.get()));
         }
-        if (!recordApplying(request.draft(), commit, draft)) {
+        return publish(request, drafted, base, commit, puts);
+    }
+
+    /**
+     * Records the draft commit the save applies and pushes the save commit with the lease; empty when the push lost it.
+     */
+    private Optional<SaveResult> publish(SaveRequest request, Drafted drafted, Base base, String commit,
+            SaveBinaries.Puts puts) {
+        if (!recordApplying(request.draft(), commit, drafted.draft())) {
             return Optional.of(notSaved(GitOutcome.FAILED, request.target() + NOT_RECORDED));
         }
         var pushed = operations.push(PushInput.builder().root(clone.gitDir()).remote(StoreReferences.ORIGIN)
@@ -398,7 +405,7 @@ final class SaveAttempt {
         // once.
         if (!pushed.isOk() && !publishedUnseen(pushed.outcome())) {
             // published nothing: the record names a save commit no branch will hold
-            delete(StoreReferences.applying(request.draft()) + commit);
+            delete(StoreReferences.applyingPrefix(request.draft()) + commit);
         }
         if (pushed.outcome() == GitOutcome.LEASE_REFUSED) {
             return Optional.empty();
@@ -544,7 +551,7 @@ final class SaveAttempt {
         }
         try {
             for (Ref ref : clone.repository().getRefDatabase()
-                    .getRefsByPrefix(StoreReferences.applying(draftRef))) {
+                    .getRefsByPrefix(StoreReferences.applyingPrefix(draftRef))) {
                 delete(ref.getName());
             }
         } catch (IOException e) {
@@ -562,7 +569,7 @@ final class SaveAttempt {
      * applies nothing of the recorded draft commit again.
      */
     private boolean recordApplying(String draftRef, String commit, ObjectId draft) {
-        return write(StoreReferences.applying(draftRef) + commit, draft);
+        return write(StoreReferences.applyingPrefix(draftRef) + commit, draft);
     }
 
     /**
