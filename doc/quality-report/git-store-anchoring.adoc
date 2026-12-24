@@ -1,0 +1,711 @@
+= Quality Review: git-store: Anchoring and its Verification
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers the due check, the checkpoints, the proofs as notes, the provider `signed` and the verification with its main class `VerifyAnchors`.
+The cryptography and the chain of the proofs are sound: no way was found to have a forged proof accepted.
+The point that matters most is the meaning of a clean result: `VerifyAnchors` exits `0` when proven versions or checkpoints were removed, and when there was nothing to verify.
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+Paths are relative to the repository. `store/` stands for `git-store/src/main/java/de/cuioss/git/document/store/` and `test/` for the same package below `git-store/src/test/java/`.
+Reproductions use the real provider `signed` and a real local remote, unless a finding says otherwise.
+Statements about stock tools were run with Git 2.56.1.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<STORE-E-1,STORE-E-1>>: A proven version or checkpoint that was removed is not reported, although its proof is still stored
+|medium |security claim |reproduced
+
+|<<STORE-E-2,STORE-E-2>>: A replaced newest checkpoint is anchored by the store and then verifies clean
+|medium |security claim |reproduced
+
+|<<STORE-E-3,STORE-E-3>>: After a removal of notes the store proves again with today's time, and nothing shows it
+|medium |security claim |reproduced
+
+|<<STORE-E-4,STORE-E-4>>: A verification that found nothing to verify exits `0` without output
+|medium |fail-closed |reproduced
+
+|<<STORE-E-5,STORE-E-5>>: The store can write a checkpoint it cannot read, which stops the anchoring for good
+|medium |correctness |reproduced
+
+|<<STORE-E-6,STORE-E-6>>: One unusable newest proof stops the provider `signed`, and neither log nor runbook gives the reason
+|medium |documentation |reproduced
+
+|<<STORE-E-8,STORE-E-8>>: A newest checkpoint dated in the future stops all further checkpoints silently
+|medium |fail-closed |reproduced
+
+|<<STORE-E-9,STORE-E-9>>: A due checkpoint that could not be made is returned as `OK` with nothing pending
+|medium |fail-closed |reproduced
+
+|<<STORE-E-18,STORE-E-18>>: Two guards of the verification have no test
+|medium |test |by reading
+
+|<<STORE-E-7,STORE-E-7>>: A committer time close to `Instant.MAX` on the newest checkpoint ends the periodic anchoring by an exception
+|low |correctness |reproduced
+
+|<<STORE-E-10,STORE-E-10>>: The checkpoint number has no upper bound on write
+|low |consistency |reproduced
+
+|<<STORE-E-11,STORE-E-11>>: A provider with the id `checkpoints` loses its kept proofs
+|low |correctness |reproduced
+
+|<<STORE-E-12,STORE-E-12>>: An empty note restarts the chain of `signed`
+|low |consistency |reproduced
+
+|<<STORE-E-13,STORE-E-13>>: Two entries for one commit in a notes tree collapse into one
+|low |correctness |reproduced
+
+|<<STORE-E-14,STORE-E-14>>: The verification reads the whole notes tree once per proof
+|low |resource |by reading
+
+|<<STORE-E-15,STORE-E-15>>: No document describes a change of the provider, nor that `VerifyAnchors` serves `signed` only
+|low |documentation |by reading
+
+|<<NEW-STORE-E-1,NEW-STORE-E-1>>: No document tells the operator to protect version tags, checkpoint tags and anchor notes
+|low |documentation |by reading
+
+|<<STORE-E-19,STORE-E-19>>: One test cannot fail, and two real cases have no test
+|low |test |by reading
+
+|<<small-corrections,STORE-E-16, STORE-E-17>>: Small corrections of documents and Javadoc
+|low |documentation |by reading
+
+|<<STORE-E-20,STORE-E-20>>: Test helpers are copied between six test classes
+|info |duplication |by reading
+
+|<<STORE-E-21,STORE-E-21>>: The statement of `signed` names no repository
+|info |security claim |by reading
+|===
+
+== Findings
+
+[#STORE-E-1]
+=== STORE-E-1: A proven version or checkpoint that was removed is not reported, although its proof is still stored
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `store/AnchorVerification.java:361-370` and `:378-399`; `store/VerifyAnchors.java:149-153`.
+
+*Claimed:* "A verification must check every stored proof and list every missing checkpoint number" (`doc/requirements/git-store.adoc:233`).
+Exit "0 when the anchoring is complete and every proof verifies" (`store/VerifyAnchors.java:53`).
+
+*What happens:* The verification asks whether every version and checkpoint has a proof. It never asks the other way round.
+A proof of a commit that is no version and no checkpoint any more is read, verified, counted and passed over.
+Missing checkpoint numbers are found only below the highest existing one.
+
+Somebody who may push tags deletes the newest checkpoint tag, or a version made after the last checkpoint. The notes stay untouched. The report is clean and the exit code is `0`.
+The same holds for a version tag moved to another commit, and for a repository set back to an earlier checkpoint.
+The next due checks then use the removed numbers again, without a log record. The report stays clean.
+
+A version that a remaining checkpoint lists is safe: its removal is reported as `GIT_TAG_RETARGETED`.
+
+*Evidence:* one proof more than subjects, and no finding:
+
+[subs=specialchars]
+----
+newest checkpoint deleted:
+  Report[checkpoints=2, subjects=2, proofs=3, findings=[]]
+  exit code; output [] ==> expected: <1> but was: <0>
+set back to checkpoint 1:
+  Report[checkpoints=1, subjects=1, proofs=4, findings=[]]
+set back, then anchored again:
+  Report[checkpoints=3, subjects=3, proofs=5, findings=[]], records []
+----
+
+*Accepted limit, and what goes beyond it:* The concept says: "With a copy outside the administrator's control the anchor makes a silent rewrite detectable, nothing more; notes alone do not." (`doc/concepts/evidence-and-companion-stores.adoc:173-175`).
+It explains this with a push that also deletes the notes (lines 132-133, and ADR 0007, lines 118-120).
+Here the notes are still there. The verification holds the evidence and reports a complete anchoring.
+The usage guide does not tell the reader of the exit code about either case.
+
+The severity is a judgement. Whoever deletes the tag can delete the note too, so a check raises the bar and does not close the hole. The letter of the requirement is violated all the same.
+
+*Recommendation:* Add a finding kind for a stored proof whose commit is neither a version nor a checkpoint, and count it in `clean()`.
+State in `git-store/doc/usage.adoc` which removals the verification can see and which need a copy outside.
+
+[#STORE-E-2]
+=== STORE-E-2: A replaced newest checkpoint is anchored by the store and then verifies clean
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `store/AnchorVerification.java:459-488`; `store/AnchorEngine.java:469-487`.
+
+*Claimed:* `CHECKPOINT_CHAIN_BROKEN` "reports a moved checkpoint tag or a history rewritten between checkpoints" (`git-store/doc/design.adoc:1848-1849`).
+"a branch rewritten between two checkpoints, or a moved checkpoint tag, shows as this finding" (`store/AnchorVerification.java:132-134`).
+
+*What happens:* The chain check compares each checkpoint with the one before it. The newest one has no successor that would show a replacement.
+Somebody deletes a version, writes an unsigned commit `Checkpoint 3` with the right parent and a list without that version, and moves the tag.
+`VerifyAnchors` prints one `NO_PROOF`, which the usage guide explains as work for a later due check.
+That due check then obtains a proof for the forged commit, and the report is clean.
+
+The anchor proves that a commit existed, not who made it, so anchoring the commit is no error in itself.
+`VerifySignatures` on `refs/tags/checkpoints/3` does find the forged commit. No consumer document says that CI has to run it there.
+A rewritten branch is never this kind: it is `REFERENCE_UNREACHABLE`.
+
+*Evidence:*
+
+[subs=specialchars]
+----
+before the due check:
+  Report[checkpoints=3, subjects=3, proofs=4, findings=[Finding[kind=NO_PROOF, …]]]
+after the due check:
+  Report[checkpoints=3, subjects=3, proofs=5, findings=[]]
+  exit code ==> expected: not equal but was: <0>
+----
+
+*Recommendation:* Correct the two statements: a moved newest tag shows as `NO_PROOF` until the next due check only.
+Tell the consumer to run `VerifySignatures` on the newest checkpoint tag and on the notes reference of the provider, together with xref:git-store-signatures.adoc#STORE-D-13[STORE-D-13].
+A fix of <<STORE-E-1,STORE-E-1>> reports the replaced checkpoint, whose proof stays behind.
+
+[#STORE-E-3]
+=== STORE-E-3: After a removal of notes the store proves again with today's time, and nothing shows it
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `store/AnchorNotes.java:248-283`; `store/AnchorEngine.java:360-367`; `store/AnchorVerification.java:428-431`.
+
+*Claimed:* a provider must "verify a stored proof, reporting the time it establishes" (`doc/requirements/git-store.adoc:200-201`).
+
+*What happens:* A version without a note counts as not proven yet. When its note is gone, the next due check obtains a new proof with the current time.
+The verification drops the time that the provider returns. No finding, no line of output and no warning shows that a version of March is now proven for November.
+
+There are two ways to get there. One is the deletion of the notes reference, which restarts the chain at sequence 1.
+The other needs no forced push: an ordinary notes commit that only removes one note. The older proof is then still in the notes history, and the same run verifies both.
+
+*Evidence:* the same version, 200 days apart, in both cases without a finding:
+
+[source]
+----
+reference deleted: time 2012-05-09T01:01:41Z became time 2012-11-25T01:01:41Z;
+  Report[checkpoints=1, subjects=2, proofs=2, findings=[]], exit 0, no WARN record
+note removed:      time 2011-05-21T15:05:02Z became time 2011-12-07T15:05:02Z;
+  Report[checkpoints=1, subjects=2, proofs=3, findings=[]]
+----
+
+*Accepted limit, and what goes beyond it:* The concept accepts that a push can delete notes and that the repository "then shows no gap" (`doc/concepts/evidence-and-companion-stores.adoc:132-133`).
+It does not say that the store itself fills the gap with a later time, nor that the verification calls the result complete.
+
+The time can be read with stock Git: `git notes --ref=anchors/signed show <commit>` prints the proof in base64, and the decoded text starts with the statement. The store has no call for it.
+
+*Recommendation:* Report a second proof for a commit that an earlier notes commit already proved. Print the earliest and the latest proof time.
+Log a WARN when a fetch removes or rewinds the notes reference or a checkpoint tag. Describe the behaviour in the usage guide.
+
+[#STORE-E-4]
+=== STORE-E-4: A verification that found nothing to verify exits `0` without output
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `store/VerifyAnchors.java:149-153`; `store/AnchorVerification.java:208-210`; `git-store/doc/usage.adoc:712-726`.
+
+*Claimed:* exit "0 when the anchoring is complete and every proof verifies" (`store/VerifyAnchors.java:53`).
+
+*What happens:* Without a version and a checkpoint there is no subject, no loop adds a finding, and the run exits `0`.
+The counts are in the log record `GIT_STORE-10` only. A CI job cannot tell "all verified" from "nothing found".
+This happens for a repository that was never anchored, for a clone made without tags, and after a deletion of all checkpoint tags.
+
+The usage guide does not say which references the clone needs. Two ordinary ways to clone are wrong:
+
+* A clone kept between two CI runs and updated with `git fetch` misses every new checkpoint tag. Git follows only tags on commits that a fetched branch reaches, and no branch reaches a checkpoint. The run exits `0` on the old state.
+* A default `git clone` has no notes, and only the default branch under `refs/heads/`. It exits `1` with false findings.
+
+Only a mirror clone (`git clone --mirror`) holds everything. A shallow clone is safe: exit `2`.
+
+*Evidence:*
+
+[source]
+----
+never anchored, or cloned without tags:  Run[code=0, out=, err=]
+all checkpoint tags deleted:  Report[checkpoints=0, subjects=0, proofs=3, findings=[]]
+kept clone after a fetch, checkpoint 2 missing:  Run[code=0, out=, err=]
+----
+
+*Recommendation:* Print the three counts on standard output, and give a run without any subject its own message, or a non-success.
+A new repository can legitimately be empty, so the message matters more than the code. Say in the usage guide that CI needs a mirror clone.
+
+[#STORE-E-5]
+=== STORE-E-5: The store can write a checkpoint it cannot read, which stops the anchoring for good
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `store/Checkpoints.java:275-302` (write, no bound); `:245-258` and `:385-388` (read, 16 MiB).
+
+*Claimed:* "Other endings of a due check … are repaired by a later due check or by correcting the local cause." (`git-store/doc/usage.adoc:791-792`).
+
+*What happens:* A checkpoint lists every branch, tag and note in one file. The store writes, signs, pushes and anchors that file whatever its size.
+Every later due check compares the current list with it, and the read is refused above 16 MiB.
+The due check ends before it looks for versions, so no version is anchored any more. The verification fails as well.
+
+There is no repair. A checkpoint tag must never be deleted, and the next list would be as long again.
+With names of the usual length the bound is reached at about 186,000 references, for example 60,000 documents with a branch and two versions each.
+For a proof the store has exactly this guard (`AnchorEngine.PROOF_LIMIT`), for the list it has none.
+
+*Evidence:* a remote with a little more than 16 MiB of listed references, few but with very long names. The first due check succeeds, then:
+
+[source]
+----
+the anchoring goes on: anchor: BlobTooLargeException, then anchor: BlobTooLargeException
+the verification reads what the store wrote: PassedOn[git=FAILED] anchors: BlobTooLargeException
+the later version is anchored ==> expected: <true> but was: <false>
+----
+
+*Recommendation:* Check the length of the list before the write. Above the bound make no checkpoint, log a WARN and go on with the versions. Document the limit.
+
+[#STORE-E-6]
+=== STORE-E-6: One unusable newest proof stops the provider `signed`, and neither log nor runbook gives the reason
+
+*Severity:* medium. *Category:* documentation. *Verified:* reproduced.
+
+*Where:* `store/SignedAnchorProvider.java:214-230`; `store/AnchorEngine.java:285-291`; `git-store/doc/usage.adoc:774-792`.
+
+*Claimed:* "Other endings of a due check … are repaired by a later due check or by correcting the local cause." (`git-store/doc/usage.adoc:791-792`).
+
+*What happens:* `signed` refuses when the newest proof cannot be read, or when its time lies ahead of the clock. To refuse is right.
+The state does not end by itself, because no due check changes the newest note. If the clock was a year ahead for one due check, the anchoring stands still for a year, also after the clock was corrected.
+One pushed note that is no statement stops it for good.
+
+The runbook lists three endings that need the operator, and this is none of them. The outcome is `OK` with pending subjects, not `INCOMPLETE`.
+The provider gives a reason such as "clock behind the previous proof". The engine drops it and logs `REFUSED` only.
+
+*Evidence:* two due checks after the clock was corrected:
+
+[source]
+----
+Anchoring[anchored=[], pending=[…]], then Anchoring[anchored=[], pending=[…]]
+records [GIT_STORE-111: Left anchor subjects of repository … pending: REFUSED, (the same again)]
+----
+
+*Recommendation:* Add the case to the runbook with its repair: set the notes reference back to the commit before the unusable note.
+Say also what this repair leaves over. A checkpoint made while the clock was ahead stays pending until its date, since its tag must not move; it blocks no other subject.
+Pass the reason on, for example in `Anchoring`. The details of `signed` are constants without a key or a path.
+
+[#STORE-E-8]
+=== STORE-E-8: A newest checkpoint dated in the future stops all further checkpoints silently
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `store/Checkpoints.java:252-255`; `store/AnchorEngine.java:407-410`.
+
+*Claimed:* the store must "create and anchor a checkpoint when `anchor.checkpoint-interval` has passed since the previous one and a listed reference changed since" (`doc/requirements/git-store.adoc:216-217`).
+
+*What happens:* The time of the previous checkpoint is the committer time of its commit. If it lies a year ahead, no checkpoint is due for a year.
+Commits that are no version stay unproven for that time. Neither the result nor a log record says so.
+The cause is one due check with a wrong clock, or a pushed checkpoint tag with a late date.
+
+With `signed`, the pending checkpoint at least writes `GIT_STORE-111`. With `rfc3161` nothing does: its `obtain` does not use the commit time, so the checkpoint gets a valid proof.
+The reproduction uses a test provider that ignores the commit time in the same way.
+
+*Evidence:*
+
+[source]
+----
+30 changed days, interval one hour: 0 checkpoints, records []
+----
+
+*Recommendation:* Log a WARN when the newest checkpoint is dated after the clock by more than a small skew, or treat it as due.
+Say in the design which clock decides the interval and what a wrong one does.
+
+[#STORE-E-9]
+=== STORE-E-9: A due checkpoint that could not be made is returned as `OK` with nothing pending
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `store/AnchorEngine.java:411-413`; `store/Checkpoints.java:297-299` and `:350-352`.
+
+*Claimed:* "every other failure as GIT_STORE-111" (`store/AnchorEngine.java:71-72`).
+
+*What happens:* Two failures are swallowed. If the commit of the checkpoint cannot be kept, `create` returns `INCOMPLETE`, and the engine turns it into "the checkpoints are up to date".
+If the local tag cannot be created, `push` returns `BLOCKED`, and the due check goes on without a record.
+In both cases the caller gets `OK` with two empty lists.
+
+A lock file that a killed process left in the clone is enough, for example `refs/anchoring/checkpoints/1.lock`.
+The number stays the same on every attempt, so no checkpoint is ever made again. Versions are still anchored.
+
+*Evidence:*
+
+[source,java]
+----
+var created = checkpoints.create(latest, listed);
+LOGGER.debug("A due checkpoint was made: %s", StoreResult.name(created.outcome()));
+return created.isOk() ? Objects.requireNonNull(created.value()) : Checkpoints.Standing.CURRENT;
+----
+
+[source]
+----
+a due checkpoint was not made: StoreResult[outcome=OK, value=Anchoring[anchored=[], pending=[]]],
+then StoreResult[outcome=OK, value=Anchoring[anchored=[], pending=[]]],
+records [], checkpoint 1 on the remote: false
+----
+
+`CheckpointsTest.unkeptCheckpointNotPushed` builds the first case and expects the empty `OK`, so the test pins the behaviour.
+
+*Recommendation:* Log `GIT_STORE-111` in both places and return `INCOMPLETE` with the detail once the pending versions were anchored.
+
+[#STORE-E-18]
+=== STORE-E-18: Two guards of the verification have no test
+
+*Severity:* medium. *Category:* test. *Verified:* by reading; the code is right, which two added tests showed.
+
+*Where:* `store/AnchorVerification.java:239-241` and `:578-581`; `test/AnchorVerificationTest.java:402-425`.
+
+*What happens:* No test verifies the anchors of a shallow repository, although the Javadoc promises `INCOMPLETE` and `VerifyAnchors` promises exit `2`.
+No test deletes a tag that a checkpoint lists. That is the plain case "a version was deleted", the main purpose of a checkpoint. The existing test moves a tag and deletes a branch.
+No test lists a notes reference either.
+
+*Evidence:* This change would pass all tests and hide every deleted version:
+
+[source,java]
+----
+if (now != null && !listed.equals(now)) {   // today: if (!listed.equals(now))
+----
+
+*Recommendation:* Add the three tests. `VerifySignaturesTest.shallowHistory` shows how to make a repository shallow.
+
+[#STORE-E-7]
+=== STORE-E-7: A committer time close to `Instant.MAX` on the newest checkpoint ends the periodic anchoring by an exception
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `store/Checkpoints.java:252-253`.
+
+*Claimed:* a committer line that "cannot be read or lies beyond Instant.MAX" ends the due check as `INCOMPLETE`, "so the periodic anchoring goes on" (`git-store/doc/design.adoc:2864-2882`).
+
+*What happens:* A time within the last interval before `Instant.MAX` can be read. The sum with the interval cannot be formed.
+The `DateTimeException` leaves `anchor()` and ends the schedule, until the application registers a new one.
+It takes a crafted commit and the right to push tags. The same person can stop the checkpoints with a tag on a blob, which is documented. The end of the schedule is logged as `GIT_STORE-116`.
+
+*Evidence:*
+
+[source,java]
+----
+Instant time = RepositoryReader.committer(commit).getWhenAsInstant();
+if (now.isBefore(time.plus(interval))) {
+----
+
+[source]
+----
+Unexpected exception thrown: java.time.DateTimeException: Instant exceeds minimum or maximum instant
+----
+
+*Recommendation:* Compare without the sum that can overflow: `now.minus(interval).isBefore(time)`. The interval is bounded at 100 years.
+
+[#STORE-E-10]
+=== STORE-E-10: The checkpoint number has no upper bound on write
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `store/StoreReferences.java:148` and `:303-308`; `store/Checkpoints.java:279-280`.
+
+*What happens:* The reader accepts at most nine digits, the writer any number above 0. After a pushed tag `checkpoints/999999999` the store pushes `checkpoints/1000000000` and then ignores its own tag.
+That checkpoint is never anchored, and no further one is made. No warning is logged. For versions the bound exists on both sides (`MAX_VERSION_NUMBER`).
+
+*Evidence:*
+
+[source]
+----
+every tag the store pushed is a checkpoint it reads: … records []
+  ==> expected: <[]> but was: <[refs/tags/checkpoints/1000000000]>
+----
+
+*Recommendation:* Use one maximum for both numbers, and end the due check with a named result when it is reached.
+
+[#STORE-E-11]
+=== STORE-E-11: A provider with the id `checkpoints` loses its kept proofs
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `store/StoreReferences.java:347-358`; `store/Checkpoints.java:316-342`.
+
+*Claimed:* a pending subject must be retried "pushing its stored proof instead of requesting a new one" (`doc/requirements/git-store.adoc:230-231`).
+
+*What happens:* Kept proofs lie under `refs/anchoring/<provider>/proofs/`, kept checkpoints under `refs/anchoring/checkpoints/`.
+For a provider named `checkpoints` the repair of the checkpoints finds the kept proof, takes it for a stale checkpoint and deletes it.
+The proof is requested again, which costs a second fee at a paid authority. The id form `+[a-z0-9-]++` allows the name.
+
+*Evidence:* after one failed push of the note, the provider was asked twice for the same subject. With any other id it is asked once.
+
+*Recommendation:* Refuse the id at the selection, or move the kept checkpoints out of the namespace of the providers.
+
+[#STORE-E-12]
+=== STORE-E-12: An empty note restarts the chain of `signed`
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `store/AnchorNotes.java:133`, `:271-272` and `:355-362`.
+
+*Claimed:* "the newest proof of the notes history; empty only when the history holds no note at all" (`store/AnchorNotes.java:133`).
+
+*What happens:* A pushed note without content decodes to an empty proof, and `signed` reads an empty previous proof as the start of a chain. It signs sequence 1 a second time.
+The write side refuses an empty proof for this very reason (`store/AnchorEngine.java:313-316`).
+The verification reports the empty note, so the run still exits `1`. It does not report the second start.
+
+*Evidence:* a new version proven with "sequence 1", and as the only finding `PROOF_REJECTED` with `SIGNATURE_INVALID` for the empty note.
+
+*Recommendation:* Let `AnchorNotes.decode` return `null` for an empty result, as for a note that is no base64.
+
+[#STORE-E-13]
+=== STORE-E-13: Two entries for one commit in a notes tree collapse into one
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `store/AnchorNotes.java:326-332`.
+
+*Claimed:* "A verification must check every stored proof" (`doc/requirements/git-store.adoc:233`).
+
+*What happens:* A notes tree can hold an entry for a commit flat and another one in a fan-out directory. Both map to the same key, and the last one read wins.
+The other one is neither verified nor reported. Only a tree written by hand or by another tool looks like this.
+
+*Evidence:* one valid entry and one without a proof for the same commit: `Report[checkpoints=1, subjects=1, proofs=1, findings=[]]`.
+
+*Recommendation:* Treat a second entry for one object as a malformed notes tree.
+
+[#STORE-E-14]
+=== STORE-E-14: The verification reads the whole notes tree once per proof
+
+*Severity:* low. *Category:* resource. *Verified:* by reading; the time was not measured.
+
+*Where:* `store/AnchorVerification.java:385-391`.
+
+*What happens:* The store writes one notes commit per proof, and the verification walks the full tree of each. For `n` proofs that is about `n²/2` entries, or 50 million for 10,000 proofs.
+The due check is not affected. The usage guide lists a similar cost of the branch hold as a limit, but not this one.
+
+*Recommendation:* Compare each notes commit with its parent by a tree walk that skips equal subtrees, or document the limit.
+
+[#STORE-E-15]
+=== STORE-E-15: No document describes a change of the provider, nor that `VerifyAnchors` serves `signed` only
+
+*Severity:* low. *Category:* documentation. *Verified:* by reading.
+
+*Where:* `git-store/doc/usage.adoc:712-726`; `store/VerifyAnchors.java:144-145`.
+
+*What happens:* `VerifyAnchors` always builds the verifier of `signed`. With `rfc3161` it reports `NO_PROOF` for every subject. It fails closed, but the CI section offers it without the restriction, which only the design states. No main class verifies `rfc3161`.
+
+After a change of `anchor.provider`, every subject is pending again and is proven with today's time.
+The former notes are verified only by a run with the former provider, which then reports `NO_PROOF` for every newer subject.
+
+*Recommendation:* Add a short section on changing the provider, and name the provider `signed` at the CI call.
+
+[#NEW-STORE-E-1]
+=== NEW-STORE-E-1: No document tells the operator to protect version tags, checkpoint tags and anchor notes
+
+*Severity:* low. *Category:* documentation. *Verified:* by reading.
+
+*Where:* `doc/requirements/git-store.adoc:92`; `git-store/doc/design.adoc:692`; `doc/concepts/identity-and-signing.adoc:21-22`.
+
+*What happens:* All three places demand a protected `main` and nothing else. Versions and checkpoints are Git tags, and proofs are notes.
+The clone takes over a moved or deleted one without a record. The concept of the anchoring even names "the server's protected branches and Git tags" as a guarantee (`doc/concepts/evidence-and-companion-stores.adoc:127`).
+An operator who follows the text leaves open the way into <<STORE-E-1,STORE-E-1>>, <<STORE-E-2,STORE-E-2>> and <<STORE-E-3,STORE-E-3>>.
+
+*Recommendation:* Extend the sentence to the version tags, the checkpoint tags and `+refs/notes/anchors/*+`. Say what to do where a server cannot protect notes.
+
+[#STORE-E-19]
+=== STORE-E-19: One test cannot fail, and two real cases have no test
+
+*Severity:* low. *Category:* test. *Verified:* by reading; an added test showed that the code handles the second case.
+
+*Where:* `test/SignedAnchorProviderTest.java:564-577`; `test/AnchorNotesTest.java:462-488`; `store/SignedAnchorProvider.java:320`.
+
+*What happens:*
+
+* `defensiveCopy` claims that the proof is copied before it is read. It asserts the result `OK` and an unchanged array. Both hold without the copy.
+* No test has a real remote refuse the push of a note because another clone was faster. The existing tests script `UNREACHABLE` or move the clone. This race is the reason for the lease.
+* No test verifies a proof whose predecessor has the sequence `Long.MAX_VALUE`, the guard against an overflow.
+
+*Recommendation:* Delete or rewrite the first one and add the other two. For the race, a second writer that anchors in `beforePushTo` is enough.
+
+[#small-corrections]
+=== STORE-E-16, STORE-E-17: Small corrections
+
+*Severity:* low. *Category:* documentation. *Verified:* by reading.
+
+[cols="2,3,3"]
+|===
+|Place |What is wrong |What it should say
+
+|`git-store/doc/design.adoc:2054`
+|`GIT_TAG_RETARGETED` is reported for "a listed Git tag, a version or a checkpoint tag". A checkpoint lists no checkpoint tag.
+|A listed Git tag, for example a version.
+
+|`git-store/doc/design.adoc:2050`
+|`SIGNATURE_INVALID` stands in the table of finding kinds. It is an outcome, not a constant of `AnchorVerification.Kind`.
+|Move the text to `PROOF_REJECTED`: also for a note that is no base64, with the outcome `SIGNATURE_INVALID`.
+
+|`git-store/doc/design.adoc:1761`
+|A provider's _Verify_ can answer "no proof (a subject without a stored proof)". A provider is never asked for such a subject.
+|Remove it. `NO_PROOF` is a finding of the store.
+
+|`git-store/doc/design.adoc:1865`
+|`previous` is "the note on the newest anchored checkpoint or version". That differs from line 2017 when an older commit is anchored late.
+|The proof that the newest notes commit added, as line 2017 says.
+
+|`store/StoreWriter.java:785-786`
+|A failed push "is logged once" as `GIT_STORE-111`.
+|A refusal is `GIT_STORE-111`, a failed push `GIT_STORE-112`.
+
+|`store/StoreWriter.java:801-803`
+|The Javadoc says that the detail can name a `LargeObjectException` of JGit. `RepositoryReader` converts it.
+|Name `CorruptObjectException` for an object too large to load.
+
+|`git-store/doc/LogMessages.adoc:59`, `git-store/doc/design.adoc:1899-1900`
+|The log pipeline can keep "a copy of the chain", or "a copy". The record holds the SHA-256 of a proof, not the proof. ADR 0007 was corrected on this point.
+|The log pipeline can keep the hash of every proof.
+|===
+
+[#STORE-E-20]
+=== STORE-E-20: Test helpers are copied between six test classes
+
+*Severity:* info. *Category:* duplication. *Verified:* by reading.
+
+`MovableClock` is declared in `AnchorEngineTest`, `AnchorInterleavingTest`, `AnchorVerificationTest`, `CheckpointsTest`, `ScheduleFailureTest` and `SignedAnchorProviderTest`.
+The helpers `commit`, `value`, `word` and `configuration` are repeated in most of them, with small differences.
+
+*Recommendation:* One package-private fixture class, as `FixtureRefs` is for malformed shapes.
+
+[#STORE-E-21]
+=== STORE-E-21: The statement of `signed` names no repository
+
+*Severity:* info. *Category:* security claim. *Verified:* by reading.
+
+A proof states object, time, sequence and previous proof (`store/AnchorStatement.java:65`). It does not name the repository.
+With one anchor key for several repositories, a notes chain also verifies in a fork or a restored copy that holds the same commits.
+No document promises more, and the log record names the alias.
+
+*Recommendation:* One sentence in the design, or one anchor key per repository as advice.
+
+== Claims that hold
+
+[cols="3,3,3"]
+|===
+|Claim |Realised in |Tested by
+
+|Without a provider nothing is anchored
+|`store/AnchorEngine.java:240`
+|`AnchorEngineTest.nothingAnchoredWithoutProvider`
+
+|A failing or slow provider fails or blocks no save, finalize or fetch
+|`store/AnchorEngine.java:263-272`: the provider is called without a lock of the clone that a save needs
+|`AnchorEngineTest.unavailableProviderLeavesOperationsSuccessful`, `blockingProviderDelaysNothing`
+
+|`anchor()` from a callback, and on a closed writer, is refused
+|`store/AnchorEngine.java:222-239`
+|`AnchorEngineTest.anchorInsideSaveStepIsRefused`, `anchorInsideProviderIsRefused`; `AnchorInterleavingTest.stepAnchoringDuringDueCheckIsRefused`
+
+|The store never moves or deletes a checkpoint tag on the remote
+|zero-id lease, `store/Checkpoints.java:353-354`
+|`CheckpointsTest.remoteTagNeverMoved`
+
+|A failed push of a checkpoint tag leaves neither a gap nor a double
+|the commit is kept before the tag, `store/Checkpoints.java:297-301`; `repair`, `:316-342`
+|`CheckpointsTest.failedTagPushRepairedByNextDueCheck`, `keptCheckpointBlocksCreation`, `strandedTagEndsDueCheck`
+
+|No checkpoint is made while a branch is held; versions are still anchored
+|`store/AnchorEngine.java:401-406`
+|`AnchorEngineTest.noCheckpointWhileHeld`
+
+|A proof is pushed with a lease; a moved notes tip never forks the chain
+|`store/AnchorNotes.java:455-493`; `store/AnchorEngine.java:434`
+|`AnchorNotesTest.pushedWithLeaseSeparatelyFromSaveCommits`, `keptProofOfMovedTipRerequested`, `movedTipEndsDueCheckAndNextChainsOnRemoteProof`; a race of two clones only in this review (<<STORE-E-19,STORE-E-19>>)
+
+|A kept proof is pushed and not requested again (exception: <<STORE-E-11,STORE-E-11>>)
+|`store/AnchorEngine.java:425-446`
+|`AnchorNotesTest.keptProofPushedAndNotRerequested`
+
+|An empty or oversized proof is refused before it is kept
+|`store/AnchorEngine.java:310-322`
+|`AnchorEngineTest.emptyProofRefused`, `oversizedProofIsRefused`
+
+|A proof counts only with a valid signature of a key that was allowed at its time, a gapless sequence, the hash of its predecessor and a time that does not run backwards
+|`store/SignedAnchorProvider.java:270-330`
+|`AnchorVerificationTest.imprintMismatch`, `invalidSignature`, `keyNotAllowed`, `sequenceGap`, `wrongPredecessorHash`, `decreasingTime`
+
+|`signed` refuses a clock behind the previous proof, or behind the commit by more than the skew
+|`store/SignedAnchorProvider.java:225-230`
+|`SignedAnchorProviderTest.clockBehindPrevious`, `clockBeyondSkew`
+
+|The start fails when the anchor key equals the commit-signing key, also under another reference
+|`store/StoreProviders.java:375-376`: the public keys are compared
+|`StoreProvidersTest`, two tests of GDR-STORE-18 on the equal key
+
+|An anchor key takes no `paths`
+|`AllowedSigners.readAnchor`; `SignedAnchorProvider.verifier`
+|`VerifyAnchorsTest.restrictedAnchorKeyExitsTwo`; `SignedAnchorProviderTest.verifierRefusesRestrictedSigners`
+
+|The statement of a proof has exactly one accepted form
+|`AnchorStatement.parse`
+|`AnchorStatementTest.refusedForms`
+
+|While a version or checkpoint exists, its missing proof is a finding
+|`store/AnchorVerification.java:393-397`
+|`AnchorVerificationTest.subjectWithoutProof`; `VerifyAnchorsTest.findingsExitOne`
+
+|A listed tag or branch that was moved or deleted is a finding
+|`store/AnchorVerification.java:568-588`
+|`AnchorVerificationTest.unreachableAndRetargetedReferences`; a deleted tag only in this review (<<STORE-E-18,STORE-E-18>>)
+
+|A shallow history is never a success
+|`store/AnchorVerification.java:239-241`
+|only in this review (<<STORE-E-18,STORE-E-18>>)
+
+|A tag on a missing object and an unreadable repository are failures, never a clean report
+|`store/AnchorVerification.java:251-253`
+|`AnchorVerificationTest.checkpointTagOnMissingObjectFails`
+
+|A malformed fetched object ends the due check as a result (exception: <<STORE-E-7,STORE-E-7>>)
+|`store/AnchorEngine.java:374-378`
+|`AnchorEngineTest.malformedCommitEndsIncomplete`, `committerOutOfRangeEndsIncomplete`
+
+|No detail and no output names a key, a principal or a path
+|constants of `SignedAnchorProvider` and `VerifyAnchors`
+|`SignedAnchorProviderTest.keySourceFailures`; `VerifyAnchorsTest.assertNoSecret`
+
+|No broad exception type is caught
+|all ten sources of the anchoring
+|by reading
+|===
+
+== Tests
+
+The tests are real content tests. They run the public API against a real local remote and assert references, pushes, calls and log records.
+Positive and negative cases stand side by side, and the strict parser of the statement alone has 24 refused forms. The generators are used for names, contents, keys and times; reference names and outcomes are literals by intent.
+The weak spot is the edge of the range: the newest checkpoint, the highest number, the empty repository.
+
+Nine test classes of the anchoring were reviewed. Seven were read in full or nearly so, `AnchorEngineTest` and `AnchorInterleavingTest` in parts.
+Two have no gap worth naming: `AnchorStatementTest` and `AnchorVerificationReachabilityTest`.
+
+[cols="2,3,3"]
+|===
+|Class |Gap |What is missing
+
+|`AnchorVerificationTest`
+|The newest checkpoint is left out. `directChainVerifies` pins a clean report without any subject.
+|Deletion and replacement of the newest checkpoint; a deleted version with a proof; a shallow repository; a deleted listed tag; a listed notes reference (<<STORE-E-1,STORE-E-1>>, <<STORE-E-2,STORE-E-2>>, <<STORE-E-18,STORE-E-18>>)
+
+|`VerifyAnchorsTest`
+|Every run has something to verify.
+|A repository without a subject; a shallow one (<<STORE-E-4,STORE-E-4>>, <<STORE-E-18,STORE-E-18>>)
+
+|`CheckpointsTest`
+|`unkeptCheckpointNotPushed` pins a silent `OK`.
+|A record for it; a checkpoint dated ahead; a list above 16 MiB written by the store (<<STORE-E-9,STORE-E-9>>, <<STORE-E-8,STORE-E-8>>, <<STORE-E-5,STORE-E-5>>)
+
+|`AnchorNotesTest`
+|No remote refuses the lease of a note.
+|Two clones that race; an empty note; two entries for one commit (<<STORE-E-19,STORE-E-19>>, <<STORE-E-12,STORE-E-12>>, <<STORE-E-13,STORE-E-13>>)
+
+|`AnchorEngineTest`
+|No refusal is followed over several due checks.
+|A newest proof that cannot be used; a time close to `Instant.MAX` on a checkpoint (<<STORE-E-6,STORE-E-6>>, <<STORE-E-7,STORE-E-7>>)
+
+|`SignedAnchorProviderTest`
+|`defensiveCopy` cannot fail.
+|A predecessor with the sequence `Long.MAX_VALUE` in the verification (<<STORE-E-19,STORE-E-19>>)
+
+|`AnchorInterleavingTest`
+|One writer only.
+|Two clones of one remote that anchor at the same time
+|===

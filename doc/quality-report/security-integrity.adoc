@@ -1,0 +1,625 @@
+= Security Review: Integrity and Evidence
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers signatures, held branches, finalize, four eyes, checkpoints and proofs, and the main classes for CI.
+Signing, the hold and the proofs are built correctly. The gaps lie between them: a version tag, a trailer and the source of a numbered version are believed without asking for a signature.
+In two cases a check that should report the violation exits `0` (<<SEC-B-1,SEC-B-1>>, <<SEC-B-3,SEC-B-3>>).
+
+Reviewed at commit 7169aa74. Threat model, attackers and overall result: xref:security.adoc[Security Review]. Severities: xref:README.adoc[Quality Report].
+
+Java files are named without their package. The severities follow the table of the quality report, so they can differ from the CVSS score.
+
+*Who may push.* The requirements let only the technical user push to `main` (`doc/requirements/git-store.adoc:92`).
+One documented setup lets somebody else push: an administrator with an own key, restricted by `paths` (`doc/concepts/identity-and-signing.adoc:125-127`).
+The same concept promises that "someone with Git access only, an administrator or a direct push, cannot forge" the origin of a commit (`:73-74`).
+No document asks to protect other branches or tags. No finding is critical, because each needs such a push or a fault of the host.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<SEC-B-1,SEC-B-1>>: A pushed version tag switches the four-eyes rule off, and every check of CI stays clean
+|high |security claim |reproduced
+
+|<<SEC-B-3,SEC-B-3>>: The version of a numbered entry hides an unsigned change, and `main` verifies clean
+|high |security claim |reproduced
+
+|<<SEC-B-2,SEC-B-2>>: A finalize carries every path of a pushed branch onto the protected `main`
+|medium |security claim |reproduced
+
+|<<SEC-B-4,SEC-B-4>>: The four-eyes rule believes the trailers of unsigned commits
+|medium |security claim |reproduced
+
+|<<SEC-B-5,SEC-B-5>>: The application has to verify signatures itself, and no guide says so
+|medium |security claim |by reading
+
+|<<SEC-B-6,SEC-B-6>>: The draft expiry destroys drafts it cannot list, and answers `OK`
+|medium |fail-closed |reproduced
+
+|<<SEC-B-7,SEC-B-7>>: A failed listing of references reads as "nothing there": two CI checks pass and a signed checkpoint is incomplete
+|medium |fail-closed |reproduced
+
+|<<SEC-B-8,SEC-B-8>>: `VerifyFourEyes` passes on a shallow clone and on a clone without tags
+|medium |fail-closed |reproduced
+
+|<<SEC-B-9,SEC-B-9>>: Content nobody approved gets a proof of time as a version
+|low |security claim |reproduced
+
+|<<SEC-B-10,SEC-B-10>>: One tag with the highest number ends the finalizing of a document
+|low |resource |reproduced
+
+|<<SEC-B-11,SEC-B-11>>: The guide does not say that a restricted partner escapes the restriction by not signing
+|low |AsciiDoc |by reading
+
+|<<SEC-B-12,SEC-B-12>>: A signature names neither the repository nor the branch it was made for
+|low |security claim |by reading
+
+|<<SEC-B-14,SEC-B-14>>: The guide says the repository does not hold the workflow; the documented layout puts it there
+|low |consistency |by reading
+
+|<<SEC-B-15,SEC-B-15>>: A Git server can make the clone of the store shallow, and no read at run time notices
+|info |security claim |by reading
+|===
+
+[[signature]]
+== What a Signature Protects
+
+[cols="1,5,2"]
+|===
+|When |What |See
+
+|At run time
+|A commit signed with a key restricted by `paths` that leaves its paths: its branch is held before it.
+While such a key exists, a commit above 16 MiB that changes a file holds its branch too.
+The store also checks each signature it makes before it writes the commit. Nothing else.
+|<<SEC-B-5,SEC-B-5>>
+
+|Only in CI
+|Every commit reachable from the references the job names: a missing or invalid signature, an unknown or expired key, a path outside `paths` (`VerifySignatures`).
+The proofs of versions and checkpoints (`VerifyAnchors`).
+|xref:git-store-signatures.adoc#STORE-D-13[STORE-D-13]
+
+|Not at all
+a|* Whether a version tag stands on a version (<<SEC-B-1,SEC-B-1>>, <<SEC-B-9,SEC-B-9>>)
+* The commit a numbered version takes its content from (<<SEC-B-3,SEC-B-3>>)
+* Whether the performer the four-eyes rule reads comes from a signed commit (<<SEC-B-4,SEC-B-4>>)
+* The repository and the branch a commit was made for, and that a branch was not rewound (<<SEC-B-12,SEC-B-12>>)
+* The sender of a message in the inbox (xref:git-messaging.adoc#MSG-7[MSG-7])
+|===
+
+== Findings
+
+[#SEC-B-1]
+=== SEC-B-1: A pushed version tag switches the four-eyes rule off, and every check of CI stays clean
+
+*Severity:* high. *Category:* security claim. *Verified:* reproduced.
+
+*Attacker:* a user of the application who also may push tags to the remote.
+
+*Class:* CWE-345, CWE-863; OWASP 2025 A08, A01; CVSS 4.0: 6.0 (`CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N`).
+
+*Where:* `VersionHistory.java:91-93`; `CloneReader.java:195-211`; `VerifyFourEyes.java:256-289`.
+
+*Claimed:* "Such a transition must be refused with the outcome same person when its performer is the author of the newest commit since the last version that carries one of the declared transitions."
+"A check must report every version in the history of a repository whose performer its workflow's rule names" (`doc/requirements/git-forms.adoc`, GDR-FORMS-20).
+
+*What happens:* The rule reads the commits since the last version. The last version is the tag with the highest number, whatever it points at.
+A tag on the commit of the submit moves this boundary. The submit no longer counts, and its author may approve. The same holds for `editors`.
+
+The tag needs no key: it is no commit, and the hold covers branches only. A key restricted by `paths` changes nothing.
+`VerifyFourEyes` uses the same tags and reports nothing. All commits are signed by the application, so `VerifySignatures` is clean too. `VerifyAnchors` accepts the tag as a version.
+
+For a numbered kind the tag alone ends the finalize as `CONFLICT`, after the approval was saved on the collection branch.
+With an unsigned commit behind the tag the version is written there too. `VerifySignatures` then finds the commit only when the job names that tag.
+
+*Evidence:* a real remote; the author submits and then approves. Without the tag the answer is `SAME_PERSON`.
+The unsigned first commit of the test fixture is left out of the output.
+
+----
+PocSECB1Test.submitterDoesNotApproveAfterAPushedTag
+  expected: <SAME_PERSON> but was: <OK>
+PocSECB1Test.editorDoesNotReleaseAfterAPushedTag
+  expected: <SAME_PERSON> but was: <OK>
+PocSECB1Test.theChecksOfCiReportTheTag
+  VerifySignatures of main, the branch, v1 and v2: exit 0
+  VerifyFourEyes: Ran[code=0, out=[], err=[]]
+  VerifyAnchors:  Ran[code=0, out=[], err=[]]
+----
+
+*Recommendation:* Count a tag as a version only when it points at the version commit of that document and number on `main`.
+`DocumentFinalization.versionShaped` knows this shape already. Let `VerifyFourEyes` report every other version tag and exit with `1`.
+Tell the operator to protect `refs/tags/` on the server.
+
+*Related:* xref:git-store-anchoring.adoc#NEW-STORE-E-1[NEW-STORE-E-1].
+
+[#SEC-B-3]
+=== SEC-B-3: The version of a numbered entry hides an unsigned change, and `main` verifies clean
+
+*Severity:* high. *Category:* security claim. *Verified:* reproduced.
+
+*Attacker:* a person who may push to a collection branch. A reviewer has to approve the entry.
+
+*Class:* CWE-345, CWE-778; OWASP 2025 A08, A09; CVSS 4.0: 5.9 (`CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:P/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N`).
+
+*Where:* `DocumentFinalization.java:577-583`; `SignatureVerification.java:216-262`.
+
+*Claimed:* "Someone with Git access only, an administrator or a direct push, cannot forge it; an invalid signature shows at once in a check" (`doc/concepts/identity-and-signing.adoc:73-74`).
+
+*What happens:* The version commit of a numbered entry has one parent, `main`. The commit its content comes from is named by the trailer `Source-Commit` only.
+`VerifySignatures` follows parents and never this trailer. An unsigned change on the collection branch therefore reaches `main` under the signature of the application, and `main` verifies clean.
+
+Only a check of the collection branch finds it, and no document asks for one.
+Whoever may also force-push can rewind that branch afterwards. Then it is clean as well.
+One trace is left: `VerifyFourEyes` on a new clone exits `2`, because the source commit is gone.
+
+*Evidence:* one unsigned commit changes the entry and names another submitter; the author approves.
+The unsigned first commit of the test fixture is left out of the output.
+
+----
+PocSECB3Test.mainNamesTheUnsignedSourceOfAVersion
+  main holds "title: Changed by a push"
+  VerifySignatures of main and v1:                      Ran[code=0, out=[], err=[]]
+  VerifyFourEyes:                                       Ran[code=0, out=[], err=[]]
+  VerifySignatures of the collection branch (control):  exit 1, UNSIGNED
+  after the rewind, main, the branch and v1:            Ran[code=0, out=[], err=[]]
+----
+
+*Recommendation:* Let `VerifySignatures` follow `Source-Commit` of every version commit and check the commits behind it. A missing source is a finding.
+Name the collection branches in the guide: verify them, and protect them against pushes of others and force-pushes.
+
+*Related:* xref:git-store-signatures.adoc#STORE-D-13[STORE-D-13] says that no document names the references to verify. This finding adds that checking `main` can never show the change.
+
+[#SEC-B-2]
+=== SEC-B-2: A finalize carries every path of a pushed branch onto the protected `main`
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Attacker:* a person who may push to the working branch of a document. A reviewer has to approve the document.
+
+*Class:* CWE-441, CWE-862; OWASP 2025 A01, A08; CVSS 4.0: 5.9 (`CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:P/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N`).
+
+*Where:* `DocumentFinalization.java:602-625`.
+
+*Claimed:* "Only the technical user may push to the protected `main`, and nobody may force-push, so the application creates and signs the version commit" (`doc/concepts/identity-and-signing.adoc:21-22`).
+
+*What happens:* For a document with its own branch the version commit takes the whole merge. A pushed commit that changes another path reaches `main` with the next approval.
+In the documented layout `main` also holds workflows, schemas and catalogs (`doc/concepts/directory-and-catalogs.adoc:29-41`). The pushed commit can so change the approval rules themselves.
+
+`Change.reviewed` does not help: the reviewer names the commit, and nothing shows the foreign paths.
+`VerifySignatures` of `main` names the unsigned commit, but only after the change is active.
+
+The merge itself is required: "A finalize must merge the document's working branch into ``main``" (`doc/requirements/git-store.adoc:78`).
+The guide of `git-forms` states the limit for the edits and the draft of a call. No document states it for a pushed branch.
+A protected `main` still guarantees that only the application writes commits there and that nobody rewrites it. It does not guarantee that all content came through the application.
+
+*Evidence:* the approval names the pushed commit with `Change.reviewed`.
+
+----
+PocSECB2Test.versionHoldsTheDocumentOnly
+  the approval OK changed the workflow file on main ==> expected: <rule: on> but was: <rule: off>
+  the approval put a file of another document on main ==> expected: <null> but was: <title: foreign>
+  VerifySignatures of main (control): exit 1, names exactly the pushed commit
+----
+
+*Recommendation:* Refuse such a finalize when the merge changes a path outside the directory of the document, and name the number of paths. This narrows GDR-STORE-6, so it is a decision of the owner.
+The planned check of the paths of a call (PLAN-30) does not cover a pushed branch.
+Restricting the store's own key by `paths` is no substitute: every finalize is then refused as soon as `main` changed outside these paths (reproduced).
+
+[#SEC-B-4]
+=== SEC-B-4: The four-eyes rule believes the trailers of unsigned commits
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Attacker:* a user of the application who also may push to the working branch.
+
+*Class:* CWE-290, CWE-345; OWASP 2025 A08; CVSS 4.0: 6.0 (`CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N`).
+
+*Where:* `VersionHistory.java:85-88`; `TransitionGuards.java:393-402`; `VerifyFourEyes.java`, which reads no signature.
+
+*Claimed:* `VerifyFourEyes` "runs beside `VerifySignatures` of ``git-store``" (`git-forms/doc/usage.adoc:967`). Not said: its result means nothing without the other.
+
+*What happens:* The newest commit with a listed transition decides, and its performer is text of the message.
+An unsigned commit that names another submitter therefore lets the author approve. `VerifyFourEyes` repeats the same reading and exits `0`.
+
+Two things limit the effect. With `editors` in the rule every author counts, so an additional name hides nobody.
+For a document with its own branch `VerifySignatures` of `main` names the commit. For a numbered entry it does not (<<SEC-B-3,SEC-B-3>>).
+
+*Evidence:*
+
+----
+PocSECB2Test.anUnsignedCommitNamesNoSubmitter
+  the submitter approves ==> expected: <SAME_PERSON> but was: <OK>
+  VerifyFourEyes: Ran[code=0, out=[], err=[]]
+  a transition with editors (control): SAME_PERSON
+----
+
+*Recommendation:* Give `VerifyFourEyes` the allowed signers and report a version whose rule was decided by an unverified commit.
+Until then, say in the guide that its exit `0` counts only together with a clean `VerifySignatures` of the same branches and tags.
+At run time the setting of <<SEC-B-5,SEC-B-5>> closes it.
+
+[#SEC-B-5]
+=== SEC-B-5: The application has to verify signatures itself, and no guide says so
+
+*Severity:* medium. *Category:* security claim. *Verified:* by reading.
+
+*Attacker:* a person who may push.
+
+*Class:* CWE-347, CWE-1059; OWASP 2025 A08, A06.
+
+*Where:* `git-store/doc/usage.adoc:712-727`; `doc/concepts/identity-and-signing.adoc:249`; `SignatureVerification.java:216`.
+
+*What happens:* The concept lists among the duties of the operator: "The application and a CI job check every commit on ``main``".
+The libraries do not do this for the application. The only caller of `SignatureVerification.verify` in the main sources is the main class `VerifySignatures`.
+Opening, fetching, the index, the transitions, the directory and the inbox read what the branch holds. Only the hold looks at a signature, and only while a key carries `paths`.
+
+Reading unsigned commits is a decision of the owner: such a commit "is listed by the verification, but holds no branch" (`identity-and-signing.adoc:203-204`).
+The consequence is missing in the guide. It names the method and says neither when to call it nor what to do with a finding.
+A reader can take the sentence of the concept for a property of the libraries.
+
+*Recommendation:* Say in the concept and in the guide what the libraries check at run time; the table <<signature,What a Signature Protects>> can serve.
+Add the duty with an example: verify after each fetch, and before a finalize.
+For the owner to decide: an optional setting that refuses a finalize over an unverified commit since the last version. It would stop <<SEC-B-2,SEC-B-2>>, <<SEC-B-3,SEC-B-3>> and <<SEC-B-4,SEC-B-4>>, but not <<SEC-B-1,SEC-B-1>>.
+
+*Related:* xref:documentation.adoc#DOCS-2[DOCS-2].
+
+[#SEC-B-6]
+=== SEC-B-6: The draft expiry destroys drafts it cannot list, and answers `OK`
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Attacker:* none; it is a fault of the host.
+
+*Class:* CWE-392, CWE-755; OWASP 2025 A10.
+
+*Where:* `DraftExpiry.java:327-345`; JGit 8.0.0 `GC.java:303-329`, `RefDirectory.java:505-508`.
+
+*Claimed:* "drafts unchanged for `drafts.expiry` must be deleted by compare-and-delete" (`doc/requirements/git-store.adoc`, GDR-STORE-7). A fresh draft must therefore stay.
+
+*What happens:* The expiry runs the garbage collection of JGit with the expiry `now`. JGit lists the references itself and deletes at once what they do not reach.
+It reports no error for a directory it cannot list. The drafts in this directory then count as garbage.
+The call answers `OK`, the content is gone, and every later expiry fails at the broken reference.
+
+The fault has to last for one collection while the objects can still be written.
+Examples are one directory with a wrong owner or mode after a restore, or a failing network disk. A clone that belongs to another account as a whole loses nothing.
+Only drafts written since the last expiry are at risk: the collection packs the references, and packed references need no listing.
+
+For uploads the answer is `FAILED` when `refs/uploads` itself cannot be listed, but their content is destroyed before.
+
+*Evidence:* a fresh draft; its directory cannot be listed during one expiry and is readable again afterwards. The control without the fault passes.
+
+----
+PocSECB6Test.draftOutlivesAnExpiryThatCannotListIt
+  expiry:       OK []
+  draft search: UNAVAILABLE, drafts: MissingObjectException
+  save:         NotSaved, MissingObjectException
+  next expiry:  FAILED, refs/drafts/: MissingObjectException
+----
+
+*Recommendation:* Before the collection, under the same lock, walk `refs/` with an API that throws, such as `Files.walkFileTree`. Do not collect when it fails.
+A fault that begins later stays possible. For the owner to decide: keep unreachable objects for some days instead of deleting them `now`.
+
+*Related:* xref:git-store-index.adoc#STORE-C-2[STORE-C-2] has the same cause.
+
+[#SEC-B-7]
+=== SEC-B-7: A failed listing of references reads as "nothing there": two CI checks pass and a signed checkpoint is incomplete
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced; the rows marked _read_ by reading.
+
+*Attacker:* none; it is a fault of the host. An operator of the Git server can cause it where CI reads the directory of the server.
+
+*Class:* CWE-392, CWE-754; OWASP 2025 A10.
+
+*Where:* the table below. xref:git-store-index.adoc#STORE-C-2[STORE-C-2] describes the cause and the effect on the index; this finding covers the other callers.
+
+*Claimed:* `2` for "every other failure" (`git-forms/doc/usage.adoc`, `VerifyFourEyes`); `2` for "a usage error or another non-success" (`git-store/doc/usage.adoc:721`).
+
+[cols="4,5,1"]
+|===
+|Place |Effect of a directory that cannot be listed |How
+
+|`VerifyFourEyes` (`CloneReader.java:171`)
+|Exit `0` without output, although a version breaks the rule
+|test
+
+|`VerifyAnchors` (`AnchorVerification.java:293`)
+|Exit `0` without output, although a proof is missing
+|test
+
+|`anchor()` (`Checkpoints.java:218`)
+|A signed and anchored checkpoint without the branches. It stays for good, since a checkpoint tag must not move.
+|test
+
+|Draft search (`DraftReferences.java:372`)
+|`OK` with an empty list instead of `UNAVAILABLE`
+|test
+
+|Hold (`BranchHold.java:436-449`)
+|A changed file of allowed signers counts as applied. An offending commit stays readable until a restart. The fault must begin after the fetch.
+|test
+
+|`ListDocuments` (`ListDocuments.java:378`)
+|The state on `main`, or no line, with exit `0`
+|read
+
+|Opening a clone (`BranchHold.java:207`)
+|A branch without a fetched reference leaves the clone until the next fetch
+|read
+
+|Finalize (`DocumentFinalization.java:976`)
+|None: the number is taken, and the call ends as `REJECTED`
+|test
+|===
+
+*Evidence:* `PocSECB7Test` for the main classes and the checkpoint, each with a control that exits `1`; `PocSECB6Test` for the other rows.
+
+[subs=specialcharacters]
+----
+PocSECB7Test.unlistableTagsEndTheChecksWithTwo
+  VerifyFourEyes: Ran[code=0, out=[], err=[]] ==> expected: <2>
+  VerifyAnchors:  Ran[code=0, out=[], err=[]] ==> expected: <2>
+PocSECB6Test.exactRefReportsAReferenceItCannotOpen
+  mode -wx: listed=0 exactRef=found
+  mode rw-: listed=0 exactRef=null
+----
+
+*Recommendation:* Put one checked listing into `RepositoryReader` and use it at every place of the table.
+It walks the loose directories with an API that throws, and requires every name it finds in the answer of JGit. Otherwise it ends with an `IOException`.
+Comparing with `exactRef` is not enough, as the evidence shows. In `BranchHold`, record the new signers only after such a listing.
+
+[#SEC-B-8]
+=== SEC-B-8: `VerifyFourEyes` passes on a shallow clone and on a clone without tags
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Attacker:* none; a usual CI checkout has depth 1 and no tags.
+
+*Class:* CWE-754, CWE-392; OWASP 2025 A10.
+
+*Where:* `VerifyFourEyes.java:236-263`, `:306-315`.
+
+*Claimed:* "``0``: no checked version breaks the rule" (`git-forms/doc/usage.adoc`). This is true to the letter, but nothing was checked.
+
+*What happens:* On a shallow clone the walk ends at the boundary, so the check does not see the submit behind it. Without tags it finds no version.
+Both runs exit `0` without a line. A job set up this way is green from the first day.
+`VerifySignatures` and `VerifyAnchors` refuse a shallow clone with `2`.
+
+*Evidence:* a repository with a version that breaks the rule. The whole repository exits `1`.
+
+[subs=specialcharacters]
+----
+PocSECB7Test.aShallowCloneAndACloneWithoutTagsAreNotChecked
+  shallow clone: Ran[code=0, out=[], err=[]] ==> expected: <2>
+  without tags:  Ran[code=0, out=[], err=[]]
+----
+
+*Recommendation:* Exit with `2` on a shallow repository. Print the number of checked versions.
+Say in the guide that the job needs the whole history and all tags.
+
+*Related:* xref:git-store-anchoring.adoc#STORE-E-4[STORE-E-4] is the same gap of `VerifyAnchors` for a clone without tags.
+
+[#SEC-B-9]
+=== SEC-B-9: Content nobody approved gets a proof of time as a version
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Attacker:* a person who may push tags.
+
+*Class:* CWE-345; OWASP 2025 A08.
+
+*Where:* `AnchorEngine.java:469-487`; `AnchorVerification.java:287-324`.
+
+*Claimed:* a version is "signed, possibly identity-verified, and never changed afterwards" (`doc/README.adoc:103`).
+
+*What happens:* A version tag pushed at a commit in review is anchored like a version. The proof makes the state look approved.
+`VerifyAnchors` and `VerifyFourEyes` exit `0`. Neither compares the tag with `main`.
+The design states the behaviour: such a tag "is anchored like any version" (`git-store/doc/design.adoc:2497-2500`). The guide does not name the consequence.
+
+*Evidence:* `PocSECB9Test.aStateInReviewGetsNoProofAsAVersion`: the list `anchored` holds the commit in the state `review`.
+
+*Recommendation:* Closed by the rule of <<SEC-B-1,SEC-B-1>>: do not anchor a tag that is no version, and let `VerifyAnchors` report it.
+
+[#SEC-B-10]
+=== SEC-B-10: One tag with the highest number ends the finalizing of a document
+
+*Severity:* low. *Category:* resource. *Verified:* reproduced.
+
+*Attacker:* a person who may push tags.
+
+*Class:* CWE-20, CWE-400; OWASP 2025 A06.
+
+*Where:* `DocumentFinalization.java:973-984`.
+
+*What happens:* The next number follows the highest tag. After a pushed tag `v999999999` every finalize of the document is `REFUSED`, until the operator deletes the tag. A smaller number leaves a gap that nothing reports.
+
+*Evidence:* `PocSECB9Test.aForeignHighestNumberDoesNotEndTheFinalizing`: "version: the highest version number 999999999 is reached".
+
+*Recommendation:* Closed by <<SEC-B-1,SEC-B-1>>.
+
+[#SEC-B-11]
+=== SEC-B-11: The guide does not say that a restricted partner escapes the restriction by not signing
+
+*Severity:* low. *Category:* AsciiDoc. *Verified:* by reading.
+
+*Attacker:* a partner with a restricted key.
+
+*Class:* CWE-1059; OWASP 2025 A06.
+
+*Where:* `git-store/doc/usage.adoc:506-609`.
+
+*What happens:* The section on `paths` names unsigned commits only for the size limit and the repair.
+The same commit without a signature holds nothing and is read. The concept says so: "The stop restricts what a restricted key signs, not who can push" (`identity-and-signing.adoc:152`). The reader who sets up a partner reads the guide.
+
+*Recommendation:* Put this sentence at the top of the section, together with what does restrict a push: the rules of the Git server per branch, or required signatures.
+
+[#SEC-B-12]
+=== SEC-B-12: A signature names neither the repository nor the branch it was made for
+
+*Severity:* low. *Category:* security claim. *Verified:* by reading; the rewind is reproduced in `PocSECB3Test`.
+
+*Attacker:* a person who may push, or an operator of the Git server.
+
+*Class:* CWE-294, CWE-345; OWASP 2025 A08.
+
+*Where:* `SourceSigner.java:92-93`; `StoreReferences.java:131-136`.
+
+*What happens:* A signed commit stays valid wherever it is pushed: an older state of the same branch, or a commit from a test installation with the same key.
+The store follows a rewound branch, since every fetch is forced, and logs nothing about it.
+
+*Recommendation:* Say in the guide that every repository and every environment needs a signing key of its own.
+Log a warning when a fetch moves a branch to a commit that does not contain the former tip.
+
+*Related:* xref:git-store-anchoring.adoc#STORE-E-21[STORE-E-21], xref:git-store-anchoring.adoc#STORE-E-1[STORE-E-1].
+
+[#SEC-B-14]
+=== SEC-B-14: The guide says the repository does not hold the workflow; the documented layout puts it there
+
+*Severity:* low. *Category:* consistency. *Verified:* by reading.
+
+*Class:* CWE-1059; OWASP 2025 A06.
+
+*Where:* `git-forms/doc/usage.adoc:984-985`; `git-forms/doc/design.adoc:3166`; against `doc/concepts/directory-and-catalogs.adoc:35-37` and `KindConfiguration.fromRepository`.
+
+*What happens:* A reader of the guide sees no reason to guard the workflow file against <<SEC-B-2,SEC-B-2>>.
+A CI job that takes `<configuration-dir>` from the checked repository judges by rules that a pushed branch may have changed.
+
+*Recommendation:* Correct both sentences. Say that `<configuration-dir>` comes from the trusted CI configuration, as the guide of `git-store` says for the allowed signers (`usage.adoc:722`).
+
+[#SEC-B-15]
+=== SEC-B-15: A Git server can make the clone of the store shallow, and no read at run time notices
+
+*Severity:* info. *Category:* security claim. *Verified:* by reading of JGit; no hostile server was built.
+
+*Attacker:* an operator of the Git server.
+
+*Class:* CWE-345; OWASP 2025 A08.
+
+*Where:* JGit 8.0.0 `BasePackFetchConnection.java:532-534`, `:1181-1205`.
+
+*What happens:* With protocol version 2 the client stores a shallow boundary it did not ask for. Walks end there.
+The hold and the rule with `editors` then miss older commits. The same operator can reach more with unsigned commits, so this is an observation only.
+
+*Recommendation:* Refuse a fetch after which the clone has a shallow boundary. The store never asks for one.
+
+== Controls that hold
+
+[cols="4,4,4"]
+|===
+|Threat or claim |Control in the code |Tested by
+
+|A partner signs a commit outside the own paths
+|The branch is held before it, on open and on fetch; saves and finalizes onto it are refused (`BranchHold.java:344-378`)
+|`BranchHoldTest#heldOnOpenAndFetch`, `#writesRefused`
+
+|A partner lifts the hold alone
+|Only a signed commit of an unrestricted key that restores the files releases it
+|`BranchHoldTest#restoreReleases`
+
+|A rename, a merge or a look-alike name hides a path
+|Both names of a rename and every parent count; paths are compared by bytes
+|`SignatureVerificationTest#renameCountsBothNames`, `#mergeCountsEitherParent`, `BranchHoldTest#scopeComparedByBytes`
+
+|A commit-graph file replaces a commit in a check
+|Every walk reads the commit from its object (`RepositoryReader.java:436-446`)
+|`CommitGraphRefusalTest`
+
+|The repository names its own trusted keys
+|The allowed signers come from the caller only
+|`SignatureVerificationTest#repositoryKeysAreNeverConsulted`
+
+|A key source signs with another key than announced
+|Each signature is verified before the commit is written (`SourceSigner.java:101`)
+|`SourceSignerTest#replacedKey`
+
+|`VerifySignatures` passes without checking
+|It reads each named reference itself; an absent one and a shallow history end with `2` (`SignatureVerification.java:216-262`)
+|`VerifySignaturesTest#shallowHistory`, `#failures`
+
+|One key both signs commits and proves them
+|Refused at the start (`StoreProviders.java:375-376`). For the check in CI see xref:git-store-drafts.adoc#NEW-STORE-B-2[NEW-STORE-B-2].
+|`StoreProvidersTest#equalPublicKeys`
+
+|A checkpoint covers a held branch
+|No checkpoint is made while a branch is held
+|`AnchorEngineTest#noCheckpointWhileHeld`
+
+|The store moves a version or a checkpoint
+|A new tag is pushed only where the remote has none
+|`FinalizeVersionTest#existingReferenceIsNeverMoved`, `CheckpointsTest#remoteTagNeverMoved`
+
+|A save poses as the version commit of a document
+|The commit must have the subject and the shape of a finalize (`DocumentFinalization.java:795-818`, `:867-879`)
+|`FinalizeVersionTest#saveWithFinalizeSubjectIsNoVersionCommit`
+
+|Content changes between review and approval
+|`Change.reviewed` binds the call to the commit, on every attempt
+|`ReviewedRevisionTest#movedTipIsRefused`, `#tipMovingDuringTheCallIsRefused`
+|===
+
+== What the application or the operator must do
+
+Only duties that no document states at the right place. The full list is in xref:documentation.adoc#duties[Duties].
+
+[cols="5,4,2"]
+|===
+|Duty |What fails without it |See
+
+|Protect the version tags. A pushed tag does not only add a version, it changes who may approve.
+|The four-eyes rule
+|<<SEC-B-1,SEC-B-1>>, <<SEC-B-9,SEC-B-9>>
+
+|Let only the technical user push to collection branches, working branches and `refs/heads/inbox/`, and forbid force-pushes there
+|Unsigned content reaches `main`; a message can name any sender
+|<<SEC-B-2,SEC-B-2>>, <<SEC-B-3,SEC-B-3>>, xref:git-messaging.adoc#MSG-7[MSG-7]
+
+|Verify every branch and every version tag in CI, not `main` alone
+|An unsigned change of a numbered entry stays unnoticed
+|<<SEC-B-3,SEC-B-3>>
+
+|Give `VerifyFourEyes` the whole history with all tags, and a `<configuration-dir>` the repository cannot change. Read its result only together with `VerifySignatures`.
+|The job is green and checked nothing, or believed a forged name
+|<<SEC-B-4,SEC-B-4>>, <<SEC-B-8,SEC-B-8>>, <<SEC-B-14,SEC-B-14>>
+
+|Call `SignatureVerification.verify` in the application after a fetch, and decide what a finding means
+|Unsigned content is shown and decided on like any other
+|<<SEC-B-5,SEC-B-5>>
+
+|Use one signing key per repository and environment
+|A signed commit of the test installation is valid in production
+|<<SEC-B-12,SEC-B-12>>
+
+|Restore a clone with the owner and the modes it had, before the application starts
+|Drafts are lost with the next expiry
+|<<SEC-B-6,SEC-B-6>>
+|===
+
+== Tests
+
+The hold, the signatures and the finalize are tested thoroughly, but only against references the store wrote or a partner signed. These security tests are missing:
+
+[cols="3,5"]
+|===
+|Class |Missing
+
+|`FourEyesTest`, `VerifyFourEyesTest`
+|A version tag the store did not write (<<SEC-B-1,SEC-B-1>>); an unsigned commit with trailers (<<SEC-B-4,SEC-B-4>>); a shallow clone and one without tags (<<SEC-B-8,SEC-B-8>>)
+
+|`FinalizeVersionTest`
+|A pushed branch with paths of others (<<SEC-B-2,SEC-B-2>>)
+
+|`VerifySignaturesTest`
+|The source commit of a numbered version (<<SEC-B-3,SEC-B-3>>)
+
+|`DraftExpiryTest`
+|A directory of drafts and one of uploads that cannot be listed (<<SEC-B-6,SEC-B-6>>)
+
+|`VerifyFourEyesTest`, `VerifyAnchorsTest`, `CheckpointsTest`, `StoreWriterDraftTest`, `BranchHoldTest`
+|References that cannot be listed, in both modes of <<SEC-B-7,SEC-B-7>>
+
+|`AnchorVerificationTest`
+|A version tag outside `main` (<<SEC-B-9,SEC-B-9>>); a shallow clone, which the code refuses (`AnchorVerification.java:239`)
+|===

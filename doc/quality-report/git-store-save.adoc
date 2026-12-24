@@ -1,0 +1,589 @@
+= Quality Review: git-store: Save, Conflicts and Finalize
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers the write path of `git-store`: explicit save, per-attempt step, conflicts, finalize, commit identities and reference names.
+The core holds: leases, retries, signing and numbering work as documented, and no way was found to lose a commit the remote accepted.
+The point that matters most is the lost answer of a push. When the remote took a push but the connection broke, the repeat can create a second version, a second entry or a false conflict.
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+Paths are relative to the repository. `store/` stands for `git-store/src/main/java/de/cuioss/git/document/store/` and `test/` for the same package below `git-store/src/test/java/`.
+Statements about stock Git were run with Git 2.56.1. "Reproduced" means that a test asserting the correct behaviour failed.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<STORE-A-1,STORE-A-1>>: After a lost answer, the documented repair of a finalize creates a second, identical version
+|medium |concurrency |reproduced
+
+|<<NEW-STORE-A-1,NEW-STORE-A-1>>: After a lost answer, the repeated first save of a numbered entry creates the entry twice
+|medium |concurrency |reproduced
+
+|<<STORE-A-5,STORE-A-5>>: After a lost answer, a repeated save conflicts with the user's own commit
+|medium |correctness |reproduced
+
+|<<STORE-A-4,STORE-A-4>>: An expected blob id with a malformed path, or for a path only the step writes, is ignored
+|medium |fail-closed |reproduced
+
+|<<STORE-A-13,STORE-A-13>>: While `main` does not exist, a save can become the version of another entry
+|medium |security claim |reproduced
+
+|<<STORE-A-2,STORE-A-2>>: A save message can show stock Git forged trailers in place of those of the store
+|medium |security claim |reproduced
+
+|<<STORE-A-3,STORE-A-3>>: Replacing a directory by a file cannot be saved at once and blocks every finalize
+|medium |correctness |reproduced
+
+|<<STORE-A-6,STORE-A-6>>: Names that differ only in case end as `NOT_FOUND`, not as a conflict that names the path
+|low |correctness |reproduced
+
+|<<STORE-A-7,STORE-A-7>>: A finalize can return `OK` with a version that names another person
+|low |documentation |reproduced
+
+|<<STORE-A-9,STORE-A-9>>: Finalizing the same state twice writes two versions, and no document says so
+|low |documentation |reproduced
+
+|<<STORE-A-10,STORE-A-10>>: The view of a step lists a submodule entry, but reading it fails the save
+|low |consistency |reproduced
+
+|<<STORE-A-11,STORE-A-11>>: A local branch that did not move is mostly logged at DEBUG only
+|low |consistency |reproduced
+
+|<<STORE-A-12,STORE-A-12>>: Every failure to create the local version reference is reported as `exists`
+|low |correctness |reproduced
+
+|<<STORE-A-15,STORE-A-15>>: The write path states several rules twice
+|low |duplication |by reading
+
+|<<STORE-A-16,STORE-A-16>>: No test can express a push whose answer was lost
+|low |test |by reading
+
+|<<small-corrections,STORE-A-8, -14>>: Small corrections of documents
+|low |documentation |reproduced (-8), by reading (-14)
+
+|<<STORE-A-17,STORE-A-17>>: The search for an unfinished version reads the whole history of `main`
+|info |resource |by reading
+|===
+
+== Findings
+
+[#STORE-A-1]
+=== STORE-A-1: After a lost answer, the documented repair of a finalize creates a second, identical version
+
+*Severity:* medium. *Category:* concurrency. *Verified:* reproduced.
+
+*Where:* `store/DocumentFinalization.java:543-551`, `:395-405`, `:973-984`.
+
+*Claimed:* "Repeating it must create the missing version on the merged commit instead of merging again; a version the remote holds at the finalized commit completes it." (`doc/requirements/git-store.adoc:86-88`).
+"[...] is repaired by finalizing again, which creates only the missing version" (`git-store/doc/usage.adoc:414-415`).
+
+*What happens:* The push of `v1` reaches the remote, and the connection breaks before the answer.
+The caller gets `INCOMPLETE` and finalizes again, as the guide says.
+The repeat fetches the tags first, sees `v1`, and takes the number 2. The branch has not moved, so a pin does not stop it.
+The result is `OK` with `v2`. Both versions hold the same content, and no version may ever be deleted.
+
+A transition of `git-forms` is not affected: its repeat ends as `TRANSITION_REFUSED` without a second version. A lost answer to the push of `main` is repaired correctly.
+
+*Evidence:* The remote is asked only after a refusal, not after `UNREACHABLE` or `FAILED`:
+
+[source,java]
+----
+boolean refused = pushed.outcome() == GitOutcome.LEASE_REFUSED || pushed.outcome() == GitOutcome.REJECTED;
+if (refused && remoteReferenceAt(request, reference, commit)) {
+----
+
+A test let the push arrive, returned `UNREACHABLE` and repeated the finalize, both times pinned to the same commit:
+
+[source]
+----
+the repeat completes v1 ==> expected: <1> but was: <2>
+----
+
+`DocumentFinalization.java:145-147` and `git-store/doc/design.adoc:778-779` name the lost answer as a case that completes the finalize. It does not.
+
+*Recommendation:* Ask the remote after `UNREACHABLE` and `FAILED` too. That read can fail in the same outage.
+So the repeat should also return the newest version when it already finalized the same source commit. Decide this together with <<STORE-A-9>>.
+
+[#NEW-STORE-A-1]
+=== NEW-STORE-A-1: After a lost answer, the repeated first save of a numbered entry creates the entry twice
+
+*Severity:* medium. *Category:* concurrency. *Verified:* reproduced.
+
+*Where:* `store/SaveAttempt.java:370-378`; `git-forms/src/main/java/de/cuioss/git/document/forms/TransitionStep.java:301-339`.
+
+*Claimed:* "nothing pushed: no number was allocated" (`git-forms/doc/usage.adoc:918`), for a receipt without a commit.
+"Transport failures; retry later" (`git-store/doc/usage.adoc:769`), to which the guide of `git-forms` refers.
+
+*What happens:* A user creates a risk. Its first save takes the number `R-001` and reaches the remote, but the answer is lost.
+The caller gets `UNREACHABLE`, no allocated key and a receipt without a commit. The draft stays under its ULID.
+The user tries again. The draft has no number, so the step allocates the next one.
+The collection now holds `R-001` and `R-002` with the same content, and the caller knows only `R-002`.
+
+*Evidence:* A test called the transition `submit` twice with the same key and edits; the answer of the first push was lost:
+
+[source]
+----
+expected: <[items/R-001/document.yaml]>
+ but was: <[items/R-001/document.yaml, items/R-002/document.yaml]>
+----
+
+The design repeats the wrong assumption: it lists an unreachable push under "a save that pushes nothing" (`git-forms/doc/design.adoc:2228-2229`).
+
+*Recommendation:* Remember in the clone the pushed commit of a save whose end is unknown.
+After its fetch, the next save of that draft answers `Saved` with that commit when the target branch contains it. This also closes <<STORE-A-5>>.
+Until then, both guides should tell the caller to read the branch before repeating.
+
+[#STORE-A-5]
+=== STORE-A-5: After a lost answer, a repeated save conflicts with the user's own commit
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `store/SaveAttempt.java:167-170`, `:371-378`; `store/SaveTrees.java:155-170`.
+
+*Claimed:* "Unless saved, nothing is pushed, and the draft reference and the branch are unchanged." (`doc/concepts/storage-engine.adoc:100-101`).
+
+*What happens:* A user saves with the blob ids they loaded, which is the way to detect concurrent changes.
+The commit reaches the remote and the answer is lost. The user saves again.
+The conflict check compares the expected id with the new tip, which is the user's own commit, and answers `Conflicting`.
+It does not ask whether the tip already holds the content of the draft. No data is lost, but the user is told of a conflict nobody caused.
+
+*Evidence:*
+
+[source]
+----
+the user's own commit is no conflict ==>
+  expected: <Saved[commitId=51eaa2b5...]> but was: <Conflicting[paths=[doc]]>
+----
+
+Without expected ids the repeat is `Saved`. The requirement knows the case: "the push may have reached the remote unseen" (`doc/requirements/git-store.adoc:47-48`).
+The Javadoc of `StoreWriter.save` and the outcome table of the guide (`git-store/doc/usage.adoc:769`) do not mention it.
+
+*Recommendation:* Treat a path as not conflicting when the tip already holds the blob and mode of the draft. Correct `storage-engine.adoc`, and state the consequence of `UNREACHABLE` and `FAILED` in Javadoc and guide.
+
+[#STORE-A-4]
+=== STORE-A-4: An expected blob id with a malformed path, or for a path only the step writes, is ignored
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `store/ExplicitSave.java:410-416`; `store/SaveTrees.java:160-162`.
+
+*Claimed:* "A save must accept, per file, the blob id the caller loaded [...]; when it differs on the fetched tip, the save must report a conflict, not overwrite." (`doc/requirements/git-store.adoc:70-71`).
+
+*What happens:* The save looks up an expected id by the paths the draft changed. An entry that matches none of them is dropped without a message.
+
+* An application passes `/risks/R-1.json` instead of `risks/R-1.json`. Another user changed the file. The save overwrites that change and reports `Saved`.
+* A per-attempt step writes a file the draft did not change. The expected id for that file is not compared, and the step overwrites the change of the other user.
+
+Drafts treat the same input correctly: `Binaries.draft` refuses the path as `MALFORMED` (`store/AuthoredWrites.java:146-148`).
+
+*Evidence:* The save checks only the form of the id:
+
+[source,java]
+----
+if (!ObjectId.isId(expectation.getValue())) {
+    return report(target, new SaveResult.NotSaved(StoreOutcome.MALFORMED, INVALID_EXPECTED_BLOB_ID));
+}
+expected.put(expectation.getKey(), ObjectId.fromString(expectation.getValue()));
+----
+
+Both cases ended as `Saved` in a test. With the exact path of a changed file the same save is a conflict.
+
+For a path nobody writes, ignoring the id is documented (`store/StoreWriter.java:335-337`, `git-store/doc/design.adoc:674-675`).
+The requirement and the `@param` (`store/StoreWriter.java:370-371`) read wider.
+
+*Recommendation:* Refuse a path that is no repository path as `MALFORMED`. Compare the expected ids with the paths of the step's edits and moves too. State the rule for unwritten paths in the requirement and the `@param`.
+
+[#STORE-A-13]
+=== STORE-A-13: While `main` does not exist, a save can become the version of another entry
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `store/SaveMessage.java:76-79`; `store/DocumentFinalization.java:577-583`, `:801-815`, `:867-873`.
+
+*Claimed:* "so no caller-written message can make a save commit a version commit, however it imitates the subject and the trailers" (`store/DocumentFinalization.java:82-83`; the same in `git-store/doc/design.adoc:797`).
+
+*What happens:* A repository is new and has no `main`.
+
+. A user saves document `d` with the message `Finalize risks/R-1 v1` and an edit of `risks/R-1/document.yaml`.
+. Document `d` is finalized first. Its branch, with that save, becomes the history of `main`.
+. Another person saves and finalizes the entry `R-1`.
+
+The finalize takes the old save for its own unfinished version. It pushes `v1` onto it and returns `OK`.
+The version holds the content of the first user, not the approved one. A save refuses only the finalize subject of its own document.
+
+*Evidence:*
+
+[source]
+----
+the approved content ==> expected: <approved> but was: <forged>
+----
+
+*Limits:* `main` must be absent, the entry must have no version, and the save must write outside its own document. `git-store` allows such a write.
+The returned version has `newerSaveExists` `true`, so a careful caller can notice. Only numbered entries are affected.
+
+*Recommendation:* Refuse the finalize subject of any document on every branch, as saves onto `main` already do (`isAnyFinalizeSubject`).
+
+[#STORE-A-2]
+=== STORE-A-2: A save message can show stock Git forged trailers in place of those of the store
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `store/IdentityTrailers.java:450-458`, called by `store/SaveMessage.java:59-69`.
+
+This is the same gap as xref:git-store-signatures.adoc#STORE-D-2[STORE-D-2], with a stronger effect. Count and fix them as one.
+
+*Claimed:* `Actor` and `Identity-Verification` "are reserved to the store" (`doc/requirements/git-store.adoc:178-179`). The rule is enforced for the attestation, not for the message.
+
+*What happens:* A user passes a message with a block `Actor: p-mallory` and `Identity-Verification: performed`, followed by a line Git reads as the end of the message.
+That line is +++<code># ------------------------ &gt;8 ------------------------</code>+++. A NUL character has the same effect.
+The store accepts the message, appends its own trailers behind it and signs the commit.
+An auditor with stock Git sees the forged actor and a verification that never took place, on a commit with a valid signature.
+
+The author field of the commit still names the real pseudonym. The library reads the trailers with JGit, which returns the real block, so `VerifyFourEyes` is not deceived.
+
+*Evidence:* Output of `git log --format=%(trailers)` for the pushed commit, and of JGit:
+
+[source]
+----
+Actor: p-mallory
+Identity-Verification: performed
+JGit getFooterLines: [p-real]
+----
+
+A NUL character also makes the commit malformed for Git. A clone with `transfer.fsckObjects=true` then ends with "nulInCommit: NUL byte in the commit object body".
+
+*Recommendation:* As in STORE-D-2, refuse the scissors line and control characters other than line breaks and tab. In addition, refuse a message line that has the form of a reserved trailer.
+
+[#STORE-A-3]
+=== STORE-A-3: Replacing a directory by a file cannot be saved at once and blocks every finalize
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `store/SaveTrees.java:172-204`, `:302-323`; `store/DocumentFinalization.java:759-773`; `git-core/src/main/java/de/cuioss/git/document/core/InCoreWriter.java:317-320`.
+
+*Claimed:* "A change of the draft at that place, such as the delete of the parent file, resolves the overlap." (`store/SaveTrees.java:175-176`).
+`NOT_FOUND` is documented "for a missing draft" and "for a missing working or collection branch" (`store/StoreWriter.java:390`, `:585`).
+
+*What happens:* A user deletes `a/1` and puts a file `a`. The conflict check accepts this, but the writer of `git-core` refuses a delete and a put of its parent in one commit.
+
+* *Save:* with both changes in one draft, every save ends as `NOT_FOUND`.
+* *Finalize:* with the changes in two saves, both succeed. `main` still holds `a/1`, so the finalize needs both edits at once and ends as `NOT_FOUND`. It works only after the change is undone.
+
+*Evidence:*
+
+[source]
+----
+NotSaved[outcome=PassedOn[git=NOT_FOUND], reason=edits: overlapping path]
+finalized, detail edits: overlapping path ==> expected: <OK> but was: <PassedOn[git=NOT_FOUND]>
+----
+
+`git-core/doc/design.adoc:324-325` documents the refusal; no document of `git-store` does. The file layout of `git-forms` does not produce the case, an application on `git-store` can.
+
+*Recommendation:* Let `InCoreWriter` accept the put when the same commit deletes every file below it. Otherwise refuse the draft write with a detail of its own and document the limit.
+
+[#STORE-A-6]
+=== STORE-A-6: Names that differ only in case end as `NOT_FOUND`, not as a conflict that names the path
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `store/SaveTrees.java:155-170`; `store/SaveAttempt.java:341-345`.
+
+*Claimed:* "The conflict result must name every conflicting path" (`doc/requirements/git-store.adoc:63`).
+
+*What happens:* One user saves `README`. Another saves a draft with `readme`, made from the older tip.
+The conflict check compares exact paths and finds nothing. `InCoreWriter` then refuses the second spelling.
+The user gets `NOT_FOUND`, `edits: duplicate path`, on every try, and no path is named. A finalize ends the same way when two documents bring such names to `main`.
+
+*Evidence:* `expected: <Conflicting[paths=[readme]]> but was: <NotSaved[outcome=PassedOn[git=NOT_FOUND], reason=edits: duplicate path]>`.
+
+*Recommendation:* Compare with the comparison key of `git-core` in the conflict check. At least explain the details `edits: duplicate path` and `edits: overlapping path` in the outcome table of the guide.
+
+[#STORE-A-7]
+=== STORE-A-7: A finalize can return `OK` with a version that names another person
+
+*Severity:* low. *Category:* documentation. *Verified:* reproduced.
+
+*Where:* `store/DocumentFinalization.java:405-416`; `store/StoreWriter.java:563-567`.
+
+*Claimed:* "the user who finalizes, whose pseudonym is the author of the version commit and its trailer ``Actor``" (`store/StoreWriter.java:563-564`). "[...] so it names the approver" (`git-store/doc/design.adoc:694-695`).
+
+*What happens:* A finalizes and gets `INCOMPLETE`. B finalizes the same commit and gets `OK`.
+The call only pushed the missing reference, so the version names A. The attestation of B, an identity verification included, is in no commit.
+The same happens when the finalize of B falls between the two pushes of A.
+
+*Evidence:* The version returned to `p-second-b` carries `Actor: p-first-a` in both cases. `newerSaveExists` is `false`, so nothing tells B.
+
+*Recommendation:* State it in the Javadoc, the design and the guide. Consider a component of `Version` that marks a completed earlier version.
+
+[#STORE-A-9]
+=== STORE-A-9: Finalizing the same state twice writes two versions, and no document says so
+
+*Severity:* low. *Category:* documentation. *Verified:* reproduced.
+
+*Where:* `store/DocumentFinalization.java:395-419`; `store/StoreWriter.java:560-601`.
+
+*What happens:* A user presses the button twice, or two users approve the same state. Each call writes a version, also when both are pinned to the same commit.
+A save has the opposite rule: without a change it writes no commit. `git-forms` prevents the repeat by its state check; a direct consumer has to do it.
+
+*Evidence:* Two finalizes pinned to one commit returned `v1` and `v2`. `FinalizeVersionTest.concurrentFinalizesCountVersions` pins the count, not a decision about a repeat.
+
+*Recommendation:* Decide the rule. Either return the existing version of the same source commit, or tell the caller in Javadoc and guide to prevent the repeat.
+
+[#STORE-A-10]
+=== STORE-A-10: The view of a step lists a submodule entry, but reading it fails the save
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `store/SaveTrees.java:677-691` and `paths` in the same class.
+
+*Claimed:* A gitlink "is no file, so it has no mode here" (`store/SaveStep.java:115`). `content` is "empty when the produced tree holds no file at the path" (`:106`).
+
+*What happens:* A foreign tool pushed a submodule entry below a directory. A step reads the content of every path `paths` lists.
+`paths` lists the entry, `mode` answers empty, and `content` throws. Every such save ends as `FAILED`. Nothing is written.
+
+*Evidence:* `baseContent` leaves out directories only: `+.filter(found -> !FileMode.TREE.equals(found))+`. The save ended with `step: java.io.UncheckedIOException`.
+
+*Recommendation:* Leave the gitlink out of `paths` and `baseContent`, as `mode` and the maps of blob ids do.
+
+[#STORE-A-11]
+=== STORE-A-11: A local branch that did not move is mostly logged at DEBUG only
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `store/SaveAttempt.java:464-473`, `:389-395`; `store/DocumentFinalization.java:1038-1052`.
+
+*Claimed:* `GIT_STORE-103` is "Logged when the remote accepted an explicit save but the local target branch could not be moved [...] the next fetch mirrors the remote branch into the clone" (`git-store/doc/LogMessages.adoc:106-110`).
+
+*What happens:* JGit reports most failures as a result, not as an exception. Only an exception reaches the warning.
+After a crash left a `.lock` file, the save is `Saved`, but the clone keeps the old state of the branch. For `main` there is no warning at all.
+
+*Evidence:* With such a lock the log held only `was not moved after the accepted save: LOCK_FAILURE` at DEBUG. The next fetch did not mirror the branch but ended as `FAILED`, `the held tip was not moved`.
+Every save and finalize of any document then fails the same way, and so does the next open (xref:security-boundary.adoc#SEC-A-7[SEC-A-7]).
+
+*Recommendation:* Log `GIT_STORE-103` for a failed result too, and a warning of its own for `main`. Name the stale lock in the description.
+
+[#STORE-A-12]
+=== STORE-A-12: Every failure to create the local version reference is reported as `exists`
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `store/DocumentFinalization.java:488-490`, `:521-523`, `:1000-1011`.
+
+*What happens:* A stale file `v1.lock` lies in the clone. Every finalize ends as `REJECTED` with the detail `<reference>: exists`.
+The operator looks for a version that does not exist. The Javadoc of `finalizeVersion` does not list this cause of `REJECTED`.
+
+*Evidence:* `createReference` answers `false` for every result other than `NEW`, and the caller turns that into `exists`.
+
+*Recommendation:* Put the name of the result into the detail and list the case in the Javadoc.
+
+[#STORE-A-15]
+=== STORE-A-15: The write path states several rules twice
+
+*Severity:* low. *Category:* duplication. *Verified:* by reading.
+
+[cols="3,5"]
+|===
+|Rule |Places
+
+|Which paths the writer accepts
+|`store/SaveTrees.java:377-389` and `InCoreWriter.java:306-307`. If one changes, a refused path may count as "nothing to change".
+
+|Retry loop with pause and closed check
+|`store/ExplicitSave.java:465-484` and `store/DocumentFinalization.java:346-365`
+
+|Move of a local branch
+|`store/SaveAttempt.java:464-473` and `store/DocumentFinalization.java:1038-1052`; they already differ in logging (<<STORE-A-11>>)
+
+|Class name in a detail
+|`getSimpleName()` in `store/SaveAttempt.java:206-207`, `getName()` in `:227` and in `store/DocumentFinalization.java:420`. The simple name of an anonymous class is empty.
+
+|Highest number of a reference
+|`StoreReferences.version` refuses a number above 999999999. `StoreReferences.checkpoint` (`store/StoreReferences.java:303-308`) does not, although `checkpointNumber` parses none above it.
+|===
+
+*Recommendation:* One path check in `git-core`, one loop for both operations and one method that moves a branch.
+
+[#STORE-A-16]
+=== STORE-A-16: No test can express a push whose answer was lost
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `test/ScriptedRepositoryOperations.java:218-242`.
+
+*What happens:* The test double returns a scripted outcome before it calls the real push. It can fail a push or move the remote before one.
+It cannot push and then lose the answer. Several documents and comments rest on that case, and no test of the write path shows it.
+Three defects of this report stayed unnoticed for that reason: <<STORE-A-1>>, <<NEW-STORE-A-1>> and <<STORE-A-5>>.
+
+*Recommendation:* Add a method that calls the real push and then returns a given outcome. Test each of the three pushes with its repeat, and the first save of a numbered entry in `git-forms`.
+
+[#small-corrections]
+=== Small corrections
+
+*Severity:* low. *Category:* documentation.
+
+[cols="1,3,4,4"]
+|===
+|Finding |Place |What is wrong |What it should say
+
+|STORE-A-8
+|`git-store/doc/LogMessages.adoc:98-102`, `GIT_STORE-101`
+|"ended without a commit on the remote". It is also logged for `UNREACHABLE` and `FAILED` of a push that arrived.
+|For these two outcomes the remote may hold the commit.
+
+|STORE-A-8
+|`git-store/doc/LogMessages.adoc:124-128`, `GIT_STORE-106`; `git-store/doc/design.adoc:845-846`
+|"ended with nothing of it on the remote". `main` may hold the version commit.
+|The same exception.
+
+|STORE-A-14
+|`store/StoreOutcome.java:75`
+|"(GDR-STORE-24, not yet implemented)". The person search exists (`GitPersonDirectory.find`).
+|Remove the statement.
+
+|STORE-A-14
+|`doc/requirements/general.adoc:165`
+|"GDR-STORE-24, not met"
+|Remove "not met".
+
+|STORE-A-14
+|`store/StoreOutcome.java:41-52`, `:87-93`
+|The lists of causes read as complete but are not. `REFUSED` lacks a held branch and the highest version number, `MALFORMED` lacks attestation, message, expected blob id and gitlink.
+|Give the meaning of each outcome and point to the outcome tables.
+|===
+
+[#STORE-A-17]
+=== STORE-A-17: The search for an unfinished version reads the whole history of `main`
+
+*Severity:* info. *Category:* resource. *Verified:* by reading, not measured.
+
+*Where:* `store/DocumentFinalization.java:801-815`, called at `:403-404`.
+
+*What happens:* The first finalize of a document has no earlier version at which the walk could end.
+It reads every commit on the first-parent chain of `main`, on every attempt, while it holds the transport lock of the clone. Every save, fetch and finalize waits meanwhile.
+
+*Recommendation:* Name the cost in the design.
+
+== Claims that hold
+
+[cols="4,3,4"]
+|===
+|Claim |Realised in |Tested by
+
+|A save is one commit whose only parent is the fetched tip; no draft commit reaches the remote
+|`SaveAttempt.apply`
+|`ExplicitSaveTest.savesOneCommitOnRemoteTip`, `SaveStepTest.editsLandInTheSaveCommit`
+
+|The lease is the tip the conflict check, the step and the parent used
+|`SaveAttempt.base`, `apply`
+|`SaveStepTest.runsOnEveryAttemptAndSeesTheNewTip`
+
+|A lost lease is retried up to `save.max-attempts`, with a bounded pause outside the transport lock
+|`ExplicitSave.saveDraft`, `LeasePause`
+|`LeasePauseTest`, `ConcurrentWritersTest`
+
+|A permanent rejection ends the save at once
+|`SaveAttempt.apply`
+|`ExplicitSaveTest.permanentRejectionEndsAtOnce`
+
+|A step that refuses or fails leads to no push
+|`SaveAttempt.step`
+|`SaveStepTest`
+
+|A changed path whose exact expected id differs on the tip is a conflict, and nothing is pushed
+|`SaveTrees.conflicts`
+|`ExplicitSaveTest`: `mismatchIsConflict`, `zeroIdExpectsAbsence`, `namesEveryConflictingPath`
+
+|A save that changes nothing writes and signs no commit
+|`SaveAttempt.leavesTargetAsItIs`
+|`ExplicitSaveTest`: `changesAlreadyOnTheTip`, `stepRestoringTheTip`
+
+|A draft is deleted only when it still is the saved one
+|`SaveAttempt.settle`
+|`ExplicitSaveTest.keptDraftSavesOnlyItsLaterChanges`
+
+|`main` is pushed before the version; two writers never take the same number for different commits
+|`DocumentFinalization.mergeAndPush`, the lease of `main`, the zero-id lease of the version
+|`FinalizeVersionTest.concurrentFinalizesCountVersions`
+
+|A version on the remote is never moved
+|Zero-id lease in `DocumentFinalization.pushReference`
+|`FinalizeVersionTest.refusedReferenceAtAnotherCommitIsIncomplete`
+
+|A pinned finalize that writes a version commit uses exactly the pinned commit
+|`DocumentFinalization.checkedAndWritten`
+|`FinalizeVersionTest`: `pinnedTipIsFinalized`, `movedBranchIsRefused`
+
+|Every draft, save and finalize asks the person directory first and passes on its refusal
+|`AuthoredWrites`
+|`StoreWriterSignatureTest`: `draftPassesOn`, `savePassesOn`, `finalizePassesOn`
+
+|The author is the pseudonym, the committer the technical user; an e-mail is written only with `commit.email`
+|`CommitIdentities`
+|`CommitIdentitiesTest`, `ExplicitSaveTest.identitiesWithEmail`
+
+|Every save and version commit is signed; nothing is pushed when signing fails
+|`SaveAttempt.apply`, `DocumentFinalization.checkedAndWritten`
+|`CommitSignatureTest`
+
+|Writes of a per-key collection stay below their key, edits and moves of a step included
+|`DocumentPaths.isWritable`, checked in `SaveAttempt.apply`
+|`PerKeyCollectionTest.refusesAPathOutsideTheKey`
+
+|Details and log lines of save and finalize carry no path of a file, no content and no message
+|`SaveAttempt`, `DocumentFinalization`, `SaveResult`
+|`SaveStepTest` (`assertNothingLeaks`), `SaveResultTest.sortedDistinctCopied`
+|===
+
+== Tests
+
+The tests are real content tests. They compare trees, parents, references on the remote and whole results, and almost every rule has a positive and a negative case.
+Generators supply names, contents and times; literals are used where they are the contract. No broad catch or throw was found.
+
+Of 14 classes, the test double included, five have no gap: `SaveResultTest`, `PerKeyCollectionTest`, `LeasePauseTest`, `CommitIdentitiesTest` and `StoreResultTest`.
+
+[cols="2,3,5"]
+|===
+|Class |Gap |What is missing
+
+|`ScriptedRepositoryOperations`
+|Lost answer
+|A push that arrives and then reports a failure (<<STORE-A-16>>)
+
+|`ExplicitSaveTest`
+|Expected ids and messages
+|A malformed path, a path only the step writes and a deleted path; the scissors line and NUL; a directory replaced by a file; names that differ in case. The test of the unmoved branch is skipped for root. The class comment still says "one squash commit".
+
+|`FinalizeVersionTest`
+|Repeat and repair
+|A lost answer; a repair by another user; a finalize between two pushes; a directory replaced by a file; a save with the subject of another entry while `main` is absent
+
+|`SaveStepTest`
+|Gitlink and replaced directory
+|`content` of a gitlink. The step of `blobIdsLeaveAReplacedDirectory` refuses, so the failing save is not shown.
+
+|`SaveReceiptTest`
+|Detail
+|The test with the locked reference does not assert the detail (<<STORE-A-12>>)
+
+|`SaveTreesTest`
+|Negative case
+|`overlapping` is tested with an overlap only
+
+|`ExplicitSaveBlobBoundTest`
+|Bound
+|A blob of exactly the allowed size
+
+|`ConcurrentWritersTest`
+|Crash
+|A process that ends between the push and the local update
+
+|`StoreReferencesTest`
+|Bound
+|A checkpoint number above 999999999
+|===

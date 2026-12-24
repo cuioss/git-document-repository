@@ -1,0 +1,606 @@
+= Quality Review: git-messaging and git-messaging-inbox
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers all main classes, tests and documents of `git-messaging` and `git-messaging-inbox`, with their requirements, the messaging concept and ADR 0014.
+Delivery, inbox writes and the due search work as designed. No way was found inside the two modules to misdirect a message or to change a foreign one. Two ways lead through the person directory (xref:security-identity.adoc#SEC-C-4[SEC-C-4], xref:git-directory-persons.adoc#DIR-A-11[DIR-A-11]).
+The point that matters most is the rotation: `Inbox.carryOpen` answers `OK` although it left open messages behind (<<MSG-2,MSG-2>>).
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+Paths are relative to the repository. `M/` stands for `git-messaging/src/main/java/de/cuioss/git/document/messaging/` and `I/` for `git-messaging-inbox/src/main/java/de/cuioss/git/document/messaging/inbox/`.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<MSG-1,MSG-1>>: After an exception of a listener, a saved inbox message has no report, and sending again delivers it twice
+|medium |correctness |reproduced
+
+|<<MSG-2,MSG-2>>: `carryOpen` answers `OK` although open messages were not carried into the new repository
+|medium |fail-closed |reproduced
+
+|<<MSG-3,MSG-3>>: `Inbox.open` accepts the writer of a repository that is not the configured `persons` repository
+|medium |security claim |reproduced
+
+|<<MSG-4,MSG-4>>: The due search walks the whole ancestry of a branch for a document with few versions
+|low |resource |reproduced
+
+|<<MSG-5,MSG-5>>: One recipient branch the index cannot read makes every inbox `UNAVAILABLE`
+|low |fail-closed |reproduced
+
+|<<MSG-6,MSG-6>>: No operation but the erasure sees a message file under another name, and the rotation drops it silently
+|low |fail-closed |reproduced
+
+|<<MSG-7,MSG-7>>: The inbox returns a file as a message although no send can write it, also with a `javascript:` link
+|low |security claim |reproduced
+
+|<<MSG-8,MSG-8>>: A channel receives the address unchecked, and its contract does not say so
+|low |security claim |reproduced
+
+|<<MSG-9,MSG-9>>: An unknown key of the section `messaging` is ignored, also a misspelled `fallback`
+|low |documentation |reproduced
+
+|<<MSG-11,MSG-11>>: `DROPPED` is described as "the recipient is reached", also when nobody was reached
+|low |documentation |reproduced
+
+|<<MSG-13,MSG-13>>: The link template accepts `https:/host/{id}`, a link without a host
+|low |correctness |reproduced
+
+|<<MSG-16,MSG-16>>: The documented erasure leaves the text of a message in a kept draft
+|low |security claim |reproduced
+
+|<<MSG-17,MSG-17>>: Several guards and stated rules have no test
+|low |test |by reading
+
+|<<MSG-10,MSG-10>>: The requirement resolves every recipient before any delivery, the code does not
+|low |consistency |reproduced
+
+|<<MSG-12,MSG-12>>: Javadoc of `erase` and `markDone` promises that a failed save wrote nothing
+|low |Javadoc |by reading
+
+|<<MSG-14,MSG-14>>: ADR 0014 and the concept describe a past state of `git-store`
+|low |documentation |by reading
+
+|<<MSG-15,MSG-15>>: The example that asks for a finalize sends to an unchecked result
+|low |documentation |by reading
+
+|<<MSG-18,MSG-18>>: A subject may hold direction overrides or invisible characters only
+|info |security claim |by reading
+
+|<<MSG-19,MSG-19>>: Three records render a pseudonym, while the records beside them avoid it
+|info |consistency |by reading
+|===
+
+== Findings
+
+[#MSG-1]
+=== MSG-1: After an exception of a listener, a saved inbox message has no report, and sending again delivers it twice
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `I/InboxWrites.java:95-97`, `I/Inbox.java:259-261`, `M/Dispatch.java:170-172`.
+
+*Claimed:* `git-messaging/doc/design.adoc:222`: "The `SendReceipt` holds what was delivered before it."
+`M/SendReceipt.java:29-30`: "a caller that sends again after an exception leaves out what the receipt reports as delivered."
+
+*What happens:* A commit listener or index contributor on the writer of `persons` throws after the push.
+`git-store` keeps the commit and lets the exception propagate, as documented.
+`InboxWrites.save` passes no `SaveReceipt`, so `Inbox.deliver` ends with the exception and `Messaging.send` records no report for this recipient.
+The application follows the Javadoc and sends again to everybody the receipt does not report. The recipient then has the message twice.
+
+`git-messaging-inbox/doc/extending.adoc:24-25` recommends such a listener and does not name this effect.
+`git-messaging-inbox/doc/design.adoc:421-424` states that the save is made all the same and points to the receipt of `git-store`. No method of `Inbox` gives access to one.
+The contract of `git-store` asks a listener to handle its own failures, so only a faulty listener starts this.
+
+*Evidence:* A real `Messaging` over an `Inbox`, a listener that throws, two recipients:
+
+[subs=specialcharacters]
+----
+theReceiptReportsTheMessageThatWasSaved:
+  deliveries in the receipt against messages in the inbox of the first recipient ==> expected: <1> but was: <0>
+sendingAgainWhatTheReceiptLeavesOpenDeliversOnce:
+  copies of the message in the inbox of the first recipient ==> expected: <1> but was: <2>
+----
+
+*Recommendation:* Give the caller the outcome of the save: let the inbox use a `SaveReceipt` and offer its content next to the exception.
+At least state the case in `SendReceipt`, in both `usage.adoc` and at the listener row of `extending.adoc`.
+
+[#MSG-2]
+=== MSG-2: `carryOpen` answers `OK` although open messages were not carried into the new repository
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `I/OpenMessages.java:77-79`, `:89`; `I/Inbox.java:568`.
+
+*Claimed:* `doc/requirements/git-messaging-inbox.adoc:120`: "A rotation of the `persons` repository must carry every open message into the new repository."
+
+*What happens:* A recipient whose branch already exists in the new repository is skipped. Nothing compares the two branches.
+The skip is documented (`git-messaging-inbox/doc/design.adoc:322-323`). That `OK` can then mean "messages were left behind" is not.
+The usage tells the operator to repeat the call "until it is ``OK``" (`usage.adoc:142-143`) and to delete the old repository later.
+
+The case needs writes between two calls, so the operator left step 1, "Stop every write to ``persons``".
+That happens when a rotation is broken off, the application runs on, and the rotation is resumed later into the same target. It also happens after a rehearsal.
+Three effects were reproduced: a later message is missing, a message marked done is open again, and the messages of a person erased meanwhile are back.
+
+The check for a wrong target compares the writer instance only (`target == writer`).
+A second writer over the same remote passes it, and the answer is `OK` with `0`.
+
+*Evidence:* Two remotes, one writer and inbox each:
+
+[subs=specialcharacters]
+----
+okMeansEveryOpenMessageIsCarried:
+  answered OK(0), carried 1 of 2 open messages
+okMeansAMessageDoneMeanwhileIsNotOpenAgain:
+  answered OK(0), messages in the new repository: 1
+okMeansAnErasedPersonHasNoMessageInTheNewRepository:
+  answered OK(0), messages of the erased person in the new repository: 1
+aSecondWriterOverTheSameRemoteIsNoTarget:
+  answered OK(0)
+----
+
+*Recommendation:* Compare a present branch with the open messages of the source by message id, and refuse a difference without naming the recipient.
+Say in `usage.adoc` that a rotation resumed after further writes needs an empty target.
+
+[#MSG-3]
+=== MSG-3: `Inbox.open` accepts the writer of a repository that is not the configured `persons` repository
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `I/Inbox.java:164-186`.
+
+*Claimed:* `doc/requirements/git-messaging-inbox.adoc:15-16`: "The inbox must be kept in the `persons` repository, the one `directory.persons.repository` names, by default `directory.repository`."
+
+*What happens:* `open` receives the writer and the whole configuration, and reads only the retention from it.
+It never compares `directory.persons.repository` with the alias of the writer. An application that passes the writer of `content` starts without a hint.
+Subjects and texts then lie in the history of `content`, for its wider circle of readers. That repository is never rotated, so an erasure cannot remove them for good.
+
+The Javadoc (`I/Inbox.java:151-152`) and `usage.adoc:70` leave the choice to the caller; neither says that a wrong one goes unnoticed.
+The two other components with this binding refuse it as `MALFORMED`: `GitPersonDirectory.java:609` and `Catalogs.java:241`.
+
+*Evidence:* A writer with the alias `persons` and a configuration with `directory.persons.repository: people`:
+
+[subs=specialcharacters]
+----
+aWriterOfAnotherRepositoryIsRefused:
+  alias of the writer: persons ==> expected: <MALFORMED> but was: <OK>
+----
+
+*Recommendation:* When the configuration names the repository, refuse a writer with another alias as `MALFORMED`, as `GitPersonDirectory` does.
+Without these keys leave the choice to the application and say so.
+
+[#MSG-4]
+=== MSG-4: The due search walks the whole ancestry of a branch for a document with few versions
+
+*Severity:* low. *Category:* resource. *Verified:* reproduced.
+
+*Where:* `I/DocumentHistory.java:142-146`, over `RepositoryReader.history` of `git-core` (`:1415-1425`).
+
+*Claimed:* `git-messaging-inbox/doc/design.adoc:283-284`: "The commits are read in pages that double from 16, so a document with few versions costs few reads."
+`usage.adoc:244-245`: "Its cost grows with their number and versions."
+
+*What happens:* `history` stops when the page is full or no commit is left. A document with fewer than 16 versions never fills the page.
+The walk then visits every commit its branch reaches, down to the root commit of `main`, and compares the trees of each.
+Every run does this for each document with a due deadline that is not met, however long ago it became due.
+Few versions are the expensive case. The same pattern lies in `Deadlines.entered` of `git-forms` for `within` and `review-interval`.
+
+The result is correct. The measured cost is about 10 microseconds per document and commit, with minimal trees, in one run on a busy developer machine.
+If it scales linearly, 200 due documents on 20,000 commits take about 40 seconds per search. This is an estimate.
+
+*Evidence:* The first test puts an unreadable commit below the one that added the document. The second measures a search.
+
+[subs=specialcharacters]
+----
+theWalkEndsAtTheCommitThatAddedTheDocument:
+  the document has one version, saved at the start ==> expected: <StoreResult[outcome=OK, value=2026-12-01T08:00:00Z, …]>
+  but was: <StoreResult[outcome=UNAVAILABLE, …: the history cannot be read]>
+theCostDoesNotGrowWithCommitsOfOtherDocuments:
+  a due search over 20 documents of one version each: 187 ms on 10 commits, 1174 ms on 5000 commits
+----
+
+*Recommendation:* Correct both sentences: the cost is the number of due documents times the commits their branches reach.
+A walk that hands out one commit at a time could end at the latest at the commit that added the document.
+
+[#MSG-5]
+=== MSG-5: One recipient branch the index cannot read makes every inbox `UNAVAILABLE`
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `git-store/…/StoreIndex.java:732`, `:756-775`; `I/Inbox.java:279-281`, `:427`, `:575`.
+
+*Claimed:* `git-messaging-inbox/doc/design.adoc:149`: "A file that is no message fails the searches of its own recipient only."
+
+*What happens:* A file above 16 MiB or a truncated tree on one recipient branch leaves that source unread.
+The index has one stale flag for all sources, and `find` asks it before it looks at the recipient.
+Nobody can read an inbox until the branch is repaired; `expire` and `carryOpen` are `UNAVAILABLE` too.
+The answer fails closed. The library cannot write such a file: it needs a direct push to `persons`.
+
+*Evidence:* A file of 17 MiB on the branch of one person, then a search of another person:
+
+[subs=specialcharacters]
+----
+aFileThatIsNoMessageFailsTheSearchesOfItsRecipientOnly:
+  the search of a person whose inbox is sound; the fetch: OK ==> expected: <StoreResult[outcome=OK, …]>
+  but was: <StoreResult[outcome=UNAVAILABLE, value=null, detail=inbox: the index is stale]>
+----
+
+*Recommendation:* Name the exception in `design.adoc` and in the `UNAVAILABLE` row of `usage.adoc`, with the way to repair it.
+
+[#MSG-6]
+=== MSG-6: No operation but the erasure sees a message file under another name, and the rotation drops it silently
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `git-store/…/DocumentPaths.java:91-95`, `:133-140`; `I/Inbox.java:582-596`.
+
+*Claimed:* `git-messaging-inbox/doc/design.adoc:318-319`: "It writes nothing when it cannot read everything. A file that is no message may be an open one, so it refuses the whole call."
+
+*What happens:* The index only knows files named by an upper-case ULID below the recipient of the branch.
+A file with a lower-case ULID, another name or below another recipient is no document. `find` does not report it and `expire` does not count it.
+`carryOpen` leaves it behind and answers `OK`. The library writes no such file; a repair by hand can.
+
+*Evidence:* One valid message file under each of the three names:
+
+[subs=specialcharacters]
+----
+aFileThatIsNotCarriedRefusesTheRotation, for each of the three names:
+  carryOpen: OK(0), find: OK [] ==> expected: <false> but was: <true>
+----
+
+*Recommendation:* Let `carryOpen` compare the files at the tip with the indexed ones and refuse a difference.
+Otherwise state in `design.adoc` that only the erasure sees such a file.
+
+[#MSG-7]
+=== MSG-7: The inbox returns a file as a message although no send can write it, also with a `javascript:` link
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `I/MessageFile.java:157-182`.
+
+*Claimed:* `I/InboxMessage.java:36`: "the link to the document as it was filled when the message was sent".
+
+*What happens:* `decode` checks that the keys are present and that the link parses as a `URI`.
+It asks neither `MessageBody.refusal()` nor the rule for a filled link.
+An empty, relative or `javascript:` link and a subject of two lines are therefore accepted.
+The sender is the text of the file; nothing compares it with the author of the commit.
+Somebody with push rights to `persons` can so place a link that runs a script when the application puts it into an `href`.
+No document tells the application that these values are unchecked.
+
+*Evidence:*
+
+[subs=specialcharacters]
+----
+aFileNoSendCanWriteIsNoMessage, the link of the decoded message:
+  decoded with "javascript:alert(1)" ==> expected: <Optional.empty> but was: <Optional[javascript:alert(1)]>
+  decoded with "" ==> expected: <Optional.empty> but was: <Optional[]>
+  decoded with "../other" ==> expected: <Optional.empty> but was: <Optional[../other]>
+  decoded with subject: "a\nb" ==> expected: <Optional.empty> but was: <Optional[https://app.example/register/note/1]>
+----
+
+*Recommendation:* Decode only what a send can write: no refusal of the body, and an absolute, hierarchical link.
+Say in `usage.adoc` that the sender is the text of the file. The `Actor` of a commit whose signature verifies is the proof; an unsigned commit proves nothing.
+
+[#MSG-8]
+=== MSG-8: A channel receives the address unchecked, and its contract does not say so
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `M/Dispatch.java:223-237`; `git-messaging/doc/extending.adoc:28-71`.
+
+*What happens:* A send refuses a line break in a subject, but passes `contact.value()` on as the directory holds it.
+`git-directory` checks an address when it is written (`Contacts.java:165-176`), not when it is read (`PersonIndex.java:416-433`).
+The contract of another `PersonDirectory` names no such rule (`git-store/doc/extending.adoc:199-203`).
+An entry written by hand can so carry a line break into the header of a mail channel that trusts the value.
+
+*Evidence:* An address followed by a line break and `Bcc:` reaches the channel unchanged:
+
+[subs=specialcharacters]
+----
+anAddressOfSeveralLinesReachesNoChannel:
+  addresses with a line break ==> expected: <0> but was: <1>
+----
+
+*Recommendation:* State in the channel contract and at `Delivery.External.address` that the channel validates the address for its protocol.
+
+[#MSG-9]
+=== MSG-9: An unknown key of the section `messaging` is ignored, also a misspelled `fallback`
+
+*Severity:* low. *Category:* documentation. *Verified:* reproduced.
+
+*Where:* `M/MessagingConfiguration.java:92-131`; `git-messaging/doc/design.adoc:225-240`, `usage.adoc:41-55`.
+
+*What happens:* `MessagingConfiguration.from` reads three keys and never looks at the others.
+An operator who turns the fallback off with `falback: []` starts successfully with the default chain.
+A recipient without a `teams` contact then gets an e-mail over a channel the operator excluded.
+The inbox documents this rule for its own keys (`git-messaging-inbox/doc/design.adoc:189`); `git-messaging` does not.
+
+*Evidence:*
+
+[subs=specialcharacters]
+----
+aMisspelledKeyDoesNotSendOverAChannelTheOperatorExcluded:
+  e-mails sent although the operator wrote an empty fallback; opened: true ==> expected: <0> but was: <1>
+----
+
+*Recommendation:* Refuse unknown keys other than `inbox`, as `kinds.yaml` does, or state the rule and this effect in both documents.
+
+[#MSG-11]
+=== MSG-11: `DROPPED` is described as "the recipient is reached", also when nobody was reached
+
+*Severity:* low. *Category:* documentation. *Verified:* reproduced.
+
+*Where:* `git-messaging/doc/design.adoc:55-56`, `git-messaging/doc/usage.adoc:219`, `M/MessagingOutcome.java:60-65`.
+
+*Claimed:* `design.adoc:55-56`: "The recipient is reached over that channel, so the type does not fall back to a second one."
+
+*What happens:* `Dispatch` marks a channel as used before it calls it (`M/Dispatch.java:170-171`), so a failed call counts.
+A send over `teams` and `email` to a person without a `teams` contact, with the mail server down, reports `DROPPED` and `UNAVAILABLE`.
+The default chain never tries `internal`. An application that reads `DROPPED` as "already served" believes the person has the message.
+`M/DeliveryReport.java:34` says it correctly: the report of the used type tells whether the recipient was reached.
+
+*Evidence:*
+
+[subs=specialcharacters]
+----
+aDroppedTypeMeansTheRecipientWasReached:
+  reached; the reports: [DeliveryReport[requested=teams, outcome=DROPPED, used=email],
+  DeliveryReport[requested=email, outcome=UNAVAILABLE, used=email]]; inbox deliveries: 0 ==> expected: <true> but was: <false>
+----
+
+*Recommendation:* Write "was already called for this recipient" and refer to the report of the used type. Add a test with a failed channel.
+
+[#MSG-13]
+=== MSG-13: The link template accepts `https:/host/{id}`, a link without a host
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `M/LinkTemplate.java:107-117`.
+
+*Claimed:* `doc/requirements/git-messaging.adoc:68`: "The filled link must be fully qualified, an absolute link with a scheme."
+
+*What happens:* `https:/app.example/{id}` is absolute and hierarchical for `java.net.URI`, with a path and no authority.
+`of` compares the authority only when there is one. One missing slash in the configuration therefore gives dead links.
+The inbox stores the filled link, and a later correction does not change stored messages.
+
+*Evidence:*
+
+[subs=specialcharacters]
+----
+aTemplateWithoutAHostIsRefused:
+  accepted: https:/app.example/{id} ==> expected: <false> but was: <true>
+  accepted: javascript://x/{id} ==> expected: <false> but was: <true>
+----
+
+*Recommendation:* Require an authority for the schemes `http` and `https`. Other schemes such as `app:/documents/{id}` are accepted on purpose.
+
+[#MSG-16]
+=== MSG-16: The documented erasure leaves the text of a message in a kept draft
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `I/InboxWrites.java:88-124`, `I/Inbox.java:517-542`; `git-messaging-inbox/doc/usage.adoc:127-136`.
+
+*Claimed:* `usage.adoc:127`: "An erasure is complete only when the application does all of this, in this order". The list ends with `inbox.erase`.
+
+*What happens:* Every delivery first writes the message into a draft of the clone, below `refs/drafts/<sender>/inbox/<recipient>/`.
+The draft stays when the process ends before the discard, or when the discard fails (`GIT_MESSAGING_INBOX-101`).
+`erase` changes the branch of the recipient only. The draft keeps subject, text and link until `expireDrafts` runs after `drafts.expiry`.
+The usage and `doc/concepts/data-protection.adoc` do not mention drafts.
+
+*Evidence:* A delivery whose save and discard both fail, then an erasure that is `OK`:
+
+[subs=specialcharacters]
+----
+anErasureLeavesNoDraftOfThePerson:
+  drafts after an erasure that is OK ==> expected: <[]> but was: <[refs/drafts/<sender>/inbox/<recipient>/<ulid>]>
+----
+
+*Recommendation:* Name the drafts in the erasure steps: they end with `expireDrafts` after `drafts.expiry`, on every instance.
+
+[#MSG-17]
+=== MSG-17: Several guards and stated rules have no test
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* the classes below.
+
+*What happens:* Each row names a change of the main code that no test would notice.
+
+[cols="3,4"]
+|===
+|Rule |Unnoticed change
+
+|A match saved during the due search is `UNAVAILABLE` (`I/DueNotifications.java:118-120`, `design.adoc:301-302`)
+|Reading the history from the current tip without the check. No test names the detail or the constant `MOVED`.
+
+|The receipt holds the reports when the directory throws (`git-messaging/doc/design.adoc:355-357`)
+|Emptying the receipt when the directory throws. Only an exception of a channel is tested; a run for this review showed that the receipt works.
+
+|A channel class that cannot be linked is refused without its message (`M/Messaging.java:216`)
+|Removing `LinkageError` from the catch. `FailingChannel` throws in its constructor, which gives a `ServiceConfigurationError`.
+
+|A recipient named twice receives one message (`design.adoc:46`)
+|Reporting once but delivering twice. `MessagingSendTest.oneReportPerRecipientAndType` repeats an unknown recipient only.
+
+|A `done` instant after `now` keeps the message (`I/Inbox.java:484-494`)
+|Removing such a message. No test has another instance whose clock is ahead.
+
+|A due search covers numbered kinds and documents on `main` (`I/DueNotifications.java:155-166`)
+|Reading the working branch only. `DocumentFixtures.Versions` writes working branches of one kind of collection.
+
+|No content leaves the inbox through a rotation (`design.adoc:387-388`)
+|A subject in a commit message or detail of `carryOpen`. `InboxSecretsTest` does not call it.
+|===
+
+*Recommendation:* Add the tests in this order: `MOVED`, `main` and a numbered kind, the exception of the directory, the repeated known recipient.
+
+=== Small corrections
+
+Each row is a finding of severity low.
+
+[cols="1,3,4,4"]
+|===
+|Finding |Place |What is wrong |What it should say
+
+|[[MSG-10]]MSG-10
+|`doc/requirements/git-messaging.adoc:48`; ADR 0014, D17 (`:132`)
+|"Each recipient must be resolved through `PersonDirectory` before any delivery." `M/Messaging.java:317-319` serves a recipient before it resolves the next one. In the reproduction the first recipient was served before the directory threw for the second. `git-messaging/doc/design.adoc:135-136` states this order.
+|"before any delivery to that recipient"
+
+|[[MSG-12]]MSG-12
+|`I/Inbox.java:318`, `:514`
+|"nothing being marked" and "nothing being removed" for a failed save. The class Javadoc (`:78-80`) says that a push that ended as `UNREACHABLE` or `FAILED` may have reached the remote.
+|Refer to the class Javadoc for a push that broke off, as `expire` does with "What was removed stays removed".
+
+|[[MSG-14]]MSG-14
+|ADR 0014, D4 (`:52-53`) and D16 (`:126`); `doc/concepts/messaging.adoc:59`, `:283`
+|D4 says that `git-store` does not resolve the sender yet; it does (`git-store/doc/design.adoc:2087-2090`). D16 and the concept defer attachments until a binary service exists; `Binaries` exists (GDR-STORE-27). Line 59 names "PLAN-07" as the source of the catalog.
+|Drop the sentence of D4. Ask whether attachments are wanted. Link GDR-DIR-16 in place of the plan number.
+
+|[[MSG-15]]MSG-15
+|`git-messaging-inbox/doc/usage.adoc:171-174`
+|The example passes `holders.value()` to `send` unchecked. It is `null` when the directory cannot answer, and `send` throws a `NullPointerException`. For a role nobody holds the list is empty and `send` is `OK` without a report, so nobody was asked.
+|Check `holders.isOk()` first, and say what an empty list means.
+|===
+
+[#MSG-18]
+=== MSG-18: A subject may hold direction overrides or invisible characters only
+
+*Severity:* info. *Category:* security claim. *Verified:* by reading.
+
+*Where:* `M/MessageBody.java:85-106`.
+
+*What happens:* The rule refuses ISO control characters, U+2028 and U+2029, exactly as `git-messaging/doc/design.adoc:86-91` states.
+U+202E passes, and a mail client then shows the rest of the subject reversed. A subject of one no-break space passes the check for a blank subject.
+`git-store` refuses the direction overrides in a trailer value (`IdentityTrailers.java:344`).
+
+*Recommendation:* Decide once for trailers, names and subjects, and record the decision in GDR-MSG-1.
+
+[#MSG-19]
+=== MSG-19: Three records render a pseudonym, while the records beside them avoid it
+
+*Severity:* info. *Category:* consistency. *Verified:* by reading.
+
+*Where:* `I/InboxQuery.java:39`, `I/TaskQuery.java:31`, `I/WorkflowTask.java:37`.
+
+*What happens:* The three records keep the default `toString`, which prints the pseudonym of a recipient, a person or the holders.
+`DraftQuery`, `InboxMessage` and `DeliveryReport` leave it out on purpose. A pseudonym is no secret by GDR-NFR-3, so no rule is broken.
+
+*Recommendation:* Give the three records the rendering of `DraftQuery`.
+
+== Claims that hold
+
+[cols="4,3,3"]
+|===
+|Claim |Realised in |Tested by
+
+|A subject with a line break or a control character is refused before anything is resolved or delivered
+|`M/MessageBody.java:85-106`, `M/Messaging.java:302-305`
+|`MessageModelTest`, `MessagingSendTest.subjectOfNoLineIsMalformed`
+
+|Authority, subject and attestation of the sender reach the channel of `internal` only
+|`M/Dispatch.java:213-220`; `Delivery.External` refuses the type `internal`
+|`MessagingSendTest.Deliveries`, `MessageModelTest`
+
+|A former member and an unknown pseudonym receive nothing
+|`M/Dispatch.java:104-131`
+|`MessagingSendTest.recipientThatIsNoMemberReceivesNothing`
+
+|A directory that cannot answer is reported as such, never as "unknown", and nothing is delivered
+|`M/Dispatch.java:121-130`
+|the same test, with stale, passed-on and empty answers
+
+|A sender without a pseudonym, or with another one than expected, ends the send before any delivery
+|`M/Messaging.java:306-313`
+|`MessagingSendTest.senderWithoutPseudonymEndsSend`, `senderExpectingAnotherPseudonymIsConflict`
+
+|A recipient receives at most one delivery per channel within one send, and a failed channel starts no fallback
+|`M/Dispatch.java:133-206`
+|`MessagingFallbackTest`
+
+|Alias, kind and id cannot change scheme, host or structure of the link
+|`TypedLink` (`[A-Za-z0-9_-]`), `M/LinkTemplate.java:89-118`
+|`LinkTemplateTest`
+
+|A mapped channel that is missing or ambiguous refuses the start
+|`M/Messaging.java:187-201`
+|`MessagingOpenTest.Candidates`
+
+|A failing channel class does not put its exception message into a log or result
+|`M/Messaging.java:210-222`
+|`MessagingOpenTest.refusesFailingChannelWithoutItsMessage`
+
+|A pseudonym cannot lead to another branch or path
+|`DocumentKey` (`[A-Za-z0-9-]+` and a ULID); `I/Inbox.java:252`, `:282`, `:331`, `:520`
+|`InboxQueryTest.refusesWithoutAnswer`, `InboxRemovalTest.reportsTheErasure`
+
+|A caller marks messages of the own inbox only
+|`I/Inbox.java:326-331`: the key is built from the pseudonym the directory answers
+|`InboxDoneTest.onlyTheRecipient`
+
+|A message that failed is never delivered by a later write
+|a new ULID and draft per write, `I/InboxWrites.java`
+|`InboxDeliveryTest.neverDeliversAFailedMessageLater`, `InboxSecretsTest.logsADraftItCannotDiscard`
+
+|A removed message is not written again by marking it done
+|expected blob id, `I/Inbox.java:381-389`
+|`InboxDoneTest.neverWritesARemovedMessageAgain`
+
+|The retention never removes an open or unreadable message, and an incomplete run is no success
+|`I/Inbox.java:419-494`
+|`InboxRemovalTest`
+
+|The erasure removes every file of the branch, also one that is no message, and refuses while the store holds the branch back
+|`I/Inbox.java:517-542`, `I/Removal.java:59-69`
+|`InboxRemovalTest.erasesOnePerson`, `refusesAHeldInbox`
+
+|A stale index gives no answer: search, retention, rotation and a mark found done
+|`I/Inbox.java:279`, `:353`, `:360`, `:387`, `:427`, `:575`
+|`InboxQueryTest`, `InboxDoneTest`, `InboxRemovalTest`, `InboxRotationTest`
+
+|A search returns no partial list
+|`I/Inbox.java:287-291`, `I/DueNotifications.java:110-130`
+|`InboxQueryTest.namesTheUnreadableMessage`, `DueNotificationsTest.refusesWithoutAnswer`
+
+|Two adjacent windows of the due search share no deadline and lose none the clone has received
+|`I/DueQuery.java:73-75`, `I/DueNotifications.java:140-147`
+|`DueNotificationsTest.reportsAtTheDueInstant`, `reportsAPastDateWithItsSave`
+
+|No subject, text, link or address in a commit message, detail, log line or rendering of the two modules
+|fixed texts; `toString` of the records
+|`MessagingSecretsTest`, `InboxSecretsTest`, without the rotation (<<MSG-17,MSG-17>>)
+|===
+
+Who may read an inbox, or call `expire`, `erase` and `carryOpen`, is the application's decision. The Javadoc, `usage.adoc` and the README say so.
+
+== Tests
+
+The tests check content: exact reports, commit shapes, blob ids and details, with marked secrets and a positive control that the secrets were sent.
+Positive and negative cases stand beside each other. Test data comes from the generators; literals are used where they are the contract.
+24 classes were read; 8 have no gap. `InboxDoneTest` is the strongest of them.
+
+[cols="2,3,4"]
+|===
+|Class |Gap |What is missing
+
+|`LinkTemplateTest` |no `https` template without a host |<<MSG-13,MSG-13>>
+|`MessagingConfigurationTest` |no unknown key; uses a generator without `@EnableGeneratorController`, so a failure reports no seed |<<MSG-9,MSG-9>>, the annotation
+|`MessagingOpenTest` |no `LinkageError` |<<MSG-17,MSG-17>>
+|`MessagingSendTest` |only an unknown recipient is named twice |a known recipient named twice, with one delivery
+|`MessagingFallbackTest` |the channel delivers in every `DROPPED` case |<<MSG-11,MSG-11>>
+|`SendReceiptTest` |the throwing channel has delivered nothing; no throwing directory |<<MSG-1,MSG-1>>, <<MSG-17,MSG-17>>
+|`InboxOpenTest` |no configuration names a repository |<<MSG-3,MSG-3>>
+|`InboxDeliveryTest` |no throwing listener or contributor |<<MSG-1,MSG-1>>
+|`InboxQueryTest` |no file name that is no ULID, no unreadable branch |<<MSG-5,MSG-5>>, <<MSG-6,MSG-6>>
+|`InboxRemovalTest` |no `done` instant after `now`; no kept draft before an erasure |<<MSG-16,MSG-16>>, <<MSG-17,MSG-17>>
+|`InboxSecretsTest` |the rotation is not run |<<MSG-17,MSG-17>>
+|`InboxRotationTest` |the source never changes between two calls |<<MSG-2,MSG-2>>
+|`MessageFileTest` |a relative link is accepted without a stated reason |<<MSG-7,MSG-7>>
+|`WorkflowTasksTest`, `DueNotificationsTest` |documents on working branches of one collection kind only; `MOVED` is untested |<<MSG-17,MSG-17>>
+|`DocumentHistoryTest` |no commits of other documents on the branch |<<MSG-4,MSG-4>>
+|===

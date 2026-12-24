@@ -1,0 +1,245 @@
+= Security Review
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+The security design of the libraries is sound, and its central controls are built with care. The posture the documents claim is not fully implemented.
+Three things are missing: a four-eyes rule that nobody can get around, a bound on what one input may cost, and checks that report when they did not check.
+No finding is critical. Most serious ones need a right to push, a certain configuration, a damaged file or unchecked input.
+Only a long value or text needs no more than an ordinary user, and it delays the others without damage to data.
+
+Reviewed at commit 7169aa74. The review of code, tests and documents that came before is the xref:README.adoc[Quality Report]; it also defines the severities.
+
+== The Parts
+
+[cols="3,5,2"]
+|===
+|Part |Covers |Findings
+
+|xref:security-boundary.adoc[Transport, Processes and File System]
+|Remote policy, credentials, TLS, processes and hooks, configuration of the host, files on disk, the client of the timestamp authority
+|3 medium, 8 low, 1 info
+
+|xref:security-integrity.adoc[Integrity and Evidence]
+|Signatures, held branches, finalize, four eyes, checkpoints and proofs, the main classes for CI
+|2 high, 6 medium, 5 low, 1 info
+
+|xref:security-identity.adoc[Authorisation, Identity and Privacy]
+|Rights, persons, drafts and inboxes of others, personal data, erasure
+|3 medium, 5 low, 1 info
+
+|xref:security-input.adoc[Input, Denial of Service and Supply Chain]
+|Parsers and their bounds, cost of an input, injection into output, dependencies, build and release
+|1 high, 1 medium, 2 low, 1 info
+|===
+
+The quality report holds further findings of the categories _security claim_ and _fail-closed_. This part refers to them and does not repeat them.
+
+== Result
+
+[cols="2,4,4"]
+|===
+|Question |What holds |What does not
+
+|Can an outsider reach or redirect the traffic?
+|No URL form was found that leads to another host. Redirects to other hosts, hooks and processes are refused.
+|The configuration of the host, of the JVM or of a prepared clone directory can switch the TLS check off.
+The token then goes to a false server (xref:git-core-transport.adoc#CORE-A-7[CORE-A-7], xref:security-boundary.adoc#SEC-A-2[SEC-A-2], xref:security-boundary.adoc#SEC-A-4[SEC-A-4]).
+
+|Does a signature protect the content?
+|The store signs every commit it makes. A branch is held before a commit of a restricted key outside its paths.
+|All other checks happen in CI only, and only for the references the job names (xref:security-integrity.adoc#signature[What a Signature Protects]).
+`Binaries.open` still serves a held commit by its id (xref:git-store-drafts.adoc#STORE-B-2[STORE-B-2]).
+
+|Does the four-eyes rule hold?
+|It is checked again on every attempt of a save.
+|There are several ways around it, see <<_the_submitter_approves_the_own_work>>.
+
+|Is the evidence complete?
+|No forged proof was accepted. The proofs of the provider `signed` form a chain.
+|Removed evidence is not always reported (<<_evidence_disappears_without_a_finding>>).
+
+|Is one user separated from another?
+|A user writes only the own draft and marks only the own messages, by construction.
+|The draft search answers any pseudonym (xref:security-identity.adoc#SEC-C-2[SEC-C-2]). Most operations check no right and do not say so (xref:security-identity.adoc#SEC-C-5[SEC-C-5]).
+
+|Are personal data protected?
+|No name, subject or address was found in logs, commit messages or details. A date of a document can reach a log (xref:git-forms-output.adoc#FORMS-C-8[FORMS-C-8]).
+|Some remains after an erasure or a cleaning (xref:security-identity.adoc#SEC-C-3[SEC-C-3], xref:security-identity.adoc#SEC-C-8[SEC-C-8], xref:git-directory-persons.adoc#DIR-A-3[DIR-A-3], xref:git-directory-catalogs.adoc#DIR-B-1[DIR-B-1]).
+
+|Can one input stop the application?
+|Nearly every input has a bound on its size and depth.
+|The shape of a Git tree has none, and some bounds are too wide (<<_a_small_input_stops_a_repository>>).
+
+|Does it always fail closed?
+|Mostly. Refusals are results, and undecided access checks count as a denial.
+|Not always. The causes are in the xref:README.adoc#_causes_behind_several_findings[Quality Report].
+|===
+
+== What Matters Most
+
+. *The four-eyes rule can be bypassed.* A user who may push tags can approve the own document, and every check of CI stays clean (xref:security-integrity.adoc#SEC-B-1[SEC-B-1]).
+In a workflow that allows a save in a finalized state, no push is needed at all (xref:git-forms-workflow.adoc#FORMS-A-9[FORMS-A-9]).
+. *An unsigned change can reach `main` unnoticed.* It does so through the version of a numbered entry (xref:security-integrity.adoc#SEC-B-3[SEC-B-3]).
+. *A small input stops a repository, also after a restart.* A tree, a commit or a YAML file of a few hundred bytes is enough (xref:security-input.adoc#SEC-D-1[SEC-D-1], xref:git-store-signatures.adoc#STORE-D-1[STORE-D-1], xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1]).
+. *An ordinary user can hold up all others.* One long text is enough (xref:git-forms-schema.adoc#NEW-FORMS-B-1[NEW-FORMS-B-1], xref:git-forms-schema.adoc#FORMS-B-2[FORMS-B-2]).
+. *A guide advises an insecure setup.* Rights derived from memberships are rights every user grants alone (xref:security-identity.adoc#SEC-C-1[SEC-C-1]).
+
+These measures close most of this:
+
+* Count a tag as a version only when it points at the version commit on `main`.
+* Treat a finalize as complete when a version holds the commit that entered the state.
+* Let `VerifySignatures` follow the source commit of a version.
+* Put one bounded walk over trees and one checked listing of references into `RepositoryReader`.
+* Let the hold go on with the other branches when one branch fails, and look up the key of a commit before its time.
+* Catch the `NumberFormatException` in both YAML readers, give them a larger buffer, and give the patterns of a schema a budget.
+* Correct the guide that derives rights from memberships.
+
+== How Findings Combine
+
+=== The Submitter Approves the Own Work
+
+In each case the submitter also holds the right to approve. The four-eyes rule exists for exactly this person.
+
+[cols="4,4,2"]
+|===
+|Way |Needs |Finding
+
+|Push a version tag onto the own submit commit
+|the right to push tags; for a numbered entry also an unsigned commit behind the tag
+|xref:security-integrity.adoc#SEC-B-1[SEC-B-1]
+
+|Push an unsigned commit that names another submitter
+|the right to push to the working branch, and a rule without `editors`
+|xref:security-integrity.adoc#SEC-B-4[SEC-B-4]
+
+|Change the finalized document and repeat the approval
+|a workflow that allows a save in the finalized state, and a rule without `editors`
+|xref:git-forms-workflow.adoc#FORMS-A-9[FORMS-A-9]
+
+|Perform the next transition after the version, such as `publish`
+|a rule on a transition out of a finalized state
+|xref:git-forms-workflow.adoc#FORMS-A-2[FORMS-A-2]
+
+|Act under a second pseudonym
+|a damaged person entry
+|xref:git-directory-persons.adoc#DIR-A-1[DIR-A-1]
+|===
+
+For a numbered entry the second way leaves `main` clean, because `VerifySignatures` does not follow the source of the version (xref:security-integrity.adoc#SEC-B-3[SEC-B-3]).
+If the application derives the right to approve from a membership, the user can also grant this right alone at the first login (xref:security-identity.adoc#SEC-C-1[SEC-C-1]).
+
+=== A Pushed Branch Changes the Rules It Is Judged By
+
+For a document with its own branch, an approved finalize brings every path of the pushed branch onto `main`, also the workflow file (xref:security-integrity.adoc#SEC-B-2[SEC-B-2]).
+A CI job that reads its configuration from the same repository then judges by the changed rules (xref:security-integrity.adoc#SEC-B-14[SEC-B-14]).
+
+=== A Small Input Stops a Repository
+
+[cols="4,3,3"]
+|===
+|Input |Who supplies it |Finding
+
+|A tree that contains itself many times
+|a person who may push, a partner with a restricted key
+|xref:security-input.adoc#SEC-D-1[SEC-D-1]
+
+|A signed commit with an unreadable time, or a commit JGit cannot parse
+|a person who may push; for the unreadable time a key restricted by `paths` must be in use
+|xref:git-store-signatures.adoc#STORE-D-1[STORE-D-1], xref:git-store-signatures.adoc#NEW-STORE-D-1[NEW-STORE-D-1]
+
+|A YAML file with one escape
+|a person who may push
+|xref:git-forms-schema.adoc#FORMS-B-1[FORMS-B-1]
+
+|A long value, a long text under a pattern, a deeply nested document
+|a user of the application
+|xref:git-forms-schema.adoc#NEW-FORMS-B-1[NEW-FORMS-B-1], xref:git-forms-schema.adoc#FORMS-B-2[FORMS-B-2], xref:security-input.adoc#SEC-D-3[SEC-D-3]
+
+|A Git server that answers very slowly, mostly a fault and no attack
+|the network, the operator of the server
+|xref:security-boundary.adoc#SEC-A-1[SEC-A-1]
+
+|A lock file left by a killed process
+|a crash, a restored backup
+|xref:security-boundary.adoc#SEC-A-7[SEC-A-7]
+|===
+
+The first three, a stored long value and the lock file act again after a restart, until somebody repairs the remote or the clone.
+
+=== Evidence Disappears Without a Finding
+
+Somebody who may push tags or notes, or an operator of the Git server, deletes the newest checkpoint tag or the proofs.
+
+. `VerifyAnchors` does not report the removed checkpoint, although a proof of it may still be stored (xref:git-store-anchoring.adoc#STORE-E-1[STORE-E-1]).
+. After a removal of notes the store obtains new proofs with the time of today (xref:git-store-anchoring.adoc#STORE-E-3[STORE-E-3]).
+. The verification does not show the time a proof states, so nobody sees the change (xref:git-timestamp.adoc#TS-1[TS-1]).
+
+The concept says that a copy outside the control of the administrator is needed. No guide tells the operator to protect the tags and notes (xref:git-store-anchoring.adoc#NEW-STORE-E-1[NEW-STORE-E-1]).
+
+=== A CI Job Is Green and Checked Nothing
+
+A usual checkout in CI has a depth of 1 and no tags. `VerifyFourEyes` then exits `0` (xref:security-integrity.adoc#SEC-B-8[SEC-B-8]).
+`VerifyAnchors` refuses a shallow clone, but exits `0` on a full clone without tags (xref:git-store-anchoring.adoc#STORE-E-4[STORE-E-4]).
+`VerifyOutput` exits `0` when it found no document (xref:git-forms-output.adoc#FORMS-C-2[FORMS-C-2]).
+Together with the points above, a violation can stay unnoticed although all jobs run.
+
+== Threat Model
+
+The libraries run inside a server application. The application signs in the users, decides on access and calls the libraries.
+The libraries keep documents, persons and messages in Git repositories: a remote and a local bare clone.
+They sign every commit they push with the key of the application.
+
+=== Attackers
+
+[cols="2,5"]
+|===
+|Attacker |What this attacker can do
+
+|A user of the application
+|Supplies documents, files, images, texts, names, tags and links, and calls operations through the application.
+
+|A person who may push
+|Pushes to branches or tags of the remote, without the signing key of the application.
+
+|A partner with a restricted key
+|Holds a key of `signing.allowed-signers` that is limited to `paths`.
+
+|An operator of the Git server or the network
+|Decides what the remote answers, and can rewrite, delete, delay or replay it.
+
+|Another account on the host
+|Reads or writes shared directories next to the clone.
+
+|An external service
+|The timestamp authority, a host a server redirects to, a message channel.
+
+|An author of configuration
+|Changes kinds, schemas, workflows, templates and catalogs, without access to the host.
+|===
+
+Outside the model is whoever holds the signing key of the application or runs code in its process.
+
+=== What Is Protected
+
+* The integrity and origin of documents and versions.
+* The evidence: signatures, trailers, proofs and the four-eyes rule.
+* The confidentiality of drafts, persons and messages.
+* The credentials: token of the technical user, signing key, anchor key.
+* The availability of the application.
+
+== Method
+
+Every trust boundary was examined with STRIDE: spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege.
+For each threat the review compared the control the documents claim with the control in the code, and then tried to break it.
+A second reviewer without knowledge of the first one tried to refute each finding and reproduced it with a test where a behaviour is claimed.
+
+Findings name their class in CWE and in the OWASP Top 10 of 2025.
+The reports describe a defect, its effect and its repair. They leave out finished attack material.
+
+== Limits
+
+* The review is a review of source code with local tests. No running application, no Git server product and no network was tested.
+* JGit and the parser libraries were read where a finding led there. They were not reviewed as a whole, and nothing was fuzzed systematically.
+* What the application does with the libraries was not reviewed. The duties it has are in xref:documentation.adoc#duties[Duties].

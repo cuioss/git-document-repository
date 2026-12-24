@@ -1,0 +1,565 @@
+= Quality Review: git-timestamp: RFC 3161 Anchor Provider
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers how `git-timestamp` obtains timestamp tokens from an authority, verifies them against `timestamp.trust`, and documents both.
+The verification is strict and fails closed. No token of a foreign authority was accepted, and no change of what a token states.
+Tokens of an independent implementation, OpenSSL, verify, and OpenSSL accepts the module's request and stored tokens.
+The point that matters most is <<TS-1,TS-1>>: the time a token proves never reaches the person who runs the verification.
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+Paths are relative to the repository. `timestamp/` stands for `git-timestamp/src/main/java/de/cuioss/git/document/timestamp/`, and `test/` for the same package below `git-timestamp/src/test/java/`.
+`store/` stands for `git-store/src/main/java/de/cuioss/git/document/store/`.
+Statements about OpenSSL were run with version 3.0.2. No token of a public authority was tried.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<TS-1,TS-1>>: The verification of the anchors drops the time each token proves
+|medium |security claim |reproduced
+
+|<<TS-3,TS-3>>: No test covers the rule that a token must name its signer certificate
+|medium |test |by reading
+
+|<<TS-2,TS-2>>: The committed tests check the module only against its own encoder
+|low |test |by reading
+
+|<<TS-4,TS-4>>: Every certificate of `timestamp.trust` acts as a CA without an end date
+|low |security claim |reproduced
+
+|<<TS-5,TS-5>>: A token with an implausible time is stored for good
+|low |fail-closed |reproduced
+
+|<<TS-6,TS-6>>: Accuracy and policy of a token are neither checked nor reported, and no document says so
+|low |security claim |by reading
+
+|<<TS-7,TS-7>>: A revocation list in the token is ignored, and the documents give a wrong reason
+|low |documentation |reproduced
+
+|<<TS-8,TS-8>>: No document says to keep the old certificates when the authority changes
+|low |documentation |by reading
+
+|<<TS-9,TS-9>>: No verifier for `rfc3161` is shipped, and no document gives the steps
+|low |documentation |reproduced
+
+|<<TS-11,TS-11>>: Several documented refusals and bounds have no test
+|low |test |by reading
+
+|<<TS-12,TS-12>>: The random reader test cannot be repeated, and negative cases are missing
+|low |test |by reading
+
+|<<TS-13,TS-13>>: `obtain` holds a branch that cannot be reached, and two helpers exist twice
+|low |duplication |by reading
+
+|<<TS-18,TS-18>>: "Without following a symbolic link" holds for the file only
+|low |documentation |reproduced
+
+|<<small-corrections,TS-14>>: Small corrections of documents and Javadoc
+|low |documentation |by reading
+
+|<<TS-10,TS-10>>: No document says that a proof is as strong as a SHA-1 object id
+|info |security claim |by reading
+
+|<<TS-15,TS-15>>: The fields the verification ignores are only partly documented
+|info |documentation |reproduced
+
+|<<TS-16,TS-16>>: A failed TLS check looks like an outage
+|info |fail-closed |by reading
+
+|<<TS-17,TS-17>>: An unknown key in the section `timestamp` is ignored without a sign
+|info |consistency |reproduced
+
+|<<TS-19,TS-19>>: A granted reply that also carries a failure reason is accepted
+|info |correctness |by reading
+|===
+
+== Findings
+
+[#TS-1]
+=== TS-1: The verification of the anchors drops the time each token proves
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `store/AnchorVerification.java:188`, `:267-278`, `:428-431`; `timestamp/Rfc3161AnchorProvider.java:298`.
+
+*Claimed:* A provider must "verify a stored proof, reporting the time it establishes" (`doc/requirements/git-store.adoc:200-201`).
+"``verify`` returns `OK` with the token's `genTime`, the time it proves" (`git-timestamp/doc/usage.adoc:182`).
+
+*What happens:* The provider returns the time. `AnchorVerification.verifyAnchors` keeps only the outcome, and its `Report` has no field for a time.
+A version whose token states a time far from its commit is therefore reported as clean.
+This can happen after a long outage of the authority, after a rewritten history was anchored again, or with a wrong clock (<<TS-5,TS-5>>).
+
+The independent time is what `rfc3161` adds to a signed commit. `GIT_TIMESTAMP-1` logs it once, when the token is obtained.
+Later, an application can read the note with `GitNotes` and call `verify` itself. The usage guide says that "the application calls neither" `obtain` nor `verify`.
+
+*Evidence:* A test anchored a version with a token that states a time 12 hours before the commit.
+
+[source]
+----
+Report[checkpoints=1, subjects=2, proofs=2, findings=[]]
+GIT_STORE-10: Verified the anchors of provider rfc3161: 1 checkpoints, 2 subjects, 2 proofs, 0 findings
+----
+
+*Recommendation:* Add the proven time per subject to `AnchorVerification.Report`. Decide whether a proof before the commit time, or long after it, is a finding.
+The fix belongs to `git-store`. It also serves STORE-E-3, the finding there about a deleted notes reference.
+
+[#TS-3]
+=== TS-3: No test covers the rule that a token must name its signer certificate
+
+*Severity:* medium. *Category:* test. *Verified:* by reading; the rule itself was run and works.
+
+*Where:* `timestamp/TimeStampTokens.java:398-400`, `:431-444`, `:1135-1137`.
+
+*Claimed:* "one test per rule, each failing when its rule is removed" (`git-timestamp/doc/design.adoc:550`). The list after it does not name this rule.
+
+*What happens:* A token must carry a signing certificate attribute, which names the signer certificate by its hash (RFC 3161, 2.4.2; RFC 5816, 2.2.1).
+Every token the tests build has one. If the check were removed, the helper after it would return `true` for the empty list, and no test would fail.
+
+The effect of such a loss is narrow. The token would still need a valid signature, the timestamping purpose and a trusted path.
+Lost would be the protection against exchanging the carried certificate for another one of the same key.
+
+*Evidence:*
+
+[source,java]
+----
+if (identifiers.isEmpty()) {
+    throw new Rejected(SIGNER_UNKNOWN);
+}
+----
+
+Added tests show that today a token without the attribute, and one with an empty list in either version, is refused with this detail.
+
+*Recommendation:* Add these three cases to `Rfc3161VerifyTest`.
+
+[#TS-2]
+=== TS-2: The committed tests check the module only against its own encoder
+
+*Severity:* low. *Category:* test. *Verified:* by reading; a comparison with OpenSSL found no defect.
+
+*Where:* `test/TestTimestampAuthority.java:330-384`, `:833-863`; `test/Rfc3161ObtainTest.java:179`.
+
+*What happens:* The test authority writes tokens with the writer and the constants of the main code, and reads requests with its reader.
+A wrong constant or tag would be written and read in the same wrong way, and all tests would stay green.
+With a real authority every request would then end as `REFUSED`. That fails closed, but nothing would be anchored.
+
+There is no such defect at this commit. In this review the module was run against `openssl ts`:
+
+* Tokens with EC and RSA signers, SHA-256, SHA-384 and SHA-512, both kinds of signing certificate attribute, and with and without a carried chain verify.
+* `obtain` works end to end against an HTTPS authority that answers with `openssl ts -reply`.
+* A token of another CA, about another object, with another imprint algorithm or cut short is refused. No changed `TSTInfo` verifies.
+* OpenSSL reads the module's request and accepts its stored tokens.
+
+*Recommendation:* Commit one or two tokens made by an independent tool, with their CA certificate and without a private key. Compare one request with a hex literal.
+Say in the design that all other tokens are self-made.
+
+[#TS-4]
+=== TS-4: Every certificate of `timestamp.trust` acts as a CA without an end date
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `timestamp/TimeStampTokens.java:864`, `:886-889`.
+
+*Claimed:* "Put the certificate of the authority's signer, or of a CA above it, into `timestamp.trust`."
+A signer verifies when it "has a PKIX certification path at that time to a certificate of ``timestamp.trust``" (`git-timestamp/doc/usage.adoc:127-130`).
+
+*What happens:* Each trusted certificate becomes a `TrustAnchor`, of which the JDK uses only name and key. Two results are not documented:
+
+* A signer issued by a pinned signer certificate verifies, although that certificate is no CA.
+* A signer below a trusted CA verifies for a time after the CA has expired.
+
+RFC 5280, 6.1 and 6.2 allow both, since an anchor is trusted input. `openssl ts -verify` refuses both.
+An attacker needs the private key of the trusted certificate. What is lost is the end date a reader expects.
+
+*Evidence:* Both cases returned `OK` in a test. The same non-CA certificate, carried in the token as an intermediate, is refused.
+
+*Recommendation:* Use only CA certificates as anchors of a path, and compare the others directly.
+Document that the validity of a trusted CA is not checked, or check it at the time the token states.
+
+[#TS-5]
+=== TS-5: A token with an implausible time is stored for good
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced for a time before the commit; a time in the future was traced only.
+
+*Where:* `timestamp/Rfc3161AnchorProvider.java:204`, `:229-241`.
+
+*Claimed:* "The commit time and the previous proof are not used: the authority keeps its own time" (`git-timestamp/doc/design.adoc:289-290`).
+
+*What happens:* `obtain` checks nonce, imprint and signature, but compares the stated time with nothing. An authority with a wrong clock therefore gives a wrong proof.
+The store never replaces a stored proof, and because of <<TS-1,TS-1>> nobody sees the time.
+The time must lie within the validity of the signer certificate; otherwise the token is refused.
+
+The choice is declared and satisfies RFC 3161, 2.2, which asks for the time or the nonce. The lasting result is not told.
+The provider `signed` refuses a clock that is more than `anchor.signed.max-clock-skew` behind the commit.
+
+*Evidence:* A token that states a time 12 hours before the commit was returned as `OK`.
+
+*Recommendation:* Refuse a time that lies before the commit time by more than a fixed span, so the subject stays pending. Otherwise document the result.
+
+[#TS-6]
+=== TS-6: Accuracy and policy of a token are neither checked nor reported, and no document says so
+
+*Severity:* low. *Category:* security claim. *Verified:* by reading.
+
+*Where:* `timestamp/TimeStampRequests.java:426`, `:461`, `:486-501`; `git-timestamp/doc/usage.adoc:182`.
+
+*Claimed:* `genTime` is "the time it proves" (`git-timestamp/doc/usage.adoc:182`).
+
+*What happens:* The accuracy is checked for its form and dropped. A token may state an accuracy of a day, and the caller cannot learn it.
+RFC 3161, 2.4.2 defines the upper limit of the time as `genTime` plus accuracy. The word "accuracy" is in no document.
+
+The policy is dropped as well, while RFC 3161, 2.2 says that the client "SHOULD check the policy field".
+The documents say that no policy is requested, not that the policy of the token is ignored.
+
+*Recommendation:* Name both under _Known gaps_ of the usage guide, and say that they can be read from the stored token.
+
+[#TS-7]
+=== TS-7: A revocation list in the token is ignored, and the documents give a wrong reason
+
+*Severity:* low. *Category:* documentation. *Verified:* reproduced.
+
+*Where:* `git-timestamp/doc/usage.adoc:287-288`, `git-timestamp/doc/design.adoc:456`; `timestamp/TimeStampTokens.java:100-102`, `:311-313`, `:897`.
+
+*Claimed:* A revoked signer still verifies, because "the token holds no revocation status of the time of stamping".
+
+*What happens:* A token may carry revocation lists. The design says so itself: "The CRLs are not used" (`:376`).
+The gap is documented, but the reason is wrong for such a token.
+
+*Evidence:* A token that carries a list made by OpenSSL, which revokes the signer of the token, verified as `OK`.
+
+*Recommendation:* Write in all four places that a revocation list in the token is not evaluated.
+
+[#TS-8]
+=== TS-8: No document says to keep the old certificates when the authority changes
+
+*Severity:* low. *Category:* documentation. *Verified:* by reading.
+
+*Where:* `git-timestamp/doc/usage.adoc:125-140` and `:285-294`.
+
+*What happens:* One trust list verifies all stored proofs. An operator who replaces the certificate file after a change of the authority breaks all older proofs.
+Each is then reported as `PROOF_REJECTED` with `SIGNATURE_INVALID`, as if it were forged. Adding the old certificate again repairs it.
+
+RFC 3161, 4 also advises to stamp again before the trust in an old signature ends. The module offers no renewal and does not say so.
+
+*Recommendation:* Add to _Trust an authority_: add new certificates, and never remove one an existing proof needs. Name the missing renewal under _Known gaps_.
+
+[#TS-9]
+=== TS-9: No verifier for `rfc3161` is shipped, and no document gives the steps
+
+*Severity:* low. *Category:* documentation. *Verified:* reproduced.
+
+*Where:* `doc/adr/0007-Releases_and_checkpoints_are_anchored_through_a_pluggable_provider.adoc:105`; `store/VerifyAnchors.java`; `timestamp/TimestampConfiguration.java:129-132`.
+
+*Claimed:* "Proofs are verifiable without the application."
+
+*What happens:* The claim is true with a standard tool, but no document says how. The main class `VerifyAnchors` reads the proofs of the provider `signed` only.
+For a repository anchored with `rfc3161` it reports `NO_PROOF` for every subject.
+A program that only verifies also has to configure `timestamp.url`.
+
+*Evidence:* The token `obtain` returned was accepted by OpenSSL. `subject` holds the 40 hex digits of the commit id without a line break:
+
+[source,bash]
+----
+openssl ts -verify -data subject -in token.der -token_in -CAfile ca.pem
+----
+
+*Recommendation:* Name the gap under _Known gaps_ and give these steps. The note holds the token in base64.
+OpenSSL checks the certificates at the present time, so an old token also needs `-attime`.
+
+[#TS-11]
+=== TS-11: Several documented refusals and bounds have no test
+
+*Severity:* low. *Category:* test. *Verified:* by reading; the listed cases were run and work.
+
+*Where:* `timestamp/TimeStampRequests.java:170`, `:176-178`, `:316`; `timestamp/Rfc3161AnchorProvider.java:229`, `:294`; `timestamp/TimeStampTokens.java:921-924`.
+
+*Claimed:* `Rfc3161ObtainTest` covers "every refusal" (`git-timestamp/doc/design.adoc:328`).
+
+*What happens:* No committed test covers these cases:
+
+* a granted reply without a token, and the status `grantedWithMods`;
+* an encapsulated content type other than `id-ct-TSTInfo`;
+* a valid token whose imprint uses another hash algorithm;
+* a full `obtain` with a reply that has no nonce;
+* a carried certificate that is no CA, used as an intermediate;
+* the bounds of 16 certificates and 256 paths.
+
+Added tests show the documented behaviour for each: 16 certificates verify and 17 do not, and a token with 65,536 possible paths is refused in under a second.
+The bound of the paths matters most: without it, a token of up to 1 MiB with many certificates of one name could keep a verification busy for a very long time.
+
+*Recommendation:* Add one case per line.
+
+[#TS-12]
+=== TS-12: The random reader test cannot be repeated, and negative cases are missing
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `test/DerTest.java:131`, `:266`; `timestamp/Der.java:549`, `:576-583`, `:606`.
+
+*Claimed:* "``cui-test-generator`` for test data and value ranges" (`AGENTS.md`, _Conventions_).
+
+*What happens:* `shouldSurviveRandomInput` draws 2,000 inputs from a `SecureRandom`. A failure shows neither the input nor a seed.
+No class of the module uses `@EnableGeneratorController`; xref:tests.adoc#TEST-3[TEST-3] covers that.
+
+`DerTest` has no case for a BIT STRING without its first octet, with more than seven unused bits, or empty with unused bits.
+It also lacks a BOOLEAN of a wrong length, an object identifier with a too large arc, and a time with 60 seconds.
+
+*Recommendation:* Draw the random octets from a generator, and add the missing cases.
+
+[#TS-13]
+=== TS-13: `obtain` holds a branch that cannot be reached, and two helpers exist twice
+
+*Severity:* low. *Category:* duplication. *Verified:* by reading.
+
+*Where:* `timestamp/Rfc3161AnchorProvider.java:222-228`; `timestamp/TimeStampRequests.java:116-124`, `:180`; `timestamp/TimestampConfiguration.java:177-184`; `timestamp/TimeStampTokens.java:344-352`, `:1004-1012`.
+
+*What happens:* `TimeStampRequests.token` already parses the `TSTInfo` and refuses an unreadable one. `obtain` parses the same octets again, so its `catch` can never run.
+The verification parses them a third time. The creation of the X.509 factory and the computation of a digest are each written twice in the package.
+
+*Recommendation:* Let `token` return the parsed `TstInfo` with the octets. Keep one factory helper and one digest helper.
+
+[#TS-18]
+=== TS-18: "Without following a symbolic link" holds for the file only
+
+*Severity:* low. *Category:* documentation. *Verified:* reproduced.
+
+*Where:* `git-timestamp/doc/usage.adoc:51`, `git-timestamp/doc/design.adoc:140`; `timestamp/TimestampConfiguration.java:188-189`, `:210-215`.
+
+*What happens:* A file below a linked directory is read. A file that is itself a link is refused, with the same detail as a malformed file: `timestamp.trust[0] is malformed`.
+A mounted secret is often a symbolic link, for example in Kubernetes. The operator then gets no hint about the cause.
+
+*Recommendation:* Write "the file itself must not be a symbolic link", and name the mounted secret as the common case.
+
+[#small-corrections]
+=== Small corrections (TS-14)
+
+*Severity:* low. *Category:* documentation. *Verified:* by reading.
+
+[cols="3,4,4"]
+|===
+|Place |What is wrong |What it should say
+
+|`git-timestamp/README.adoc:47-48`
+|The list of test dependencies leaves out EasyMock, which `git-timestamp/pom.xml:74-78` declares and `test/TestStoreProviders.java` uses.
+|Add EasyMock.
+
+|`git-timestamp/doc/extending.adoc:64-67`
+|"Such a token is ``SIGNATURE_INVALID``", about a signer with an `iPAddress` name that cannot be rendered. This is true only when the token names its authority by something other than a distinguished name.
+|Use the sentence of `git-timestamp/doc/usage.adoc:267-269`.
+
+|`timestamp/TimeStampTokens.java:73`, `:389`, `:429`
+|They cite "RFC 5035, 5.4". RFC 5035 has no section 5.4.
+|"RFC 5035, 2", which replaces section 5.4 of RFC 2634, as `git-timestamp/doc/design.adoc:417-418` cites it.
+
+|`timestamp/SharedHttpClient.java:36-37`
+|"stays reachable, as it was over the JDK default ``HttpClient``" tells history.
+|"is reachable".
+|===
+
+[#TS-10]
+=== TS-10: No document says that a proof is as strong as a SHA-1 object id
+
+*Severity:* info. *Category:* security claim. *Verified:* by reading.
+
+*Where:* `timestamp/TimeStampRequests.java:106-108`; `git-timestamp/doc/extending.adoc:80-81`.
+
+*What happens:* The token covers the SHA-256 of the 40 hex digits of the commit id, and that id is a SHA-1.
+Whoever can make two commits with one id has a proof for both. JGit detects the known collision attacks, so this is a limit to name, not an open attack.
+
+*Recommendation:* Add one sentence to _Limits_ of the usage guide.
+
+[#TS-15]
+=== TS-15: The fields the verification ignores are only partly documented
+
+*Severity:* info. *Category:* documentation. *Verified:* reproduced for the versions and `digestAlgorithms`, by reading for the others.
+
+*Where:* `timestamp/TimeStampTokens.java:273-274`, `:1045`, `:1057`, `:1129-1153`; `timestamp/TimeStampRequests.java:433`, `:462`, `:523-533`.
+
+*What happens:* The verification reads and drops:
+
+* the versions of `SignedData` and `SignerInfo`, `digestAlgorithms` and the unsigned attributes;
+* `issuerSerial` and the policies of the signing certificate attributes;
+* the serial number, `ordering` and the `critical` flag of an extension.
+
+The first group is not covered by the signature, so its octets can be changed and the token still verifies. No statement of the token changes with them.
+RFC 3161, 2.4.2 does not require a client to understand an extension.
+
+*Recommendation:* List these fields once in the design, with the sentence of the RFC about extensions.
+
+[#TS-16]
+=== TS-16: A failed TLS check looks like an outage
+
+*Severity:* info. *Category:* fail-closed. *Verified:* by reading.
+
+*Where:* `timestamp/TimestampTransport.java:302-309`.
+
+*What happens:* A wrong certificate of the authority, or a missing private CA, gives `UNAVAILABLE` with `rfc3161: authority unreachable`. The exception is not logged.
+Nothing is sent, and the subject stays pending. The operator has no hint where to look.
+
+*Recommendation:* Add the simple class name of the exception to the detail, as `git-store` does for its own failures.
+
+[#TS-17]
+=== TS-17: An unknown key in the section `timestamp` is ignored without a sign
+
+*Severity:* info. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `timestamp/TimestampConfiguration.java:121-143`.
+
+*What happens:* With `credential` in place of `credentials`, the provider is built and sends its requests without the bearer token.
+An authority that needs the token refuses them, so it fails closed, but late.
+`git-store/doc/design.adoc:2177` says that unknown keys of the shared configuration are ignored. The usage guide of this module does not repeat it, and `git-directory` refuses unknown keys in its sections.
+
+*Recommendation:* Decide this once for all modules, together with STORE-B-3, MSG-9 and DIR-B-10. Refusing an unknown key inside a module's own section is the safer rule.
+
+[#TS-19]
+=== TS-19: A granted reply that also carries a failure reason is accepted
+
+*Severity:* info. *Category:* correctness. *Verified:* by reading.
+
+*Where:* `timestamp/TimeStampRequests.java:170`, `:213-216`.
+
+*What happens:* A reply with the status `granted` and the failure `badAlg` contradicts itself, and is taken as a grant. Two tests of `Rfc3161ObtainTest` assert this without a reason.
+The token is still verified in full, so no wrong proof is stored.
+
+*Recommendation:* Say in the design that the status alone decides, or refuse the combination.
+
+== Claims that hold
+
+"OpenSSL" in the last column means that this review also ran the claim with tokens of `openssl ts`; those runs are not part of the test suite.
+
+[cols="4,3,4"]
+|===
+|Claim |Realised in |Tested by
+
+|The reader accepts only definite, minimal lengths inside the enclosing element, and no octets after the token
+|`Der`
+|`DerTest`: `shouldRefuseMalformedStructure`, `shouldRefuseMalformedChildren`; OpenSSL (every truncation)
+
+|The encapsulated content is a `TSTInfo` of version 1 with its optional fields in order
+|`TimeStampRequests.tstContent`, `TstInfo.parse`
+|`Rfc3161ObtainTest.shouldCheckTstInfoFields`; the content type is untested (<<TS-11,TS-11>>)
+
+|A token has exactly one signer
+|`TimeStampTokens.java:281`
+|`Rfc3161VerifyTest.shouldRejectTwoSigners`
+
+|Signed attributes are required, with `contentType` and `messageDigest` exactly once and right
+|`TimeStampTokens.java:371-411`, `:1049-1051`
+|`Rfc3161VerifyTest`: `shouldRejectMissingSignedAttributes`, `shouldRejectWrongContentType`, `shouldRejectContentTypeNotSingle`, `shouldRejectWrongMessageDigest`, `shouldRejectMessageDigestNotSingle`
+
+|Every signing certificate attribute must name the signer
+|`TimeStampTokens.java:415-444`
+|`Rfc3161VerifyTest.shouldEvaluateBothSigningCertificateAttributes`; the missing attribute is untested (<<TS-3,TS-3>>)
+
+|The signature covers the signed attributes, and through them the `TSTInfo`
+|`TimeStampTokens.checkSignature`
+|`Rfc3161VerifyTest.shouldRejectFlippedSignature`; OpenSSL (every octet altered)
+
+|Only ECDSA and RSA PKCS #1 v1.5 with SHA-256, SHA-384 or SHA-512 are accepted, with one hash for signature and digest
+|`TimeStampTokens.signatureName`, `plain`
+|`Rfc3161VerifyTest`: `shouldRejectWeakDigestAlgorithm`, `shouldRejectWeakSignatureAlgorithm`, `shouldRejectSignatureHashOtherThanDigest`, `shouldRejectAlgorithmParameters`; OpenSSL
+
+|The signer certificate is for timestamping only, and the extension is critical
+|`TimeStampTokens.checkTimeStamping`
+|`Rfc3161VerifyTest`: `shouldRejectNonCriticalExtendedKeyUsage`, `shouldRejectSecondExtendedKeyUsagePurpose`, `shouldRejectSignerWithoutTimeStamping`, `shouldRejectInconsistentKeyUsage`
+
+|Trust comes only from `timestamp.trust`, never from the token
+|`TimeStampTokens.checkPath`
+|`Rfc3161VerifyTest.shouldRejectUntrustedSigner`; OpenSSL
+
+|The path is valid at the time the token states, except for the trusted certificate itself (<<TS-4,TS-4>>)
+|`TimeStampTokens.checkPath`
+|`Rfc3161VerifyTest`: `shouldRejectPathThroughExpiredIntermediate`, `shouldRejectDirectlyTrustedSignerOutsideItsValidity`
+
+|No issuer certificate is fetched over the network
+|The module's own path search
+|`Rfc3161VerifyTest.shouldRetrieveNoIssuerOverAia`, with a control that does fetch
+
+|A `tsa` in the token is a name of the signer certificate
+|`TimeStampTokens.checkTsaName`
+|Fifteen tests, from `shouldVerifyTsaNamingSigner` to `shouldCompareUriPortInRawForm`
+
+|A token about another object is `IMPRINT_MISMATCH`
+|`Rfc3161AnchorProvider.java:294-297`
+|`Rfc3161VerifyTest.shouldReportImprintMismatch`; OpenSSL
+
+|What cannot be read or decided is `SIGNATURE_INVALID`, never a success
+|`TimeStampTokens.verify`, `Rfc3161AnchorProvider.verify`
+|`Rfc3161VerifyTest`: `shouldRejectUnreadableToken`, `shouldRejectUnreadableCarriedCertificate`
+
+|A proof above 1 MiB is refused before it is parsed
+|`Rfc3161AnchorProvider.java:286`
+|`Rfc3161VerifyTest.shouldRefuseProofLargerThanLimit`
+
+|Each request has a fresh nonce, and the token must repeat it
+|`Rfc3161AnchorProvider.obtain`
+|`Rfc3161ObtainTest`: `shouldUseFreshNonce`, `shouldRefuseMismatchedToken`; OpenSSL
+
+|`obtain` never returns a token that does not verify
+|`Rfc3161AnchorProvider.java:237`
+|`Rfc3161ObtainTest`: `shouldRefuseTokenThatDoesNotVerify`, `shouldRefuseTokenWithForeignTsa`
+
+|Only `https` URLs without user information are accepted, and no redirect is followed
+|`TimestampConfiguration`, `SharedHttpClient`
+|`TimestampConfigurationTest`: `shouldRefuseNonHttpsUrl`, `shouldRefuseUserInformation`; `Rfc3161ObtainTest.shouldRefuseRedirect`
+
+|The production client checks chain and host name
+|`SharedHttpClient`
+|`ProductionTransportTest.shouldRunProductionTransportPath`
+
+|A reply is read up to 1 MiB, and one deadline of 30 seconds covers its body
+|`TimestampTransport.readBody`
+|`Rfc3161ObtainTest`: `shouldBoundReplySize`, `shouldEndStalledBodyAtDeadline`, `shouldRefuseReadEndingAfterDeadline`
+
+|The bearer token is in no detail, log record or `toString`
+|`TimestampTransport`, `TimestampConfiguration`
+|`TimestampSecretsTest`: `shouldNeverRenderBearerToken`, `shouldNeverRenderRefusedValues`
+
+|A request with a bearer token is not sent while the JDK would log it, within the documented limit
+|`TimestampTransport.post`
+|`TimestampSecretsTest`: `shouldRefuseCredentialedRequestUnderHeaderLogging`, `shouldRefuseCredentialedRequestUnderTlsDebug`
+
+|The instance `ServiceLoader` creates never reaches the network and accepts no proof
+|`Rfc3161AnchorProvider.java:208-210`, `:283-285`
+|`Rfc3161ObtainTest.shouldNotReachNetworkUnconfigured`
+
+|An authority that cannot be reached does not block a finalize
+|`AnchorEngine` of `git-store`
+|`Rfc3161AnchoringTest.shouldLeaveSubjectPendingWhenUnreachable`
+|===
+
+== Tests
+
+The tests are strong: nearly every rule has a negative case with its exact detail, and most have a control that verifies.
+Their weak point is the shared encoder (<<TS-2,TS-2>>).
+Nine test classes and six helpers were read; four of the test classes have no gap of their own.
+
+[cols="2,2,4"]
+|===
+|Class |Gap |What is missing
+
+|`Rfc3161VerifyTest`
+|<<TS-3,TS-3>>, <<TS-4,TS-4>>, <<TS-11,TS-11>>
+|A token without a signing certificate attribute; a signer below a pinned signer or an expired CA; the bounds of the path; another content type and imprint algorithm
+
+|`Rfc3161ObtainTest`
+|<<TS-5,TS-5>>, <<TS-11,TS-11>>
+|A time far from the commit; a grant without a token; `grantedWithMods`; a reply without a nonce
+
+|`Rfc3161AnchoringTest`
+|<<TS-1,TS-1>>
+|The proven time; an altered or foreign proof through `verifyAnchors`
+
+|`DerTest`
+|<<TS-12,TS-12>>
+|Repeatable random input; malformed BIT STRING, BOOLEAN and object identifier; 60 seconds
+
+|`TimestampConfigurationTest`
+|<<TS-17,TS-17>>, <<TS-18,TS-18>>
+|An unknown key; a file below a linked directory; a file of exactly 1 MiB
+|===

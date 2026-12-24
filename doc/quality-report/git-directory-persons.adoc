@@ -1,0 +1,636 @@
+= Quality Review: git-directory: Persons
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers the person directory `git` of `git-directory`: first login, binding, prefilled entries, field writes,
+confirmation, erasure and person search, with its 25 test classes and its documents. The code is careful: races, stale
+state, secrets and malformed objects are handled and tested in depth. The point that matters most is <<DIR-A-1>>: one
+person entry that does not read is taken for a missing one, and its person gets a second identity.
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+_Reproduced_ means that a JUnit test on the module's fixtures asserts the correct behaviour and fails with the message
+quoted. These tests are not part of the repository.
+
+In the paths below, `GitPersonDirectory`, `PersonIndex`, `PersonSave` and the other classes without a path lie in
+`git-directory/src/main/java/de/cuioss/git/document/directory/`.
+
+== Overview
+
+[cols="6,1,2,2", options="header"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<DIR-A-1>>: An unreadable entry of a bound person counts as no entry, so the person gets a second pseudonym
+|high |fail-closed |reproduced
+|<<DIR-A-2>>: An unreadable `erasures.yaml` makes every erased pseudonym a definite `NOT_FOUND`
+|medium |fail-closed |reproduced
+|<<DIR-A-3>>: "Nothing links" the new pseudonym to the erased one is false: the subject hash does
+|medium |security-claim |reproduced
+|<<DIR-A-4>>: `erase`, `saveUnbound`, `save` and the plain `confirm` accept an author who was erased
+|medium |fail-closed |reproduced
+|<<DIR-A-8>>: The confirmation asks "Is your team still right?", but no write can record a "no"
+|medium |adoc |by reading
+|<<DIR-A-5>>: The concept says a wrong binding is traced and corrected, and leaves out how
+|low |adoc |reproduced (the repair by hand)
+|<<DIR-A-9>>: "An erased pseudonym never names a member again" holds for `create` only
+|low |consistency |reproduced
+|<<DIR-A-10>>: The erasure texts are silent on drafts that keep the personal data
+|low |adoc |by reading
+|<<DIR-A-11>>: "The person or an administrator may call it" reads as a check, and there is none
+|low |security-claim |by reading
+|<<DIR-A-12>>: The match budget is per contact, and the number of contacts has no bound
+|low |resource |by reading
+|<<DIR-A-13>>: Three internal records render names, tags and the subject hash
+|low |javadoc |by reading
+|<<DIR-A-14>>: `GitPersonDirectory` repeats the same sequences many times; helpers exist twice
+|low |duplication |by reading
+|<<DIR-A-18>>: A `confirmed` date in the future is accepted and is never due
+|low |consistency |reproduced
+|<<NEW-dir-a-1>>: An empty subject is accepted as an identity
+|low |correctness |reproduced
+|<<small-corrections,DIR-A-6, DIR-A-7, DIR-A-15, DIR-A-16, DIR-A-17>>: Small corrections of documents and Javadoc
+|low |adoc, javadoc |by reading
+|<<DIR-A-19>>: Consequences of documented limits that deserve one more sentence
+|info |adoc |by reading
+|===
+
+== Findings
+
+[#DIR-A-1]
+=== DIR-A-1: An unreadable entry of a bound person counts as no entry, so the person gets a second pseudonym
+
+*Severity:* high. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `PersonIndex.java:264-270, 297-302`; `GitPersonDirectory.java:1371-1386` (`login`), `1475-1502` (`create`),
+`1646-1651` (`bind`), `3171-3174, 3192-3196` (`erase`); `PersonSave.java:1010-1027, 1074-1089`.
+
+*Claimed:* "Every save attempt [...] must check on its tip that no entry holds the subject hash"
+(`doc/requirements/git-directory.adoc:73-74`). "A pseudonym must be stable for the same authority and subject while its
+entry exists." (`doc/requirements/git-store.adoc:273`).
+
+*What happens:* An entry that breaks one rule, such as `initials: a`, is left out with the warning `GIT_DIRECTORY-100`.
+Its subject hash is then not registered. The person's next `login` answers `ENTRY_REQUIRED`, and `create` saves a second
+entry with the same subject hash.
+
+The check on the tip leaves the same file out, so it does not see the holder. The person now acts under a new pseudonym.
+Rules that compare pseudonyms no longer recognise the person, such as the four-eyes rule of `git-forms`
+(`TransitionGuards.java:393-399`). `entry` of the old pseudonym is a definite `NOT_FOUND`.
+
+`erase` of the new pseudonym answers `OK` and leaves the old file with name and subject hash on `main`. After a repair of
+the old file two entries hold the hash, and the first path wins. No write of the library was found that produces such a
+file. It takes a hand edit, a merge or a restore, which the design expects (`git-directory/doc/design.adoc:796-797`).
+
+*Evidence:* `PersonIndex.java:297-302` turns every refused entry into `Optional.empty()`, and `:267` registers a hash for a present
+entry only. A test commits a bound
+entry with the line `initials: a`. Its person then logs in, creates an entry and is erased:
+
+----
+B: the login of a bound person is taken for a first login
+   ==> expected: not equal but was: <ENTRY_REQUIRED>
+C: create gave the bound person a second entry: DirectoryResult[outcome=OK, ...]
+   ==> expected: <[persons/p-2CC0....yaml]> but was: <[persons/p-1YKR....yaml, persons/p-2CC0....yaml]>
+D: the erasure answered OK and left the subject hash and the name of the person on main
+   ==> expected: <[]> but was: <[persons/p-2CC0....yaml]>
+----
+
+A second test repairs the file afterwards: "one entry holds the subject hash ==> expected: <1> but was: <2>".
+
+The module treats its other unreadable file the opposite way: `create` over an unreadable `erasures.yaml` is refused,
+because it "cannot tell" (`design.adoc:490-494`). Existing tests pin that a broken file does not disturb _other_ persons.
+None logs in the person whose entry is broken.
+
+*Recommendation:* Read the key `subject-hash` of a left-out entry on its own, or search its bytes for the hash of the
+pair. Refuse `login`, `create`, `bind` and `erase` of that pair as `MALFORMED` until the file is repaired. An unrelated
+broken or oversized file must still block nobody, as `FirstLoginTest#shouldLoginBesideEntryFileAboveReadLimit` pins.
+State in the design that a file above 1 MiB is not searched.
+
+[#DIR-A-2]
+=== DIR-A-2: An unreadable `erasures.yaml` makes every erased pseudonym a definite `NOT_FOUND`
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `PersonIndex.java:327-353`; `GitPersonDirectory.java:1036-1042`.
+
+*Claimed:* "``entry`` must answer a pseudonym without an entry with the passed-on `NOT_FOUND` [...] Every other non-success
+must mean that the provider cannot answer, such as `UNAVAILABLE` for a source it cannot read."
+(`doc/requirements/git-store.adoc:265-267`). An erased pseudonym must resolve "to a former-member marker"
+(`doc/requirements/git-directory.adoc:86-87`).
+
+*What happens:* A merge outside the library leaves conflict markers in `erasures.yaml`. The file is logged and read as
+empty. From then on `entry` of every erased person is `NOT_FOUND`, which the contract defines as "has no entry". One
+broken item does the same to one person.
+
+The caller cannot see that the answer is unreliable. The writers of the libraries do not act on the difference:
+`git-forms` and `git-messaging` refuse a former member and an unknown pseudonym alike. An application that shows
+documents names a former member as unknown.
+
+*Evidence:* `PersonIndex.java:337-339` returns `Map.of()` for the refused file. A test erases a person, reads the marker, commits a
+conflict marker into the file and reads again:
+
+----
+a file that cannot be read says nothing about the pseudonym, answered:
+StoreResult[outcome=PassedOn[git=NOT_FOUND], value=null, detail=pseudonym: no entry]
+   ==> expected: not equal but was: <PassedOn[git=NOT_FOUND]>
+----
+
+`design.adoc:711` and `PersonResolutionTest#shouldReadErasuresWithoutSequenceAsEmpty` state "read as empty" as intended.
+Neither names the conflict with the two requirements.
+
+*Recommendation:* Keep serving the readable members. Answer `entry` of a pseudonym without an entry as `UNAVAILABLE`
+while `erasures.yaml` or one of its items does not read. Otherwise state the limit in GDR-DIR-4 and GDR-STORE-19.
+
+[#DIR-A-3]
+=== DIR-A-3: "Nothing links" the new pseudonym to the erased one is false: the subject hash does
+
+*Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
+
+*Where:* `GitPersonDirectory.java:1402-1403, 3123-3124, 3254-3255`; `git-directory/doc/design.adoc:484-485, 803-804`;
+`git-directory/doc/usage.adoc:480`; `git-directory/doc/extending.adoc:137-138`;
+`doc/requirements/git-store.adoc:274-275`; `doc/concepts/identity-and-signing.adoc:90-91`; the Javadoc of
+`PersonDirectory` in `git-store`.
+
+*Claimed:* "The same authority and subject later receive a new, unlinked pseudonym."
+(`doc/requirements/git-store.adoc:274-275`).
+
+*What happens:* The subject hash depends on the authority and the subject only. The erased entry stays in the history of
+`main` with its line `subject-hash`. The new entry of the same person carries the same line. Every reader of the persons'
+repository can join the two pseudonyms with `git log -S<hash>`, without guessing a subject.
+
+So the work done under the erased pseudonym can be attributed to the current member, whose name is on `main`. Two bounds
+apply. A reader of a content repository alone sees no link. A rotation of `persons` removes it once the old repository,
+its clones and backups are deleted.
+
+*Evidence:* A test creates, erases and creates the same pair again. It compares the line of the erased entry in the
+history with the line of the new entry on `main`:
+
+----
+nothing links the new pseudonym to the erased one
+   ==> expected: not equal but was: <subject-hash: "1263a5118e8c72af...1204b534">
+----
+
+`ErasureTest#shouldGiveNewPseudonymAfterErasure` calls the pseudonyms "unlinked" and only compares the two strings.
+`doc/concepts/data-protection.adoc:133-142` tells that the history keeps the entry, not that the hash joins a later one.
+
+*Recommendation:* Say what holds: the pseudonym itself reveals no link, and the history of the persons' repository links
+both through the subject hash until a rotation. Add this to _What Has to Be Done Right_ of the data protection concept.
+
+[#DIR-A-4]
+=== DIR-A-4: `erase`, `saveUnbound`, `save` and the plain `confirm` accept an author who was erased
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `GitPersonDirectory.java:3168-3170` (`erase`), `2025-2027` (`saveUnbound`), `2155-2157` (`save`), `2459-2464`
+(`confirm` without contacts and tags), `2210-2212` (`namesUnbound`).
+
+*Claimed:* "An application passes the caller of the administrator's own entry, which must be bound (else `REFUSED`,
+`author: names an unbound entry`)." (`git-directory/doc/usage.adoc:520-522`).
+
+*What happens:* These four writes refuse only an author whose entry exists on the tip and is unbound. An author whose
+entry is gone passes. Instance 1 erases administrator X. Instance 2 has not fetched yet and still resolves X.
+
+X erases another person there. The save fetches the tip, on which the entry of X is missing, and pushes the erasure. `main`
+then holds a commit authored by a former member after that member's erasure. The window ends with the next fetch of
+instance 2. `saveContacts`, `saveTags`, `saveInitials` and the image writes refuse the same state.
+
+*Evidence:*
+[source,java]
+----
+tip.entry(author).map(found -> !found.bound()).orElse(false)    // namesUnbound, :2211, refuses when true
+tip.entry(author).map(PersonIndex.Entry::bound).orElse(false)   // namesBound, :3113, refuses when false
+----
+
+For an author without an entry both are `false`, so only the second refuses. A test with two instances, the second one
+without the fetch, fails for all four writes. `saveContacts` and `saveInitials` pass as controls. For `erase`:
+
+----
+nothing is pushed by a person without an entry on the tip, was OK,
+authored by the erased pseudonym: true, message: erase persons/p-...
+   ==> expected: <commit 233f1cd9...> but was: <commit e9225c89...>
+----
+
+The design admits the weaker check for the plain `confirm` only (`design.adoc:1480-1481`). No test removes the author's
+entry before one of the four writes.
+
+*Recommendation:* Use `namesBound` in all writes on an existing or a prefilled entry and drop `namesUnbound`. One rule for
+the author then replaces two.
+
+[#DIR-A-8]
+=== DIR-A-8: The confirmation asks "Is your team still right?", but no write can record a "no"
+
+*Severity:* medium. *Category:* adoc. *Verified:* by reading.
+
+*Where:* `doc/concepts/directory-and-catalogs.adoc:630-644`; `git-directory/doc/usage.adoc:524-563`.
+
+*Claimed:* "Self-entered data age as teams change. Two measures counter this" (`directory-and-catalogs.adoc:632`), one of
+them "_Periodic confirmation_, "Is your team still right?"" (`:640`).
+
+*What happens:* The name and the memberships of a bound entry change by no write; that is the owner's decision
+(`doc/requirements/git-directory.adoc:33`). A confirmation writes the date, the contacts and the tags. The other measure,
+groups from the login, prefills the form of a first login only. So neither measure counters a changed team.
+
+An application that asks the documented question has no call for the answer "no". It can confirm a wrong team, leave the
+entry due, or erase the person. Meanwhile the search returns the person for the old role, and `git-messaging-inbox`
+addresses the tasks of that role to the person.
+
+*Evidence:* `GitPersonDirectory.java:2356-2365` (keys of a confirmation), `:2111-2113, 2164-2166` (`save` refuses a bound
+entry), `directory-and-catalogs.adoc:616` "No write changes the name or memberships of a bound entry."
+
+*Recommendation:* State in _Staying Current_ and in `usage.adoc`, _Periodic confirmation_, that a confirmation cannot
+change a team, and what an operator does instead. Or put a write of the memberships to the owner as an open question.
+
+[#DIR-A-5]
+=== DIR-A-5: The concept says a wrong binding is traced and corrected, and leaves out how
+
+*Severity:* low. *Category:* adoc. *Verified:* reproduced (the repair by hand).
+
+*Where:* `doc/concepts/directory-and-catalogs.adoc:620-625, 665-668`; `git-directory/doc/usage.adoc:466-473, 838-860`.
+
+*Claimed:* "The binding commit carries that user's pseudonym and the application's attestation, so it can be traced and
+corrected, not prevented." (`:624-625`).
+
+*What happens:* The binding commit carries the pseudonym of the chosen entry, not one of the user who bound it. The same
+document says later: "No operation unbinds" (`:666`). The warning itself, that a binding rests on the user's own
+statement, is missing in `usage.adoc`.
+
+Tracing and correcting are possible, by ways the documents do not name. The entry holds the subject hash of the user who
+bound it, which the application compares with the pairs it knows. A commit outside the library that removes
+`subject-hash` and `confirmed` makes the entry unbound again, and the right person can bind it.
+
+*Evidence:* `GitPersonDirectory.java:1614, 1628-1633` hands the chosen pseudonym to the hold that authors the commit. A test binds a
+prefilled entry to the wrong person and removes the two keys by a commit. That person's login is then `ENTRY_REQUIRED`,
+and the right person binds the entry. The test passes.
+
+*Recommendation:* Correct the sentence, and describe the trace through the hash and the repair by hand beside the open
+question. Repeat the caution in `usage.adoc`, _First login_: bindings and memberships are self-declared.
+
+[#DIR-A-9]
+=== DIR-A-9: "An erased pseudonym never names a member again" holds for `create` only
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `git-directory/doc/design.adoc:481-482`, `git-directory/doc/usage.adoc:477`, `GitPersonDirectory.java:1401`;
+against `design.adoc:498-500, 701`, `usage.adoc:489` and `PersonIndex.java:648-654`.
+
+*What happens:* A partial revert or a merge brings `persons/p-A.yaml` back while its item stays in `erasures.yaml`. The
+read prefers the member, `bind` does not look at `erasures.yaml`, and nothing is logged. The erased pseudonym then names a
+member again and can be bound to any person with a matching membership.
+
+*Evidence:* A test commits an unbound entry together with its item in `erasures.yaml`, then binds it for a new login:
+
+----
+the erased pseudonym names a member ==> expected: <false> but was: <true>
+the erased pseudonym is bound to a person: OK ==> expected: <false> but was: <true>
+----
+
+The precedence itself is documented (`design.adoc:701`) and pinned by
+`PersonResolutionTest#shouldPreferMemberOverErasureItem`.
+
+*Recommendation:* Limit the sentences to "``create`` never writes one". Log a warning when a read finds a pseudonym in both
+places, because an erasure was undone.
+
+[#DIR-A-10]
+=== DIR-A-10: The erasure texts are silent on drafts that keep the personal data
+
+*Severity:* low. *Category:* adoc. *Verified:* by reading.
+
+*Where:* `doc/concepts/data-protection.adoc:133-142`; `git-directory/doc/design.adoc:773-807`;
+`git-directory/doc/usage.adoc:565-580`.
+
+*What happens:* The three texts name the history, clones and backups as the places that keep an erased entry. A write
+refused by the check of a save attempt also leaves its draft in the writer's bare clone (`design.adoc:666-667`). The draft
+holds the name, the contacts and the subject hash, possibly values that never reached `main`.
+
+`erase` discards only the draft of its own author (`PersonSave.java:586-593`). The draft of the erased person stays until
+the application calls `StoreWriter.expireDrafts`, which the module never does.
+
+*Recommendation:* Name such drafts and unconsumed uploads in the three texts. Tell the application to run `expireDrafts` on
+the persons' writer.
+
+[#DIR-A-11]
+=== DIR-A-11: "The person or an administrator may call it" reads as a check, and there is none
+
+*Severity:* low. *Category:* security-claim. *Verified:* by reading.
+
+*Where:* `GitPersonDirectory.java:2486-2487, 2578-2579, 2687-2688, 2799-2801` (Javadoc);
+`doc/requirements/git-directory.adoc:33-34`; the true statement in `git-directory/doc/usage.adoc:844-847`.
+
+*What happens:* Each write checks that the author names a bound entry (`:3112-3114`) and nothing else. Any member may
+change the contacts, tags, initials and image of any other member, and may erase one. `usage.adoc` says so: "no write
+checks that the author is the person or an administrator". The Javadoc of the methods names the two callers and not that
+the choice is the application's.
+
+A member who changes the contact of another also receives that person's messages, and the delivery is reported as
+`DELIVERED`. The change was reproduced; the delivery was checked by reading.
+
+`ContactWritesTest#shouldChangeContactsOfBoundEntry` has an "administrator" who is an ordinary second member. The test
+name hides that every member would succeed. The list in `usage.adoc:845` omits `saveUnbound`.
+
+*Recommendation:* Add one sentence to the class Javadoc and to each of these methods: the directory does not check this,
+the application decides. Complete the list.
+
+[#DIR-A-12]
+=== DIR-A-12: The match budget is per contact, and the number of contacts has no bound
+
+*Severity:* low. *Category:* resource. *Verified:* by reading.
+
+*Where:* `Contacts.java:143-149, 193-199`; `GitPersonDirectory.java:2517-2547`; `git-directory/doc/design.adoc:1439-1440`;
+`git-directory/doc/usage.adoc:608-609`.
+
+*What happens:* Each contact is matched with a fresh budget of 6,553,600 reads. A contact that stays just below the budget
+and matches does not end the loop. The list has no bound, and the check of the file size comes after the loop. All of it
+runs inside the write lock, and again on every attempt.
+
+With a pattern that backtracks and a long list, one user holds the lock for the sum of all matches. The documents say
+"the lock is held briefly". Both conditions are rare: the pattern is the operator's, and an application usually limits
+its form.
+
+*Recommendation:* Share one budget over the list, or bound the number of contacts of an entry.
+
+[#DIR-A-13]
+=== DIR-A-13: Three internal records render names, tags and the subject hash
+
+*Severity:* low. *Category:* javadoc. *Verified:* by reading.
+
+*Where:* `PersonIndex.java:787` (`Entry`), `GitPersonDirectory.java:1678` (`Entered`), `:2348` (`Confirmed`).
+
+*Claimed:* "No detail, log or rendering names a name, an authority, a subject or a subject hash"
+(`GitPersonDirectory.java:157-158`).
+
+*What happens:* The three records have no `toString` of their own, so `Entry` renders the subject hash and `Entered` the
+name. No log call, detail or exception renders one today. `PersonEntry.Member` and `Contact` redact themselves.
+
+*Recommendation:* Give the three a `toString` with the type and counts only.
+
+[#DIR-A-14]
+=== DIR-A-14: `GitPersonDirectory` repeats the same sequences many times; helpers exist twice
+
+*Severity:* low. *Category:* duplication. *Verified:* by reading.
+
+*Where:* `GitPersonDirectory.java`, 3412 lines, and the places below.
+
+* The mapping of a `PersonSave.Result` stands nine times and differs only in the value of `Saved`: `:2035, 2137, 2417,
+  2567, 2648, 2757, 2875, 2921, 3177`.
+* The check of author and entry before a save stands five times, the start of a step seven times. The copies differ in
+  the rule for the author, which is <<DIR-A-4>>.
+* The folding loop stands in `Initials.java:211-221` and `SearchText.java:88-98`, with the pattern `MARKS` in both.
+* `SubjectHash.java:92-95` and `PersonYaml.hasUnpairedSurrogate` do the same work.
+* `Initials.java:74` repeats the prefix of `Pseudonyms.java:35`; `".yaml"` stands in `PersonIndex`, `MainTip` and twice as
+  a literal in `PersonSave`.
+* Only tests call the overload of `PersonSave.save` without uploads (`PersonSave.java:352-355`).
+* `prefillRefused` maps the refusals of every write, not of the prefilled ones only; `BindHold` also serves `create`.
+
+*Recommendation:* One helper for the result, one for author and entry before the save, one for the tip. Then move first
+login, prefilled entries, field writes and erasure into package-private classes beside `PersonSave`.
+
+[#DIR-A-18]
+=== DIR-A-18: A `confirmed` date in the future is accepted and is never due
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `PersonIndex.java:373-376, 384`; `GitPersonDirectory.java:1176-1178`; `doc/requirements/git-directory.adoc:95`.
+
+*What happens:* The date is only parsed. A typing error in a hand edit, `9999-12-31` or `2062-11-17`, exempts one person
+from every periodic confirmation, and nothing is logged.
+
+The requirement also asks for entries whose `confirmed` date, or else `since`, is old. A bound entry without `confirmed`
+does not read at all (`PersonIndex.java:374-375`), so "else ``since``" never applies.
+
+*Evidence:* With `directory.confirmation-interval: P1Y` and an entry with `confirmed: 9999-12-31`, the search for due
+entries is empty:
+
+----
+a confirmation of the year 9999 is no confirmation
+   ==> expected: <[p-7BZXVDMZ1AVZPZMPQW7G08H8ZJ]> but was: <[]>
+----
+
+*Recommendation:* Log a date after today, or treat it as due. Drop "else ``since``" from GDR-DIR-5.
+
+[#NEW-dir-a-1]
+=== NEW-dir-a-1: An empty subject is accepted as an identity
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `SubjectHash.java:67-88`; `GitPersonDirectory.java:1358-1387` (`login`), `1433-1451` (`create`); the constructor
+of `Caller` in `git-store`, which checks the address and not the pair.
+
+*What happens:* The pair is refused for a line feed in the authority and for unpaired surrogates, so that distinct pairs
+never share a hash. An empty or blank subject passes. When an application maps a missing claim to an empty text, the
+first such user creates an entry. Every later one is logged in as that person, with `OK`.
+
+The cause is a defect of the application. The directory is the boundary that could stop it, and no document asks the
+application to pass a non-empty pair.
+
+*Evidence:* A test calls `login` and `create` with the subject `""`, then `login` with it again:
+
+----
+a further login without a subject is the first one's person: OK
+   ==> expected: <false> but was: <true>
+----
+
+*Recommendation:* Refuse a blank authority and a blank subject as `MALFORMED` in `SubjectHash.of`, and add the rule to
+GDR-DIR-2.
+
+[#small-corrections]
+=== Small corrections
+
+[cols="1,3,4,4", options="header"]
+|===
+|Id |Place |What is wrong |What it should say
+
+|[[DIR-A-6]]DIR-A-6
+|`doc/requirements/git-directory.adoc:128-130`, `git-directory/doc/design.adoc:24-25`, `doc/README.adoc:316-317`
+|They declare an open defect: a save through `git-store` with an unbound pseudonym is not checked. Every write of
+`StoreWriter` and `Binaries` takes a `Caller`, and `git` answers bound entries only. `design.adoc:543` says so itself.
+|Remove the note, the bullet and the line of the index.
+
+|[[DIR-A-7]]DIR-A-7
+|`git-directory/doc/design.adoc:26-27`, `doc/README.adoc:316-317`
+|"The tags of a document [...] do not" exist. They do, and `doc/README.adoc:303-307` lists them as implemented. The index
+names GDR-DIR-7 as the one limit.
+|Remove the bullet and count GDR-DIR-11 as implemented. Name GDR-DIR-18 in the index, whose note is right.
+
+|[[DIR-A-15]]DIR-A-15
+|`PersonYaml.java:50-52, 583-584`; `PersonSave.java:136`; `GitPersonDirectory.java:552-555, 2146-2149`;
+`git-directory/doc/usage.adoc:18-20`
+|The texts list the fields a write sets, or what the catalogs are read for, without the tags.
+|Add the tags. For `attach`: the catalogs also serve the tags and the search with teams below.
+
+|[[DIR-A-16]]DIR-A-16
+|`git-directory/doc/LogMessages.adoc:36-42`
+|`GIT_DIRECTORY-3` lists six operations; the code logs eleven.
+|Add `saveContacts`, `saveTags`, `saveInitials`, `saveImage`, `removeImage`, and the links to GDR-DIR-12, 16, 17, 18.
+
+|[[DIR-A-17]]DIR-A-17
+|`git-directory/README.adoc:116`
+|The list of test dependencies omits EasyMock (`git-directory/pom.xml:79-83`).
+|Add it, or link to the design.
+|===
+
+[#DIR-A-19]
+=== DIR-A-19: Consequences of documented limits that deserve one more sentence
+
+*Severity:* info. *Category:* adoc. *Verified:* by reading.
+
+*Where:* `git-directory/doc/usage.adoc:376-377, 440-442, 819, 829, 842-843`.
+
+* Held pseudonyms never expire. An application that forgets `drop` blocks every further first login after 10000 of them,
+  until a restart. The usage names the duty and the refusal, not that it hits all other new users.
+* After a rewind or deletion of `main` the directory serves the former state. A running instance keeps answering a name a
+  history rewrite removed, until the next commit or a restart.
+* The usage says that only the hash is stored. That a guessable subject is found by hashing stands in the concept only.
+* The pair is hashed as given. A changed spelling of the authority or the subject gives a person a second pseudonym.
+
+*Recommendation:* One sentence each in `usage.adoc`, _Limits_ and _What the application owes_.
+
+== Claims that hold
+
+[cols="4,3,4", options="header"]
+|===
+|Claim |Realised in |Tested by
+
+|The subject hash is the SHA-256 over authority, line feed and subject; distinct pairs never give one input
+(`requirements/git-directory.adoc:35-38`)
+|`SubjectHash.java:67-95`
+|`SubjectHashTest`, with known answers computed outside the class
+
+|A pseudonym carries 128 bits of `SecureRandom` and derives from nothing (`:41-43`)
+|`Pseudonyms.java:52-113`
+|`PseudonymsTest`, with a negative control for the source
+
+|An entry holds neither authority nor subject (`:39`)
+|`PersonYaml`, the hash only
+|`DirectorySecretsTest#shouldNotDiscloseSecretsOfThePersonDirectory`
+
+|One subject hash, one entry, also for two instances at once, while every entry reads (`:73-75`; exception <<DIR-A-1>>)
+|`GitPersonDirectory.java:1489-1492, 1648-1651`; `PersonSave.java:1035-1037`
+|`FirstLoginTest#shouldCreateOneEntryForConcurrentFirstLogins`, `#shouldAnswerEntryBoundBetweenDraftAndSave`
+
+|Of two concurrent binds of one entry one wins (`:76-77`)
+|`GitPersonDirectory.java:1646-1666`
+|`FirstLoginTest#shouldBindOnceForConcurrentBinds`
+
+|A pair without an entry has no pseudonym on any thread but that of its own `create` or `bind` (`:55-58`)
+|`GitPersonDirectory.java:901-945`
+|`FirstLoginTest#shouldConfineBindHoldToTheBindsThread`, `#shouldRefuseUnboundPairUntilItHasAnEntry`,
+`IdentityScopeTest#createKeepsItsPseudonymWhenTheHoldIsReplaced`
+
+|An unbound pseudonym authors no save before its binding, through `git-store` neither (`:124-125`)
+|`StoreWriter` takes a `Caller`; `PersonIndex.java:309-321`
+|`PrefilledEntryTest#shouldRefuseLoginHoldingUnboundPseudonymAsAuthor`
+
+|Contact, tag, initials and image writes check on every tip that the author is bound (`design.adoc:1476-1479`)
+|`GitPersonDirectory.java:3112-3114` and its callers
+|`ContactWritesTest#shouldRefuseSaveContactsOnTheTipOfAnAttempt`, `SaveTagsTest#shouldRefuseSaveTagsOnTheTipOfAnAttempt`,
+`InitialsAssignmentTest#shouldRefuseSaveInitialsOnTheTipOfAnAttempt`
+
+|A read of `main` that fails as a whole makes every read `UNAVAILABLE`, exceptions included (`usage.adoc:795-798`)
+|`GitPersonDirectory.java:695-713`, `unavailable(...)` first in every read
+|`GitPersonDirectoryTest#shouldBeStaleAfterFailedRefresh`, `#shouldPropagateUncheckedExceptionOfRefresh`
+
+|`create` never writes an erased pseudonym and refuses over an unreadable `erasures.yaml` (`design.adoc:479-494`)
+|`GitPersonDirectory.java:1493-1501`
+|`FirstLoginTest#shouldRefuseCreateOfErasedPseudonym`, `#shouldRefuseCreateOverUnreadableErasures`
+
+|An erasure deletes every file of the pseudonym and every readable entry of the same hash in one commit
+(`design.adoc:778-800`)
+|`GitPersonDirectory.java:3166-3210`
+|`ErasureTest#shouldEraseInOneCommit`, `#shouldDeleteEveryFileNamedAfterTheErasedPseudonym`,
+`#shouldEraseEveryEntryOfSharedSubjectHash`
+
+|Concurrent erasures keep each other's items (`design.adoc:784-785`)
+|`PersonSave.appendErasure`, on the bytes of each tip
+|`ErasureTest#shouldKeepBothConcurrentErasures`
+
+|A write commits only its own changes, whatever draft was left (`design.adoc:672-674`)
+|`PersonSave.java:586-593`
+|`PersonSaveTest#shouldDiscardTheDraftARefusedSaveLeft`, `ErasureTest#shouldKeepTheImageForAWriteAfterARefusedErasure`
+
+|No detail, log line or commit message carries a name, subject, hash, contact, initials, image byte or tag (GDR-NFR-3)
+|fixed details, positions only
+|`DirectorySecretsTest`, `SaveTagsTest`, `PersonTagWritesTest`, `PersonSearchTest`
+
+|Initials of the module's writes are unique among the members, also for two instances (GDR-DIR-18)
+|`PersonSave.java:1060-1065`, on each tip
+|`InitialsAssignmentTest#shouldAssignAnewOnTheTipWhenTakenMeanwhile`, `#shouldRefuseInitialsTakenMeanwhileOnTheTip`
+
+|A costly pattern ends at its budget, for one contact (`design.adoc:1435-1440`; exception <<DIR-A-12>>)
+|`Contacts.java:193-250`
+|`ContactsTest#shouldBoundCostlyMatch`
+|===
+
+== Tests
+
+The tests are content tests: they run a real writer over a local remote, compare commits, files, authors and details, and
+pair every accepted case with refusals. Races are set up with seams and latches; no test sleeps. Generators supply names,
+subjects and contacts, and literals stand where the literal is the contract.
+
+25 test classes were read. Eight have no gap; the 17 below have one.
+
+[cols="2,3,4", options="header"]
+|===
+|Class |Gap |What is missing
+
+|`FirstLoginTest`
+|<<DIR-A-1>>
+|A login and a `create` of the person whose own entry does not read
+
+|`SubjectHashTest`
+|<<NEW-dir-a-1>>
+|An empty or blank authority or subject; the generated parts are never empty
+
+|`GitPersonDirectoryTest`
+|<<DIR-A-1>>
+|`shouldLeaveOutMalformedEntry` holds an entry with a subject hash, whose person never logs in
+
+|`TipViewTest`
+|<<DIR-A-1>>
+|A left-out entry that holds the hash asked for; the test pins that such a file is invisible to the check
+
+|`PersonResolutionTest`
+|<<DIR-A-1>>, <<DIR-A-2>>, <<DIR-A-9>>
+|Every malformed entry is unbound; two tests pin the behaviour of <<DIR-A-2>> and <<DIR-A-9>> as intended
+
+|`ErasureTest`
+|<<DIR-A-1>>, <<DIR-A-3>>, <<DIR-A-4>>, <<DIR-A-10>>
+|An author missing on the tip; an unreadable duplicate; drafts of the erased person; the hash of the new entry against the
+history
+
+|`PrefilledEntryTest`
+|<<DIR-A-4>>
+|An author missing on the tip; `shouldRefuseUnboundPseudonymAsAuthor` reaches its branch through a double only
+
+|`ConfirmationTest`, `PersonSearchTest`
+|<<DIR-A-4>>, <<DIR-A-18>>
+|An author missing on the tip of a plain confirmation; a date in the future
+
+|`ContactWritesTest`
+|<<DIR-A-11>>
+|The "administrator" is an ordinary member, and neither name nor message says so
+
+|`ContactsTest`
+|<<DIR-A-12>>
+|More than one costly contact
+
+|`DirectorySecretsTest`
+|<<DIR-A-13>>
+|The renderings of the three internal records
+
+|`PersonSaveTest`
+|<<DIR-A-14>>
+|It tests an overload that no main class calls
+
+|`SaveTagsTest`, `PersonTagWritesTest`
+|duplication
+|Both hold nearly the same table `refusedTags`
+
+|`InitialsAssignmentTest`
+|duplication
+|The helper `everyShorterThan` is copied from `InitialsTest`
+
+|`ServiceLookupTest`
+|weak assertion
+|`assertFalse(persons.toString().isBlank())` can hardly fail
+|===

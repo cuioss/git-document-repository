@@ -1,0 +1,714 @@
+= Quality Review: git-core: Transport, Remote Policy and Identity
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers the transport side of `git-core`: open, init, clone, fetch, push, cache repository, remote policy, refusing file system, identity, results and log messages.
+The remote policy, the redirect guard, the refused processes and the fetch destinations hold as documented. No finding is high or critical.
+The point that matters most is who authenticates. A remote URL with user information or an authenticator of the JVM comes before the credentials of the call.
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+Paths are relative to the repository. `core/` stands for `git-core/src/main/java/de/cuioss/git/document/core/` and `test/` for the same package below `git-core/src/test/java/`.
+Statements about JGit were checked against version 8.0.0. "Reproduced" means that a test asserting the correct behaviour failed. For CORE-A-11, -12, -23 and -26 a passing test showed the described behaviour.
+
+== Overview
+
+[cols="6,1,1,1"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<CORE-A-5,CORE-A-5>>: User information in a configured remote URL is used instead of the credentials of the call
+|medium |security claim |reproduced
+
+|<<NEW-CORE-A-1,NEW-CORE-A-1>>: An authenticator of the JVM answers before the credentials of the call, also for an anonymous fetch
+|medium |security claim |reproduced
+
+|<<CORE-A-7,CORE-A-7>>: The Git configuration can switch the TLS check off, and no document says so
+|medium |security claim |reproduced
+
+|<<CORE-A-2,CORE-A-2>>: After an incomplete transfer, a repeated `fetchCommit` is `OK` for a commit without its files
+|medium |fail-closed |reproduced
+
+|<<CORE-A-1,CORE-A-1>>: A leased push to a short `remoteRef` drops the lease, moves the remote and reports `FAILED`
+|medium |fail-closed |reproduced
+
+|<<CORE-A-3,CORE-A-3>>: An invalid Git configuration leaves four operations as an exception
+|medium |correctness |reproduced
+
+|<<CORE-A-4,CORE-A-4>>: `readFile` reports a cache with an invalid configuration as an invalid path
+|medium |fail-closed |reproduced
+
+|<<CORE-A-8,CORE-A-8>>: A lost race on a JGit server over HTTPS is `REJECTED`, not `LEASE_REFUSED`
+|medium |correctness |reproduced
+
+|<<CORE-A-10,CORE-A-10>>: "Exactly one commit" brings the whole history of that commit into the cache
+|medium |documentation |reproduced
+
+|<<CORE-A-9,CORE-A-9>>: Git variables in the environment break a clone or a cache, and can overwrite another repository
+|medium |fail-closed |reproduced
+
+|<<CORE-A-6,CORE-A-6>>: A remote given as a URL with a password appears whole in the detail and in `toString`
+|low |security claim |reproduced
+
+|<<NEW-CORE-A-2,NEW-CORE-A-2>>: JGit's automatic collection leaves a lock file in some new clones and never runs there again
+|low |resource |reproduced
+
+|<<CORE-A-15,CORE-A-15>>: For a missing path below a checkout, the enclosing repository is used, also by `push`
+|low |documentation |reproduced
+
+|<<CORE-A-11,CORE-A-11>>: Permanent failures are `UNREACHABLE`, which the guide says to retry
+|low |consistency |reproduced
+
+|<<CORE-A-12,CORE-A-12>>: Three places give a wrong reason for the redirect guard
+|low |Javadoc |reproduced
+
+|<<CORE-A-13,CORE-A-13>>: An anonymous `fetchCommit` still sends configured headers and cookies
+|low |documentation |reproduced
+
+|<<CORE-A-14,CORE-A-14>>: A cached commit is `OK` for every admitted URL and all credentials
+|low |documentation |by reading
+
+|<<CORE-A-16,CORE-A-16>>: Directories of an interrupted clone stay, and nothing tells the operator
+|low |resource |by reading
+
+|<<CORE-A-26,CORE-A-26>>: No test covers a rewritten remote URL outside the policy
+|low |test |reproduced (the guard holds)
+
+|<<small-corrections,CORE-A-17 to -22>>: Small corrections of documents and Javadoc
+|low |documentation |by reading
+
+|<<CORE-A-23,CORE-A-23>>: A push is `OK` although the local copy of the branch did not follow
+|info |consistency |reproduced
+
+|<<CORE-A-24,CORE-A-24>>: `RemotePolicy.httpsOrigin` accepts a path and ignores it
+|info |security claim |by reading
+|===
+
+== Findings
+
+[#CORE-A-5]
+=== CORE-A-5: User information in a configured remote URL is used instead of the credentials of the call
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:1603-1628` (`guardedTransport`), used by `fetch`, `push` and the fetch of a clone.
+
+*Claimed:* "A call uses exactly the caller's `CredentialsProvider`, and none for `null`." (`git-core/doc/design.adoc:765`).
+
+*What happens:* The configured remote is `+https://alice:token@host/repo.git+`, or a user configuration adds this part through `url.<base>.insteadOf`.
+JGit sends the user of the URL with the first request and asks the provider only after a refusal.
+A fetch without credentials is therefore authenticated. A push with the credentials of Bob is sent as Alice.
+
+`fetchCommit` is not affected: it removes the user information and checks the transport again.
+An application on `git-store` is mostly protected. The registry refuses such a remote, and opening a clone compares the effective URL. The first fetch of a new clone runs before that comparison.
+
+*Evidence:* `TransportHttp.connect` of JGit starts with `authMethod = authFromUri(currentUri)`. Two tests against an HTTPS server recorded the headers:
+
+[source]
+----
+no request carries credentials ==> expected: <[]> but was: <[Basic Z2Ry...]>
+the credentials of the caller are sent [...] ==> expected: <[Basic (caller)]> but was: <[Basic (URL)]>
+----
+
+*Recommendation:* Refuse a transport URL with user information in `guardedTransport`, as `fetchCommit` does. One rule then holds for all operations.
+
+[#NEW-CORE-A-1]
+=== NEW-CORE-A-1: An authenticator of the JVM answers before the credentials of the call, also for an anonymous fetch
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:1669-1712` (connection factory); missing in the limits of `git-core/doc/usage.adoc:472-500`.
+
+*Claimed:* "Without one it must be anonymous." (`doc/requirements/git-core.adoc:249`), and the sentence quoted in <<CORE-A-5>>.
+
+*What happens:* An application calls `java.net.Authenticator.setDefault`, often for the user of a proxy.
+JGit connects through the JDK's `HttpURLConnection`. The JDK answers a `401` with that authenticator before JGit sees it.
+The remote then receives the user of the JVM, not the user of the call. A user without rights on the remote can push with the rights of the service.
+
+*Evidence:* Both tests of an HTTPS server that asks for Basic authentication fail:
+
+[source]
+----
+no credentials of the JVM are sent ==> expected: <[]> but was: <[Basic Z2Ry...]>
+exactly the credentials of the input are sent ==> expected: <[Basic (call)]> but was: <[Basic (JVM)]>
+----
+
+The existing tests check the process-wide provider of JGit, not the one of the JDK.
+
+*Recommendation:* Name it in the limits of the guide, beside the JDK logger: such an authenticator must answer for `RequestorType.PROXY` only.
+JGit's `JDKHttpConnection` offers no way to set another authenticator, so a fix in code needs a connection class of its own.
+
+[#CORE-A-7]
+=== CORE-A-7: The Git configuration can switch the TLS check off, and no document says so
+
+*Severity:* medium. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:1669-1712`; missing in `git-core/doc/usage.adoc:168-182` and `:472-500`; `git-core/doc/extending.adoc:73`.
+
+*Claimed:* Nothing false word for word. "A credential must reach the host of the URL only" (`doc/requirements/git-core.adoc:253`) depends on the certificate check, and no document names that condition.
+
+*What happens:* The configuration of the service user holds `http.sslVerify=false`, a common workaround for a private certificate authority.
+Every fetch and push then sends its credentials to whoever answers under the admitted host name. Nothing is logged.
+
+A second way leads through the `CredentialsProvider`. JGit asks it whether to trust an invalid certificate. A provider that answers every question with yes switches the check off.
+JGit offers to remember the answer. A yes "for this repository" is written into the configuration of the repository and then holds for every later call and provider.
+A yes "always" is written into the user configuration of the account and then holds for every repository on that origin (xref:security-boundary.adoc#SEC-A-4[SEC-A-4]).
+
+*Evidence:* A server with an untrusted certificate receives no credentials by default. With the setting, with such a provider, or after its answer was remembered, the test fails with `expected: <[]> but was: <[Basic Z2Ry...]>`.
+JGit's own `UsernamePasswordCredentialsProvider` does not support the question and is safe.
+
+*Recommendation:* The owner should decide: ignore `http.sslVerify=false` in the connection factory, or name it in the guide and in GDR-CORE-2 and GDR-CORE-21.
+In both cases `extending.adoc` should say that the provider is also asked to trust a certificate.
+
+[#CORE-A-2]
+=== CORE-A-2: After an incomplete transfer, a repeated `fetchCommit` is `OK` for a commit without its files
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:977-981`, `:1135-1140`.
+
+*Claimed:* "A commit already cached is not fetched again; its pin is rewritten if an earlier fetch stored the object but not the pin." (`git-core/doc/design.adoc:813-814`).
+
+*What happens:* A transfer stores the commit object but not all of its trees and blobs. The first call fails, which is right.
+The second call finds the commit object, writes the pin and returns `OK`. It never contacts the remote again.
+`readFile` then fails, and no later call repairs the cache.
+
+Two causes were reproduced. One is a remote that sends an incomplete pack.
+The other is an interrupted transfer from a remote served as plain files, where JGit stores the objects one by one.
+
+*Evidence:* `isCommit` looks at the type of one object. JGit checks the completeness only after it stored what it received, and removes nothing.
+
+[source]
+----
+the same incomplete answer is not OK the second time ==> expected: not equal but was: <OK>
+after OK of a complete remote the file is readable: FAILED MissingObjectException ==> expected: <OK> but was: <FAILED>
+----
+
+*Recommendation:* Treat the pin `refs/pinned/<id>` as the sign of a complete fetch. Without a pin, fetch again: JGit then checks the graph and gets what is missing.
+
+[#CORE-A-1]
+=== CORE-A-1: A leased push to a short `remoteRef` drops the lease, moves the remote and reports `FAILED`
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:905-919`; `core/RepositoryOperations.java:541`.
+
+*Claimed:* "A push must support a lease: it must be refused when the remote reference differs from the expected value." (`doc/requirements/git-core.adoc:79`).
+
+*What happens:* A caller passes `remoteRef = main` instead of `refs/heads/main`, with a lease that no longer holds.
+JGit completes the name to `refs/heads/main` and then looks for the lease under that name. The library stored it under `main`.
+The push runs without a lease and moves the remote. The library looks for the result under `main`, finds none and returns `FAILED`.
+
+The Javadoc asks for the full name, but nothing checks it. A push that is no fast-forward is still rejected, so no commit of the remote is lost.
+All callers in `git-store` pass full names. Only a direct consumer of `git-core` is affected.
+
+*Evidence:* The same push with the full name is `LEASE_REFUSED`. With the short name:
+
+[source]
+----
+the remote is unchanged by a push whose lease does not hold; result GitResult[outcome=FAILED, value=null,
+detail=remoteRef: no update reported] ==> expected: <AnyObjectId[9948f9f1...]> but was: <AnyObjectId[8283e9e4...]>
+----
+
+*Recommendation:* Refuse a `remoteRef` that is no valid name below `refs/` before the transport, with a detail that names the field. `fetch` does this for its destinations.
+
+[#CORE-A-3]
+=== CORE-A-3: An invalid Git configuration leaves four operations as an exception
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced; the last paragraph of _What happens_ by reading.
+
+*Where:* `core/JGitRepositoryOperations.java:354-358` (`init`), `:380-382` (`cloneIfMissing`), `:941-947` (`initCache`), `:991-1001` (`fetchCommit`).
+
+*Claimed:* "An invalid value ends the operation `FAILED`." (`git-core/doc/usage.adoc:74-75`).
+"Every operation catches the exceptions its called code is known to raise, by type" (`git-core/doc/design.adoc:2129-2130`).
+
+*What happens:* The user configuration holds `http.postBuffer = 4g`, which is out of range for JGit. `fetch` returns `FAILED`; `fetchCommit` throws `IllegalArgumentException`.
+The same holds for an invalid `core.bare` or `core.repositoryFormatVersion`, and for a `config` file that is damaged as a whole.
+
+`cloneIfMissing` and `initCache` also list a directory with `Files.list`. The design names its `UncheckedIOException` (`design.adoc:2147`), and neither operation catches it.
+
+*Evidence:* `open`, `log`, `fetch` and `push` catch `IllegalArgumentException`; the four operations do not. Six tests fail, among them:
+
+[source]
+----
+fetchCommit: Unexpected exception thrown: IllegalArgumentException: Integer value http.postBuffer out of range
+initCache:   Unexpected exception thrown: IllegalArgumentException: Invalid boolean value: core.bare=maybe
+init:        Unexpected exception thrown: IllegalArgumentException: Invalid integer value: core.repositoryformatversion=none
+----
+
+*Recommendation:* Add `IllegalArgumentException` to the four catch lists, and `UncheckedIOException` where the directory is listed.
+
+[#CORE-A-4]
+=== CORE-A-4: `readFile` reports a cache with an invalid configuration as an invalid path
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:1053`, `:1070-1071`.
+
+*Claimed:* "``NOT_FOUND`` if the commit is no full commit id, is not in the repository, or the path is no valid path" (`core/RepositoryOperations.java:242-243`).
+
+*What happens:* The `config` file of a cache is damaged. Every `readFile` then answers `NOT_FOUND` with the detail `path: not a valid path`.
+A caller reads a broken repository as an absent file, and the detail points at the wrong input.
+
+*Evidence:* One `try` block covers the opening of the repository and the path lookup. Its handler takes every `IllegalArgumentException` for an invalid path.
+
+[source]
+----
+a damaged repository is a failure: GitResult[outcome=NOT_FOUND, value=null, detail=path: not a valid path]
+==> expected: <FAILED> but was: <NOT_FOUND>
+----
+
+*Recommendation:* Check the path with `RepositoryReader.isRepositoryPath` before the repository is opened, and map a later `IllegalArgumentException` to `FAILED`.
+
+[#CORE-A-8]
+=== CORE-A-8: A lost race on a JGit server over HTTPS is `REJECTED`, not `LEASE_REFUSED`
+
+*Severity:* medium. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:214-218`, `:285-287`; `core/RepositoryOperations.java:158-165`; `git-core/doc/design.adoc:649-652`; `doc/requirements/general.adoc:79-82`.
+
+*Claimed:* A leased push that loses a race is `LEASE_REFUSED`, also when the reference "moved, was created or deleted [...] after the advertisement". The recognised text is "``failed to lock`` (a JGit remote)" (`core/RepositoryOperations.java:158-162`).
+
+*What happens:* Two clients read the same head of a server built on JGit. One pushes first. The push of the other is a second HTTP request, for which the server reads its references again.
+It answers with a text the library does not know. The push is `REJECTED`, so a save of `git-store` is not retried.
+
+The design accepts that an unknown wording is `REJECTED` (`design.adoc:696`). It does not tell that JGit's usual wording over HTTPS is unknown.
+`failed to lock` is left for the short time between JGit's check and its update.
+
+*Evidence:* The tests push over HTTPS to JGit's `ReceivePack`, driven as its servlet does, and change the reference between the two requests:
+
+[cols="2,3,2"]
+|===
+|Reference |Answer of JGit |Outcome
+
+|moved |`invalid old id sent` |`REJECTED`
+|created |`already exists` |`REJECTED`
+|deleted |`no such ref` |`REJECTED`
+|===
+
+The existing tests push over a local pipe, where JGit keeps the first reading.
+
+*Recommendation:* The owner should decide: add the three texts to `LOST_RACE_MESSAGES`, or name them in the four places as usual answers of a JGit server.
+
+[#CORE-A-10]
+=== CORE-A-10: "Exactly one commit" brings the whole history of that commit into the cache
+
+*Severity:* medium. *Category:* documentation. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:1013-1031`; `doc/requirements/git-core.adoc:90`; `git-core/doc/usage.adoc:164`; `git-core/doc/design.adoc:807`.
+
+*Claimed:* "fetch exactly one commit into a bare cache repository" (`doc/requirements/git-core.adoc:90`). "A bare cache repository holds single commits fetched by id" (`design.adoc:807`).
+
+*What happens:* The fetch sets no depth, so JGit downloads the commit and everything reachable from it.
+Pinning one commit of a large repository costs the disk space and the time of its history. The timeout bounds single reads, not the volume.
+`readFile` also serves every ancestor, although the caller never asked for it.
+
+*Evidence:* A test fetched a commit that has a parent:
+
+[source]
+----
+the parent is not in the cache ==> expected: <false> but was: <true>
+a file of a commit that was never pinned is not served ==> expected: <NOT_FOUND> but was: <OK>
+----
+
+The existing test `fetchesAndReads` uses a commit without a parent.
+
+*Recommendation:* Say in the requirement, the design and the guide that the history comes along and that the volume is not bounded.
+A fetch of depth 1 is the alternative; its effect on the completeness check and on <<CORE-A-2>> must be tested first.
+
+[#CORE-A-9]
+=== CORE-A-9: Git variables in the environment break a clone or a cache, and can overwrite another repository
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:467`, reached from `:641` (clone) and `:939` (cache) and from `init`.
+
+*Claimed:* "The git directory holds nothing, the prepared empty directory, or a complete clone, never a partial one." (`git-core/doc/design.adoc:242-244`).
+
+*What happens:* Every repository is created with `builder.readEnvironment()`. Only the git directory is set explicitly for a clone and a cache. The other variables stay in effect:
+
+[cols="2,2,5"]
+|===
+|Variable |Operation |Effect
+
+|`GIT_OBJECT_DIRECTORY` |`cloneIfMissing`
+|The call fails, but publishes a directory without objects. Every later call is `NOT_A_REPOSITORY`, also without the variable, until someone deletes the directory.
+
+|`GIT_OBJECT_DIRECTORY` |`initCache`
+|If the named directory exists, the call is `OK` and creates nothing.
+
+|`GIT_COMMON_DIR` |`cloneIfMissing`
+|The clone runs inside the named repository. It writes `origin` into its configuration and overwrites its branches of the same name.
+
+|`GIT_DIR` |`init`
+|If the root exists, the call is `OK` for the repository the variable names, not for one at the root.
+|===
+
+Git exports `GIT_DIR` and similar variables to the hooks it runs (`githooks` documentation), and JGit also `GIT_COMMON_DIR` (`FS.internalRunHookIfPresent`).
+A service started normally has none of them, so the setup is rare.
+
+*Evidence:* With each variable set, the matching test fails:
+
+[source]
+----
+cloneIfMissing: first call [...] UNREACHABLE [...], the directory holds [FETCH_HEAD, config, refs] ==> expected: <true> but was: <false>
+the next call without the variable: GitResult[outcome=NOT_A_REPOSITORY, ...] ==> expected: <OK>
+the branch of the other repository is unchanged ==> expected: <AnyObjectId[66925b35...]> but was: <AnyObjectId[3c0e8d30...]>
+----
+
+Only the private Javadoc of `createRepository` and one sentence on the reference format (`design.adoc:96-97`) mention the environment.
+
+*Recommendation:* Do not read the environment for a clone and a cache, whose place the caller names. Decide it for `init`, and document the decision.
+
+[#CORE-A-6]
+=== CORE-A-6: A remote given as a URL with a password appears whole in the detail and in `toString`
+
+*Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:1326`, also `:765` and `:870`; `core/RepositoryOperations.java:512`, `:577`.
+
+*Claimed:* "An invalid or unknown input [...] is named by its field and the reason, never by its value." (`git-core/doc/design.adoc:794-795`).
+"No token, password [...] may appear in a result detail" (`doc/requirements/general.adoc:299`).
+
+*What happens:* A caller passes a URL as `remote`, where the name of a configured remote is expected. Git itself accepts both.
+The call ends `NOT_FOUND`, and the detail shows the URL with its password. So does the string form of the input.
+The effect is small: the mistake fails at once, and the value goes back to the caller who passed it. A log that prints details keeps the token.
+
+*Evidence:* The test shows `+detail: remote https://user:gdrdistinct1-vienjwwl@example.invalid/repo.git+`.
+
+*Recommendation:* Name the field only when the remote is unknown. Render a remote that is no plain name as a placeholder in both `toString` methods.
+
+[#NEW-CORE-A-2]
+=== NEW-CORE-A-2: JGit's automatic collection leaves a lock file in some new clones and never runs there again
+
+*Severity:* low. *Category:* resource. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:638-664` (`createClone`), `:602-615` (`publish`).
+
+*What happens:* After every fetch, JGit starts a background task that collects garbage when it is due. No document of the library mentions it.
+For a new clone, that task first takes the lock file `gc.log.lock` in the staging directory. The library then moves that directory to its place.
+If the move comes first, JGit deletes the lock under the old path, and the file stays in the clone.
+Every later automatic collection finds the lock and skips. The packs of the fetches then add up without a limit.
+
+An application on `git-store` that calls the draft expiry is mostly safe, because the expiry collects without this lock file.
+
+*Evidence:* `Transport.fetch` of JGit ends with `local.autoGC(monitor)`, and `gc.autoDetach` is on by default. The test cloned a small remote 40 times:
+
+[source]
+----
+clones of 40 with a left gc.log.lock ==> expected: <0> but was: <10>
+----
+
+A second test set a limit of one pack. Fetches collected the clone without the file, and never the one with it.
+
+*Recommendation:* Switch the automatic collection off for the fetch into the staging directory. Describe the background collection in GDR-CORE-7 and in the guide.
+
+[#CORE-A-15]
+=== CORE-A-15: For a missing path below a checkout, the enclosing repository is used, also by `push`
+
+*Severity:* low. *Category:* documentation. *Verified:* reproduced.
+
+*Where:* `git-core/doc/usage.adoc:120`; `core/JGitRepositoryOperations.java:1406-1419`; `core/RepositoryOperations.java:471`, `:537`.
+
+*Claimed:* "A path that holds no repository is `NOT_A_REPOSITORY`." (`git-core/doc/usage.adoc:120`).
+
+*What happens:* JGit's `findGitDir` walks up the parent directories. The Javadoc of `open` says so; the guide and the Javadoc of `log`, `fetch` and `push` do not.
+The directory of a bare clone is missing and lies below a checkout. A `push` with that path then publishes from the checkout.
+This needs a remote and a reference of the same name there, which is likely only on a developer's machine.
+
+*Evidence:* For a missing directory inside a checkout, `open` and `push` were `OK`, and the remote received the branch of the checkout.
+
+*Recommendation:* Walk up in `open` only, or correct the guide and the descriptions of `root`.
+
+[#CORE-A-11]
+=== CORE-A-11: Permanent failures are `UNREACHABLE`, which the guide says to retry
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:1378-1389`; `git-core/doc/usage.adoc:450`; `core/RepositoryOperations.java:221`; `doc/requirements/general.adoc:84`.
+
+*Claimed:* "``UNREACHABLE`` if the remote did not answer" (`core/RepositoryOperations.java:221`). "Transport failures: retry later" (`git-core/doc/usage.adoc:450`).
+
+*What happens:* A repository that does not exist, an incomplete answer and an object JGit refuses are `UNREACHABLE` too. In all three cases the remote answered, and a retry does not help.
+`design.adoc:642` describes the mapping correctly.
+
+*Evidence:* A commit whose tree holds an entry `.git` is `UNREACHABLE` for `fetchCommit`. The same commit is `OK` for `fetch`:
+only `fetchCommit` lets JGit check the received objects. No document names that difference.
+
+*Recommendation:* Correct the sentences, and say in the guide which operations check the received objects.
+
+[#CORE-A-12]
+=== CORE-A-12: Three places give a wrong reason for the redirect guard
+
+*Severity:* low. *Category:* Javadoc. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:1611-1616`; `git-core/doc/design.adoc:2017-2019`; `test/CredentialEndToEndTest.java:70-73`.
+
+*Claimed:* "a request that follows an authenticated one to another host would carry the `Authorization` header" (`design.adoc:2018-2019`).
+
+*What happens:* JGit drops the authentication when the host of the redirect differs. It keeps it for another port of the same host.
+The guard is needed and works, but for the port and because a new host could ask the provider again.
+
+*Evidence:* With JGit alone, the server at another host received no header, and the one at another port did. With the library, the other port received no request.
+
+*Recommendation:* Correct the three statements, and add a test with a redirect to another port.
+
+[#CORE-A-13]
+=== CORE-A-13: An anonymous `fetchCommit` still sends configured headers and cookies
+
+*Severity:* low. *Category:* documentation. *Verified:* reproduced.
+
+*Where:* `git-core/doc/usage.adoc:168-182`, `:472-500`; `git-core/doc/design.adoc:2006`; accepted for fetch, push and clone in `design.adoc:770-776`.
+
+*Claimed:* "no credentials provider is set and the fetch is anonymous" (`git-core/doc/design.adoc:2006`).
+
+*What happens:* `http.extraHeader` is a common way to set an `Authorization` header. JGit sends it with every request, also for `fetchCommit` without credentials.
+The design accepts this in the section of fetch and push. A reader of GDR-CORE-21 or of the guide does not learn it.
+
+*Evidence:* With such a header in the configuration of the cache: `expected: <[]> but was: <[Bearer gdrdistinct1-ahlsnvv]>`.
+
+*Recommendation:* Add it to the limits of the guide, together with <<NEW-CORE-A-1>> and <<CORE-A-7>>, and link it from GDR-CORE-21.
+
+[#CORE-A-14]
+=== CORE-A-14: A cached commit is `OK` for every admitted URL and all credentials
+
+*Severity:* low. *Category:* documentation. *Verified:* by reading.
+
+*Where:* `core/JGitRepositoryOperations.java:977-981`; `git-core/doc/usage.adoc:154-182`; `git-core/doc/design.adoc:813`.
+
+*What happens:* A commit in the cache is answered without contact, which is documented. The consequence is not:
+the second caller of a shared cache gets a commit of a private repository without any credentials. `OK` also does not mean that the given URL serves the commit.
+
+*Recommendation:* State that a cache is one trust domain, and that callers with different rights must not share it.
+
+[#CORE-A-16]
+=== CORE-A-16: Directories of an interrupted clone stay, and nothing tells the operator
+
+*Severity:* low. *Category:* resource. *Verified:* by reading.
+
+*Where:* `core/JGitRepositoryOperations.java:586-590`, `:617-626`; `git-core/doc/design.adoc:246-251`.
+
+*Claimed:* "A clone that could not be completed is removed." (`core/RepositoryOperations.java:77`).
+
+*What happens:* A clone is built in a hidden directory beside its place. If the process ends meanwhile, that directory stays, and the next attempt creates another one.
+A removal that fails is logged at DEBUG only. No document names the directories.
+
+*Recommendation:* Log a failed removal at WARN with the path, and describe the leftover directories in the guide.
+
+[#CORE-A-26]
+=== CORE-A-26: No test covers a rewritten remote URL outside the policy
+
+*Severity:* low. *Category:* test. *Verified:* reproduced: the guard holds.
+
+*Where:* `core/JGitRepositoryOperations.java:1322-1341`; `test/JGitRepositoryOperationsTest.java`.
+
+*What happens:* The design promises that the policy sees the URL after `insteadOf`. No test sets `insteadOf`, `pushInsteadOf` or a single `pushurl` outside the policy.
+If the first check read the plain URL, no test would fail. The second check, before the connection, would still refuse.
+
+*Evidence:* Three new tests passed: each rewritten push was `REFUSED_BY_POLICY`.
+
+*Recommendation:* Add these three cases to the module.
+
+[#small-corrections]
+=== Small corrections
+
+All of severity low, verified by reading.
+
+[cols="1,3,4,4"]
+|===
+|Finding |Place |What is wrong |What it should say
+
+|CORE-A-17
+|`git-core/doc/extending.adoc:24`, `:78`
+|The inputs that take credentials are `FetchInput`, `PushInput` and `CloneInput`
+|`GitFetchCommitInput` takes them too
+
+|CORE-A-18
+|`git-core/doc/design.adoc:16-17`
+|"GDR-CORE-2 to GDR-CORE-16 are implemented"
+|The range ends at GDR-CORE-22
+
+|CORE-A-18
+|`git-core/doc/design.adoc:47`; `module-info.java:17-21`; `core/package-info.java:17`
+|Merge base, blame and blob streams are missing; the package text also omits merge, compare-and-swap and notes. `readFile` is described for a cached commit only
+|Name them; `readFile` reads any git directory
+
+|CORE-A-19
+|`core/GitCoreLogMessages.java:88`; `git-core/doc/LogMessages.adoc:44-46`; `core/GitOutcome.java:68-69`; `core/RepositoryOperations.java:90`, `:141`
+|A refused remote is refused "before any contact" or "nothing was sent". The same record and outcome also stand for a refused redirect, after the admitted host answered
+|"before any contact with the refused host"
+
+|CORE-A-20
+|`core/GitOutcome.java:67-79`; `git-core/doc/usage.adoc:451-453`
+|The causes of `REFUSED_BY_POLICY` read as a complete list. Missing: a fetch destination outside `refs/`, credentials without `https`, a text that is no URL, a push specification outside the mirrored namespaces
+|Complete the list, or describe the kinds of causes and refer to the operations
+
+|CORE-A-21
+|`git-core/doc/usage.adoc:83`
+|"Optionally [...] install the refusing system reader", while `design.adoc:85` calls it "the recommended setup"
+|"Recommended", with the reason: without it JGit runs `git` once per JVM
+
+|CORE-A-22
+|`git-core/doc/design.adoc:692-693`; `test/JGitRepositoryOperationsTest.java:1978`
+|Historical statements: "The set replaces the limit the owner accepted on 2026-11-24", "the case that once recursed"
+|The current state only
+
+|CORE-A-22
+|17 places in `JGitRepositoryOperationsTest`, `RedirectEndToEndTest`, `RemotePolicyTest` and `RepositoryOperationsRecordsTest`
+|Test names and comments refer to `PLAN-02` and similar plans
+|Name the behaviour
+|===
+
+[#CORE-A-23]
+=== CORE-A-23: A push is `OK` although the local copy of the branch did not follow
+
+*Severity:* info. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `core/JGitRepositoryOperations.java:913-917`.
+
+*What happens:* In a clone of the library, the pushed branch is also the tracking reference. JGit ignores a failure to update it.
+When another process holds its lock, the push is `OK` and the remote has the commit. The clone shows the old one until the next fetch.
+
+*Recommendation:* One sentence in GDR-CORE-7 of the design.
+
+[#CORE-A-24]
+=== CORE-A-24: `RemotePolicy.httpsOrigin` accepts a path and ignores it
+
+*Severity:* info. *Category:* security claim. *Verified:* by reading.
+
+*Where:* `core/RemotePolicy.java:55-63`, `:93-101`.
+
+*What happens:* `+httpsOrigin(URI.create("https://github.com/my-org"))+` looks like a limit to one organisation. It admits every repository of the host.
+The class Javadoc says "of that host and port", so the behaviour is documented; the value is accepted without a word.
+
+*Recommendation:* Refuse an origin with a path, a query or user information, or say in the Javadoc that they are ignored.
+
+== Claims that hold
+
+[cols="4,3,3"]
+|===
+|Claim |Realised in |Tested by
+
+|No operation runs a hook or a process through the file system of the repository
+|`RefusingFS`: both hook entries, `runProcess`, `runInShell`, `execute`
+|`RefusingFSTest`; `hookRefused`, `remoteReceiveHookNeverRun`, `uploadPackProgramRefused`, `receivePackProgramNeverRun` of `JGitRepositoryOperationsTest`
+
+|Setting the execute permission starts no shell, and no `git` executable is discovered
+|`RefusingFS.setExecute`, `discoverGitExe`
+|`RefusingFSTest`
+
+|With `RefusingFS.systemReader` installed, the whole JVM starts no `git`
+|`RefusingFS.systemReader`
+|`hardenedReader`
+
+|The policy admits `https` URLs of one host and port, or local repositories only
+|`RemotePolicy.permits`
+|`RemotePolicyTest`
+
+|The policy sees the URL after a rewrite, and a destination changed after the check is refused
+|`checkRemote`, `guard`
+|`destinationChangedAfterCheck`; the rewrite by a reproduction only (<<CORE-A-26>>)
+
+|A redirect outside the policy, another port included, is refused before a request
+|`PolicyCheckedConnectionFactory`
+|`RedirectEndToEndTest`, `everyConnectionChecked`; the port by a reproduction only (<<CORE-A-12>>)
+
+|Credentials of `fetchCommit` go over `https` only; user information of its URL is never sent
+|`fetchCommit`, `fetchOverTransport`
+|`credentialsOverHttpsOnly`, `urlUserInformationIsNotSent`
+
+|JGit's process-wide credentials provider is never used
+|`guardedTransport`
+|`onlyCallerCredentials`, `anonymous`
+
+|A clone stores no user information, query or fragment
+|`storedOrigin`
+|`cloneStoresNoUserInformation`
+
+|A clone whose references were not all written is not published, and a concurrent clone is never overwritten
+|`requireMirroredRefs`, `publish`
+|`mirroredRefsNotWritten`, `publishLosesRace`
+
+|`HEAD` of a clone follows the remote only to a valid name below `refs/`
+|`linkHead`
+|`headFollowsTheRemote`, `hostileHeadTargetNotLinked`
+
+|A fetch writes no explicit destination outside `refs/`, also for a configuration changed in between
+|`refusedDestination`, `checkedTransport`
+|`FetchDestinationGuardTest`
+
+|`OK` of a fetch means that every reference was written
+|`notWritten`
+|`fetchUpdateNotWritten`
+
+|With a full `remoteRef`, a push whose lease does not hold is refused, also when the reference is up to date
+|`push`, `toPushResult`
+|`lease`, `upToDate`, `invalidLease`
+
+|A push has one destination, and submodules are not fetched
+|`push`, `fetch`, `createClone`
+|`twoDestinations`, `submodulesNotFetched`
+
+|A new repository uses the reference format `files`, whatever the host sets
+|`createRepository`
+|`ReferenceFormatTest`
+
+|`readFile` checks the limit of 16 MiB before it reads, and follows no link
+|`RepositoryReader.readBlob`, `readFile`
+|`boundedBySize`, `sizeAskedBeforeOpening`, `linkAndGitlinkAreNoFile`
+
+|An ambiguous or abbreviated name is never resolved
+|`GitIdentity.lookup`, `refuseUnsupported`
+|`GitIdentityTest`, `refusedRevisions`, `abbreviatedLocalRef`, `referenceNamedLikeAnId`
+|===
+
+== Tests
+
+The tests are real content tests. They run against real repositories, local remotes and an HTTPS server, and compare references, files and whole results.
+Most rules have a positive and a negative case. Some tests first show what JGit alone would do, which is exemplary.
+Generators supply names, contents and credentials; literals are used where a wording or a URL is the contract.
+
+Of 15 classes, six have no gap that matters: `FetchDestinationGuardTest`, `GitIdentityTest`, `GitCoreLogMessagesTest`, `UnservedWantTest`, `AbsenceContractsTest` and `NativeImageMetadataTest`.
+
+[cols="2,2,5"]
+|===
+|Class |Gap |What is missing
+
+|`JGitRepositoryOperationsTest`
+|Edge inputs
+|A short `remoteRef`; an invalid configuration; user information in a configured URL; a rewritten URL. A password in the remote; a race over HTTP; a missing path below a checkout
+
+|`JGitCacheRepositoryTest`
+|Incomplete state
+|A commit without its trees; an invalid configuration; a commit with a parent; an object the checker refuses
+
+|`CredentialEndToEndTest`
+|Scope
+|`fetch` and `push`; an authenticator of the JVM; a redirect to another port. Its Javadoc gives the wrong reason (<<CORE-A-12>>)
+
+|`RedirectEndToEndTest`
+|Operations
+|A push and a clone
+
+|`RemotePolicyTest`
+|Shapes of URLs
+|An IPv6 host, `+https://good@evil/+`, `+file://host/+`, `ext::`, and an origin with a path
+
+|`RepositoryOperationsRecordsTest`
+|Secret in the remote
+|A remote given as a URL (<<CORE-A-6>>)
+
+|`ReferenceFormatTest`
+|Environment
+|`GIT_OBJECT_DIRECTORY`, and `GIT_COMMON_DIR` for a clone (<<CORE-A-9>>)
+
+|`TransportFailuresTest`
+|Source of the wordings
+|A comparison with JGit's own texts. A changed text in a new JGit version would stay unseen
+
+|`RefusingFSTest`
+|New entry points
+|A check that no process entry of a later JGit version is left open
+|===

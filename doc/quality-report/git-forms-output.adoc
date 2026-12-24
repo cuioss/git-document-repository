@@ -1,0 +1,553 @@
+= Quality Review: git-forms: Generated Output, Search, Deadlines and Tools
+:toc: left
+:toclevels: 2
+:toc-title: Table of Contents
+:source-highlighter: highlight.js
+
+This part covers the template and its output check, attached files, the document search, deadlines, conditions and the command-line tools of `git-forms`.
+The code is careful: limits are bounded, details carry no values, and most reads fail closed.
+The point that matters most: three checks report success although they did not look at everything.
+These are `Deadlines.statuses`, `VerifyOutput` and the finalize gate for a stage with a mistyped condition.
+
+Reviewed at commit 7169aa74. Method, severities and the other parts: xref:README.adoc[Quality Report].
+
+A class or test named without a path lies in the package `de.cuioss.git.document.forms` of `git-forms`.
+
+== Overview
+
+[cols="5,1,2,2",options="header"]
+|===
+|Finding |Severity |Category |Verified
+
+|<<FORMS-C-1,FORMS-C-1>>: `Deadlines.statuses` answers from a stale index as `OK` |medium |fail-closed |reproduced
+|<<FORMS-C-2,FORMS-C-2>>: `VerifyOutput` exits `0` when it checked nothing |medium |fail-closed |reproduced
+|<<FORMS-C-3,FORMS-C-3>>: A report without a regular `document.yaml` is never checked |medium |fail-closed |reproduced
+|<<FORMS-C-4,FORMS-C-4>>: User text can add sections and directives to the report, and no document says so |medium |security-claim |reproduced
+|<<FORMS-C-5,FORMS-C-5>>: A stage with a mistyped `when` leaves the finalize gate |medium |fail-closed |reproduced
+|<<FORMS-C-6,FORMS-C-6>>: The output check refuses a report the library generated from a linked fragment |low |consistency |reproduced
+|<<FORMS-C-7,FORMS-C-7>>: `OutputCheck` opens a blob before it asks its size |low |resource |by reading
+|<<FORMS-C-8,FORMS-C-8>>: `Deadlines.Tracked` prints a document value |low |consistency |reproduced
+|<<FORMS-C-9,FORMS-C-9>>: The usage guide does not say that `false` meets a deadline |low |adoc |reproduced
+|<<FORMS-C-10,FORMS-C-10>>: `attach` and `detach` replace a malformed `gdr.files` and answer `OK` |low |fail-closed |reproduced
+|<<FORMS-C-11,FORMS-C-11>>: The download example lacks the warning about unchecked names and media types |low |adoc |by reading
+|<<FORMS-C-12,FORMS-C-12>>: The tools print invisible format characters unescaped |low |security-claim |reproduced
+|<<FORMS-C-13,FORMS-C-13>>: The layout argument of `VerifyOutput` has no effect |low |test |reproduced
+|<<FORMS-C-14,FORMS-C-14>>: `VerifyOutput` blames the collection for a fault in the schema |low |correctness |reproduced
+|<<FORMS-C-15,FORMS-C-15>>: A document in a renamed state leaves the due search |low |fail-closed |reproduced
+|<<FORMS-C-16,FORMS-C-16>>: The search answers a linked `document.yaml` with nothing or with an old state |low |consistency |reproduced
+|<<FORMS-C-17,FORMS-C-17>>: A search over an index without the contributor of a kind is empty |low |fail-closed |reproduced
+|<<FORMS-C-18,FORMS-C-18>>: Six statements no longer fit the code |low |adoc |by reading
+|<<FORMS-C-19,FORMS-C-19>>: Three weak spots in the deadline and tool tests |low |test |by reading
+|<<NEW-forms-c-1,NEW-forms-c-1>>: `attach` throws for a name with an unpaired surrogate |low |correctness |reproduced
+|<<NEW-forms-c-2,NEW-forms-c-2>>: A changed template makes the output check fail for older reports |low |adoc |reproduced, one part by trace
+|===
+
+== Findings
+
+[#FORMS-C-1]
+=== FORMS-C-1: `Deadlines.statuses` answers from a stale index as `OK`
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `Deadlines.java:126-142`; the missing question is asked at `DocumentIndex.java:231-233`.
+
+*Claimed:* "one unreadable document yields no partial list, so a caller never takes an incomplete listing for a complete one" (`Deadlines.java:122-123`, also `git-forms/doc/design.adoc:1985-1986`).
+
+*What happens:* The method reads the published index and never asks `index.isStale()`.
+An index is stale after a source could not be read, after a contributor threw, and once it is closed.
+It then keeps earlier entries or lacks a document.
+`statuses` returns that list as `OK`, so an overdue deadline can be missing without a sign.
+The due search over the same index answers `UNAVAILABLE` in the same moment.
+
+The trigger is narrow, hence medium: an unreadable or oversized file pushed past the library, an I/O failure, or a closed index.
+
+*Evidence:* One of two branches held a file above 16 MiB. The index reported itself stale and the due search was `UNAVAILABLE`. The assertion on `statuses` failed:
+
+[source,text]
+----
+open index, one of two branches unreadable; listed keys: [first]
+  ==> expected: <PassedOn[store=UNAVAILABLE]> but was: <OK>
+closed index; two documents are due, listed: 1
+  ==> expected: <PassedOn[store=UNAVAILABLE]> but was: <OK>
+----
+
+*Recommendation:* Ask `isStale()` in `statuses` and pass on `UNAVAILABLE`, in the same read order as the search. Name the outcome in the Javadoc and the usage guide.
+
+[#FORMS-C-2]
+=== FORMS-C-2: `VerifyOutput` exits `0` when it checked nothing
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `VerifyOutput.java:184-190`; `OutputCheck.java:276-294`.
+
+*Claimed:* "``0``: every output matches" (`git-forms/doc/usage.adoc:954`).
+
+*What happens:* The collection is a free argument of the command line.
+A collection the commit does not hold gives no document to check, and the tool exits `0` without any output.
+A typing error in a CI job, or a renamed collection, is then a permanently green check.
+`ListDocuments` treats the comparable mistake, an alias without a kind, as exit code `2`.
+`OutputCheck.check` does return the checked paths; the main class drops them.
+
+*Evidence:* A repository with a forged report in `items`, checked with the collection `itmes`:
+
+[source,text]
+----
+a forged output, a mistyped collection
+  ==> expected: not equal but was: <Ran[code=0, out=, err=]>
+----
+
+*Recommendation:* End a check without any document with exit code `2`, or print the number of checked reports on standard error. A new, empty repository needs an explicit option or a documented exception.
+
+[#FORMS-C-3]
+=== FORMS-C-3: A report without a regular `document.yaml` is never checked
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `OutputCheck.java:165-171`, `OutputCheck.java:276-294`; for parts `OutputCheck.java:317-326`.
+
+*Claimed:* "A check must report whether a committed output matches its data" (`doc/requirements/git-forms.adoc:72`).
+
+*What happens:* The check finds documents by their `document.yaml` and drops links before it looks.
+A person who can push around the application deletes that file, or replaces it by a symbolic link, and edits `report.adoc`.
+The readable evidence then has no data behind it, and the check says nothing.
+A part that is a link counts as absent, so a report without the content of that part matches.
+`ListDocuments` reports the same linked file as `MALFORMED`.
+
+*Evidence:* The same forged report beside its data gives exit code `1`. Without the data:
+
+[source,text]
+----
+a forged report, its document.yaml deleted: Ran[code=0, out=, err=]
+  ==> expected: <1> but was: <0>
+a forged report, its document.yaml a link: Ran[code=0, out=, err=]
+  ==> expected: <1> but was: <0>
+a part that is a link counts as absent: Ran[code=0, out=, err=]
+  ==> expected: <1> but was: <0>
+----
+
+*Recommendation:* Collect the documents from every directory of the collection, `report.adoc` included. Report a `document.yaml` or part that is missing beside a report, or no regular file.
+
+[#FORMS-C-4]
+=== FORMS-C-4: User text can add sections and directives to the report, and no document says so
+
+*Severity:* medium. *Category:* security-claim. *Verified:* reproduced.
+
+*Where:* `DocumentTemplate.java:47-48`, `DocumentTemplate.java:398-405`; missing in `git-forms/doc/usage.adoc:725-749` and in its sections _Limits_ and _Known gaps_.
+
+*What happens:* A value is inserted as it is, line feeds included. The Javadoc states this and gives HTML as the only reason.
+AsciiDoc gives meaning to the start of a line, so a one-line field can add a heading or an `include` directive.
+The report, meant as readable evidence, then shows a section nobody approved. `OutputCheck` confirms it, because it matches its data.
+A narrative fragment is AsciiDoc by design and gives its author the same power.
+
+No document names this consequence, and none tells the application how to render the report safely. What a renderer does with a directive was not tested; the repository contains no renderer.
+
+*Evidence:* The field `owner` held a line break and a heading. After the transition `submit` the committed report read:
+
+[source,text]
+----
+= Title
+Owner: Ann
+
+== Approval
+Approved by the board on 2026-12-01
+----
+
+*Recommendation:* State in _Write a template_ and _Limits_ that values and fragments can add blocks and directives. Recommend a `pattern` for one-line fields and a renderer with includes and passthroughs switched off. Whether `+{{name}}+` should refuse a line feed is a decision for the owner.
+
+[#FORMS-C-5]
+=== FORMS-C-5: A stage with a mistyped `when` leaves the finalize gate
+
+*Severity:* medium. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `DocumentTransitions.java:712-733`, `Stages.java:93-96`, `TransitionStep.java:569-583`, `StageChecks.java:235-248`.
+
+*What happens:* `Definition.of` checks the part and the narrative names of a stage against the schema, but not its `when`.
+A pointer that selects nothing never holds, so the stage is `NOT_APPLICABLE`.
+The finalize gate then ignores the stage and drops the mandatory fields of its part.
+One wrong letter in the workflow file lets a relevant case be finalized without its assessment.
+
+The usage guide declares this gap for deadlines only (`git-forms/doc/usage.adoc:1229-1231`). The mistake shows when somebody works on the stage, never when somebody skips it.
+
+*Evidence:* The schema requires `assessment` and permits no further properties. With `/triage/relevant` the finalize is refused as `STAGES_OPEN`. With `/triage/relevent`:
+
+[source,text]
+----
+a pointer to a property the closed schema cannot hold
+  ==> expected: <PassedOn[store=MALFORMED]> but was: <OK>
+relevant case without assessment, one letter wrong in when:
+  Performed[... version=Version[reference=refs/tags/items/.../v1 ...
+----
+
+*Recommendation:* Refuse in `Definition.of` a stage pointer the structure of the schema cannot reach. Otherwise extend the known gap to stages and name the consequence for the finalize.
+
+[#FORMS-C-6]
+=== FORMS-C-6: The output check refuses a report the library generated from a linked fragment
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `git-store/src/main/java/de/cuioss/git/document/store/SaveTrees.java:440-458`; `OutputCheck.java:165-171`.
+
+*What happens:* A save reads a narrative fragment that is a symbolic link as its target text and prints that text.
+The check leaves the same link out. The library therefore writes a commit its own check refuses.
+For attached files the module already refuses a link on the save.
+
+*Evidence:* The transition `submit` with `narrative/summary.adoc` as a link: "saved by the library: OK, then the check: MISMATCH".
+
+*Recommendation:* Refuse a fragment, a part or a `document.yaml` that is no regular or executable file on the save.
+
+[#FORMS-C-7]
+=== FORMS-C-7: `OutputCheck` opens a blob before it asks its size
+
+*Severity:* low. *Category:* resource. *Verified:* by reading.
+
+*Where:* `OutputCheck.java:426-435`.
+
+*Claimed:* "A file larger than 16 MiB is refused unread." (`git-forms/doc/design.adoc:973`)
+
+*What happens:* The code calls `reader.open` first and `getSize` second.
+JGit 8.0.0 inflates an object below its streaming threshold, 50 MiB by default, before `open` returns.
+This holds for loose objects (`UnpackedObject.open`) and packed ones (`Pack.load`).
+A file between 16 and 50 MiB is therefore held in memory and then refused. The result is right, the stated memory bound is not.
+The block is also a second blob reader beside `RepositoryReader.readBlob` of `git-core`, which asks the size first.
+
+*Recommendation:* Use `RepositoryReader.readBlob` with the same bound, and add a test with a committed file above it.
+
+[#FORMS-C-8]
+=== FORMS-C-8: `Deadlines.Tracked` prints a document value
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `Deadlines.java:394-413`; compare `DocumentIndex.java:498-506`.
+
+*What happens:* `DocumentIndex.Due` leaves the due instant out of its text form, because it "is a value of the document".
+`Tracked` holds the same instant and has no text form of its own, so the record prints it.
+An application that logs the list of `statuses` logs dates from documents.
+
+*Evidence:* "Tracked prints the due instant, a value of the document ==> expected: <false> but was: <true>"; the same assertion holds for `Due`.
+
+*Recommendation:* Give `Tracked` the text form of `Due`, plus the status.
+
+[#FORMS-C-9]
+=== FORMS-C-9: The usage guide does not say that `false` meets a deadline
+
+*Severity:* low. *Category:* adoc. *Verified:* reproduced.
+
+*Where:* `git-forms/doc/usage.adoc:582-583`; `DocumentEntries.java:180-191`.
+
+*What happens:* The guide says a deadline is met "once the document holds a value there".
+Its later definition counts an empty list as no value (`git-forms/doc/usage.adoc:865`).
+The code and the design count everything but an absent key, `null` and an empty text.
+A checkbox saved as `reported: false` therefore ends the reporting deadline, and the due search no longer finds the document.
+
+*Evidence:* A deadline 27 days overdue is found and `MISSED` without the field. With `reported: false` and with `reported: []`:
+
+[source,text]
+----
+expected: <[due search: 1, status: [MISSED]]>
+ but was: <[due search: 0, status: [MET]]>
+----
+
+*Recommendation:* State the rule in the usage guide with the advice to use a date or text field, not a checkbox. Excluding `false` and empty containers would change the design and is a decision for the owner.
+
+[#FORMS-C-10]
+=== FORMS-C-10: `attach` and `detach` replace a malformed `gdr.files` and answer `OK`
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `Attachments.java:355-388`; `Reserved.java:89-109`.
+
+*What happens:* A `gdr.files` that is a text, not a mapping, is read as empty and written back without it.
+The design takes the opposite decision for a transition, which keeps the malformed value and refuses it (`git-forms/doc/design.adoc:802-804`).
+With other files attached, the next save is `INVALID` with a message that points away from the cause.
+No attached content is lost.
+
+*Evidence:* A draft with `gdr.files: text`, then `detach` of a file it never held: "expected: <PassedOn[store=MALFORMED]> but was: <OK>". The file no longer held the key `gdr`.
+
+*Recommendation:* Refuse a `gdr` or `gdr.files` that is no mapping as `MALFORMED`.
+
+[#FORMS-C-11]
+=== FORMS-C-11: The download example lacks the warning about unchecked names and media types
+
+*Severity:* low. *Category:* adoc. *Verified:* by reading.
+
+*Where:* `git-forms/doc/usage.adoc:673-706`; compare `Attachment.java:208-211`.
+
+*What happens:* The example streams an attached file to a response and names the display name and the media type as data of the document.
+Both are words of the uploader. The library excludes control characters only.
+An application that copies them into response headers can serve a file declared as `text/html` in its own origin.
+The design says the media type is not checked against the content; the place that shows the use does not.
+
+*Recommendation:* Add one item to _Attach a file_: serve as a download, take the media type from an allow-list, encode the name, never use it as a path.
+
+[#FORMS-C-12]
+=== FORMS-C-12: The tools print invisible format characters unescaped
+
+*Severity:* low. *Category:* security-claim. *Verified:* reproduced.
+
+*Where:* `VerifyOutput.java:202-217`; used by `ListDocuments` and `VerifyFourEyes`.
+
+*Claimed:* "the printed form names exactly one path" (`VerifyOutput.java:197`).
+
+*What happens:* Control characters and line separators are escaped, format characters are not.
+A name with U+202E (right-to-left override) shows the rest of the line reversed in a terminal. A zero width space is invisible.
+The structure of the lines stays intact, so a program that reads them is not affected.
+
+*Evidence:* `printable` returned a text with U+202E and one with U+200B unchanged; expected were `+\u202e+` and `+\u200b+`.
+
+*Recommendation:* Escape the character type `FORMAT` and unpaired surrogates as well.
+
+[#FORMS-C-13]
+=== FORMS-C-13: The layout argument of `VerifyOutput` has no effect
+
+*Severity:* low. *Category:* test. *Verified:* reproduced.
+
+*Where:* `VerifyOutput.java:219-226`; `VerifyOutputTest.java:165-174`; `git-forms/doc/design.adoc:983-984`.
+
+*What happens:* `per-document` and `numbered` lead to the same check, because both layouts have the same paths.
+The one test for `numbered` states "the per-document files hold no entry" and expects exit code `0`.
+It passes because the file is found and matches, so its message is wrong.
+
+*Evidence:* An edited per-document report checked as `numbered` gives `Ran[code=1, out=items/.../report.adoc]`.
+
+*Recommendation:* Drop the argument before the first release, or state that it has no effect. Test an entry such as `R-001` with a mismatch.
+
+[#FORMS-C-14]
+=== FORMS-C-14: `VerifyOutput` blames the collection for a fault in the schema
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `VerifyOutput.java:171-177`; `DocumentLayout.java:105-112`.
+
+*Claimed:* "a refusal names the argument or a path of the commit and the problem" (`VerifyOutput.java:58-59`).
+
+*What happens:* Every `IllegalArgumentException` of the constructor is printed as a fault of the collection.
+A schema whose split property is no name segment, such as `details/summary`, raises the same exception.
+The exit code `2` is right, the message is not.
+
+*Evidence:* With the valid collection `items`: "MALFORMED collection: not a name segment".
+
+*Recommendation:* Check the collection before the constructor, or print the message of the exception, which names a rule and no value.
+
+[#FORMS-C-15]
+=== FORMS-C-15: A document in a renamed state leaves the due search
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `Deadlines.java:155-165`, `DocumentIndex.java:261-265`; missing in `git-forms/doc/usage.adoc:1186-1216`.
+
+*What happens:* Nothing compares the recorded state with the states of the workflow.
+After `review` is renamed in the workflow file, a document still in `review` has no deadline.
+It silently leaves the due search and `statuses`, and a search for its old state is refused.
+A search without criteria and `ListDocuments` still show it. The guide has the comparable rule for the id of a kind, none for a state.
+
+*Evidence:* Two documents, one in the undeclared state `gone`: the due search was `OK` with one hit.
+
+*Recommendation:* Add the rule to _Limits_: keep the name of a state while documents are in it. Answering such a document as unreadable is the stricter alternative.
+
+[#FORMS-C-16]
+=== FORMS-C-16: The search answers a linked `document.yaml` with nothing or with an old state
+
+*Severity:* low. *Category:* consistency. *Verified:* reproduced.
+
+*Where:* `git-store/src/main/java/de/cuioss/git/document/store/StoreIndex.java:1167-1172`, `DocumentEntries.java:114-118`, `DocumentIndex.java:418-433`.
+
+*Claimed:* For a document that cannot be decoded, "the search fails as a whole and returns no partial list" (`DocumentIndex.java:73-74`).
+
+*What happens:* The index skips every entry that is no regular file, so a linked `document.yaml` gives no entry.
+The search leaves the document out. When `main` holds an earlier version of the file, the search answers that old state as the current one.
+`ListDocuments` reports the same file as `MALFORMED`.
+Only a push around the library creates such a link, hence low.
+
+*Evidence:* The index was not stale. "linked on the target branch, regular on main; states answered: [draft] ==> expected: <MALFORMED> but was: <OK>".
+
+*Recommendation:* Decide the case once, as `ListDocuments` does, and state it in the design of the search.
+
+[#FORMS-C-17]
+=== FORMS-C-17: A search over an index without the contributor of a kind is empty
+
+*Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
+
+*Where:* `DocumentIndex.java:139-154`, `DocumentIndex.java:418-433`; `git-store/src/main/java/de/cuioss/git/document/store/StoreIndex.java:501-502`.
+
+*What happens:* The parameter documentation asks for an index opened with the contributors of the same kinds. The constructor does not check it, and nothing says so.
+An application that adds a kind to the search and forgets the index gets `OK` and an empty list for that kind.
+
+*Evidence:* One note existed, the index had no contributor for notes, and the search for the kind `note` was `OK` and empty.
+
+*Recommendation:* Let the view tell whether it has a contributor for a collection and refuse in the constructor. Otherwise state the consequence at the parameter.
+
+[#FORMS-C-18]
+=== FORMS-C-18: Six statements no longer fit the code
+
+*Severity:* low. *Category:* adoc. *Verified:* by reading.
+
+.Small corrections
+[cols="2,3,3",options="header"]
+|===
+|Place |What is wrong |What it should say
+
+|`git-forms/doc/design.adoc:1981`
+|"``due`` and `statuses` read the index and the clone only"; `Deadlines` has no method `due`.
+|`statuses` and the due search.
+
+|`git-forms/doc/design.adoc:1985`
+|"By the lane design decision of PLAN-29" refers to a plan the reader cannot open.
+|The rule without its origin.
+
+|`git-forms/doc/design.adoc:1935-1936`
+|The commit is said to come from `StoreIndex.commitId`.
+|It comes from the published view the search reads (`DocumentIndex.java:426`).
+
+|`git-forms/doc/design.adoc:2670`, `git-forms/doc/design.adoc:2685`
+|"the indexes of the stages and the deadlines", "both contributors".
+|One library index entry and one contributor.
+
+|`doc/requirements/git-forms.adoc:232`, `doc/requirements/git-forms.adoc:237`
+|"must replace the entry types of the deadlines and the stages", "replace ``Deadlines.due``": requirements on code that does not exist.
+|What the entry and the search must provide.
+
+|`OutputCheckTest.java:255`
+|The display name gives the path as `<collection>/<number>.adoc`.
+|`<collection>/<number>/report.adoc`, as the test asserts.
+|===
+
+[#FORMS-C-19]
+=== FORMS-C-19: Three weak spots in the deadline and tool tests
+
+*Severity:* low. *Category:* test. *Verified:* by reading.
+
+*Where:* `DeadlinesTest.java:143-144`; `DeadlineRulesTest.java:229-242`, `DeadlineRulesTest.java:288-293`; `VerifyOutputTest`; `ListDocumentsTest`.
+
+*What happens:*
+
+* The last assertion of `DeadlinesTest#withinPeriod` compares two values the test computed itself. It cannot fail.
+* `DeadlineRulesTest` turns the list of `statuses` into a map. The documented order, by due instant and then key, has no test. Removing the sort at `Deadlines.java:140` breaks nothing.
+* `VerifyOutputTest` and `ListDocumentsTest` use generators without `@EnableGeneratorController`, so a failure reports no seed. `NameFieldTest` and `PersonalDataTest` have the same gap.
+
+*Recommendation:* Delete the empty assertion, compare the result of `statuses` as a list, and add the annotation to the four classes.
+
+[#NEW-forms-c-1]
+=== NEW-forms-c-1: `attach` throws for a name with an unpaired surrogate
+
+*Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Where:* `Attachment.java:208-211`, `YamlWriter.java:165-167`, `Attachments.java:167-196`.
+
+*Claimed:* `INVALID` "for a name, a media type or a size outside its form, the detail naming the argument, nothing read" (`Attachments.java:149-150`).
+
+*What happens:* The check of the name and the media type accepts an unpaired surrogate; the YAML writer refuses it.
+The content is uploaded first, then the writer throws an `IllegalArgumentException`.
+The Javadoc names that exception for a foreign key only. The upload stays in the clone until the draft expiry removes it.
+Nothing is saved.
+
+*Evidence:* "IllegalArgumentException: not of the JSON data model: a string that is not valid Unicode", for the name and for the media type. "no upload is left behind ==> expected: <0> but was: <2>".
+
+*Recommendation:* Refuse a surrogate code point in the check of the name and the media type, as `INVALID`.
+
+[#NEW-forms-c-2]
+=== NEW-forms-c-2: A changed template makes the output check fail for older reports
+
+*Severity:* low. *Category:* adoc. *Verified:* reproduced; the frozen document by trace.
+
+*Where:* `VerifyOutput.java:184-190`; `git-forms/doc/usage.adoc:943-962`.
+
+*What happens:* The check renders every document with the one template it is given.
+After a change of the template, every report not saved since is a mismatch, although nobody touched it.
+A document in a frozen state refuses every transition, so the library cannot regenerate its report. The CI job then stays red.
+The usage guide names another template as a cause of `MISMATCH` (`git-forms/doc/usage.adoc:1087-1088`). It does not say that the state lasts or what a CI job should do.
+
+*Evidence:* The check gave exit code `0` with the original template. With one label of the template changed it gave `Ran[code=1, out=items/.../report.adoc]`.
+
+*Recommendation:* Describe the case in _Check the output from CI_ and in _Limits_, with a way to handle frozen documents.
+
+== Claims that hold
+
+[cols="3,3,3",options="header"]
+|===
+|Claim |Realised in |Tested by
+
+|Equal input gives byte-identical output
+|`DocumentTemplate.java:398-405`: no locale, time or platform
+|`DocumentTemplateTest`, nested class `Determinism`
+
+|A rendering is bounded in operations, characters and nesting
+|`DocumentTemplate.java:130-145`, `DocumentTemplate.java:293-321`
+|`DocumentTemplateTest`, for example `DocumentTemplateTest#fragmentNormalisedOncePerRendering`
+
+|A fragment or value is never interpreted as a template
+|`DocumentTemplate.java:293-305`: the parser runs on the template only
+|no test with template tags in a value or fragment
+
+|An edited, missing or linked report beside its data is a mismatch
+|`OutputCheck.java:155-196`
+|`OutputCheckTest#editedOutput`, `OutputCheckTest#missingOutput`, `OutputCheckTest#outputAsSymbolicLink`
+
+|Schema and template files are bounded and never read through a link
+|`LocalFiles.java`
+|`VerifyOutputTest#refusedFiles`, `VerifyOutputTest#linkedParentDirectory`, `LocalFilesTest`
+
+|The listing prints a name only on request and never a personal one
+|`ListDocuments.java:456-462`
+|`ListDocumentsTest#namesOnlyWithTheFlag`, `ListDocumentsTest#markedNameIsNotPrinted`
+
+|The path of an attached file holds no name of the user
+|`AttachmentChecks.java:111-116`; only an extension of the form `[a-z0-9]{1,10}` is taken over
+|`AttachmentsTest#storedNames`, `AttachmentTest#extension`
+
+|The size limit is checked before the content is read; a kind can only lower it
+|`Attachments.java:186-188`
+|`AttachmentsTest#kindLowersTheLimit`, `AttachmentsTest#kindNeverRaisesTheLimit`
+
+|Every save checks that entries and attached files belong together
+|`TransitionStep.java:533-540`, `AttachmentChecks.java:68-106`
+|`AttachmentChecksTest`, `AttachmentsTest#symbolicLinkIsRefused`
+
+|`attach` and `detach` ask the right of the state and refuse a frozen document before a byte is read
+|`Attachments.java:182-185`, `Attachments.java:281-303`
+|`AttachmentsAccessTest#attachDenied`, `FrozenStateTest#attachmentsOnFrozenDocument`
+
+|`attach` never overwrites a concurrent draft write
+|`Attachments.java:328-347`
+|`AttachmentsTest#overtakenDraftWriteIsKept`, `AttachmentsTest#changedBeforeEveryWrite`
+
+|The search answers `UNAVAILABLE` over a stale or closed index
+|`DocumentIndex.java:231-233`; the read order is an open point the project already plans
+|`DocumentSearchTest#staleIndex`, `DocumentSearchTest#closedIndex`
+
+|A file that cannot be decoded fails the whole search
+|`DocumentEntries.java:119-131`, `DocumentIndex.java:398-411`
+|`DocumentSearchTest#undecodableDocument`, `DocumentSearchTest#undecodableEarlierVersion`
+
+|A deadline is due at its instant, inclusive; periods are added in UTC
+|`Deadlines.java:193`, `Deadlines.java:276-335`
+|`DeadlineBoundariesTest#withinAtItsBoundary`, `DeadlinesTest#periodAcrossMonthEnd`
+
+|A condition is bounded, and a missing or mismatched field never makes it hold
+|`Condition.java:33-40`, `ConditionReader.java`
+|`ConditionTest`, both sides of each bound
+|===
+
+== Tests
+
+The slice has 15 test classes. They assert exact outcomes, details and file contents, and nearly all have positive and negative cases.
+Generators are used where the value does not matter; literals stand where the text is the contract.
+The gaps lie where a check has nothing to look at: an empty collection, a missing file, a stale index.
+Five classes show no gap: `AttachmentChecksTest`, `AttachmentsAccessTest`, `ConditionTest`, `DeadlineBoundariesTest` and `LocalFilesTest`.
+
+[cols="2,2,4",options="header"]
+|===
+|Class |Gap |What is missing
+
+|`AttachmentTest` |edge case |a name and a media type with an unpaired surrogate (<<NEW-forms-c-1,NEW-forms-c-1>>)
+|`AttachmentsTest` |malformed data |a `gdr` or `gdr.files` that is no mapping (<<FORMS-C-10,FORMS-C-10>>)
+|`CloneReaderTest` |bounds |reading the content of a link; a file above the size bound
+|`DeadlineRulesTest` |staleness, order |a stale index (<<FORMS-C-1,FORMS-C-1>>), the order of `statuses` (<<FORMS-C-19,FORMS-C-19>>), `met-by` with `false` (<<FORMS-C-9,FORMS-C-9>>)
+|`DeadlinesTest` |empty assertion |the last assertion of `DeadlinesTest#withinPeriod` cannot fail (<<FORMS-C-19,FORMS-C-19>>)
+|`DocumentSearchTest` |silent omissions |an undeclared state, a linked file, an index without contributor (<<FORMS-C-15,FORMS-C-15>>, <<FORMS-C-16,FORMS-C-16>>, <<FORMS-C-17,FORMS-C-17>>)
+|`DocumentTemplateTest` |inserted text |template tags in a value or fragment; a value that adds a heading (<<FORMS-C-4,FORMS-C-4>>)
+|`ListDocumentsTest` |characters, seed |a format character in a name (<<FORMS-C-12,FORMS-C-12>>); the generator annotation (<<FORMS-C-19,FORMS-C-19>>)
+|`OutputCheckTest` |absent files |a report without data, a linked part, a missing blob, a committed file above 16 MiB (<<FORMS-C-3,FORMS-C-3>>, <<FORMS-C-7,FORMS-C-7>>)
+|`VerifyOutputTest` |empty check |a collection without documents (<<FORMS-C-2,FORMS-C-2>>), a meaningful test of `numbered` (<<FORMS-C-13,FORMS-C-13>>), a schema with a faulty split property (<<FORMS-C-14,FORMS-C-14>>)
+|===
+
+No test covers a stage whose `when` names nothing; `WorkflowStagesTest#crossFileRules` is the place for it (<<FORMS-C-5,FORMS-C-5>>).
